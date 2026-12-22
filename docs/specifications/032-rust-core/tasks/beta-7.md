@@ -2447,3 +2447,31 @@ show that five concurrent observers can receive Busy from the four-slot
 listener. Neither failed benchmark retained the reply. Never turn an
 unknown reply into Busy. Hold harness changes and any new measurement
 until the operator decides. Do not retry the failed run.
+
+### 482 disposition
+
+[Eight ready starts](../research/beta-7-cold-registration.md) ran the
+first edit at the right key, including all four acknowledged handoffs.
+One traced start exited in 279 ms before any observed launch. Neither
+that exit nor the three earlier long exits has an established cause.
+Require the exact active registration, ready observation and listed title
+key before testing delivery. Neither exit 0 nor absence of a particular
+status message proves readiness. Retain the failed setups.
+
+## 483. Joining a live clone before an outage
+
+Use /researcher. Own only `research/beta-7-sibling-start.md`. In 433 on
+`af03e530a8`, A was active. B's untraced attended SessionStart exited 0
+empty in 94 ms. Status showed no B before loss. All guests were down
+286 ms after that exit. B's edit, without Before, preceded registration
+by 1,057 ms. PostToolBatch saw revision 0 with the edited hash. The
+successful offline stops do not prove B was watching at the write.
+
+Read 482, D15, D16 and 011 C9. Check the installed hook table, session
+routing, concurrent waiter and registration when joining a healthy clone.
+Use fresh isolated fixtures on one disposable Boat with the verified
+package. No outage or 433 matrix repeat. Check actual registration before
+editing, compare normal first edits with and without Before where applicable.
+Separate the host's obligations, initial lookup-only baseline and eligible
+miss. Compare stable if needed. Report any reproducible divergence or
+lost edit immediately. No product, deadline, provider or access changes.
