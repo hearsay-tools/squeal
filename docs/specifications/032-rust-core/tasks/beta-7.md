@@ -2482,3 +2482,24 @@ lost edit immediately. No product, deadline, provider or access changes.
 first saved hash from daemon admission. In the 433 outage only the store
 was checked before loss. The actual admission time is unknown. The
 researcher stopped before completing the comparison. Keep the row open.
+
+### 433 installed result on candidate 5
+
+[Partial matrix](../research/beta-7-package-r5.md), Linux x64 Node
+26.13.0. The stable waiter blocked upgrade until SessionEnd. Upgrade,
+remote mixed results, rollback with a removed linked root and new stable
+results all worked. Both stopped edits ran automatically. After binding,
+recovery used the same guest. Before binding, a replacement followed the
+rest period. During permanent loss the waits returned 3. Both stops
+returned 0, left their own marks and freed both locks. Only A had a
+bound guest. Its release returned 0. No result or lease was fabricated.
+
+The sole and overlapping Stop cases each woke once. In the separate warm
+A restart, the daemon kept serving B. A stored the current failure and
+reported it once at the first subsequent tool batch, within 48304. The
+warm prior case did not establish admission before Fast End. [432](../reviews/beta-7-r5.md)
+observed that order locally for first and prior failures on both Node
+versions. This is not a remote ordering proof. Three traced cold setups
+failed before the required running key. Retain them and the [482](../research/beta-7-cold-registration.md)
+controls separately. The offline sibling's initial admission is unknown
+([483](../research/beta-7-sibling-start.md)). No release clearance.
