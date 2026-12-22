@@ -2807,3 +2807,53 @@ runs reported once at the next boundary after actual replacement. The
 remaining Node 22 trial reported unknown lint at Stop, so it did not arm
 an idle wait. Do not count it as a wake. Keep the 433 and 435 coordinator
 results separate. No rerun or release.
+
+## Candidate 7 checks
+
+2026-12-22, decision 57743. One fifth production wait repair on
+`14073f2a774674e88078ece649fa5de3106d4b91`. [Review 6](../reviews/beta-7-r6.md)
+collected and integrated. No sixth portability change, daemon work,
+extension or waiver. The planner already has the measured pass, call,
+movement, remaining time and recheck state. Keep it the only owner of
+sleep and admission. A second retry loop in the caller would bypass
+that state. Cover both changed evidence and stable pending work. No
+claim that pacing alone explains Darwin. If insufficient, stop and
+report the remaining failure rather than retrying or widening scope.
+
+Repeat the [candidate 6 checks](#candidate-6-checks) on the corrected
+stamp. Use `-r7` reports, compare all assets with R6 (expect native binary
+change only), fresh review of six prior rounds and delta, exact workflows
+including macOS, both 435 schedules with matching source and harness,
+full 433 and serial 434 with the same 9.39.5 lock, guest limits and cleanup.
+No publication without a pass. Preserve the existing disclosures and 398.
+
+## 489. Bounded final read
+
+Use /worker. Read 011 C6, D2/D15, [488](../research/beta-7-status-deadline.md),
+[348](beta-5-r6.md#032-348-wait-repair-4) and review 6 B1. Own only
+`squeal-cli/src/status_wait/{pace.rs,pace_tests.rs,NOTES.md}`, dedicated
+pacing test modules and additive tests in `squeal-cli/tests/status_wait/`.
+First reproduce the lost budgets on unchanged code. In `Pace::next`,
+spend the existing first changed-cut recheck immediately when time is
+tight, once. Budget a last stable poll by measured whole-pass cost.
+Keep the wake guard, ordinary cadence, snapshot behavior, promotion,
+full fresh proof and original deadlines. No spin or unbounded extra reads.
+
+Test the 488 budgets, unavailable first plain estimate, cheap, slow,
+repeatedly moving and late cases. Replace only unit expectations directly
+superseded by 57743 with explicit tighter bounds. Keep every real gate,
+including 1950/2500, 1800/1500, 600/900 and 70 ms plain delay. Run focused
+wait, deadline, promotion, 9/62 and manual controls on both Node orders,
+with matching built host, fmt and strict Clippy. Report changed assertions
+and gaps before commit. No production probes or timing-only green.
+
+## 490. Challenge the last read
+
+Use /researcher. Own only `research/beta-7-r7-challenge.md`. On the same
+baseline read 488, review 6 B1 and 489. Challenge one immediate changed-cut
+recheck plus a costed final ordinary poll. Check for repeated admission,
+unknown first plain cost, late wake, an invalid or mismatched proof,
+stable pending work, and changed cadence on a long wait or snapshot.
+Send the smallest concrete budget and test to the coordinator early. Check
+the proposed correction if available. Static analysis only, no builds,
+product edits or verdict. A fresh reviewer owns the final verdict.
