@@ -99,4 +99,13 @@ jobs:
           const sub = await watcher.subscribe(realpathSync(`${deps}/probe`), err => { if (err) throw err; });
           await sub.unsubscribe();
           JS
-      - run: cargo test --locked --features squeal-daemon/dev-harness
+      - name: Test the Rust workspace
+        shell: bash
+        run: |
+          # Keep unrelated tests out of the short deadline cases on macOS.
+          # Concurrency inside each test and both Linux runs stays unchanged.
+          args=()
+          if [ "$RUNNER_OS" = macOS ]; then
+            args=(-- --test-threads=1)
+          fi
+          cargo test --locked --features squeal-daemon/dev-harness "${args[@]}"
