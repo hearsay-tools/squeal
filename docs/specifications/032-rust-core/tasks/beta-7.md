@@ -3534,3 +3534,17 @@ backoff on repeated requests, waking healthy lanes or relaxing freshness.
 Keep the source wait at 60 s. Prove current verdict, one delivery and
 clean stops on both Node orders. Compare paired hooks and scheduler cells.
 Rust only. No change to outage policy or substitution of a named test retry.
+
+## Candidate 8 dispatch
+
+2026-12-22, `cand/0.2.0-beta.7-r8`, checkout and remote both
+`b20115f15dd4ced4b2f3acc513bb041ed8b76a44`. CI `51054198686`, Rust
+`51054198676`, parity `51054198626`, private `51054198638` (passed).
+Release bundles `51054318950` dispatched once because the four changed
+paths did not trigger that workflow. No tag or publication.
+
+432 @1825.187 independent review. 435 @1825.186 both TS and Rust at
+that SHA, default profile, 24 steps and three repetitions on two separate
+Boats: `ref,stress` and `size-l,wt-3,load-50`. Keep any partial results.
+Read the corrected stable report `79eb2d5bd6` for 502. Before 433 and
+434 require all four verified archives and payload comparisons against R7.
