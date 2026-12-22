@@ -4696,7 +4696,7 @@ places: the greeting write, the first request byte and the client EOF.
 
 ## 530. A new directory in an empty one is missed by a recursive read
 
-Blocking; beta.7 was withdrawn for it on 2026-12-22, about 75 minutes after
+Blocking; beta.7 was withdrawn for it on 2026-12-22, about 15 minutes after
 publishing. Found by the independent review (task 48f8a520), caused by 523.
 A test reads `data` recursively, `data/empty` is empty, and `mkdir
 data/empty/new` happens during the run. The run is accepted as a current
