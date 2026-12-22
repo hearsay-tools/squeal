@@ -4186,3 +4186,12 @@ consumer busy. This is a hypothesis, not a finding about that run.
 All six broad waits returned no verdict. Both later live and closed
 checks proved 3,000 current passes without another request. That does
 not cover the missing registration header or the seven missing pushes.
+
+### 516: no result
+
+The runner stopped the research task on a safety flag. No test result,
+patch or report was delivered. The worktree was clean at its baseline.
+No Boat created during the task was present on the account list at
+15:12 UTC. Do not retry the stopped experiment. The 515 hypothesis is
+unverified. Do not attribute the seven misses to one mechanism or weaken
+the rule that an unknown write outcome is not cancellation. Hold R9.
