@@ -106,3 +106,11 @@ The proposed `retry-untriggered-group` row is now [gh-359](../proposed/gh-359.md
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
+
+### Wave 161: a test's scratch files keep the checkpoint's verdict (the human, 2026-12-22, #382; brief `specifications/011-core/tasks/wave-161.md`; coordinator 7dfa75d0)
+
+Rust only: the human, 2026-12-22 (task 8e974372, 032 D13), "Do not fix TS now because we are about to replace it". The engine half, saving the scratch-writing test's own result, is row 032-526 on the beta board (coordinator 60735288's branch), taken by this coordinator.
+
+| Task | Status | Scope | Done when |
+|---|---|---|---|
+| 011-500 a newer revision that moves no covered file keeps the checkpoint's verdict (gh-382, [#382](https://github.com/hearsay-tools/squeal/issues/382)) | running (coordinator 7dfa75d0, 2026-12-22; claude opus high) | `tasks/wave-161.md`; amends 005 D1. `run --all --wait` in Rust ends without a verdict at any newer revision (`squeal-cli/src/run/selection.rs`, `wait`); `warmup` starts over. One beta change, after 032-526. | The brief's cases pass, each kept verdict failing before; the #382 fixture ends `warmup` and `run --all --wait` with exit 0, twice. |
