@@ -337,6 +337,7 @@ impl WorktreeEngine {
         let rev = batch.pass.revision();
         let changed = batch.changed();
         if batch.withdraws(&self.ledger) {
+            self.regrown = false;
             self.note_withdrawal()?;
         }
         let numbered = rev.number().is_some();

@@ -105,7 +105,7 @@ impl WorktreeEngine {
             .merge_shared(&mut self.ledger, |_| true, Some(&learned), &[])?;
         f.learned = Some(learned);
         if grew && self.state == State::Ready {
-            self.reconcile();
+            self.regrow();
         }
         Ok(())
     }

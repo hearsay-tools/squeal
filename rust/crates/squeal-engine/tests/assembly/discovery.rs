@@ -111,6 +111,8 @@ fn incremental_edit_only_fetches_readers_but_structure_and_settings_relist() {
 fn clean_completion_reuses_inventory_but_mid_run_edit_rejects_it() {
     let t = Scratch::new("terminal");
     let mut e = vitest(&t);
+    let lists = t.0.join("lists");
+    fs::write(&lists, "").unwrap();
     let file = e
         .status()
         .files
@@ -121,9 +123,11 @@ fn clean_completion_reuses_inventory_but_mid_run_edit_rejects_it() {
     e.request_forced(std::slice::from_ref(&file), 10000)
         .unwrap();
     assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
-    // The first Vitest run reports a new snapshot read. It must rekey;
-    // repeating the same observation must not invalidate the index again.
-    assert_eq!(calls(&t).len(), 35);
+    // The first Vitest run reports a new snapshot read. It must rekey, but
+    // only this file's walk can have changed: no new listing of the others.
+    // Repeating the same observation must not invalidate the index again.
+    assert_eq!(calls(&t), ["a.test.mjs"]);
+    assert_eq!(fs::read(&lists).unwrap(), b"");
     e.request_forced(std::slice::from_ref(&file), 10000)
         .unwrap();
     assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
@@ -139,6 +143,47 @@ fn clean_completion_reuses_inventory_but_mid_run_edit_rejects_it() {
     fs::remove_file(t.0.join("gate")).unwrap();
     assert_ne!(result(&mut e, 0).files[0].decision, Decision::Accepted);
     assert!(calls(&t).iter().any(|name| name == "a.test.mjs"));
+    e.shutdown().unwrap();
+}
+
+/// 032-525: a run's first runtime read used to list the whole worktree again
+/// before its result could be saved.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_new_runtime_read_rekeys_its_file_without_listing_the_others() {
+    let t = Scratch::new("grown");
+    let mut e = start(&t);
+    t.write("data.txt", "1");
+    t.write(
+        "a.test.mjs",
+        "import {it} from 'vitest'; import {readFileSync} from 'node:fs';
+it('a',()=>{readFileSync('data.txt')});",
+    );
+    ready(&mut e);
+    assert_eq!(calls(&t).len(), 35);
+    let lists = t.0.join("lists");
+    fs::write(&lists, "").unwrap();
+    let row = |e: &WorktreeEngine| {
+        let rows = e.status().files.into_iter();
+        rows.into_iter()
+            .find(|f| f.file.path == "a.test.mjs")
+            .unwrap()
+    };
+    let before = row(&e);
+    let file = std::slice::from_ref(&before.file);
+    e.request_forced(file, 10000).unwrap();
+    // The selected key never held data.txt, so it cannot carry the result.
+    assert_ne!(result(&mut e, 0).files[0].decision, Decision::Accepted);
+    assert_ne!(row(&e).key, before.key);
+    assert_eq!(calls(&t), ["a.test.mjs"]);
+    assert_eq!(fs::read(&lists).unwrap(), b"");
+    e.request_forced(file, 10000).unwrap();
+    assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
+    assert!(row(&e).current);
+    t.write("data.txt", "2");
+    assert!(!e.confirm_inputs(1000).unwrap());
+    ready(&mut e);
+    assert!(!row(&e).current);
     e.shutdown().unwrap();
 }
 

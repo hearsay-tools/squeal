@@ -37,11 +37,28 @@ impl WorktreeEngine {
         }
     }
 
+    /// The finished tier read inputs its key did not hold. Its files need new
+    /// keys, and this run may have extended their walks. Every other walk is
+    /// as true as it was for the index published a moment ago, so keep those
+    /// instead of listing the whole worktree again (032-525). Any reconcile,
+    /// withdrawal or restart before the scan starts takes that back.
+    pub(in crate::assembly) fn regrow(&mut self) {
+        self.reconcile();
+        let Some(f) = &self.flight else { return };
+        if let Some(part) = self.cache.get_mut(&f.part) {
+            for file in &f.files {
+                part.closures.remove(file);
+            }
+        }
+        self.regrown = true;
+    }
+
     pub(in crate::assembly) fn begin_scan(&mut self) {
+        let regrown = std::mem::take(&mut self.regrown);
         let changes = &self.invalidations;
         let mut cache = std::mem::take(&mut self.cache);
         let edit = self.kit.as_deref_mut().and_then(kit::KitTrace::pending);
-        if changes.is_empty()
+        if (changes.is_empty() && !regrown)
             || !changes.iter().all(incremental)
             || edit.is_some_and(|e| e.external() || changes.iter().any(|c| c.path != e.path))
         {

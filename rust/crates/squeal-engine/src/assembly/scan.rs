@@ -169,6 +169,11 @@ impl Scan {
                         None => Call::List(host.test_files(budget)?),
                     }
                 }
+                // Only new runtime inputs. The environment decides whether the
+                // published list and walks still hold.
+                Call::Begin if self.cache.contains_key(&self.part) => {
+                    Call::Environment(host.environment(budget)?)
+                }
                 Call::Begin => Call::List(host.test_files(budget)?),
                 Call::Invalidate(p) => {
                     let reply = take!(p);
