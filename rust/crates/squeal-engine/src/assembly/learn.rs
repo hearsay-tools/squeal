@@ -1,5 +1,23 @@
 //! Validate local ownership before merging observations into the next selection.
 use super::*;
+use crate::listing::Scratch;
+
+/// The row as evidence of inputs: without the paths that are the run's own.
+fn without(row: &Value, scratch: &Scratch) -> Value {
+    let own = TestFileRef::from_json(&row["testFile"]).and_then(|f| scratch.files.get(&f));
+    let (Some(own), Some(fields)) = (own, row.as_object()) else {
+        return row.clone();
+    };
+    let kept = |v: &&Value| v.as_str().is_none_or(|p| !own.contains_key(p));
+    let fields = fields.iter().map(|(name, v)| {
+        let v = match v.as_array() {
+            Some(paths) => Value::from(paths.iter().filter(kept).cloned().collect::<Vec<_>>()),
+            None => v.clone(),
+        };
+        (name, v)
+    });
+    Value::Object(fields.collect())
+}
 
 impl WorktreeEngine {
     /// Capture additions to `observed.<project>` even when no run report is pending.
@@ -74,10 +92,24 @@ impl WorktreeEngine {
         {
             return Ok(());
         }
+        // Not learned as an input, and no question to the key if it is gone when
+        // the run is judged. A git or disk error proves nothing, so every path
+        // stays an input and refuses the run.
+        let scratch = match (&f.launch, v["observed"].as_array()) {
+            (Some(launch), Some(rows)) => self
+                .listing
+                .scratch(&self.ledger, launch, rows)
+                .unwrap_or_default(),
+            _ => Scratch::default(),
+        };
+        if let Some(launch) = self.sibling.as_mut().and_then(|f| f.launch.as_mut()) {
+            launch.share(&scratch);
+        }
         let mut evidence = squeal_json::Object::new();
         for field in ["observed", "environmentObserved"] {
             if let Some(rows) = v.get(field) {
                 let selected = &f.files;
+                let mut kept = vec![];
                 for row in rows
                     .as_array()
                     .ok_or_else(|| io::Error::other("bad runtime observations"))?
@@ -93,8 +125,9 @@ impl WorktreeEngine {
                     if !valid {
                         return Err(io::Error::other("runtime observation outside selection"));
                     }
+                    kept.push(without(row, &scratch));
                 }
-                evidence.insert(field, rows.clone());
+                evidence.insert(field, kept);
             }
         }
         let learned = Value::Object(evidence);
@@ -104,6 +137,7 @@ impl WorktreeEngine {
             .keying
             .merge_shared(&mut self.ledger, |_| true, Some(&learned), &[])?;
         f.learned = Some(learned);
+        self.outcomes.own_scratch(f.sequence, scratch);
         if grew && self.state == State::Ready {
             self.regrow();
         }

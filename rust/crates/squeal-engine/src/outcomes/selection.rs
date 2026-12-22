@@ -1,5 +1,9 @@
 use super::{Ledger, PathId, TestFileRef, Value};
 use crate::keying::FileKey;
+use std::{
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+};
 
 /// Supplied only by the key index, never by a runner report. None names root.
 #[derive(Default)]
@@ -56,9 +60,25 @@ pub struct Selection {
     pub(super) inputs: Vec<PathId>,
     pub(super) remote: Option<String>,
     pub(super) listings: Listings,
+    /// Reported paths the run made itself, and has removed: never an input.
+    pub(super) scratch: HashSet<String>,
+    /// Those of which something is left, with what is left.
+    pub(super) left: HashMap<String, PathBuf>,
 }
 
 impl Selection {
+    /// Look now, not earlier: a run can leave what it made behind.
+    pub(super) fn settle_scratch(&mut self, root: &Path) {
+        let paths = std::mem::take(&mut self.left);
+        for (path, top) in paths {
+            if crate::listing::gone(root, &top) {
+                self.scratch.insert(path);
+            } else {
+                self.left.insert(path, top);
+            }
+        }
+    }
+
     /// All regular and absent file inputs of the key, including the test.
     pub fn new(file: TestFileRef, key: impl Into<String>, inputs: Vec<PathId>) -> Self {
         Self {
@@ -67,6 +87,8 @@ impl Selection {
             inputs,
             remote: None,
             listings: Listings::default(),
+            scratch: HashSet::new(),
+            left: HashMap::new(),
         }
     }
 

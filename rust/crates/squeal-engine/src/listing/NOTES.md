@@ -118,3 +118,94 @@ found, `whole` whether that is all of them.
 - Cost, 2,471 test files on 8 vCPUs, a recursive read of the root: none for
   2,500 directories with tracked files, 60 ms a pass for 2,500 ignored ones,
   0.35 s for 17,000. `full_pass_cost_with_a_recursive_read_of_the_root`.
+
+## The run's own scratch (032-526)
+
+A test may create, read and remove its own files in the worktree. They must
+not count as its inputs. Another process's write must. The runner reports
+calls, not success and not their order: `rewritten` is a path the run both
+read and wrote, `written` a directory it wrote, created or removed.
+`mkdir -p` on an old directory also reports it. So the report alone does not
+prove that a file was new.
+
+A path is scratch only when all three hold:
+
+1. **Nothing had that name when the run was sent.**
+2. One of the stable's rules. A: git ignores it and it lies below a `written`
+   directory. This covers a file a child process wrote, which the runner does
+   not see. B: the run reports it as `rewritten` and git does not track it. A
+   deleted tracked file is still tracked.
+3. **Nothing has that name when the run is judged**, after the completion
+   pass. The topmost part that was missing at 1 must be gone too: `tmp/f`
+   made in a new `tmp` needs `tmp` removed.
+
+**Evidence for 1.** `Listing::launch` reads the directories on disk in
+`send_prepared`, after the writer's claim and directly before the run is
+sent. A name is absent when a directory that was read to its end does not
+have the next part of it. Nothing else is proof. Git is silent about an empty
+directory, a directory of empty directories, a pipe, a socket and a device.
+The watcher's set has directories only, is rebuilt on a rearm, does not exist
+on macOS, and a loss empties its meaning. So neither is asked.
+
+What is not read proves nothing, so scratch there is refused:
+
+- below a link, a submodule, a nested checkout or `node_modules`
+- deeper than the entries of an ignored directory
+- a directory that cannot be opened, or with more than 4,096 entries
+- what is left after 200,000 entries or below 64 levels
+
+After a failed pass there is no evidence at all. Names compare without case.
+On macOS a name outside ASCII is never proved absent. A name that two files
+of one report claim, or that an overlapping run already reported, is nobody's
+scratch.
+
+**Evidence for 3.** `gone` looks at the disk. An error means present.
+
+**Cost.** One read per run sent. It blocks the engine thread of that worktree,
+as every pass does, so its steps and a refresh that waits for it are later by
+that time. It holds no store transaction and no lock another worktree or a
+hook's store read needs: the claim has committed before. A run that reports
+no reads and writes skips it: node:test, a process project, or Vitest and
+Jest with `observe.runtimeInputs` off.
+
+Release build, warm cache, median of 21 reads on a shared 16 CPU host at load
+10 to 15:
+
+| Directories | Entries | Read | git status with the engine's flags |
+|---|---|---|---|
+| 2,721 | 22,500 | 21 ms (20 to 29) | 56 ms |
+| 20,221 | 140,000 | 126 ms (119 to 179) | 340 ms |
+
+A bound above ends the read of that directory, or of the rest of the tree.
+Names below an unread directory are never scratch. Names in directories that
+were read keep their proof.
+
+**Not proved**, and accepted:
+
+- Who wrote the bytes the run read. Another process can write into the
+  run's new ignored directory, rewrite its scratch file, or create the same
+  name after its directory was read and before the run's own write. The
+  stable has the same limit.
+- An overlapping run that finishes later and wrote the same name. Its report
+  does not exist yet when the first one is judged.
+- A file created later under a scratch name does not re-key the result.
+  The stable has the same limit.
+- A file the run left behind but only wrote, never read. The report does not
+  name it, so nothing here sees it.
+
+**Still refused, on purpose:**
+
+- **A run that leaves its scratch behind. The stable saves it.** The next run
+  would find what this one left, so its result says nothing about the next
+  one. Example: a test expects no `marker`, then writes it. The user is told
+  "3 runs in a row left files behind that they had made (...)". With a fixed
+  name the next run usually settles it: the file then stood before the run.
+- A temporary file in a directory the test lists. The listing moves and
+  moves back, which looks the same as another process doing it. The stable
+  saves this case. The refusal of a reverted listing wins here.
+- A scratch path that already stood at launch, for example a fixed name that
+  every run rewrites, or a new file in an existing subdirectory of an ignored
+  directory. The stable saves these. Whether the run read the old bytes first
+  is unknown.
+- A routed guest's scratch: no launch evidence is taken for it.
+- An unignored file only a child process wrote. The stable refuses it too.

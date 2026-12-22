@@ -272,6 +272,8 @@ mod quiet;
 mod recovery;
 #[path = "assembly/reverted_inputs.rs"]
 mod reverted_inputs;
+#[path = "assembly/scratch.rs"]
+mod scratch;
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]

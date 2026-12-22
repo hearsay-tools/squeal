@@ -184,3 +184,53 @@ fn a_skip_without_a_known_test_is_not_a_file_pass_and_a_remote_runtime_row_is_no
     );
     assert_eq!(t.run(2, &reported).decision, Decision::UnprovedRemote);
 }
+
+/// The scheduler says which run is the last.
+#[test]
+fn the_last_refusal_names_the_file_and_why() {
+    let mut t = Tree::new("given-up");
+    let observed = |field: &str, path: &str| {
+        let row = object! {"testFile"=>file().json(), "paths"=>array![],"directories"=>array![]};
+        with(pass(), "observed", array![with(row, field, array![path])])
+    };
+    let last = |t: &mut Tree, seq: u64, report: &Value, key: Option<&str>| {
+        t.start(seq);
+        t.out.last_tries(seq, [file()].into());
+        let report = Completion::Report(report);
+        match key {
+            Some(key) => t.settle(seq, report, |_| Some(Current::local(key))),
+            None => t.finish(seq, report),
+        }
+        .files
+        .remove(0)
+    };
+    let rewrote = observed("rewritten", "helper");
+    assert_eq!(last(&mut t, 1, &pass(), None).decision, Decision::Accepted);
+    for seq in 2..6 {
+        assert!(t.run(seq, &rewrote).states.is_empty());
+    }
+    // A key that moved meanwhile: the file has no result at the new one yet.
+    assert!(last(&mut t, 6, &rewrote, Some("other")).states.is_empty());
+    for (seq, report, reason) in [
+        (
+            7,
+            &rewrote,
+            "inputs changed during 3 runs in a row (helper)",
+        ),
+        (
+            9,
+            &observed("paths", "new"),
+            "3 runs in a row read paths no earlier run had read (new)",
+        ),
+    ] {
+        let out = last(&mut t, seq, report, None);
+        assert_eq!(out.decision, Decision::Unstable);
+        assert!(out.states.iter().any(|s| s.check == Check::File));
+        for state in &out.states {
+            assert_eq!(state.outcome, Outcome::Unknown);
+            assert_eq!(state.summary.as_ref().unwrap().to_string_lossy(), reason);
+        }
+        assert_eq!(t.known().key, None);
+        assert_eq!(t.run(seq + 1, &pass()).decision, Decision::Accepted);
+    }
+}

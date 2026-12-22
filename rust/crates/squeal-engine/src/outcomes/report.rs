@@ -2,6 +2,7 @@
 //! result (or a file-ended event), is the adapter's completion certificate.
 use super::*;
 use squeal_json::JsString;
+use std::collections::BTreeSet;
 
 pub(super) struct Report<'a> {
     pub end: End,
@@ -193,6 +194,55 @@ impl<'a> Report<'a> {
         self.files.values().any(|e| e.completed)
     }
 
+    /// Why three runs in a row gave no result, with the files this run knows of.
+    /// The stable's words, but for files left behind: it saves those. A moved listing or environment names none.
+    pub fn refusal(
+        &self,
+        s: &Selection,
+        ledger: &Ledger,
+        moved: &HashSet<PathId>,
+        epoch: u64,
+    ) -> String {
+        let row = self.files.get(&s.file).and_then(|row| row.observed);
+        let reported = |field| {
+            let paths = row.and_then(|row| row.get(field)?.as_array());
+            let paths = paths.into_iter().flatten().filter_map(Value::as_str);
+            paths
+                .filter(|p| !s.scratch.contains(*p) && !s.left.contains_key(*p))
+                .map(str::to_owned)
+        };
+        let inputs = s.inputs.iter();
+        let changed: BTreeSet<_> = inputs
+            .filter(|&&p| moved.contains(&p) || ledger.moved_at(p).is_none_or(|e| e > epoch))
+            .filter_map(|&p| ledger.paths().require(p).ok())
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .chain(reported("rewritten"))
+            .collect();
+        let unread: BTreeSet<_> = reported("paths")
+            .filter(|p| {
+                let id = ledger.paths().lookup(p.as_bytes());
+                id.is_none_or(|id| !s.inputs.contains(&id))
+            })
+            .collect();
+        let (reason, paths) = if changed.is_empty() && unread.is_empty() && !s.left.is_empty() {
+            let left = s.left.values().map(|p| p.to_string_lossy().into_owned());
+            (
+                "3 runs in a row left files behind that they had made",
+                left.collect(),
+            )
+        } else if changed.is_empty() && !unread.is_empty() {
+            ("3 runs in a row read paths no earlier run had read", unread)
+        } else {
+            ("inputs changed during 3 runs in a row", changed)
+        };
+        let shown: Vec<_> = paths.iter().take(3).map(String::as_str).collect();
+        match paths.len() - shown.len() {
+            0 if shown.is_empty() => reason.into(),
+            0 => format!("{reason} ({})", shown.join(", ")),
+            more => format!("{reason} ({} and {more} more)", shown.join(", ")),
+        }
+    }
+
     pub fn decide(
         &self,
         out: &mut FileOutcome,
@@ -263,7 +313,8 @@ impl Evidence<'_> {
     /// A newly observed input needs a new key and another run. A directory
     /// read needs matching keyed observations on both sides of the run, a
     /// recursive one of each directory it can reach too. A guest's tree was
-    /// proven before `Report::decide` compared its machine.
+    /// proven before `Report::decide` compared its machine. The run's own
+    /// scratch is no input: it says nothing about the key.
     fn covered(
         &self,
         ledger: &Ledger,
@@ -276,10 +327,12 @@ impl Evidence<'_> {
             return Some(true);
         }
         let inputs: HashSet<_> = selected.inputs.iter().copied().collect();
+        let own = |p: &str| selected.scratch.contains(p);
         let named = |v: &Value| {
-            v.as_str()
-                .and_then(|p| ledger.paths().lookup(p.as_bytes()))
-                .is_some_and(|p| inputs.contains(&p))
+            v.as_str().is_some_and(|p| {
+                let id = ledger.paths().lookup(p.as_bytes());
+                own(p) || id.is_some_and(|id| inputs.contains(&id))
+            })
         };
         if !environment.iter().all(named) {
             return Some(false);
@@ -300,11 +353,13 @@ impl Evidence<'_> {
                 && v["directories"]
                     .as_array()?
                     .iter()
-                    .all(|read| read.as_str().is_some_and(held))
+                    .all(|read| read.as_str().is_some_and(|dir| own(dir) || held(dir)))
                 && optional(v, "recursive")?
                     .iter()
-                    .all(|read| read.as_str().is_some_and(tree))
-                && optional(v, "rewritten")?.is_empty(),
+                    .all(|read| read.as_str().is_some_and(|dir| own(dir) || tree(dir)))
+                && optional(v, "rewritten")?
+                    .iter()
+                    .all(|p| p.as_str().is_some_and(own)),
         )
     }
 }

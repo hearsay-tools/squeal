@@ -24,7 +24,7 @@ pub(super) enum Entry {
     Other,
 }
 
-const FLAGS: OFlags = OFlags::RDONLY
+pub(super) const FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
     .union(OFlags::CLOEXEC)
     .union(OFlags::NOFOLLOW);

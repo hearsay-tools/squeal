@@ -10,6 +10,7 @@ pub use selection::*;
 pub use state::*;
 
 use crate::{
+    listing::Scratch,
     paths::PathId,
     revision::{Batch, Candidate, Content, Ledger, Source, Trigger},
 };
@@ -19,12 +20,17 @@ use squeal_store::repos::TestFileRef;
 use std::{
     collections::{HashMap, HashSet},
     io,
+    path::PathBuf,
 };
 
 struct Flight {
     run: Provenance,
     epoch: u64,
     files: Vec<Selection>,
+    /// Where to look for what the run left behind.
+    root: PathBuf,
+    /// Files the scheduler offers no more if this run is refused too.
+    last: HashSet<TestFileRef>,
 }
 
 type Id = (String, PathId);
@@ -146,6 +152,8 @@ impl Outcomes {
                 run,
                 epoch: ledger.epoch(),
                 files,
+                root: PathBuf::new(),
+                last: HashSet::new(),
             },
         );
         Ok(())
@@ -157,6 +165,25 @@ impl Outcomes {
             selected.remote = machines.get(&selected.file).cloned();
         }
     }
+
+    /// Only after the listing proved these paths absent at launch. `finish`
+    /// looks if the run has left any of them behind.
+    pub(crate) fn own_scratch(&mut self, seq: u64, mut scratch: Scratch) {
+        let flight = self.active.get_mut(&seq).unwrap();
+        for selected in &mut flight.files {
+            selected.left = scratch.files.remove(&selected.file).unwrap_or_default();
+        }
+        flight.root = scratch.root;
+    }
+
+    /// The files whose refusal ends their runs (`Scheduler::last_try`). It must
+    /// then say why. The scheduler alone counts.
+    pub fn last_tries(&mut self, seq: u64, files: HashSet<TestFileRef>) {
+        if let Some(flight) = self.active.get_mut(&seq) {
+            flight.last = files;
+        }
+    }
+
     /// Consume the one terminal reply. A failed disk read leaves the flight
     /// intact: retry with the same report, or settle it explicitly as lost.
     pub fn finish(
@@ -216,12 +243,15 @@ impl Outcomes {
         };
         let flight = self.active.remove(&seq).unwrap();
         let mut files = Vec::new();
-        for (s, id) in flight.files.into_iter().zip(ids) {
+        for (mut s, id) in flight.files.into_iter().zip(ids) {
+            s.settle_scratch(&flight.root);
             let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);
             let mut out = FileOutcome::new(&s, id.1);
             if self.running.get(&id) == Some(&seq) {
                 self.running.remove(&id);
-                if let Some(now) = current(&s.file).filter(|now| now.key == s.key) {
+                let now = current(&s.file);
+                let rekeyed = now.as_ref().is_some_and(|now| now.key != s.key);
+                if let Some(now) = now.filter(|now| now.key == s.key) {
                     out.decision = if s.inputs.iter().any(|&p| {
                         moved.contains(&p)
                             || ledger.moved_at(p).is_none_or(|epoch| epoch > flight.epoch)
@@ -241,6 +271,11 @@ impl Outcomes {
                             fingerprint: None,
                         });
                     }
+                }
+                let refused = matches!(out.decision, Decision::Stale | Decision::Unstable);
+                if refused && !rekeyed && flight.last.contains(&s.file) {
+                    let reason = reply.refusal(&s, ledger, &moved, flight.epoch);
+                    out.give_up(previous, reason, &self.roots);
                 }
             }
             files.push(out);

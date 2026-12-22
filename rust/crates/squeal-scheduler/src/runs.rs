@@ -147,6 +147,13 @@ impl Scheduler {
         None
     }
 
+    /// Is this the last run of the file if it reports `Unstable`?
+    pub fn last_try(&self, run: RunId, id: FileId) -> bool {
+        self.files
+            .get(&id)
+            .is_some_and(|e| e.phase == Phase::Running(run) && e.spent(1))
+    }
+
     /// Close a run once. Missing or contradictory evidence never marks a file settled.
     /// The caller checks key and input stability before passing `Accepted` (032-53).
     pub fn finish(
@@ -196,10 +203,10 @@ impl Scheduler {
                 Some(Report::Unstable) => {
                     entry.discards += 1;
                     entry.refused += 1;
-                    if entry.discards < 3 && entry.refused < REFUSED {
-                        Phase::Queued
-                    } else {
+                    if entry.spent(0) {
                         Phase::Unknown
+                    } else {
+                        Phase::Queued
                     }
                 }
                 None if split => {
@@ -221,5 +228,12 @@ impl Scheduler {
             }
         }
         true
+    }
+}
+
+impl Entry {
+    /// Would `more` refusals leave no run?
+    fn spent(&self, more: u8) -> bool {
+        self.discards + more >= 3 || self.refused + more >= REFUSED
     }
 }
