@@ -2125,3 +2125,16 @@ exit. That is not proof of a successful stop. In candidate 5, capture
 both worktrees' stop markers before and after each stop separately from
 provider markers and registry metadata. Keep the primary teardown free
 of hooks that could restart A. Check 475 before drawing conclusions.
+
+### 474 focused result
+
+Staged `ad0b822e32` from `dedd31ca42` on `23e138a1d6`. Both Node orders
+reproduced the direct refusal before the change. Each passed all eight
+new admission cases and eleven related cases with the repair. The direct
+request succeeded once. The CLI controls returned 0/0/0 with three stop
+marks and a free lifetime lock, including one middle request sent during
+observed sibling cleanup on each Node version. Calls outside the window
+are not evidence for the overlap. No RPC retries. Formatting, strict
+Clippy and the CLI build passed. No Squeal daemon was validating the
+staged tree. Require the joined checks and measured `wt-3` at the new
+stamp. The separate offline stop in 475 is still open.
