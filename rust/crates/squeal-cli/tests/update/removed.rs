@@ -213,14 +213,16 @@ fn a_removed_linked_worktree_is_named_and_retired_with_its_clone() {
     let version = ok(clone.cmd(&clone.main, &launcher).arg("--version"));
     assert_eq!(version.trim_end(), expected);
     ok(clone.cmd(&clone.main, &launcher).arg("start"));
-    let status = ok(clone.cmd(&clone.main, &launcher).args([
-        "status",
-        "--json",
-        "--wait",
-        "30000",
-        "a.test.mjs",
-    ]));
-    let _ = clone.cmd(&clone.main, &launcher).arg("stop").output();
+    let status = clone
+        .cmd(&clone.main, &launcher)
+        .args(["status", "--json", "--wait", "30000", "a.test.mjs"])
+        .output();
+    let stop = clone.cmd(&clone.main, &launcher).arg("stop").output();
+    let status = status.unwrap();
+    assert!(status.status.success(), "{status:?}, stop: {stop:?}");
+    let stop = stop.unwrap();
+    assert!(stop.status.success(), "{stop:?}");
+    let status = String::from_utf8(status.stdout).unwrap();
     assert_eq!(
         squeal_json::parse(&status).unwrap()["selection"]["result"],
         "pass",
@@ -228,76 +230,142 @@ fn a_removed_linked_worktree_is_named_and_retired_with_its_clone() {
     );
 }
 
-// A registration that changes after the listing refuses the confirmed
-// cutover, and nothing switches.
+// Only stdin belongs on the terminal. Losing the final PTY read on close
+// must not discard the updater's diagnostic. Signal Rust at the prompt so
+// it can register and inspect the new sibling before authorizing the switch.
+const PROMPT: &str = "Stop all listed daemons and switch installations? [y/N] ";
+const CONFIRM: &str = r#"
+import os, pty, select, subprocess, sys, time
+master, slave = pty.openpty()
+with open('listing', 'wb') as listing:
+    child = subprocess.Popen([sys.argv[1], 'update', '--rollback'],
+                             stdin=slave, stdout=listing, stderr=subprocess.PIPE)
+os.close(slave)
+try:
+    prompt = sys.argv[2].encode()
+    seen = b''
+    deadline = time.monotonic() + 60
+    while seen != prompt:
+        left = deadline - time.monotonic()
+        if left <= 0 or not select.select([child.stderr], [], [], left)[0]:
+            raise TimeoutError('no confirmation prompt')
+        data = os.read(child.stderr.fileno(), len(prompt) - len(seen))
+        if not data:
+            raise RuntimeError(f'EOF before confirmation, status {child.poll()}')
+        seen += data
+        if not prompt.startswith(seen):
+            raise RuntimeError(f"unexpected prompt: {seen!r}")
+    os.write(1, b'?')
+    if os.read(0, 1) != b'y':
+        raise RuntimeError('confirmation cancelled')
+    os.write(master, b'y\n')
+    code = child.wait(timeout=90)
+    _, tail = child.communicate(timeout=5)
+    sys.stderr.buffer.write(tail)
+    print(code)
+finally:
+    if child.poll() is None:
+        child.kill()
+        child.wait()
+    os.close(master)
+"#;
+
+// Pin the server and each active engine, not the changing trace counters.
+fn registrations(
+    s: &Scratch,
+    owner: &socket::Pong,
+    report: &str,
+    paths: &[&Path],
+    gone: &Path,
+) -> (i64, Vec<String>) {
+    let end = Instant::now() + Duration::from_secs(5);
+    let stats = socket::call(s, owner, &Request::Stats, end)
+        .unwrap()
+        .unwrap();
+    let pid = stats["pid"].as_i64().unwrap();
+    assert_eq!(Clone::listed(report).len(), paths.len() + 1, "{report}");
+    for path in std::iter::once(s.common_dir()).chain(paths.iter().copied()) {
+        let suffix = if path == gone { REMOVED } else { "" };
+        let line = format!(
+            "  native clone daemon PID {pid}: {}{suffix}",
+            path.display()
+        );
+        assert!(report.lines().any(|l| l == line), "{line}: {report}");
+    }
+    let roots = stats["roots"].as_array().unwrap();
+    assert_eq!(roots.len(), paths.len());
+    let tokens = paths
+        .iter()
+        .map(|path| {
+            let id = squeal_store::layout::worktree_id_of_real_path(path.to_str().unwrap());
+            let row = roots.iter().find(|r| r["worktree"] == id.as_str()).unwrap();
+            assert_eq!(row["phase"], "active");
+            row["registration"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    (pid, tokens)
+}
+
 #[test]
 fn a_changed_inventory_after_confirmation_refuses() {
+    use std::io::{Read, Write};
+    use std::process::Stdio;
     if !has_node() {
         return;
     }
     let tmp = temp();
     let home = tmp.path();
-    let (clone, _live, _gone, launcher) = removed_sibling(home);
+    let (clone, live, gone, launcher) = removed_sibling(home);
     let installed = fs::read(&launcher).unwrap();
+    let current = home.join("native/current");
+    let target = current.read_link().unwrap();
     let third = clone.linked("third");
-    let out = clone
+    let s = Scratch::open_live_in(&clone.main, Some(home.join("run"))).unwrap();
+    let owner = socket::ping(&s, Instant::now() + Duration::from_secs(5)).unwrap();
+    assert_eq!(owner.lifecycle, socket::Lifecycle::Ready);
+    let paths = [clone.main.as_path(), &live, &gone, &third];
+    let listed = clone.check();
+    let (pid, initial) = registrations(&s, &owner, &listed, &paths[..3], &gone);
+    let mut wrapper = clone
         .cmd(home, "python3")
-        .args([
-            "-c",
-            r#"
-import errno, os, pty, select, subprocess, sys, time
-squeal, third = sys.argv[1], sys.argv[2]
-master, slave = pty.openpty()
-child = subprocess.Popen([squeal, 'update', '--rollback'], stdin=slave, stderr=slave)
-os.close(slave)
-# None: nothing before the deadline. b'': the output ended, which Linux
-# reports as EIO and macOS as an empty read.
-def chunk(deadline):
-    ready, _, _ = select.select([master], [], [], max(0.0, deadline - time.monotonic()))
-    if not ready:
-        return None
-    try:
-        return os.read(master, 4096)
-    except OSError as e:
-        if e.errno != errno.EIO:
-            raise
-        return b''
-seen = b''
-deadline = time.monotonic() + 60
-while b'[y/N]' not in seen:
-    data = chunk(deadline)
-    if not data:
-        child.kill()
-        why = 'the deadline passed' if data is None else 'the output ended'
-        sys.stderr.write('no confirmation prompt: ' + why + '\n' + seen.decode(errors='replace'))
-        sys.exit(3)
-    seen += data
-subprocess.run([squeal, 'start'], cwd=third, check=True)
-os.write(master, b'y\n')
-code = child.wait(timeout=90)
-deadline = time.monotonic() + 5
-while True:
-    data = chunk(deadline)
-    if not data:
-        break
-    seen += data
-sys.stdout.write(seen.decode(errors='replace'))
-sys.exit(code)
-"#,
-            BIN,
-            third.to_str().unwrap(),
-        ])
-        .output()
+        .args(["-c", CONFIRM, BIN, PROMPT])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap();
-    let text = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(out.status.code(), Some(1), "{text}{out:?}");
-    assert!(
-        text.contains("daemon inventory changed; check again"),
-        "{text}"
+    let mut prompt = [0];
+    if wrapper
+        .stdout
+        .as_mut()
+        .unwrap()
+        .read_exact(&mut prompt)
+        .is_err()
+    {
+        panic!("no prompt: {:?}", wrapper.wait_with_output().unwrap());
+    }
+    assert_eq!(prompt, *b"?");
+    ok(clone.cmd(&third, BIN).arg("start"));
+    let changed = clone.check();
+    let (changed_pid, active) = registrations(&s, &owner, &changed, &paths, &gone);
+    assert_eq!(changed_pid, pid);
+    assert_eq!(active[..3], initial);
+    wrapper.stdin.take().unwrap().write_all(b"y").unwrap();
+    let out = wrapper.wait_with_output().unwrap();
+    assert!(out.status.success(), "PTY wrapper failed: {out:?}");
+    assert_eq!(out.stdout, b"1\n", "updater exit: {out:?}");
+    assert_eq!(
+        String::from_utf8(out.stderr).unwrap(),
+        "squeal update: daemon inventory changed; check again\n"
     );
+    assert_eq!(fs::read_to_string(home.join("listing")).unwrap(), listed);
     assert_eq!(fs::read(&launcher).unwrap(), installed);
-    assert!(home.join("native/current").is_symlink());
-    assert!(clone.check().contains(REMOVED));
+    assert_eq!(current.read_link().unwrap(), target);
+    assert_eq!(clone.check(), changed);
+    assert_eq!(
+        registrations(&s, &owner, &changed, &paths, &gone),
+        (pid, active)
+    );
 }
 
 // Without a safe read of the row that proves it, the updater refuses with
