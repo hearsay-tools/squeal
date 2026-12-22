@@ -2049,3 +2049,25 @@ a fresh startup and actual measured Rust stress, not just focused checks.
 finished 18 sessions with all 144 pushes correct. The second CLI stop
 failed, after the 420-second idle sample. Neither the successful Stop
 hooks nor the two successful CLI stops prove retirement. 473 remains open.
+
+## 474. Stop during background expiry
+
+Use /worker. Repair 473 on `23e138a1d6`. Both Node orders on this tree
+and `529546820a` reproduced serial stop exits 0/1/0 with a held sibling
+consumer cleanup. Unregister returned Busy and left the middle registration
+active. The original trace is unknown. First correction, daemon only.
+
+Start at `squeal-daemon/src/service/registry.rs` unregister admission.
+Distinguish a supervisor expiry reservation in `hooks/{expiry,fence}.rs`.
+Before mutation only, let the same active registration wait briefly for
+that reservation, outside the map lock within the original deadline.
+Revalidate identity and all fences. No other change to lifecycle exclusion,
+foreground refusal, transport, CLI, timing budgets or cleanup. No retry of
+any RPC. Check dead-root sweep behavior. Own these files, service notes
+and focused service tests. Request any crossing or contract conflict first.
+
+Require red then green: actual sibling cleanup blocks admission, release
+permits 0/0/0 with all marks and clone exit. Test deadline, foreground
+Busy, replacement, shutdown and failure. No leaked slot or identity
+transfer. Run both Node orders, fmt, strict Clippy and 473's CLI control.
+Coordinator owns `@hooks` and `@scheduler`, including `wt-3` and stress.
