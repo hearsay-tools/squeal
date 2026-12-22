@@ -4544,6 +4544,19 @@ recursive read, fail on candidate 9 and pass; a file added below the listed
 directory during the run is still refused, also when it is reverted; the
 crate's tests, fmt and strict Clippy pass on Boat.
 
+### 523 result
+
+Fixed in `8d26db0af5` on candidate 9, pushed as `cand/0.2.0-beta.7-r11`.
+Wider than the lead: a local flat `readdir` was never saved either, because
+a quiet local run ends in `verify_tier`, which leaves the epoch alone while
+the listing proof demanded a later one. Containers lost their listings when
+the current key was rebuilt. On candidate 9 the new tests got `Stale,
+Unstable, Unstable`; now `Stale, Accepted`. A file added, or added and
+removed, below a listed directory during the run is still refused, local
+and routed. On Boat: all squeal-engine tests including ignored ones, 59
+squeal-daemon journal and inventory tests, fmt and strict Clippy pass.
+No real guest or Docker in these tests. Rewritten reads: row 526.
+
 ## 524. Correct the Cezar check driver
 
 Use /worker. Shape: finish. 2026-12-22. Same isolation as 522, private copy
@@ -4572,3 +4585,14 @@ budget. No longer budget, no weaker freshness or once-only rule.
 Stable 0.1.812 on the same tree is the comparison. Done when a test shows a
 saved failure delivered on the next batch during an active run in a large
 worktree, failing on candidate 9.
+
+## 526. Save the result of a test with scratch files inside the repository
+
+Found by 523, not fixed there. A test that creates and removes an ignored
+directory inside the repository (`mkdtempSync('scratch-')`), reads a file a
+child process wrote there, or writes a temporary file into a tracked
+directory it lists, never gets a saved result in Rust. The stable saves it
+after one run: it counts only files git tracks as rewritten and leaves the
+run's own scratch out of the inputs (`scratchOf`, `trackedRewrites`).
+Seams: `squeal-engine/src/outcomes/report.rs`, `covered`. Also tell the
+user when a file is given up, as the stable does.
