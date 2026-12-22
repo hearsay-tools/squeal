@@ -4218,3 +4218,22 @@ counters. Distinguish attempted output from delivery. Preserve raw results
 and both SHAs. Own only `research/beta-7-delivery-counts.md` and this run's
 results and trend entries. Do not integrate the diagnostic ref. No
 production change or waiver, even on a clean run.
+
+### 517 dispatch
+
+Decision 70707, 2026-12-22: “Include lead-in (recommended)”. Run one
+`load-50` pair before the single `stress` pair. The unchanged R9 scheduler
+alternates which implementation starts each cell. With stress alone a TS
+failure would end the run before Rust. Keep every failure and mark any
+unrun legs. No second attempt. Worker `5e619e30` owns this diagnostic.
+
+The local Rust ref is a direct child of R9 with 49 aggregate counters
+per receipt book. Passive Stats snapshots do not establish event order
+or show that a user received a message. The full-index diff SHA256 is
+`005ddcf2daafc12f778a9b1683e9a61187d086dd3058118df182a414e5cc8de7`.
+The 29 harness files match R9. Do not ship or merge this ref.
+
+```sh
+export GIT_NO_REPLACE_OBJECTS=1
+bench/boat-run.sh --ref 590d00a501afe8b07e31dfb26066639193de36ab --rust 1efeab21604714beb31d79eabeea3a43fc509785 --profile default --cells load-50,stress --steps 24 --repeat 1
+```
