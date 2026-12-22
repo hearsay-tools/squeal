@@ -3424,6 +3424,24 @@ version promises a source wait will bypass these delays. Do not infer a
 stable result, an exact trigger or intervention-free completion. Hold the
 push for disposition. No retry or exception from 59498 or 62579.
 
+### Candidate 7 installed result
+
+[433 R7](../research/beta-7-package-r7.md), `f54be85196`, **FAIL**.
+All 15 driver processes exited zero. The actual A repair wait after the
+post-edit kill exited 3 at 60.007 s. Its pass arrived 2.593 s late and
+was delivered once. Compare to 502 before deciding. Neither ordinary nor
+external waiter control here proved overlap. Both delayed Fast controls
+proved Pending before send. The A-only restart met 48304. The offline
+stops released both guests and neither produced a false pass.
+
+In the separate drop both roots reported failures and recoveries before
+waits. Two original runners remained at release +145 s on two connections.
+Through +135 s the old node:test process added one user tick and 16 pairs
+of eight-byte reads and writes. No observed old test work, children or
+storage transfer. This supports 59498 for idle retention and missing
+sharing only. It does not show safe reuse or a bound on exit. The single
+sandbox was deleted.
+
 ## 502. Stable post-edit loss control
 
 Use /researcher. Decision 62929, 2026-12-22: “Compare stable first”.
