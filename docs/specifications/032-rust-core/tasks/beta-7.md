@@ -3342,3 +3342,22 @@ before the first store ping on Node 22 in both worktrees left no writers
 or fixture homes. An initial setup lacked Git metadata and stopped before
 the installer. The worker restored the exact checkout. Squeal status twice
 timed out before listing tests, last revision 6, exit 3. No Darwin claim.
+
+### Candidate 7 stress and live check
+
+[435](../../../../bench/results/2026-12-22-ts-a9ea7ce8727c-vs-rust-a9ea7ce8727c-default-AMD-EPYC-2/INCOMPLETE.md)
+failed. All six reference legs passed, TS 91 and Rust 90. All six Rust
+stress starts settled without Busy. All 48 break and repair notifications
+matched. The six broad edits matched 493, but none had a verdict at five
+minutes. Current passes: 399/404/204/404/204/204 of 500. TS stress did
+not run on this candidate.
+
+Unlike Rust candidate 6, the live check after another 120 seconds also
+failed. It stopped on `wt5/m0`, pending in the same revision 19 selection.
+The last sample before shutdown showed wt5 still pending, execution count
+up from 204 to 404. After all six successful CLI stops the closed copies
+proved 3,000 current passes and 21,000 checks with matching candidate 6
+keys and intact stores. No new test request. This does not prove the work
+finished before shutdown. The TS comparisons lost daemons before the
+live check. Keep both failures. Asked the operator about the scope of
+58756. No R7 retry or change to the scoring rules.
