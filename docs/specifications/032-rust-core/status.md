@@ -310,6 +310,9 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-22, the human (task `8e974372`, decision 48304): “Defer both restart cases”. D15 applies the same narrow opt-in beta.7 notification delay when restarting only the worktree engine. [398](tasks/beta-7.md#first-fix-after-publication) must fix both first after publication. “Approve test-only fix” authorizes [468](tasks/beta-7.md#468-recorded-store-on-macos) only, not a change to the updater or a CI waiver.
 
+- 2026-12-22, the human (task `8e974372`, decision 54157): “Approve test/CI fixes” for the [fifth portability round](tasks/beta-7.md#candidate-6-checks), 484–485. “Disclose and test 9.39.5” for managed lint, D15. No CI or review waiver.
+- 2026-12-22, the human (task `8e974372`, decision 54390): “Allow one Busy-only read”. D15 limits [486](tasks/beta-7.md#486-one-pinned-settle-observation) to pinned passive settlement telemetry. Keep both failed Rust stress runs.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).

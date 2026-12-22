@@ -2533,3 +2533,95 @@ to 90. No 15-point score drop. PostToolBatch p95 rose from 237 to 1,073 ms
 in `size-l`, 166 to 561 ms in `wt-3` and 224 to 458 ms in `load-50`.
 No hook exceeded 2 s. Keep the failed stress result separate. The two
 schedules used independent builds and machines. No rerun or release.
+
+## Candidate 6 checks
+
+2026-12-22, decisions 54157 and 54390. One further test portability
+round (fifth, 484–485), not another product repair. Stage on `2587570c8b`
+(candidate 5 plus 481 and its independent review). No change to shipping
+code, deadlines, test expectations or measured work. First correction to
+the settle observer (486). Require real macOS CI. Neither failed stress
+run captured its frame. Neither is reclassified or rerun.
+
+Repeat the candidate 5 gates on the new exact commit. Use `-r6` instead
+of `-r5` in the review and evidence filenames. Verify all payloads against
+candidate 5. Require a fresh independent 432 verdict covering all five
+reviews and these changes. Require full CI, Rust, parity, private scan and
+bundles. Run 435 with the **new harness** and matching source on both legs;
+report every Busy separately, including on failure. Retain the controls
+and failed scorecards. For 433 require positive remote lists and active
+registrations, not a startup line. Distinguish cold registration, waiter
+admission and actual delivery. Recheck offline stop, switch and rollback.
+
+434: decision 54157 permits a separate managed fixture with ESLint **9.39.5**.
+Keep pnpm 12.30.1, the 44164 isolation and cleanup limits, and every other
+candidate 5 requirement. Pin and verify the actual installed version.
+Run Node 22.19.0 first, then 26.13.0 only after complete cleanup. Require
+actual lint findings and recovery alongside tests and complexity. Disclose
+[the 9.39.1 failure](../research/beta-7-floor-lint.md) on the floor even
+if this succeeds. No loader, provider identity or key changes.
+
+## 484. Status relay and last-second publication
+
+Use /worker. Repair only `rust/crates/squeal-cli/tests/status_wait/`.
+Read D2, D15, [477](../research/beta-7-macos-status.md) and [B2](../reviews/beta-7-r5.md).
+Make accepted streams blocking before cloning, not the listener. Preserve
+shutdown and report the first error. Prove real requests and replies at
+all six cuts, including with inherited nonblocking mode. Keep the movement
+and freshness assertions.
+
+Separately, for the direct pace case prove body entry before starting the
+timed wait. Record release and consumption outside the watched tree and
+bracket publication of the exact new key with read-only evidence through
+child exit. Keep the primer, direct CLI, 1950 ms release, 2500 ms wait,
+settled pass, 3 s cap and late-result negative. Distinguish an uncertain
+bracket from late publication and a missed read. No production probes,
+retries or timer relaxation. Run focused status controls on both Nodes.
+Report any product failure instead of adjusting around it.
+
+## 485. Darwin rollback and inventory refusal
+
+Use /worker. Repair only `.github/workflows/rust.yml` and
+`rust/crates/squeal-cli/tests/update/removed.rs`. Read D2, D15,
+[478](../research/beta-7-macos-update.md) and [B1](../reviews/beta-7-r5.md).
+In the macOS job supply only the pinned watcher to the checkout CLI from
+an isolated frozen production install without scripts. Prove native import
+and subscription there before Cargo tests. No root install, tsx, added
+permissions, cache dependency, manifest or lock edits. Require prerequisites
+including Python PTY and Node. Prove no other guarded packer tests activate.
+
+Keep terminal stdin. Read stderr through the prompt and EOF independently,
+distinguish wrapper failure from child exit, and require the exact refusal
+and preserved inventory and launcher after the third registration. Retain
+bounds, unreadable-root refusal, replacement protection, WAL checks,
+restored TS pass and cleanup. Exercise the isolated install and removed
+suite on both Nodes. Check workflow syntax. Linux does not certify Darwin.
+
+## 486. One pinned settle observation
+
+Use /worker. Repair only `bench/bridge.mjs`, `bench/paired-start.mjs`,
+focused helpers under `bench/`, `bench/README.md` and `test/bench/`.
+Read D9, D15, [472](../research/beta-7-stats.md) and [432](../reviews/beta-7-r5.md).
+Use the unchanged staged socket client's `exchange` and `liveEndpoint`.
+Only a Rust settle poll's passive tag 7 observation, already server-pinned,
+may read once more after exactly `[1,pinnedServer,false,0]` on matching
+Ready. Record the refusal separately even on failure. Same endpoint,
+clone, version and pins. Share original wall and monotonic 5 s deadlines
+and remaining 300 s settle budget. Revalidate owner and every registration.
+No replay of CLI, hooks, votes or workload. All other reads stay strict.
+
+Prove five synchronized completions with a deterministic socket fixture,
+CLI and frame counts, valid recovery, cleanup and rejection on second Busy,
+bootstrap, malformed or missing response, other refusal, mismatched pin,
+changed sibling, owner error and expiry. Both Nodes, including staged
+import. No shim, daemon, scoring, workload or results edits. No benchmark.
+
+## 487. Candidate 6 early challenge
+
+Use /researcher. Independently challenge 484–486 against D2, D9, D15,
+477–479, 472 and the fifth review. Find the smallest counterexample and
+check for false success or altered workload: deadline or registration
+movement, indistinguishable Busy, staged imports, macOS resolution,
+accidental test activation, refusal evidence and pace. Distinguish parity
+issues from fixture gaps. Send actionable cases early. Read-only analysis,
+no experiments or verdict. Commit only `research/beta-7-r6-challenge.md`.
