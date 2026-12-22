@@ -2086,3 +2086,23 @@ deadline. Recheck all fences under the map lock before making any change.
 failure during expiry. 435: keep normal concurrent startup and serial
 stop. Report the first Rust stress startup and `wt-3` shutdown separately,
 including stops, daemon exit and closed-store checks. No observer retry.
+
+## 475. Owner failure at offline stop
+
+Use /researcher. Check the [433 outage](../research/beta-7-package-r3.md#permanent-outage-and-teardown)
+against `4cee595766` and `23e138a1d6`. Candidate 4 repeated exit 1 for
+stop A. Both active, owner and cleanup errors zero before Unregister.
+A listed ten unknown and SSH refused. Unregister returned `failed: true`,
+`cleanupFailed: false`. B stayed active with its original registration.
+One owner failure. Stop B returned 0. Both providers released, no held
+leases, exits confirmed, edits stored and no verdict. Unlike 473, this
+request was accepted.
+
+Start at daemon `registration/mod.rs` drive and retire. Trace the remote
+error contract through owner exit and CLI reporting. Check whether a
+failed exit follows from an unreachable guest, or indicates lost work,
+unsafe reuse, broken release or a parity regression. Identify what would
+distinguish the cases in 433. Report early. Read source first. If needed,
+use focused controls on an isolated Boat only. No live access, installed
+matrix repeat, product or benchmark change. Commit only sanitized
+`research/beta-7-offline-stop.md`.
