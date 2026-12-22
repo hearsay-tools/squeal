@@ -2,7 +2,7 @@
 
 **Inferred, R9.** Protect the old publication opportunity as well as the
 read count. Stop for a public reason decision. This is a static challenge
-of [512](../tasks/beta-7.md#512-bound-the-last-moving-read), not a review
+of [512](../tasks/beta-7.md#512-bound-the-last-moving-read-and-verdict), not a review
 of a repair. No experiments. Times below are CLI milliseconds.
 
 Sources: [brief](../tasks/beta-7.md#decision-67676-linux-repair-and-stop-measurement),

@@ -4044,3 +4044,15 @@ setup. Both CLI stops and releases succeeded, with no leases, consumers,
 runs or results left. Under 63450 correct only the environment for the
 unrun comparison after cleanup. Keep the same strict checks on a fresh
 Boat. No new trial after a measured result.
+
+### 513 challenge disposition
+
+[Static counterexamples](../research/beta-7-wait-challenge.md) sent to
+512. Preserve the later launch where feasible. Publication at 2457 ms
+can fall between two selection reads just 2 ms apart. Count actual starts:
+a single early read can break the cap. Even R9 can make nine starts with
+variable costs assigned by index. Test that sequence too. Both Node orders
+reproduced the nine red timing and decision checks before the repair.
+The named decision must include focus and failure classification before
+sampling, not formatting. The published reasons are a closed set. Leave
+the late-only reason undecided pending the operator's contract choice.
