@@ -3183,3 +3183,23 @@ healthy remote runners. Specify mixed-version behavior and any protocol
 change for review. Test both an idle outage and a separately authorized,
 attributable in-flight write across reuse. Neither 494 nor a successful
 master close proves in-flight safety.
+
+## 497. Installer inventory at startup
+
+[Node 22 shard 5](https://github.com/hearsay-tools/squeal/actions/runs/51032297109/job/157559162615)
+failed at `a9ea7ce872`. One failed, 4137 passed and 58 skipped. CI result
+failed. Other five shards, Node 24 and Node 26 passed. The linked case at
+`test/cli/install-sh-rust.test.ts:906` listed a foreground TS daemon, then
+`install.sh:1444` or `:1446` refused before stopping it: `daemon list
+changed; retry`. The log does not show both inventories. This is a failed
+native upgrade check, not an established defect in TypeScript.
+
+Use /researcher. Static only. Trace the two scans from `expectDrain` on
+the exact stamp, including stable daemon startup, relative root, shared
+store, process identity and exit. Which differences can trigger this
+refusal? Is there a readiness condition that positively establishes the
+writers under test? Distinguish a valid refusal from a false positive.
+Propose the smallest discriminating check and safe correction without
+changing product behavior, retrying installation, muting refusal or
+changing TypeScript. Report uncertainties and cost. Commit only
+`research/beta-7-installer-inventory.md`. No experiments or CI reruns.
