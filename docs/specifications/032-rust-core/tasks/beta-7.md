@@ -3008,3 +3008,36 @@ runner work and publication. Identify a measured repair before changing
 policy. Keep 355 activation separate. Verify all six broad results within
 the existing deadline on the unchanged paired benchmark, with no loss of
 smaller edits, host headroom or delivery. No new run authorized here.
+
+## 494. Compare idle hosts after lost SSH
+
+Use /researcher. Read [492](../research/beta-7-remote-survivors.md),
+[433 on candidate 6](../research/beta-7-package-r6.md), D15, 021 D20.5,
+026 D8.1 and 029 D3. Compare installed stable 0.1.812 and candidate 6
+in the same isolated two-root, two-runner fixture. One drop per build,
+fresh disposable environments. Record both positive lists and active
+registrations **before** loss. Observe effective transport sharing,
+original host identities and children, recovery, work and alerts before
+manual checks, replacement identities, exit and release. Separate guest
+processes, server connections, local SSH, leases and daemon. Compare
+both at common elapsed times through at least 133 s after release.
+Record memory, activity and any observable surviving work or writes.
+No inference from empty queues alone, no new requests to old hosts.
+
+Preserve original 75 s isolated drop, workload, deadlines, connection
+options and stop procedure. No extra fault, retry or in-flight probe.
+Report any mismatch or missed condition immediately. Verify sandbox
+deletion. No user infrastructure. Commit only sanitized
+`research/beta-7-ssh-comparison.md`. No product or fixture changes in Git.
+
+### Decision 59498, 2026-12-22
+
+“Compare, defer if matched”. For the opt-in beta.7 only, defer the
+idle runners and lack of connection sharing **if** stable also retains
+the same idle runners, Rust shows no worse runner retention or active
+overlap and recovery and release checks pass. Disclose and track both
+fixes after 398 if met. Stop on worse or inconclusive evidence. No other
+exception. The comparison uses the verified R6 package. R7 changes only
+CLI wait pacing, tests, notes and the prior review. Its own installed
+checks still apply. No comparison can establish that a request already
+in flight is harmless from an idle drop.
