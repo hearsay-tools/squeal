@@ -3640,3 +3640,109 @@ writers. The unrelated children survived until stdin closed. A late start
 could not register after closure. Sandbox deletion completed. Two path
 waits on the worker checkout returned 3 with no listing. These are local
 checks, not a review or a macOS result.
+
+## 506. macOS after Linux verification
+
+Operator 65484, 2026-12-22: “Let's defer all MacOS. Beta will be tested
+on linux first anyway and I want to make sure the core works correctly
+before we fix MacOS specific stuff”. Apply this only to the opt-in
+beta.7. No macOS diagnostics, repairs or reruns now. Keep the failed
+[serial](#candidate-8-ci) and [parallel](#candidate-7-macos-failures)
+results. [505](../research/beta-7-serial-refresh.md) did not establish a
+shared cause. It also did not prove these problems are unique to Darwin.
+
+Keep the workflows unchanged. Record each actual conclusion, including
+a red aggregate if only Darwin fails. Require both Ubuntu Rust jobs,
+both Linux packages and smoke tests, full Node CI, private checks, parity,
+independent review and the Linux functional and correctness evidence on
+the exact stamp. No exception for Linux, a shared defect, false verdicts
+or a missing check on the shipping platforms. Publish only verified Linux
+x64 and arm64 archives and their descriptors. No Darwin assets, main,
+latest, marketplace, hub, action tag or host changes. Disclose the scope
+and failures. No change to 398 immediately after publication.
+
+After Linux feedback and 398, revisit Darwin separately. Start with the
+forward, refresh and final synchronized read timings suggested in 505.
+Do not assume another pacing change. Require the original deadlines,
+positive and negative controls and fresh macOS CI before claiming support.
+
+## 507. Retire the Rust loaded-hook test shell
+
+Held, outside 504. In R8 review, after `update::loaded` on both Node
+versions, one orphaned `dash` stub per run still waited for a gate in a
+deleted temporary home. These were test stubs, not native owners. The
+reviewer deleted the disposable environment. Separate from [500](#500-retire-the-loaded-writer-fixture-stub).
+When scheduled, start at `squeal-cli/tests/update/loaded.rs`: the last
+case waits for the forwarder but not its shell. Require the fixture to
+release and reap both before removing its directory, including on failure.
+No process-list targeting. Keep the real refusal and cutover checks.
+
+## 508. Candidate 8 large-worktree evidence
+
+The scheduler schedule stopped on TypeScript `size-l`, repetition 1.
+Revision 19, step 23: 300176 ms, exit 3 with no verdict, 1,804 current
+passes, 196 pending. All eight expected notifications passed. The two
+later checks differ from candidate 7. Both got past the test and coverage
+checks: 2,000 files, 14,000 passing checks and 2,000 coverage manifests.
+Both failed the function counts. One shared function plus 2,000 module
+functions require 2,001 each. Complexity reached that count. CRAP and
+uncovered each had 2,000 qualifying states. The evidence cannot say which
+functions, whether they were the same or whether results were missing or
+stale. No final digest or impact result. The CLI stop returned 0 with no
+daemon running. Closed database integrity passed, not completeness.
+
+The 19 edit hashes and baseline keys matched all six passing `size-l`
+legs in candidate 6. That is not a measurement of Rust on candidate 8.
+All 17 remaining legs were unmeasured, including both `wt-3` backends.
+Retain this TypeScript failure under D13. No TypeScript change. Neither
+stress decision covers this workload.
+
+The TS bundle and launcher matched candidates 6 and 7. After the last
+hook Stop, 155 more child processes were first sampled. The last was
+visible at +27.77 s. The daemon logged no registered session and was last
+seen at +35.07 s, before the CLI stop first seen at +120.29 s. These
+are sampling bounds, not exact exits. No recorded write or lock failure
+explains the missing counts.
+
+Compare the next Rust measurement with both failed controls and the
+passing candidate 6 runs. Under D13 track any shared shortfall for Rust
+work after 398. No assumption of a match before measuring Rust. No change
+to the TypeScript control or the benchmark.
+
+## Candidate 9 checks
+
+Use the R8 review and 504. The repair is limited to cleanup of the
+installer test's own processes under 61400. No change to product code,
+installer, workflows, time budgets or scoring. Keep both
+real writers before installation and both real scans in the late-store
+refusal. Verify the detached writer can retire on daemon death before
+its first ping. Distinguish the installer's own drain from any cleanup
+that happens after the assertions. Check that a harmless process with
+the same flattened suffix lives through teardown. Isolated runs only.
+
+432: use /reviewer. Check the exact new SHA against all eight prior
+verdicts. Start at the R8 delta. Include the 504 failure paths, both
+pinned Nodes, earlier release checks, 502 disposition and the narrow
+D15 conditions. No production or unrelated fixture edits. Send blockers
+immediately. Commit only `reviews/beta-7-r9.md`.
+
+433 and 434: use /worker. Repeat the full installed and managed checks
+on the verified R9 artifacts. Use `-r9` reports. Require both Linux payload
+manifests to match R8, including the native executables. Retain the
+9.39.1 failure and require 9.39.5 as before. Read 501 and 502 before
+the post-edit loss, and 494 before the last drop. A failed wait remains
+a failure, even with a later verdict. Keep the 398 commitment.
+
+435: use /worker. Candidate 7 and 8 scheduler runs never reached Rust.
+Use the unchanged paired driver on the new stamp. Choose disjoint groups
+`ref,size-l`, `load-50,stress`, `wt-3`, each on its own default Boat.
+This puts Rust first in the second cell of each two-cell group by the
+existing alternate order. Keep TS first on each first cell, 24 steps,
+three repetitions, the same time limits, scoring and fail-fast behavior.
+No extra attempts. Preserve partial evidence and notify failures promptly.
+Report any unmeasured legs. Compare individual pairs on the same machine,
+not timings across machines. Check 508, 493 and D15 separately.
+
+Apply 65484 above in place of earlier macOS prerequisites for all rows.
+No test suppression. The only approved distribution for this round is a
+Linux-first prerelease after independent PASS and the required checks.

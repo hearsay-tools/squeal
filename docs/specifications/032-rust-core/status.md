@@ -322,6 +322,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 - 2026-12-22, the human (task `8e974372`, decisions 60987 and 61400): “Isolate macOS tests” and “Test fixture only”. [Candidate 8](tasks/beta-7.md#candidate-8-checks): serialize macOS Rust test scheduling and change only the native installer test fixture to require both writers. No TypeScript product change, installer change, retry, deadline extension or release waiver.
 - 2026-12-22, the human (task `8e974372`, decision 62579): “Allow closed proof”. D15 permits the extra [120-second live check miss](tasks/beta-7.md#candidate-7-stress-and-live-check) for the same six stress edits only if the closed stores prove all 3,000 current passes without another test request and the other checks hold. Disclose both failures. Fix in 493 after 398.
 
+- 2026-12-22, the human (task `8e974372`, decision 65484): “Let's defer all MacOS.” D15: [Linux first](tasks/beta-7.md#506-macos-after-linux-verification) for beta.7. No macOS fixes or diagnosis before publication. Keep failed results visible. No Linux waiver or change to 398.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).
