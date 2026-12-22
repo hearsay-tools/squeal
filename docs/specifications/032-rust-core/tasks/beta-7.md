@@ -2625,3 +2625,23 @@ movement, indistinguishable Busy, staged imports, macOS resolution,
 accidental test activation, refusal evidence and pace. Distinguish parity
 issues from fixture gaps. Send actionable cases early. Read-only analysis,
 no experiments or verdict. Commit only `research/beta-7-r6-challenge.md`.
+
+### 487 disposition
+
+[Static challenge](../research/beta-7-r6-challenge.md), not a review.
+All three owners received the cases before integration.
+
+- 484: require a real changed proof forwarded, not a queued rule. Check
+  that the late control actually reaches the delayed status call. A client
+  can cancel its last request. Do not treat a lost relay as a timeout
+  proof. Use the same body-entry barrier before the boundary clock if
+  needed. Bound publication by negative start and positive finish, never
+  report a read error as a negative or child exit as a read timestamp.
+- 485: verify the checkout CLI can subscribe and unsubscribe. The watcher
+  enables five `status_at` TypeScript comparisons on Darwin. Keep those
+  comparisons, not a full root install. Require separate child and wrapper
+  outcomes and real registration identities in addition to the display.
+- 486: check sibling pins after the read, reject duplicates and missing
+  counters, and stop further observations on sibling failure. Test the
+  remaining deadline after CLI and imports and retain refusals. Run 435
+  from the exact candidate checkout: the harness is copied from disk.
