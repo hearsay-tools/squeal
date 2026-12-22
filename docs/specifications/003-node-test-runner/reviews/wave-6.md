@@ -202,3 +202,208 @@ the test setup and obtain exact-commit Linux CI evidence. The coordinator has
 also announced a new base, beta.7 r13 (`bcbec8b419`); inspect that integration
 delta and the joined-refresh seam against the repaired candidate. The original
 base outside these rows was not reviewed or accepted by this report.
+
+## Round 2: 003-52
+
+**PASS** `11e7f2340b6a28533c1ba61d49e0f854d4951a80`. Zero blockers,
+zero new should-fix findings, zero nits. B1 and S1 are closed on this candidate.
+The earlier FAIL above remains the verdict on the earlier candidate.
+003-51's earlier PASS is unchanged; this round reviews 003-52 only.
+
+Range: `6f72e61202f872b13c7287f90e9a9db674a1e61d..11e7f2340b6a28533c1ba61d49e0f854d4951a80`.
+The base's beta.7, 032-526 and 011-500 changes are outside scope. Only their
+integration with this row was inspected. The withdrawn beta's saved-pass defect
+in 032-523 is outside scope too. Contract and beta severity are unchanged.
+The candidate did not contain the first-round report, so this commit preserves
+its original text from `aa899e946c` before appending this section.
+
+### Verification
+
+`GIT_NO_REPLACE_OBJECTS=1 git rev-parse HEAD` returned the candidate. The
+worktree was clean during source inspection, the build and all probes.
+The reviewer built `rust/target/debug/squeal` in this checkout, from `rust/`:
+
+```text
+nice -n 10 ~/.cargo/bin/cargo build --locked -j6 -p squeal-cli
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 12s
+exit 0
+sha256: 61d9be3b655b7f4bbe4fbd81336a5d4a51778e0e80758712d56faa0dbad815da
+```
+
+Rust was the repository-pinned 1.100.1. An initial build from the repository
+root selected host Rust 1.99.1 and exited 101 without compiling; that is not
+product evidence. All live probes below used the successful local build,
+`nice -n 10`, isolated HOME and fresh Git fixtures. The environment contained
+only HOME, TMPDIR and PATH (Node 26.13.0 and system tools). CLAUDE, CODEX,
+XDG and SQUEAL variables were not inherited. Fixtures stopped their daemons
+in cleanup paths.
+
+[Preserved commands, outputs and probe sources](/p/squeal/tasks/62233605-25aa-4544-8a7e-3dfda4a38352/files?artifact=9599be9a-7e3c-4c76-b211-770965ad50f9).
+
+Targeted Rust commands ran through `squeal hold -- nice -n 10`, from `rust/`.
+Each Cargo command used `--locked -j6`; each test invocation used
+`--test-threads=1 --nocapture`. Node 26.13.0 was on PATH and SQUEAL_NODE;
+SQUEAL_PEER_NODE named Node 22.19.0. No repository Vitest installation existed.
+
+| Command suffix | Actual result |
+| --- | --- |
+| `cargo test -p squeal-cli --test cli run::failed_runner::` | `9 passed; 0 failed; 409 filtered out`, 44.48 s |
+| `cargo test -p squeal-engine --test assembly settings_without_a_runner_are_a_failure_with_and_without_an_engine -- --ignored` | `1 passed; 0 failed; 295 filtered out`, 1.56 s |
+| `cargo test -p squeal-daemon --features dev-harness --lib a_joined_routed_listing_that_fails_releases_its_readers -- --ignored` | `1 passed; 0 failed; 595 filtered out`, 5.61 s |
+| `cargo test -p squeal-daemon --features dev-harness --lib sixth_required_lint_finding_and_delta_count_together_once -- --ignored` | `1 passed; 0 failed; 595 filtered out`, 1.04 s |
+
+An initial engine invocation used `--lib` and selected zero tests. It is not
+a pass for the scenario; the integration-target result above is the evidence.
+The CLI nine include the open-checkpoint restart cases, recovery during a
+request, healthy known-failure exit 1, all-bad Nodes and malformed settings.
+The routed and lint tests actually ran; neither was silently ignored.
+
+No local full suite, affected-crate suite, benchmark, dependency install,
+TypeScript lint, typecheck or build was repeated. This Rust-only review uses
+focused Cargo tests outside Squeal's coverage. `squeal checks` reported zero
+listed default tests and no installed dependencies. No background-test pass
+is claimed. Two final calls to `squeal status --wait 60000` for
+`assembly/gap.rs` and `registration/drive/checkpoint.rs` returned 3 after
+60.1 s and 60.0 s: selection unknown, tests not listed, remote dormant.
+They supply no affected-test verdict. Benchmark remains omitted before beta
+under process 6d.
+
+### B1 closed, including no-runner siblings
+
+The independent live reproduction used one ignored custom Node symlink, just
+as B1 did. A clean checkpoint was stored at revision 0. After stopping the
+daemon and unlinking the executable, `run --all --wait 10000` and `warmup`
+returned 3 and named the node-test project. Status kept revision 0 but reported:
+
+```text
+fullSuite: { atCurrentRevision: false, lastCompletedRevision: 0 }
+testFileCounts: { current: 0, pending: 0, stale: 0, unknown: 1 }
+failedRunners: node-test / project one / cannot verify its Node executable
+```
+
+The record survived another stop. Restoring the symlink and running again
+returned 0, one already-current file and zero runs, with no failure record.
+The checkpoint counted at revision 0 again. The repair preserves the old result
+without letting it pose as current during the outage.
+
+A second independent live matrix checked two custom Nodes, both unavailable;
+three invalid settings forms (`nodeTest: 7`, truncated JSON, and a project's
+non-array include); and all three runners unavailable for different reasons
+(two missing Nodes plus unresolvable Vitest). Each began after a clean checkpoint.
+The Node and settings cases ran both after a stop and against a live daemon,
+then stopped again while failed and recovered. Results:
+
+- Run and warmup ended with 3 and the recorded reasons, without a completed
+  verdict or a deadline wait. No healthy file was falsely counted.
+- Both Node projects were recorded individually. The mixed case recorded all
+  three failures, including Vitest's own reason.
+- Invalid settings recorded one `runner: "*"` entry and invalidated every
+  previously listed file. Recovery cleared it and restored the files.
+- A peer worktree completed its own two-file checkpoint with no failure row.
+  The first worktree's wildcard row remained. Recovery cleared only its row.
+
+The pre-host engine test separately exercises invalid process argv, where no
+host slot exists, and checks the `NoRunner` error classification; it also checks
+bad settings at startup and during an engine's lifetime, then recovery. This
+private invalid-argv case was not driven through the public CLI with a stored
+checkpoint. The shared daemon persistence path was inspected, rather than
+claiming that exact combination was live-tested.
+
+`record_bad_nodes` now records every reason before returning the all-failed
+error. `Config::read` and scheduler errors are classified before a host exists;
+`record_unstarted` preserves that classification through engine startup and
+writes the wildcard before the owner reports its failure. During operation,
+`failed.tick` persists the gap before publishing observations or answering the
+refresh. No additional unrecorded runner-ending path was demonstrated.
+Git, watcher, storage and admission errors remain engine faults; this review
+does not redefine them as runner failures.
+
+### S1 closed
+
+All nine CLI tests passed in this checkout without `node_modules/vitest`.
+Recovery cases now remove and restore ignored custom Node symlinks. The
+missing-Vitest cases still exercise a real missing package. The new tests no
+longer assume the development dependency that Linux CI does not provision.
+
+### Wildcard consumers and the lint-order question
+
+The wildcard uses the same additive v1 meta record as named failures. Its
+`Withheld::all` withdraws every old key in the same transaction that records the
+reason and reclassifies results. The header, status unknown-file reasons,
+checkpoint guard, warmup, run verdict, hook registration and Stop consume the
+shared record or its failure count. Successful inventory publication deletes
+the row transactionally; a failed retry does not clear it early. The live
+restart, config-fix and peer controls above verify those boundaries.
+
+The lint fixture was opening historical hook evidence while its deliberate
+runner-less settings were still being reconciled. The added wait establishes
+that setup before the fixture injects lint transitions. Source inspection of
+`hook_read::Step::recheck`, its writer guard and Fast settlement shows that a
+moved cut is refused before its immediate effect. Preparing a delta does not
+mark it told; acceptance applies the held bundle. The targeted test checks a
+busy refusal, rejected receipt, accepted receipt, hold count and subsequent
+quiet delivery. It passed. This is evidence for a fixture ordering assumption,
+not a demonstrated wrong hook header or lost alert. This review did not
+independently repeat the author's delayed-hook flake loop, and does not claim
+to have exhausted every concurrent publication window.
+
+### Integration and healthy controls
+
+- **011-500:** `Active::check` keeps owed healthy work before abandoning for
+  failed runners. It cannot reach completed through that branch. Resume still
+  proves the original selection digest; the no-runner exception only lets it
+  consume and abandon debt that can never receive an inventory. CLI waiting
+  accepts that terminal row only to read a later verdict naming the failure.
+  The CLI restart test passed for an already-failed neighbor, a neighbor that
+  fails while down, and loss of the only runner. Recovery during both ordinary
+  and forced requests passed too. The reviewed base's attribution machinery
+  is not reaccepted by this report.
+- **Joined routed listing:** the new targeted test reached the fake routed
+  listing, failed its walk after a hook joined it, got `WouldBlock` for the
+  hook and a failed projected refresh, verified the persisted row, recovered,
+  listed both files and cleared the row. This closes the runtime gap marked
+  unverified in round 1.
+- **Live controls:** a Vite-only config ran exactly the healthy node:test file
+  with exit 0. Naming Vitest activated the missing-package reason and exit 3.
+  Healthy named status answered pass/complete true in 0.03 s; unmatched named
+  status answered 3, `runner-failed`, complete false in 1.04 s. Registration
+  said not every file was counted. Stop with `requireFullSuite` continued with
+  the runner reason. The clean peer retained its own successful checkpoint.
+
+### Remaining verification limits
+
+Exact-SHA CI was read with `gh run view` and `gh run list`. At report preparation:
+[CI 51187625750](https://github.com/hearsay-tools/squeal/actions/runs/51187625750),
+[Rust 51187632900](https://github.com/hearsay-tools/squeal/actions/runs/51187632900)
+and [parity 51187639105](https://github.com/hearsay-tools/squeal/actions/runs/51187639105)
+were still running overall. Private material passed. CI's Node 24 lint/typecheck
+and Node 26 jobs passed; Node 22 shards remained running. Parity's kit and both
+native-hook jobs passed; its other jobs remained running.
+
+The Rust x86 Linux job `158098207319` subsequently **failed**:
+
+```text
+run::failed_runner::a_runner_that_recovers_during_a_request_is_not_left_out_of_it
+["run", "--all", "--wait", "30000"]:
+No verdict: run failed ...: the inventory changed during selection
+left: Some(3), right: Some(0)
+test result: FAILED. 414 passed; 1 failed; 3 ignored
+```
+
+This is the follow-up request after recovery in this row's test. The same test
+passed in the reviewer's serial targeted run. `run/live.rs::inventory` returns
+that refusal when its paged selection moves; this guard is unchanged by the row.
+No wrong completion or lost test result is demonstrated by the CI output.
+Whether recovery should settle sooner, selection should retry, or the fixture
+should await it is **unverified**. Do not label this an environment failure or
+claim passing Linux CI from the local rerun. The coordinator must resolve it
+before release. ARM Linux and macOS remained running; all three Rust jobs had
+passed fmt, shipping dependency checks and clippy. The coordinator owns CI
+follow-through. These observations are not full-suite passes.
+The author's two once-failing load-sensitive tests were not repeated here;
+no causal finding about them is made from the supplied reruns.
+
+The additive store format and older-daemon limitation from round 1 remain.
+Cross-version live rollback, a real remote host and installed-harness delivery
+were not independently repeated. There is no new blocker to dispatch. Require
+passing exact-release CI and the remaining release gates before landing.
