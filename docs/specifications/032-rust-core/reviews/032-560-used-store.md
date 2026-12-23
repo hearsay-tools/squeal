@@ -128,3 +128,62 @@ The probes used the repository's `pair(dir)` fixture, not a benchmark run. To ma
 One reporting/harness repair can address B1 to B3. Keep the candidate's generator, existing-cell behavior, TypeScript-only coverage exception, limits and scoring unchanged. Regressions must cover: a pair failing only equivalence; a watcher exception with usable own-lock data; and malformed cell JSON with intact peer/session evidence. Each must still produce a report and keep numbers and reasons. A watcher failure or invalid pair must not receive scores or a plain PASS.
 
 Re-run the explicit benchmark tests, lint, typecheck and drift-free build. Do not start a benchmark on this host or reuse/open a live store. Actual large-store performance and cross-backend execution remain unverified here and belong to the already-running sandbox comparisons.
+
+## Re-review: 475d1e7b3a
+
+PASS `475d1e7b3ad7cc0f6ec5e02189f75e33ac39c178`: **B1, B2 and B3 resolved; 0 remaining blockers; N1 remains a nonblocking note**.
+
+This pass is bounded by the findings above and delta `1038a97a0f..475d1e7b3a`, including repair commits `92956c3494` and `475d1e7b3a`. The checks and independent probes ran detached at the exact candidate; the tracked tree stayed clean. The reviewer then returned to `cez/ceff509c` at `ec46ee90fc2a45fa6354cec343eb777318c52743` solely to append this section. No candidate code was changed.
+
+### Verification
+
+| Command | Actual result at the re-review candidate |
+| --- | --- |
+| `GIT_NO_REPLACE_OBJECTS=1 git rev-parse HEAD` | `475d1e7b3ad7cc0f6ec5e02189f75e33ac39c178` |
+| `pnpm install --frozen-lockfile` | Exit 0; lockfile current; pnpm 12.15.0; 37 ms. |
+| The complete explicit `pnpm exec vitest run` command recorded above, Node 26.13.0 | Exit 0; 15 files passed, 1 skipped; 141 tests passed, 1 skipped. |
+| Same command with `PATH=$HOME/.nvm/versions/node/v22.19.0/bin:$PATH` | Exit 0; Node printed `v22.19.0`; 15 files passed, 1 skipped; 141 tests passed, 1 skipped. |
+| `pnpm run lint` | Exit 0; 5,569 files checked; no fixes; the same three warnings and two infos in unchanged tests. |
+| `pnpm run typecheck` | Exit 0; `tsrs --fast --noEmit`. |
+| `pnpm run build` | Exit 0; TypeScript and all five plugin builds completed; no tracked drift. |
+| `gh run list --commit 475d1e7b3ad7cc0f6ec5e02189f75e33ac39c178 --json databaseId,name,status,conclusion,headSha --limit 20` | `[]`; no exact-candidate CI result available. |
+
+The shipping-binary smoke test remains skipped because no Rust binary was selected. Affected Squeal checks remain **unverified** under the prohibition on opening live stores. No full suite, benchmark cell, sandbox, live store or push was used for this re-review. Benchmark measurements elsewhere remain outside this verdict.
+
+### Independent verification of the repairs
+
+The reviewer rebuilt the previous two-worktree, 17-case, default-profile fixture directly from `paired-fixture.ts`, without calling the new `usedPair()` helper or relying only on the new regression tests. The baseline included the measurements successful runtime producers supply: store/code bytes, both first-message and listing observations, positive lock samples, and the backend's own lock counters. TS's long-hold array was empty, establishing a valid zero rather than an absent measurement. Each mutation ran separately from this passing baseline; scratch directories were deleted.
+
+| Probe | Observed result |
+| --- | --- |
+| Unmodified baseline | `correctness: pass`; both used-store error lists empty; TS own longest lock 0 ms. |
+| B1: change only Rust's `final[0].keysHash` | `correctness: failed`; both used-store error lists contain `missing leg or unmatched clone, keys, work or edits`; both table legs say failed; edit timings carry `failed leg`; all scores null. |
+| B2: set only TS's `used.locks` to `{ error: "EACCES opening /proc/locks" }`, leaving `cell.errors` empty | `correctness: failed`; TS's used-store errors contain `lock watch: EACCES opening /proc/locks`; the kernel error object and table reason survive; Rust's own error list stays empty; all scores null. |
+| B3: truncate only TS's `cell.json`, leaving its sessions and a synthetic daemon lock log intact | `correctness: failed`; no throw; `scores.json` is written; TS's reason is `cell.json: Unexpected end of JSON input`; its 900 ms logged hold and both session edits survive; Rust's own error list stays empty; all scores null. |
+| Remove TS's own-hold array | Fails with `own lock counts not measured`. |
+| Set kernel sample count to zero | Fails with `store locks not watched`. |
+| Remove the before-start code-store size | Fails with `store not measured before the start`. |
+| Remove only wt1's first-message observation | Fails with `first session message not measured`. |
+| Remove only wt1's listing observation | Fails with `listing of the test files not measured`. |
+| Give TS one named lost coverage record per worktree, preserving results/keys/counts/complexity | Passes only as `pass, with 2 coverage records lost by stable`; both own error lists empty. |
+
+**B1 resolved.** `paired-report.mjs:240` preserves each leg's own errors before applying the pair check, then creates the used-store report from the finalized appropriate errors. A pair that differs with neither leg independently failed now marks both legs. A good leg whose peer failed retains its own diagnostic numbers. Scores still use the full pair gate. The delta also qualifies a failed leg's broad-edit timing.
+
+**B2 resolved.** The runtime now adds a watcher exception to `cell.errors`; the reporting gate independently recognizes the stored exception. `used-facts.mjs` retains it rather than replacing it with null, and the table prints the reason beside any available own counts. The independent probe intentionally omitted the runtime error-array entry and still failed, so correctness does not depend solely on that writer-side change.
+
+**B3 resolved.** `used-facts.mjs` catches cell-file decoding errors per leg, labels their source, and continues collecting available logs and session rows. The independent truncated-file probe produced the failed report and retained the usable TS/Rust facts.
+
+### Delta and measurement-gate review
+
+No false failure of a valid leg was found. `unmeasured()` is called only for `plan.used`. Every input it requires is supplied by the successful used-cell path for both backends and all three cell names:
+
+- `restore()` records the made store's nonempty store/code files before startup. A disabled lint database is not required by this gate.
+- Successful first-message and listing steps record finite elapsed times for each root, including the small and plain shapes.
+- The lock worker returns a positive sample count over a successful cell's lifetime. Zero observed long holds are valid.
+- Successful TS shutdown calls `readDaemonLogs()`, which supplies `longWriteHoldsMs: []` even with no long-write lines. The empty array passes the gate. TS does not need Rust writer telemetry or owner/cleanup counters.
+- Successful Rust shutdown already requires complete `preStop.writers` telemetry. That supplies its own lock counts without requiring TS daemon logs or a named long hold.
+- The TS coverage exception changes none of these measurements and continues to use its qualified pass label. Optional named holds, Rust-only diagnostics and disabled lint fields were not added as required measurements.
+
+A focused parallel delta review independently exercised default-profile fixtures for `used-store`, `used-store-small` and `used-store-plain`, including zero TS holds from the real empty-log parser and the TS coverage exception. It also compared the entire passing and independently failing legacy paired summaries against `1038a97a0f`: scorecards, gates, scores, values and diagnostics were equal. The reporting split adds no cell/template/options/budget/scoring changes. No existing-cell regression was found.
+
+No new finding is raised. N1 is unchanged by this delta and remains plausible, not a proven safety fault. The three original blocker repair requirements are satisfied; the actual sandbox performance runs remain separate evidence.
