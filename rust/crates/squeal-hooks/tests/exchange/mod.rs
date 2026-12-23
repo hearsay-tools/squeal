@@ -83,7 +83,7 @@ fn all_entry_families_round_trip_through_d9() {
         (
             "claude-code",
             "main",
-            r#"[["start",null],["prompt",false],["postToolBatch",true],["wait",3540000],["stop",true,false],["stopSlow",false]]"#,
+            r#"[["start",null],["prompt",false],["postToolBatch",true],["wait",3540000],["stop",true,false],["stopSlow",false],["endTurn",false]]"#,
         ),
         (
             "claude-code",

@@ -1,5 +1,6 @@
 //! 032-466: an attended Stop overtakes the SessionStart waiter between polls.
 use super::*;
+mod late_end;
 mod resumed;
 use squeal_daemon::{
     consumers::{self, Key},
@@ -24,11 +25,15 @@ impl Drop for Waiter {
 
 impl Waiter {
     fn start(repo: &Repo, event: &str, ms: &str) -> Self {
+        Self::hook(repo, "waiter", event, ms, object! {})
+    }
+
+    fn hook(repo: &Repo, name: &str, event: &str, ms: &str, extra: Value) -> Self {
         let mut child = repo
             .cli()
             .env("CLAUDE_CODE_SESSION_ATTENDED", "1")
             .env("SQUEAL_WAITER_TIMEOUT_MS", ms)
-            .args(["hook", "claude-code", "waiter"])
+            .args(["hook", "claude-code", name])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -38,7 +43,7 @@ impl Waiter {
             .stdin
             .take()
             .unwrap()
-            .write_all(claude_payload(event, object! {}).as_bytes())
+            .write_all(claude_payload(event, extra).as_bytes())
             .unwrap();
         Self(Some(child))
     }
@@ -65,7 +70,11 @@ impl Waiter {
     }
 
     fn parked_for(repo: &Repo, event: &str, ms: &str) -> Self {
-        let mut w = Self::start(repo, event, ms);
+        Self::start(repo, event, ms).settled(repo, event)
+    }
+
+    fn settled(mut self, repo: &Repo, event: &str) -> Self {
+        let w = &mut self;
         let dir = format!("/proc/{}", w.id());
         until("parked waiter", repo, || {
             assert!(
@@ -84,7 +93,7 @@ impl Waiter {
                             .starts_with(b"waiter-")
                     })
         });
-        w
+        self
     }
 
     fn pause(&self, repo: &Repo) {

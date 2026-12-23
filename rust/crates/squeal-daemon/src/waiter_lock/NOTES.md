@@ -80,6 +80,35 @@ What an owner can commit unseen by the waiter, and why a second Admit is safe:
   drops it for the same entry clock and window. Two processes with equal
   values are told apart by the flock: only its holder ever admits.
 
+## A lost end of turn (032-510)
+
+A waiter can only wake an idle turn, and only the fast Stop records one,
+inside 1.8 s. Cut off, refused or with its request lost it leaves the turn
+open, and every waiter polls Pending until its deadline. Stable has the same
+gap (`src/harness/shared/stop.ts`, `endTurn`); it is rarer there, as that hook
+writes the store itself.
+
+`hook/provider/late_end.rs` closes it from the waiter Claude starts at the
+same Stop, in a thread beside the wait, also when this waiter loses the lock.
+It pins the open turn it first reads and sleeps until 2.25 s after its own
+process was started, past the host's 2 s for the fast Stop. If that exact turn
+is still open and the session did not go on, it admits a plain
+`EndTurn(false)`. It retries every failure until the waiter's own deadline:
+the daemon refuses a turn that moved or already ended, and the thread reads
+the store to see what was recorded. It never launches a daemon.
+
+A tool call does not advance the turn, so "did not go on" needs its own proof:
+the empty 0600 file `.going` beside the marker, where only the mtime counts.
+Every main Claude hook, headless too, renews it as its first step, before
+any daemon call, except those that run at a stop. Those renew it right before
+they print, since any Stop output or wake means Claude goes on. So a hook the
+daemon never saw still counts, and a "keep going" lost on the way does not.
+The file goes with the marker. Failing to read it is never proof of a stop.
+
+Not covered: a hook of the next turn killed before its first step, a daemon
+that stays away past the waiter's deadline, a session unknown to Squeal at its
+Stop, and a hook killed between the renewal and its output.
+
 ## Lifecycle (109 and offline end)
 
 - Probe outside SQL with `waiter_lock::state(&scratch, pin.key())?`.

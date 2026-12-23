@@ -86,9 +86,9 @@ impl Event {
                 tool: text(tool, 1024)?,
                 primer: flag(primer)?,
             },
-            (Pi | OpenCode, ("endTurn", [c])) if main => {
+            (ClaudeCode | Pi | OpenCode, ("endTurn", [c])) if main => {
                 let continued = flag(c)?;
-                if continued && h == Pi {
+                if continued && h != OpenCode {
                     return Err(Invalid);
                 }
                 EndTurn { continued }

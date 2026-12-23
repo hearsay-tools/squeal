@@ -13,7 +13,7 @@ use std::{
 };
 
 /// The daemon serving this repository, from `/proc`.
-fn daemon(repo: &Repo) -> u32 {
+pub(in super::super) fn daemon(repo: &Repo) -> u32 {
     let git = repo.root.join(".git");
     let git = git.to_str().unwrap();
     let mut found = vec![];
