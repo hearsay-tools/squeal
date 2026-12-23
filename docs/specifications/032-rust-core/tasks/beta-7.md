@@ -4839,6 +4839,11 @@ raised an unhandled `ECONNRESET`. Attempt 2 passed. Test only: the refusal is ri
   51215517600, parity 51215517583, packages 51215517725 passed; Rust 51215517719
   passed on Linux, four timing tests failed on macOS. Cezar check: 59 steps, alerts
   5.5, 5.9, 74.1 and 51.7 s after the saved result, stable 1.3 to 2.1 s.
+- beta.11, 2026-12-23 01:58Z, `f35caefb43`: row 011-500 (`adf94018da`, same patch as
+  the reviewed `85854b0fda`). CI 51219053092, parity 51219052964, packages
+  51219053142 passed; Rust 51219053080 passed on Linux, three timing tests failed
+  on macOS. Cezar check: 59 steps, alerts 5.4, 24.0, 78.0 and 5.2 s after the saved
+  result, stable 1.6 to 2.0 s. The public download installs over stable.
 
 ## Landing beta.5 to beta.8 on main
 
