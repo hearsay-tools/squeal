@@ -58,6 +58,10 @@ pub struct Down {
     pub heartbeat_late: Option<f64>,
     pub start_slow: bool,
     pub start_stopped: bool,
+    /// 032-393: when this worktree's serving engine last committed its
+    /// registration (private, Rust only). It ends a consumer's told-start
+    /// grace and nothing else: never `since`, JSON, liveness or validation.
+    pub serving: Option<i64>,
 }
 
 /// `DaemonLiveness` as status says it.

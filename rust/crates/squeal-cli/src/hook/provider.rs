@@ -1,5 +1,6 @@
 //! A call pins the Ready daemon and its engine (or confirmed absence) across
 //! the stamped lifecycle and admission. No private child, rebind or replay.
+mod handoff;
 use crate::daemon::settings;
 use squeal_daemon::{
     invocation::{
@@ -12,18 +13,19 @@ use squeal_daemon::{
     scratch::Scratch,
     session_roots::LiveRoots,
     socket::{
-        self, OpenCheck, Pong, Request, Settings,
+        self, BindPhase, Intended, Lifecycle as Greeting, OpenCheck, Pong, Request, Settings,
         native::{Operation, Prior, Stamp},
     },
-    waiter_lock::{self, WaiterLock},
+    waiter_lock,
 };
 use squeal_hooks::{
-    Event, Generation, Hook, Lifecycle, LifecycleReply, Origin,
+    Event, Generation, Harness, Hook, Lifecycle, LifecycleReply, Origin,
     shell::{Fault, Input, Location},
 };
 use squeal_store::layout::worktree_id_of_real_path;
 use std::{
     cell::RefCell,
+    ops::ControlFlow,
     path::Path,
     sync::atomic::Ordering,
     thread,
@@ -31,20 +33,58 @@ use std::{
 };
 
 const MISS: Fault = Fault("hook unavailable");
+/// SessionStart's reserve inside its unchanged deadline for one intent to a
+/// clone still Starting (032 D16). A healthy launch never reaches it.
+const HANDOFF: Duration = Duration::from_millis(150);
 type Result<T> = std::result::Result<T, Fault>;
 
 pub(super) struct Client<'a> {
     pub roots: &'a RefCell<LiveRoots>,
     pub cwd: &'a Path,
-    pub waiter: Option<WaiterLock>,
+    pub origin: Instant,
+    pub waiter: Option<handoff::Waiter>,
 }
 
-pub(super) fn bind(scratch: Scratch, root: &str, end: Instant) -> Result<(Pong, String)> {
-    let mut session = Session::connect_at(scratch, root, end)?;
-    if session.engine.is_none() {
-        session.register(end)?;
+/// A JS host's binding: an engine, or this server's exact History epoch.
+pub(super) enum Bound {
+    Engine(String),
+    History(String),
+}
+
+/// 032-384: never Register here. Without an engine on this Ready owner, its
+/// tag 17 decides the stop with the literal settings and either registers
+/// under the reservation or returns History. Every refusal is a miss.
+pub(super) fn bind(
+    scratch: Scratch,
+    root: &str,
+    harness: Harness,
+    phase: BindPhase,
+    end: Instant,
+) -> Result<(Pong, Bound)> {
+    let session = Session::connect_at(scratch, root, end)?;
+    if let Some(id) = session.engine {
+        return Ok((session.owner, Bound::Engine(id)));
     }
-    Ok((session.owner, session.engine.ok_or(MISS)?))
+    let request = Request::Bind {
+        settings: session.settings,
+        harness,
+        phase,
+    };
+    let data = socket::call(&session.scratch, &session.owner, &request, end)
+        .map_err(|_| MISS)?
+        .map_err(|_| MISS)?;
+    let bound = match (data["registration"].as_str(), data["history"].as_str()) {
+        (Some(id), None) if socket::lower_hex(id, 32) => Bound::Engine(id.into()),
+        (None, Some(epoch))
+            if epoch
+                .strip_prefix('h')
+                .is_some_and(|hex| socket::lower_hex(hex, 32)) =>
+        {
+            Bound::History(epoch.into())
+        }
+        _ => return Err(MISS),
+    };
+    Ok((session.owner, bound))
 }
 
 struct Session {
@@ -62,6 +102,44 @@ impl Session {
     fn connect_at(scratch: Scratch, root: &str, end: Instant) -> Result<Self> {
         let settings = settings(Path::new(root)).map_err(|_| MISS)?;
         let owner = launch::ensure_live(&scratch, end).map_err(|_| MISS)?;
+        Self::connected(scratch, root, settings, owner, end)
+    }
+    /// SessionStart: the normal launch or join, except that a clone still
+    /// Starting near the deadline gets one validation intent instead of a
+    /// silent miss. `None` means accepted: no consumer, output or vote.
+    fn start(scratch: Scratch, request: &Admission<'_>) -> Result<Option<Self>> {
+        let end = request.by().min(Instant::now() + Duration::from_secs(2));
+        let root = &request.call().at.root;
+        let settings = settings(Path::new(root)).map_err(|_| MISS)?;
+        let at = end.checked_sub(HANDOFF).unwrap_or(end);
+        let owner = match launch::ensure_live_or_starting(&scratch, end, at).map_err(|_| MISS)? {
+            Ok(owner) => owner,
+            Err(starting) => {
+                let intent = Request::Intend {
+                    settings: settings.clone(),
+                    hook: request.hook().clone(),
+                };
+                match socket::intend(&scratch, &starting, &intent, end) {
+                    Ok(Ok(Intended::Accepted)) => return Ok(None),
+                    // Confirmed nonacceptance by this same incarnation.
+                    Ok(Ok(Intended::Ready)) => Pong {
+                        lifecycle: Greeting::Ready,
+                        ..starting
+                    },
+                    // Refused or unknown: never resend, rebind or continue.
+                    _ => return Err(MISS),
+                }
+            }
+        };
+        Self::connected(scratch, root, settings, owner, end).map(Some)
+    }
+    fn connected(
+        scratch: Scratch,
+        root: &str,
+        settings: Settings,
+        owner: Pong,
+        end: Instant,
+    ) -> Result<Self> {
         let stats = socket::call(&scratch, &owner, &Request::Stats, end)
             .map_err(|_| MISS)?
             .map_err(|_| MISS)?;
@@ -88,7 +166,12 @@ impl Session {
     fn prelude(&self, request: &Admission<'_>, op: Operation) -> Result<(bool, Option<Stamp>)> {
         self.client(request.by())
             .prelude_ready(op, request.hook().clone(), request.entry().cancelled)
-            .map_err(|_| MISS)
+            .map_err(|error| match error {
+                native::Error::Refused(socket::Refusal::Conflict) => {
+                    Fault("hook unavailable: registration or validation settings conflict")
+                }
+                _ => MISS,
+            })
     }
     fn preflight(&self, request: &Admission<'_>) -> Result<(bool, Option<Stamp>)> {
         self.prelude(request, Operation::preflight(self.engine.clone()))
@@ -216,14 +299,27 @@ impl Provider for Client<'_> {
         let layout = self.roots.borrow_mut().lookup(call.at).map_err(|_| MISS)?;
         let wait = match call.event {
             Event::Wait { timeout_ms } => {
+                let wait = Duration::from_millis(u64::from(*timeout_ms));
                 let key = plan::key(call)?;
-                let Some(lock) = waiter_lock::acquire(&layout, &key).map_err(|_| MISS)? else {
-                    return Ok(None);
+                let lock = match waiter_lock::attempt(&layout, &key).map_err(|_| MISS)? {
+                    ControlFlow::Break(lock) => lock,
+                    ControlFlow::Continue(busy) => {
+                        return self.overlap(layout, request, busy, wait);
+                    }
                 };
-                self.waiter = Some(lock);
-                Duration::from_millis(u64::from(*timeout_ms))
+                self.waiter = Some(handoff::Waiter::new(
+                    lock,
+                    request.by().min(self.origin + wait),
+                ));
+                wait
             }
             Event::StopSlow { .. } => Duration::ZERO,
+            Event::Start { .. } => {
+                let Some(session) = Session::start(layout, &request)? else {
+                    return Ok(None);
+                };
+                return session.prepare(request);
+            }
             _ => return Session::connect(layout, &request)?.prepare(request),
         };
         let until = request.by().min(Instant::now() + wait);
@@ -234,11 +330,7 @@ impl Provider for Client<'_> {
             }
             if let Some(stamp) = plan::observed(&layout, call)? {
                 let session = Session::connect(layout, &request)?;
-                let pin = (!wait.is_zero()).then(|| stamp.generation.clone());
-                let client = session.client(request.by());
-                return request
-                    .admit_ready(client, session.engine, Prior::Expected(stamp), pin, false)
-                    .map(Some);
+                return self.admit_wait(request, session, stamp, wait);
             }
             if Instant::now() >= grace {
                 // Only confirmed absence after registration grace permits
@@ -250,6 +342,7 @@ impl Provider for Client<'_> {
                     self.waiter
                         .take()
                         .ok_or(MISS)?
+                        .lock
                         .release(true)
                         .map_err(|_| MISS)?;
                 }
@@ -260,6 +353,11 @@ impl Provider for Client<'_> {
                     .saturating_duration_since(Instant::now())
                     .min(Duration::from_millis(100)),
             );
+        }
+    }
+    fn waiter_conflict(&mut self, call: &squeal_hooks::shell::Call<'_>, entry: &Entry<'_>) {
+        if let Some(waiter) = &self.waiter {
+            waiter.displaced(call, entry);
         }
     }
     fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {

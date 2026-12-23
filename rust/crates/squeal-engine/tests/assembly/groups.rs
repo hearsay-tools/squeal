@@ -270,3 +270,60 @@ fn lint_groups_keep_their_indices_but_never_run_as_tests() {
 
 #[path = "groups/batch.rs"]
 mod batch;
+#[path = "groups/moved.rs"]
+mod moved;
+
+// 032-350: a named request that meets an unacknowledged result publication
+// is refused before admission with WouldBlock, so the client can replay it.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn named_request_during_publication_is_busy_before_admission() {
+    let t = Scratch::new("busy-request");
+    t.write(
+        "squeal.config.json",
+        r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false}}"#,
+    );
+    t.write(
+        "b.test.mjs",
+        "import test from 'node:test';test('works',()=>{})",
+    );
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        e.control().ready
+    });
+    let file = |e: &WorktreeEngine, path: &str| {
+        let status = e.status();
+        let row = status.files.iter().find(|f| f.file.path == path).unwrap();
+        (row.file.clone(), row.phase)
+    };
+    let (a, _) = file(&e, "a.test.mjs");
+    let (b, idle) = file(&e, "b.test.mjs");
+    e.request(&[a], 10_000).unwrap();
+    let mut token = None;
+    until(|| {
+        e.step(0, 1_000).unwrap();
+        match e.pending() {
+            Some((held, Write::Results(_))) => token = Some(held),
+            Some((other, _)) => e.ack(other).unwrap(),
+            None => (),
+        }
+        token.is_some()
+    });
+    assert!(!e.control().ready);
+    let refused = e.request(std::slice::from_ref(&b), 10_000).unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::WouldBlock, "{refused}");
+    assert_eq!(file(&e, "b.test.mjs").1, idle, "admitted before refusing");
+    e.ack(token.unwrap()).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        e.control().ready
+    });
+    let mut unlisted = b.clone();
+    unlisted.path = "missing.test.mjs".into();
+    let refused = e.request(&[unlisted], 10_000).unwrap_err();
+    assert_ne!(refused.kind(), std::io::ErrorKind::WouldBlock, "{refused}");
+    e.request(&[b], 10_000).unwrap();
+    assert_eq!(file(&e, "b.test.mjs").1, Some(Phase::Queued));
+    e.shutdown().unwrap();
+}

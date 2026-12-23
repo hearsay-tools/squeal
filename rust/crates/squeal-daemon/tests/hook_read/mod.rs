@@ -139,3 +139,53 @@ mod live_reads;
 mod history;
 
 mod first;
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn large_walks_keep_news_and_guard_but_not_optional_coverage() {
+    let repo = Repo::live("import test from 'node:test';test('pass',()=>{});", true);
+    configure(
+        &repo,
+        r#""complexity":{"enabled":false},"lint":{"enabled":false}"#,
+    );
+    let _guard = daemon::launch::ServerGuard::acquire(&repo.scratch).unwrap();
+    let (pool, _) = single_slot(&repo);
+    let s = settings(&repo.root);
+    let pin = consumer(&repo);
+    let h = pool.start(s.clone()).unwrap();
+    let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
+    // Idle counts alone can precede baseline publication. Install the synthetic
+    // walk after settlement, then take the cut that will actually consume it.
+    wait(|| {
+        h.hook_status(end()).is_ok_and(|e| {
+            e.files
+                .first()
+                .is_some_and(|f| f.phase == Some(squeal_scheduler::Phase::Settled))
+        })
+    });
+    write(&repo, |tx, id| {
+        let walk = format!("[{}\"tail\"]", "\"src/deep/module.ts\",".repeat(250_000));
+        assert_eq!(
+            tx.execute(
+                "UPDATE test_files SET closure_paths=? WHERE updated_by=?",
+                (&walk, id)
+            )?,
+            1
+        );
+        Ok(())
+    });
+    let cut = owner.fresh(end()).unwrap();
+    let (_, guard) = cut
+        .project(&pin, 200, None, live(), |_, i| {
+            assert_eq!(i.closures, &[None]);
+            Ok(())
+        })
+        .unwrap();
+    write(&repo, move |tx, id| {
+        assert!(guard.revalidate(tx)?);
+        tx.execute("UPDATE test_files SET closure_paths=replace(closure_paths,'tail','edit') WHERE updated_by=?", [id])?;
+        assert!(!guard.revalidate(tx)?);
+        Ok(())
+    });
+    h.retire(end()).unwrap();
+}

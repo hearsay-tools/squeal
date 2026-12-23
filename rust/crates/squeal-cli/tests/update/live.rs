@@ -136,27 +136,9 @@ impl Drop for Repo<'_> {
     }
 }
 
-// A pipe containing "yes" is deliberately not equivalent to a terminal.
 fn interactive(repo: &Repo<'_>, reply: &str, code: i32) {
-    let out = repo
-        .cmd("python3")
-        .args([
-            "-c",
-            r#"
-import os, pty, subprocess, sys
-master, slave = pty.openpty()
-child = subprocess.Popen([sys.argv[1], 'update'],stdin=slave)
-os.close(slave)
-os.write(master,(sys.argv[2]+'\n').encode())
-sys.exit(child.wait(timeout=90))
-"#,
-            BIN,
-            reply,
-        ])
-        .output()
-        .unwrap();
+    let out = channel::terminal(repo.cmd("python3"), channel::opt_in(), reply);
     assert_eq!(out.status.code(), Some(code), "{out:?}");
-    assert!(String::from_utf8_lossy(&out.stderr).contains("[y/N]"));
 }
 
 fn declined(cmd: &mut Command) {
@@ -215,11 +197,12 @@ fn one_execution_through_both_switches() {
             && report.contains("TS store process PID"),
         "{report}"
     );
-    declined(r.cmd(BIN).arg("update"));
+    declined(r.cmd(BIN).arg("update").args(channel::opt_in()));
     interactive(&r, "n", 1);
     let mut pipe = r
         .cmd(BIN)
         .arg("update")
+        .args(channel::opt_in())
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
         .stdout(Stdio::null())
@@ -230,7 +213,7 @@ fn one_execution_through_both_switches() {
     assert_eq!(check(), report);
     assert_eq!(fs::read_to_string(&launcher).unwrap(), ts);
     assert!(!home.join("native").exists());
-    ok(r.cmd(BIN).args(["update", "--yes"]));
+    ok(r.cmd(BIN).args(["update", "--yes"]).args(channel::opt_in()));
     assert!(!check().contains("PID"));
     r.wal(ino);
     let native = home.join("native/current/bin/squeal");
@@ -299,7 +282,7 @@ fn stopped_after_plugin_removal(installer: bool) {
             .arg(dist.join("cli/squeal.mjs"));
         cmd
     };
-    fixture::release(home, if installer { "0.2.0-beta.4" } else { "0.2.0" });
+    fixture::release(home, if installer { "0.2.0-beta.8" } else { "0.2.0" });
     ok(ts().arg("start"));
     repo.pass(&mut ts());
     repo.wait_for_store();
@@ -455,7 +438,7 @@ fn unrecognized_before_drain(home: &Path) {
     refused_before_drain(&start_writers(home), "unrecognized launcher");
 }
 
-fn start_writers(home: &Path) -> Repo<'_> {
+pub(super) fn start_writers(home: &Path) -> Repo<'_> {
     let repo = Repo::new(home, "repo");
     if has_packer() {
         ok(repo.ts().arg("start"));
@@ -465,7 +448,7 @@ fn start_writers(home: &Path) -> Repo<'_> {
     repo
 }
 
-fn refused_before_drain(repo: &Repo<'_>, reason: &str) {
+pub(super) fn refused_before_drain(repo: &Repo<'_>, reason: &str) {
     let home = repo.home;
     let launcher = home.join(".local/bin/squeal");
     let original = fs::read_to_string(&launcher).unwrap();

@@ -1,3 +1,12 @@
+#[cfg(target_os = "linux")]
+mod budget;
+#[cfg(target_os = "linux")]
+mod codex_forwarder;
+#[cfg(target_os = "linux")]
+mod deadline;
+pub(crate) mod remote;
+mod remote_walk;
+mod restart;
 mod sessions;
 
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};

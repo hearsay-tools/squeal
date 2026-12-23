@@ -74,7 +74,7 @@ fn commit(
     q.join(c, &request);
     Ok(())
 }
-fn run(c: &Call, at: &Queue, now: &Queue, omitted: i64) -> Value {
+fn run(c: &Call, at: &Queue, now: &Queue, omitted: i64, err: &mut dyn io::Write) -> Value {
     let mode = if c.args.run { "queue" } else { "join" };
     let mut v = object! {"mode"=>mode,"waitMs"=>c.args.wait.map(|m|m as i64),"usedMs"=>c.start.elapsed().as_millis() as i64,"commit"=>at.summary(true),"notSelected"=>omitted,"now"=>now.summary(false)};
     if !c.args.run
@@ -105,7 +105,7 @@ fn run(c: &Call, at: &Queue, now: &Queue, omitted: i64) -> Value {
         set(&mut v, "paths", c.args.paths.clone());
     }
     if at.running() || now.running() {
-        let estimates = estimate::both(c, at, now, v["usedMs"].as_i64().unwrap_or_default());
+        let estimates = estimate::both(c, at, now, v["usedMs"].as_i64().unwrap_or_default(), err);
         set(&mut v, "estimate", estimates);
         set(
             &mut v,
@@ -117,7 +117,8 @@ fn run(c: &Call, at: &Queue, now: &Queue, omitted: i64) -> Value {
     }
     v
 }
-pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
+/// `err` takes the lines a text answer prints beside the report (an estimate refusal).
+pub(super) fn compare(c: &Call, err: &mut dyn io::Write) -> Result<Comparison, String> {
     let bound = c
         .start
         .checked_add(Duration::from_millis(
@@ -250,7 +251,7 @@ pub(super) fn compare(c: &Call) -> Result<Comparison, String> {
     if let Some(rev) = now.revision {
         set(&mut source, "revision", rev);
     }
-    let run = run(c, &at, &now, omitted);
+    let run = run(c, &at, &now, omitted, err);
     let mut s = Comparison::new(now.side, source);
     s.run = run;
     s.selects = at.scope.selects;

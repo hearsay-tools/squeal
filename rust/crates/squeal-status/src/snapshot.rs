@@ -21,9 +21,9 @@ use squeal_store::repos::{ShellSession, latest_revision, worktree};
 use squeal_store::{SCHEMA_VERSION, Snapshot, StoreError};
 
 mod shared;
-use crate::Thrown;
 use crate::policy::Policies;
 use crate::unknown::unknown_files;
+use crate::{Source, Thrown};
 use shared::{Pending, Shared};
 
 /// `PAYLOAD_SCHEMA_VERSION`.
@@ -65,7 +65,7 @@ pub enum ImportsDetail {
 pub(super) fn snapshot(
     s: &Snapshot<'_>,
     reads: &Reads<'_>,
-    scratch: Option<&crate::scratch::Checked>,
+    source: Source<'_>,
 ) -> Result<Result<Pending, Thrown>, StoreError> {
     let wt = match worktree_id_for(reads.root) {
         Ok(id) => id,
@@ -74,17 +74,25 @@ pub(super) fn snapshot(
     let root = reads.root.to_string_lossy();
     let row = worktree(s, &wt)?;
     let latest = latest_revision(s, &wt)?;
-    let view = if let Some(dev) = scratch {
-        dev.view.clone()
-    } else {
-        daemon_view(
+    // Presence also determines standings and listing failures. Set it before
+    // assembling those sections, not by patching the rendered daemon line.
+    let view = match source {
+        Source::Live(Some(last_heartbeat_at)) | Source::Scratch(_, last_heartbeat_at) => {
+            squeal_presence::DaemonView::Alive {
+                last_heartbeat_at,
+                stopping: None,
+                short: None,
+                late: None,
+            }
+        }
+        Source::Live(None) => daemon_view(
             s,
             &wt,
             reads.now,
             row.as_ref(),
             Some(reads.common_dir),
             &System,
-        )?
+        )?,
     };
     let daemon = squeal_states::DaemonView(view.to_json());
     let at = row
@@ -225,9 +233,9 @@ pub(super) fn snapshot(
     let common = row.as_ref().map_or(reads.common_dir.to_path_buf(), |w| {
         Path::new(&w.common_dir).to_path_buf()
     });
-    let paths = match scratch {
-        Some(dev) => &dev.paths,
-        None => &StorePaths::of(&common),
+    let paths = match source {
+        Source::Scratch(paths, _) => paths,
+        Source::Live(_) => &StorePaths::of(&common),
     };
     let code = policy.code();
     splice(

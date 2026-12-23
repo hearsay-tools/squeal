@@ -1,7 +1,7 @@
 use super::*;
 use queue::Wake;
 use std::cmp::Reverse;
-use width::{allocate, estimate_ms};
+use width::{allocate, estimate_ms, pool_of};
 
 impl Entry {
     pub(super) fn first(&self) -> bool {
@@ -81,6 +81,7 @@ pub(super) struct Candidate {
     slot: bool,
     took_backlog: bool,
     estimate: f64,
+    pub(super) pool: PoolAsk,
 }
 
 impl Candidate {
@@ -97,6 +98,7 @@ impl Candidate {
             allocation,
             estimate: estimate_ms(files, workers),
             took_backlog: files.iter().any(|e| !e.first()),
+            pool: pool_of(kind, files),
             files: files.iter().map(|e| e.work.id).collect(),
         }
     }
@@ -270,6 +272,7 @@ impl Scheduler {
             started_at: now,
             estimated_end: now as f64 + next.estimate,
             deadline: self.policy.timeout_ms.map(|ms| now.saturating_add(ms)),
+            pool: next.pool,
         };
         let mut selected = BTreeMap::new();
         for file in &tier.files {

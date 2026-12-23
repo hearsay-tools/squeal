@@ -2,6 +2,7 @@
 
 mod client;
 mod desk;
+mod intake;
 mod message;
 pub mod native;
 mod open;
@@ -15,7 +16,8 @@ mod transport;
 
 pub use crate::primitives::lower_hex;
 use crate::{VERSION, launch::ServerGuard, scratch::Scratch};
-pub use client::{call, ping};
+pub use client::{Intended, call, intend, ping};
+pub use intake::{Intent, LIFETIME as INTENT_LIFETIME, MAX_BYTES as MAX_INTENT_BYTES, MAX_INTENTS};
 use squeal_hooks::LifecycleReply;
 use squeal_json::{Value, array};
 use squeal_store::repos::TestFileRef;
@@ -112,6 +114,15 @@ pub enum Explicit {
         force: bool,
     },
     Force(Vec<TestFileRef>),
+    /// A named wait's source readers (011 C15, 024 D1): move up fast work
+    /// already queued at this revision and key; `release` also ends
+    /// catch-up's quiet wait. Never enqueues, asks a run or opens a group's
+    /// moment, so it grants no authority a queued file lacked.
+    MoveUp {
+        revision: i64,
+        files: Vec<(TestFileRef, String)>,
+        release: bool,
+    },
     Lint {
         group: String,
         paths: Vec<String>,
@@ -184,13 +195,69 @@ pub enum Request {
     },
     Stats,
     Shutdown,
+    /// 032 D16: SessionStart's validation-only intent, accepted only while
+    /// Starting. The hook is the original Prepare, for the existing Preflight.
+    Intend {
+        settings: Settings,
+        hook: squeal_hooks::Hook,
+    },
+    /// 032-384, the Rust `hook bind` only (tag 17): this Ready owner's stop
+    /// decision for a Pi or OpenCode root. Never sent by JS.
+    Bind {
+        settings: Settings,
+        harness: squeal_hooks::Harness,
+        phase: BindPhase,
+    },
+    /// 032-384, Pi and OpenCode on an exact History epoch (tag 18), the tag
+    /// 9 analogue. Never redirected to or from an engine.
+    HistoryHook {
+        root: PathBuf,
+        epoch: String,
+        hook: squeal_hooks::Hook,
+    },
+    /// 032-384, Pi and OpenCode Open on an exact engine registration or
+    /// History epoch (tag 19). Settings come from that binding.
+    PinnedOpen {
+        root: PathBuf,
+        target: String,
+        hook: squeal_hooks::Hook<squeal_hooks::Lifecycle>,
+    },
+}
+
+/// The JS host's moment for `hook bind`. `End` never decides a stop or
+/// registers validation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BindPhase {
+    Open,
+    Prepare,
+    End,
+}
+impl BindPhase {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Prepare => "prepare",
+            Self::End => "end",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        [Self::Open, Self::Prepare, Self::End]
+            .into_iter()
+            .find(|p| p.name() == s)
+    }
 }
 
 impl Request {
     pub(crate) fn hook_root(&self) -> Option<&std::path::Path> {
         match self {
-            Self::Hook { root, .. } | Self::HookLifecycle { root, .. } => Some(root),
-            Self::HookOpen { settings, .. } | Self::Native { settings, .. } => Some(&settings.root),
+            Self::Hook { root, .. }
+            | Self::HookLifecycle { root, .. }
+            | Self::HistoryHook { root, .. }
+            | Self::PinnedOpen { root, .. } => Some(root),
+            Self::HookOpen { settings, .. }
+            | Self::Native { settings, .. }
+            | Self::Intend { settings, .. }
+            | Self::Bind { settings, .. } => Some(&settings.root),
             _ => None,
         }
     }
@@ -288,6 +355,7 @@ fn greeting(clone_id: &str, incarnation: &str, state: u8) -> Value {
 pub struct Server<'a> {
     owner: owner::Owner<'a>,
     state: Arc<AtomicU8>,
+    intake: Arc<intake::Intake>,
     stop: Option<UnixStream>,
     thread: Option<JoinHandle<io::Result<()>>>,
     incarnation: String,
@@ -305,7 +373,14 @@ impl<'a> Server<'a> {
         let state = Arc::new(AtomicU8::new(Lifecycle::Starting as u8));
         let (stop, wake) = UnixStream::pair()?;
         let (owner, listener) = owner::Owner::bind(scratch, lifetime)?;
-        let desk = desk::Desk::new(state.clone(), scratch, &incarnation, handler);
+        let intake = Arc::new(intake::Intake::new(state.clone()));
+        let desk = desk::Desk::new(
+            state.clone(),
+            intake.clone(),
+            scratch,
+            &incarnation,
+            handler,
+        );
         let thread = thread::Builder::new()
             .name("clone-desk".into())
             .spawn(move || desk.serve(listener, wake))
@@ -315,6 +390,7 @@ impl<'a> Server<'a> {
         Ok(Self {
             owner,
             state,
+            intake,
             stop: Some(stop),
             thread: Some(thread),
             incarnation,
@@ -324,15 +400,15 @@ impl<'a> Server<'a> {
         &self.incarnation
     }
     pub fn ready(&self) {
-        let _ = self.state.compare_exchange(
-            Lifecycle::Starting as u8,
-            Lifecycle::Ready as u8,
-            SeqCst,
-            SeqCst,
-        );
+        drop(self.ready_taking());
+    }
+    /// Advance once and take every intent accepted while Starting. A frame
+    /// that crosses the flip is refused as `ready`, never left behind.
+    pub fn ready_taking(&self) -> Vec<Intent> {
+        self.intake.ready()
     }
     pub fn stopping(&self) {
-        self.state.store(Lifecycle::Stopping as u8, SeqCst);
+        self.intake.stopping();
     }
     pub fn lifecycle(&self) -> Lifecycle {
         Lifecycle::load(&self.state)

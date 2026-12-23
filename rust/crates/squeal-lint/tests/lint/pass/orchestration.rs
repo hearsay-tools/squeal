@@ -311,6 +311,7 @@ fn load_budget_moves_to_pending_then_unknown_without_going_off() {
 fn a_link_substituted_during_capacity_wait_never_reaches_the_provider() {
     let mut f = setup(Probe::default());
     f.rev.refused = Some(LintGate {
+        pending: false,
         limit: 1.,
         busy: None,
         cause: LintWaitCause::Queue,

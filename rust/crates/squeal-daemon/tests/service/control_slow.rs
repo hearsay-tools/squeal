@@ -183,7 +183,7 @@ fn poll_during_fast_end_rotates_without_projection_then_one_takeover() {
 }
 
 #[test]
-fn only_parked_slow_rotates_and_cancellation_can_remove_the_successor() {
+fn parked_slow_rotates_but_fast_and_unstamped_idle_stay_excluded() {
     let case = slow();
     let first = issue(&case);
     case.step(case.hook.action.clone(), |ctx, _| {
@@ -261,10 +261,7 @@ fn ambiguous_write_never_allows_checkout_even_after_drain() {
         assert!(matches!(book.reserve(pin, end()), Err(Error::Busy)));
         book.revoke(pin).unwrap();
         book.drain().unwrap();
-        assert!(matches!(
-            book.defer_parked_slow(pin, &next),
-            Err(Error::Stale)
-        ));
+        assert!(matches!(book.defer_parked(pin, &next), Err(Error::Stale)));
         Ok(Miss)
     });
     assert!(matches!(result, Err(Refusal::Conflict)));
@@ -280,7 +277,7 @@ fn expired_token_cannot_rotate_while_writing() {
             let id = ctx.book.wait(pin, WaitKind::Slow, by, None).unwrap();
             thread::sleep(by.saturating_duration_since(Instant::now()));
             assert!(matches!(
-                ctx.book.defer_parked_slow(pin, &id),
+                ctx.book.defer_parked(pin, &id),
                 Err(Error::Expired)
             ));
             assert!(matches!(

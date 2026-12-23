@@ -3,6 +3,16 @@ use super::*;
 use crate::admission::{ask_for, remote_admission};
 use squeal_wire::Cancel;
 use std::sync::mpsc;
+/// One attempt's ask, sized from one view of the local widths.
+fn sized_ask(
+    local: &dyn Adapter,
+    files: &[Value],
+    background: bool,
+    token: JsString,
+) -> crate::connect::AdmitAsk {
+    let size = local.tier_sizer();
+    ask_for(files, |file, n| size(file, n), background, token)
+}
 impl Lane {
     fn wait_run(
         &self,
@@ -66,12 +76,7 @@ impl Lane {
         for _ in 0..3 {
             let mut token = run.id()?.clone();
             token.push_str(&format!(":{}", self.attempt.fetch_add(1, Relaxed) + 1));
-            let ask = ask_for(
-                files,
-                |file, n| self.o.local.tier_width(file, n),
-                background,
-                token.clone(),
-            );
+            let ask = sized_ask(&*self.o.local, files, background, token.clone());
             if let Some(permits) = &run.permits {
                 permits.away()
             }
@@ -87,7 +92,8 @@ impl Lane {
                 run.abort_before_launch();
                 return Ok(None);
             };
-            if background || run.permits.is_some() {
+            let sizes = run.permits.as_ref().is_some_and(|p| p.sizes_remote_grant());
+            if background || sizes {
                 self.state.lock().unwrap().grant = Some(grant.width as usize)
             }
             let _git = self.o.share.as_ref().map(|m| m.git_lease());
@@ -117,3 +123,7 @@ impl Lane {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "sizing_tests.rs"]
+mod sizing_tests;

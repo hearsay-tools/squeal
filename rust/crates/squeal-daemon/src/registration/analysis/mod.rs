@@ -5,11 +5,13 @@ mod code;
 mod commit;
 mod lane;
 mod lint;
+mod permits;
 mod sources;
 use super::{Owner, epoch};
 pub use crate::surfaces::Progress;
 use crate::{scratch::Scratch, writer};
 use lane::{Backend, Consumer, Lane};
+use permits::Permits;
 use squeal_engine::{
     assembly::{WorktreeEngine, Write},
     outcomes::Outcome,
@@ -81,13 +83,27 @@ impl Drop for Analysis {
     }
 }
 impl Analysis {
-    pub fn start(owner: &Owner, bundle: PathBuf) -> io::Result<Self> {
-        let code = Lane::start(owner, StoreKind::Code, owner.pool.code.clone(), || {
-            Box::<code::Code>::default()
-        })?;
-        let lint = Lane::start(owner, StoreKind::Lint, owner.pool.lint.clone(), move || {
-            Box::new(lint::Lint::new(bundle))
-        })?;
+    /// `analysis` is the registration's own handle: lint asks the host for
+    /// this root, never through the rootless pool (032-381).
+    pub fn start(
+        owner: &Owner,
+        bundle: PathBuf,
+        analysis: squeal_scheduler::capacity::Analysis,
+    ) -> io::Result<Self> {
+        let code = Lane::start(
+            owner,
+            StoreKind::Code,
+            owner.pool.code.clone(),
+            None,
+            || Box::<code::Code>::default(),
+        )?;
+        let lint = Lane::start(
+            owner,
+            StoreKind::Lint,
+            owner.pool.lint.clone(),
+            Some(analysis),
+            move || Box::new(lint::Lint::new(bundle)),
+        )?;
         Ok(Self {
             reports: commit::Reports::load(owner)?,
             releases: Default::default(),

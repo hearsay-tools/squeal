@@ -32,6 +32,64 @@ the run prefix, independent of server identity, time, root and token counter.
 settings private and in memory for equality. No implicit Node, git, PATH,
 worktree temp, version, cwd or host environment.
 
+## Hosted registration (032-410, opt-in, not activated)
+
+`Owners::hosted(scratch, main, runtime: Arc<Runtime>, temp_parent,
+quiet_after, resolve)` builds the same pool on the execution host's own
+`Capacity` (a clone of `Runtime::capacity()`, the same pool, not a new
+budget) and its `origin`, so `Pool::now` is `Runtime::now`. `Owners::new`
+and the service are unchanged: nothing calls `hosted` in production yet.
+
+`hosted::Resolve` is `Fn(&hosted::Root) -> io::Result<Config>`. `Root`
+carries the registration's own worktree id, root, the clone's common dir
+and `settings::host_env(&settings.env, &settings.home)`. It runs **once per
+registration on that root's owner thread**, as the first step of startup:
+never under the roots lock, on the caller's thread or on the agent. It may
+block on file I/O; `start` has already returned the handle. No production
+resolver exists here. The test resolver propagates a refusal from
+`settings::resolve` (403) rather than substituting default limits.
+
+Then `Runtime::register(&admission, Runtime::worktree(env, config))`
+exactly once, before `checkout::verified`, `Journal::start` (and so the 393
+serving time), remote `configure` (return), `Analysis::start` (lint) and
+the first engine step. `Queued` continues the ordinary startup. Otherwise:
+
+- Stopped while resolving: nothing submitted, Main fenced, `Exit.failed`
+  false.
+- Resolver `Err` or panic, a `Config.id` other than the root's id,
+  `Dropped` or `Closed`: the failed-start path, `Exit.failed` true.
+- Either way: no journal, ledger row, serving time, engine, lint or remote
+  work; `last()` never succeeds; the stop flag stays set; Main, Code and
+  Lint are fenced before the admission is released; a failed fence
+  quarantines as before. **A root that never submitted does not run
+  `claims::clear`**: a running claim on its id belongs to an earlier or
+  foreign owner.
+
+`start` also refuses at once with `BrokenPipe`, before taking an admission,
+when `Runtime::health()` is `Draining`, `Failed` or `Ended`. That is a hint;
+the submission on the owner thread is the authority.
+
+### The integrating caller's duties
+
+- Keep the runtime in one `Arc`. Never fall back to `Capacity::new` when
+  `Runtime::start` or a submission fails (C10: only a pool I/O failure runs
+  ungranted). `Health::Failed` means stop serving host-leased work.
+- A handle is not proof of admission. A refused root shows only as
+  `last()` never succeeding and `retire` giving `Exit.failed`. Do not lift
+  a stop, write a serving time or report a start from `start`'s `Ok`.
+- Teardown: stop every handle, `retire` each until `Ok(Exit)`, check
+  `owners.quarantined() == 0`, drop every `Owners` clone, then
+  `Arc::try_unwrap(runtime)`. `Err(arc)` gives the `Arc` back: an owner
+  thread or a pool still holds it; keep it, do not join. (`Arc::into_inner`
+  would drop that last reference on `None`.) `Ok(runtime)` then
+  `runtime.finish(within)`; `Err(runtime)` is still draining: keep it.
+- A quarantined root keeps its `Admission` in the pool. Dropping the last
+  `Owners` releases it, so a nonzero `quarantined()` means: keep the pool,
+  end the clone safely, never continue service. Dropping `Owners` is not
+  proof of retirement.
+- The host settings note (`HostSettings::note_after`) is not persisted
+  here; activation owns that store write.
+
 ## Service calls
 
 Clone `Handle` and drop shared locks before waiting. A handle never points
@@ -65,8 +123,13 @@ alone cannot protect against replacement within one daemon.
   forward raw diagnostics, settings or error strings. Last observations may
   lag disk. `ready` is requestable inventory, not a pass. `current` can
   include failures. A quiet inventory makes no current claims.
-- `refresh(files, deadline)` has the same result type. It calls `reconcile`
-  once and waits for ready, nonquiet control. After copying requested detail,
+- `refresh(files, deadline)` has the same result type. It waits for ready,
+  nonquiet control. Compact status on live routed JS hosts can join discovery
+  and compare the publication against disk instead of restarting the walk.
+  So can `fresh`, local or routed, but never on a dormant lane or beside a
+  flight (032-525).
+  A changed route or inputs still require reconciliation. A tentative dormant
+  listing never qualifies. After copying requested detail,
   force a shared snapshot and recheck readiness immediately before reply.
   Growth revokes readiness and drives another reconciliation. This is as of
   the check, not an atomic filesystem snapshot or a wait for passing tests.
@@ -138,6 +201,35 @@ drop counts and the row at the result key. A retiring owner need not see
 the commit reply. `tests/registration/remote_retirement.rs` gates the first
 pending ticket and holds the Code writer to prove both orders.
 
+### The legacy lock of a live root (032-436)
+
+Stable (TS) probes a worktree's daemon by `locks/<id>.sqlite` (001 D10)
+when the store has no fresh TS heartbeat: missing or free is `absent`, and
+a same-scope lease of an `absent` owner expires at once
+(`recordedDaemonLiveness`, `leaseExpired`). A live owner therefore holds
+that lock (`root_lock.rs`) from after hosted admission, before the journal
+and remote configuration, until after `claims::clear` and the Code and
+Lint fences, and drops it before `run` returns its `Exit`. Stable then
+reads the root as `unknown`, so the existing TTL on `leaseSeenAt` decides.
+That is the only signal: no row, heartbeat or file beside the lock.
+
+- Same shape as stable: `locking_mode=EXCLUSIVE`, `BEGIN EXCLUSIVE`, no
+  busy timeout, a fresh connection per attempt. Retries for 2 s, since
+  probes (stable `lockFree`, CLI `store::free`, presence) hold it for a
+  moment. A holder past that is a daemon: the root fails to start.
+- Fails closed on an unsafe path: a `locks` directory that is a link,
+  another user's or world-writable; a lock file or SQLite sidecar that is
+  not a regular file, is a link or hard link, or is another user's. The
+  file's own mode is not checked (stable creates it with the umask's).
+  A stop during the wait fences Main and ends without serving.
+- No lock means nothing ran: `claims::clear` is skipped (a running claim
+  on the id belongs to its holder). Development roots take no lock.
+- Never open the lock path with `std::fs` in this process: closing any
+  descriptor of it drops the POSIX locks. SQLite defers its own closes.
+- The CLI's start and stop (`squeal-cli` `lifecycle/stop.rs`
+  `native_holds`) recognise this holder by the root's own settled row and,
+  where `/proc/locks` is readable, by the daemon's pid as the only holder.
+
 ## Verification
 
 From `rust/`, absolute `SQUEAL_NODE` and `SQUEAL_PEER_NODE` set to 22.19.0
@@ -183,8 +275,8 @@ D15 exception or resolution of the D14 patch exception.
    store evidence at submission too. This is not a reservation or atomic disk
    snapshot. No socket, receipt, consumer, denial or delivery is bound here.
 
-Excess returns `FileTooLarge`, not a prefix. Same 2,048 file/host counts as
-service detail, 65,536 checks, 1 MiB combined variable fields including
+Excess returns `FileTooLarge`, not a prefix. Internal evidence, unlike socket
+detail, admits 8,192 files, 2,048 hosts, 65,536 checks and 8 MiB combined variable fields including
 registration, owner, closure, history and names before copies. Ill-formed
 names charge UTF-16 bytes. No diagnostics. Policy shares an immutable Arc.
 
@@ -255,9 +347,9 @@ No new D15 exception or change to D14's replacement-patch limitation.
 For `hook_read`'s `Mode::Fresh` use `owner.fresh(self.end)?` with the original
 deadline. Only a live owner can create a `Cut<'_>`.
 Keep Pending on inspection. The owner chooses at dispatch, never from a
-prior inspection. Without a flight it still requests full reconciliation.
-With a flight it uses the 125 confirmation path after the normal step and
-poll. No discovery behind the busy host or new inventory on stable inputs.
+prior inspection. With a flight or a nonquiet remote it uses the 125
+confirmation path after the normal step and poll. A dormant remote is not
+woken by Fresh: refuse if no suitable publication is ready. No discovery behind the busy host or new inventory on stable inputs.
 Competing refresh, incomplete, quiet, refining or changed state can refuse.
 Never fall back to inspection for current claims.
 

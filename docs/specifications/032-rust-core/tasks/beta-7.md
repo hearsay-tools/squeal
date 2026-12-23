@@ -1,0 +1,510 @@
+# Beta.7: prove the installed build on the failed workflow
+
+2026-12-21. The operator approved proceeding with the opt-in beta.7.
+No stable, marketplace, main or host changes. Leave the host on 0.1.812. Use isolated fixtures
+and disposable Boat for builds. Never operate on the reporter's checkout,
+leases or guests. Keep real paths and account details out of the evidence.
+
+## Starting point
+
+Freeze at `checkpoint/032-r6-02` (`662076ccf4359a1f669cfbc4c3c92521572618f3`).
+It includes the changes through the [joined settings checks](beta-5-r6-host.md#420-checkpoint-2026-12-21),
+not host service activation. Its installer and updater still select beta.5.
+This is not a verified release build. Do not copy the [beta.6 waiver](beta-6.md#publication).
+Finish 397 separately and require evidence before any join. Defer 355
+activation, 398 and 414–417 unless needed for a reproduced blocker.
+Keep independently tested source checkpoints before each join. 424 and the
+following checks are prerequisites, not a request to finish the entire backlog.
+
+## Working rules
+
+Read 032 spec/status, D15 and the [beta.6 results](beta-6.md). Send early
+findings and request any crossing before edits. Commit only owned paths,
+no push or release actions. Use disposable Boat, isolated HOME/XDG/temp,
+Node 22.19.0 and 26.13.0 for focused changed behavior, red then green,
+Rust fmt and strict Clippy for changed crates. No routine full suite. The
+coordinator owns the version stamp, integration, and paired `@hooks` and
+`@scheduler` benchmarks via `bench/boat-run.sh`.
+
+## 424. Stamped fixtures
+
+Use /worker. Repair the [channel mismatch](../reviews/beta-6.md#s1-native-integration-fixtures-request-the-wrong-channel)
+in `squeal-cli/tests/update/{harness,live}.rs` and dedicated tests. Exercise
+interactive acceptance and noninteractive delivery through rollback on a
+prerelease stamp and stable. Preserve rejection of the wrong channel. Prove
+the checkout runner host matches the tested version in a disposable build.
+Propose any needed CI change with failure evidence first. No distribution,
+workflow, product or version edits in this commit.
+
+## 425. Listing and recovery
+
+Use /researcher. Compare stable, the published beta.6 and the checkpoint
+on an isolated copy of the reported workload. The operator reported two
+observed edits but no published test list, tests, lint or complexity. The
+first Vitest host lost SSH (255). Another guest then showed repeated host
+starts about a minute apart. Named waits returned 3. Manual lint reported
+EOF and the test request timed out. These are symptoms, not a diagnosis.
+
+Start at the remote listing and owner poll. Trace a single attempt through
+lease, SSH, runner handshake, listing, publication and dispatch. Include
+Vitest and node:test in one clone, two simultaneous linked worktrees,
+`whenLost: "not-run"`, a first connection loss and a healthy replacement.
+Separate guest reuse from a fresh guest and compare a single-worktree run.
+Capture exit causes and timing spanning two heartbeat periods. Distinguish
+lost listing, stalled publication and lost client replies. No fallback to
+local execution. Report the first failing transition and a regression test
+before assigning a code repair. The [earlier managed run](../research/beta-5-r5-remote-managed.md)
+used one fresh guest at a time and a different version stamp. Own only
+`research/beta-7-listing.md`. Use disposable OpenSSH, not live pools.
+
+## 426. Native lease ownership
+
+Use /worker. Two linked worktrees active in native Stats had recent slot
+heartbeats but `leaseHeld: false` in `pools list`. In beta.6 compare
+`remote/list.rs`, `lease/clock.rs`, `prune.rs` and the separate liveness
+callback in `registration/remote/startup.rs`. These paths are unchanged
+at the checkpoint. Do not infer the daemon lost its lease from CLI output.
+
+Prove the discrepancy with real native registrations and an isolated
+registry. Trace the consumers of each liveness answer. Test safe list,
+claim, renewal and prune decisions for local, sibling, other clone,
+unknown, stale and departed owners. Protect any live guest without making
+a dead owner's slot permanent. Use fake providers for destructive cases.
+Send the proposed ownership rule before edits. No changes to expiry policy.
+Own remote lease clock, CLI list/prune and their dedicated tests.
+
+## 427. Rollback with a removed linked worktree
+
+Use /worker. A different clone blocked the whole host's rollback. Native
+Stats returned an active ID absent from Git, still identifiable in its
+store. `update/active.rs` refused with `cannot locate registered worktree`.
+Stopping only the removed root with `squeal stop <missing-root>` unblocked
+`update --rollback --check` and rollback succeeded. No manual store edits.
+
+Reproduce with a removed linked worktree and a live sibling. Check both
+updater and installer. Require safe retirement or exact actionable recovery,
+not skipping unknown writers. Preserve identity checks, confirmation,
+side-effect-free checks and WAL flush. Cover a reused path and a changed
+daemon between discovery and confirmation. Confirm 0.1.812 works afterwards.
+Own updater active discovery, corresponding `install.sh` discovery and
+dedicated removal tests.
+
+## 428. Old hooks after the switch
+
+Use /worker. A pre-upgrade Claude session started a new 0.1.812 daemon
+beside beta.6 after cutover. Both opened the same clone store. This was
+observed separately from 425. Reproduce in a disposable HOME with a session
+that cached its command before installation. Check the reverse switch too.
+Propose a safe cutover or refusal before edits. An instruction to restart
+sessions did not prevent concurrent writers. Do not kill harnesses or
+change the stable plugin distribution. See ADR 0006 decision 6. Own new
+cached-session tests. Agree production files before editing; 427 owns
+active discovery and 424 owns updater fixture helpers.
+
+## 429. Installed candidate, not an unstamped proxy
+
+Coordinator. Require fixes for reproduced blockers, independent review,
+matching version pins, exact-commit CI including Rust and parity, four
+verified archives, and the paired measurements for the included changes.
+Keep the marketplace build separate. Prove 424's matching runner host and
+wrong-channel negative controls. Classify any unexplained parity timeouts.
+
+Before publication exercise the staged, stamped archive with isolated HOME
+and a task-owned Proxmox pool under the [managed test rules](beta-5-remote.md)
+when authorized. Repeat 425 with a source change that breaks the empty-title
+test and an independently passing new test. Require automatic listing,
+actual test runs, lint and complexity, delivery before a manual trigger,
+source wait 1 then 0 on repair, and no notification duplicate. Under a
+permanent outage require an explicit bounded no-verdict rather than a hang
+or a pass. Check 426–428, cleanup and stable recovery. Record artifacts
+and exceptions. Do not tag, publish, or change any installation on the
+operator's host as part of staging.
+
+## 430. Early challenge
+
+Use /reviewer. Source only, no verdict. Own `reviews/beta-7-early.md`.
+Read the 424–429 contracts against `662076ccf4`, beta.6 and ADR 0006.
+Give each owner the smallest counterexample and executable check. Start
+with native lease reuse after stale liveness, sibling or other clone
+ownership, switched or missing roots, and a cached hook racing cutover.
+Which failed listing or publication would the old canary still miss?
+Classify parity under 032. Send actionable cases immediately, before
+integration. No live access, installs, product edits or test runs.
+
+## 431. Bound a request during remote acquisition
+
+Use /worker. Repair only after a failing deterministic test. 430 found
+`registration/drive.rs` handles `Explicit::Wake` on the owner. During a
+`whenFull: wait` walk, `assembly/remote/mod.rs` can wait in `PoolRouter::settled`
+without a deadline. This could explain manual requests hanging, not why
+an initial unattended list failed. 425 owns that separate SSH experiment.
+
+Gate the first connection of a disposable fake provider during a walk.
+With a real owner, exercise the named wait and manual run paths. Show
+whether a client timeout leaves the owner blocked. Check snapshot and
+sibling progress before releasing the gate. Then require resumption, no
+replay, and correct inventory. A permanent stall must give bounded explicit
+no-verdict, not a local fallback. Include successful slow walks and stopped
+or replaced owners. Preserve request budgets, quiet startup and `whenLost`.
+
+Own dedicated daemon remote tests. Before product edits send the red case
+and proposed minimal change in owner Wake or engine remote admission.
+No router policy, protocol, timeout, fixture relaxation, or changes to
+397, 425 or 426 files. If not reproduced, send the control and stop.
+
+## Early challenge disposition (2026-12-21)
+
+[430](../reviews/beta-7-early.md) is not a verdict. Investigate the
+unprompted loss (425) separately from a blocked explicit wake (431). In
+426 the isolated red case at `582b02a750` used two real native registrations
+and a fake provider. At heartbeat age 12 s both slots and both guests
+appeared expired. Manual prune removed both slots and released both guests.
+This does not show that anyone ran prune on the reporting host. Check
+stable startup in a separate clone sharing the registry, as well as native
+list and prune. Distinguish an owner blocked longer than the TTL from this
+fresh-heartbeat case.
+
+427 must distinguish registration replacement and path reuse from a missing
+root. 428 must distinguish installer and updater behavior, a cached command
+from a running hook, and a daemon start from an actual store write. 424
+must show the packer executed and test host identity, not just an exit code.
+Use 430's installed matrix for 429. No exception carries over from beta.6.
+
+## 432. Independent candidate review
+
+Use /reviewer. Review the exact release SHA supplied at dispatch, not the
+brief checkout. Base: reviewed R4 `6f326fb8652b`, also compare published
+beta.6 `6378196b52` and identify the unstamped integration SHA. Read 032
+D15, ADR 0006, [430](../reviews/beta-7-early.md) and its dispositions,
+the [validation record](../research/beta-5-validation.md) and [beta.6](beta-6.md).
+Check publication and queue fences, deadlines, host activation boundary,
+recovery after failure, manual vs automatic pruning, cached hooks at cutover,
+rollback identity and exact-version distribution. Reconcile red tests with
+the diff and separate correctness from timing. Notify the parent immediately
+of blockers. Commit only `reviews/beta-7.md` with the exact verdict and
+limitations. Coordinator owns CI and measurements. No live access or push.
+
+## 433. Installed mixed-runner recovery
+
+Use /worker. Exercise 429 and [430's installed matrix](../reviews/beta-7-early.md)
+on disposable Boat. Verify the dispatched workflow SHA, Linux x64 package
+and digests, then use its exact installer. Adapt 425's isolated OpenSSH
+driver, comparing a dropped connection with permanent outage and a healthy
+replacement. Record what happens without a named wait first. Require a
+stored failed test and an independently passing edit, actual lint and
+complexity, notification exactly once, source wait 1 then 0, and a working
+stable rollback. Exercise cached command lines before and after the switch
+and rollback with an absent linked root. No live installations or accounts.
+Report any correctness failure immediately. Commit only sanitized
+`research/beta-7-package.md`.
+
+## 434. Managed provider
+
+Use /worker. Only on explicit managed dispatch. Follow [the managed rules](beta-5-remote.md)
+and [earlier isolation](../research/beta-5-r5-remote-managed.md) on Proxmox,
+not Agent37. Use the exact staged archive in a disposable HOME, no changes
+to host integration. One new task-owned guest at a time; exclude other
+leases, real projects and all existing guests. Compare cold and reused
+mixed-runner listing, lint, complexity, fail and repair on an isolated clone,
+including a second linked worktree queued for one slot. Confirm actual
+remote execution, distinct roots, automatic delivery, slot transfer after
+release, and cleanup. Keep fault injection in 433. Report blockers at once.
+Commit only sanitized `research/beta-7-managed.md`.
+
+## 435. Paired measurements
+
+Use /worker. Apply [the benchmark brief](beta-5-r3-benchmark.md) for the
+specified TS and Rust commits, with matching version identities. Use only
+`bench/boat-run.sh`, default profile, 24 steps and three repetitions. Use
+the union of `@hooks` and `@scheduler`, each common cell once. Notify the
+coordinator of any incorrect result immediately. Keep incomplete evidence;
+no timeout, scoring or harness changes. Record the SHAs and job owner.
+Commit only sanitized results and `bench/results/TREND.md`.
+
+## 436. Protect native leases from stable startup
+
+Use /worker. In 426, starting stable 0.1.812 in another clone twice released
+a registered native root's fresh slot and fake guest without manual prune.
+Repair this proved case. No claim that this alone explains 425. Read ADR
+0006 decision 6, 001 D10, 026 D15 and `src/core/daemon/{lock,ensure}.ts`.
+Stable startup uses its own probe. A CLI-only change cannot protect the
+owner. No stable edits, fabricated heartbeat, TTL or schema change.
+
+Start at daemon registration and ownership teardown. Test the existing
+per-worktree SQLite singleton as a compatibility guard, not a new process
+or queue. Check stop, rollback, crash, sibling independence, held legacy
+lock, unsafe paths and competing starts. Prove with a real stable process
+and isolated fake registry that a fresh native lease survives stable
+startup in another clone, and that actual departure permits reclamation.
+Inspect TTL limitations, mixed-version probes and file-descriptor lifetime.
+Send a plan before product edits. Own dedicated daemon registration tests
+and, after agreement, registration lifecycle only. Avoid 431's drive loop,
+426's CLI and installer files. Use disposable Boat. No live provider access.
+
+## Integration decisions (2026-12-21)
+
+- 431: With the first connection held, a 1.5 s named wait timed out.
+  The same owner then failed to answer a detailed status in 3 s, while
+  its sibling answered. A compact status did not exercise the owner.
+  Start the wait-policy walk without blocking. Distinguish an accepted
+  wake from a finished walk with no lease. Keep the caller deadline.
+- 436: The third stable startup also released the fresh guest. Take the
+  existing per-root lock before journalling or exposing a lease. Refuse
+  a busy or unsafe lock without clearing another owner's claims. Keep it
+  through cleanup. Include narrow CLI start and stop changes in 436:
+  waiting on that same lock before contacting its owner can deadlock.
+  Require evidence for this root, not just its sibling. Keep 426's
+  separate checks with a pre-436 owner as well as a joint locked run.
+  A busy lock gives stable an unknown owner, not a confirmed live one.
+  A connection blocking renewal beyond the lease TTL remains a separate
+  risk. It does not explain an expired heartbeat only seconds old.
+
+## Native CLI checkpoint (2026-12-21)
+
+`f171543640` includes 426 only, on a daemon that does not take the legacy
+lock. A live, stopped or starting native root is distinguished by asking
+its own clone. List and manual prune use the same probe. A missing root or
+inconclusive probe falls back to the existing lease TTL. A slow probe can
+cost up to 1.5 s per exchange, including rechecks under the registry lock.
+The focused remote pool tests passed 24/24 on each Node, owner tests 2/2,
+format and strict Clippy clean at source `7d24b27003`. The product trees
+match. These tests do not cover the [stable startup case](../research/beta-7-cross-prune.md)
+or the combined build. Run them again with 436 and test actual reclamation.
+
+## Rollback checkpoint (2026-12-21)
+
+`907a52c535` includes 427. A missing Git registration may be labelled by
+its matching store path, never used to authorize a stop at a reused path.
+If the record is unreadable, discovery refuses rather than skipping a
+possible writer. A read beside a live WAL can detect changed sidecar
+identities, not prevent sidecar recreation if the last writer closes during
+the read. The closed-store and crash-copy tests checked names and bytes.
+
+At source `e8f3f71e54` both Nodes passed 94 installer tests and 21 updater
+unit tests. On the unstamped run the selected updater integrations passed
+22/22 on Node 22.19 and 21/22 on Node 26.13. The unrelated-launcher case
+timed out waiting for the TS store to bind before the update and passed
+3/3 alone. With a matching beta.7 build the removal tests passed on both
+Nodes, but the live stable-channel fixture still failed as expected before
+424. The join adds the removal test to version-sensitive CI (`ffe12ba4a9`)
+and quotes apostrophes in stop advice (`5e5a9f5f21`). Recheck with the
+combined installer, channel fixtures and per-root lock before staging.
+
+## Cached Claude commands (2026-12-21)
+
+In five isolated installer runs with the original 0.1.812 plugin, a cached
+Claude command could start a stable daemon after installation. Both it and
+the native daemon held the store. The installer had changed `hooks.json`
+but not `hooks/run`. `46753ef4ef` changes both in the same transaction.
+The rerun showed only native holding the store. The old command registered
+through native and rollback restored both files, including the runner mode.
+At `d7854da7f9`, four of five tests failed without the fix. With it, both
+Nodes passed 93/93 across the cached-command and native installer files.
+
+This covers the shipped runners from 0.1.230 on, not older direct Node
+commands. The native updater already replaces runners but may lose the
+conditional guard on the oldest one. On rollback an already-open native
+session may call a removed wrapper (exit 127). Restart sessions in both
+directions. Recheck the packaged build before relying on the switch.
+
+## 437. Stop during a blocked provider connection
+
+Use /worker. Separate from 431's client deadline. At `ed65aedb04` run
+`daemon::remote_walk::a_stop_` in the CLI integration tests. Both stops
+outlasted a 20 s observation with the fake SSH gate held. They did so even
+with responsive owners in 431. This does not prove an indefinite hang.
+Keep the gate closed. Trace the router worker join through `first_connect`
+and exit. Distinguish the provider's own timeout from explicit cancellation.
+Prove child cleanup, release ordering, a new owner and no late dispatch.
+Own a dedicated remote transport test. Agree the repair before editing
+production. No live providers, global timeout changes or relaxed checks.
+
+## 438. Already-running hooks
+
+Use /researcher. Follow [430](../reviews/beta-7-early.md) in disposable
+homes. Hold an already-loaded legacy hook before ensure, finish the switch,
+then allow it to proceed. Repeat with a running waiter and in reverse with
+a cached native binary. Include a served root, an unserved sibling and a
+separate clone. Prove actual writes, not just open files. The 428 waiter
+exited before the switch, so it did not test this. Distinguish the 436
+per-root lock from clone-wide exclusion. Stop and report any conflicting
+writers immediately. Own only `research/beta-7-loaded-hooks.md`.
+
+## Cross-clone startup checkpoint (2026-12-21)
+
+`e5199c12b6` joins the native guard and CLI changes together. The guard
+alone broke seven of twelve CLI lifecycle tests: start and stop waited for
+a lock the native owner could not release until it heard from the CLI.
+The CLI now checks this root's own active or retiring registration and,
+where available, the lock holder PID. The daemon tests passed 7/7 and the
+CLI lifecycle tests 12/12 with both changes. macOS has no PID evidence.
+The tests keep the start, stop and shutdown checks there, but have not yet
+run on macOS.
+
+On Node 22.19 and 26.13, starting real stable 0.1.812 in another clone
+released the live native owner's fake guest and slot before the fix. With
+`2cbacd79fb` it preserved both. Native stop took 106–134 ms. The next
+stable start reclaimed both. This proves fresh-lease protection, not the
+cause of the reported SSH loss or protection beyond the TTL. Run the
+combined 426 and 436 tests and the update and rollback cases at the stamp.
+
+## Stamped fixture checkpoint (2026-12-21)
+
+`8ada2c8bcd` joins 424. On a beta.7 stamp, 17 of 51 updater cases asked
+the stable channel for the prerelease. The fixtures now opt in only on a
+prerelease stamp. Negative controls cover the wrong channel, a different
+prerelease and refusal before draining live writers.
+
+With the packer required, both Nodes passed 54/54 on the stable build and
+52/54 on the beta.7 build with the old host. After `pnpm run build` they
+passed 54/54 on beta.7. On Node 26 both recording tests failed with an
+explicit host identity mismatch and then passed. A hook history test also
+went from timeout to pass. This does not explain every parity timeout.
+
+Use the generated mirrors on the separate candidate branch and check for
+build drift. The 45 changed files contain only 38 version constants, seven
+version fields and 13 updated digests. No change to the fixed Codex plugin,
+main or marketplace. A rollback to a matching TS build is **not** a rollback
+to stable. Use the original 0.1.812 distribution for installed controls.
+
+## 439. A verdict for the default lint group
+
+Use /worker. Repair the one persistent [425](../research/beta-7-listing.md)
+regression, not the idle timeout. `squeal run lint --wait 20000` says the
+store or provider failed even with hosts awake and a visible finding.
+Stable returned 1 and 0 in the two worktrees. Start in `squeal-cli/src/run/lint.rs`
+at the observation's `problem` check. Trace who sets it. Do not ignore it,
+trust stale rows or widen selection. Reduce the default `lint.enabled`
+ESLint case locally on Boat before adding remote machinery.
+
+Own a dedicated CLI `tests/run` case and module line. Send the first red
+case and minimal repair plan before production edits. Require the current
+finding, clean and repaired verdicts, including when nothing is pending,
+and exit 3 for a genuine provider or store failure. Preserve revision and
+path checks. Keep 431's router and drive files, transport, timeouts, version
+and TS untouched. If an actual tool failure explains 425, show the error
+and stop. The coordinator covers `@hooks` and `@scheduler` for daemon edits.
+
+### Default lint checkpoint (2026-12-21)
+
+`6bc008ccf8` joins 439. The default tools include oxlint. Its absence
+marked the whole lane failed even when ESLint ran and stored a finding.
+The focused CLI cases passed 6/6 on each Node with real tools installed.
+The finding returned 1 twice and 0 after repair. No tool, a throwing
+configuration and a removed tool with rows still returned 3. Adding a
+missing tool and changing the manifest then gave its new finding, not
+the earlier clean verdict. This is local evidence, not the installed
+remote proof or a change to the idle timeout.
+
+## 440. Stable Codex runtime at the native stamp
+
+Use /worker. Repair the release-branch build only. In disposable preflight
+`4685410345` the build had no drift but `test/e2e/shipped-plugin.test.ts`
+failed before the Codex current cases: `runtime.json names no plain version`.
+The adapter correctly refuses a prerelease. Keep its stable runtime exactly
+as shipped in 0.1.812, including manifests, digests and CLI. Keep the
+native checkout runner at beta.7. Read 002 D7–8 and 032 D15. Start at
+`src/harness/codex/build.ts` and the explicit version argument. Check the
+other root-version assertions for conflicts. Send the proposed boundary
+before edits. No adapter, parser, generated tree, CI or installer edits.
+Do not skip builds, tests, integrity or version checks.
+
+Own the Codex build entry point and dedicated tests only. Require no
+stable build drift and no stamped drift after the coordinator excludes
+`plugins/codex-runtime` from the generated patch. Verify the Codex runtime
+and shipped-plugin tests on both Nodes, plus relevant version checks,
+lint and typecheck. Do not publish. No change to marketplace releases.
+
+### Remote walk checkpoint (2026-12-21)
+
+`3260527c85` joins 431. With `whenFull: wait`, the owner starts the walk
+and reads its state once. The run request waits off the owner. During a
+held walk, the owner now answered in 1–2 ms. Both clients exited 3 near
+1.5 s with an explicit deadline, not EOF. A slow success and a single
+run after 12 short clients passed. The CLI cases passed 7/7 on each Node,
+engine remote 61/61 on both pairings. A pending wake is admission, not a
+lease: the routing tests now wait off the owner and require a bound pool.
+
+Eight parked jobs can fill the remote desk until connection or exit.
+Stop did not cancel the provider step (120 s SSH budget). Once released,
+stop finished in about a second with no late dispatch. Keep 437 separate.
+Neither result proves why an unattended list stalled. Two tests failed
+on base and fix without dependencies: the gated Vitest placement test
+and the forced checkpoint below. Recheck with the install present.
+
+## 441. Forced run at orderly stop
+
+Use /worker. Classify `squeal-cli/tests/run/owed.rs:22`, red 2/2 on
+`a451091685` and 431. With an existing hit, the forced run is interrupted
+by `stop`. Its checkpoint and `pending IS NULL` count was 0, expected 1.
+Read 339, 394 and the [handover rules](beta-5-r6.md#withdrawal-before-inventory-394-398-401).
+Reproduce with dependencies, trace the durable key, pending, old result,
+checkpoint, restart and second restart. Compare pre-394. Send proof of
+whether it is a contract change or lost work before editing.
+
+Own only `tests/run/owed.rs`. If the durable state is intentionally
+stronger, propose the exact replacement assertion with evidence of a
+single forced rerun, not a looser check. No production, 397 join, drift
+in other tests or version changes. If product repair is needed, stop
+and send evidence. Run both owed cases and the focused handover checks
+on both Nodes. Do not mask missing dependencies.
+
+### 440 installer boundary (2026-12-21)
+
+The native beta does not ship a Codex marketplace runtime. Rebuilding the
+committed stable runtime alone leaves another mismatch: the default
+installer would still ask the fixed adapter for a nonexistent prerelease
+runtime. For this release branch only, extend 440 to `provision_codex`
+and its tests. For the exact beta.7 stamp use 0.1.812 for the Codex
+runtime tag and diagnostics. Keep the script's root version, native path
+and all other harnesses unchanged. Verify failure, seed retention, retry
+and the selected runtime, including a stub case without the Codex CLI.
+Do not relax the adapter or omit the real installer check.
+
+### Combined preflight, not a release (2026-12-21)
+
+Disposable `4685410345` included 424, 426–428, 431's product change and
+436, before 439–441. On Boat, `pnpm install --frozen-lockfile`, build
+with no plugin drift, lint, typecheck, Rust fmt and strict Clippy for the
+four changed crates passed. The earlier attempts stopped on the import
+order corrected in `4e903bc19e` and on missing evaluation sources in the
+sandbox archive, respectively.
+
+On **each** of Node 22.19.0 and 26.13.0:
+
+- The original stable distribution started in another clone and left the
+  native slot and guest alone. Native stop freed the lock. The next stable
+  startup reclaimed both.
+- The selected Rust tests passed: recording 2, TS host pool 2, root lock
+  7, CLI units 52 and CLI integrations 100 (update, pools, remote walk and
+  lifecycle). This includes removed-worktree rollback with the guard.
+- The four installer files passed 115 cases, plus key format 12 and version
+  sensitivity 7. Vitest reported 144 passed and six skipped overall, but
+  **failed** in `shipped-plugin.test.ts` setup for Codex current. The
+  manifest rejected the prerelease version. Both runs exited nonzero for
+  that same reason. Do not waive it or use this stamp. Recheck with 440.
+
+### Stable Codex checkpoint (2026-12-21)
+
+Keep `8a0bf832d8` and `c8d52d838f` on the release branch only. Rebuild
+the runtime from source at its committed plain version on the native
+beta line. The adapter still rejects prereleases. Independently compare
+both Codex trees to the 0.1.812 tag and require the native host to match
+beta.7. Neither a fixed adapter rebuild nor a Codex asset belongs to this
+release. The installer pin is specific to beta.7, not a future beta.
+
+The disposable stamped build had zero drift. On each Node, the 13 focused
+files reported 143 passes and three existing skips. The current and seed
+plugin cases passed. The stub verified the stable tag, refusal, seed and
+retry. Real Codex provisioning and later-runtime tests were not run there.
+
+### Forced checkpoint comparison (2026-12-21)
+
+Before 394 (`e0b9878e60`), the interrupted forced run had no pending mark.
+Now the handover records `queued` at the prior hit's key. Both kept the
+checkpoint open, ran once more on restart and did not repeat on a second
+restart. `ae1dc6d5e4` requires the same key, the queue mark while stopped
+and no mark after completion. This failed on the older code on both Nodes.
+With and without dependencies the revised cases passed all 12 runs. Each
+Node passed seven CLI handover tests. The paired checks passed 22 journal
+and six engine cases in either order. No product change or 397 join.

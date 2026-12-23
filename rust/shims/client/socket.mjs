@@ -117,9 +117,13 @@ export async function stats(pins) {
   return frame[3];
 }
 
-function packet({ clone, version, server, root, registration }, expires, tag, hook) {
+// Tag 18 is the history analogue of 9. Tag 19 is the pinned open for either
+// binding: the target is the engine registration or the history epoch.
+function packet({ clone, version, server, root, registration, history }, expires, tag, hook) {
   if (Buffer.byteLength(JSON.stringify(hook)) > 192 * 1024) return null;
-  const params = tag === STATS ? null : tag === 9 ? [root, registration, hook] : [root, hook];
+  const pins = { 9: registration, 18: history, 19: history ?? registration };
+  const pin = pins[tag];
+  const params = tag === STATS ? null : pin === undefined ? [root, hook] : [root, pin, hook];
   const json = JSON.stringify([1, version, clone, server, expires, params]);
   const length = Buffer.byteLength(json) + 1;
   if (length > 256 * 1024) return null;
@@ -130,8 +134,12 @@ function packet({ clone, version, server, root, registration }, expires, tag, ho
   return bytes;
 }
 
-// One connection, one attempt. On error the caller cannot infer which
-// effects (if any) landed. Do not pass diagnostics containing inputs up.
+/** The request never reached the socket: no effect can have landed. */
+export const UNSENT = Object.freeze({ unsent: true });
+
+// One connection, one attempt. After the write the caller cannot infer which
+// effects (if any) landed: null. Before it, UNSENT, for example a replaced
+// server's greeting. Do not pass diagnostics containing inputs up.
 export function exchange(pins, tag, hook, budget) {
   const { signal, background } = budget;
   const expires = Math.min(budget.by, Date.now() + (background ? 2000 : 120000));
@@ -142,6 +150,7 @@ export function exchange(pins, tag, hook, budget) {
     let socket;
     let timer;
     let done = false;
+    let sent = false;
     function finish(value) {
       if (done) return;
       done = true;
@@ -150,14 +159,15 @@ export function exchange(pins, tag, hook, budget) {
       socket?.destroy();
       resolve(value);
     }
-    const fail = () => finish(null);
+    const fail = () => finish(sent ? null : UNSENT);
     try {
       if (!live()) return fail();
       const request = tag === STATS ? undefined : packet(pins, expires, tag, hook);
-      if (request === null || !privateEndpoint(pins) || !live()) return fail();
+      // An oversized request can never be sent: no resolve can help it.
+      if (request === null) return finish(null);
+      if (!privateEndpoint(pins) || !live()) return fail();
       let server = pins.server;
       let read = reader(512);
-      let sent = false;
       socket = new Socket();
       socket.on("error", fail).on("end", fail).on("close", fail);
       socket.on("data", (chunk) => {
@@ -182,7 +192,8 @@ export function exchange(pins, tag, hook, budget) {
         }
       });
       signal?.addEventListener("abort", fail, { once: true });
-      timer = setTimeout(fail, Math.ceil(remaining()));
+      // A spent deadline is a miss: no time is left to send anything again.
+      timer = setTimeout(() => finish(null), Math.ceil(remaining()));
       socket.connect(pins.endpoint);
       if (background) {
         timer.unref();

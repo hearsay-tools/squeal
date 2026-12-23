@@ -34,32 +34,38 @@ test("lost verdict reply: one timely vote on a new connection, never replayed", 
   ]);
 });
 
-test("lifecycle needs no engine: open and end carry no registration; prepare never falls back", async (t) => {
+test("open names its exact target (tag 19); end needs an exact generation (tag 10)", async (t) => {
   const { facts, requests } = await fixture(t, (socket, hook, reply) => {
     socket.end(hook[4][0] === "open" ? reply("opened", generation) : reply("ended", 0));
   });
-  const binding = { ...facts, harness: "opencode", agent: "leaf", registration: undefined };
+  const binding = { ...facts, harness: "opencode", agent: "leaf" };
   const client = createClient(binding);
   const opts = options();
+  // 032-384: an unpinned open could apply to a successor on the same server.
+  const unpinned = createClient({ ...binding, registration: undefined });
+  assert.equal((await unpinned.open(["register"], opts)).kind, "miss");
+  assert.equal((await unpinned.prepare(["register"], opts)).kind, "miss");
   assert.deepEqual(await client.open(["register"], opts), { kind: "opened", generation });
-  assert.equal((await client.prepare(["register"], opts)).kind, "miss");
   assert.equal((await client.end("endSession", opts)).kind, "miss");
+  assert.equal((await client.end("endConsumer", { ...opts, generation: null })).kind, "miss");
   assert.deepEqual(await client.end("endConsumer", opts), { kind: "ended", count: 0 });
   const main = createClient({ ...binding, agent: "main" });
   assert.equal((await main.end("endSession", opts)).kind, "ended");
-  const packet = (agent, action) => [
-    10,
+  const packet = (tag, agent, action, pin) => [
+    tag,
     1,
     facts.version,
     facts.clone,
     facts.server,
     opts.by,
-    [facts.root, [1, "opencode", "s", agent, action]],
+    pin === undefined
+      ? [facts.root, [1, "opencode", "s", agent, action]]
+      : [facts.root, pin, [1, "opencode", "s", agent, action]],
   ];
   assert.deepEqual(requests, [
-    packet("leaf", ["open", [42], ["register"]]),
-    packet("leaf", ["endConsumer", generation]),
-    packet("main", ["endSession", generation]),
+    packet(19, "leaf", ["open", [42], ["register"]], facts.registration),
+    packet(10, "leaf", ["endConsumer", generation]),
+    packet(10, "main", ["endSession", generation]),
   ]);
 });
 

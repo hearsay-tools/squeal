@@ -1,4 +1,5 @@
 //! 032-63. The real bundled host and D5 schema, independent of the writer and journal.
+mod bounded;
 mod fixture;
 use fixture::Fixture;
 use squeal_daemon::inventory::{Delta, Inventory, load, stamp};

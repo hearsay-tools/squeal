@@ -391,3 +391,6 @@ fn legacy_session_no_longer_blocks_expiry_or_resume() {
         .unwrap();
     writer::snapshot(&s.scratch, StoreKind::Main, preserved).unwrap();
 }
+
+#[path = "stop_expiry.rs"]
+mod stop_expiry;

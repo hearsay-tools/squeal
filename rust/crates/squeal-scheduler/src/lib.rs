@@ -128,6 +128,33 @@ pub enum Kind {
     Slow,
 }
 
+/// What the execution-host pool sees of a tier (TS `poolKind`, `poolLaneOf`),
+/// apart from the clone queue's Edit/Batch urgency. See `capacity/bridge/NOTES.md`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PoolAsk {
+    /// Backlog sits under the background ceiling; checkpoint does not.
+    pub kind: capacity::host::Kind,
+    /// Slow for a low-priority group's tier, else fast.
+    pub lane: capacity::host::Lane,
+    /// An explicit group request: it runs without a grant instead of waiting.
+    pub explicit: bool,
+}
+
+impl PoolAsk {
+    /// Turn and backlog sit under the ceiling; batch and slow are checkpoint.
+    pub const fn of(kind: Kind) -> Self {
+        let kind = match kind {
+            Kind::Turn | Kind::Backlog => capacity::host::Kind::Backlog,
+            Kind::Edit | Kind::Batch | Kind::Slow => capacity::host::Kind::Checkpoint,
+        };
+        Self {
+            kind,
+            lane: capacity::host::Lane::Fast,
+            explicit: false,
+        }
+    }
+}
+
 /// A pure offer, not an acquired lease. Reserve only the returned tier's allocation.
 #[derive(Clone, Copy, Debug)]
 pub struct Ask {
@@ -135,13 +162,26 @@ pub struct Ask {
     pub kind: Kind,
     pub want: usize,
     pub least: usize,
+    pub pool: PoolAsk,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Grant {
     pub workers: usize,
-    /// Pool ceiling, or None without a shared ceiling.
+    /// The width a backlog budget scales against (C4 step 5): under the
+    /// background ceiling for backlog, the permanent cap for checkpoint.
+    /// None without a shared ceiling.
     pub full_width: Option<usize>,
+    /// The most workers one tier can ever hold here; a larger minimum is
+    /// permanent, not contention. None without a shared pool.
+    pub most: Option<usize>,
+    /// The minimum the hosted pool agreed for this ask, never zero: a
+    /// runner floor above the registered permanent cap runs at the cap
+    /// (026-33, decision 19219). None keeps `Ask::least`.
+    pub least: Option<usize>,
+    /// The execution host has not answered yet: neither a grant nor a
+    /// refusal. Start nothing on this ask and look again.
+    pub wait: bool,
 }
 
 impl Grant {
@@ -149,6 +189,9 @@ impl Grant {
         Self {
             workers,
             full_width: None,
+            most: None,
+            least: None,
+            wait: false,
         }
     }
 }
@@ -170,6 +213,8 @@ pub struct Tier {
     pub started_at: u64,
     pub estimated_end: f64,
     pub deadline: Option<u64>,
+    /// The execution-host policy it was picked under, kept for a return.
+    pub pool: PoolAsk,
 }
 
 #[derive(Debug, PartialEq)]
@@ -195,6 +240,8 @@ struct Entry {
     phase: Phase,
     cap: usize,
     discards: u8,
+    /// Runs refused in a row at one revision, whatever key each selected.
+    refused: u8,
     batch: Option<u64>,
     cut: bool,
     requested: bool,

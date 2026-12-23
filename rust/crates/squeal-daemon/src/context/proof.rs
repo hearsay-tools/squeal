@@ -17,7 +17,7 @@ pub(super) fn check(
         || e.worktree != id
         || e.revision != rev
         || e.files.len() != keys.len()
-        || keys.len() > 2048
+        || keys.len() > crate::test_news::FILES
     {
         return Err(Error::InvalidQuery);
     }

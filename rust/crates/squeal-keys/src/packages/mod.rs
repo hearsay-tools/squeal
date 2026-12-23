@@ -118,70 +118,130 @@ enum Reading<'a> {
     },
 }
 
+/// The lockfile that describes one project's install.
+struct Found {
+    base: String,
+    path: &'static str,
+    patches: Option<&'static str>,
+    content: Vec<u8>,
+}
+
+fn find(source: &dyn InstallSource, project: &str) -> io::Result<Option<Found>> {
+    for base in ancestors(project) {
+        for &(path, patches) in LOCKFILES {
+            if let Some(content) = source.read(&under(base, path))? {
+                return Ok(Some(Found {
+                    base: base.to_owned(),
+                    path,
+                    patches,
+                    content,
+                }));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// The fingerprints of several projects in one observation. A workspace's
+/// projects usually share one install: each still searches for its lockfile,
+/// but the same bytes at the same place are parsed and walked only once.
+/// Never keep this for a later observation.
+#[derive(Default)]
+pub struct Fingerprints(Vec<(Found, String)>);
+
+impl Fingerprints {
+    /// The `fingerprint` that [`installed_dependencies`] gives this project.
+    pub fn of(&mut self, source: &dyn InstallSource, project: &str) -> io::Result<String> {
+        let found = find(source, project)?;
+        if let Some(f) = &found
+            && let Some((_, known)) = self
+                .0
+                .iter()
+                .find(|(k, _)| k.base == f.base && k.path == f.path && k.content == f.content)
+        {
+            return Ok(known.clone());
+        }
+        let fingerprint = read_install(source, found.as_ref())?.fingerprint;
+        if let Some(f) = found {
+            self.0.push((f, fingerprint.clone()));
+        }
+        Ok(fingerprint)
+    }
+}
+
 /// Search the normalized worktree-relative project directory (`""` for
 /// the root) and its parents. Never consult another worktree's install.
 pub fn installed_dependencies<'a>(
     source: &'a dyn InstallSource,
     project: &str,
 ) -> io::Result<InstalledDependencies<'a>> {
-    for base in ancestors(project) {
-        for &(path, patches) in LOCKFILES {
-            let Some(content) = source.read(&under(base, path))? else {
-                continue;
-            };
-            let install = Install {
-                source,
-                base: base.to_owned(),
-            };
-            let reading = match path {
-                NPM => npm::read(&install, &String::from_utf8_lossy(&content))?,
-                PNPM => pnpm::read(&install, &String::from_utf8_lossy(&content))?,
-                _ => Reading::Whole,
-            };
-            let mut hash = Sha256::new();
-            hash.update(format!("{path}\0"));
-            let (note, graph) = match reading {
-                Reading::Whole => {
-                    hash.update(content);
-                    (None, None)
-                }
-                Reading::Normalized(text, graph) => {
-                    hash.update(b"squeal-installed/2\0");
-                    hash.update(text);
-                    (None, graph)
-                }
-                Reading::Stale {
-                    manager,
-                    reason,
-                    folders,
-                } => {
-                    hash.update(format!("stale\0{folders}"));
-                    let lock = install.path(path);
-                    let mut note = JsString::from(format!(
-                        "{lock} does not describe the installed packages ("
-                    ));
-                    note.push_js(&reason);
-                    note.push_str(&format!("); dependencies are keyed by their package.json files until {manager} rewrites it"));
-                    (Some(note), None)
-                }
-            };
-            let mut patch_hash = Sha256::new();
-            if let Some(dir) = patches {
-                add_patches(source, &install.path(dir), &mut hash, &mut patch_hash)?;
-            }
-            return Ok(InstalledDependencies {
-                fingerprint: hex(&hash.finalize()),
-                patches: hex(&patch_hash.finalize()),
-                note,
-                graph,
-            });
+    read_install(source, find(source, project)?.as_ref())
+}
+
+fn read_install<'a>(
+    source: &'a dyn InstallSource,
+    found: Option<&Found>,
+) -> io::Result<InstalledDependencies<'a>> {
+    let Some(Found {
+        base,
+        path,
+        patches,
+        content,
+    }) = found
+    else {
+        return Ok(InstalledDependencies {
+            fingerprint: "none".into(),
+            patches: "none".into(),
+            note: None,
+            graph: None,
+        });
+    };
+    let install = Install {
+        source,
+        base: base.to_owned(),
+    };
+    let reading = match *path {
+        NPM => npm::read(&install, &String::from_utf8_lossy(content))?,
+        PNPM => pnpm::read(&install, &String::from_utf8_lossy(content))?,
+        _ => Reading::Whole,
+    };
+    let mut hash = Sha256::new();
+    hash.update(format!("{path}\0"));
+    let (note, graph) = match reading {
+        Reading::Whole => {
+            hash.update(content);
+            (None, None)
         }
+        Reading::Normalized(text, graph) => {
+            hash.update(b"squeal-installed/2\0");
+            hash.update(text);
+            (None, graph)
+        }
+        Reading::Stale {
+            manager,
+            reason,
+            folders,
+        } => {
+            hash.update(format!("stale\0{folders}"));
+            let lock = install.path(path);
+            let mut note =
+                JsString::from(format!("{lock} does not describe the installed packages ("));
+            note.push_js(&reason);
+            note.push_str(&format!(
+                "); dependencies are keyed by their package.json files until {manager} rewrites it"
+            ));
+            (Some(note), None)
+        }
+    };
+    let mut patch_hash = Sha256::new();
+    if let Some(dir) = patches {
+        add_patches(source, &install.path(dir), &mut hash, &mut patch_hash)?;
     }
     Ok(InstalledDependencies {
-        fingerprint: "none".into(),
-        patches: "none".into(),
-        note: None,
-        graph: None,
+        fingerprint: hex(&hash.finalize()),
+        patches: hex(&patch_hash.finalize()),
+        note,
+        graph,
     })
 }
 

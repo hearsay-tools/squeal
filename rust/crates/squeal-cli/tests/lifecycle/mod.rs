@@ -12,6 +12,7 @@ use std::{
 
 mod bounds;
 mod handoff;
+mod native_lock;
 
 struct Repo {
     temp: tempfile::TempDir,

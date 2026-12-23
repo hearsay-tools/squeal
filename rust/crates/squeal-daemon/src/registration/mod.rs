@@ -8,8 +8,10 @@ mod drive;
 pub mod evidence;
 mod groups;
 mod handle;
+pub mod hosted;
 pub mod projection;
 mod remote;
+mod root_lock;
 mod temp;
 mod trace;
 
@@ -53,6 +55,8 @@ struct Pool {
     temp_parent: PathBuf,
     quiet_after: Duration,
     origin: Instant,
+    // 032-410: the execution host this pool's `capacity` and `origin` came from.
+    host: Option<hosted::Host>,
     #[cfg(test)]
     probe: faults::Probe,
     // Live owners carry their own admission. Quarantined roots retain it here.
@@ -66,6 +70,26 @@ impl Owners {
         temp_parent: PathBuf,
         quiet_after: Duration,
     ) -> io::Result<Self> {
+        Self::build(
+            scratch,
+            main,
+            capacity,
+            temp_parent,
+            quiet_after,
+            Instant::now(),
+            None,
+        )
+    }
+
+    fn build(
+        scratch: Scratch,
+        main: Writer,
+        capacity: Capacity,
+        temp_parent: PathBuf,
+        quiet_after: Duration,
+        origin: Instant,
+        host: Option<hosted::Host>,
+    ) -> io::Result<Self> {
         temp::validate(&temp_parent)?;
         Ok(Self(Arc::new(Pool {
             prune: Default::default(),
@@ -77,7 +101,8 @@ impl Owners {
             capacity,
             temp_parent,
             quiet_after,
-            origin: Instant::now(),
+            origin,
+            host,
             #[cfg(test)]
             probe: Box::new(|_, _| {}),
             roots: Mutex::default(),
@@ -92,6 +117,9 @@ impl Owners {
             .ok_or_else(|| io::Error::other("non-UTF8 registration root"))?;
         let id = layout::worktree_id_of_real_path(root);
         let pool = &self.0;
+        if let Some(host) = &pool.host {
+            host.open()?;
+        }
         let admission = pool.capacity.register().ok_or(io::ErrorKind::WouldBlock)?;
         {
             let mut roots = pool.roots.lock().unwrap();
@@ -105,6 +133,14 @@ impl Owners {
             pool.release(&id);
         }
         result
+    }
+
+    /// Roots whose failed fence left their admission charged in this pool.
+    /// Dropping the last `Owners` and owner thread releases them, so check
+    /// this before that drop (NOTES, "Hosted registration").
+    pub fn quarantined(&self) -> usize {
+        let roots = self.0.roots.lock().unwrap();
+        roots.values().filter(|seat| seat.is_some()).count()
     }
 }
 
@@ -185,7 +221,37 @@ impl Owner {
             owner: &self,
             admission: Some(admission),
         };
+        // A hosted root refused or stopped before submission never ran, so it
+        // must not clear a prior or foreign running claim on its id.
+        let mut started = self.pool.host.is_none();
+        // 032-436: a live root's 001 D10 singleton, held from before its
+        // journal and remote leases until its teardown below ends. Without
+        // it nothing ran: a running claim on this id is another owner's.
+        let mut lock = None;
+        let live = self.pool.scratch.is_live();
         let result = catch_unwind(AssertUnwindSafe(|| -> io::Result<bool> {
+            if let Some(host) = &self.pool.host {
+                // Before the journal, engine, lint or remote return plans.
+                match host.admit(&self, &settings, seat.admission.as_ref().unwrap())? {
+                    hosted::Admit::Queued => started = true,
+                    hosted::Admit::Stopped => {
+                        journal::fence(&self.pool.writer, &self.id)?;
+                        return Ok(false);
+                    }
+                }
+            }
+            if live {
+                let common = self.pool.scratch.common_dir();
+                let stopped = || self.mail.stopped();
+                match root_lock::acquire(common, &self.id, root_lock::WINDOW, stopped) {
+                    Ok(held) => lock = Some(held),
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                        journal::fence(&self.pool.writer, &self.id)?;
+                        return Ok(false);
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
             let bundle = settings.bundle.clone();
             let commit = self.pool.scratch.is_live()
                 && checkout::verified(self.pool.scratch.common_dir(), &settings.root);
@@ -194,7 +260,11 @@ impl Owner {
             j.mapper.pid = self.mail.trace.mapper.clone();
             j.coverage_generation = self.pool.coverage_generation.clone();
             self.configure(j.engine_mut(), seat.admission.as_ref().unwrap())?;
-            let analysis = analysis::Analysis::start(&self, bundle)?;
+            let analysis = analysis::Analysis::start(
+                &self,
+                bundle,
+                seat.admission.as_ref().unwrap().analysis(),
+            )?;
             let failed = self
                 .drive(&mut j, seat.admission.as_mut().unwrap(), analysis, commit)
                 .is_err();
@@ -211,13 +281,16 @@ impl Owner {
                 true
             }
         };
-        if self.pool.scratch.is_live() {
+        if started && live && lock.is_some() {
             drive::claims::clear(&self.pool, &self.id)?;
         }
         // The journal fenced Main, including the unwind path. Sidecars and
         // analysis jobs share the same root FIFO, even for abandoned tickets.
         journal::fence(&self.pool.code, &self.id)?;
         journal::fence(&self.pool.lint, &self.id)?;
+        // Remote cleanup and every fence are done: release before the exit
+        // is reported, so a stop that saw this retirement finds it free.
+        drop(lock.take());
         let cleanup_failed = self.temp.cleanup().is_err();
         drop(seat.admission.take());
         self.pool.release(&self.id);

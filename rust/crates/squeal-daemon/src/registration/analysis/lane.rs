@@ -26,6 +26,7 @@ struct Shared {
 }
 pub(super) struct Lane {
     shared: Arc<Shared>,
+    permits: Option<Arc<Permits>>,
     join: Option<thread::JoinHandle<()>>,
 }
 
@@ -38,15 +39,16 @@ impl Lane {
         owner: &Owner,
         kind: StoreKind,
         writer: Writer,
+        analysis: Option<squeal_scheduler::capacity::Analysis>,
         make: impl FnOnce() -> Box<dyn Consumer> + Send + 'static,
     ) -> io::Result<Self> {
         let shared = Arc::new(Shared::default());
+        let permits = analysis.map(|a| Arc::new(Permits::new(a, owner.pool.origin)));
         let db = Backend {
             pids: owner.mail.trace.lint.clone(),
             kind,
             scratch: owner.pool.scratch.clone(),
-            capacity: owner.pool.capacity.clone(),
-            origin: owner.pool.origin,
+            permits: permits.clone(),
             id: owner.id.clone(),
             writer,
             shared: shared.clone(),
@@ -58,12 +60,24 @@ impl Lane {
             .spawn(move || Arc::new(db).drive(make()))?;
         Ok(Self {
             shared,
+            permits,
             join: Some(join),
         })
     }
+    /// Publishes the next generation. With permits, under their ask lock:
+    /// no older pass asks the host after this, and its demand ends.
+    fn supersede(&self) {
+        let bump = || self.shared.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        match &self.permits {
+            Some(p) => p.invalidate(bump),
+            None => {
+                bump();
+            }
+        }
+    }
     pub fn replace(&self, next: Option<Arc<Input>>) {
         let mut slot = self.shared.slot.lock().unwrap();
-        self.shared.generation.fetch_add(1, Ordering::AcqRel);
+        self.supersede();
         slot.next = next;
         slot.status = Progress {
             pending: true,
@@ -92,7 +106,7 @@ impl Lane {
     }
     pub fn stop(&self) {
         let mut slot = self.shared.slot.lock().unwrap();
-        self.shared.generation.fetch_add(1, Ordering::AcqRel);
+        self.supersede();
         slot.stopped = true;
         self.shared.wake.notify_one();
     }
@@ -110,8 +124,8 @@ pub(super) struct Backend {
     pub pids: [squeal_lint::provider::LivePid; 2],
     pub kind: StoreKind,
     pub scratch: Scratch,
-    pub capacity: squeal_scheduler::capacity::Capacity,
-    pub origin: std::time::Instant,
+    /// Lint only: the code lane takes no analysis permits.
+    pub permits: Option<Arc<Permits>>,
     pub id: String,
     writer: Writer,
     shared: Arc<Shared>,
@@ -119,7 +133,15 @@ pub(super) struct Backend {
     broken: std::sync::atomic::AtomicBool,
 }
 impl Backend {
-    fn drive(self: Arc<Self>, mut worker: Box<dyn Consumer>) {
+    fn drive(self: Arc<Self>, worker: Box<dyn Consumer>) {
+        let permits = self.permits.clone();
+        self.passes(worker);
+        // Stopped or fenced: no lint demand outlives the lane.
+        if let Some(p) = permits {
+            p.cancel();
+        }
+    }
+    fn passes(self: Arc<Self>, mut worker: Box<dyn Consumer>) {
         let mut current = None;
         loop {
             let mut slot = self.shared.slot.lock().unwrap();
@@ -135,24 +157,47 @@ impl Backend {
                     );
                     break;
                 }
-                slot = if let Some(at) = slot.status.wake_at {
+                let generation = self.generation();
+                let renewing = current.is_some()
+                    && !self.stale()
+                    && (self.permits.as_ref()).is_some_and(|p| p.renewing(generation));
+                let due = slot.status.wake_at.map(|at| {
                     let ms = at.saturating_sub(epoch().unwrap_or(at));
-                    if ms <= 0 {
-                        slot.status.pending = true;
-                        break;
-                    }
-                    self.shared
-                        .wake
-                        .wait_timeout(slot, Duration::from_millis(ms as u64))
-                        .unwrap()
-                        .0
-                } else {
-                    self.shared.wake.wait(slot).unwrap()
+                    Duration::from_millis(ms.max(0) as u64)
+                });
+                if due == Some(Duration::ZERO) {
+                    slot.status.pending = true;
+                    break;
+                }
+                // Renewal never delays a due wake, an input or a stop.
+                let timeout = match renewing {
+                    true => Some(due.map_or(permits::RENEW, |d| d.min(permits::RENEW))),
+                    false => due,
                 };
+                slot = match timeout {
+                    Some(t) => self.shared.wake.wait_timeout(slot, t).unwrap().0,
+                    None => self.shared.wake.wait(slot).unwrap(),
+                };
+                if renewing
+                    && !slot.stopped
+                    && slot.next.is_none()
+                    && !self.stale()
+                    && self.permits.as_ref().unwrap().renew(generation) == permits::Renewal::Run
+                {
+                    slot.status.pending = true;
+                    break;
+                }
             }
             drop(slot);
             let input = current.as_ref().unwrap();
+            let generation = self.generation();
+            if let Some(p) = &self.permits {
+                p.begin();
+            }
             let result = worker.run(&self, input);
+            if let Some(p) = &self.permits {
+                p.end(generation);
+            }
             if self.broken.load(Ordering::Acquire) {
                 return;
             }
@@ -182,6 +227,10 @@ impl Backend {
     }
     pub fn busy(&self) -> bool {
         self.shared.busy.load(Ordering::Acquire)
+    }
+    /// The generation of the pass this lane runs or last ran.
+    pub fn generation(&self) -> u64 {
+        self.active.load(Ordering::Acquire)
     }
     pub fn stale(&self) -> bool {
         self.shared.generation.load(Ordering::Acquire) != self.active.load(Ordering::Acquire)

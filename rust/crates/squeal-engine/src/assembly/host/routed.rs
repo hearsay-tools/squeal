@@ -4,7 +4,7 @@ use crate::assembly::remote::Remote;
 use squeal_remote::{
     connect::{Error, Result},
     daemon_lane::{LaneSpec, Runner},
-    lane::{Adapter, Permits, RunRequest},
+    lane::{Adapter, RunRequest, TierSizer},
     settings::{REMOTE_RUNNERS, RemoteTier},
 };
 use squeal_wire::{Client, Event, Launch, Method, Notice};
@@ -13,26 +13,13 @@ use std::time::Instant;
 
 mod local;
 mod native;
+mod permit;
+mod width;
 use local::{DispatchEvidence, Local};
 pub(in crate::assembly) use native::{Native, PeerInstall};
-
-struct ReturnPermit(squeal_scheduler::capacity::Permit);
-impl Permits for ReturnPermit {
-    fn away(&self) {
-        self.0.away()
-    }
-    fn back(&self, run: &RunRequest) -> Option<usize> {
-        let want = run.options["workers"].as_i64()? as usize;
-        while !run.cancelled() && !run.stopping() {
-            let n = self.0.back(want)?;
-            if n > 0 {
-                return Some(n);
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        None
-    }
-}
+use permit::{ReturnPermit, Staged};
+use width::Widths;
+pub(in crate::assembly) use width::limits;
 
 type Pass = Arc<dyn Fn(&Remote, &str) -> io::Result<Host> + Send + Sync>;
 type Task = Box<dyn FnOnce(&Runner, Arc<AtomicBool>) + Send>;
@@ -52,6 +39,8 @@ pub(in crate::assembly) struct Routed {
     pass: Option<Pass>,
     owned: bool,
     handoff: Option<squeal_scheduler::capacity::Handoff>,
+    staged: Staged,
+    widths: Widths,
 }
 impl Routed {
     pub(in crate::assembly) fn start(
@@ -66,6 +55,7 @@ impl Routed {
         let (send, events) = mpsc::channel();
         let omitted = Arc::<AtomicI64>::default();
         let evidence = Arc::default();
+        let widths = Widths::default();
         let local = Arc::new(Local {
             evidence: Arc::clone(&evidence),
             client: Mutex::default(),
@@ -80,6 +70,7 @@ impl Routed {
             close: reg.close_timeout,
             events: send.clone(),
             omitted: omitted.clone(),
+            widths: widths.clone(),
         });
         let runner = *REMOTE_RUNNERS
             .iter()
@@ -123,6 +114,7 @@ impl Routed {
                     events,
                     here.omitted.clone(),
                 )?;
+                pass.widths = here.widths.clone();
                 if id.starts_with("beside:") {
                     pass.handoff = None; // Never displace the batch's permit.
                 }
@@ -132,7 +124,8 @@ impl Routed {
         } else {
             None
         };
-        let host = Self::bind(remote, spec, pass, evidence, pid, events, omitted)?;
+        let mut host = Self::bind(remote, spec, pass, evidence, pid, events, omitted)?;
+        host.widths = widths;
         Ok(Host::Routed(Box::new(host)))
     }
     fn bind(
@@ -176,30 +169,44 @@ impl Routed {
             inputs: remote.inputs.clone(),
             env: remote.environment.clone().unwrap(),
             handoff: remote.handoff.clone(),
+            staged: Staged::default(),
+            widths: Widths::default(),
         })
     }
     pub(in crate::assembly) fn submit<T: Send + 'static>(
         &self,
-        budget: Duration,
         call: impl FnOnce(&Runner, Arc<AtomicBool>) -> io::Result<T> + Send + 'static,
-    ) -> std::result::Result<Reply<T>, ClientError> {
+    ) -> std::result::Result<mpsc::Receiver<io::Result<T>>, ClientError> {
         let (tx, rx) = mpsc::channel();
         self.tx
             .send(Box::new(move |runner, stop| {
                 let _ = tx.send(call(runner, stop));
             }))
             .map_err(|_| ClientError::Closed)?;
-        Ok(Reply {
-            rx,
-            started: Instant::now(),
-            budget,
-        })
+        Ok(rx)
     }
     pub(in crate::assembly) fn pass_owned(&self, tier: RemoteTier) -> bool {
         self.pass.is_some() && matches!(tier, RemoteTier::Group | RemoteTier::Slow)
     }
     pub(in crate::assembly) fn instance(&self, remote: &Remote, id: &str) -> io::Result<Host> {
         self.pass.as_ref().unwrap()(remote, id)
+    }
+    /// The launch's typed local entitlement for its exact run id.
+    pub(in crate::assembly) fn stage(
+        &self,
+        run: &str,
+        tier: &squeal_scheduler::Tier,
+        works: &[&squeal_scheduler::Work],
+    ) {
+        if self.handoff.is_some() {
+            let entitlement = squeal_scheduler::capacity::Entitlement::of(tier, works);
+            self.staged.put(run, entitlement);
+        }
+    }
+    /// The local adapter's last table (032-371), for planning as `Host::Js`.
+    /// None until a local start: cold remote planning stays lazy.
+    pub(in crate::assembly) fn widths(&self) -> Option<Arc<Value>> {
+        self.widths.table()
     }
     pub(in crate::assembly) fn retire(&self) -> Option<Value> {
         self.evidence.lock().unwrap().retire()
@@ -213,6 +220,15 @@ impl Routed {
         options: Value,
         budget: Duration,
     ) -> std::result::Result<Run, ClientError> {
+        let entitlement = self.staged.take(options["runId"].as_str());
+        let permit = match (&self.handoff, entitlement) {
+            (None, _) => None,
+            (Some(h), Some(entitlement)) => Some(ReturnPermit(h.flight(entitlement))),
+            (Some(_), None) => {
+                let e = "routed dispatch without its local entitlement".to_owned();
+                return Err(ClientError::Invalid(e));
+            }
+        };
         let evidence = self.evidence.clone();
         *evidence.lock().unwrap() = DispatchEvidence::start();
         let files = files.iter().map(TestFileRef::json).collect::<Vec<_>>();
@@ -222,14 +238,14 @@ impl Routed {
         run.delivered = Some(Arc::new(move |delivered| {
             receipts.lock().unwrap().record_delivery(delivered);
         }));
-        if let Some(h) = &self.handoff {
-            run.permits = Some(Arc::new(ReturnPermit(h.flight())));
+        if let Some(permit) = permit {
+            run.permits = Some(Arc::new(permit));
         }
         let cancel = run.stop.clone();
         let owned = self.owned;
         let inputs = self.inputs.clone();
         let env = self.env.clone();
-        let reply = self.submit(budget, move |r, stop| {
+        let rx = self.submit(move |r, stop| {
             run.shutdown = stop;
             let answer = if owned {
                 let id = run.options["lane"].as_str().unwrap_or("batch");
@@ -266,6 +282,11 @@ impl Routed {
                 run.options["runId"].as_js_str().unwrap(),
             )
         })?;
+        let reply = Reply {
+            rx,
+            started: Instant::now(),
+            budget,
+        };
         Ok(Run::Native(reply, cancel))
     }
 }

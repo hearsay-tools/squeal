@@ -124,18 +124,22 @@ impl Marks {
 }
 // Even without a responding socket the lock may identify its holder.
 pub(in crate::lifecycle) fn holders(path: &Path) -> String {
-    let Some(source) = host_source() else {
-        return String::new();
-    };
-    let Some(key) = source.file_key(path) else {
-        return String::new();
-    };
-    source
-        .locks()
+    holder_pids(path)
+        .unwrap_or_default()
         .into_iter()
-        .flatten()
-        .filter(|l| l.file == key && !l.blocked)
-        .filter_map(|l| l.pid)
         .map(|p| format!("; pid {p} still runs"))
         .collect()
+}
+/// The pids holding `path` (`/proc/locks`); `None` when that is unreadable.
+pub(in crate::lifecycle) fn holder_pids(path: &Path) -> Option<Vec<f64>> {
+    let source = host_source()?;
+    let key = source.file_key(path)?;
+    let locks = source.locks()?;
+    Some(
+        locks
+            .into_iter()
+            .filter(|l| l.file == key && !l.blocked)
+            .filter_map(|l| l.pid)
+            .collect(),
+    )
 }

@@ -14,8 +14,20 @@ impl WorktreeEngine {
         {
             if f.environment.is_none() && f.recheck.is_none() {
                 let run = f.run.clone();
+                let (call, tier) = (f.call.as_ref().and_then(Run::id), f.tier.id);
+                let (scheduler, inventory, ledger) =
+                    (&mut self.scheduler, &self.inventory, &self.ledger);
                 let mut drain = |host: &mut Host| {
                     host.drain(&mut self.events, &mut |ev| {
+                        // An owned session's progress is still this tier's,
+                        // never another call's (host/events.rs for the shared host).
+                        if let squeal_wire::Event::FileEnded { run, test_file } = &ev
+                            && call == Some(*run)
+                            && let Some(file) = TestFileRef::from_json(test_file)
+                            && let Some(id) = inventory.id(ledger, &file)
+                        {
+                            scheduler.file_ended(tier, id);
+                        }
                         if !matches!(&ev, squeal_wire::Event::Coverage(w) if w["runId"] != run.as_str()) {
                             event(ev)
                         }
@@ -129,6 +141,7 @@ impl Flight {
     // A relist can also detach the warm batch before the edit launches.
     pub(super) fn needs_proof(&self) -> bool {
         self.paired_batch
+            || self.detached
             || self.tier.kind == Kind::Batch && matches!(self.owned, Some(Host::Js(_)))
     }
 

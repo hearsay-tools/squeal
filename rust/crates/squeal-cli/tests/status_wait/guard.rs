@@ -1,6 +1,6 @@
 use super::*;
 
-fn configure_lookup() -> Repo {
+pub(super) fn configure_lookup() -> Repo {
     let r = Repo::new();
     fs::write(
         r.root.join("squeal.config.json"),
@@ -239,4 +239,33 @@ fn a_linked_native_claim_prevents_a_second_start_and_an_ask() {
     assert!(in_b(&["stop"]).status.success());
     assert_eq!(count("SELECT count(*) FROM runs"), 1);
     assert!(!r.home.join("started-b").exists());
+}
+
+#[test]
+fn a_starting_server_is_not_absent_after_the_snapshot_budget() {
+    use squeal_daemon::launch::ServerGuard;
+    struct Starting;
+    impl socket::Handler for Starting {
+        fn handle(&self, _: Request, _: Instant) -> socket::Reply {
+            unreachable!("only the starting greeting is available")
+        }
+    }
+    let r = Repo::new();
+    let mut child = r.start();
+    r.status(&["--wait=10000", "x.test.mjs"], 0);
+    r.stop();
+    assert!(child.wait().unwrap().success());
+    let layout = r.layout().unwrap();
+    let guard = ServerGuard::acquire(&layout).unwrap();
+    let server = socket::Server::bind(
+        &layout,
+        guard.lifetime_file(),
+        std::sync::Arc::new(Starting),
+    )
+    .unwrap();
+    let start = Instant::now();
+    let result = r.status(&["--wait=1300", "x.test.mjs"], 3);
+    assert!(start.elapsed() >= Duration::from_millis(1250));
+    assert_eq!(result["selection"]["result"], "none");
+    server.close().unwrap();
 }

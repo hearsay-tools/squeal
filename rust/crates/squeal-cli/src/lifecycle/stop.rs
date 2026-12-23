@@ -1,5 +1,10 @@
 use super::{
-    Duration, Instant, Io, POLL, Repo, Result, command, legacy, marks, native, now, store,
+    Duration, Instant, Io, POLL, Repo, Result, SOCKET, command, legacy, marks, native, now, store,
+};
+use squeal_daemon::{
+    launch::{self, Registration, Target},
+    scratch::Scratch,
+    socket::{self, Lifecycle, Request},
 };
 use std::{path::Path, thread};
 mod checkout;
@@ -56,23 +61,113 @@ fn retire(repo: &Repo, at: i64, closed: impl FnOnce()) -> Result<bool> {
         stop_legacy(repo, &p, state.record.as_ref(), false, closed)?;
         return Ok(true);
     }
-    wait_lock(repo, None)?;
+    // 032-436: a native owner holds this root's legacy lock while it is
+    // registered. Waiting for it first would wait on the stop not yet sent.
+    let native_held = free_or_native(repo)?;
     let stopped = native::stop(repo, false, Instant::now() + Duration::from_secs(60))?;
     closed();
+    if native_held {
+        // The owner released it before its retirement returned. A holder now
+        // is a legacy daemon that started meanwhile, or one still exiting.
+        let state = repo.read()?;
+        if let Some(p) = legacy::ping(repo, state.record.as_ref(), at)? {
+            stop_legacy(repo, &p, state.record.as_ref(), false, || {})?;
+            return Ok(true);
+        }
+        wait_lock(repo, None)?;
+    }
     Ok(stopped)
+}
+/// How often a lock wait asks the clone daemon whether it is the holder.
+pub(super) const NATIVE_EVERY: Duration = Duration::from_millis(250);
+/// `wait_lock`, except that it ends with `true` as soon as this root's own
+/// native owner is seen holding the lock: taken just after the first free
+/// check, or missed by one Stats read, it is asked again within the wait.
+fn free_or_native(repo: &Repo) -> Result<bool> {
+    let end = Instant::now() + Duration::from_secs(30);
+    let mut ask = Instant::now();
+    while !store::free(repo)? {
+        if Instant::now() >= ask {
+            if native_holds(repo)? {
+                return Ok(true);
+            }
+            ask = Instant::now() + NATIVE_EVERY;
+        }
+        if Instant::now() >= end {
+            return Err(still_locked(repo, None).into());
+        }
+        thread::sleep(POLL);
+    }
+    Ok(false)
+}
+/// 032-436: whether the holder of this root's legacy lock is its own native
+/// owner. Positive evidence only: the clone daemon answers ready and its
+/// inventory under that same incarnation has this worktree's own settled
+/// row, active or retiring (a startup intent or `starting` row may still
+/// wait behind a legacy holder; a sibling's row never counts). Where
+/// `/proc/locks` is readable, the lock's holders must be that daemon's pid
+/// and nothing else, and at least one (`holders_are`). Where it is not
+/// (Darwin), the settled row decides: a wrong answer then only stops the
+/// native registration, which refuses behind a foreign holder anyway, and
+/// the usual lock wait follows; start still needs a served Status.
+pub(super) fn native_holds(repo: &Repo) -> Result<bool> {
+    if !native::held(repo)? {
+        return Ok(false);
+    }
+    let Ok(s) = Scratch::open_live(&repo.root) else {
+        return Ok(false);
+    };
+    let end = Instant::now() + SOCKET;
+    let Ok(owner) = socket::ping(&s, end) else {
+        return Ok(false);
+    };
+    if owner.lifecycle != Lifecycle::Ready {
+        return Ok(false);
+    }
+    let Ok(Ok(stats)) = socket::call(&s, &owner, &Request::Stats, end) else {
+        return Ok(false);
+    };
+    let settled = matches!(
+        launch::target_state(&stats, &owner.incarnation, &repo.id),
+        Ok(Target::Settled(
+            Registration::Active(_) | Registration::Retiring(_)
+        ))
+    );
+    let Some(pid) = stats["pid"].as_i64().filter(|_| settled) else {
+        return Ok(false);
+    };
+    Ok(holders_are(
+        process::holder_pids(&repo.lock()).as_deref(),
+        pid,
+    ))
+}
+/// The holder half of `native_holds`. `Some` (`/proc/locks` read): at least
+/// one holder and every one `pid`; an empty list proves nothing, and a pid
+/// the reader's namespace cannot see shows as none. `None` (Darwin, or no
+/// readable `/proc/locks`): no pid evidence exists, so the caller's own
+/// settled row in a Ready inventory decides. Nothing is ever signalled on
+/// this answer: it only orders the native stop before the lock wait.
+fn holders_are(pids: Option<&[f64]>, pid: i64) -> bool {
+    pids.is_none_or(|pids| !pids.is_empty() && pids.iter().all(|&p| p == pid as f64))
+}
+fn still_locked(repo: &Repo, marks: Option<&process::Marks>) -> String {
+    let holders = process::holders(&repo.lock());
+    let left = marks.map(|m| m.left()).unwrap_or_default();
+    let extra = if left.is_empty() {
+        String::new()
+    } else {
+        format!("; {}", left.join("; "))
+    };
+    format!(
+        "Stop requested; the daemon for {} closed its socket but still holds its lock after 30 s{holders}{extra}",
+        repo.root.display()
+    )
 }
 fn wait_lock(repo: &Repo, marks: Option<&process::Marks>) -> Result<()> {
     let end = Instant::now() + Duration::from_secs(30);
     while !store::free(repo)? {
         if Instant::now() >= end {
-            let holders = process::holders(&repo.lock());
-            let left = marks.map(|m| m.left()).unwrap_or_default();
-            let extra = if left.is_empty() {
-                String::new()
-            } else {
-                format!("; {}", left.join("; "))
-            };
-            return Err(format!("Stop requested; the daemon for {} closed its socket but still holds its lock after 30 s{holders}{extra}",repo.root.display()).into());
+            return Err(still_locked(repo, marks).into());
         }
         thread::sleep(POLL);
     }
@@ -193,4 +288,20 @@ pub(super) fn removed(path: &Path, io: &mut Io<'_>) -> Result<u8> {
         "Squeal daemon stopped for {root}, which does not exist, and no process it started still runs"
     )?;
     Ok(0)
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn holder_evidence_none_empty_and_mismatch() {
+        use super::holders_are;
+        assert!(holders_are(None, 7), "no pid inspection: the row decides");
+        assert!(!holders_are(Some(&[]), 7), "readable but empty");
+        assert!(holders_are(Some(&[7.0]), 7));
+        assert!(
+            holders_are(Some(&[7.0, 7.0]), 7),
+            "one entry per byte range"
+        );
+        assert!(!holders_are(Some(&[8.0]), 7), "another holder");
+        assert!(!holders_are(Some(&[7.0, 8.0]), 7), "shared with another");
+    }
 }

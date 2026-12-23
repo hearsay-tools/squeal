@@ -53,7 +53,7 @@ key distinctions, birth, retirement, loss, rekey before rendering and a raced
 turn at vote. No claim of parity for stored-current wording or Stop policy.
 
 The bounded whole Main read can refuse where TS reads only owed rows. Keep
-102's 2,048-file, 16,384-state/view and 8 MiB read limits, 103's 2 MiB held
+102's 8,192-file, 16,384-state/view and 8 MiB read limits, 103's 2 MiB held
 budget and the separate reply limits. Refusal is not a quiet poll. For
 trim and timeout use [115](../stop_facts/NOTES.md)'s same-observation facts
 and immediate guards. Transport, continuous history ownership across polls,

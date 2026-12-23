@@ -1,0 +1,604 @@
+{
+  "meta": {
+    "startedAt": "2026-12-20T22:23:13.373Z",
+    "format": "squeal-pair/1",
+    "profile": "default",
+    "steps": 24,
+    "squealVersion": "ts-5ccbbc7cc169 vs rust-5b05b619bff4",
+    "plugins": [
+      {
+        "version": "0.1.812",
+        "label": "ts-5ccbbc7cc169",
+        "backend": "ts",
+        "sha": "5ccbbc7cc1693f03f2c2b8980ee80a8a6ae0c5ef",
+        "bundleSha256": "a5922d525ecf968eb4dae2c34046779412aaec7badf22dfe9eab51bc83dadbb5",
+        "launcherSha256": "629b746b9cf1c984ac00b83aa1df65629a0b9e725cb6ec84ed00ec8aaeae0e7d"
+      },
+      {
+        "version": "0.1.812",
+        "backend": "rust",
+        "label": "rust-5b05b619bff4",
+        "sha": "5b05b619bff4a090babb752dffd74149baa8de28",
+        "target": "x86_64-unknown-linux-gnu",
+        "allocator": "jemalloc",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "archiveSha256": "abf93376f479a136598ba134f60c3bec6c8d0ea0fa5ae033e2ecbc6bcb259410",
+        "binSha256": "b787aff014036bf1be0744947b7693d25209de2f93e9a6c3109625a90e227c26"
+      }
+    ],
+    "repeat": 3,
+    "node": "v26.13.0",
+    "cpuModel": "AMD EPYC",
+    "vcpus": 4,
+    "memGiB": 7.8,
+    "freeMemGiB": 6.7,
+    "sha256MiBPerS": [
+      2172.3333333333335,
+      2251.3333333333335,
+      2224.3333333333335
+    ],
+    "loadavgAtStart": "2.44 2.37 1.51 1/394 22451",
+    "cells": [
+      {
+        "name": "ref@ts-5ccbbc7cc169-r1",
+        "files": 500,
+        "worktrees": 1,
+        "load": 0,
+        "profile": "default",
+        "backend": "ts",
+        "base": "ref",
+        "plugin": "ts-5ccbbc7cc169",
+        "rep": 1,
+        "postStop": false,
+        "exit": 0
+      },
+      {
+        "name": "ref@rust-5b05b619bff4-r1",
+        "files": 500,
+        "worktrees": 1,
+        "load": 0,
+        "profile": "default",
+        "backend": "rust",
+        "base": "ref",
+        "plugin": "rust-5b05b619bff4",
+        "rep": 1,
+        "postStop": false,
+        "exit": 0
+      },
+      {
+        "name": "ref@rust-5b05b619bff4-r2",
+        "files": 500,
+        "worktrees": 1,
+        "load": 0,
+        "profile": "default",
+        "backend": "rust",
+        "base": "ref",
+        "plugin": "rust-5b05b619bff4",
+        "rep": 2,
+        "postStop": false
+      },
+      {
+        "name": "ref@ts-5ccbbc7cc169-r2",
+        "files": 500,
+        "worktrees": 1,
+        "load": 0,
+        "profile": "default",
+        "backend": "ts",
+        "base": "ref",
+        "plugin": "ts-5ccbbc7cc169",
+        "rep": 2,
+        "postStop": false
+      },
+      {
+        "name": "ref@ts-5ccbbc7cc169-r3",
+        "files": 500,
+        "worktrees": 1,
+        "load": 0,
+        "profile": "default",
+        "backend": "ts",
+        "base": "ref",
+        "plugin": "ts-5ccbbc7cc169",
+        "rep": 3,
+        "postStop": false
+      },
+      {
+        "name": "ref@rust-5b05b619bff4-r3",
+        "files": 500,
+        "worktrees": 1,
+        "load": 0,
+        "profile": "default",
+        "backend": "rust",
+        "base": "ref",
+        "plugin": "rust-5b05b619bff4",
+        "rep": 3,
+        "postStop": false
+      },
+      {
+        "name": "wt-3@rust-5b05b619bff4-r1",
+        "files": 500,
+        "worktrees": 3,
+        "load": 0,
+        "profile": "default",
+        "backend": "rust",
+        "base": "wt-3",
+        "plugin": "rust-5b05b619bff4",
+        "rep": 1,
+        "postStop": true
+      },
+      {
+        "name": "wt-3@ts-5ccbbc7cc169-r1",
+        "files": 500,
+        "worktrees": 3,
+        "load": 0,
+        "profile": "default",
+        "backend": "ts",
+        "base": "wt-3",
+        "plugin": "ts-5ccbbc7cc169",
+        "rep": 1,
+        "postStop": true
+      },
+      {
+        "name": "wt-3@ts-5ccbbc7cc169-r2",
+        "files": 500,
+        "worktrees": 3,
+        "load": 0,
+        "profile": "default",
+        "backend": "ts",
+        "base": "wt-3",
+        "plugin": "ts-5ccbbc7cc169",
+        "rep": 2,
+        "postStop": true
+      },
+      {
+        "name": "wt-3@rust-5b05b619bff4-r2",
+        "files": 500,
+        "worktrees": 3,
+        "load": 0,
+        "profile": "default",
+        "backend": "rust",
+        "base": "wt-3",
+        "plugin": "rust-5b05b619bff4",
+        "rep": 2,
+        "postStop": true
+      },
+      {
+        "name": "wt-3@rust-5b05b619bff4-r3",
+        "files": 500,
+        "worktrees": 3,
+        "load": 0,
+        "profile": "default",
+        "backend": "rust",
+        "base": "wt-3",
+        "plugin": "rust-5b05b619bff4",
+        "rep": 3,
+        "postStop": true
+      },
+      {
+        "name": "wt-3@ts-5ccbbc7cc169-r3",
+        "files": 500,
+        "worktrees": 3,
+        "load": 0,
+        "profile": "default",
+        "backend": "ts",
+        "base": "wt-3",
+        "plugin": "ts-5ccbbc7cc169",
+        "rep": 3,
+        "postStop": true
+      },
+      {
+        "name": "stress@ts-5ccbbc7cc169-r1",
+        "files": 500,
+        "worktrees": 6,
+        "load": 100,
+        "profile": "default",
+        "backend": "ts",
+        "base": "stress",
+        "plugin": "ts-5ccbbc7cc169",
+        "rep": 1,
+        "postStop": false
+      },
+      {
+        "name": "stress@rust-5b05b619bff4-r1",
+        "files": 500,
+        "worktrees": 6,
+        "load": 100,
+        "profile": "default",
+        "backend": "rust",
+        "base": "stress",
+        "plugin": "rust-5b05b619bff4",
+        "rep": 1,
+        "postStop": false
+      },
+      {
+        "name": "stress@rust-5b05b619bff4-r2",
+        "files": 500,
+        "worktrees": 6,
+        "load": 100,
+        "profile": "default",
+        "backend": "rust",
+        "base": "stress",
+        "plugin": "rust-5b05b619bff4",
+        "rep": 2,
+        "postStop": false
+      },
+      {
+        "name": "stress@ts-5ccbbc7cc169-r2",
+        "files": 500,
+        "worktrees": 6,
+        "load": 100,
+        "profile": "default",
+        "backend": "ts",
+        "base": "stress",
+        "plugin": "ts-5ccbbc7cc169",
+        "rep": 2,
+        "postStop": false
+      },
+      {
+        "name": "stress@ts-5ccbbc7cc169-r3",
+        "files": 500,
+        "worktrees": 6,
+        "load": 100,
+        "profile": "default",
+        "backend": "ts",
+        "base": "stress",
+        "plugin": "ts-5ccbbc7cc169",
+        "rep": 3,
+        "postStop": false
+      },
+      {
+        "name": "stress@rust-5b05b619bff4-r3",
+        "files": 500,
+        "worktrees": 6,
+        "load": 100,
+        "profile": "default",
+        "backend": "rust",
+        "base": "stress",
+        "plugin": "rust-5b05b619bff4",
+        "rep": 3,
+        "postStop": false
+      }
+    ],
+    "deps": {
+      "p500": {
+        "vitest": "5.0.3",
+        "vite": "8.4.0",
+        "@vitest/coverage-v8": "5.0.3"
+      }
+    }
+  },
+  "correctness": "failed",
+  "overall": null,
+  "gateFails": {
+    "ref@ts-5ccbbc7cc169-r1": [],
+    "ref@rust-5b05b619bff4-r1": [],
+    "ref@rust-5b05b619bff4-r2": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/ref@rust-5b05b619bff4-r2/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "ref@ts-5ccbbc7cc169-r2": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/ref@ts-5ccbbc7cc169-r2/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "ref@ts-5ccbbc7cc169-r3": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/ref@ts-5ccbbc7cc169-r3/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "ref@rust-5b05b619bff4-r3": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/ref@rust-5b05b619bff4-r3/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "wt-3@rust-5b05b619bff4-r1": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/wt-3@rust-5b05b619bff4-r1/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "wt-3@ts-5ccbbc7cc169-r1": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/wt-3@ts-5ccbbc7cc169-r1/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "wt-3@ts-5ccbbc7cc169-r2": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/wt-3@ts-5ccbbc7cc169-r2/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "wt-3@rust-5b05b619bff4-r2": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/wt-3@rust-5b05b619bff4-r2/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "wt-3@rust-5b05b619bff4-r3": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/wt-3@rust-5b05b619bff4-r3/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "wt-3@ts-5ccbbc7cc169-r3": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/wt-3@ts-5ccbbc7cc169-r3/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "stress@ts-5ccbbc7cc169-r1": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/stress@ts-5ccbbc7cc169-r1/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "stress@rust-5b05b619bff4-r1": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/stress@rust-5b05b619bff4-r1/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "stress@rust-5b05b619bff4-r2": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/stress@rust-5b05b619bff4-r2/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "stress@ts-5ccbbc7cc169-r2": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/stress@ts-5ccbbc7cc169-r2/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "stress@ts-5ccbbc7cc169-r3": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/stress@ts-5ccbbc7cc169-r3/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "stress@rust-5b05b619bff4-r3": [
+      "ENOENT: no such file or directory, open 'bench/results/2026-12-20-ts-5ccbbc7cc169-vs-rust-5b05b619bff4-default-AMD-EPYC/cells/stress@rust-5b05b619bff4-r3/cell.json'",
+      "missing leg or unmatched clone, keys, work or edits"
+    ]
+  },
+  "scores": {
+    "ref@ts-5ccbbc7cc169-r1": 58.5,
+    "ref@rust-5b05b619bff4-r1": 92.5,
+    "ref@rust-5b05b619bff4-r2": null,
+    "ref@ts-5ccbbc7cc169-r2": null,
+    "ref@ts-5ccbbc7cc169-r3": null,
+    "ref@rust-5b05b619bff4-r3": null,
+    "wt-3@rust-5b05b619bff4-r1": null,
+    "wt-3@ts-5ccbbc7cc169-r1": null,
+    "wt-3@ts-5ccbbc7cc169-r2": null,
+    "wt-3@rust-5b05b619bff4-r2": null,
+    "wt-3@rust-5b05b619bff4-r3": null,
+    "wt-3@ts-5ccbbc7cc169-r3": null,
+    "stress@ts-5ccbbc7cc169-r1": null,
+    "stress@rust-5b05b619bff4-r1": null,
+    "stress@rust-5b05b619bff4-r2": null,
+    "stress@ts-5ccbbc7cc169-r2": null,
+    "stress@ts-5ccbbc7cc169-r3": null,
+    "stress@rust-5b05b619bff4-r3": null
+  },
+  "values": {
+    "ref@ts-5ccbbc7cc169-r1": {
+      "hook.preToolUse.p50": 182.5713509999914,
+      "hook.preToolUse.p95": 303.3294798000045,
+      "hook.preToolUse.p99": 347.689628759991,
+      "hook.preToolUse.max": 358.7796659999876,
+      "hook.postToolBatch.p50": 278.65581699999166,
+      "hook.postToolBatch.p95": 407.49011150000297,
+      "hook.postToolBatch.p99": 421.28385120000894,
+      "hook.postToolBatch.max": 426.4518000000098,
+      "hook.sessionStart.max": 275.22558699999996,
+      "hook.stop.max": 221.01868999999715,
+      "hook.overTimeout": 0,
+      "cmd.status.p95": 444.93517240000364,
+      "cmd.statusJson.p95": 487.7171322000009,
+      "cmd.start.main": 1143.4577109999955,
+      "cmd.start.others.max": null,
+      "cmd.runAll.overhead": 1.6480939899869103,
+      "cmd.runAll": 113.469734063,
+      "cold.analysisSettle ms": 3162.3782850000134,
+      "session.pushFail.p50": 2891.1696579999953,
+      "session.pushFail.missed": 0,
+      "session.pushRecovery.missed": 0,
+      "session.verdict.p50": 3206.0524509999946,
+      "session.verdict.p95": 10523.206019400004,
+      "session.verdict.within60s": 100,
+      "session.verdict.wrong": 0,
+      "session.broad.verdict": 122.64950271600001,
+      "notice.falseAlarm": 0,
+      "notice.unnamed": 0,
+      "notice.wrongTest": 0,
+      "notice.wrongSession": 0,
+      "cold.ready ms": 1143.9805570000026,
+      "cold.returned ms": 1144.007328000007,
+      "cold.publication ms": 14975.558353,
+      "cold.firstResult ms": 55823.207123,
+      "cold.settled ms": 117776.43113200001,
+      "cold.quiet ms": 119777.87796600001,
+      "peak.rss MiB": 975.30078125,
+      "peak.pss MiB": 613.7490234375,
+      "peak.rssPerRoot MiB": 975.30078125,
+      "peak.pssPerRoot MiB": 613.7490234375,
+      "idle.rss MiB": 518.2968618697479,
+      "idle.pss MiB": 375.7692161239496,
+      "idle.rssPerRoot MiB": 518.2968618697479,
+      "idle.pssPerRoot MiB": 375.7692161239496,
+      "foreground peak.rss MiB": 140.34765625,
+      "foreground peak.pss MiB": 92.509765625,
+      "foreground peak.rssPerRoot MiB": 140.34765625,
+      "foreground peak.pssPerRoot MiB": 92.509765625,
+      "Stop +0s.rss MiB": 602.08203125,
+      "Stop +0s.pss MiB": 459.36328125,
+      "Stop +0s.rssPerRoot MiB": 602.08203125,
+      "Stop +0s.pssPerRoot MiB": 459.36328125,
+      "Stop +0s.observed children": 1,
+      "Stop +0s.boundary PSS MiB": 459.36328125,
+      "Stop +0s.boundary RSS MiB": 602.08203125,
+      "Stop +0s.store bytes": 7172096,
+      "Stop +0s.store WAL bytes": 4519672,
+      "Stop +0s.code bytes": 6959104,
+      "Stop +0s.code WAL bytes": 7889832,
+      "Stop +0s.lint bytes": null,
+      "Stop +0s.lint WAL bytes": null,
+      "wait.p95 ms": 21613.080231399752,
+      "session.pushRecovery.p50 ms": 1622.014920499998,
+      "clone.idle CPU %": 1.5500000000000114,
+      "clone.session CPU s": 438.2499999999999,
+      "clone.session CPU s/root": 438.2499999999999,
+      "res.cpuPerEdit": 23.065789473684205,
+      "cmd.impact.s": 0.5555673520000418,
+      "res.impact.rss": 145.98828125,
+      "store.longWrites": 4,
+      "store.longWrite.maxMs": 428,
+      "score": 58.5
+    },
+    "ref@rust-5b05b619bff4-r1": {
+      "hook.preToolUse.p50": 108.07955799999763,
+      "hook.preToolUse.p95": 172.46778170000096,
+      "hook.preToolUse.p99": 179.98574594000453,
+      "hook.preToolUse.max": 181.86523700000544,
+      "hook.postToolBatch.p50": 262.14463999998407,
+      "hook.postToolBatch.p95": 392.56930439999417,
+      "hook.postToolBatch.p99": 466.90637537999777,
+      "hook.postToolBatch.max": 492.37952099999984,
+      "hook.sessionStart.max": 424.42835399999996,
+      "hook.stop.max": 128.96063799998956,
+      "hook.overTimeout": 0,
+      "cmd.status.p95": 65.69834820000688,
+      "cmd.statusJson.p95": 51.925479199999245,
+      "cmd.start.main": 213.4688160000078,
+      "cmd.start.others.max": null,
+      "cmd.runAll.overhead": 1.1583441823650897,
+      "cmd.runAll": 78.15123741199999,
+      "cold.analysisSettle ms": 1128.7839049999893,
+      "session.pushFail.p50": 1451.1225679999989,
+      "session.pushFail.missed": 0,
+      "session.pushRecovery.missed": 0,
+      "session.verdict.p50": 1803.0011840000006,
+      "session.verdict.p95": 4616.6787248,
+      "session.verdict.within60s": 100,
+      "session.verdict.wrong": 0,
+      "session.broad.verdict": 55.13811025900001,
+      "notice.falseAlarm": 0,
+      "notice.unnamed": 0,
+      "notice.wrongTest": 0,
+      "notice.wrongSession": 0,
+      "cold.ready ms": 213.9951570000121,
+      "cold.returned ms": 214.01283000000694,
+      "cold.publication ms": 13339.19844800001,
+      "cold.firstResult ms": 43082.166905000005,
+      "cold.settled ms": 79494.293245,
+      "cold.quiet ms": 81495.35195700002,
+      "peak.rss MiB": 633.19140625,
+      "peak.pss MiB": 405.044921875,
+      "peak.rssPerRoot MiB": 633.19140625,
+      "peak.pssPerRoot MiB": 405.044921875,
+      "idle.rss MiB": 217.34936115175586,
+      "idle.pss MiB": 177.90982964046822,
+      "idle.rssPerRoot MiB": 217.34936115175586,
+      "idle.pssPerRoot MiB": 177.90982964046822,
+      "foreground peak.rss MiB": 28.66796875,
+      "foreground peak.pss MiB": 21.44921875,
+      "foreground peak.rssPerRoot MiB": 28.66796875,
+      "foreground peak.pssPerRoot MiB": 21.44921875,
+      "Stop +0s.rss MiB": 310.36328125,
+      "Stop +0s.pss MiB": 270.892578125,
+      "Stop +0s.rssPerRoot MiB": 310.36328125,
+      "Stop +0s.pssPerRoot MiB": 270.892578125,
+      "Stop +0s.observed children": 1,
+      "Stop +0s.boundary PSS MiB": 270.892578125,
+      "Stop +0s.boundary RSS MiB": 310.36328125,
+      "Stop +0s.store bytes": 7319552,
+      "Stop +0s.store WAL bytes": 3094152,
+      "Stop +0s.code bytes": 7385088,
+      "Stop +0s.code WAL bytes": 2183632,
+      "Stop +0s.lint bytes": 49152,
+      "Stop +0s.lint WAL bytes": 0,
+      "wait.p95 ms": 9729.373750999897,
+      "session.pushRecovery.p50 ms": 1465.2351319999943,
+      "clone.idle CPU %": 1.3500000000000039,
+      "clone.session CPU s": 246.32,
+      "clone.session CPU s/root": 246.32,
+      "res.cpuPerEdit": 12.964210526315789,
+      "cmd.impact.s": 0.061504421999969056,
+      "res.impact.rss": null,
+      "store.longWrites": 0,
+      "store.longWrite.maxMs": 0,
+      "score": 92.5
+    }
+  },
+  "diagnostics": {
+    "ref@ts-5ccbbc7cc169-r1": {
+      "lockFailures": 0,
+      "storeExecutionMs": 6481,
+      "hookWriteWait": {
+        "seen": true,
+        "taken": 54,
+        "p95MaxMs": 39,
+        "maxMs": 39,
+        "longWaitsMs": []
+      },
+      "sqliteBusyUs": null
+    },
+    "ref@rust-5b05b619bff4-r1": {
+      "windows": {
+        "stop+0": {
+          "main": {
+            "commits": 250,
+            "committedChanges": 530509,
+            "busyAttempts": 0,
+            "busyUs": 0,
+            "waitUs": 45098,
+            "checkpointBusy": 2,
+            "holdsOver250ms": 0,
+            "writeHoldsOver250ms": 0
+          },
+          "code": {
+            "commits": 280,
+            "committedChanges": 34465,
+            "busyAttempts": 0,
+            "busyUs": 0,
+            "waitUs": 107119,
+            "checkpointBusy": 1,
+            "holdsOver250ms": 0,
+            "writeHoldsOver250ms": 0
+          },
+          "lint": {
+            "commits": 0,
+            "committedChanges": 0,
+            "busyAttempts": 0,
+            "busyUs": 0,
+            "waitUs": 0,
+            "checkpointBusy": 0,
+            "holdsOver250ms": 0,
+            "writeHoldsOver250ms": 0
+          }
+        },
+        "preStop": {
+          "main": {
+            "commits": 0,
+            "committedChanges": 0,
+            "busyAttempts": 0,
+            "busyUs": 0,
+            "waitUs": 0,
+            "checkpointBusy": 0,
+            "holdsOver250ms": 0,
+            "writeHoldsOver250ms": 0
+          },
+          "code": {
+            "commits": 4,
+            "committedChanges": 1878,
+            "busyAttempts": 0,
+            "busyUs": 0,
+            "waitUs": 113,
+            "checkpointBusy": 0,
+            "holdsOver250ms": 0,
+            "writeHoldsOver250ms": 0
+          },
+          "lint": {
+            "commits": 0,
+            "committedChanges": 0,
+            "busyAttempts": 0,
+            "busyUs": 0,
+            "waitUs": 0,
+            "checkpointBusy": 0,
+            "holdsOver250ms": 0,
+            "writeHoldsOver250ms": 0
+          }
+        }
+      },
+      "sqliteBusyUs": 0,
+      "busyAttempts": 0,
+      "checkpointBusy": 3,
+      "committedChanges": 660403,
+      "waitUs": 210407,
+      "holdsOver250ms": 0,
+      "recentHolds": {
+        "main": [],
+        "code": [],
+        "lint": []
+      },
+      "maxHoldUs": 95497
+    }
+  }
+}

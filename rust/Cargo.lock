@@ -1437,6 +1437,7 @@ dependencies = [
  "squeal-lint",
  "squeal-policy",
  "squeal-presence",
+ "squeal-ps",
  "squeal-remote",
  "squeal-scheduler",
  "squeal-states",

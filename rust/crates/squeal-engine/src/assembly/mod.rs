@@ -12,6 +12,8 @@ pub use host::{LocalCoverage, ProcessProject};
 pub mod kit;
 mod learn;
 mod logs;
+mod owed;
+pub use owed::{Claimed, Handover};
 mod plan;
 mod quiet;
 mod remote;
@@ -152,11 +154,15 @@ pub struct WorktreeEngine {
     watch: Watch,
     deferred: Option<squeal_watch::Batch>,
     reconciling: bool,
+    /// The next scan follows only new runtime inputs, not doubt about the graph.
+    regrown: bool,
     listing: Listing,
     ledger: Ledger,
     keying: Keying,
     outcomes: Outcomes,
     seeded: Vec<(String, PathId)>,
+    /// Unfinished work owed across a restart (032-394, `owed.rs`).
+    owed: HashMap<TestFileRef, owed::Debt>,
     scheduler: Scheduler,
     planner_wake: Option<u64>,
     inventory: Inventory,
@@ -255,11 +261,13 @@ impl WorktreeEngine {
             watch,
             deferred: None,
             reconciling: true,
+            regrown: false,
             listing,
             ledger,
             keying,
             outcomes,
             seeded,
+            owed: HashMap::new(),
             scheduler,
             planner_wake: None,
             inventory: Inventory::default(),
@@ -304,6 +312,7 @@ impl WorktreeEngine {
             self.state = State::Dirty;
         }
         self.reconciling = true;
+        self.regrown = false;
         self.watch.request_reconcile();
     }
     fn held(&self) -> bool {

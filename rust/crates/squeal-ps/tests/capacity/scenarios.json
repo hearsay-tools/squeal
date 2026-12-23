@@ -1,0 +1,1351 @@
+[
+  {
+    "name": "steady tree and host",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 5],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [40, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 1000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [15, 10],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [80, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "child reaped between reads",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [30, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 500,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [12, 0],
+              "child": [50, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "child left unreaped",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [30, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 500,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [12, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "zombie child",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [30, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 500,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [12, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "Z",
+              "cpu": [45, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "children born in window",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [30, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 2000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": [101, 103]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [30, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "kids": [102]
+            },
+            {
+              "pid": 102,
+              "ppid": 101,
+              "state": "S",
+              "cpu": [25, 5],
+              "child": [0, 0],
+              "start": 102,
+              "nice": 0,
+              "kids": []
+            },
+            {
+              "pid": 103,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [7, 0],
+              "child": [0, 0],
+              "start": 103,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "grandchild reparented out",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [30, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "kids": [102]
+            },
+            {
+              "pid": 102,
+              "ppid": 101,
+              "state": "S",
+              "cpu": [5, 0],
+              "child": [0, 0],
+              "start": 102,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 1000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [40, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            },
+            {
+              "pid": 102,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [90, 0],
+              "child": [0, 0],
+              "start": 102,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 2000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [20, 0],
+              "child": [40, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            },
+            {
+              "pid": 102,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [190, 0],
+              "child": [0, 0],
+              "start": 102,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "pid reused by a new child",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [30, 0],
+              "child": [0, 0],
+              "start": 50,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 1000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [35, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [4, 0],
+              "child": [0, 0],
+              "start": 900,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "reset keeps the host window",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 1000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [60, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 1000,
+        "do": "reset"
+      },
+      {
+        "at": 2000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1300 20 630 11700 40 0 0 0 0 0\ncpu0 1300 20 630 11700 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [80, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 3000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1400 20 700 12500 40 0 0 0 0 0\ncpu0 1400 20 700 12500 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [130, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "daemon unreadable then back",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 1000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": []
+        }
+      },
+      {
+        "at": 2000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1300 20 630 11700 40 0 0 0 0 0\ncpu0 1300 20 630 11700 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [30, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 3000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1400 20 700 12500 40 0 0 0 0 0\ncpu0 1400 20 700 12500 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [70, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "no tree",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 101,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [1, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "no proc at all",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": null,
+          "ps": [],
+          "none": true
+        }
+      }
+    ]
+  },
+  {
+    "name": "tree without host",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": null,
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 1000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [30, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "stat without a cpu line",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "intr 5\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "host unreadable then back",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 1000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1 2 x\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [20, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 2000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [30, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 3000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1300 20 630 11700 40 0 0 0 0 0\ncpu0 1300 20 630 11700 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [40, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "clock does not advance",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 1000,
+        "do": "read"
+      },
+      {
+        "at": 1000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [20, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 900,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1300 20 630 11700 40 0 0 0 0 0\ncpu0 1300 20 630 11700 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [30, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 1900,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1400 20 700 12500 40 0 0 0 0 0\ncpu0 1400 20 700 12500 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [40, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "unreadable and odd children files",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "tasks": {
+                "100": [101],
+                "200": "abc  102"
+              }
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [5, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "tasks": "file"
+            },
+            {
+              "pid": 102,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [3, 0],
+              "child": [0, 0],
+              "start": 102,
+              "nice": 0,
+              "tasks": {
+                "102": "dir"
+              }
+            },
+            {
+              "pid": 0,
+              "ppid": 0,
+              "state": "S",
+              "cpu": [0, 0],
+              "child": [0, 0],
+              "start": 0,
+              "nice": 0,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 1000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [20, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "tasks": {
+                "100": [101, 104],
+                "200": "abc  102"
+              }
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [15, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "tasks": "file"
+            },
+            {
+              "pid": 102,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [13, 0],
+              "child": [0, 0],
+              "start": 102,
+              "nice": 0,
+              "tasks": {
+                "102": "dir"
+              }
+            },
+            {
+              "pid": 0,
+              "ppid": 0,
+              "state": "S",
+              "cpu": [0, 0],
+              "child": [0, 0],
+              "start": 0,
+              "nice": 0,
+              "kids": []
+            }
+          ],
+          "files": {
+            "101/stat": "101 (x S 100 0"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "threads cycles and vanished pids",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "tasks": {
+                "100": [101],
+                "105": [102, 999]
+              }
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [5, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "kids": [100]
+            },
+            {
+              "pid": 102,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [1, 0],
+              "child": [0, 0],
+              "start": 102,
+              "nice": 0,
+              "kids": [101]
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 1000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [11, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "tasks": {
+                "100": [101],
+                "105": [102, 999]
+              }
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [25, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "kids": [100]
+            },
+            {
+              "pid": 102,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [41, 0],
+              "child": [0, 0],
+              "start": 102,
+              "nice": 0,
+              "kids": [101]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "counter back and niced children",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [5, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 19,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 1000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [8, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [55, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 19,
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 2000,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1300 20 630 11700 40 0 0 0 0 0\ncpu0 1300 20 630 11700 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [9, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [105, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 19,
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "command names with parentheses",
+    "pid": 100,
+    "steps": [
+      {
+        "at": 0,
+        "do": "open",
+        "proc": {
+          "stat": "cpu  1000 0 500 10000 0 0 0 0 0 0\ncpu0 1000 0 500 10000 0 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [10, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "comm": "a) (b",
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [5, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "comm": "x y)",
+              "kids": []
+            }
+          ]
+        }
+      },
+      {
+        "at": 0,
+        "do": "read"
+      },
+      {
+        "at": 250,
+        "do": "read",
+        "proc": {
+          "stat": "cpu  1100 20 530 10900 40 0 0 0 0 0\ncpu0 1100 20 530 10900 40 0 0 0 0 0\nbtime 1700000000\n",
+          "ps": [
+            {
+              "pid": 100,
+              "ppid": 1,
+              "state": "S",
+              "cpu": [11, 0],
+              "child": [0, 0],
+              "start": 100,
+              "nice": 0,
+              "comm": "a) (b",
+              "kids": [101]
+            },
+            {
+              "pid": 101,
+              "ppid": 100,
+              "state": "S",
+              "cpu": [30, 0],
+              "child": [0, 0],
+              "start": 101,
+              "nice": 0,
+              "comm": "x y)",
+              "kids": []
+            }
+          ]
+        }
+      }
+    ]
+  }
+]

@@ -255,6 +255,37 @@ fn stop_sends_both_controllers_but_step_down_only_signals_and_checks_delivery() 
 }
 
 #[test]
+fn scheduler_cuts_only_signal_with_their_own_reason() {
+    use crate::runner::CancelCause;
+    let mut client = Session::from(peer(
+        r#"
+        recv '{"id":2,"m":"cancel","a":[44,"signal","backlog"]}'
+        send '{"id":2,"r":true}'
+        recv '{"id":3,"m":"cancel","a":[45,"signal","supersession"]}'
+        send '{"id":3,"r":false}'
+        recv '{"id":4,"m":"close","a":[]}'
+        send '{"id":4,"r":true}'
+    "#,
+    ));
+    for (id, cause, found) in [
+        (44, CancelCause::Backlog, true),
+        (45, CancelCause::Supersession, false),
+    ] {
+        let mut delivery = client.cancel_with(id, cause, WAIT).unwrap();
+        let bound = Instant::now() + WAIT;
+        loop {
+            if let Some(result) = delivery.try_take() {
+                assert_eq!(result, Ok(found));
+                break;
+            }
+            assert!(Instant::now() < bound);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    client.close(WAIT).unwrap();
+}
+
+#[test]
 fn a_missing_signal_ack_is_bounded_and_does_not_replace_a_terminal_report() {
     let mut client = Session::from(peer(
         r#"

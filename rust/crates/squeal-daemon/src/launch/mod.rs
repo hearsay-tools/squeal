@@ -32,16 +32,25 @@ pub fn ensure(
     deadline: Instant,
     mut probe: impl FnMut(&Scratch, Instant) -> io::Result<Ping>,
 ) -> io::Result<Ready> {
-    ensure_inner(scratch, launch, deadline, &mut probe, &mut None)
+    match ensure_inner(scratch, launch, deadline, None, &mut probe, &mut None)? {
+        Observed::Ready(ready) => Ok(ready),
+        Observed::Starting(_) => Err(ErrorKind::TimedOut.into()),
+    }
+}
+
+enum Observed {
+    Ready(Ready),
+    Starting(Ping),
 }
 
 fn ensure_inner(
     scratch: &Scratch,
     launch: &Launch,
     deadline: Instant,
+    handoff: Option<Instant>,
     probe: &mut impl FnMut(&Scratch, Instant) -> io::Result<Ping>,
     child: &mut Option<(spawn::Started, File)>,
-) -> io::Result<Ready> {
+) -> io::Result<Observed> {
     let deadline = deadline.min(Instant::now() + Duration::from_secs(30));
     loop {
         let mut observed = observe(scratch, deadline, probe)?;
@@ -66,10 +75,18 @@ fn ensure_inner(
             ..
         }) = observed
         {
-            return Ok(Ready {
+            return Ok(Observed::Ready(Ready {
                 incarnation,
                 launched: child.as_ref().map(|(c, _)| c.mode),
-            });
+            }));
+        }
+        // Only past the caller's handoff point, and only a bound endpoint
+        // still Starting. Earlier, the normal launch or join keeps waiting.
+        if let Some(ping) = observed.as_ref()
+            && ping.lifecycle == Lifecycle::Starting
+            && handoff.is_some_and(|at| Instant::now() >= at)
+        {
+            return Ok(Observed::Starting(ping.clone()));
         }
         if observed.is_none()
             && let Some((started, _)) = child.as_ref()
@@ -124,6 +141,9 @@ fn remaining(deadline: Instant) -> io::Result<Duration> {
 #[cfg(all(test, feature = "daemon-allocator"))]
 #[path = "../../tests/launch/entry.rs"]
 mod entry;
+#[cfg(test)]
+#[path = "../../tests/launch/intents.rs"]
+mod intents;
 
 /// Validated state of one worktree registration in a `Stats` inventory.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -133,16 +153,67 @@ pub enum Registration {
     Retiring(String),
 }
 
+/// A stop's view of its own worktree. `Starting` is the target's own row
+/// still being registered (phase `starting`, no registration id yet): not
+/// absent, and nothing to unregister yet (032-369).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Target {
+    Starting,
+    Settled(Registration),
+}
+
 /// Complete inventory validation shared with `registration`, also surfacing
 /// an explicitly `retiring` target row (still requiring a valid registration
-/// id and rejecting duplicate roots/registrations or malformed rows).
+/// id and rejecting duplicate roots/registrations or malformed rows). The
+/// target's own `starting` row is malformed here, as before: only a stop
+/// reads it, through `target_state`.
 pub fn registration_state(stats: &Value, server: &str, id: &str) -> io::Result<Registration> {
+    match rows(stats, server, id)? {
+        Target::Starting => Err(io::ErrorKind::InvalidData.into()),
+        Target::Settled(state) => Ok(state),
+    }
+}
+
+/// The same whole-inventory validation as `registration_state`, except that
+/// the target's own `starting` row (registration null) is `Starting`. Every
+/// other row is still validated: a sibling's `starting` row is skipped as
+/// before, and a duplicate worktree or registration, or a `starting` row
+/// carrying a registration, is malformed wherever it appears.
+///
+/// A stop also reads `intents`: the worktrees whose startup intent was
+/// taken at Ready and has not resolved yet (032-369). Its own id there is
+/// `Starting` whatever its row says, once every row is valid. A missing key
+/// (an older daemon) is no evidence; anything but a bounded array of
+/// distinct worktree ids is malformed. Strict readers never look at it.
+pub fn target_state(stats: &Value, server: &str, id: &str) -> io::Result<Target> {
+    let found = rows(stats, server, id)?;
+    let Some(intents) = stats.get("intents") else {
+        return Ok(found);
+    };
+    let intents = intents.as_array().ok_or(io::ErrorKind::InvalidData)?;
+    if intents.len() > crate::socket::MAX_INTENTS {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut pending = false;
+    for worktree in intents {
+        let worktree = worktree.as_str().ok_or(io::ErrorKind::InvalidData)?;
+        if !hex(worktree, 16) || !seen.insert(worktree) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        pending |= worktree == id;
+    }
+    Ok(if pending { Target::Starting } else { found })
+}
+
+/// The rows alone, shared by every reader.
+fn rows(stats: &Value, server: &str, id: &str) -> io::Result<Target> {
     if stats["server"].as_str() != Some(server) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut roots = std::collections::HashSet::new();
     let mut engines = std::collections::HashSet::new();
-    let mut found = Registration::Absent;
+    let mut found = Target::Settled(Registration::Absent);
     for row in stats["roots"]
         .as_array()
         .ok_or(io::ErrorKind::InvalidData)?
@@ -153,7 +224,10 @@ pub fn registration_state(stats: &Value, server: &str, id: &str) -> io::Result<R
         }
         let phase = row["phase"].as_str().ok_or(io::ErrorKind::InvalidData)?;
         let engine = row.get("registration").ok_or(io::ErrorKind::InvalidData)?;
-        if phase == "starting" && engine.is_null() && worktree != id {
+        if phase == "starting" && engine.is_null() {
+            if worktree == id {
+                found = Target::Starting;
+            }
             continue;
         }
         let engine = engine.as_str().ok_or(io::ErrorKind::InvalidData)?;
@@ -164,11 +238,11 @@ pub fn registration_state(stats: &Value, server: &str, id: &str) -> io::Result<R
             return Err(io::ErrorKind::InvalidData.into());
         }
         if worktree == id {
-            found = match phase {
+            found = Target::Settled(match phase {
                 "active" => Registration::Active(engine.into()),
                 "retiring" => Registration::Retiring(engine.into()),
                 _ => return Err(io::ErrorKind::InvalidData.into()),
-            };
+            });
         }
     }
     Ok(found)
@@ -200,6 +274,43 @@ pub enum LiveLaunch {
 }
 
 pub fn ensure_live_report(scratch: &Scratch, deadline: Instant) -> io::Result<LiveLaunch> {
+    match live(scratch, deadline, None)? {
+        Live::Ready { owner, launched } => Ok(LiveLaunch::Ready { owner, launched }),
+        Live::Starting { pid: Some(pid), .. } => Ok(LiveLaunch::Starting { pid }),
+        Live::Starting { .. } => Err(ErrorKind::TimedOut.into()),
+    }
+}
+
+/// 032 D16, SessionStart only: the same launch or join as `ensure_live`
+/// until `handoff`. From then, a bound endpoint still Starting is returned
+/// so the caller can hand off inside its unchanged deadline. Before that,
+/// and for any healthy launch, nothing changes.
+pub fn ensure_live_or_starting(
+    scratch: &Scratch,
+    deadline: Instant,
+    handoff: Instant,
+) -> io::Result<Result<Ping, Ping>> {
+    match live(scratch, deadline, Some(handoff))? {
+        Live::Ready { owner, .. } => Ok(Ok(owner)),
+        Live::Starting {
+            owner: Some(owner), ..
+        } => Ok(Err(owner)),
+        Live::Starting { .. } => Err(ErrorKind::TimedOut.into()),
+    }
+}
+
+enum Live {
+    Ready {
+        owner: Ping,
+        launched: bool,
+    },
+    Starting {
+        owner: Option<Ping>,
+        pid: Option<u32>,
+    },
+}
+
+fn live(scratch: &Scratch, deadline: Instant, handoff: Option<Instant>) -> io::Result<Live> {
     if !scratch.is_live() {
         return Err(ErrorKind::InvalidInput.into());
     }
@@ -209,25 +320,30 @@ pub fn ensure_live_report(scratch: &Scratch, deadline: Instant) -> io::Result<Li
     launch.bus_address = std::env::var_os("DBUS_SESSION_BUS_ADDRESS");
     let mut child = None;
     let deadline = deadline.min(Instant::now() + Duration::from_secs(30));
-    let ready = match ensure_inner(
-        scratch,
-        &launch,
-        deadline,
-        &mut crate::socket::ping,
-        &mut child,
-    ) {
+    let probe = &mut crate::socket::ping;
+    let ready = match ensure_inner(scratch, &launch, deadline, handoff, probe, &mut child) {
         Err(e) if e.kind() == ErrorKind::TimedOut && Instant::now() >= deadline => {
             if let Some((started, _)) = child {
                 started.check()?;
                 if let Ok(pid) = started.pid.try_recv() {
-                    return Ok(LiveLaunch::Starting { pid });
+                    return Ok(Live::Starting {
+                        owner: None,
+                        pid: Some(pid),
+                    });
                 }
             }
             return Err(e);
         }
-        other => other?,
+        Ok(Observed::Starting(owner)) => {
+            return Ok(Live::Starting {
+                owner: Some(owner),
+                pid: None,
+            });
+        }
+        Ok(Observed::Ready(ready)) => ready,
+        Err(e) => return Err(e),
     };
-    Ok(LiveLaunch::Ready {
+    Ok(Live::Ready {
         launched: ready.launched.is_some(),
         owner: Ping {
             version: VERSION.into(),
@@ -236,6 +352,31 @@ pub fn ensure_live_report(scratch: &Scratch, deadline: Instant) -> io::Result<Li
             lifecycle: Lifecycle::Ready,
         },
     })
+}
+
+/// Development fixture only (feature `dev-harness`, never the shipping CLI,
+/// 032-455): `ensure` for an explicit launch with the 032 D16 handoff of
+/// `ensure_live_or_starting`. `Err` is a bound endpoint still Starting at or
+/// after `handoff`. Before that, and for any healthy launch, `ensure`.
+#[cfg(feature = "dev-harness")]
+pub fn ensure_or_starting(
+    scratch: &Scratch,
+    launch: &Launch,
+    deadline: Instant,
+    handoff: Instant,
+    mut probe: impl FnMut(&Scratch, Instant) -> io::Result<Ping>,
+) -> io::Result<Result<Ready, Ping>> {
+    match ensure_inner(
+        scratch,
+        launch,
+        deadline,
+        Some(handoff),
+        &mut probe,
+        &mut None,
+    )? {
+        Observed::Ready(ready) => Ok(Ok(ready)),
+        Observed::Starting(owner) => Ok(Err(owner)),
+    }
 }
 
 #[cfg(test)]
@@ -292,6 +433,89 @@ mod inventory_tests {
         ]);
         assert_eq!(
             registration_state(&quarantined, SERVER, WT)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    /// 032-369: the target's own `starting` row is `Starting` for a stop
+    /// only. Strict callers keep refusing it, and every other row is still
+    /// validated in full.
+    #[test]
+    fn target_state_distinguishes_own_starting_and_keeps_validation() {
+        let starting = |wt: &str| object! { "worktree" => wt, "phase" => "starting", "registration" => Value::Null };
+        let own = stats(vec![
+            starting(WT),
+            object! { "worktree" => OTHER, "phase" => "active", "registration" => REG2 },
+        ]);
+        assert_eq!(target_state(&own, SERVER, WT).unwrap(), Target::Starting);
+        for strict in [
+            registration_state(&own, SERVER, WT).unwrap_err(),
+            registration(&own, SERVER, WT).unwrap_err(),
+        ] {
+            assert_eq!(strict.kind(), io::ErrorKind::InvalidData);
+        }
+
+        // A sibling's starting row is not the target: absent, as before.
+        let sibling = stats(vec![starting(OTHER)]);
+        assert_eq!(
+            target_state(&sibling, SERVER, WT).unwrap(),
+            Target::Settled(Registration::Absent)
+        );
+        assert_eq!(registration(&sibling, SERVER, WT).unwrap(), None);
+        let active = stats(vec![
+            object! { "worktree" => WT, "phase" => "active", "registration" => REG1 },
+            starting(OTHER),
+        ]);
+        assert_eq!(
+            target_state(&active, SERVER, WT).unwrap(),
+            Target::Settled(Registration::Active(REG1.into()))
+        );
+
+        // Malformed anywhere stays malformed, before or after the target.
+        let malformed = [
+            // Own row twice: starting then active, and the reverse.
+            stats(vec![
+                starting(WT),
+                object! { "worktree" => WT, "phase" => "active", "registration" => REG1 },
+            ]),
+            stats(vec![
+                object! { "worktree" => WT, "phase" => "active", "registration" => REG1 },
+                starting(WT),
+            ]),
+            stats(vec![starting(WT), starting(WT)]),
+            // A starting row that already carries a registration.
+            stats(vec![
+                object! { "worktree" => WT, "phase" => "starting", "registration" => REG1 },
+            ]),
+            // A missing registration key, even on a starting row.
+            stats(vec![object! { "worktree" => WT, "phase" => "starting" }]),
+            // Later rows: a bad worktree id, a duplicate registration.
+            stats(vec![
+                starting(WT),
+                object! { "worktree" => "nothex", "phase" => "active", "registration" => REG2 },
+            ]),
+            stats(vec![
+                starting(WT),
+                object! { "worktree" => OTHER, "phase" => "active", "registration" => REG2 },
+                object! { "worktree" => "00000000000000ff", "phase" => "active", "registration" => REG2 },
+            ]),
+            stats(vec![
+                starting(WT),
+                object! { "worktree" => OTHER, "phase" => "bogus", "registration" => REG2 },
+            ]),
+        ];
+        for bad in &malformed {
+            assert_eq!(
+                target_state(bad, SERVER, WT).unwrap_err().kind(),
+                io::ErrorKind::InvalidData,
+                "{bad:?}"
+            );
+        }
+        // Another incarnation's inventory proves nothing.
+        assert_eq!(
+            target_state(&own, "ffffffffffffffffffffffffffffffff", WT)
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::InvalidData

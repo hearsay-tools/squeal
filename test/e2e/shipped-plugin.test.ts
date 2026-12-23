@@ -47,6 +47,13 @@ const ROOT_VERSION = (
   JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as { version: string }
 ).version;
 
+/** The committed Codex runtime's own version: the stable one on a native prerelease (032-440). */
+const CODEX_RUNTIME_VERSION = (
+  JSON.parse(readFileSync(join(REPO_ROOT, "plugins/codex-runtime/runtime.json"), "utf8")) as {
+    version: string;
+  }
+).version;
+
 const MATH = (op: string, mark: number) =>
   `// edit ${mark}\nexport const add = (a: number, b: number) => a ${op} b;\n`;
 const MATH_TEST = `import { describe, expect, it } from "vitest";
@@ -106,7 +113,7 @@ describe.each(SHIPPED)(
         [
           "--disable-warning=ExperimentalWarning",
           runtime === "current"
-            ? join(env.PLUGIN_DATA ?? "", "versions", ROOT_VERSION, "dist/cli/squeal.mjs")
+            ? join(env.PLUGIN_DATA ?? "", "versions", CODEX_RUNTIME_VERSION, "dist/cli/squeal.mjs")
             : join(plugin, ...(kind.name === "codex" ? ["seed"] : []), "dist/cli/squeal.mjs"),
           ...args,
         ],

@@ -125,7 +125,7 @@ fn one_state_and_key_load_per_worktree_per_attempt() {
         trace,
         |s| {
             attempts += 1;
-            let status = Value::Object(snapshot(s, &reads, None)?.unwrap().fields);
+            let status = Value::Object(snapshot(s, &reads, Source::Live(None))?.unwrap().fields);
             let sql: Vec<_> = rx.try_iter().collect();
             assert_worktree_load(&sql, &wt);
             assert_worktree_load(&sql, &holder);

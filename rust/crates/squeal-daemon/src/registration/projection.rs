@@ -8,8 +8,19 @@ use squeal_engine::{
 };
 use squeal_scheduler::Phase;
 
-pub(super) fn budget(files: usize, hosts: usize) -> Result<usize, Refusal> {
-    if files > 2048 || hosts > 2048 {
+const HOSTS: usize = 2048;
+
+// Internal hook evidence is not serialized. Do not apply the socket's page
+// limit to a proof that must include every file or fail closed.
+pub(super) fn hook_inventory(files: usize, hosts: usize) -> std::io::Result<()> {
+    if files > crate::test_news::FILES || hosts > HOSTS {
+        return Err(std::io::ErrorKind::FileTooLarge.into());
+    }
+    Ok(())
+}
+
+fn budget(files: usize, hosts: usize) -> Result<usize, Refusal> {
+    if files > 2048 || hosts > HOSTS {
         return Err(Refusal::TooLarge);
     }
     Ok(1024 * 1024)
@@ -30,6 +41,8 @@ pub struct File {
     pub key: String,
     pub current: bool,
     pub phase: Option<Phase>,
+    /// Queued for a group's moment no request opened: a wait cannot hold it.
+    pub awaits_moment: bool,
     pub known: Option<Counts>,
 }
 #[derive(Debug, Eq, PartialEq)]
@@ -119,6 +132,7 @@ where
             key: f.key.to_owned(),
             current: f.current,
             phase: f.phase,
+            awaits_moment: f.awaits_moment,
             known: f.known.map(counts),
         })
         .collect();
@@ -152,6 +166,7 @@ fn inclusive_row_and_host_limits() {
                 known: None,
                 current: false,
                 phase: None,
+                awaits_moment: false,
             })
         };
         let detail = project(n, n, rows, || 0..n as i64).unwrap();
@@ -196,6 +211,7 @@ fn byte_budget_is_shared_across_files_and_counts_utf8_and_run_ids_only() {
                     key: "k",
                     current: false,
                     phase: Some(Phase::Settled),
+                    awaits_moment: false,
                     known: Some(if i == 0 { &history } else { k }),
                 })
             },

@@ -47,13 +47,41 @@ const hooks = await plugin.server({ directory, worktree, client });
   An accepted swap changes neither `opened` nor `registered`. No rollback
   or replay on a lost operation or verdict.
 - `session.deleted` uses `endSession` for a root, `endConsumer` for a child.
-  Child idle ends only that child. These explicit lifecycle events can use
-  a fresh lookup if no pin is known. `dispose` cancels this instance's waits,
-  drains registrations and idles, and calls only `endConsumer` with pins
-  opened by this instance. Never dispose by null or by inferred ownership
-  from a tool. A lost open reply is not authority to clean up a successor.
-  End is best effort, not proof of removal. The server must fence both
-  generations and turns. Rebind on server or engine replacement externally.
+  Child idle ends only that child. Both need a known generation: with
+  none, nothing is ended (a null end could retire a successor). `dispose`
+  cancels this instance's waits, drains registrations and idles, and calls
+  only `endConsumer` with pins opened by this instance. Never dispose by
+  null or by inferred ownership from a tool. A lost open reply is not
+  authority to clean up a successor. End is best effort, not proof of
+  removal. The server must fence both generations and turns.
+
+## Rebinding (032-385)
+
+The installed entry passes `resolve({phase,by,signal})` with the load-time
+`binding`, which may be absent. Absent binding and no resolver: no hooks.
+The first binding fixes root and clone; a resolution elsewhere is ignored.
+
+- Every `chat.message` resolves first (phase `prepare`), so a stop, an
+  ordinary edit or `squeal start` reaches that prompt, not one event later.
+  No confirmed binding: no news on that message. Other events use the
+  cached binding and resolve only when none is cached. `shell.env` never
+  resolves.
+- A refused `NotRegistered` or `Conflict` is not resent in that event; it
+  drops the cached binding for the next safe boundary. A conflicting
+  generation keeps being refused: no reopen, no takeover.
+- Only a proven `unsent` first send resolves once more and sends again in
+  the same budget. A sent call that misses is never resent; no vote,
+  poll or wait is retried. Generation, `opened`, `registered` and the
+  original budget stay across a rebind; only the client changes.
+- End resolves with phase `end` only when its cached binding is gone or
+  unsent. Those facts serve that cleanup only and never start validation.
+- On a history binding (stopped) the plugin asks register, prompt, after,
+  Stop and endTurn as usual, and one idle wait with the usual 59-minute
+  value. The owner answers it at once with real idle news or null; the
+  plugin never re-arms it (`turns.mjs`), so nothing holds the history-only
+  owner past its idle exit. The first idle on a live engine waits as
+  before. A wake for a file that finishes only after `squeal start` while
+  the session stays idle is not covered here (open, 032-385 P2).
 
 ## Timing and receipt boundary
 

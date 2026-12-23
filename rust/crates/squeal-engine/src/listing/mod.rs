@@ -2,6 +2,7 @@
 mod git;
 mod inspect;
 mod subscription;
+mod trees;
 mod views;
 use subscription::Synced;
 
@@ -48,7 +49,10 @@ pub struct Listing {
     extras: Option<BTreeSet<PathId>>,
     rules: Rules,
     full: bool,
+    /// Registered by name. `views` also holds what the trees reach.
+    named: BTreeSet<views::Directory>,
     views: views::Views,
+    trees: trees::Trees,
 }
 
 #[must_use = "acknowledge the pass after writing, or request reconciliation"]
@@ -56,8 +60,7 @@ pub struct Pass {
     registration: Arc<()>,
     membership: Option<Arc<git::Membership>>,
     revision: Staged,
-    moved: Vec<String>,
-    views: views::Views,
+    observed: trees::Observed,
     rules: Rules,
 }
 
@@ -93,7 +96,9 @@ impl Listing {
             extras: None,
             rules: Rules::default(),
             full: true,
+            named: BTreeSet::new(),
             views: views::Views::new(),
+            trees: trees::Trees::default(),
         })
     }
 
@@ -239,7 +244,7 @@ impl Listing {
         };
         let mut source = Disk::listed(&self.repo.root, &root.fd, self.repo.format, || created_at)?;
         let revision = ledger.stage_inspected(&mut source, batch, &inspected)?;
-        let (views, moved) = self.observe_views(&root, ledger, &revision)?;
+        let observed = self.observe_views(&root, ledger, &revision)?;
         walk.verify(&root)?;
         root.verify(&self.repo.root)?;
         if let Some(spec) = spec {
@@ -250,8 +255,7 @@ impl Listing {
             membership: membership.cacheable().then_some(membership),
             revision,
             rules,
-            views,
-            moved,
+            observed,
         })
     }
 
@@ -306,7 +310,8 @@ impl Listing {
         ledger.accept(pass.revision)?;
         self.membership = pass.membership;
         self.rules = pass.rules;
-        self.views = pass.views;
+        self.views = pass.observed.views;
+        self.trees = pass.observed.trees;
         self.full = false;
         Ok(())
     }

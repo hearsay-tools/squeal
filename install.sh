@@ -280,16 +280,21 @@ provision_codex() {
   [ -f "$cli" ] || fail "the Codex plugin at $root has no seed runtime CLI at seed/dist/cli/squeal.mjs; codex plugin remove $PLUGIN, then run this again"
   run node --disable-warning=ExperimentalWarning "$cli" codex-runtime ensure --plugin-root "$root" ||
     fail "Codex has $PLUGIN ${adapter%% *}, but preparing its seed runtime failed (above), so Codex sessions have no Squeal validation. Run this again; node \"$cli\" codex-runtime status --plugin-root \"$root\" names what is missing"
-  run node --disable-warning=ExperimentalWarning "$cli" codex-runtime update --plugin-root "$root" --tag "squeal--v$SQUEAL_VERSION" ||
-    fail "installing Squeal runtime $SQUEAL_VERSION for Codex failed (above). Codex sessions use the runtime prepared before it, not $SQUEAL_VERSION. Run this again, or squeal update, once github.com is reachable"
+  # Row 032-440: the fixed adapter runs plain runtime versions only, so the
+  # native 0.2.0-beta.8 release keeps Codex on the stable runtime 0.1.812.
+  codex_version=$SQUEAL_VERSION
+  [ "$SQUEAL_VERSION" != 0.2.0-beta.8 ] || codex_version=0.1.812
+  run node --disable-warning=ExperimentalWarning "$cli" codex-runtime update --plugin-root "$root" --tag "squeal--v$codex_version" ||
+    fail "installing Squeal runtime $codex_version for Codex failed (above). Codex sessions use the runtime prepared before it, not $codex_version. Run this again, or squeal update, once github.com is reachable"
 }
 
 # Unpacks this release's plugins/$1/ into $3, under $2, from the tag's source
 # archive; $4 names the harness, $5 the manifest whose version it checks,
-# package.json by default.
+# package.json by default, and $6 the release, this one by default (032-447).
 unpack() {
   has curl || fail "installing Squeal in $4 needs curl, and curl is not on the PATH"
-  archive="$SOURCE/squeal--v$SQUEAL_VERSION.tar.gz"
+  unpack_version=${6:-$SQUEAL_VERSION}
+  archive="$SOURCE/squeal--v$unpack_version.tar.gz"
   run mkdir -p "$2"
   TMP_DIR=$(mktemp -d "$2/.unpack.XXXXXX")
   run curl -fsSL -o "$TMP_DIR/source.tar.gz" "$archive" || fail "downloading $archive failed"
@@ -298,8 +303,8 @@ unpack() {
     fail "unpacking $archive failed"
   package="$TMP_DIR/source/plugins/$1"
   version=$(node -e 'try { console.log(require(process.argv[1]).version ?? "") } catch { console.log("") }' "$package/${5:-package.json}")
-  [ "$version" = "$SQUEAL_VERSION" ] ||
-    fail "$archive holds no $4 package of squeal $SQUEAL_VERSION at plugins/$1"
+  [ "$version" = "$unpack_version" ] ||
+    fail "$archive holds no $4 package of squeal $unpack_version at plugins/$1"
   run mv "$package" "$3"
   rm -rf "$TMP_DIR"
   TMP_DIR=
@@ -422,20 +427,25 @@ find_antigravity() {
 # plugin is recorded only when none was there before. This script never edits
 # ~/.gemini/config/config.json or import_manifest.json.
 install_antigravity() {
+  # Row 032-447: Squeal keeps a version copy only for a plain version, so the
+  # native 0.2.0-beta.8 release installs the stable Antigravity plugin 0.1.812
+  # from that release's tag, as it pins Codex (032-440).
+  antigravity_version=$SQUEAL_VERSION
+  [ "$SQUEAL_VERSION" != 0.2.0-beta.8 ] || antigravity_version=0.1.812
   [ -f "$ANTIGRAVITY_PLUGIN/plugin.json" ] && existed=yes || existed=no
   current=$(installed antigravity)
-  if [ "${current%% *}" = "$SQUEAL_VERSION" ]; then
-    say "Antigravity has Squeal $SQUEAL_VERSION from $ANTIGRAVITY_PLUGIN"
+  if [ "${current%% *}" = "$antigravity_version" ]; then
+    say "Antigravity has Squeal $antigravity_version from $ANTIGRAVITY_PLUGIN"
     return 0
   fi
   STAGE=$(mktemp -d "${TMPDIR:-/tmp}/squeal-antigravity.XXXXXX")
-  unpack antigravity "$STAGE" "$STAGE/squeal" Antigravity plugin.json
+  unpack antigravity "$STAGE" "$STAGE/squeal" Antigravity plugin.json "$antigravity_version"
   run "$ANTIGRAVITY" plugin install "$STAGE/squeal" </dev/null ||
     fail "$ANTIGRAVITY plugin install $STAGE/squeal failed"
   rm -rf "$STAGE"
   STAGE=
-  [ "$(installed antigravity)" = "$SQUEAL_VERSION $ANTIGRAVITY_PLUGIN" ] ||
-    fail "$ANTIGRAVITY plugin install did not leave Squeal $SQUEAL_VERSION in $ANTIGRAVITY_PLUGIN"
+  [ "$(installed antigravity)" = "$antigravity_version $ANTIGRAVITY_PLUGIN" ] ||
+    fail "$ANTIGRAVITY plugin install did not leave Squeal $antigravity_version in $ANTIGRAVITY_PLUGIN"
   [ "$existed" = yes ] || record antigravity
 }
 
@@ -909,6 +919,152 @@ function cloneWorktrees(common) {
   return [...roots];
 }
 
+// Every root Git still names for this clone, verified or not. A row for one
+// of these must pass cloneWorktrees, or else be an absent checkout that
+// unpruned proves from Git's entry (032-449); only an ID Git no longer lists
+// at all may be named by its store row instead (032-427).
+function gitKnown(common) {
+  const known = [dirname(common)];
+  let entries = [];
+  try { entries = fs.readdirSync(join(common,'worktrees')); }
+  catch (e) { if (!['ENOENT','ENOTDIR'].includes(e.code)) throw e; }
+  for (const id of entries) {
+    try {
+      const dot = fs.readFileSync(join(common,'worktrees',id,'gitdir'),'utf8').trimEnd();
+      known.push(dirname(dot));
+    } catch (e) { if (!['ENOENT','ENOTDIR','EISDIR','ELOOP'].includes(e.code)) throw e; }
+  }
+  return new Set(known.map(path=>hash(path).slice(0,16)));
+}
+
+// 032-449: the root of a registration whose checkout was deleted while Git
+// still lists it (not yet pruned). Exactly one entry may name this ID, it
+// must pass the entry checks of cloneWorktrees with a canonical path, and
+// nothing may be at that path: a path that exists, even a dangling link, is
+// a broken link, a reused path or a foreign clone. A label only, like
+// formerRoot: it proves no claimed root and retirement stays the whole clone.
+// Every refusal carries its own retry advice and no error code, so discover
+// cannot take a metadata race for a vanished process.
+function unpruned(common,id) {
+  const main = dirname(common);
+  const linked = join(common,'worktrees');
+  const refuse = (why,advice) => { throw Object.assign(Error(why),{advice}); };
+  const invalid = () => refuse('its Git entry is invalid',
+    `retry once \`git worktree list\` in ${main} shows that worktree as expected`);
+  const entries = [];
+  try {
+    if (!validLiveDir(linked)) invalid();
+    for (const name of fs.readdirSync(linked)) {
+      const entry = join(linked,name);
+      try {
+        const dot = fs.readFileSync(join(entry,'gitdir'),'utf8').trimEnd();
+        if (hash(dirname(dot)).slice(0,16)===id) entries.push(entry);
+      } catch (e) { if (!['ENOENT','ENOTDIR','EISDIR','ELOOP'].includes(e.code)) throw e; }
+    }
+    if (entries.length>1) refuse('Git lists it '+entries.length+' times',
+      `retry once \`git worktree list\` in ${main} shows it once`);
+    if (!entries.length) invalid();
+    const [entry] = entries;
+    const dot = validLiveDir(entry) && gitLine(join(entry,'commondir'))==='../..' &&
+      gitLine(join(entry,'HEAD')) && gitLine(join(entry,'gitdir'));
+    const root = dot && dirname(dot);
+    if (!root || !isAbsolute(dot) || dot!==join(root,'.git') || root.length<2 ||
+        /[\x00-\x1f\x7f]/.test(dot) || hash(root).slice(0,16)!==id) invalid();
+    // Only ENOENT is absence. The nearest existing ancestor must be its own
+    // canonical path, so no link elsewhere decides what is missing.
+    const free = `retry once ${root} is free or holds that checkout again`;
+    let present;
+    try { present = stat(root); }
+    catch (e) { refuse(root+' cannot be checked ('+e.code+')',free); }
+    if (present) refuse(root+' exists and is not its checkout',free);
+    let up = dirname(root);
+    while (!stat(up)) up = dirname(up);
+    if (fs.realpathSync.native(up)!==up) invalid();
+    return root;
+  } catch (e) {
+    if (e.advice) throw e;
+    refuse('its Git entry cannot be checked ('+(e.code || e.message)+')',
+      `retry once \`git worktree list\` in ${main} shows that worktree as expected`);
+  }
+}
+
+// 032-427: the former root of a registration Git no longer lists, from its
+// clone's store row, proven by the worktree ID (a hash of that exact path).
+// A label only: it grants no access, and retirement stays the whole clone.
+// The immutable lookup opens only the database and takes no lock. On a
+// miss beside a live WAL, query again with the existing -wal and -shm.
+// If the last writer closes between the check and open, SQLite may recreate
+// them. We can only detect the changed identity and refuse. Never open a
+// WAL without -shm. Only a proven path can accompany a refusal.
+function formerRoot(common,id) {
+  const dir = join(common,'squeal');
+  const d = stat(dir);
+  check(d,'no store');
+  check(d.isDirectory() && d.uid===process.getuid(),'unsafe store directory');
+  const store = join(dir,'store.sqlite');
+  const files = () => ['','-wal','-shm','-journal'].map(suffix=>{
+    const s = fs.lstatSync(store+suffix,{throwIfNoEntry:false,bigint:true});
+    if (!s) return null;
+    check(s.isFile() && s.nlink===1n && Number(s.uid)===process.getuid(),'unsafe store file '+store+suffix);
+    return {dev:s.dev,ino:s.ino,size:s.size,mtime:s.mtimeNs,ctime:s.ctimeNs};
+  });
+  // The writer may append or checkpoint meanwhile; only a replaced or
+  // vanished file can be one SQLite recreated.
+  const identity = list => list.slice(0,3).map(f=>f && [f.dev,f.ino]);
+  const before = files();
+  check(before[0],'no store');
+  check(!before[3]?.size,'store has a rollback journal');
+  const lookup = immutable => {
+    let target = store;
+    if (immutable) {
+      const url = require('node:url').pathToFileURL(store);
+      url.search = '?immutable=1';
+      target = url;
+    }
+    const db = new DatabaseSync(target,{readOnly:true});
+    try {
+      const version = db.prepare('PRAGMA user_version').get().user_version;
+      if (immutable && version!==1) return;
+      check(version===1,'store schema '+version);
+      return db.prepare('SELECT root FROM worktrees WHERE id = ?').get(id)?.root;
+    } finally { db.close(); }
+  };
+  const proven = root => {
+    check(root !== undefined,'no store record');
+    check(typeof root==='string' && isAbsolute(root) && root.length>1 && !root.endsWith('/') &&
+      require('node:path').normalize(root)===root && !/[\x00-\x1f\x7f]/.test(root) &&
+      hash(root).slice(0,16)===id,'store record does not match the worktree');
+    return root;
+  };
+  const live = before[1]?.size > 0n && before[2];
+  // A fresh store can hold even its schema only in the WAL: an immutable
+  // miss or failure there is no answer, so query beside the live WAL.
+  let root;
+  try { root = lookup(true); }
+  catch (e) { if (!live) throw e; }
+  // A row found during a checkpoint is still proven by its hash.
+  if (root !== undefined) return proven(root);
+  if (live) {
+    root = proven(lookup(false));
+    if (!same(identity(files()),identity(before)))
+      throw Object.assign(Error('store files changed during the lookup'),{former:root});
+    return root;
+  }
+  check(!(before[1]?.size > 0n),'store WAL has no shared memory file');
+  // A miss proves nothing unless the file stayed put.
+  check(same(files()[0],before[0]),'store changed during the lookup');
+  return proven(undefined);
+}
+
+// Name a path to stop only when a refused lookup proved it and nothing has
+// taken that path since: a reused path may now be another clone's.
+function recovery(main,former) {
+  let absent = false;
+  try { absent = !!former && !stat(former); } catch {}
+  if (absent) return `run \`squeal stop ${quote(former)}\` inside ${main}, then retry`;
+  return 'cannot verify its path, so nothing was stopped; retry';
+}
+
 // socket/transport.rs: one bounded, length-prefixed JSON frame per turn.
 async function readFrame(chunks,limit,unverified) {
   const parts = [];
@@ -975,7 +1131,7 @@ async function queryStats(path,pid,cloneId,deadline,unverified) {
         typeof data==='object' && !Array.isArray(data),unverified);
       check(data.pid===pid,'daemon changed: '+pid);
       check(data.server===incarnation && Array.isArray(data.roots),unverified);
-      return {incarnation,rows:data.roots};
+      return {incarnation,version,rows:data.roots};
     }
     check(lifecycle==='starting' || lifecycle==='stopping',unverified);
   } finally {
@@ -1007,7 +1163,8 @@ async function nativeStats(pid,common,runtime,unverified) {
       check(file.isSocket(),unverified);
       try {
         const stats = await queryStats(path,pid,cloneId,deadline,unverified);
-        if (stats) return stats;
+        // Stop pins this endpoint: the path that proved this PID's incarnation.
+        if (stats) return {...stats,socket:path};
         break; // Starting or stopping. Wait for this daemon, not a second one.
       } catch (e) {
         if (!['ENOENT','ECONNREFUSED'].includes(e.code)) throw e;
@@ -1143,17 +1300,26 @@ async function probe(pid, args) {
     ? variables.find(v=>v.startsWith(key))?.slice(key.length)
     : (line.match(/ XDG_RUNTIME_DIR=(.*?)(?= [A-Za-z_]\w*=| $)/)?.[1] ?? env.XDG_RUNTIME_DIR);
   const stats = await nativeStats(pid,common,runtime,unverified);
+  // Stop asks this endpoint, greeting with this version, to drain.
+  Object.assign(record,{version:stats.version,socket:stats.socket});
   const cloneRoots = cloneWorktrees(common);
   const openRoots = cloneRoots.filter(path=>opened.includes(path));
   const registrations = new Map();
   check(cloneRoots.length,unverified);
   const byId = Object.groupBy(cloneRoots,path=>hash(path).slice(0,16));
+  const known = gitKnown(common);
+  // Registrations Git no longer lists, by former root. Kept apart from
+  // registrations, so the claimed-root proof below never accepts one.
+  const retired = new Map();
+  // Registrations Git lists whose checkout is gone (032-449), kept apart alike.
+  const missing = new Map();
   // Match launch::registration_state for the entire inventory, not just the claimed root.
   const tokens = new Set();
+  const ids = new Set();
   for (const row of stats.rows) {
-    check(typeof row?.worktree==='string' && /^[0-9a-f]{16}$/.test(row.worktree),unverified);
-    const matches = byId[row.worktree];
-    check(matches?.length===1 && !registrations.has(matches[0]),unverified);
+    check(typeof row?.worktree==='string' && /^[0-9a-f]{16}$/.test(row.worktree) &&
+      !ids.has(row.worktree),unverified);
+    ids.add(row.worktree);
     const {phase,registration} = row;
     if (phase==='starting') check(registration===null,unverified);
     else {
@@ -1162,7 +1328,29 @@ async function probe(pid, args) {
         !tokens.has(registration),unverified);
       tokens.add(registration);
     }
-    registrations.set(matches[0],registration);
+    if (!known.has(row.worktree)) {
+      let root;
+      try { root = formerRoot(common,row.worktree); }
+      catch (e) {
+        throw Error(`${unverified}: its clone ${dirname(common)} holds worktree ${row.worktree}, `+
+          `which Git no longer lists (${e.message}); ${recovery(dirname(common),e.former)}`);
+      }
+      retired.set(root,{phase,registration});
+      continue;
+    }
+    const matches = byId[row.worktree];
+    if (!matches) {
+      let root;
+      try { root = unpruned(common,row.worktree); }
+      catch (e) {
+        throw Error(`${unverified}: its clone ${dirname(common)} lists worktree ${row.worktree}, `+
+          `but ${e.message}; ${e.advice}`);
+      }
+      missing.set(root,{phase,registration});
+      continue;
+    }
+    check(matches.length===1 && !registrations.has(matches[0]),unverified);
+    registrations.set(matches[0],{phase,registration});
   }
   if (role === 'daemon') {
     // The lifetime lock proves only the clone, not the current argv target.
@@ -1171,9 +1359,13 @@ async function probe(pid, args) {
   }
   const roots = new Set([...registrations.keys(),...openRoots]);
   if (!roots.size) roots.add(claimed);
-  // Pin the claim and individual registration tokens too: either can
-  // change without changing the union shown at confirmation.
-  return {...record,roots:[...roots].sort(),claimed,registrations,incarnation:stats.incarnation};
+  const labels = [...retired.keys()].map(root=>root+' (removed from Git)')
+    .concat([...missing.keys()].map(root=>root+' (checkout missing)'));
+  // Pin the claim, each registration's phase and token, and which roots Git
+  // no longer lists or lacks a checkout: any can change without changing the
+  // lines confirmed.
+  return {...record,roots:[...roots,...labels].sort(),claimed,registrations,retired,missing,
+    incarnation:stats.incarnation};
 }
 async function discover() {
   const found = [];
@@ -1207,6 +1399,46 @@ function confirm(processes,yes,action) {
   const n = fs.readSync(3,answer,0,answer.length,null);
   check(/^y(es)?$/i.test(answer.toString('utf8',0,n).trim()),'declined; nothing changed');
 }
+// update/stop.rs native(): ask the verified incarnation to drain and
+// release its remote machines. A signal skips that release (032-450), so
+// a refusal, a changed endpoint, a lost reply or the deadline refuses the
+// switch. Never fall back to a signal.
+async function shutdownNative(p,end,step) {
+  const unverified = 'cannot stop native daemon PID '+p.pid;
+  const cloneId = hash(p.common).slice(0,16);
+  check(Date.now()<end,'timed out stopping '+p.pid);
+  check(stat(p.socket)?.isSocket(),unverified+': no socket');
+  const socket = require('node:net').createConnection(p.socket);
+  const timer = setTimeout(()=>socket.destroy(Error('timed out stopping '+p.pid)),end-Date.now());
+  try {
+    const chunks = socket[Symbol.asyncIterator]();
+    const hello = await readFrame(chunks,512,unverified);
+    step.reached = true;
+    const [protocol,version,id,incarnation,lifecycle] = hello;
+    check(hello.length===5 && protocol===1 && id===cloneId,unverified);
+    check(incarnation===p.incarnation && version===p.version,'daemon changed: '+p.pid);
+    check(lifecycle==='ready',`${unverified}: daemon is ${lifecycle}; retry`);
+    check(Date.now()<end,'timed out stopping '+p.pid);
+    const body = Buffer.from(JSON.stringify([1,version,cloneId,incarnation,end,null]));
+    const header = Buffer.alloc(5);
+    header.writeUInt32BE(1+body.length);
+    header[4] = 8; // Request::Shutdown
+    socket.write(Buffer.concat([header,body]));
+    step.sent = true;
+    const reply = await readFrame(chunks,2<<20,unverified+': no shutdown reply');
+    // The timer may not have run before a late reply.
+    check(Date.now()<end,'timed out stopping '+p.pid);
+    const [v,inc,ok,data] = reply;
+    check(reply.length===4 && v===1 && inc===incarnation,unverified);
+    check(ok===true,`shutdown refused by PID ${p.pid} (${data})`);
+    check(data && typeof data==='object' && data.drained===true && data.failed!==true &&
+      data.cleanupFailed!==true,'daemon cleanup failed: PID '+p.pid);
+  } finally {
+    clearTimeout(timer);
+    socket.destroy();
+  }
+}
+
 async function stop(processes,scan=discover) {
   const fresh = await scan();
   for (const item of fresh) check(processes.some(p=>same(p,item)), 'daemon list changed; retry');
@@ -1215,14 +1447,23 @@ async function stop(processes,scan=discover) {
   // Let the worktree writers finish before closing their shared code writer.
   for (const stores of [false,true]) {
     const group = fresh.filter(p=>(p.kind==='TS store-process')===stores);
+    // One budget for a group's native requests and every exit in it.
+    const native = group.some(p=>p.kind==='Rust clone daemon');
+    let end = Date.now()+15000;
     for (const p of group) {
       if (!running(p)) continue;
+      const step = {sent:false,reached:false};
       try {
         check(same(await probe(p.pid,p.args),p),'daemon changed: '+p.pid);
-        process.kill(p.pid,'SIGTERM');
-      } catch(e) { if (running(p)) throw e; }
+        if (p.kind==='Rust clone daemon') await shutdownNative(p,end,step);
+        else process.kill(p.pid,'SIGTERM');
+      } catch(e) {
+        // Only a daemon that exited before its endpoint answered was not ours to stop.
+        if (step.sent || step.reached || running(p)) throw e;
+      }
     }
-    const end = Date.now()+15000;
+    // TS writers keep their window from the signals.
+    if (!native) end = Date.now()+15000;
     while (group.some(running)) {
       check(Date.now()<end,'timed out stopping '+group.filter(running).map(p=>p.pid));
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50);
@@ -1239,6 +1480,120 @@ async function stop(processes,scan=discover) {
         check(db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy===0,'busy store: '+file);
       } finally { db.close(); }
     }
+  }
+}
+
+// 032-446, ADR 0006 decision 6: a stable hook, waiter, hook runner shell or
+// command that is already running keeps its old code and can write a store
+// after every file is switched. Its argv names the entry it runs from one of
+// the stable trees this switch replaces. That is evidence for a bounded
+// refusal, never for a signal. An entry this run found already native is not
+// stable; one it switches counts until the process exits.
+const stableTrees = new Set();
+const settled = new Set();
+function stableTree(dir) {
+  stableTrees.add(dir);
+  try { stableTrees.add(fs.realpathSync(dir)); } catch {}
+}
+function loadedEntry(args) {
+  let first;
+  const consider = (at,path) => { if (!first || at<first.at) first = {at,path}; };
+  for (const tree of stableTrees) for (let at=args.indexOf(tree+'/'); at>=0; at=args.indexOf(tree+'/',at+1)) {
+    if (at && !/[\s'"=]/.test(args[at-1])) continue;
+    const rest = args.slice(at+tree.length+1).match(/^(?:dist\/[^\s'"]+|hooks\/run|bin\/squeal(?:-launcher)?)(?=$|[\s'"])/);
+    if (rest) consider(at,tree+'/'+rest[0]);
+  }
+  for (let at=args.indexOf(launcher); at>=0; at=args.indexOf(launcher,at+1))
+    if ((!at || /[\s'"]/.test(args[at-1])) && /^(?:$|[\s'"])/.test(args.slice(at+launcher.length))) consider(at,launcher);
+  return first?.path;
+}
+// The arguments that can name code a process runs: a Node preload, -e code
+// or script, a shell script or -c code. Anything after them is data for that
+// code. An option this cannot place makes the whole command line count.
+const nodeValues = ['-r','--require','--import','--loader','--experimental-loader','-e','--eval','-p','--print',
+  '-C','--conditions','--title','--input-type','--disable-warning','--env-file','--env-file-if-exists'];
+function codeArgs(node,argv) {
+  const out = [];
+  for (let i=1; i<argv.length; i++) {
+    const a = argv[i];
+    if (a==='--' || !a.startsWith('-') || a==='-') return [...out,a==='--' ? argv[i+1] : a];
+    const eq = a.indexOf('=');
+    if (node && a.startsWith('--') && eq>0) { out.push(a.slice(eq+1)); continue; }
+    if (node ? !nodeValues.includes(a) : !/^[-+][a-zA-Z]+$/.test(a) || a.includes('o')) return;
+    if (node || a.includes('c')) {
+      out.push(argv[++i]);
+      if (!node || ['-e','--eval','-p','--print'].includes(a)) return out;
+    }
+  }
+  return out;
+}
+// The interpreter is the executable, not argv[0], which a title replaces and
+// a path with spaces splits. One this cannot inspect counts as one.
+function interpreter(pid) {
+  let exe;
+  try { exe = linux ? fs.readlinkSync(`/proc/${pid}/exe`) : command('ps','-p',String(pid),'-o','comm='); }
+  catch { return 'unknown'; }
+  const name = exe.replace(/ \(deleted\)$/,'').split('/').at(-1);
+  return /^node(?:js)?[\d.]*$/.test(name) ? 'node' : /^(?:ba|da|z|k|mk|a)?sh$|^busybox$/.test(name) ? 'sh' : null;
+}
+// Exact argv on Linux. Darwin ps joins it with spaces, and a TS daemon's
+// title is a single string: every word counts there.
+function argvOf(pid) {
+  if (!linux) return;
+  try {
+    const argv = text(`/proc/${pid}/cmdline`).split('\0');
+    if (argv.at(-1)==='') argv.pop();
+    if (argv.length>1 || !argv[0]?.includes(' ')) return argv;
+  } catch {}
+}
+// Before the confirmed stop, the stop census owns its daemons and their
+// children (runner hosts, workers), all of them stable code.
+function loaded(census=[]) {
+  const table = new Map();
+  for (const row of command('ps','-ww','-U',String(process.getuid()),'-o','pid=,ppid=,args=').split('\n')) {
+    const m = row.match(/^\s*(\d+)\s+(\d+)\s+(.+)$/);
+    if (m) table.set(Number(m[1]),{ppid:Number(m[2]),args:m[3]});
+  }
+  // The caller is this process and its own ancestors, never their siblings.
+  const callers = new Set();
+  for (let pid=process.pid; table.has(pid) && !callers.has(pid); pid=table.get(pid).ppid) callers.add(pid);
+  const covered = pid => {
+    for (const seen=new Set(); table.has(pid) && !seen.has(pid); pid=table.get(pid).ppid) {
+      if (census.some(p=>p.pid===pid)) return true;
+      seen.add(pid);
+    }
+  };
+  const found = [];
+  for (const [pid,{args}] of table) {
+    if (callers.has(pid) || covered(pid) || !loadedEntry(args)) continue;
+    const kind = interpreter(pid);
+    if (!kind) continue;
+    const argv = kind!=='unknown' && argvOf(pid);
+    const code = argv && codeArgs(kind==='node',argv);
+    const entry = code ? code.map(a=>a && loadedEntry(a)).find(Boolean) : loadedEntry(args);
+    if (!entry || settled.has(entry)) continue;
+    let where = '';
+    if (linux) try { where = ' in '+fs.readlinkSync(`/proc/${pid}/cwd`); } catch {}
+    const name = entry.split('/').at(-1);
+    const what = entry===launcher || /\/bin\/squeal/.test(entry) ? 'launcher' : name==='run' ? 'hook runner' :
+      name==='waiter.mjs' ? 'idle waiter' : /\/dist\/cli\//.test(entry) ? 'command' : 'hook '+name.replace(/\.[cm]?js$/,'');
+    found.push({pid,line:`PID ${pid}: Squeal 0.1 ${what} (${entry})${where}`});
+  }
+  return found;
+}
+// Short stable hooks end within their 2 s harness timeout. A waiter or a
+// slow Stop can run for an hour: refuse with advice instead of waiting.
+async function drain(early,census) {
+  const end = Date.now()+5000;
+  for (;;) {
+    const found = loaded(census);
+    if (!early) for (const p of await discover())
+      if (p.kind.startsWith('TS') && !found.some(f=>f.pid===p.pid)) found.push({pid:p.pid,line:`PID ${p.pid}: ${p.kind} ${p.roots.join(', ')}`});
+    if (!found.length) return;
+    check(Date.now()<end,'Squeal 0.1 processes are still running and could write after the switch:\n  '+
+      found.map(f=>f.line).join('\n  ')+'\nEnd those sessions or let them finish, then retry. Squeal does not stop them. '+
+      (early ? 'Nothing changed.' : 'The previous installation was restored.'));
+    await new Promise(resolve=>setTimeout(resolve,100));
   }
 }
 
@@ -1285,10 +1640,20 @@ function write(path,value) {
     fs.renameSync(temp,path);
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 }
+// A refusal after the seal (032-446) also leaves no directory a change made.
+function prune(path) {
+  const made = fs.mkdirSync(dirname(path),{recursive:true});
+  return () => {
+    for (let dir=dirname(path); made && dir.startsWith(made); dir=dirname(dir)) {
+      try { fs.rmdirSync(dir); } catch (e) { if (e.code==='ENOTEMPTY' || e.code==='EEXIST') break; throw e; }
+    }
+  };
+}
 function replace(path,before,next) {
   if (same(before,next)) return;
   changes.push(()=>{
     check(same(snapshot(path),before), 'changed during install: '+path);
+    undo.push(prune(path));
     write(path,next);
     undo.push(()=>write(path,before));
   });
@@ -1343,6 +1708,7 @@ function manage(path,next,allow=false,before=snapshot(path)) {
   if (old) check(same(old.value,before), 'modified since install: '+path);
   else check(!before || allow, 'refusing to overwrite '+path);
   records.set(path,{path,original:old ? old.original : before,value:next});
+  if (same(before,next)) settled.add(path);
   replace(path,before,next);
 }
 // Harness loaders need a runnable default export, not the private factory.
@@ -1433,7 +1799,7 @@ function tree(path,bundle,shim) {
   }
   records.set(path,record);
   changes.push(()=>{
-    fs.mkdirSync(dirname(path),{recursive:true});
+    undo.push(prune(path));
     check(fs.realpathSync(dirname(path))===dirname(path), 'refusing indirect installation: '+path);
     const stage = fs.mkdtempSync(join(dirname(path),'.squeal-'));
     try {
@@ -1499,14 +1865,22 @@ function removeTree(record,matched) {
     }
   });
 }
-function commit() {
+// A gate, when given, runs before the change at that index: after the
+// switched files are sealed, before native becomes usable (032-446).
+async function commit(gate) {
   const output = [...stable,...Array.from(records.values(),r=>{
     // Whole-config backups belong only to the shared, mode-0600 history.
     const owned = r.edits ? {...r,value:undefined,original:undefined} : r;
     return 'native '+JSON.stringify(owned);
   })];
   replace(OWNED,snapshot(OWNED),output.length ? regular(output.join('\n')+'\n',0o600) : null);
-  try { for (const apply of changes) apply(); }
+  try {
+    for (const [i,apply] of changes.entries()) {
+      if (i===gate) await drain(false);
+      apply();
+    }
+    if (gate>=changes.length) await drain(false);
+  }
   catch (e) {
     for (const restore of undo.reverse()) {
       try { restore(); } catch (error) { console.error('restore failed: '+error.message); }
@@ -1690,6 +2064,33 @@ process.exitCode = spawnSync(${JSON.stringify(exe)}, ['hook','codex','${event}']
   const source = before.file && content(before);
   manage(path,regular(code),source && (source===code || codexAdapter(source,event)),before);
 }
+// A Claude session keeps the hook commands it loaded at start, each one
+// <plugin>/hooks/run node ... /dist/<event>.mjs, so a new hooks.json alone
+// let an open session start a TS daemon after the switch (032-428). Point
+// the shipped runners at the native hook as update/harness.rs does. Accept
+// only the three shipped bodies (0.1.230, 0.1.630, 0.1.633+), and keep
+// their shared --if-squeal guard, taken from the shipped original.
+const claudeRunners = new Set(['ae33544332cb950de89c313d3440f496074c4cbf62ff18f574eb2ef4c06df18d',
+  'fd29401319da036e0297483cc057a15535cd11b9bb5fa125b89d4b0d044c679f',
+  '19ed6faae136b93a732c92a7dd4a2dfc0e9520f13c93b0471bf7bf060fc1612c']);
+function claudeRunner(dir) {
+  const path = join(dir,'hooks/run');
+  const before = snapshot(path);
+  if (!before) return;
+  const original = records.get(path)?.original ?? before;
+  const shipped = original?.file && claudeRunners.has(hash(Buffer.from(original.file,'base64')));
+  check(shipped,'unrecognized Squeal plugin hooks: '+path);
+  const body = content(original);
+  const guard = body.slice(0,body.indexOf('\nfi\n')+4);
+  manage(path,regular(`${guard}# Native hook
+[ "$#" -gt 0 ] || exit 0
+for arg do :; done
+case "$arg" in
+  *.mjs) event=\${arg##*/}; exec ${quote(exe)} hook claude-code "\${event%.mjs}" ;;
+  *) exit 0 ;;
+esac
+`,0o755),true,before);
+}
 function hooks(name,version) {
   const wrapper = join(home,'hooks',name);
   manage(wrapper,regular(`#!/bin/sh\nexec ${quote(exe)} hook ${name} "$@"\n`,0o755));
@@ -1722,6 +2123,7 @@ function hooks(name,version) {
   }
   if (agy) {
     for (const dir of [ANTIGRAVITY_PLUGIN,ANTIGRAVITY_DATA,...children(join(ANTIGRAVITY_DATA,'versions'))]) {
+      stableTree(dir);
       pluginLaunchers(dir);
     }
     const manifest = join(ANTIGRAVITY_PLUGIN,'plugin.json');
@@ -1745,7 +2147,11 @@ function hooks(name,version) {
       if (typeof installPath==='string' && resolve(installPath).startsWith(plugins+'/')) dirs.add(resolve(installPath));
     }
   }
-  for (const dir of dirs) pluginLaunchers(dir);
+  for (const dir of dirs) {
+    stableTree(dir);
+    pluginLaunchers(dir);
+    if (claude) claudeRunner(dir);
+  }
   let replaced = false;
   for (const dir of cache) {
     const path = join(dir,'hooks/hooks.json');
@@ -1780,6 +2186,7 @@ function integrations(v,bundle) {
   if (use('codex','codex')) hooks('codex',version);
   if (use('antigravity',env.SQUEAL_ANTIGRAVITY_BIN || 'agy','antigravity')) hooks('antigravity',version);
   if (use('pi','pi')) {
+    children(PI_HOME).forEach(stableTree);
     const path = join(PI_HOME,version);
     tree(path,bundle,'pi');
     const dir = (env.PI_CODING_AGENT_DIR || join(HOME,'.pi/agent')).replace(/^~(?=\/|$)/,()=>HOME);
@@ -1791,6 +2198,7 @@ function integrations(v,bundle) {
     }));
   }
   if (use('opencode','opencode')) {
+    children(OPENCODE_HOME).forEach(stableTree);
     const link = join(OPENCODE_HOME,'current');
     tree(join(OPENCODE_HOME,version),bundle,'opencode');
     manage(link,symlink(version),stat(link)?.isSymbolicLink());
@@ -1849,11 +2257,11 @@ async function run() {
       confirm(processes,v.yes || v.uninstall, v.rollback?'roll back to TypeScript':'uninstall native Squeal');
       await stop(processes,scan);
     }
-    commit();
+    await commit();
     return;
   }
   const pinned = validVersion.test(env.SQUEAL_VERSION) && env.SQUEAL_VERSION.includes('-')
-    ? env.SQUEAL_VERSION : '0.2.0-beta.4';
+    ? env.SQUEAL_VERSION : '0.2.0-beta.8';
   const version = (v.version ?? pinned).replace(/^squeal--v/,'');
   check(validVersion.test(version),'invalid release version');
   const tmp = fs.mkdtempSync(join(require('node:os').tmpdir(),'squeal-install-'));
@@ -1863,11 +2271,13 @@ async function run() {
     manageLauncher(launcher);
     integrations(v,bundle);
     saveHistory(before,version);
+    const usable = changes.length;
     manage(current,symlink('versions/'+version));
     const processes = await discover();
+    await drain(true,processes);
     confirm(processes,v.yes,'switch to native '+version);
     await stop(processes);
-    commit();
+    await commit(usable);
     console.log('Installed native Squeal '+version+'. Restart open harness sessions.');
   } finally { fs.rmSync(tmp,{recursive:true,force:true}); }
 }

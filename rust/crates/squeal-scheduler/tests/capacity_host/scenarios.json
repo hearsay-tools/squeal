@@ -1,0 +1,2117 @@
+[
+  {
+    "name": "no-tree",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 7,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": false,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "mark",
+        "id": "f",
+        "at": 0,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"f\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":50,\"background\":0}"
+      },
+      {
+        "do": "acquire",
+        "at": 0,
+        "pool": 0,
+        "want": 10,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "running",
+        "at": 0,
+        "pool": 0,
+        "workers": 2
+      },
+      {
+        "do": "offer",
+        "at": 0,
+        "pool": 0,
+        "want": 10,
+        "kind": "checkpoint",
+        "lane": "fast"
+      },
+      {
+        "do": "release",
+        "at": 1000,
+        "pool": 0,
+        "lease": 0
+      },
+      {
+        "do": "hold",
+        "at": 1000,
+        "pool": 0,
+        "index": 0
+      },
+      {
+        "do": "hold",
+        "at": 1000,
+        "pool": 0,
+        "index": 1
+      },
+      {
+        "do": "hold",
+        "at": 1000,
+        "pool": 0,
+        "index": 2
+      },
+      {
+        "do": "hold",
+        "at": 1000,
+        "pool": 0,
+        "index": 3
+      },
+      {
+        "do": "hold",
+        "at": 1000,
+        "pool": 0,
+        "index": 4
+      },
+      {
+        "do": "hold",
+        "at": 1000,
+        "pool": 0,
+        "index": 5
+      },
+      {
+        "do": "hold",
+        "at": 1000,
+        "pool": 0,
+        "index": 6
+      },
+      {
+        "do": "acquire",
+        "at": 2000,
+        "pool": 0,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "offer",
+        "at": 2000,
+        "pool": 0,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast"
+      },
+      {
+        "do": "free",
+        "at": 3000,
+        "pool": 0,
+        "index": 0
+      },
+      {
+        "do": "free",
+        "at": 3000,
+        "pool": 0,
+        "index": 1
+      },
+      {
+        "do": "free",
+        "at": 3000,
+        "pool": 0,
+        "index": 2
+      },
+      {
+        "do": "free",
+        "at": 3000,
+        "pool": 0,
+        "index": 3
+      },
+      {
+        "do": "free",
+        "at": 3000,
+        "pool": 0,
+        "index": 4
+      },
+      {
+        "do": "free",
+        "at": 3000,
+        "pool": 0,
+        "index": 5
+      },
+      {
+        "do": "free",
+        "at": 3000,
+        "pool": 0,
+        "index": 6
+      },
+      {
+        "do": "mark",
+        "id": "g",
+        "at": 3000,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"g\",\"want\":3,\"grant\":0,\"since\":1800000000000,\"project\":null}"
+      },
+      {
+        "do": "acquire",
+        "at": 3000,
+        "pool": 0,
+        "want": 10,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "close",
+        "at": 4000,
+        "pool": 0
+      }
+    ]
+  },
+  {
+    "name": "tree-no-host",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 7,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": true,
+        "host": false,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "mark",
+        "id": "f",
+        "at": 0,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"f\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":5.5,\"background\":0}"
+      },
+      {
+        "do": "acquire",
+        "at": 0,
+        "pool": 0,
+        "want": 4,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 1000,
+        "pool": 0,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "mark",
+        "id": "f",
+        "at": 1500,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"f\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":7.5,\"background\":0}"
+      },
+      {
+        "do": "acquire",
+        "at": 1500,
+        "pool": 0,
+        "want": 1,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "release",
+        "at": 2000,
+        "pool": 0,
+        "lease": 0
+      },
+      {
+        "do": "mark",
+        "id": "f",
+        "at": 2000,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"f\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":5.5,\"background\":0}"
+      },
+      {
+        "do": "acquire",
+        "at": 2000,
+        "pool": 0,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 2
+      },
+      {
+        "do": "acquire",
+        "at": 3000,
+        "pool": 0,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "tick",
+        "at": 10000,
+        "pool": 0
+      },
+      {
+        "do": "readings",
+        "at": 11000,
+        "pool": 0,
+        "tree": [3.25],
+        "host": []
+      },
+      {
+        "do": "tick",
+        "at": 20000,
+        "pool": 0
+      },
+      {
+        "do": "acquire",
+        "at": 21000,
+        "pool": 0,
+        "want": 3,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      }
+    ]
+  },
+  {
+    "name": "tree-and-host",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 7,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": true,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "readings",
+        "at": 0,
+        "pool": 0,
+        "tree": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+        "host": [7.5, 7.5, 3, 3, 3, 3]
+      },
+      {
+        "do": "mark",
+        "id": "f",
+        "at": 0,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"f\",\"want\":2,\"grant\":2,\"since\":null,\"project\":null,\"cores\":2,\"background\":2}"
+      },
+      {
+        "do": "acquire",
+        "at": 1000,
+        "pool": 0,
+        "want": 3,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 1500,
+        "pool": 0,
+        "want": 3,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "offer",
+        "at": 1700,
+        "pool": 0,
+        "want": 3,
+        "kind": "backlog",
+        "lane": "fast"
+      },
+      {
+        "do": "acquire",
+        "at": 3000,
+        "pool": 0,
+        "want": 3,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 3500,
+        "pool": 0,
+        "want": 1,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "release",
+        "at": 4000,
+        "pool": 0,
+        "lease": 0
+      },
+      {
+        "do": "mark",
+        "id": "f",
+        "at": 4000,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"f\",\"want\":2,\"grant\":2,\"since\":1800000000100,\"project\":null,\"cores\":2,\"background\":0}"
+      },
+      {
+        "do": "acquire",
+        "at": 4500,
+        "pool": 0,
+        "want": 1,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 40000,
+        "pool": 0,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 41000,
+        "pool": 0,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      }
+    ]
+  },
+  {
+    "name": "episode-quiet-gap",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 7,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": true,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "readings",
+        "at": 0,
+        "pool": 0,
+        "tree": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "host": [9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
+      },
+      {
+        "do": "mark",
+        "id": "f",
+        "at": 0,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"f\",\"want\":1,\"grant\":1,\"since\":null,\"project\":null,\"cores\":1,\"background\":1}"
+      },
+      {
+        "do": "acquire",
+        "at": 1000,
+        "pool": 0,
+        "want": 1,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 2000,
+        "pool": 0,
+        "want": 1,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "mark",
+        "id": "f",
+        "at": 20000,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"f\",\"want\":1,\"grant\":1,\"since\":null,\"project\":null,\"cores\":1,\"background\":1}"
+      },
+      {
+        "do": "acquire",
+        "at": 40000,
+        "pool": 0,
+        "want": 1,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "mark",
+        "id": "f",
+        "at": 40000,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"f\",\"want\":1,\"grant\":1,\"since\":null,\"project\":null,\"cores\":1,\"background\":1}"
+      },
+      {
+        "do": "readings",
+        "at": 40000,
+        "pool": 0,
+        "tree": [0, 0, 0, 0],
+        "host": [1, 1, 1, 1]
+      },
+      {
+        "do": "acquire",
+        "at": 41000,
+        "pool": 0,
+        "want": 1,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      }
+    ]
+  },
+  {
+    "name": "checkpoint-vs-backlog",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 7,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": true,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "readings",
+        "at": 0,
+        "pool": 0,
+        "tree": [0, 0, 0, 0, 0, 0],
+        "host": [3, 3, 3, 3, 3, 3]
+      },
+      {
+        "do": "mark",
+        "id": "f1",
+        "at": 0,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"f1\",\"want\":3,\"grant\":3,\"since\":null,\"project\":null,\"cores\":4,\"background\":3}"
+      },
+      {
+        "do": "mark",
+        "id": "f2",
+        "at": 0,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"f2\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":2.5}"
+      },
+      {
+        "do": "offer",
+        "at": 1000,
+        "pool": 0,
+        "want": 7,
+        "kind": "backlog",
+        "lane": "fast"
+      },
+      {
+        "do": "offer",
+        "at": 1000,
+        "pool": 0,
+        "want": 7,
+        "kind": "checkpoint",
+        "lane": "fast"
+      },
+      {
+        "do": "acquire",
+        "at": 1000,
+        "pool": 0,
+        "want": 7,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 1000,
+        "pool": 0,
+        "want": 7,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "release",
+        "at": 2000,
+        "pool": 0,
+        "lease": 0
+      },
+      {
+        "do": "acquire",
+        "at": 2000,
+        "pool": 0,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 2
+      }
+    ]
+  },
+  {
+    "name": "quiet-demand",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 8,
+        "cpus": 9,
+        "share": 1,
+        "project": null,
+        "tree": false,
+        "host": true,
+        "log": true
+      },
+      {
+        "id": "b",
+        "hostSlots": 8,
+        "cpus": 9,
+        "share": 1,
+        "project": null,
+        "tree": false,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "expect",
+        "at": 0,
+        "pool": 0,
+        "files": 6
+      },
+      {
+        "do": "expect",
+        "at": 4000,
+        "pool": 0,
+        "files": 6
+      },
+      {
+        "do": "expect",
+        "at": 6000,
+        "pool": 0,
+        "files": 6
+      },
+      {
+        "do": "acquire",
+        "at": 35000,
+        "pool": 1,
+        "want": 8,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "release",
+        "at": 36000,
+        "pool": 1,
+        "lease": 0
+      },
+      {
+        "do": "expect",
+        "at": 36000,
+        "pool": 0,
+        "files": 3
+      },
+      {
+        "do": "acquire",
+        "at": 37000,
+        "pool": 1,
+        "want": 8,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 38000,
+        "pool": 0,
+        "want": 6,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "expect",
+        "at": 38000,
+        "pool": 0,
+        "files": 2
+      },
+      {
+        "do": "release",
+        "at": 39000,
+        "pool": 0,
+        "lease": 0
+      },
+      {
+        "do": "expect",
+        "at": 39000,
+        "pool": 0,
+        "files": 0
+      },
+      {
+        "do": "expect",
+        "at": 40000,
+        "pool": 0,
+        "files": 4
+      },
+      {
+        "do": "close",
+        "at": 41000,
+        "pool": 0
+      }
+    ]
+  },
+  {
+    "name": "ties-and-reserve",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 4,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": false,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "mark",
+        "id": "m",
+        "at": 0,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"m\",\"want\":2,\"grant\":0,\"since\":1799999995000,\"project\":null}"
+      },
+      {
+        "do": "mark",
+        "id": "n",
+        "at": 0,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"n\",\"want\":2,\"grant\":0,\"since\":1799999995000,\"project\":null}"
+      },
+      {
+        "do": "acquire",
+        "at": 0,
+        "pool": 0,
+        "want": 4,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "release",
+        "at": 1000,
+        "pool": 0,
+        "lease": 0
+      },
+      {
+        "do": "hold",
+        "at": 1000,
+        "pool": 0,
+        "index": 0
+      },
+      {
+        "do": "hold",
+        "at": 1000,
+        "pool": 0,
+        "index": 1
+      },
+      {
+        "do": "acquire",
+        "at": 2000,
+        "pool": 0,
+        "want": 4,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "offer",
+        "at": 2000,
+        "pool": 0,
+        "want": 4,
+        "kind": "backlog",
+        "lane": "fast"
+      },
+      {
+        "do": "unmark",
+        "at": 3000,
+        "pool": 0,
+        "id": "m"
+      },
+      {
+        "do": "acquire",
+        "at": 3000,
+        "pool": 0,
+        "want": 4,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      }
+    ]
+  },
+  {
+    "name": "slow-lane",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 4,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": false,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "mark",
+        "id": "fast",
+        "at": 0,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"fast\",\"want\":2,\"grant\":0,\"since\":1800000001000,\"project\":null}"
+      },
+      {
+        "do": "mark",
+        "id": "slow",
+        "at": 0,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"slow\",\"want\":2,\"grant\":0,\"since\":1799999991000,\"project\":null,\"slow\":true}"
+      },
+      {
+        "do": "acquire",
+        "at": 500,
+        "pool": 0,
+        "want": 4,
+        "kind": "backlog",
+        "lane": "slow",
+        "least": 1
+      },
+      {
+        "do": "offer",
+        "at": 500,
+        "pool": 0,
+        "want": 4,
+        "kind": "backlog",
+        "lane": "slow"
+      },
+      {
+        "do": "acquire",
+        "at": 2000,
+        "pool": 0,
+        "want": 4,
+        "kind": "backlog",
+        "lane": "slow",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 3000,
+        "pool": 0,
+        "want": 4,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "release",
+        "at": 4000,
+        "pool": 0,
+        "lease": 0
+      },
+      {
+        "do": "acquire",
+        "at": 4000,
+        "pool": 0,
+        "want": 4,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      }
+    ]
+  },
+  {
+    "name": "minima-reserve-closes-all",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 4,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": false,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "mark",
+        "id": "w",
+        "at": 0,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"w\",\"want\":1,\"grant\":0,\"since\":1799999990000,\"project\":null}"
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 0
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 1
+      },
+      {
+        "do": "acquire",
+        "at": 1000,
+        "pool": 0,
+        "want": 2,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 2
+      },
+      {
+        "do": "acquire",
+        "at": 5000,
+        "pool": 0,
+        "want": 2,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 2
+      },
+      {
+        "do": "free",
+        "at": 6000,
+        "pool": 0,
+        "index": 0
+      },
+      {
+        "do": "acquire",
+        "at": 6000,
+        "pool": 0,
+        "want": 2,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 2
+      }
+    ]
+  },
+  {
+    "name": "raise-to-least",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 6,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": false,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "mark",
+        "id": "w1",
+        "at": 0,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"w1\",\"want\":4,\"grant\":0,\"since\":1799999991000,\"project\":null}"
+      },
+      {
+        "do": "mark",
+        "id": "w2",
+        "at": 0,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"w2\",\"want\":4,\"grant\":0,\"since\":1799999992000,\"project\":null}"
+      },
+      {
+        "do": "acquire",
+        "at": 0,
+        "pool": 0,
+        "want": 4,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 3
+      },
+      {
+        "do": "acquire",
+        "at": 1000,
+        "pool": 0,
+        "want": 4,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 3
+      },
+      {
+        "do": "unmark",
+        "at": 2000,
+        "pool": 0,
+        "id": "w2"
+      },
+      {
+        "do": "acquire",
+        "at": 2000,
+        "pool": 0,
+        "want": 4,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 3
+      }
+    ]
+  },
+  {
+    "name": "project-cap-below-least",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 7,
+        "cpus": 8,
+        "share": 0.75,
+        "project": {
+          "id": "/r",
+          "slots": 3
+        },
+        "tree": false,
+        "host": true,
+        "log": true
+      },
+      {
+        "id": "b",
+        "hostSlots": 7,
+        "cpus": 8,
+        "share": 0.75,
+        "project": {
+          "id": "/r",
+          "slots": 3
+        },
+        "tree": false,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "acquire",
+        "at": 0,
+        "pool": 0,
+        "want": 5,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 4
+      },
+      {
+        "do": "shrink",
+        "at": 1000,
+        "pool": 0,
+        "lease": 0,
+        "workers": 2
+      },
+      {
+        "do": "acquire",
+        "at": 2000,
+        "pool": 1,
+        "want": 4,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 4
+      },
+      {
+        "do": "acquire",
+        "at": 2000,
+        "pool": 1,
+        "want": 1,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "release",
+        "at": 3000,
+        "pool": 0,
+        "lease": 0
+      },
+      {
+        "do": "acquire",
+        "at": 3000,
+        "pool": 1,
+        "want": 4,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 4
+      },
+      {
+        "do": "mark",
+        "id": "other",
+        "at": 3000,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"other\",\"want\":3,\"grant\":3,\"since\":null,\"project\":{\"id\":\"/s\",\"slots\":3}}"
+      },
+      {
+        "do": "acquire",
+        "at": 4000,
+        "pool": 0,
+        "want": 2,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      }
+    ]
+  },
+  {
+    "name": "grant-shrink",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 6,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": true,
+        "host": false,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "readings",
+        "at": 0,
+        "pool": 0,
+        "tree": [null, 1.5, 2.5],
+        "host": []
+      },
+      {
+        "do": "acquire",
+        "at": 0,
+        "pool": 0,
+        "want": 4,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "shrink",
+        "at": 1000,
+        "pool": 0,
+        "lease": 0,
+        "workers": 2
+      },
+      {
+        "do": "shrink",
+        "at": 1500,
+        "pool": 0,
+        "lease": 0,
+        "workers": 2
+      },
+      {
+        "do": "shrink",
+        "at": 2000,
+        "pool": 0,
+        "lease": 0,
+        "workers": 3
+      },
+      {
+        "do": "tick",
+        "at": 10000,
+        "pool": 0
+      },
+      {
+        "do": "acquire",
+        "at": 11000,
+        "pool": 0,
+        "want": 2,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "release",
+        "at": 12000,
+        "pool": 0,
+        "lease": 0
+      },
+      {
+        "do": "release",
+        "at": 13000,
+        "pool": 0,
+        "lease": 1
+      },
+      {
+        "do": "release",
+        "at": 14000,
+        "pool": 0,
+        "lease": 1
+      }
+    ]
+  },
+  {
+    "name": "missing-fields",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 7,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": true,
+        "host": false,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "mark",
+        "id": "raw",
+        "file": "pool.mark.old",
+        "text": "{\"v\":1,\"id\":\"old\",\"want\":2,\"grant\":2,\"since\":null,\"project\":null}",
+        "at": 0,
+        "age": 0
+      },
+      {
+        "do": "mark",
+        "id": "raw",
+        "file": "pool.mark.bad",
+        "text": "{",
+        "at": 0,
+        "age": 0
+      },
+      {
+        "do": "mark",
+        "id": "raw",
+        "file": "pool.mark.x.tmp",
+        "text": "{\"v\":1,\"id\":\"tmp\",\"want\":5,\"grant\":5,\"since\":null,\"project\":null,\"cores\":5,\"background\":5}",
+        "at": 0,
+        "age": 0
+      },
+      {
+        "do": "mark",
+        "id": "raw",
+        "file": "pool.mark.exec.1",
+        "text": "{\"v\":1,\"id\":\"exec.1\",\"want\":1,\"grant\":1,\"since\":null,\"project\":null,\"cores\":0.5,\"background\":0,\"kind\":\"exec\",\"pid\":7,\"permitIndex\":0,\"worktreeId\":\"w\",\"command\":\"make\"}",
+        "at": 0,
+        "age": 0
+      },
+      {
+        "do": "mark",
+        "id": "raw",
+        "file": "pool.mark.stale",
+        "text": "{\"v\":1,\"id\":\"stale\",\"want\":4,\"grant\":4,\"since\":null,\"project\":null}",
+        "at": 0,
+        "age": 30000
+      },
+      {
+        "do": "mark",
+        "id": "raw",
+        "file": "pool.mark.fresh",
+        "text": "{\"v\":1,\"id\":\"fresh\",\"want\":1,\"grant\":0,\"since\":1799999990000,\"project\":{\"id\":5},\"least\":1,\"cores\":\"x\"}",
+        "at": 0,
+        "age": 29000
+      },
+      {
+        "do": "mark",
+        "id": "raw",
+        "file": "pool.mark.neg",
+        "text": "{\"v\":1,\"id\":\"neg\",\"want\":-1,\"grant\":0,\"since\":null,\"project\":null}",
+        "at": 0,
+        "age": 0
+      },
+      {
+        "do": "mark",
+        "id": "raw",
+        "file": "pool.mark.frac",
+        "text": "{\"v\":1,\"id\":\"frac\",\"want\":1.5,\"grant\":0,\"since\":null,\"project\":null}",
+        "at": 0,
+        "age": 0
+      },
+      {
+        "do": "mark",
+        "id": "raw",
+        "file": "pool.mark.self",
+        "text": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":4,\"since\":null,\"project\":null}",
+        "at": 0,
+        "age": 0
+      },
+      {
+        "do": "offer",
+        "at": 0,
+        "pool": 0,
+        "want": 7,
+        "kind": "checkpoint",
+        "lane": "fast"
+      },
+      {
+        "do": "offer",
+        "at": 0,
+        "pool": 0,
+        "want": 7,
+        "kind": "backlog",
+        "lane": "fast"
+      },
+      {
+        "do": "acquire",
+        "at": 0,
+        "pool": 0,
+        "want": 7,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 1000,
+        "pool": 0,
+        "want": 3,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      }
+    ]
+  },
+  {
+    "name": "floor-rotation",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 3,
+        "cpus": 4,
+        "share": 0.5,
+        "project": null,
+        "tree": true,
+        "host": true,
+        "log": true
+      },
+      {
+        "id": "b",
+        "hostSlots": 3,
+        "cpus": 4,
+        "share": 0.5,
+        "project": null,
+        "tree": true,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "readings",
+        "at": 0,
+        "pool": 0,
+        "tree": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "host": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      },
+      {
+        "do": "readings",
+        "at": 0,
+        "pool": 1,
+        "tree": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "host": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+      },
+      {
+        "do": "acquire",
+        "at": 1000,
+        "pool": 0,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 1000,
+        "pool": 1,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 2000,
+        "pool": 0,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "release",
+        "at": 3000,
+        "pool": 0,
+        "lease": 0
+      },
+      {
+        "do": "acquire",
+        "at": 3000,
+        "pool": 1,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 3000,
+        "pool": 0,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "release",
+        "at": 4000,
+        "pool": 1,
+        "lease": 0
+      },
+      {
+        "do": "acquire",
+        "at": 4000,
+        "pool": 0,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 4000,
+        "pool": 1,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "release",
+        "at": 5000,
+        "pool": 0,
+        "lease": 1
+      },
+      {
+        "do": "acquire",
+        "at": 5000,
+        "pool": 1,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 5000,
+        "pool": 0,
+        "want": 2,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      }
+    ]
+  },
+  {
+    "name": "no-starvation",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 2,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": false,
+        "host": true,
+        "log": true
+      },
+      {
+        "id": "b",
+        "hostSlots": 2,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": false,
+        "host": true,
+        "log": true
+      },
+      {
+        "id": "c",
+        "hostSlots": 2,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": false,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "acquire",
+        "at": 0,
+        "pool": 0,
+        "want": 2,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 1000,
+        "pool": 1,
+        "want": 2,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 2000,
+        "pool": 2,
+        "want": 1,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "shrink",
+        "at": 3000,
+        "pool": 0,
+        "lease": 0,
+        "workers": 1
+      },
+      {
+        "do": "acquire",
+        "at": 3000,
+        "pool": 2,
+        "want": 1,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 3500,
+        "pool": 1,
+        "want": 2,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "release",
+        "at": 4000,
+        "pool": 0,
+        "lease": 0
+      },
+      {
+        "do": "acquire",
+        "at": 4000,
+        "pool": 2,
+        "want": 1,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 4500,
+        "pool": 1,
+        "want": 2,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 5000,
+        "pool": 2,
+        "want": 1,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 40000,
+        "pool": 2,
+        "want": 1,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      }
+    ]
+  },
+  {
+    "name": "publication-error",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 2,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": false,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 0
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 1
+      },
+      {
+        "do": "acquire",
+        "at": 0,
+        "pool": 0,
+        "want": 1,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "free",
+        "at": 1000,
+        "pool": 0,
+        "index": 0
+      },
+      {
+        "do": "acquire",
+        "at": 1000,
+        "pool": 0,
+        "want": 1,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1,
+        "failWrite": true
+      },
+      {
+        "do": "acquire",
+        "at": 2000,
+        "pool": 0,
+        "want": 1,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 3000,
+        "pool": 0,
+        "want": 1,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1,
+        "failWrite": true
+      }
+    ]
+  },
+  {
+    "name": "edit-and-forget",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 7,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": true,
+        "host": false,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "readings",
+        "at": 0,
+        "pool": 0,
+        "tree": [null, 1.25, 1.0, 0.5],
+        "host": []
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 0
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 1
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 2
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 3
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 4
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 5
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 6
+      },
+      {
+        "do": "acquire",
+        "at": 0,
+        "pool": 0,
+        "want": 2,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "running",
+        "at": 1000,
+        "pool": 0,
+        "workers": 2
+      },
+      {
+        "do": "tick",
+        "at": 11000,
+        "pool": 0
+      },
+      {
+        "do": "tick",
+        "at": 21000,
+        "pool": 0
+      },
+      {
+        "do": "tick",
+        "at": 31000,
+        "pool": 0
+      },
+      {
+        "do": "tick",
+        "at": 41000,
+        "pool": 0
+      },
+      {
+        "do": "end",
+        "at": 42000,
+        "pool": 0,
+        "edit": 0
+      },
+      {
+        "do": "end",
+        "at": 43000,
+        "pool": 0,
+        "edit": 0
+      }
+    ]
+  },
+  {
+    "name": "sibling-split",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 7,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": true,
+        "host": false,
+        "log": true
+      },
+      {
+        "id": "b",
+        "hostSlots": 7,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": true,
+        "host": false,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "readings",
+        "at": 0,
+        "pool": 0,
+        "tree": [null, 2.0, 2.0],
+        "host": []
+      },
+      {
+        "do": "readings",
+        "at": 0,
+        "pool": 1,
+        "tree": [null, 2.0, 2.0],
+        "host": []
+      },
+      {
+        "do": "running",
+        "at": 0,
+        "pool": 0,
+        "workers": 3
+      },
+      {
+        "do": "running",
+        "at": 0,
+        "pool": 1,
+        "workers": 3
+      },
+      {
+        "do": "tick",
+        "at": 10000,
+        "pool": 0
+      },
+      {
+        "do": "tick",
+        "at": 10000,
+        "pool": 1
+      },
+      {
+        "do": "acquire",
+        "at": 11000,
+        "pool": 1,
+        "want": 4,
+        "kind": "backlog",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "acquire",
+        "at": 11000,
+        "pool": 1,
+        "want": 4,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      }
+    ]
+  },
+  {
+    "name": "slow-after-fast",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 3,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": false,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 0
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 1
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 2
+      },
+      {
+        "do": "acquire",
+        "at": 0,
+        "pool": 0,
+        "want": 3,
+        "kind": "backlog",
+        "lane": "slow",
+        "least": 1
+      },
+      {
+        "do": "free",
+        "at": 1000,
+        "pool": 0,
+        "index": 0
+      },
+      {
+        "do": "free",
+        "at": 1000,
+        "pool": 0,
+        "index": 1
+      },
+      {
+        "do": "free",
+        "at": 1000,
+        "pool": 0,
+        "index": 2
+      },
+      {
+        "do": "mark",
+        "id": "f",
+        "at": 1000,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"f\",\"want\":3,\"grant\":0,\"since\":1800000001000,\"project\":null}"
+      },
+      {
+        "do": "acquire",
+        "at": 2000,
+        "pool": 0,
+        "want": 3,
+        "kind": "backlog",
+        "lane": "slow",
+        "least": 1
+      },
+      {
+        "do": "offer",
+        "at": 2000,
+        "pool": 0,
+        "want": 3,
+        "kind": "backlog",
+        "lane": "slow"
+      }
+    ]
+  },
+  {
+    "name": "raise-senior-to-least",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 6,
+        "cpus": 8,
+        "share": 0.75,
+        "project": null,
+        "tree": false,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 0
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 1
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 2
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 3
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 4
+      },
+      {
+        "do": "hold",
+        "at": 0,
+        "pool": 0,
+        "index": 5
+      },
+      {
+        "do": "acquire",
+        "at": 0,
+        "pool": 0,
+        "want": 4,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 3
+      },
+      {
+        "do": "free",
+        "at": 1000,
+        "pool": 0,
+        "index": 0
+      },
+      {
+        "do": "free",
+        "at": 1000,
+        "pool": 0,
+        "index": 1
+      },
+      {
+        "do": "free",
+        "at": 1000,
+        "pool": 0,
+        "index": 2
+      },
+      {
+        "do": "free",
+        "at": 1000,
+        "pool": 0,
+        "index": 3
+      },
+      {
+        "do": "free",
+        "at": 1000,
+        "pool": 0,
+        "index": 4
+      },
+      {
+        "do": "free",
+        "at": 1000,
+        "pool": 0,
+        "index": 5
+      },
+      {
+        "do": "mark",
+        "id": "w1",
+        "at": 1000,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"w1\",\"want\":4,\"grant\":0,\"since\":1800000000500,\"project\":null}"
+      },
+      {
+        "do": "mark",
+        "id": "w2",
+        "at": 1000,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"w2\",\"want\":4,\"grant\":0,\"since\":1800000000600,\"project\":null}"
+      },
+      {
+        "do": "acquire",
+        "at": 2000,
+        "pool": 0,
+        "want": 4,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 3
+      }
+    ]
+  },
+  {
+    "name": "project-held-grant",
+    "pools": [
+      {
+        "id": "a",
+        "hostSlots": 7,
+        "cpus": 8,
+        "share": 0.75,
+        "project": {
+          "id": "/r",
+          "slots": 3
+        },
+        "tree": false,
+        "host": true,
+        "log": true
+      }
+    ],
+    "steps": [
+      {
+        "do": "mark",
+        "id": "p",
+        "at": 0,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"p\",\"want\":0,\"grant\":2,\"since\":null,\"project\":{\"id\":\"/r\",\"slots\":3}}"
+      },
+      {
+        "do": "offer",
+        "at": 0,
+        "pool": 0,
+        "want": 3,
+        "kind": "checkpoint",
+        "lane": "fast"
+      },
+      {
+        "do": "acquire",
+        "at": 0,
+        "pool": 0,
+        "want": 3,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      },
+      {
+        "do": "mark",
+        "id": "q",
+        "at": 1000,
+        "age": 0,
+        "text": "{\"v\":1,\"id\":\"q\",\"want\":0,\"grant\":2,\"since\":null,\"project\":{\"id\":\"/s\",\"slots\":3}}"
+      },
+      {
+        "do": "release",
+        "at": 1000,
+        "pool": 0,
+        "lease": 0
+      },
+      {
+        "do": "acquire",
+        "at": 1000,
+        "pool": 0,
+        "want": 3,
+        "kind": "checkpoint",
+        "lane": "fast",
+        "least": 1
+      }
+    ]
+  }
+]

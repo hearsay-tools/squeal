@@ -137,6 +137,7 @@ pub fn run(cmd: &mut Command, input: &str) -> (i32, String) {
 
 // The shell passes through the *original* lifetime descriptor and execs the
 // real daemon. No daemon can answer Prepare until the test releases this FIFO.
+// `held` adds the daemon's own hold after bind, before the writers (032-455).
 const BARRIER: &str = r#"#!/bin/bash
 set -eu
 base=${0%/*}
@@ -144,14 +145,20 @@ if [ "$1" = private-pair ]; then exec "$base/dev" "$@"; fi
 [ "$1" = serve-inherited ]
 printf '%s\n' "$$" >> "$base/launches"
 read -r -t 5 go <> "$base/gate"
-[ "$go" = serve ]
-exec "$base/dev" "$@"
+case $go in
+serve) exec "$base/dev" "$@" ;;
+held) exec "$base/dev" "$@" --held "$base/bound" ;;
+esac
+exit 1
 "#;
 
 pub struct Launcher {
     pub path: PathBuf,
     log: PathBuf,
     gate: File,
+    bound: File,
+    /// When the test saw each launch and released it, for failure messages.
+    marks: std::sync::Mutex<Vec<(&'static str, Instant)>>,
 }
 
 impl Launcher {
@@ -173,9 +180,36 @@ impl Launcher {
             .write(true)
             .open(fifo)
             .unwrap();
+        let bound = base.join("bound");
+        mkfifoat(CWD, &bound, Mode::RUSR | Mode::WUSR).unwrap();
+        let bound = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(bound)
+            .unwrap();
         let log = base.join("launches");
         File::create_new(&log).unwrap();
-        Self { path, log, gate }
+        Self {
+            path,
+            log,
+            gate,
+            bound,
+            marks: Default::default(),
+        }
+    }
+
+    pub fn log(&self) -> &Path {
+        &self.log
+    }
+
+    /// The test's own hold on the launch, relative to `since` (hook entry).
+    pub fn marks(&self, since: Instant) -> Vec<String> {
+        let marks = self.marks.lock().unwrap();
+        let at = |t: Instant| t.saturating_duration_since(since);
+        marks
+            .iter()
+            .map(|(m, t)| format!("{m} {:?}", at(*t)))
+            .collect()
     }
 
     pub fn launches(&self) -> Vec<i64> {
@@ -188,6 +222,23 @@ impl Launcher {
 
     pub fn release(&self) {
         (&self.gate).write_all(b"serve\n").unwrap();
+        self.marks
+            .lock()
+            .unwrap()
+            .push(("released", Instant::now()));
+    }
+    /// Admit the launch, which then holds after bind, before the writers,
+    /// until `bound`. Unreleased, the daemon exits 30 s after bind.
+    pub fn release_held(&self) {
+        (&self.gate).write_all(b"held\n").unwrap();
+        self.marks
+            .lock()
+            .unwrap()
+            .push(("released held", Instant::now()));
+    }
+    pub fn bound(&self) {
+        (&self.bound).write_all(b"r").unwrap();
+        self.marks.lock().unwrap().push(("bound", Instant::now()));
     }
     pub fn wait(&self, n: usize, call: &mut Call) {
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -199,6 +250,7 @@ impl Launcher {
             assert!(Instant::now() < deadline, "no launch");
             thread::sleep(Duration::from_millis(2));
         }
+        self.marks.lock().unwrap().push(("seen", Instant::now()));
     }
 }
 

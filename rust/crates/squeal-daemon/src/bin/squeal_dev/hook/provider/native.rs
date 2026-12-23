@@ -1,6 +1,6 @@
 //! One selection through any preludes, the paired Open and admission. Only
 //! Preflight can permit launch. A failed operation never selects a fallback.
-use super::super::engine::{self, Selection};
+use super::super::engine::{self, Selection, Started};
 use super::{
     Admission, Call, Fault, Hook, Lifecycle, LifecycleReply, MISS, Prepared, Root, active,
     lifecycle,
@@ -12,7 +12,7 @@ use squeal_daemon::{
         native::{Operation, Prior, Stamp},
     },
 };
-use squeal_hooks::{Generation, Origin};
+use squeal_hooks::{Event, Generation, Origin};
 
 use squeal_daemon::invocation::plan::{self, Plan};
 
@@ -71,16 +71,40 @@ fn open(
     }
 }
 
+/// False only when a Starting clone kept this SessionStart's intent: the
+/// call then ends silently. The intent itself opens no consumer and makes no
+/// output or vote. With a usable store, `Plan::Open` has already opened this
+/// session's consumer before `ensure`, exactly as before a miss here.
 fn ensure(
     root: &Root,
     provider: &mut super::Client<'_>,
     selection: &mut Selection<'_>,
     request: &Admission<'_>,
-) -> Result<(), Fault> {
+) -> Result<bool, Fault> {
     active(request.entry(), request.by())?;
     // Never rediscover (or start a replacement for) an observed server.
     let owner = match selection.owner() {
         Some(owner) => owner.clone(),
+        // 032 D16, SessionStart only, as the shipping CLI.
+        None if matches!(request.call().event, Event::Start { .. }) => {
+            let dev = &provider.fixture.dev;
+            match engine::ensure_or_intend(root, dev, request.by(), request.hook())? {
+                Started::Ready(owner) => owner,
+                Started::Intended(owner) => {
+                    if let Some(probe) = &mut provider.probe {
+                        let message = format!(
+                            "intended {} {:?}",
+                            owner.incarnation,
+                            provider.origin.elapsed()
+                        );
+                        let _ = probe.socket.send(message.as_bytes());
+                        // Never a registration id: the strict check cannot match.
+                        probe.joined = Some(format!("{} intent", owner.incarnation));
+                    }
+                    return Ok(false);
+                }
+            }
+        }
         None => engine::ensure(root, &provider.fixture.dev, request.by())?,
     };
     selection.ensured(&owner)?;
@@ -93,7 +117,7 @@ fn ensure(
         let _ = probe.socket.send(message.as_bytes());
         probe.joined = Some(joined);
     }
-    Ok(())
+    Ok(true)
 }
 
 // Leave returns this call's committed mark. Neither the initial observation
@@ -175,8 +199,8 @@ pub(super) fn prepare(
             (eligible, Prior::Paired)
         }
     };
-    if eligible {
-        ensure(root, provider, &mut selection, &request)?;
+    if eligible && !ensure(root, provider, &mut selection, &request)? {
+        return Ok(None);
     }
     if !usable {
         return Ok(None);

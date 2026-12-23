@@ -24,6 +24,18 @@ fn pin<'a>(ctx: &'a Live<'_>) -> Result<&'a receipts::Pin> {
     Ok(&ctx.pins.as_ref().ok_or(Refusal::Conflict)?.1)
 }
 
+// Never sleep past a nearer Idle news cutoff. In Claude's final touch
+// interval a quarantined writer still gets the ordinary delay, not a spin.
+fn parked_delay(news_by: Option<Instant>) -> u32 {
+    let now = Instant::now();
+    #[cfg(test)]
+    let now = crate::service::faults::peer_clock::instant().unwrap_or(now);
+    match news_by {
+        Some(by) if by > now => (by - now).as_millis().clamp(1, 250) as u32,
+        _ => 250,
+    }
+}
+
 pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply> {
     match &hook.action {
         Action::Poll(id) | Action::Cancel(id) if ctx.pins.is_none() => fast::control(ctx, hook, id),
@@ -55,14 +67,17 @@ pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply
         | Action::PrepareKept(_) => {
             let step = match Step::take(ctx, hook) {
                 Err(Refusal::Busy) if let Action::Poll(id) = &hook.action => {
-                    let wait = ctx.book.defer_parked_slow(pin(ctx)?, id).map_err(refusal)?;
+                    let (wait, news_by) = ctx.book.defer_parked(pin(ctx)?, id).map_err(refusal)?;
                     return Ok(Reply::Pending {
                         wait,
-                        retry_ms: 250,
+                        retry_ms: parked_delay(news_by),
                     });
                 }
                 result => result?,
             };
+            if let Some(DirectIdle::Tentative { epoch }) = step.entry().direct_idle {
+                return ctx.confirm_idle(step, epoch);
+            }
             match step.prepare().event {
                 Event::Before { .. } => before::run(ctx, step),
                 Event::Stop { guarded: false, .. } | Event::SubagentStop { .. } | Event::Settle => {

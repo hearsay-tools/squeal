@@ -1,0 +1,1005 @@
+diff --git a/rust/crates/squeal-daemon/tests/service/idle/history.rs b/rust/crates/squeal-daemon/tests/service/idle/history.rs
+index 95cfa64bd2..6a0ad280f3 100644
+--- a/rust/crates/squeal-daemon/tests/service/idle/history.rs
++++ b/rust/crates/squeal-daemon/tests/service/idle/history.rs
+@@ -308,2 +308,5 @@ mod peer;
+ #[path = "private_wait.rs"]
+ mod private_wait;
++
++#[path = "withdrawal_history.rs"]
++mod withdrawal_history;
+diff --git a/rust/crates/squeal-daemon/tests/service/idle/live.rs b/rust/crates/squeal-daemon/tests/service/idle/live.rs
+index d4c84678a8..54da9ad6d6 100644
+--- a/rust/crates/squeal-daemon/tests/service/idle/live.rs
++++ b/rust/crates/squeal-daemon/tests/service/idle/live.rs
+@@ -240,3 +240,6 @@ fn lost_wake_expires_without_contact_or_telling_and_the_retry_tells_once() {
+     let wait = s.park();
+     s.call(Action::Cancel(wait)).unwrap();
+ }
++
++#[path = "withdrawal.rs"]
++mod withdrawal;
+diff --git a/rust/crates/squeal-daemon/tests/service/idle/withdrawal.rs b/rust/crates/squeal-daemon/tests/service/idle/withdrawal.rs
+new file mode 100644
+index 0000000000..b460c085e4
+--- /dev/null
++++ b/rust/crates/squeal-daemon/tests/service/idle/withdrawal.rs
+@@ -0,0 +1,910 @@
++//! THROWAWAY research probe for 032-406. Not a product test.
++//! Copy to rust/crates/squeal-daemon/tests/service/idle/withdrawal.rs and
++//! add `#[path = "withdrawal.rs"] mod withdrawal;` at the end of idle/live.rs.
++//! Every case prints `PROBE` lines; assertions only pin what was observed.
++use super::*;
++use rusqlite::OptionalExtension;
++
++macro_rules! note {
++    ($($t:tt)*) => { eprintln!("PROBE {}", format!($($t)*)) };
++}
++
++const Y: &str = "app\0y.test.mjs";
++type Row = (Option<String>, Option<String>);
++
++fn short(k: &Option<String>) -> String {
++    k.as_deref().map_or("NULL".into(), |k| k.chars().take(8).collect())
++}
++
++impl Live {
++    fn block(&self) {
++        self.edit(cuts::BLOCK);
++        wait(|| self.handle.temp().join("entered").exists());
++    }
++    fn go(&self) {
++        fs::write(self.handle.temp().join("go"), "").unwrap();
++    }
++    fn config(&self) -> PathBuf {
++        self.f.settings.root.join("squeal.config.json")
++    }
++    fn row(&self, path: &str) -> Option<Row> {
++        writer::snapshot(&self.f.service.scratch, StoreKind::Main, |tx| {
++            tx.query_row(
++                "SELECT key,pending FROM test_file_keys WHERE path=?",
++                [path],
++                |r| Ok((r.get(0)?, r.get(1)?)),
++            )
++            .optional()
++        })
++        .unwrap()
++    }
++    fn show(&self, path: &str) -> String {
++        match self.row(path) {
++            None => "absent".into(),
++            Some((k, p)) => format!("({},{})", short(&k), p.as_deref().unwrap_or("NULL")),
++        }
++    }
++    fn states(&self) -> Vec<(String, String, String)> {
++        writer::snapshot(&self.f.service.scratch, StoreKind::Main, |tx| {
++            let mut s = tx.prepare(
++                "SELECT c.test_path,s.outcome,s.validity||'/'||ifnull(s.pending_phase,'-')
++                 FROM known_states s JOIN checks c ON c.id=s.check_id WHERE c.kind='file'
++                 ORDER BY c.test_path",
++            )?;
++            s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
++                .collect()
++        })
++        .unwrap()
++    }
++    fn look(&self) -> String {
++        match self.handle.hook_status(end()) {
++            Ok(e) => format!(
++                "rev={} wd={} ready={} refining={} files={:?}",
++                e.revision,
++                e.withdrawals,
++                e.ready,
++                e.refining,
++                e.files
++                    .iter()
++                    .map(|f| (f.path.clone(), short(&Some(f.key.clone())), f.keyed, f.phase))
++                    .collect::<Vec<_>>()
++            ),
++            Err(e) => format!("inspect error {e}"),
++        }
++    }
++    /// Two Inspects across the held window; Evidence equality excludes clocks.
++    fn twice(&self) -> bool {
++        let a = self.handle.hook_status(end()).unwrap();
++        thread::sleep(Duration::from_millis(200));
++        let b = self.handle.hook_status(end()).unwrap();
++        a == b
++    }
++    /// A real committed Revision withdrawal held before Inventory: an agent's
++    /// unparsable config edit. Discovery stops at the config read.
++    fn hold(&self) -> Vec<u8> {
++        let good = fs::read(self.config()).unwrap();
++        fs::write(self.config(), "{").unwrap();
++        wait(|| self.row("x.test.mjs").is_some_and(|r| r.0.is_none()));
++        thread::sleep(Duration::from_millis(300));
++        good
++    }
++    fn unhold(&self, good: Vec<u8>) -> bool {
++        fs::write(self.config(), good).unwrap();
++        let end = Instant::now() + Duration::from_secs(20);
++        while Instant::now() < end {
++            if self.row("x.test.mjs").is_some_and(|r| r.0.is_some()) {
++                return true;
++            }
++            thread::sleep(Duration::from_millis(50));
++        }
++        false
++    }
++    /// Injected: the durable row only, behind the engine's back.
++    fn inject(&self, key: Option<&str>, pending: Option<&str>) {
++        let db = rusqlite::Connection::open(
++            self.f.service.scratch.database(StoreKind::Main).unwrap(),
++        )
++        .unwrap();
++        db.busy_timeout(Duration::from_secs(5)).unwrap();
++        let n = db
++            .execute(
++                "UPDATE test_file_keys SET key=?,pending=? WHERE path='x.test.mjs'",
++                (key, pending),
++            )
++            .unwrap();
++        assert_eq!(n, 1);
++    }
++    fn settled_all(&self, n: usize) {
++        wait(|| {
++            self.handle.hook_status(end()).is_ok_and(|e| {
++                e.files.len() == n
++                    && e
++                        .files
++                        .iter()
++                        .all(|f| f.phase == Some(squeal_scheduler::Phase::Settled))
++            })
++        });
++    }
++}
++
++fn key(idle: &Option<Idle>, file: &str) -> String {
++    match idle.as_ref().and_then(|i| i.owed.get(&file.into())) {
++        None => "none".into(),
++        Some(Saved::Legacy) => "legacy".into(),
++        Some(Saved::Key(None)) => "Key(NULL)".into(),
++        Some(Saved::Key(Some(k))) => format!("Key({})", short(&k.as_str().map(String::from))),
++    }
++}
++
++fn describe(r: &Result<Reply, Refusal>) -> String {
++    match r {
++        Ok(Reply::Pending { retry_ms, .. }) => format!("pending({retry_ms})"),
++        Ok(Reply::Answer {
++            report: Some(_), ..
++        }) => "WAKE".into(),
++        Ok(Reply::Answer { report: None, .. }) => "answer-without-report".into(),
++        Ok(_) => "other reply".into(),
++        Err(e) => format!("refused {e:?}"),
++    }
++}
++
++impl Session<'_> {
++    fn try_end(&self, continued: bool) -> Result<Reply, Refusal> {
++        self.call(self.action(Event::EndTurn { continued }, 0))
++    }
++    /// Poll until a wake or `n` pending answers. Accepts a wake. Returns the
++    /// outcomes and the last wait, if still parked.
++    fn drain(&self, mut w: WaitId, n: usize, tag: &str) -> (Vec<String>, Option<WaitId>) {
++        let mut seen = vec![];
++        for _ in 0..n {
++            let r = self.call(Action::Poll(w.clone()));
++            seen.push(describe(&r));
++            match r {
++                Ok(Reply::Pending { wait, .. }) => {
++                    w = wait;
++                    thread::sleep(Duration::from_millis(300));
++                }
++                Ok(Reply::Answer {
++                    report: Some(id),
++                    answer,
++                    ..
++                }) => {
++                    let text = match answer {
++                        Answer::Wake(t) | Answer::Text(Some(t)) => {
++                            t.as_str().unwrap_or("").to_string()
++                        }
++                        _ => String::new(),
++                    };
++                    note!("{tag} wake text stale={} first_error={}", text.contains("stale"), text.contains("first error"));
++                    self.vote(id, true);
++                    return (seen, None);
++                }
++                Err(_) => thread::sleep(Duration::from_millis(300)),
++                _ => return (seen, None),
++            }
++        }
++        (seen, Some(w))
++    }
++}
++
++/// Baseline: the same steps with no withdrawal.
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_c0_control_no_withdrawal() {
++    let l = Live::new();
++    let s = l.session("s", Harness::OpenCode);
++    l.block();
++    let before = s.end(true);
++    note!("c0 saved={} row={}", key(&Some(before.clone()), FILE), l.show("x.test.mjs"));
++    let w = s.park();
++    let (seen, w) = s.drain(w, 2, "c0");
++    note!("c0 window polls={seen:?} idle={}", key(&s.idle(), FILE));
++    l.go();
++    l.settled();
++    let (seen, _) = s.drain(w.unwrap(), 6, "c0");
++    note!("c0 after result polls={seen:?} idle_after={:?}", s.idle().map(|i| i.owed.len()));
++    assert!(seen.iter().any(|s| s == "WAKE"));
++}
++
++/// R1: reachable. Armed waiter on pending K (flight in progress), real
++/// Revision withdrawal held before Inventory, then K returns and the result lands.
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_r1_reachable_live_trim_of_pending_k() {
++    let l = Live::new();
++    let s = l.session("s", Harness::OpenCode);
++    l.block();
++    let before = s.end(true);
++    let k = key(&Some(before.clone()), FILE);
++    note!("r1 saved={k} row={} look={}", l.show("x.test.mjs"), l.look());
++    let w = s.park();
++    let good = l.hold();
++    note!("r1 held row={} states={:?}", l.show("x.test.mjs"), l.states());
++    note!("r1 held look={}", l.look());
++    note!("r1 two inspects equal={}", l.twice());
++    let (seen, w) = s.drain(w, 2, "r1");
++    note!("r1 window polls={seen:?} idle={}", key(&s.idle(), FILE));
++    note!("r1 unhold returned={}", l.unhold(good));
++    note!("r1 after unhold row={} look={}", l.show("x.test.mjs"), l.look());
++    l.go();
++    l.settled();
++    note!("r1 settled row={} states={:?}", l.show("x.test.mjs"), l.states());
++    let _ = w;
++    // The refused wait is gone; the client re-arms a fresh one.
++    let r = s.call(s.wait());
++    note!("r1 re-armed wait after K returns and result={}", describe(&r));
++    if let Ok(Reply::Answer { report: Some(id), .. }) = r {
++        s.vote(id, true);
++    } else if let Ok(Reply::Pending { wait, .. }) = r {
++        let (seen, w) = s.drain(wait, 4, "r1");
++        note!("r1 polls={seen:?}");
++        if let Some(w) = w {
++            let _ = s.call(Action::Cancel(w));
++        }
++    }
++    // The ordinary boundary: a new plain end captures the untold result.
++    let next = s.try_end(false);
++    note!("r1 next plain end={} owes={}", describe(&next), key(&s.idle(), FILE));
++}
++
++/// R2: reachable. Completed untold K saved by a plain end, withdrawal held,
++/// then a waiter arms inside the window (first Pending observation).
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_r2_reachable_untold_k_armed_in_window() {
++    let l = Live::new();
++    let s = l.session("s", Harness::OpenCode);
++    l.edit(RED);
++    l.settled();
++    let before = s.end(false);
++    note!("r2 saved={} row={}", key(&Some(before), FILE), l.show("x.test.mjs"));
++    let good = l.hold();
++    note!("r2 held row={} states={:?} equal={}", l.show("x.test.mjs"), l.states(), l.twice());
++    let r = s.call(s.wait());
++    note!("r2 first wait in window={} idle={}", describe(&r), key(&s.idle(), FILE));
++    let w = match r {
++        Ok(Reply::Pending { wait, .. }) => Some(wait),
++        Ok(Reply::Answer { report: Some(id), .. }) => {
++            s.vote(id, false);
++            None
++        }
++        _ => None,
++    };
++    let w = match w {
++        Some(w) => {
++            let (seen, w) = s.drain(w, 2, "r2");
++            note!("r2 window polls={seen:?} idle={}", key(&s.idle(), FILE));
++            w
++        }
++        None => None,
++    };
++    note!("r2 unhold={} row={}", l.unhold(good), l.show("x.test.mjs"));
++    l.settled();
++    note!("r2 states={:?}", l.states());
++    if let Some(w) = w {
++        let (seen, w) = s.drain(w, 6, "r2");
++        note!("r2 after K returns polls={seen:?} idle={}", key(&s.idle(), FILE));
++        if let Some(w) = w {
++            let _ = s.call(Action::Cancel(w));
++        }
++    }
++    let next = s.end(false);
++    note!("r2 next plain end owes={}", key(&Some(next), FILE));
++}
++
++/// R3: EndTurn inside the held window: plain and continued, with untold
++/// news and with pending flight. Saved scope, then K returns.
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_r3_end_turn_inside_window() {
++    for (continued, flight) in [(false, false), (true, false), (false, true), (true, true)] {
++        let l = Live::new();
++        let s = l.session("s", Harness::OpenCode);
++        if flight {
++            l.block();
++        } else {
++            l.edit(RED);
++            l.settled();
++        }
++        let tag = format!("r3 continued={continued} flight={flight}");
++        let good = l.hold();
++        note!("{tag} held row={} states={:?}", l.show("x.test.mjs"), l.states());
++        let r = s.try_end(continued);
++        note!("{tag} end={} saved={} full={:?}", describe(&r), key(&s.idle(), FILE), s.idle());
++        note!("{tag} unhold={} row={}", l.unhold(good), l.show("x.test.mjs"));
++        if flight {
++            l.go();
++        }
++        l.settled();
++        note!("{tag} row={} states={:?}", l.show("x.test.mjs"), l.states());
++        let r = s.call(s.wait());
++        note!("{tag} first wait after K={}", describe(&r));
++        match r {
++            Ok(Reply::Pending { wait, .. }) => {
++                let (seen, w) = s.drain(wait, 4, &tag);
++                note!("{tag} polls={seen:?} idle={}", key(&s.idle(), FILE));
++                if let Some(w) = w {
++                    let _ = s.call(Action::Cancel(w));
++                }
++            }
++            Ok(Reply::Answer { report: Some(id), .. }) => s.vote(id, true),
++            _ => {}
++        }
++    }
++}
++
++/// C1: control for R3 with no withdrawal.
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_c1_end_turn_control() {
++    for (continued, flight) in [(false, false), (true, true)] {
++        let l = Live::new();
++        let s = l.session("s", Harness::OpenCode);
++        if flight {
++            l.block();
++        } else {
++            l.edit(RED);
++            l.settled();
++        }
++        let tag = format!("c1 continued={continued} flight={flight}");
++        let r = s.try_end(continued);
++        note!("{tag} end={} saved={}", describe(&r), key(&s.idle(), FILE));
++        if flight {
++            l.go();
++        }
++        l.settled();
++        let r = s.call(s.wait());
++        note!("{tag} first wait={}", describe(&r));
++        match r {
++            Ok(Reply::Pending { wait, .. }) => {
++                let (seen, w) = s.drain(wait, 4, &tag);
++                note!("{tag} polls={seen:?}");
++                if let Some(w) = w {
++                    let _ = s.call(Action::Cancel(w));
++                }
++            }
++            Ok(Reply::Answer { report: Some(id), .. }) => s.vote(id, true),
++            _ => {}
++        }
++    }
++}
++
++/// T1: torn read. Withdrawal lands between the Pending observation and the
++/// guarded Trim submission. The guard must refuse with no effect.
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_t1_torn_withdrawal_between_read_and_submit() {
++    use crate::hook_read::{Mode, Owner, Plan, Request};
++    use crate::settlement::Action as Write;
++    use squeal_hooks::stop::{IdleAction, IdleWait};
++    let l = Live::new();
++    let s = l.session("s", Harness::OpenCode);
++    l.block();
++    let mut before = s.end(true);
++    let w = s.park();
++    // A quiet trim is needed to have something to submit: an extra stale entry.
++    before.owed.insert("app\0gone".into(), Saved::Legacy);
++    l.f.service
++        .event(&l.f.settings.root, &l.id, &s.hook(s.wait()), end(), |ctx, _| {
++            hooks::drive::immediate(
++                ctx,
++                Write::End { at_revision: before.revision, idle: before.clone() },
++                |_| Ok(true),
++            )?;
++            Ok(Miss)
++        })
++        .unwrap();
++    let mut good = None;
++    l.f.service
++        .event(&l.f.settings.root, &l.id, &s.hook(s.wait()), end(), |ctx, _| {
++            let owner = Owner::bind(ctx.scratch, ctx.engine().unwrap(), ctx.settings, &l.id).unwrap();
++            let (pin, receipt) = ctx.pins.as_ref().unwrap();
++            let req = Request {
++                pin,
++                turn: receipt.turn(),
++                harness: s.who.harness,
++                endpoint: true,
++                process: None,
++                command: &"sq".into(),
++                at: hooks::now()?,
++                end: ctx.deadline,
++            };
++            let (action, guard) = req
++                .observe(ctx.scratch, Mode::Pending(&owner), ctx.presence()?, Plan::Facts, |read| {
++                    read.recheck()?;
++                    let facts = read.facts.unwrap();
++                    let mut probe = IdleWait::new(0, 60_000, Some(receipt.turn()));
++                    let IdleAction::Pending { trim: Some(next), .. } = probe.poll(
++                        0,
++                        Some(&facts.view(None)),
++                        &before,
++                        &facts.files(),
++                        &facts.entries(),
++                    ) else {
++                        panic!("expected quiet trim")
++                    };
++                    note!("t1 proposed next keeps x={}", next.owed.contains_key(&FILE.into()));
++                    Ok((Write::Trim { prior: before.clone(), next }, read.guard))
++                })
++                .unwrap();
++            good = Some(l.hold());
++            let r = hooks::drive::immediate(ctx, action, move |tx| guard.revalidate(tx));
++            note!("t1 submit after withdrawal={:?}", r.as_ref().map(|_| "applied").map_err(|e| *e));
++            Ok(Miss)
++        })
++        .unwrap();
++    note!("t1 idle after refused submit={} legacy_kept={}", key(&s.idle(), FILE), s.idle().is_some_and(|i| i.owed.contains_key(&"app\0gone".into())));
++    // Now the stable window. The next real poll observes it.
++    let (seen, w) = s.drain(w, 2, "t1");
++    note!("t1 stable window polls={seen:?} idle={}", key(&s.idle(), FILE));
++    l.unhold(good.unwrap());
++    l.go();
++    l.settled();
++    if let Some(w) = w {
++        let (seen, w) = s.drain(w, 6, "t1");
++        note!("t1 after result polls={seen:?}");
++        if let Some(w) = w {
++            let _ = s.call(Action::Cancel(w));
++        }
++    }
++}
++
++/// I1: injected. Only the durable row loses K; the engine still holds K.
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_i1_injected_durable_null() {
++    let l = Live::new();
++    let s = l.session("s", Harness::OpenCode);
++    l.block();
++    let before = s.end(true);
++    let w = s.park();
++    let (k, p) = l.row("x.test.mjs").unwrap();
++    l.inject(None, None);
++    note!("i1 injected row={} look={}", l.show("x.test.mjs"), l.look());
++    let (seen, w) = s.drain(w, 2, "i1");
++    note!("i1 polls={seen:?} idle={} before={}", key(&s.idle(), FILE), key(&Some(before), FILE));
++    l.inject(k.as_deref(), p.as_deref());
++    l.go();
++    l.settled();
++    let (seen, w) = s.drain(w.unwrap(), 6, "i1");
++    note!("i1 after restore+result polls={seen:?}");
++    if let Some(w) = w {
++        let _ = s.call(Action::Cancel(w));
++    }
++}
++
++/// M1: mixed. x and y both owed at their keys with flights in progress.
++/// y is genuinely re-keyed (K2, a real edit and Inventory) while x keeps K.
++/// Then the held withdrawal turns x NULL. Compare both trims.
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_m1_mixed_k2_then_null() {
++    let l = Live::new();
++    let s = l.session("s", Harness::OpenCode);
++    fs::write(l.f.settings.root.join("y.test.mjs"), cuts::BLOCK).unwrap();
++    l.block();
++    thread::sleep(Duration::from_millis(500));
++    note!("m1 look={}", l.look());
++    let before = s.end(true);
++    note!("m1 saved x={} y={} rows x={} y={}", key(&Some(before.clone()), FILE), key(&Some(before.clone()), Y), l.show("x.test.mjs"), l.show("y.test.mjs"));
++    let w = s.park();
++    let ky = l.row("y.test.mjs").unwrap().0;
++    fs::write(l.f.settings.root.join("y.test.mjs"), format!("{}\n// k2", cuts::BLOCK)).unwrap();
++    wait(|| l.row("y.test.mjs").is_some_and(|r| r.0.is_some() && r.0 != ky));
++    note!("m1 k2 rows x={} y={}", l.show("x.test.mjs"), l.show("y.test.mjs"));
++    let (seen, w) = s.drain(w, 2, "m1");
++    note!("m1 after K2 polls={seen:?} idle x={} y={}", key(&s.idle(), FILE), key(&s.idle(), Y));
++    let good = l.hold();
++    note!("m1 held rows x={} y={}", l.show("x.test.mjs"), l.show("y.test.mjs"));
++    let w = match w {
++        Some(w) => w,
++        None => pending(s.call(s.wait()).unwrap()),
++    };
++    let (seen, w) = s.drain(w, 2, "m1");
++    note!("m1 window polls={seen:?} idle x={} y={}", key(&s.idle(), FILE), key(&s.idle(), Y));
++    l.unhold(good);
++    l.go();
++    l.settled_all(2);
++    note!("m1 settled rows x={} y={}", l.show("x.test.mjs"), l.show("y.test.mjs"));
++    if let Some(w) = w {
++        let (seen, w) = s.drain(w, 6, "m1");
++        note!("m1 after results polls={seen:?}");
++        if let Some(w) = w {
++            let _ = s.call(Action::Cancel(w));
++        }
++    }
++}
++
++#[derive(Clone, Copy, Debug)]
++enum Trigger {
++    Gitignore,
++    NewTest,
++}
++
++impl Live {
++    /// A larger tree so a re-listing takes measurable time. Not a test file.
++    fn fill(&self, n: usize) {
++        let dir = self.f.settings.root.join("fill");
++        fs::create_dir_all(&dir).unwrap();
++        for i in 0..n {
++            fs::write(dir.join(format!("f{i}.txt")), format!("{i}")).unwrap();
++        }
++        self.handle.evidence(Instant::now() + Duration::from_secs(60)).unwrap();
++    }
++    fn trigger(&self, t: Trigger) {
++        let root = &self.f.settings.root;
++        match t {
++            Trigger::Gitignore => {
++                fs::write(root.join(".gitignore"), "node_modules/\n# probe\n").unwrap()
++            }
++            Trigger::NewTest => fs::write(
++                root.join("z.test.mjs"),
++                "import test from 'node:test';test('z',()=>{});",
++            )
++            .unwrap(),
++        }
++    }
++}
++
++/// Spin real Pending polls through a real withdrawal window. Records every
++/// distinct durable row of x and the saved scope after each poll.
++fn spin_polls(t: Trigger, fill: usize) {
++    spin_polls_claim(t, fill, false)
++}
++
++fn spin_polls_claim(t: Trigger, fill: usize, claim: bool) {
++    let l = Live::new();
++    l.fill(fill);
++    let s = l.session("s", Harness::OpenCode);
++    l.block();
++    let before = s.end(true);
++    let tag = format!("r4 {t:?} fill={fill} claim={claim}");
++    note!("{tag} saved={} row={}", key(&Some(before), FILE), l.show("x.test.mjs"));
++    let mut w = s.park();
++    if claim {
++        // Injected precondition only: the durable claim a one-shot ask or a
++        // TS writer leaves. The fixture's own flight left pending NULL.
++        let (k, _) = l.row("x.test.mjs").unwrap();
++        l.inject(k.as_deref(), Some("running"));
++        note!("{tag} claimed row={}", l.show("x.test.mjs"));
++    }
++    let k = l.row("x.test.mjs").unwrap();
++    l.trigger(t);
++    let start = Instant::now();
++    let mut log: Vec<String> = vec![];
++    let mut last = String::new();
++    let mut back = None;
++    while start.elapsed() < Duration::from_secs(8) {
++        let row = l.show("x.test.mjs");
++        let r = s.call(Action::Poll(w.clone()));
++        let d = describe(&r);
++        let idle = key(&s.idle(), FILE);
++        let line = format!("row={row} poll={d} idle={idle}");
++        if line != last {
++            log.push(format!("{}ms {line}", start.elapsed().as_millis()));
++            last = line;
++        }
++        match r {
++            Ok(Reply::Pending { wait, .. }) => w = wait,
++            Ok(Reply::Answer { report: Some(id), .. }) => {
++                s.vote(id, false);
++                break;
++            }
++            // The client re-arms a fresh wait after a miss (turns.mjs, 1 s
++            // later; here at once, the worst case). Its first probe is a
++            // full Pending observation.
++            _ => {
++                let fresh = s.call(s.wait());
++                let line = format!("re-arm={} idle={}", describe(&fresh), key(&s.idle(), FILE));
++                log.push(format!("{}ms row={} {line}", start.elapsed().as_millis(), l.show("x.test.mjs")));
++                if let Ok(Reply::Pending { wait, .. }) = fresh {
++                    w = wait;
++                }
++            }
++        }
++        if back.is_none() && l.row("x.test.mjs").is_some_and(|r| r.0 == k.0) && log.iter().any(|l| l.contains("row=(NULL")) {
++            back = Some(start.elapsed());
++        }
++        if back.is_some_and(|b| start.elapsed() > b + Duration::from_millis(500)) {
++            break;
++        }
++    }
++    for line in &log {
++        note!("{tag} {line}");
++    }
++    note!("{tag} K returned at {back:?}; idle now={}", key(&s.idle(), FILE));
++    l.go();
++    l.settled();
++    let (seen, w) = s.drain(w, 6, &tag);
++    note!("{tag} after result polls={seen:?} idle={}", key(&s.idle(), FILE));
++    if let Some(w) = w {
++        let _ = s.call(Action::Cancel(w));
++    }
++}
++
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_r4_spin_polls_gitignore() {
++    spin_polls(Trigger::Gitignore, 3000);
++}
++
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_r4_spin_polls_new_test() {
++    spin_polls(Trigger::NewTest, 3000);
++}
++
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_r4_spin_polls_gitignore_large() {
++    spin_polls(Trigger::Gitignore, 20000);
++}
++
++/// Spin real EndTurns through the same window. Stops at the first end whose
++/// saved scope no longer holds Key(K). Then K returns and the result lands.
++fn spin_ends(t: Trigger, continued: bool, flight: bool, fill: usize) {
++    let l = Live::new();
++    l.fill(fill);
++    let s = l.session("s", Harness::OpenCode);
++    if flight {
++        l.block();
++    } else {
++        l.edit(RED);
++        l.settled();
++    }
++    let tag = format!("r5 {t:?} continued={continued} flight={flight}");
++    let k = l.row("x.test.mjs").unwrap();
++    let first = s.try_end(continued);
++    let good = key(&s.idle(), FILE);
++    note!("{tag} control end={} saved={good}", describe(&first));
++    l.trigger(t);
++    let start = Instant::now();
++    let mut log: Vec<String> = vec![];
++    let mut last = String::new();
++    let mut hit = false;
++    while start.elapsed() < Duration::from_secs(8) {
++        let row = l.show("x.test.mjs");
++        let r = s.try_end(continued);
++        let saved = key(&s.idle(), FILE);
++        let line = format!("row={row} end={} saved={saved}", describe(&r));
++        if line != last {
++            log.push(format!("{}ms {line}", start.elapsed().as_millis()));
++            last = line;
++        }
++        if r.is_ok() && saved != good {
++            hit = true;
++            break;
++        }
++        if l.row("x.test.mjs") == Some(k.clone()) && log.iter().any(|l| l.contains("row=(NULL")) && start.elapsed() > Duration::from_secs(1) {
++            break;
++        }
++    }
++    for line in &log {
++        note!("{tag} {line}");
++    }
++    note!("{tag} hit={hit} full={:?}", s.idle());
++    wait(|| l.row("x.test.mjs") == Some(k.clone()) || l.row("x.test.mjs").is_some_and(|r| r.0.is_some()));
++    note!("{tag} returned row={} states={:?}", l.show("x.test.mjs"), l.states());
++    if flight {
++        l.go();
++    }
++    l.settled();
++    note!("{tag} settled row={} states={:?}", l.show("x.test.mjs"), l.states());
++    let r = s.call(s.wait());
++    note!("{tag} wait after K={}", describe(&r));
++    match r {
++        Ok(Reply::Pending { wait, .. }) => {
++            let (seen, w) = s.drain(wait, 4, &tag);
++            note!("{tag} polls={seen:?} idle={}", key(&s.idle(), FILE));
++            if let Some(w) = w {
++                let _ = s.call(Action::Cancel(w));
++            }
++        }
++        Ok(Reply::Answer { report: Some(id), .. }) => s.vote(id, true),
++        _ => {}
++    }
++    let next = s.try_end(false);
++    note!("{tag} next plain end={} owes={}", describe(&next), key(&s.idle(), FILE));
++}
++
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_r5_spin_ends() {
++    for (continued, flight) in [(false, false), (true, true), (false, true)] {
++        spin_ends(Trigger::Gitignore, continued, flight, 3000);
++    }
++}
++
++const PASSING: &str = "import test from 'node:test';test('first error',()=>{});";
++
++/// Spin EndTurns with a configurable setup; `trigger` false is the control.
++fn spin_ends_with(tag: &str, l: &Live, s: &Session<'_>, continued: bool, trigger: bool) {
++    let prior = s.try_end(continued);
++    let good = format!("{}|{}", key(&s.idle(), FILE), key(&s.idle(), Y));
++    note!("{tag} control end={} saved={good}", describe(&prior));
++    if trigger {
++        l.trigger(Trigger::Gitignore);
++    }
++    let start = Instant::now();
++    let mut log: Vec<String> = vec![];
++    let mut last = String::new();
++    let mut hit = false;
++    while trigger && start.elapsed() < Duration::from_secs(4) {
++        let row = format!("{}|{}", l.show("x.test.mjs"), l.show("y.test.mjs"));
++        let r = s.try_end(continued);
++        let saved = format!("{}|{}", key(&s.idle(), FILE), key(&s.idle(), Y));
++        let line = format!("rows={row} end={} saved={saved}", describe(&r));
++        if line != last {
++            log.push(format!("{}ms {line}", start.elapsed().as_millis()));
++            last = line;
++        }
++        if r.is_ok() && saved != good {
++            hit = true;
++            break;
++        }
++    }
++    for line in &log {
++        note!("{tag} {line}");
++    }
++    note!("{tag} hit={hit} full={:?}", s.idle());
++}
++
++/// R6: x had an earlier result (pass), then a failing flight at K. A
++/// continued End inside the window, then K returns and the failure lands.
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_r6_end_in_window_with_prior_outcome() {
++    for trigger in [false, true] {
++        let l = Live::new();
++        l.fill(3000);
++        let s = l.session("s", Harness::OpenCode);
++        l.edit(PASSING);
++        l.settled();
++        l.block();
++        let tag = format!("r6 trigger={trigger}");
++        spin_ends_with(&tag, &l, &s, true, trigger);
++        wait(|| l.row("x.test.mjs").is_some_and(|r| r.0.is_some()));
++        l.go();
++        l.settled();
++        note!("{tag} settled row={} states={:?}", l.show("x.test.mjs"), l.states());
++        let r = s.call(s.wait());
++        note!("{tag} wait after K={}", describe(&r));
++        if let Ok(Reply::Pending { wait, .. }) = r {
++            let (seen, w) = s.drain(wait, 4, &tag);
++            note!("{tag} polls={seen:?} idle={:?}", s.idle());
++            if let Some(w) = w {
++                let _ = s.call(Action::Cancel(w));
++            }
++        } else if let Ok(Reply::Answer { report: Some(id), .. }) = r {
++            s.vote(id, true);
++        }
++        let next = s.try_end(false);
++        note!("{tag} next plain end={} owes={}", describe(&next), key(&s.idle(), FILE));
++    }
++}
++
++/// R7: y failed and is untold; x has a flight so the End lands in the window.
++/// A plain End there can save y as explicit Key(NULL).
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_r7_untold_saved_as_null() {
++    for trigger in [false, true] {
++        let l = Live::new();
++        l.fill(3000);
++        let s = l.session("s", Harness::OpenCode);
++        // y passes first, so its later failure is not a first outcome.
++        fs::write(l.f.settings.root.join("y.test.mjs"), PASSING).unwrap();
++        l.settled_all(1);
++        wait(|| l.states().iter().any(|r| r.0 == "y.test.mjs"));
++        let ky = l.row("y.test.mjs").unwrap().0;
++        fs::write(l.f.settings.root.join("y.test.mjs"), RED).unwrap();
++        wait(|| l.row("y.test.mjs").is_some_and(|r| r.0.is_some() && r.0 != ky));
++        l.settled_all(1);
++        l.block();
++        let tag = format!("r7 trigger={trigger}");
++        note!("{tag} rows x={} y={} states={:?}", l.show("x.test.mjs"), l.show("y.test.mjs"), l.states());
++        spin_ends_with(&tag, &l, &s, false, trigger);
++        wait(|| l.row("y.test.mjs").is_some_and(|r| r.0.is_some()) && l.row("x.test.mjs").is_some_and(|r| r.0.is_some()));
++        note!("{tag} returned rows x={} y={}", l.show("x.test.mjs"), l.show("y.test.mjs"));
++        // As the client: up to four arms, 1 s apart after a miss.
++        let mut r = s.call(s.wait());
++        for _ in 0..3 {
++            if !matches!(r, Err(_)) {
++                break;
++            }
++            note!("{tag} arm refused={}", describe(&r));
++            thread::sleep(Duration::from_secs(1));
++            r = s.call(s.wait());
++        }
++        note!("{tag} wait after K (x still blocked)={} idle={:?}", describe(&r), s.idle());
++        let w = match r {
++            Ok(Reply::Pending { wait, .. }) => {
++                let (seen, w) = s.drain(wait, 3, &tag);
++                note!("{tag} polls={seen:?} idle={:?}", s.idle());
++                w
++            }
++            Ok(Reply::Answer { report: Some(id), .. }) => {
++                s.vote(id, true);
++                None
++            }
++            _ => None,
++        };
++        if let Some(w) = w {
++            let _ = s.call(Action::Cancel(w));
++        }
++        l.go();
++        l.settled_all(2);
++    }
++}
++
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_h1_claimed_row_through_withdrawal() {
++    spin_polls_claim(Trigger::Gitignore, 3000, true);
++}
++
++fn stop_reply(r: &Result<Reply, Refusal>) -> String {
++    match r {
++        Ok(Reply::Answer { report, answer, .. }) => {
++            let kind = match answer {
++                Answer::Silent => "Silent",
++                Answer::Wake(_) => "Wake",
++                Answer::Text(_) => "Text",
++                _ => "other",
++            };
++            format!("answer({kind}, report={})", report.is_some())
++        }
++        other => describe(other),
++    }
++}
++
++/// F1: Claude Stop (Fast) with a failing flight at K, inside the window.
++#[test]
++#[ignore = "requires paired Node executables"]
++fn probe_f1_claude_stop_in_window() {
++    for trigger in [false, true] {
++        let l = Live::new();
++        l.fill(3000);
++        let s = l.session("s", Harness::ClaudeCode);
++        l.edit(PASSING);
++        l.settled();
++        l.block();
++        let tag = format!("f1 trigger={trigger}");
++        let stop = || s.call(s.action(Event::Stop { active: false, guarded: false }, 0));
++        if !trigger {
++            let r = stop();
++            note!("{tag} stop={} idle={:?}", stop_reply(&r), s.idle());
++        } else {
++            l.trigger(Trigger::Gitignore);
++            let start = Instant::now();
++            let mut last = String::new();
++            while start.elapsed() < Duration::from_secs(4) {
++                let row = l.show("x.test.mjs");
++                let r = stop();
++                let line = format!("row={row} stop={} idle={}", stop_reply(&r), key(&s.idle(), FILE));
++                if line != last {
++                    note!("{tag} {}ms {line}", start.elapsed().as_millis());
++                    last = line;
++                }
++                if row.starts_with("(NULL") && r.is_ok() {
++                    note!("{tag} landed in window idle={:?}", s.idle());
++                    break;
++                }
++            }
++        }
++        wait(|| l.row("x.test.mjs").is_some_and(|r| r.0.is_some()));
++        l.go();
++        l.settled();
++        let r = s.call(s.wait());
++        note!("{tag} wait after K={} idle={:?}", describe(&r), s.idle());
++        if let Ok(Reply::Pending { wait, .. }) = r {
++            let (seen, w) = s.drain(wait, 4, &tag);
++            note!("{tag} polls={seen:?}");
++            if let Some(w) = w {
++                let _ = s.call(Action::Cancel(w));
++            }
++        } else if let Ok(Reply::Answer { report: Some(id), .. }) = r {
++            s.vote(id, true);
++        }
++    }
++}
+diff --git a/rust/crates/squeal-daemon/tests/service/idle/withdrawal_history.rs b/rust/crates/squeal-daemon/tests/service/idle/withdrawal_history.rs
+new file mode 100644
+index 0000000000..c12f8cd3a0
+--- /dev/null
++++ b/rust/crates/squeal-daemon/tests/service/idle/withdrawal_history.rs
+@@ -0,0 +1,62 @@
++//! THROWAWAY research probe for 032-406, history (stopped) route. Not a product test.
++//! Copy to rust/crates/squeal-daemon/tests/service/idle/withdrawal_history.rs and
++//! add `#[path = "withdrawal_history.rs"] mod withdrawal_history;` at the end of
++//! idle/history.rs. The store rows are synthetic: a stopped root left with a
++//! withdrawn row (retirement keeps withdrawn keys; see the README).
++use super::*;
++
++macro_rules! note {
++    ($($t:tt)*) => { eprintln!("PROBE {}", format!($($t)*)) };
++}
++
++fn observe(f: &Fixture, s: &Session<'_>, tag: &str) -> String {
++    let hook = s.hook(s.wait());
++    let news_by = Instant::now() + Duration::from_secs(49);
++    let mut out = String::new();
++    let r = peer(f, &hook, None, |ctx| {
++        out = match ctx.history_idle(&hook, news_by, || true)? {
++            Continue(d) => format!("continue({}ms)", d.as_millis()),
++            Break(Reply::Answer { report: Some(id), .. }) => {
++                let _ = id;
++                "WAKE".into()
++            }
++            Break(_) => "break-other".into(),
++        };
++        Ok(())
++    });
++    if let Err(e) = r {
++        out = format!("refused {e:?}");
++    }
++    note!("{tag} history observation={out} idle={:?}", s.idle());
++    out
++}
++
++#[test]
++#[ignore = "research probe"]
++fn probe_h2_history_observation_at_withdrawn_null() {
++    // pending: None = base withdrawal, Some('queued') = 404's shape.
++    for (withdraw, pending) in [(false, None), (true, None), (true, Some("queued"))] {
++        let f = Fixture::new();
++        let s = seed(&f, Harness::ClaudeCode, Some(at_k()));
++        let tag = format!("h2 withdraw={withdraw} pending={pending:?}");
++        if withdraw {
++            let p = pending.map_or("NULL".to_string(), |p| format!("'{p}'"));
++            sql(&f, &format!("UPDATE test_file_keys SET key=NULL,pending={p} WHERE path='x';
++                UPDATE known_states SET validity='stale' WHERE check_id=1"));
++        }
++        let first = observe(&f, &s, &tag);
++        // A later explicit start republishes K, then the failure lands.
++        sql(&f, "UPDATE test_file_keys SET key='K',pending=NULL WHERE path='x'");
++        sql(&f, RED);
++        let mut seen = vec![first];
++        for _ in 0..3 {
++            let o = observe(&f, &s, &tag);
++            let woke = o == "WAKE";
++            seen.push(o);
++            if woke {
++                break;
++            }
++        }
++        note!("{tag} sequence={seen:?}");
++    }
++}

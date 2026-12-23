@@ -92,6 +92,69 @@ fn absent_report_is_not_success_and_unstable_retries_are_bounded() {
     assert_eq!(step(&mut s, 3), Step::Idle(None));
 }
 
+fn rekey(s: &mut Scheduler, key: u32, revision: u64) {
+    let mut w = work(0);
+    w.key = format!("k0.{key}");
+    w.revision = revision;
+    s.enqueue(0, w, Origin::Edit);
+}
+/// Each run moves the key of its own file.
+fn moves_its_key(s: &mut Scheduler, key: u32, revision: u64) {
+    let t = start(s, 0);
+    rekey(s, key, revision);
+    s.finish(t.id, End::Completed, [(work(0).id, Report::Unstable)]);
+}
+
+/// 032-530
+#[test]
+fn a_key_that_moves_without_an_edit_during_every_run_is_given_up() {
+    let mut s = Scheduler::new(Policy::new(2, 10, None));
+    rekey(&mut s, 0, 1);
+    for key in 1..=4 {
+        assert_eq!(phase(&s, 0), Phase::Queued);
+        moves_its_key(&mut s, key, 1);
+    }
+    assert_eq!(phase(&s, 0), Phase::Unknown);
+    assert_eq!(s.state(work(0).id).unwrap().0.key, "k0.4");
+    assert_eq!(step(&mut s, 1), Step::Idle(None));
+    // Moved while another file runs, perhaps by that run: still given up.
+    s.enqueue(0, work(1), Origin::Edit);
+    let other = start(&mut s, 0);
+    rekey(&mut s, 5, 1);
+    complete(&mut s, &other);
+    assert_eq!(phase(&s, 0), Phase::Unknown);
+    // With nothing running, or by an edit, it is a new selection.
+    for (key, revision) in [(6, 1), (10, 2)] {
+        rekey(&mut s, key, revision);
+        for n in 1..=3 {
+            moves_its_key(&mut s, key + n, revision);
+            assert_eq!(phase(&s, 0), Phase::Queued);
+        }
+        moves_its_key(&mut s, key + 9, revision);
+        assert_eq!(phase(&s, 0), Phase::Unknown);
+    }
+}
+
+#[test]
+fn an_edit_or_an_accepted_run_ends_the_count_of_refused_runs() {
+    let mut s = Scheduler::new(Policy::new(2, 10, None));
+    rekey(&mut s, 0, 1);
+    for key in 1..=8 {
+        moves_its_key(&mut s, key, u64::from(key) + 1);
+        assert_eq!(phase(&s, 0), Phase::Queued);
+    }
+    for round in 1..=3 {
+        for n in 0..3 {
+            moves_its_key(&mut s, round * 10 + n, 9);
+        }
+        let t = start(&mut s, 0);
+        complete(&mut s, &t);
+        assert_eq!(phase(&s, 0), Phase::Settled);
+        rekey(&mut s, round * 10 + 5, 9);
+    }
+    assert_eq!(phase(&s, 0), Phase::Queued);
+}
+
 #[test]
 fn backlog_cancel_holds_only_backlog_and_restarts_at_last_queued_edit() {
     let mut s = Scheduler::new(Policy::new(1, 10, None));

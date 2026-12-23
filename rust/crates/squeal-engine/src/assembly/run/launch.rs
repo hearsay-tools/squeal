@@ -118,6 +118,15 @@ impl WorktreeEngine {
         {
             return Err(io::Error::other("unproven beside Vitest instance"));
         }
+        // 032-361: the dispatch's local entitlement, typed, for its exact run.
+        if routed && let Host::Routed(host) = owned.as_ref().unwrap_or(&self.hosts[part]) {
+            let works = tier
+                .files
+                .iter()
+                .filter_map(|&id| self.scheduler.selected(tier.id, id))
+                .collect::<Vec<_>>();
+            host.stage(&run, &tier, &works);
+        }
         let logs = logs::RunLogs::dispatch(
             self.reg.env.temp(),
             matches!(self.hosts[part], Host::Js(_) | Host::Routed(_)),
@@ -131,7 +140,11 @@ impl WorktreeEngine {
         };
         if let Value::Object(o) = &mut options {
             if routed {
-                o.insert("background", !promoted);
+                // Slow and group runs ask the remote as checkpoint work (0.1.812).
+                o.insert(
+                    "background",
+                    matches!(tier.kind, Kind::Backlog | Kind::Turn),
+                );
             }
             if let Some(lane) = lane
                 && (routed || owned.is_some())
@@ -173,6 +186,7 @@ impl WorktreeEngine {
         };
         *slot = Some(Flight {
             owned,
+            detached: false,
             unsent: Some((options, budget)),
             coverage: vec![],
             draining: false,

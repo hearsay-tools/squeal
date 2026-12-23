@@ -16,6 +16,12 @@ pub(super) struct File {
     pub state: Validity,
     pub verdict: Option<&'static str>,
     pub named: bool,
+    /// Selected by a named source path (a reader), as TS `promotedWaitFiles` counts it.
+    pub source: bool,
+    /// Under a named directory: a folder promotes nothing.
+    pub folder: bool,
+    /// The clone's live phase at this row's key and revision (`phases`).
+    pub live: Option<phases::Phase>,
 }
 pub(super) struct Selection {
     pub files: Vec<File>,
@@ -27,6 +33,39 @@ pub(super) struct Selection {
 }
 
 impl Selection {
+    #[cfg(test)]
+    pub fn of(files: Vec<File>) -> Self {
+        Self {
+            files,
+            focus: None,
+            paths: vec![],
+            unmatched: vec![],
+            marker: None,
+            listed: 0,
+        }
+    }
+    /// A non-current file the store cannot show as pending may be queued in
+    /// the clone's memory. Ask for its live phase only then.
+    pub fn needs_phases(&self) -> bool {
+        self.files
+            .iter()
+            .any(|f| !matches!(f.state, Validity::Current | Validity::Pending))
+    }
+    /// Hold a queued or running file. Never touches a current file or its
+    /// verdict. A file awaiting its group's moment keeps its stale or
+    /// unknown class: the wait neither holds it nor reports it current.
+    pub fn overlay(&mut self, phases: &phases::Phases) {
+        for f in &mut self.files {
+            if f.state == Validity::Current {
+                continue;
+            }
+            f.live = phases.of(&f.row);
+            if matches!(f.live, Some(phases::Phase::Queued | phases::Phase::Running)) {
+                f.state = Validity::Pending;
+                f.verdict = None;
+            }
+        }
+    }
     // While inventory is tentative a checkpoint can report every file as
     // unknown at the old revision. That is not proof of an old stored pass.
     pub fn agrees(&self, p: &Value) -> bool {
@@ -137,7 +176,7 @@ impl Store {
         let mut files = vec![];
         let mut paths = vec![];
         let mut unmatched = vec![];
-        let mut seen = HashSet::new();
+        let mut seen = HashMap::new();
         for (path, dir) in &self.names {
             let own = listed.contains(path.as_str());
             let mut count = 0;
@@ -160,9 +199,14 @@ impl Store {
                     continue;
                 }
                 count += 1;
-                if !seen.insert(i) {
+                let source = !*dir && !own;
+                if let Some(&at) = seen.get(&i) {
+                    let f: &mut File = &mut files[at];
+                    f.source |= source;
+                    f.folder |= *dir;
                     continue;
                 }
+                seen.insert(i, files.len());
                 let checks = states.file(&row.id()).map(|s| &s.checks);
                 let state = class_of(Some(row), checks);
                 let verdict = checks
@@ -178,6 +222,9 @@ impl Store {
                     state,
                     verdict,
                     named: self.names.iter().any(|(n, d)| !*d && n == p),
+                    source,
+                    folder: *dir,
+                    live: None,
                 });
             }
             if count == 0 {

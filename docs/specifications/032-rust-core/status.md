@@ -287,6 +287,24 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
   - Reviews: [beta-4-fixes-r1.md](reviews/beta-4-fixes-r1.md) FAIL `19b0cea076` (B1/B2 streamed live) -> [beta-4-fixes-r2.md](reviews/beta-4-fixes-r2.md) FAIL `0d8f92500f` (B1 resolved; `session_keys` B2 residual + `candidates` note streamed live) -> [beta-4-fixes-r3.md](reviews/beta-4-fixes-r3.md) **PASS `f94b83da9868f6eaa44fdced5ae976d90dc4d100`** (0 blockers).
   - Exact candidate CI on `cand/032-beta4-fixes` (`f94b83da9868f6eaa44fdced5ae976d90dc4d100`) — **all workflows green**: `Private material` `50665961665` #1, `Rust release bundles` `50665961120` #1 (4/4 targets), `Rust parity` `50665961568` #1 (6/6), `Rust` `50665961072` #1 (`ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-26`), plus `CI` `50663351795` #1 on tree-identical non-`rust/` commit `19b0cea076` (all Node 22/24/26 shards + CI result). Real-store existing-worktree pre-smoke against `f94b83da98` Linux x64 bundle passed both `cezar` (`d7effbd2497b54e0`, 44 real meta rows + TS consumer) and `squeal` (`1af50d5f129dffac`, 37 real meta rows + TS consumer) end-to-end (`roots=1`, `cleanupFailures=0`, `ps` serving with 0 flags).
 
+- 2026-12-21, the human (task `8e974372`, decisions 14950 and 15151): D16. Authorize a bounded startup handoff to the clone daemon and restore the remote-aware per-host CPU policy. See [R6 brief](tasks/beta-5-r6.md). No release decision.
+
+- 2026-12-21, the human (task `8e974372`, decision 16784): D15 and D16, 011 C4. Keep validation of affected tests for changes proven against a prior worktree snapshot on restart. No general run of baseline misses. See [032-362](research/beta-5-r6-stop.md).
+
+- 2026-12-21, the human (task `8e974372`, decision 18549, Advice): D15. Correct stale-results advice to match 011 C9 even where stable suggests an ineffective hook. The stopped-process question remains separate.
+
+- 2026-12-21, the human (task `8e974372`, decision 19219): D16 confirms stable 026-33 for a known Vitest minimum above the permanent host or project cap. Keep the batch intact. This is parity, not a D15 exception. See [the width experiment](research/beta-5-r6-width.md).
+
+- 2026-12-21, the human (task `8e974372`, decision 20370, Allow history only): D15 and 011 C9 permit a history-only process, one 60 s idle period, no engine while stopped. No waiver for delivery, cleanup or same-session recovery. See 032-368, 374, 377 and 379.
+
+- 2026-12-21, the human (task `8e974372`, decision 22294, At registration): D15 authorizes a private per-worktree timestamp at serving registration, not first publication, solely to end the hook header's startup grace as in 0.1.812. No new public heartbeat or eligibility change. See 032-379, 387 and 393.
+
+- 2026-12-21, the human (task `8e974372`, decision 25924, Honor it): D16 preserves valid personal settings beyond the proposed byte and depth limits. Refuse affected work with an explanation on a Rust safety refusal or a pipe or device. No change to project policy. See 032-399, 403 and 412.
+
+- 2026-12-21, the human (task `8e974372`, decision 26902, Keep it for matching inputs and Recheck affected tests): D15 preserves exact notifications through temporary withdrawal and rechecks proven unfinished Rust edits when an intervening stable run left no usable proof. See 011 C4/C5 and 032-415/416. This does not authorize a new schema or any release.
+
+- 2026-12-21, the human (task `8e974372`, decision 29608, Publish beta.6): [R4 with version pins](tasks/beta-6.md#publication) may ship as a GitHub prerelease for testing despite the reported CI failures and six-worktree stress results. This exception is for that cut only. No stable release, main landing, hub update or change to the acceptance criteria. Keep fixed checkpoints before widening and after each independently tested join. See 032-421 to 424.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).

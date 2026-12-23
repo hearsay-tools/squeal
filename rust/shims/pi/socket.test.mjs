@@ -57,7 +57,7 @@ test("real socket: interleaved sessions, exact votes after host insert, no retry
     const calls = requests.filter((p) => p[6].at(-1)[2] === id);
     assert.deepEqual(
       calls.map((p) => p[0]),
-      id === "a" ? [10, 9, 9, 10] : [10, 9, 9],
+      id === "a" ? [19, 9, 9, 10] : [19, 9, 9],
     );
     assert.equal(calls[0][5], calls[1][5]);
     const actions = calls.map((p) => p[6].at(-1)[4]);

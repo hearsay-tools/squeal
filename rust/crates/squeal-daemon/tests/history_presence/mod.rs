@@ -89,6 +89,7 @@ fn mark(s: &Scratch, root: &Path, raw: &str) -> PathBuf {
 mod registration;
 #[path = "git.rs"]
 mod scoped;
+mod serving;
 
 #[test]
 fn rowless_owner_seeds_only_the_header_and_checks_again_for_a_paid_edit() {

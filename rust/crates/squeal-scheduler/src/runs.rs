@@ -1,5 +1,5 @@
 use super::*;
-use queue::Wake;
+use queue::{REFUSED, Wake};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Cancel {
@@ -61,16 +61,39 @@ impl Scheduler {
                 }
             };
             if let Some(reason) = reason {
-                if f.tier.kind == Kind::Backlog
-                    && matches!(reason, Cancel::Backlog | Cancel::Superseded)
-                {
-                    self.quiet.cancelled(now, f.tier.lane);
-                }
-                self.flights.get_mut(&run).unwrap().cancelled = Some(reason);
+                self.record_cancel(now, run, reason);
                 return Some(Step::Cancel(run, reason));
             }
         }
         None
+    }
+
+    /// For an owner that cannot `step` while this tier runs (032-354): the
+    /// backlog rules of `preempt`, for this one running backlog tier only.
+    /// Never starts a tier. A due deadline (the owner's timeout) and a hold
+    /// win, as in `cancellations`; it decides once, then the run is cut.
+    pub fn backlog_cancellation(&mut self, now: u64, run: RunId) -> Option<Cancel> {
+        let f = self.flights.get(&run)?;
+        if f.tier.kind != Kind::Backlog
+            || f.cancelled.is_some()
+            || f.tier.deadline.is_some_and(|d| d <= now)
+            || self.hold.is_some_and(|end| end > now)
+        {
+            return None;
+        }
+        let reason = self
+            .preempt(f, now, &mut Wake::default())
+            .filter(|r| matches!(r, Cancel::Backlog | Cancel::Superseded))?;
+        self.record_cancel(now, run, reason);
+        Some(reason)
+    }
+
+    fn record_cancel(&mut self, now: u64, run: RunId, reason: Cancel) {
+        let f = self.flights.get_mut(&run).unwrap();
+        if f.tier.kind == Kind::Backlog && matches!(reason, Cancel::Backlog | Cancel::Superseded) {
+            self.quiet.cancelled(now, f.tier.lane);
+        }
+        f.cancelled = Some(reason);
     }
 
     fn preempt(&self, f: &Flight, now: u64, wake: &mut Wake) -> Option<Cancel> {
@@ -172,7 +195,8 @@ impl Scheduler {
                 Some(Report::Accepted) => Phase::Settled,
                 Some(Report::Unstable) => {
                     entry.discards += 1;
-                    if entry.discards < 3 {
+                    entry.refused += 1;
+                    if entry.discards < 3 && entry.refused < REFUSED {
                         Phase::Queued
                     } else {
                         Phase::Unknown

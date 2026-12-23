@@ -2,6 +2,7 @@
 use super::{Service, temp};
 use crate::socket::{Refusal, Settings};
 use rustix::fs::{Access, access};
+use squeal_engine::keying::ci_mode;
 use squeal_hooks::{Action, Hook, stop};
 use std::{
     ffi::OsStr,
@@ -10,6 +11,55 @@ use std::{
 };
 
 impl Service {
+    // A hook observing a pinned engine does not submit a new validation
+    // environment. Use the registration's inputs for the whole operation,
+    // including the lifecycle seed and the rechecks under exclusion. Never
+    // send the engine environment back to the caller or modify it on join.
+    pub(super) fn hook_inputs(
+        &self,
+        mut caller: Settings,
+        engine: Option<&str>,
+        end: Instant,
+    ) -> Result<Settings, Refusal> {
+        let Some(id) = engine else { return Ok(caller) };
+        let active = self
+            .registry
+            .lock()
+            .unwrap()
+            .active(&caller.root, id, end)?;
+        let owner = &active.settings;
+        if caller == *owner {
+            return Ok(caller);
+        }
+        // Preserve the literal runtime and registration fences. Only ambient
+        // variables that are not part of result identity may differ. Do not
+        // hold the registry lock across the bounded policy read.
+        if ci_mode(&caller.env) != ci_mode(&owner.env) {
+            return Err(Refusal::Conflict);
+        }
+        caller.validate_runtime()?;
+        let policy =
+            squeal_policy::load_bounded_policy(&owner.root).map_err(|_| Refusal::Unavailable)?;
+        if policy.unparsed {
+            return Err(Refusal::Unavailable);
+        }
+        let policy = squeal_json::Value::Object(policy.policy);
+        for name in policy["env"]["allowlist"]
+            .as_array()
+            .ok_or(Refusal::Invalid)?
+        {
+            let key = OsStr::new(name.as_str().ok_or(Refusal::Invalid)?);
+            if caller.env.get(key) != owner.env.get(key) {
+                return Err(Refusal::Conflict);
+            }
+        }
+        caller.env.clone_from(&owner.env);
+        if caller != *owner {
+            return Err(Refusal::Conflict);
+        }
+        Ok(caller)
+    }
+
     pub(super) fn validate(&self, s: &Settings) -> Result<(), Refusal> {
         self.scratch
             .validate_root(&s.root)

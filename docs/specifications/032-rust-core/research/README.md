@@ -48,3 +48,258 @@ How do we build, test, ship and run Rust here without disturbing the TypeScript 
 4. Cgroup detachment so the project daemon survives the harness that spawned it: Linux `systemd-run --user --scope` (availability without a user session, in containers, on CI), `setsid` and double-fork fallbacks; macOS `launchd` (`launchctl submit` / `bootstrap`) or plain detach. What does the TS daemon do today (`src/core/daemon/`, spec 011-52 notes) and what did 021-34 say about cgroups?
 5. Isolation of `rust/` from the TS side: `.gitignore` (`rust/target/`), `squeal.config.json` (complexity exclude, inputs, so Squeal's own daemon does not count or watch `rust/target`), tsconfig/tsrs include globs, Vitest include globs, `pnpm run check:private`, `check:board`, lint globs, `plugins/*/dist` drift check, and the version-bump rule (`check:version`). List each file and the exact change.
 6. Workspace layout recommendation: crates (for example `squeal-store`, `squeal-keys`, `squeal-cli`, later `squeal-daemon`), edition, MSRV, lint settings (`clippy`, `rustfmt`), `Cargo.lock` committed, and crate choices for SQLite (`rusqlite` bundled vs system), hashing (`sha2`, git blob sha1), and JSON. One line of justification per runtime dependency (`docs/styleguide.md`).
+
+## Topic: R4 stress failure, 2026-12-21
+
+Use /researcher. Diagnose the five gate errors at `6f326fb8652b` from
+`bench/results/2026-12-21-ts-5ccbbc7cc169-vs-rust-6f326fb8652b-default-AMD-EPYC-2/`.
+Under 032 D15, separate throughput under load from queue starvation,
+status-only promotion and actual delivery loss. Start at
+`cells/stress@rust-6f326fb8652b/session-wt4.jsonl`: revision 15 split
+48 + 102, fix verdict after polling, empty hooks then 102 recoveries at
+Stop. Trace the Rust eligibility, scheduling and notice paths. Do not equate
+CLI return time with settlement. Explain the three step-23 timeouts and
+what the sample series supports. Name the smallest distinguishing test,
+owner, and whether a bounded repair fits the approved architecture. Report
+any proven correctness cause immediately. Read-only diagnosis, no new
+measurement or code changes. Commit only `research/beta-5-r4-stress.md`
+locally (exception to the instructions above). No push.
+
+## Topic: R5 final confirmation, 2026-12-21
+
+Use /researcher. No repair authorized. Investigate macOS Rust CI
+`50722575118`, job `156517989007`, `status_wait/pace.rs:102`: R5
+`ac1358675531` returned exit 3, unsynced at 2,503 ms with a current
+pass. Read 011 C6/C15, 032 D15, `reviews/beta-5-r5-early.md` W2 and
+`rust/crates/squeal-cli/src/status_wait/{mod,pace}.rs`. Can the new
+pacing miss a verdict demonstrably published in time? Distinguish a late
+fixture from insufficient proof time. Use disposable Boat only for a
+bounded Linux reproduction with temporary timing probes, compare with
+R4 under the same conditions, and explicitly separate this from what
+macOS logs prove. Identify the smallest discriminating test, likely owner,
+cost and choices for the human. Do not change any product, test, limit,
+benchmark or gate. No CI reruns. Cap the experiment at 30 minutes. Clean
+up. Commit only `research/beta-5-r5-confirmation.md` locally, no push.
+
+## Topic: R6 broad edits, 2026-12-21
+
+Use /researcher. Compare R5 native `ac1358675531` against TypeScript `squeal--v0.1.812`. Read `beta-5-r4-stress.md`, `beta-5-r5-post-edit.md` and the two R5 incomplete schedules linked in `beta-5-validation.md`. Explain the six broad timeouts with 204 or 404 of 500 current. Separate work not started, runner cost, held queues, discovery, publication, wait cost and delivery. Find the dominant cost and smallest safe fix. Does the busy adapter reproduction extend to Vitest Edit, Turn or Backlog? Would concurrent discovery help delivery or hurt throughput? Measure CPU and memory. Use temporary tracing in a bounded synthetic Vitest reproduction on disposable Boat only, not a new benchmark schedule. Use one default sandbox for up to 60 minutes; clean up. Send strong evidence early. Distinguish observed causes from hypotheses and specify an executable regression. No edits to tracked product, gates or benchmark. Commit only `research/beta-5-r6-load.md` locally, exception to the rules above. No push.
+
+## Topic: R6 cold registration, 2026-12-21
+
+Use /researcher. See `beta-5-validation.md` 032-349. Compare R5 `ac1358675531` and R6 `d4cb0215e1` with the shipping CLI, plus the 0.1.812 contract. Does a delayed Ready leave an eligible session unregistered? Start at `squeal-cli/src/hook/provider.rs` and `squeal-daemon/src/invocation/plan.rs`. Use one disposable default Boat sandbox for up to 30 minutes. Use temporary controlled delays before Ready, not a longer deadline. Cover normal, near 1.8 to 2 s and beyond 2 s. Measure spawn to exit, Ready, root registration and session opening independently. After a timeout, test a real first edit and following hooks with and without a prompt. Does a failure arrive exactly once? Include a disabled validation control. Distinguish the DEV test from shipping behavior. Identify smallest safe owner and regression if loss is proven. Never bypass preflight or lifecycle policy. Report any regression immediately. No benchmark or CI runs. Clean up. Commit only `research/beta-5-r6-start.md` locally, no push.
+
+## Topic: R6 local host capacity (032-357)
+
+Use /researcher. Read D16, 011 C10, 021 D18, `beta-5-r6-load.md` and the 355 brief. Start from `squeal--v0.1.812:src/core/capacity/pool.ts` and Rust `squeal-scheduler/src/capacity`. For **local** tests, what exact permits, marks, sharing, CPU sampling, paths, locks and ownership must coexist across TS and Rust processes? Check Linux and macOS semantics, multiple roots per process, cancellation, crash, stale marks, pid reuse, no busy observation, settings, grant minima and urgent bypass. Identify reusable Rust code and missing seams. Propose the smallest ordered implementation slices with disjoint files, call graph and executable cross-version controls. Keep the clone queue invariant and avoid blocking owner steps or adding timer churn. No remote investigation or product edits. Source only, no builds. Send concrete constraints early. Commit only `research/beta-5-r6-host.md` locally, exception to the rules above. No push.
+
+## Topic: R6 remote admission (032-358)
+
+Use /researcher. Read D16, 011 C10, 021 D18 and the 355 brief. Compare `squeal--v0.1.812` to Rust, starting at `squeal-scheduler/src/width.rs` and `squeal-remote/src/lane/submit.rs`. Trace real shipping remote execution through fallback, not just kit mocks. When does each side acquire, release or skip local and destination permits? Distinguish all-remote, mixed, promoted batch, ordinary backlog, edit, checkpoint, lost connection, denied grant, local fallback, not-run, rejoin and cancellation. Identify unconnected Rust APIs or bypasses with exact callers, and demonstrate the smallest counterexample if found. Specify minimal file ownership and deterministic saturation tests that do not require private hosts. No local pool design. Use source first; at most 25 minutes on one disposable default Boat for a targeted synthetic probe if needed. No live provider access, benchmark, product edits or CI. Clean up. Send gaps early. Commit only `research/beta-5-r6-routing.md` locally, exception to the rules above. No push.
+
+## Topic: R6 first edit after ordinary stop (032-362)
+
+Use /researcher. Does the first edit after ordinary `squeal stop` on a fresh worktree run and report once under `squeal--v0.1.812`? What does the actual contract require? Compare R6 pre-handoff `33725b546b`, not the live system. Read `beta-5-r6-start.md` and the separate `git show 3d7b163088:docs/specifications/032-rust-core/research/beta-5-r6-start-repair.md` evidence, `9afcfb8263` fixture. Separate wake eligibility, baseline capture, change detection and delivery. Distinguish zero vs prior results, held stop, lookup-only, normal startup vs late startup; do not make a late daemon a prerequisite for the ordinary-stop case. Identify minimum discriminating tests and safe owner or a policy question. Source first, bounded synthetic control with shipping CLI/hooks on one disposable default Boat up to 30 minutes. Isolate all state, clean up. No 356 implementation or handoff tests, no product changes, live hosts, CI or benchmark. Send evidence early. Commit only `research/beta-5-r6-stop.md` locally, exception to instructions above. No push.
+
+## Topic: R6 routed width (032-367)
+
+Use /researcher. Read `beta-5-r6-routing.md`, 011 C10, 021 D18, 032 D15/D16 and the 361 changes. Source lead: `assembly/plan.rs` reads project widths from `Host::Js`, not `Routed`. `lane::Adapter::tier_width` defaults to the grant. Does actual routed Vitest honour project floor, ceiling and explicit group limits for destination admission, direct local and fallback? Compare 0.1.812 `tiers.ts`, `tier-width.ts`, `remote/lane.ts` and the real JS adapter. Check a multi-file case with a non-unit floor above permanent capacity vs temporary contention. Can a permanent refusal look cancelled and requeue forever? Distinguish reachable and synthetic. Propose smallest safe owner, proof and regressions. Send actionable evidence early to the parent for 365. One bounded probe if needed on disposable default Boat, up to 30 minutes, isolated state, fake SSH only, clean up. No tracked product/test edits, real providers, CI or benchmark. Commit only `research/beta-5-r6-width.md` locally, exception to rules above.
+
+## Topic: R6 stopped launch (032-368)
+
+Use /researcher. Source only. 366 has the shipping reproduction: after held stop, a prompt launches a clone daemon with no roots; status wrongly recommends the next hook. Same spawn before an ordinary stop lifts. Do not duplicate the probe. Compare `squeal--v0.1.812`, 011 C9, 032 D15/D16, Wave 7 history-only design, R6 `squeal-cli/src/hook/provider.rs` and 356 (`git show fa9e502aae:rust/crates/squeal-cli/src/hook/provider.rs`). Trace all affected hook entries including SessionStart, Before, waiters and other harnesses. Where can a stopped root's spawn be suppressed without losing owed news, lifecycle or stamp authority? Include cold clone, active sibling and Starting join, legacy marks, failed Git, changed prints, held and ordinary stops. Trace the incorrect status remedy separately. Identify the smallest safe existing owners, race tests and any policy conflict. No edits to implementation, tests, settings, live state; no builds, CI or benchmark. Send actionable evidence early. Commit only `research/beta-5-r6-stop-authority.md` locally, exception to rules above.
+
+## Topic: R6 loaded handoff (032-370)
+
+Use /researcher. 356 late Ready passed at four threads but failed at seven on eight CPUs, including a missed headless edit. Read `beta-5-r6-start-repair.md`, D16 and `squeal-cli/tests/startup/first_edit.rs`. Reproduce the original seven-test schedule on one disposable 8-vCPU Boat for at most 40 minutes. Isolate all state, clean up. Separate overload outside hook control from launch budget, lost intent, registration expiry, delayed baseline, prompt, and delivery. Trace the failed phase with bounded temporary diagnostics, no payloads. Compare the actual failed case alone. Report the first discriminating proof promptly. Identify safe owner and regression, or evidence limits. No change to tests, timeouts, cadence, product, benchmark or CI. No real providers. Commit only `research/beta-5-r6-loaded-start.md` locally, exception to rules above. No push.
+
+## Topic: R6 stopped process cost (032-374)
+
+Use /researcher. The human asks how important no extra process is given optimized Rust. Read 366 and 368, 011 C9 and D15. Measure shipping **release-mode** Rust on this baseline versus the committed `squeal--v0.1.812` bundle, same small isolated clone, held stop then cold Claude prompt and repeated hooks. Verify no roots or tests and note delivery. Separate startup from steady and idle: hook times, CPU (including children separately), process count, RSS/PSS and time from last hook to exit without polling the socket. What cwd, database, locks and files remain open in the stopped checkout vs shared Git directory? Distinguish linked worktree from main. Can a sibling still use the clone? Explain repeated-hook lifetime, safe cleanup implications and limitations. No assumed speedup. Offer a defensible short idle bound if one is justified. Send early measurements. One disposable Boat, up to 35 minutes, isolated state, delete afterwards. No product/test edits, real providers, benchmark, install on host or push. Commit only `research/beta-5-r6-stop-cost.md` locally, exception to rules above.
+
+## Topic: R6 stopped JS clients (032-377)
+
+Use /researcher. Source only. [366](beta-5-r6-stop-launch.md) proves Pi and OpenCode `bind` bypass a held stop. Do not repeat that probe. Resolve the open JS-client question in [368 D5](beta-5-r6-stop-authority.md). Read 011 C9, 032 D3/D15/D16 and `squeal--v0.1.812`. Starting at `squeal-cli/src/update/harness.rs` `entry()` and `rust/shims/{pi,opencode,client}`, trace what **actually** happens with absent, lifecycle-only, stale and registered bindings. Can a held-stop session receive the header and owed failures and end its own consumer without starting validation? Can it recover after explicit start, changed ordinary print or daemon replacement without replay or generation theft? Contrast Pi's per-phase resolver and OpenCode's single load, including an already-open session at stop. Separate existing behavior from design intent. Compare options A and B in 368. Identify the smallest safe change, owners, frozen surfaces and shipping-level tests; flag any need for human approval. Send dispositive evidence early. No build, product, test, settings, live state, CI or provider operations. Commit only `research/beta-5-r6-stopped-js.md` locally, exception to rules above. No push.
+
+## Topic: R6 missing stop warning (032-379)
+
+Use /researcher. Reproduce and trace [374 Q6](beta-5-r6-stop-cost.md), the first prompt of an already open Claude session after `stop --until-start`, with no new SessionStart. Compare `squeal--v0.1.812` and shipping Rust. Read 011 C9, 032 D15, 366 and 368. Pin down the first lost step: routing, generation, registration debt, admission, output or acknowledgement. Distinguish cold clone, active sibling and a new session. Check an owed failure if feasible. Explain the minimum discriminating regression and safe owner. No change of deadlines, launch policy, stored data or protocol. Source first, one disposable default Boat with committed `plugins/claude-code/dist` and isolated state for at most 30 minutes. Use temporary diagnostics only, no payloads in the report. Clean up. No product, test, settings, CI, provider or benchmark changes. Commit only `research/beta-5-r6-stop-warning.md` locally, exception to rules above. No push.
+
+## Topic: R6 coverage barriers (032-380)
+
+Use /researcher. Four `squeal-daemon` registration coverage controls timed out at `tests/registration/coverage.rs:105` with and without 365. Reproduce `cargo test --locked -p squeal-daemon --test store_and_engine -- --ignored --test-threads=1 registration::coverage` using Node 26.13 and 22.19, `SQUEAL_NODE` canonical executable, the committed `plugins/claude-code/dist` and `pnpm install --frozen-lockfile` inside one disposable default Boat. Trace the first failure. Distinguish setup (especially `EXPECTED_NODE`), baseline and an R6 regression with an appropriate control. No tracked product or test changes. No CI, benchmark, live settings or provider access. Isolate all state, limit sandbox to 30 minutes and clean up. Report early, identify safe owner and discriminating check. Commit only `research/beta-5-r6-coverage.md` locally, exception to rules above. No push.
+
+## Topic: R6 told-start evidence (032-387)
+
+Use /researcher. Source only. [379](beta-5-r6-stop-warning.md) found a
+real held-stop warning masked for ten seconds. Read 011 C9, 0.1.357 B1,
+032 D3/D15 and [the challenge](../reviews/beta-5-r6-stop-early.md).
+Do not repeat the reproduction. Trace the narrowest durable fact that can
+end told-start grace only after actual observation. Can an existing owner
+advance the told state safely on observed liveness without another output?
+Compare a private fact at retirement, an authenticated stop-side fact and
+the TS heartbeat columns. Identify exact writers, readers, persistence,
+version constraints, mixed TS impact and a failure schedule for each.
+Check no intervening hook, failed start, receipt still in flight, competing
+stop, sibling, stale epoch, tied clocks, replacement, settings and crash.
+No change to eligibility, false freshness, grace, acknowledgement or D3.
+Recommend the smallest safe design, owners, tests and needed decisions.
+Send constraints early. No build, product, test, settings, CI, provider
+or live operations. Commit only `research/beta-5-r6-start-evidence.md`
+locally, exception to rules above. No push.
+
+## Topic: R6 idle wake after stop and explicit start (032-390)
+
+Use /researcher. Establish the stable behavior, not a new Rust design.
+Read 011 C9, 032 D15 decision 20370 and `squeal--v0.1.812`. Start at
+`src/core/delivery/turn.ts` and the Pi and OpenCode idle waiters. With
+no daemon validating, can EndTurn retain files that get a result after
+`squeal start`, and does the already idle consumer get news without a
+prompt? Distinguish files already owed, pending in the store, newly added,
+queued, in flight at stop, stale or cancelled. Compare stop before EndTurn
+and after the wait arms. Include waiter lock, consumer expiry and generation
+ownership. Send the first decisive evidence promptly. Supply a minimal
+reproduction and a negative control. Do not equate delayed delivery with
+parity. Rust owners are separately checking the Rust behavior.
+
+Source first. One bounded synthetic probe of the **stable** bundle on a
+disposable default Boat if needed (up to 25 minutes, canonical Node,
+isolated HOME, XDG and history; no private data). Clean up. No changes to
+product, tracked tests, live state, settings, benchmark, providers or CI.
+Commit only `research/beta-5-r6-idle-wake.md` locally, exception to rules
+above. No push.
+
+## Topic: R6 dormant remote contact (032-391)
+
+Use /researcher. `squeal-cli/tests/daemon/remote.rs:73` found `ssh.log`
+when `fast_stop_does_not_wait_for_a_dormant_remote` expected none. 369 saw
+it on both Nodes, also 3/6 at `39cac2d234`, then 0/6 on a different CPU.
+Distinguish this from the earlier 1,500 ms failure. Trace the first local
+fake SSH call and its trigger. Was it explicit start, discovery, a hook,
+a delayed task or something else? Separate a scheduling-dependent fixture
+from a real violation. Compare `squeal--v0.1.812` and 021. Give a deterministic
+control and repair owner. No fixes or weaker assertion.
+
+Only targeted local fixture probes in one disposable default Boat (up to
+30 minutes; canonical Node 26.13 and 22.19 with matching PATH and SQUEAL_NODE,
+committed dist, frozen pnpm dependencies, isolated HOME/XDG). No real SSH,
+live settings, providers, CI or benchmark. Clean up. Report decisive evidence
+early. Commit only `research/beta-5-r6-dormant-contact.md` locally, exception
+to the rules above. No push.
+
+## Topic: R6 Rust waiter across stop (032-392)
+
+Use /researcher. Trace the shipping Rust Claude waiter with a slow failing
+node:test pending at EndTurn. 390 found stable Claude wakes on the same key
+without another prompt after a held stop and external start. Prove what
+Rust does when stop follows arming and when it precedes EndTurn. Check
+stored phase, idle set and keys, process lifetime, generation, lock, votes
+and receipt expiry. Distinguish shipping and scratch routes. Run only a
+bounded synthetic CLI reproduction with a no-stop control, one disposable
+Boat (up to 30 minutes, canonical Node 26.13, committed dist, frozen pnpm
+dependencies, isolated HOME/XDG). Clean up. No live state or providers.
+
+Recommend a safe boundary shared with Pi and OpenCode, not product edits.
+Read 032 D15, decision 20370 and `drive/idle/NOTES.md`. JS 384 and 385 are
+separate work. No replay of uncertain delivery, no following a stale engine
+pin, no new validation or extension of the last History's 60 s lifetime.
+Distinguish explicit retirement from silence. Identify any contract decision
+needed. Report early. Commit only `research/beta-5-r6-rust-waiter.md`
+locally, exception to the rules above. No push.
+
+## Topic: R6 capacity settings at the read bound (032-399)
+
+Use /researcher. Source only. Before activating 372, find how to preserve
+valid host and project caps without blocking an owner or reading without
+a bound. Compare stable 0.1.812, 011 C10, 021 D18, 032 D14–16 and daemon
+`host_pool/settings/NOTES.md`. Trace user config, `.git` and common config,
+including linked worktrees and the other native permit consumers. Give the
+smallest real bypass of a cap, existing effective bounds, and options with
+failure behavior, memory, registration cost, tests and scope. Distinguish
+malformed or unreadable inputs from a valid large one and special files.
+Recommend a route, calling out any policy decision for the human. Do not
+change settings or code. No experiments, Boat or live reads. Commit only
+`research/beta-5-r6-capacity-inputs.md` locally, exception to rules above.
+
+## Topic: R6 withdrawal and validation intent (032-401)
+
+Use /researcher. Source only. At `ebc7d96aeb` plus 394 work in progress,
+the worker observed the unchanged pending file at restart go from `(K,queued)`
+to `(NULL,NULL)` before Inventory, then `(K,running)`. An unrelated edit
+can withdraw it too. Read 011 C4/C9, 032 D3/D15, stable 0.1.812, 390, 392
+and [395](../reviews/beta-5-r6-handover-early.md). Start at `journal/batch.rs`,
+`results/inventory.rs`, `stop/idle.rs`. Find the smallest safe design to
+preserve both work and a waiter's scope across withdrawal. Never show a
+stale key as current or weaken late-result, one-shot or mixed TS fences.
+Distinguish temporary uncertainty from delisting, genuinely unkeyed files
+and a witnessed K→K2→K. Include stop, EndTurn or crash between commits,
+repeated restart and peer invalidation. Evaluate `(NULL,queued)` for intent
+only. Identify durable evidence needed, transaction boundaries, owners,
+possible contract decisions and discriminating controls. Send findings
+early. No experiments, Boat or live reads. Commit only
+`research/beta-5-r6-withdrawal.md` locally, exception to rules above.
+
+## Topic: R6 idle decision during withdrawal (032-406)
+
+Use /researcher. Experiment on disposable Boat. Read 032 D3/D15, 011 C9,
+[405](../reviews/beta-5-r6-withdrawal-early.md) F1–4 and its proposed cuts.
+Prove or disprove committed loss of exact idle scope. Begin at daemon
+`tests/service/idle/cuts.rs`. Hold a real withdrawal after Revision COMMIT
+before Inventory, across both Inspects. Contrast torn guard refusal with
+stable Pending, actual History admission and the absent read-only hint.
+Distinguish plain EndTurn, continued ends, Fast, prior debt and completed
+untold news. Inspect persisted scope and result delivery after K returns.
+Include mixed K2 and genuine unmade NULL controls. Distinguish injected
+from reachable paths. Compare stable 0.1.812. No product fix, private
+marker, schema change or waiver. Send a minimum reproduction early. Commit
+only `research/beta-5-r6-idle-cut.md` and optional reproducible test patches
+under `research/probes/idle-cut/` with README, exception to rules above.
+
+## Topic: R6 revision committed before planning (032-407)
+
+Use /researcher. 394 suspects a stop after recording an edit, before any
+inventory or scheduling, loses that edit at restart. Separate this from
+already queued or claimed work. Read 011 C4, 032 D15, decision 16784, 390,
+395 and stable 0.1.812. Trace exactly when stable persists pending: does
+`handover.ts` ever use an open move without a pending row? Compare Rust
+`journal/batch.rs`, ledger, inventory revision and planner paths. Prove a
+minimal cut in a disposable Boat checkout if source is not decisive. Include
+first start, previously keyed edit, catch-up, sibling, tentative and failed
+starts. Can unchanged unrelated misses stay idle? Name durable evidence,
+transaction ordering, gaps and smallest repair or human decision. No code
+changes to the product. Commit only `research/beta-5-r6-unplanned.md`
+locally, exception to rules above.
+
+## Topic: R6 poll refusal before any effect (032-408)
+
+Use /researcher. Source only. Read 398 in `tasks/beta-5-r6.md`, 395 W1–3,
+032 D3/D15 and 011 C9. Compare 398 worker commit `17db07d2ea` to this
+base's service. Stop sometimes holds the lifecycle fence while Stats still
+says Active. A sent Poll sees Busy. A new prompt can cause Conflict before
+the old waiter sees the moved turn, stranding the new waiter behind its
+lock. Trace all paths to Busy, Conflict and checkout loss before and after
+an effect, including Trim, Seen, report and cancellation. Design a minimal
+owner proof of no effect and safe release before reselection. Cover JS
+continuation, old clients, reservation lifetime, generation changes,
+ambiguous transport loss and original deadlines. No retry on uncertainty,
+lock delay, timeout extension or contract change. Send counterexamples
+and discriminating tests. No experiments, installs or live reads. Commit
+only `research/beta-5-r6-poll-refusal.md` locally, exception to rules above.
+
+## Topic: R6 admission and refusal at service startup (032-419)
+
+Use /researcher. Source only. Before activating 355, trace how an
+asynchronous owner failure reaches the initiating user. Read 032 D14–16,
+25924, 369, 393, 410 and `registration/NOTES.md`. Treat 403's typed
+`io::Result<HostSettings>` as given. Follow explicit start, hook handoff,
+implicit ensure, remote and history-only entry through `service/registry`,
+registration, stop intent, serving evidence and each client outcome. At
+what point can the client infer success today? Can a rejected setup lift
+a stop, discard a history binding, leak work, or trigger another launch?
+How can we report the actual path, reason and remedy for the right attempt
+without another read, holding a shared lock, losing the original deadline
+or exposing private settings? Separate a refusal from deduplication of
+ordinary notes. Identify the smallest safe change, exact owners, tests,
+old-client limits and any real policy choice. Compare stable 0.1.812.
+Send actionable cases early. No tests, installs or live reads. Commit only
+`research/beta-5-r6-host-start.md` locally, exception to rules above.

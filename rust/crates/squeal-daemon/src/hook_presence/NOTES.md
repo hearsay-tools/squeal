@@ -133,7 +133,12 @@ its own pinned presence. Do not call either down mapper on `Fresh`.
 - 109's active `Engine::presence` supplies running Start or live heartbeat,
   never this inactive path. 105 registration persists the Spawn-shaped seed
   as consumer `startingSince`. As in TS, the header can still show told grace
-  for 10 seconds while raw presence says stopped. The registration test checks
+  for 10 seconds while raw presence says stopped, until the serving engine
+  registers: 393 (decision 22294) reads `dev.ledger.<id>.serving`, written in
+  `Journal::start`'s registration transaction, in the same snapshot as the
+  beat but outside `State`. It reaches only `with_told_start` through the
+  unserialized `Down.serving`. It is never `since`, Fresh, a mark void, a
+  guard compare or JSON; a malformed row is no row. The registration test checks
   both at the boundary. Grace is neither a running Start nor a launch result.
 - No private process, death, rest, exit, handoff or confirmed per-root launch
   outcome producer here. Ignore historical TS notices and outage notes, but

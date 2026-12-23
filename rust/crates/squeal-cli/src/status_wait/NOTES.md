@@ -2,9 +2,16 @@
 
 `status.rs` still owns pathless snapshots and timing. `status_wait::live` pins
 one clone incarnation and registration. A read never launches or registers one.
+A `starting` greeting extends discovery beyond the 750 ms snapshot window
+only within the requested wait. Missing and stopped daemons do not.
 A test-relevant named wait checks for dormancy and sends tag 15 `Wake`
 before `Refresh`, using the same registration and deadline. It also checks
 the first snapshot for a remote summary still being published at startup.
+Only that startup probe can shorten a named wait's refresh. An awake remote
+gets the remaining wait budget (within the socket limit): another refresh
+can otherwise restart discovery. A compact refresh on a live routed JS
+inventory waits for publication and confirms inputs against disk rather than
+relisting unchanged tests. Changed inputs still require reconciliation.
 A wake hint is not a selection. `Refresh` reconciles edits; `Status` observes subsequent work. The
 checkpoint before and after the status read, the revision and the store's state
 marker guard against a verdict across publications. `selection` uses exact
@@ -25,14 +32,120 @@ kept: `named` for a snapshot, `wait` for a wait.
 - The clone does not publish the TypeScript daemon's rekey-move window. The
   edit wait uses the all-work fallback (news from changes in current failures,
   quiet when nothing is pending), not a guessed `wait.edit`. The legacy daemon
-  row is also absent. The pinned checkpoint supplies the heartbeat for these
-  commands, so its status omits the synthetic no-daemon standing. Plain
-  pathless status is unchanged. Checkpoint history and revision provenance can
+  row is also absent. A pinned checkpoint supplies the heartbeat before
+  snapshot assembly. Plain pathless status probes once without refreshing,
+  waking or registering; absent a checkpoint it uses the legacy presence
+  view. Checkpoint history and revision provenance can
   differ from the TypeScript daemon's even on identical files.
+- The clone queues edit work in memory. Its stored rows show `running`
+  only while claimed, never `queued`, so a reader the edit cut sent to
+  catch-up reads as stale. A named wait therefore pages the live phases
+  (`Explicit::Page`, at most 1024 rows a page, so any inventory size) at the
+  observed revision when a selected file is neither current nor stored as
+  pending. A queued or running phase at the row's own key and revision
+  holds the file as pending (`phases.rs`). It never makes a file current.
+  A cut that moves between pages is no proof. All-current waits never page.
+  As TS `promotedWaitFiles`, the first decision also moves up the readers
+  a source path selects: all of them up to 50 selected files, else at most
+  50 direct importers (stored walk's own entry) and the release of
+  catch-up's 120 s quiet wait for the rest (`promote.rs`). Both go through
+  one queue-only `Explicit::MoveUp` at the observed revision and the keys
+  the wait read. The daemon moves only fast work still queued at that
+  revision and key: it never enqueues, records a request or retry, or opens
+  a group's moment, so a reader asks no run a plain edit would not make.
+  A page row marks a file queued for a manual, commit, pause or stop
+  group's moment that no request opened (`awaitsMoment`, phase `Awaits`):
+  such a file is never held, never current, and so never a pass (TS
+  `pauseOnlyIds`, 019 D6). The TS wait names it with its group's run; this
+  one only reports it not current. A folder promotes nothing. Plain
+  snapshots (no `--wait`) do not page.
+- Pacing (beta.5 R5 W1/W2, R6 032-348, beta.7 032-489): `pace.rs` is the one pacing
+  owner. A wait the agent asked for polls once a second (011 C6, row
+  011-42), or 60 ms a phase page (the base interval) when that is longer.
+  Every pass that does not end the wait goes through it. Startup retries,
+  the dormant wake and the one-shot reread after `decide` stay immediate.
+  Plain snapshots keep the base cadence. A pass whose own cut moved (its
+  before and proof checkpoints disagree, the proof's revision differs from
+  its status call's, or the store marker changed under it) earns one fresh
+  recheck at the base interval; a recheck that moves again goes back to the
+  period, so a cut that keeps moving costs at most two passes a period. A
+  recheck takes a whole new cut: nothing from the moved pass is kept as
+  proof. When the next ordinary pass would not finish before the deadline,
+  the next pass is planned to start with a whole plain pass plus 30 ms
+  (`TAIL`) left, at most one period. A pass after a refresh makes a plain
+  `Status` call in its place: that call is costed as the last plain call
+  measured. Before one is measured, the refresh call is the fallback
+  estimate (it can be faster or slower than a plain call), and the first
+  tail pass also starts no later than halfway through what is left, so it
+  measures the plain call and the last pass is planned on that. An
+  overestimate is followed by another pass on the same rule.
+- In a wait's last period, one eligible moved-cut recheck can start
+  immediately. With a plain sample, skip the pause only if it would have
+  ended polling under the old 30 ms remainder rule or left no more than
+  one measured pass. A change can be to another file: with 110 ms left
+  and a 60 ms pass, keep the 30 ms pause so the selected result can still
+  arrive. Without a sample, compare time left with the base gap plus
+  measured non-call work, one 60 ms call estimate (not one per page)
+  and `TAIL`. This heuristic avoids spending the only immediate read
+  early just because `Refresh` was blocked.
+  It cannot predict the next cost or publication. After a 130 ms refresh
+  (72 ms call) with 110 ms left, starting at once can fit a 105 ms pass
+  but a 60 ms pass could miss a second publication 15 ms later. A missing
+  proof alone never earns a recheck. No later movement rearms the skip.
+- Every other pause is at least 30 ms. Even if it leaves less than 30 ms,
+  a wait still polls if the estimated whole pass and the 10 ms start
+  floor both fit. Thus below 60 ms there can be one more spaced pass and
+  at most one immediate recheck. Below 40 ms only the latter can start.
+  Snapshots keep the old 30 ms minimum planned remainder. After every
+  sleep (including zero), check the actual budget again: below 10 ms
+  (`MIN_BUDGET`) keep the last cut to the deadline. The usual 30 ms
+  remainder allows 20 ms of wake slip; a plan at the floor allows none.
+  Every RPC still ends by the original deadline.
+- The last read against TypeScript (`squeal--v0.1.812`,
+  `src/cli/wait/wait.ts` `pollStatus`, `presence.ts` `readBound`). TS
+  polls once a second, ends a pause early when its sync answers, rereads
+  at once after an act, and makes its final read at or after the deadline:
+  one store read transaction with the full busy timeout, which decides on
+  whatever is durable when it begins. Its `deadline` is no result
+  timestamp filter. Here a verdict needs the daemon's before and proof
+  checkpoints, and the deadline bounds every RPC, so the last read must
+  finish by the deadline. A result durably published at least one whole
+  pass (plus `TAIL`) before the deadline settles; one published during the
+  last pass may or may not; one after it never does. A slow return
+  (formatting after the deadline) is not late publication. R5's F4 miss
+  (`research/beta-5-r5-confirmation.md`) was a result published about
+  450 ms early whose refresh pass's cut moved, followed by one tail pass
+  sized without its plain `Status` call; `tests/status_wait/boundary.rs`
+  and `movement.rs` reproduce it through a test-side socket relay that
+  adds 70 ms to plain `Status` only, with no product switch.
+- Pacing measurements (beta.5 R5). Each is one 20 s named wait on `.`
+  over 200 pending node:test files (4 running, the rest queued in memory,
+  so every pass pages the live phases); old loop at 150d0d479c, new at
+  e4d2feb992, release builds.
+  - Boat, quiet and isolated (one fresh `default` sandbox, 4 vCPU,
+    BogoMIPS 7099.99, Node 24.22, load1 0.1 to 0.4; base and new
+    alternated, n=3): client CPU 2.21 to 2.33 s before, 0.17 to 0.18 s
+    after; store reads 287 to 289 before, 21 after; the daemon's own CPU
+    over the wait 0.55 to 0.62 s before, 0.23 to 0.32 s after (that also
+    includes running the tests). All six timed out at 20.00 s, as the
+    files were held: no early exit.
+  - Shared host (this VM, 16 vCPUs, load 1 to 3 from other work, isolated
+    HOME and daemon; a lib.mjs edit, not a new-files wait): 2.55 to
+    0.21 client CPU-s, 281 to 22 store reads, daemon 0.83 to 0.30 s. Not a
+    quiet-host number.
+  - On that Boat machine, a wait after a `lib.mjs` edit, or after
+    rewriting all 200 files, stayed in its first refresh for the whole
+    wait in both builds ("the daemon has not stored its pass over the
+    latest edits", 4 running, 2 store reads): the daemon did not answer
+    while the 4 running files were held. Not investigated (daemon side,
+    outside this row); the same probe on the shared host did sync.
+  Each pass still reads a full status snapshot (C6 says a poll reads only
+  what decides): unchanged here.
 - The named wait handles core file verdicts. The specialized TypeScript
   promotion, paused group, per-path lint, remote outage and pending discovery
-  explanations are not reproduced here. `Run` promotes queued files or requests
-  the focused fallback. Ordinary named misses use the v1 one-shot guard in
+  explanations are not reproduced here. `Run` promotes queued own files (and asks
+  one awaiting its group's moment, as before) or requests the focused
+  fallback. Ordinary named misses use the v1 one-shot guard in
   `ask.rs`. The private retry writer's retention rules are mirrored in
   `records.rs`; change both together. Only committed IDs appear in `asked`.
   The daemon can publish a result before closing its retry record. The wait

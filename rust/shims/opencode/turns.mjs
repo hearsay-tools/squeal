@@ -114,6 +114,8 @@ export function turns(host) {
     turn.waiter = waiter;
     const { signal } = waiter;
     for (let attempt = 0; attempt <= 3; attempt++) {
+      // A history binding answers its one wait at once: no re-arm I/O (032-385).
+      if (attempt && c.historic?.()) break;
       if (attempt) {
         await new Promise((resolve) => {
           const timer = setTimeout(resolve, 1000);

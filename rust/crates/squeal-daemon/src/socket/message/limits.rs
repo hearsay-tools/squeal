@@ -309,3 +309,58 @@ fn kept_requires_a_main_compact_or_reload_open() {
         assert_eq!(expected.validate(&kept).is_ok(), valid);
     }
 }
+
+#[test]
+fn move_up_round_trips_keys_and_is_bounded() {
+    use crate::socket::Explicit;
+    let files = vec![
+        (TestFileRef::new("app", "a.test.mjs"), "k1".to_owned()),
+        (TestFileRef::new("", "b.test.mjs"), "k2".to_owned()),
+    ];
+    let action = |revision, files: Vec<(TestFileRef, String)>, release| Explicit::MoveUp {
+        revision,
+        files,
+        release,
+    };
+    let encoded = explicit::encode(&action(7, files.clone(), true)).unwrap();
+    let Explicit::MoveUp {
+        revision,
+        files: back,
+        release,
+    } = explicit::decode(&encoded).unwrap()
+    else {
+        panic!("expected a move-up request")
+    };
+    assert_eq!((revision, &back, release), (7, &files, true));
+    // A release alone is meaningful; nothing at all is not.
+    assert!(explicit::encode(&action(7, vec![], true)).is_ok());
+    let keyed = |path: &str, key: &str| vec![(TestFileRef::new("", path), key.to_owned())];
+    for (revision, bad, release) in [
+        (7, vec![], false),
+        (-1, keyed("a.test.mjs", "k"), false),
+        (7, keyed("../x.test.mjs", "k"), false),
+        (7, keyed("a.test.mjs", ""), false),
+        (7, keyed("a.test.mjs", &"k".repeat(4097)), false),
+    ] {
+        assert!(explicit::encode(&action(revision, bad, release)).is_err());
+    }
+    let over = (0..65)
+        .map(|i| {
+            (
+                TestFileRef::new("", format!("t{i}.test.mjs")),
+                "k".to_owned(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert!(explicit::encode(&action(7, over.clone(), false)).is_err());
+    // A hostile frame is refused on decode too, not only by the encoder.
+    let mut raw = explicit::encode(&action(7, keyed("a.test.mjs", "k"), false)).unwrap();
+    if let Value::Array(parts) = &mut raw {
+        parts[3] = Value::Array(
+            over.iter()
+                .map(|(f, k)| squeal_json::array![&f.project, &f.path, k])
+                .collect(),
+        );
+    }
+    assert!(explicit::decode(&raw).is_err());
+}

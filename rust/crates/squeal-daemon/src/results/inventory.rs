@@ -7,8 +7,12 @@ const SCOPE: &str = "worktree_id=?1 AND check_id IN (SELECT id FROM checks WHERE
 
 /// Keep the root and project updates distinct: peer invalidation must use
 /// the (worktree_id, project) index prefix, even for a very large clone.
-const KEYS: &str = "UPDATE test_file_keys SET key=NULL,pending=NULL
-                    WHERE worktree_id=?1 AND (key IS NOT NULL OR pending IS NOT NULL)";
+/// Withdraw the key but keep real demand as `queued` at the same revision,
+/// as stable's predecessor rows (011-491, 032-404). NULL is never a claim.
+/// An idle or malformed row gets no demand; kept intent is no change.
+const KEYS: &str = "UPDATE test_file_keys SET key=NULL,
+                    pending=CASE WHEN pending IN ('queued','running') THEN 'queued' END
+                    WHERE worktree_id=?1 AND (key IS NOT NULL OR pending<>'queued')";
 
 const WITHDRAW: &str =
     "UPDATE known_states SET validity=CASE WHEN outcome='unknown' THEN ?3 ELSE ?2 END,
@@ -250,3 +254,6 @@ fn runners(tx: &Transaction<'_>, wt: &str) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

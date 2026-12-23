@@ -9,6 +9,9 @@ use std::path::{Component, Path, PathBuf};
 
 use squeal_keys::js::{is_js_whitespace, js_trim};
 
+mod repository;
+pub use repository::{core_worktree_named, git_dir_named};
+
 /// The nearest ancestor of `path` (or `path` itself) with a `.git` entry, after resolving
 /// `path`'s symlinks when it exists. `None` outside any worktree. `path` is absolute.
 pub fn find_worktree_root(path: &Path) -> Option<PathBuf> {

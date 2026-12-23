@@ -1,5 +1,6 @@
 mod guards;
 mod late;
+mod told;
 use squeal_hooks::{Harness, header::*};
 use squeal_json::{JsString, Value, object, parse};
 
@@ -214,7 +215,7 @@ fn quiet_or_withdrawn_evidence_cannot_back_current_counts_or_a_coverage_warning(
 fn changes(row: &Value, d: &Display) -> Value {
     let mut h = Header::decode(&row["header"], true).unwrap();
     let input = &row["input"];
-    h.with_told_start(&input["prior"], 90000);
+    h.with_told_start(&input["prior"], 90000, None);
     let ids: Vec<_> = input["now"]
         .as_array()
         .into_iter()

@@ -261,7 +261,9 @@ impl<'a> Report<'a> {
 
 impl Evidence<'_> {
     /// A newly observed input needs a new key and another run. A directory
-    /// read needs matching keyed observations on both sides of the run.
+    /// read needs matching keyed observations on both sides of the run, a
+    /// recursive one of each directory it can reach too. A guest's tree was
+    /// proven before `Report::decide` compared its machine.
     fn covered(
         &self,
         ledger: &Ledger,
@@ -285,15 +287,23 @@ impl Evidence<'_> {
         let Some(v) = self.observed else {
             return Some(true);
         };
+        let held = |dir: &str| selected.listings.covers(&now.listings, ledger, start, dir);
+        let tree = |dir| {
+            selected
+                .listings
+                .covers_tree(&now.listings, ledger, start, dir)
+        };
         Some(
             v["paths"].as_array()?.iter().all(named)
                 && optional(v, "modules")?.iter().all(named)
                 && optional(v, "direct")?.iter().all(named)
-                && v["directories"].as_array()?.iter().all(|read| {
-                    selected.remote.is_none()
-                        && selected.listings.covers(&now.listings, ledger, start, read)
-                })
-                && optional(v, "recursive")?.is_empty()
+                && v["directories"]
+                    .as_array()?
+                    .iter()
+                    .all(|read| read.as_str().is_some_and(held))
+                && optional(v, "recursive")?
+                    .iter()
+                    .all(|read| read.as_str().is_some_and(tree))
                 && optional(v, "rewritten")?.is_empty(),
         )
     }

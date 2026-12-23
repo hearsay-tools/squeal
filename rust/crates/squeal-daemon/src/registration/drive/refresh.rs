@@ -25,6 +25,18 @@ impl Driver {
         }
         let view = j.engine().status_view();
         let c = view.control();
+        // Until the listing is published there is no verdict to withdraw. The
+        // comparison starts from the publication, never from an earlier cut.
+        if refresh.joined {
+            if !c.ready && j.engine().can_join_discovery() {
+                return Ok(false);
+            }
+            let withdrawals = view.withdrawals();
+            let refresh = self.refresh.as_mut().unwrap();
+            refresh.joined = false;
+            refresh.flight_withdrawals = Some(withdrawals);
+            return Ok(true);
+        }
         if let Some(withdrawals) = refresh.flight_withdrawals {
             if withdrawals != view.withdrawals() || c.problem.is_some() || c.conflict {
                 self.refuse_comparison(j);
@@ -39,6 +51,18 @@ impl Driver {
         if !c.ready || c.quiet {
             self.refuse_comparison(j);
             return Ok(false);
+        }
+        // A routed status request can arrive mid-discovery. Only compare
+        // after publication, and only if the host still qualifies. If the
+        // route changed, require a new pass rather than trusting that scan.
+        if refresh.try_confirm
+            && !j.engine().can_confirm_refresh()
+            && !(matches!(call.command, Command::Refresh(false))
+                && j.engine().can_compare_routed_status())
+        {
+            self.refresh.as_mut().unwrap().try_confirm = false;
+            j.engine_mut().reconcile();
+            return Ok(true);
         }
         let running = c.running;
         let pin_idle = refresh.flight_withdrawals.is_some()

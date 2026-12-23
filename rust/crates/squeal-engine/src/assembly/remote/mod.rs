@@ -2,7 +2,7 @@
 mod coverage;
 mod discover;
 mod dormant;
-pub(super) use discover::Discovered;
+pub(super) use discover::Discovery;
 mod proof;
 mod wake;
 type ListingFailure = (String, Option<Value>);
@@ -10,6 +10,7 @@ use super::*;
 pub(super) use proof::{Inputs, provenance};
 use squeal_remote::{
     daemon_lane::{DaemonOptions, DaemonRemote, create_daemon_remote_deferred},
+    pool_router::WalkCut,
     remote_key::MachineCore,
     settings::{self, RemoteTier},
 };
@@ -29,9 +30,10 @@ pub(super) struct Remote {
     resume: Arc<AtomicBool>,
     pub retry: HashSet<TestFileRef>,
     pub owed: Vec<(Vec<TestFileRef>, u64)>,
-    pub listing: Arc<Mutex<Option<ListingFailure>>>,
+    pub listing: Option<ListingFailure>,
     checked: Option<u64>,
     initial: bool,
+    wake_hint: bool,
     pub python: bool,
     pub machine: MachineCore,
     pub identity: Option<crate::keying::Identity>,
@@ -165,45 +167,82 @@ impl WorktreeEngine {
         self.remote.handoff = Some(handoff);
     }
     pub fn listing_failure(&self) -> Option<(String, Option<Value>)> {
-        self.remote.listing.lock().unwrap().clone()
+        self.remote.listing.clone()
     }
     pub fn retry_outages(&mut self, files: impl IntoIterator<Item = TestFileRef>) {
         self.remote.retry.extend(files);
     }
     pub fn wake_remote(&self, owed: bool) -> Result<(), RemoteUnbound> {
-        if let Some(remote) = self.remote() {
-            if remote.dormant() {
-                self.remote.lookup.abort();
+        self.admit_remote(owed).map_err(|(_, e)| e)
+    }
+    /// An explicit wake is admitted while its walk runs. Only a walk that
+    /// ended with no pool still answers unbound (032-431).
+    pub fn admit_remote_wake(&self) -> Result<(), RemoteUnbound> {
+        match self.admit_remote(false) {
+            Err((true, _)) => Ok(()),
+            r => r.map_err(|(_, e)| e),
+        }
+    }
+    /// The owner never waits for a `whenFull: "wait"` walk: it starts the walk
+    /// and reads one cut, `Err((true, _))` while it runs. Other stacks and
+    /// legacy pools still settle before answering, as before.
+    fn admit_remote(&self, owed: bool) -> Result<(), (bool, RemoteUnbound)> {
+        let Some(remote) = self.remote() else {
+            return Ok(());
+        };
+        let waits = remote.waits_for_lease();
+        if remote.dormant() {
+            self.remote.lookup.abort();
+            if waits {
+                remote.start_walk();
+            } else {
                 remote.wake();
             }
-            if let Some(why) = remote.why() {
-                return Err(RemoteUnbound::new(&why, remote.waits_for_lease(), owed));
-            }
-            remote.reach_now();
         }
+        let why = match remote.cut().filter(|_| waits) {
+            Some(WalkCut::Walking(line)) => {
+                return Err((true, RemoteUnbound::new(&line, waits, owed)));
+            }
+            Some(WalkCut::Unbound(line)) => Some(line),
+            Some(WalkCut::Bound | WalkCut::Ended) => None,
+            None => remote.why(),
+        };
+        if let Some(why) = why {
+            return Err((false, RemoteUnbound::new(&why, waits, owed)));
+        }
+        remote.reach_now();
         Ok(())
+    }
+    // Wake hints last until the gate, not until the planner consumes the
+    // edit. A quiet reconciliation must not wake for an earlier revision.
+    pub(super) fn note_remote_edit(&mut self, rev: &Staged) {
+        if !self.remote.initial
+            && !self.remote.wake_hint
+            && self.remote().is_some_and(|r| r.dormant())
+        {
+            let code = wake::relevant(&self.config);
+            self.remote.wake_hint = rev
+                .changes()
+                .iter()
+                .any(|c| self.ledger.paths().resolve(c.path).is_some_and(&code));
+        }
     }
     pub(super) fn remote_gate(&mut self) -> io::Result<bool> {
         let Some(remote) = self.remote.handle.as_ref() else {
             return Ok(false);
         };
         if remote.dormant() && self.remote.checked != Some(self.ledger.epoch()) {
-            let initial = std::mem::take(&mut self.remote.initial);
-            let code = wake::relevant(&self.config);
-            let dirty = if initial {
+            let dirty = if std::mem::take(&mut self.remote.initial) {
                 self.ledger.head().is_some_and(|h| h.dirty)
-                    && self.listing.dirty_matches(code).unwrap_or(true)
+                    && self
+                        .listing
+                        .dirty_matches(wake::relevant(&self.config))
+                        .unwrap_or(true)
             } else {
-                (self.tentative_inventory() && !self.affected.is_empty())
-                    || self
-                        .changed
-                        .iter()
-                        .any(|&id| self.ledger.paths().resolve(id).is_some_and(&code))
+                std::mem::take(&mut self.remote.wake_hint)
+                    || (self.tentative_inventory() && !self.affected.is_empty())
             };
             self.remote.checked = Some(self.ledger.epoch());
-            if !dirty {
-                self.changed.clear();
-            }
             if dirty {
                 start_background(remote);
             }

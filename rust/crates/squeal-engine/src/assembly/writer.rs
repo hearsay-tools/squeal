@@ -337,14 +337,20 @@ impl WorktreeEngine {
         let rev = batch.pass.revision();
         let changed = batch.changed();
         if batch.withdraws(&self.ledger) {
+            self.regrown = false;
             self.note_withdrawal()?;
         }
         let numbered = rev.number().is_some();
         if numbered {
             self.scheduler.note_revision(self.now);
+            self.note_remote_edit(rev);
             self.changed.extend(rev.changes().iter().map(|c| c.path));
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;
+        if numbered {
+            // A previous listing refusal is not evidence about the new revision.
+            self.remote.listing = None;
+        }
         if self.held() {
             for f in self.flight.iter_mut().chain(&mut self.sibling) {
                 f.bar_all = true;

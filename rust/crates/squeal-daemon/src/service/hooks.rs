@@ -1,5 +1,6 @@
 //! The live hook boundary. Resolve a consumer once under lifecycle exclusion;
 //! thereafter a driver owns the exact turn, never a lookup recipe.
+mod bind;
 mod call;
 pub use call::Call;
 pub(crate) type Live<'a> = Call<'a>;
@@ -7,6 +8,7 @@ pub(super) mod drive;
 mod expiry;
 mod fence;
 pub(super) mod history;
+mod js;
 pub(in crate::service) mod peer_fast;
 mod prelude;
 mod private;
@@ -231,6 +233,17 @@ impl Service {
         driver: impl FnOnce(&mut Live<'_>) -> Reply,
     ) -> Reply {
         let engine = self.registry.lock().unwrap().active(root, id, end)?;
+        self.engine_event(engine, supplied, hook, end, driver)
+    }
+
+    fn engine_event(
+        &self,
+        engine: Arc<Engine>,
+        supplied: Option<&Settings>,
+        hook: &Hook,
+        end: Instant,
+        driver: impl FnOnce(&mut Live<'_>) -> Reply,
+    ) -> Reply {
         if let Some(settings) = supplied {
             if settings != &engine.settings {
                 return Err(Refusal::Conflict);

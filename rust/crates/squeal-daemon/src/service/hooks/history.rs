@@ -71,14 +71,50 @@ impl HistoryAccess<'_> {
         end: Instant,
         driver: impl FnOnce(&mut History<'_>) -> Result<T>,
     ) -> Result<T> {
-        let service = self.0;
         registry::check(end)?;
         let key = validate(settings, hook)?;
+        self.admit_key(key, settings, hook, request, required_epoch, end, driver)
+    }
+
+    /// 032-384: the same admission, for Pi and OpenCode when `js` (tag 18
+    /// and its Fast continuation), else exactly `admit_with`.
+    #[allow(clippy::too_many_arguments)] // admit_with plus the validator choice.
+    pub(super) fn admit_as<T>(
+        &self,
+        js: bool,
+        settings: &Settings,
+        hook: &Hook,
+        request: HistoryRequest<'_>,
+        required_epoch: Option<&str>,
+        end: Instant,
+        driver: impl FnOnce(&mut History<'_>) -> Result<T>,
+    ) -> Result<T> {
+        if !js {
+            return self.admit_with(settings, hook, request, required_epoch, end, driver);
+        }
+        registry::check(end)?;
+        let key = key(settings, hook, JS)?;
+        self.admit_key(key, settings, hook, request, required_epoch, end, driver)
+    }
+
+    #[allow(clippy::too_many_arguments)] // One private seam for both validators.
+    fn admit_key<T>(
+        &self,
+        key: Key,
+        settings: &Settings,
+        hook: &Hook,
+        request: HistoryRequest<'_>,
+        required_epoch: Option<&str>,
+        end: Instant,
+        driver: impl FnOnce(&mut History<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let service = self.0;
         service.validate(settings)?;
         let (epoch, stamp) = match (&hook.action, request) {
-            (Action::Prepare(_) | Action::PrepareKept(_), HistoryRequest::Prepare(stamp)) => {
-                (required_epoch, stamp)
-            }
+            (
+                Action::Prepare(_) | Action::PrepareHanded(_) | Action::PrepareKept(_),
+                HistoryRequest::Prepare(stamp),
+            ) => (required_epoch, stamp),
             (
                 Action::Poll(_) | Action::Cancel(_) | Action::Verdict { .. },
                 HistoryRequest::Bound(id),
@@ -150,10 +186,18 @@ impl HistoryAccess<'_> {
 }
 
 pub(in crate::service) fn validate(settings: &Settings, hook: &Hook) -> Result<Key> {
-    if !matches!(
-        hook.harness,
-        Harness::ClaudeCode | Harness::Codex | Harness::Antigravity
-    ) {
+    key(
+        settings,
+        hook,
+        &[Harness::ClaudeCode, Harness::Codex, Harness::Antigravity],
+    )
+}
+
+/// The JS hosts on the private History route (032-384).
+pub(super) const JS: &[Harness] = &[Harness::Pi, Harness::OpenCode];
+
+pub(super) fn key(settings: &Settings, hook: &Hook, allowed: &[Harness]) -> Result<Key> {
+    if !allowed.contains(&hook.harness) {
         return Err(Refusal::Invalid);
     }
     hook.encode()?;
@@ -189,7 +233,10 @@ pub(super) fn bind(
         route,
         &consumer,
         hook.harness,
-        matches!(hook.action, Action::Prepare(_) | Action::PrepareKept(_)),
+        matches!(
+            hook.action,
+            Action::Prepare(_) | Action::PrepareHanded(_) | Action::PrepareKept(_)
+        ),
     )?;
     // Resolve first. A prompt between a previous read and resolution could
     // otherwise attach the old observation to its new, perfectly valid pin.

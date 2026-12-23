@@ -46,6 +46,7 @@ impl Registry {
             return vec![];
         }
         if self.roots.is_empty()
+            && self.intents.is_empty()
             && now.duration_since(*self.empty_since.get_or_insert(now)) >= EMPTY
         {
             self.stop()

@@ -117,7 +117,7 @@ impl Call {
             let _ = writeln!(io.stderr, "squeal: {msg}");
         }
         let sides = if self.args.active {
-            active::compare(&self)?
+            active::compare(&self, &mut *io.stderr)?
         } else {
             keyed::compare(&self)?
         };

@@ -93,6 +93,9 @@ impl Inventory {
         };
         self.entries.contains_key(&id).then_some(id)
     }
+    pub fn contains(&self, id: FileId) -> bool {
+        self.entries.contains_key(&id)
+    }
     // A refreshed index can have a different traversal order. Borrow its identities
     // (also the outcome lookup keys), retaining the inventory's stable FileId order.
     pub fn rows(
@@ -167,25 +170,22 @@ impl WorktreeEngine {
                 w.max_workers = n as usize;
             }
         }
-        if let Some(Host::Js(host)) = self.hosts.get(part as usize)
-            && let Some(width) = host
-                .values()
-                .widths
-                .get("projects")
-                .and_then(Value::as_array)
-                .and_then(|projects| projects.iter().find(|p| p["project"] == f.project.as_str()))
-        {
-            let workers = |key: &str| {
-                width
-                    .get(key)?
-                    .as_i64()
-                    .filter(|n| *n > 0)
-                    .and_then(|n| usize::try_from(n).ok())
-            };
-            if let Some(max) = workers("ceiling") {
+        // 032-371: a routed host plans from its local table as `Host::Js`
+        // does. None before its local start (cold remote stays lazy).
+        let routed;
+        let table = match self.hosts.get(part as usize) {
+            Some(Host::Js(host)) => Some(&host.values().widths),
+            Some(Host::Routed(host)) => {
+                routed = host.widths();
+                routed.as_deref()
+            }
+            _ => None,
+        };
+        if let Some(width) = table.and_then(|t| host::width_limits(t, f.project.as_str())) {
+            if let Some(max) = width.ceiling {
                 w.max_workers = w.max_workers.min(max);
             }
-            if let Some(min) = workers("floor") {
+            if let Some(min) = width.floor {
                 // Work::width applies the floor last. A project pinned to one
                 // worker (or a stricter group cap) wins even without isolation.
                 w.min_workers = w.min_workers.max(min).min(w.max_workers);
@@ -245,16 +245,14 @@ impl WorktreeEngine {
                 .and_then(|i| i.get(&self.ledger, &file))
                 .is_none_or(|before| before.key != key.key);
             let work = self.work(&next, id, &file);
-            let known = self.outcomes.known(&self.ledger, &file);
-            if next.incomplete(id).is_none()
-                && (self.tentative_inventory()
-                    || key.unmade.is_empty()
-                    || known.is_some_and(|k| k.remote.is_some()))
-                && known.is_some_and(|k| next.trusted(id, k, &key.key))
-            {
+            if self.hit(&next, id, &file, key) {
                 self.scheduler.cached(work);
-            } else if !self.tentative_inventory()
-                && (baseline || moved || changed_selection || self.reschedule.contains(&id))
+                continue;
+            }
+            // Handed over by a predecessor: a proven miss runs once (011 C4, 011-33).
+            let owed = self.owed_miss(&next, id, &file, key);
+            if !self.tentative_inventory()
+                && (baseline || moved || changed_selection || owed || self.reschedule.contains(&id))
             {
                 // The scheduler otherwise coalesces a miss at a settled key.
                 if changed_selection
@@ -263,8 +261,11 @@ impl WorktreeEngine {
                     self.scheduler.forget(id);
                 }
                 let edited = key.inputs.iter().any(|p| self.changed.contains(p));
-                if baseline && !warm && !edited {
+                if baseline && !warm && !edited && !owed {
                     continue;
+                }
+                if owed {
+                    owed::consume(&mut self.owed, &mut self.scheduler, id, &file, &key.key);
                 }
                 if !baseline && moved && !self.changed.is_empty() && work.group.is_none() {
                     edits.push((file, work));
@@ -279,10 +280,15 @@ impl WorktreeEngine {
             }
         }
         self.enqueue_edits(&mut next, edits);
+        if !self.tentative_inventory() {
+            self.settle_owed(&next);
+            // A tentative list cannot schedule a miss. Keep the numbered
+            // changes for the first real baseline, even across repeated lists.
+            self.changed.clear();
+        }
         self.planner_wake = None;
         self.inventory = next;
         self.reschedule.clear();
-        self.changed.clear();
         self.affected.clear();
         Ok(())
     }

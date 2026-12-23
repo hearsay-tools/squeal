@@ -1,0 +1,288 @@
+//! 032-436: a live native root holds its 001 D10 singleton
+//! (`squeal/locks/<id>.sqlite`) from before its journal and remote leases
+//! until its teardown ends, so stable probes in other clones read it as
+//! `unknown`. Probes here are the stable `lockFree` shape: a fresh
+//! connection, no busy timeout, exclusive mode, `BEGIN EXCLUSIVE`.
+#![cfg(unix)]
+use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
+use squeal_daemon as daemon;
+#[allow(dead_code)]
+mod common;
+#[path = "common/engine/mod.rs"]
+#[allow(dead_code)]
+mod engine;
+#[path = "common/poll.rs"]
+#[allow(dead_code)]
+mod poll;
+
+use daemon::registration::{Handle, Owners};
+use daemon::scratch::Scratch;
+use daemon::writer::{self, Writer, Writers};
+use engine::{end, settings, wait};
+use squeal_scheduler::capacity::Capacity;
+use squeal_store::StoreKind;
+use std::{
+    fs,
+    os::unix::fs::{DirBuilderExt, symlink},
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+struct Live {
+    scratch: Scratch,
+    writer: Writer,
+    root: PathBuf,
+    _keep: (Writers, tempfile::TempDir),
+}
+
+impl Live {
+    fn new() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap().join("repo");
+        fs::create_dir(&root).unwrap();
+        common::git(&root, &["init", "-q"]);
+        fs::write(root.join("tracked"), "hello").unwrap();
+        common::git(&root, &["add", "."]);
+        common::git(&root, &["commit", "-qm", "init"]);
+        let scratch = Scratch::ensure_live(&root).unwrap();
+        assert!(scratch.is_live());
+        let writers = Writers::open(&scratch).unwrap();
+        Self {
+            writer: writers.writer(StoreKind::Main),
+            scratch,
+            root,
+            _keep: (writers, tmp),
+        }
+    }
+    fn linked(&self) -> PathBuf {
+        common::git(
+            &self.root,
+            &["worktree", "add", "-q", "--detach", "../peer"],
+        );
+        self.root.parent().unwrap().join("peer")
+    }
+    fn owners(&self) -> Owners {
+        let tmp = self.root.parent().unwrap().join("owners");
+        let _ = fs::DirBuilder::new().mode(0o700).create(&tmp);
+        Owners::new(
+            self.scratch.clone(),
+            self.writer.clone(),
+            Capacity::new(2.try_into().unwrap(), 4.try_into().unwrap()),
+            tmp,
+            Duration::from_secs(30),
+        )
+        .unwrap()
+    }
+    fn locks(&self) -> PathBuf {
+        self.scratch.common_dir().join("squeal/locks")
+    }
+    fn lock(&self, root: &Path) -> PathBuf {
+        self.locks().join(format!("{}.sqlite", id(root)))
+    }
+    fn claim_running(&self, root: &Path) {
+        let db = Connection::open_with_flags(
+            self.scratch.database(StoreKind::Main).unwrap(),
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO test_file_keys VALUES(?,'app','x.test.mjs','K',1,'running')",
+            [id(root)],
+        )
+        .unwrap();
+    }
+    fn claim(&self, root: &Path) -> Option<String> {
+        let by = Instant::now() + Duration::from_secs(5);
+        writer::snapshot_until(&self.scratch, StoreKind::Main, by, |tx| {
+            tx.query_row(
+                "SELECT pending FROM test_file_keys WHERE worktree_id=? AND path='x.test.mjs'",
+                [id(root)],
+                |r| r.get(0),
+            )
+            .optional()
+            .map(Option::flatten)
+        })
+        .unwrap()
+    }
+}
+
+fn id(root: &Path) -> String {
+    squeal_store::layout::worktree_id_of_real_path(root.to_str().unwrap())
+}
+
+/// Stable `lockFree` (`absent` when missing or free): a fresh connection.
+fn held(path: &Path) -> bool {
+    if fs::symlink_metadata(path).is_err() {
+        return false;
+    }
+    hold(path).is_none()
+}
+
+/// A contender: the lock as a stable daemon takes it, or `None` when held.
+fn hold(path: &Path) -> Option<Connection> {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let db = Connection::open(path).unwrap();
+    db.busy_timeout(Duration::ZERO).unwrap();
+    match db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE") {
+        Ok(()) => Some(db),
+        Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => None,
+        Err(e) => panic!("{e}"),
+    }
+}
+
+/// Started and published (no Node here, so never `ready`).
+fn ready(h: &Handle) {
+    wait(|| h.last().is_ok());
+}
+
+#[test]
+fn a_live_root_holds_its_lock_until_retirement_returns() {
+    let live = Live::new();
+    let owners = live.owners();
+    let lock = live.lock(&live.root);
+    assert!(!lock.exists());
+    let h = owners.start(settings(&live.root)).unwrap();
+    ready(&h);
+    assert!(held(&lock));
+    // Repeated probes from this process never release it (SQLite defers the
+    // close of a probe's descriptor while another connection holds locks).
+    for _ in 0..20 {
+        assert!(held(&lock));
+    }
+    assert!(h.status(false, end()).is_ok());
+    let exit = h.retire(end()).unwrap();
+    assert!(!exit.failed, "{exit:?}");
+    assert!(!held(&lock), "released before retirement returned");
+    // Nothing but the lock file: no journal, sidecar or other marker.
+    let names: Vec<String> = fs::read_dir(live.locks())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, [format!("{}.sqlite", id(&live.root))]);
+}
+
+#[test]
+fn siblings_hold_and_release_their_own_locks() {
+    let live = Live::new();
+    let peer = live.linked();
+    let owners = live.owners();
+    let a = owners.start(settings(&live.root)).unwrap();
+    let b = owners.start(settings(&peer)).unwrap();
+    ready(&a);
+    ready(&b);
+    assert!(held(&live.lock(&live.root)) && held(&live.lock(&peer)));
+    assert!(!a.retire(end()).unwrap().failed);
+    assert!(!held(&live.lock(&live.root)));
+    assert!(held(&live.lock(&peer)), "the sibling keeps its own");
+    assert!(b.status(false, end()).is_ok());
+    // The same root registers again and takes its lock back.
+    let again = owners.start(settings(&live.root)).unwrap();
+    ready(&again);
+    assert!(held(&live.lock(&live.root)));
+    assert!(!again.retire(end()).unwrap().failed);
+    assert!(!b.retire(end()).unwrap().failed);
+    assert!(!held(&live.lock(&peer)));
+}
+
+#[test]
+fn a_held_legacy_lock_refuses_without_clearing_its_claims() {
+    let live = Live::new();
+    let lock = live.lock(&live.root);
+    live.claim_running(&live.root);
+    let contender = hold(&lock).unwrap();
+    let owners = live.owners();
+    let began = Instant::now();
+    let h = owners.start(settings(&live.root)).unwrap();
+    wait(|| h.finished());
+    assert!(
+        began.elapsed() >= Duration::from_millis(1500),
+        "a window, not one try"
+    );
+    assert!(h.last().is_err(), "never served");
+    assert!(h.retire(end()).unwrap().failed);
+    assert_eq!(live.claim(&live.root).as_deref(), Some("running"));
+    assert!(hold(&lock).is_none(), "the contender still holds it");
+    drop(contender);
+    let next = owners.start(settings(&live.root)).unwrap();
+    ready(&next);
+    assert!(held(&lock));
+    assert!(!next.retire(end()).unwrap().failed);
+    assert_ne!(live.claim(&live.root).as_deref(), Some("running"));
+}
+
+#[test]
+fn a_momentary_probe_does_not_refuse() {
+    let live = Live::new();
+    let lock = live.lock(&live.root);
+    let probe = hold(&lock).unwrap();
+    let owners = live.owners();
+    let h = owners.start(settings(&live.root)).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    drop(probe);
+    ready(&h);
+    assert!(held(&lock));
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
+#[test]
+fn a_stop_while_waiting_ends_the_wait_without_serving() {
+    let live = Live::new();
+    let lock = live.lock(&live.root);
+    let contender = hold(&lock).unwrap();
+    let owners = live.owners();
+    let h = owners.start(settings(&live.root)).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    let began = Instant::now();
+    h.stop();
+    wait(|| h.finished());
+    assert!(began.elapsed() < Duration::from_millis(1000));
+    assert!(h.last().is_err());
+    h.retire(end()).unwrap();
+    assert!(hold(&lock).is_none());
+    drop(contender);
+}
+
+#[test]
+fn unsafe_lock_paths_fail_closed() {
+    for case in ["dir-link", "file-link", "hard-link", "world-writable"] {
+        let live = Live::new();
+        let locks = live.locks();
+        let lock = live.lock(&live.root);
+        let elsewhere = live.root.parent().unwrap().join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        match case {
+            "dir-link" => symlink(&elsewhere, &locks).unwrap(),
+            "file-link" => {
+                fs::create_dir(&locks).unwrap();
+                fs::write(elsewhere.join("x.sqlite"), "").unwrap();
+                symlink(elsewhere.join("x.sqlite"), &lock).unwrap();
+            }
+            "hard-link" => {
+                fs::create_dir(&locks).unwrap();
+                fs::write(elsewhere.join("x.sqlite"), "").unwrap();
+                fs::hard_link(elsewhere.join("x.sqlite"), &lock).unwrap();
+            }
+            _ => {
+                use std::os::unix::fs::PermissionsExt;
+                fs::create_dir(&locks).unwrap();
+                fs::set_permissions(&locks, fs::Permissions::from_mode(0o777)).unwrap();
+            }
+        }
+        let owners = live.owners();
+        let h = owners.start(settings(&live.root)).unwrap();
+        wait(|| h.finished());
+        assert!(h.last().is_err(), "{case}");
+        assert!(h.retire(end()).unwrap().failed, "{case}");
+        assert!(fs::read_dir(&elsewhere).unwrap().count() <= 1, "{case}");
+    }
+}
+
+#[test]
+fn a_development_root_takes_no_lock() {
+    let repo = engine::Repo::new();
+    let owners = engine::owners(&repo);
+    let h = owners.start(settings(&repo.root)).unwrap();
+    ready(&h);
+    assert!(!repo.scratch.common_dir().join("squeal/locks").exists());
+    assert!(!h.retire(end()).unwrap().failed);
+}

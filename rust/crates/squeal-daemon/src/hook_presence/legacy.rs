@@ -1,5 +1,5 @@
 //! The legacy meta row lives only in the initialized scratch Main store.
-use crate::{consumers, scratch::Scratch, writer};
+use crate::{consumers, ledger, scratch::Scratch, writer};
 use rusqlite::{Error, OptionalExtension, Result, Transaction};
 use squeal_keys::{digest::sha256, files::worktree_id};
 use squeal_store::{StoreKind, repos::HEARTBEAT_GRACE_INTERVALS};
@@ -71,16 +71,21 @@ fn state(tx: &Transaction<'_>, root: &str, id: &str, at: i64) -> Result<(State, 
     Ok((state, raw))
 }
 
+/// The serving registration time (032-393) comes from the same snapshot,
+/// outside `State`: no stop decision, guard or compare reads it.
 pub(super) fn read(
     scratch: &Scratch,
     root: &str,
     id: &str,
     at: i64,
-) -> io::Result<(State, Option<String>)> {
+) -> io::Result<(State, Option<String>, Option<i64>)> {
     if !consumers::has_store(scratch)? {
-        return Ok((State::default(), None));
+        return Ok((State::default(), None, None));
     }
-    writer::snapshot(scratch, StoreKind::Main, |tx| state(tx, root, id, at))
+    writer::snapshot(scratch, StoreKind::Main, |tx| {
+        let (state, raw) = state(tx, root, id, at)?;
+        Ok((state, raw, ledger::served(tx, id)?))
+    })
 }
 
 /// Move to an authorized scratch Main job. Return only the committed bool;

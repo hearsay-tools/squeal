@@ -62,6 +62,9 @@ pub enum LintPart {
 
 #[derive(Clone, Copy, Debug)]
 pub struct LintGate {
+    /// No answer yet (032-381): not a refusal. The part loop ends with its
+    /// usual wake, records nothing and keeps a prior refusal as it is.
+    pub pending: bool,
     pub busy: Option<f64>,
     pub limit: f64,
     pub cause: LintWaitCause,

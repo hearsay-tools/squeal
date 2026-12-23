@@ -1,3 +1,4 @@
+use super::width::Widths;
 use super::*;
 use squeal_remote::lane::merge_reports;
 
@@ -116,6 +117,7 @@ pub(super) struct Local {
     pub(super) close: Duration,
     pub(super) events: mpsc::Sender<Event>,
     pub(super) omitted: Arc<AtomicI64>,
+    pub(super) widths: Widths,
 }
 fn err(e: ClientError) -> Error {
     e.to_string().into()
@@ -136,6 +138,7 @@ impl Local {
             close: self.close,
             events,
             omitted: Arc::default(),
+            widths: self.widths.seeded(),
         })
     }
     fn open<'a>(&self, state: &'a mut Option<Client>) -> Result<&'a mut Client> {
@@ -162,10 +165,10 @@ impl Local {
             return Err("remote registration Node identity changed".into());
         }
         self.pid.store(host.pid, Ordering::Release);
-        self.omitted.store(
-            client.started().values.omitted_test_files,
-            Ordering::Release,
-        );
+        let values = &client.started().values;
+        self.omitted
+            .store(values.omitted_test_files, Ordering::Release);
+        self.widths.set(&values.widths);
         Ok(state.insert(client))
     }
     fn wait(&self, c: &mut Client, id: i64, run: &RunRequest) -> Result<Value> {
@@ -214,6 +217,7 @@ impl Local {
             }
             if let Event::Values(v) = &event {
                 self.omitted.store(v.omitted_test_files, Ordering::Release);
+                self.widths.set(&v.widths);
             }
             let _ = self.events.send(event);
         }
@@ -254,6 +258,11 @@ impl Adapter for Local {
             // Do not wait on close for a retired or failed transport.
             guard.take();
         })
+    }
+    /// TS `WidthAnswers.of` from one view of the local table (r4), never
+    /// the client: every file and both `want` and `least` of one ask.
+    fn tier_sizer(&self) -> TierSizer<'_> {
+        Box::new(self.widths.sizer())
     }
     fn close(&self) -> Result<()> {
         if let Some(c) = self.client.lock().unwrap().take() {

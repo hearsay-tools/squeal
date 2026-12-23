@@ -2,6 +2,7 @@
 //! the latest states, no scheduling, no transfer of the live header or views.
 use super::*;
 use crate::hook_read::Inputs;
+use crate::sql_budget::{WALK_HASH_BYTES, hash_text};
 use sha2::{Digest, Sha256};
 use squeal_json::{array, to_string};
 use squeal_keys::digest::{hex, sha256, sha256_text};
@@ -38,16 +39,7 @@ pub(super) fn witness(
     hash.update(policy);
     let wt = &pin.key().identity().worktree_id;
     let mut left = 4 * 1024 * 1024usize;
-    let mut charge = |s: Option<&str>| -> Result<()> {
-        let Some(s) = s else {
-            hash.update(u64::MAX.to_le_bytes());
-            return Ok(());
-        };
-        left = left.checked_sub(s.len()).ok_or(Error::InvalidQuery)?;
-        hash.update((s.len() as u64).to_le_bytes());
-        hash.update(s);
-        Ok(())
-    };
+    let mut charge = |s: Option<&str>| hash_text(&mut hash, &mut left, s);
     for k in [
         Slot::RegistrationOwed,
         Slot::Groups,
@@ -70,6 +62,7 @@ pub(super) fn witness(
         charge(Some(row.get_ref(1)?.as_str()?))?;
     }
     charge(None)?;
+    let mut walk_bytes = WALK_HASH_BYTES;
     let mut q = tx.prepare("SELECT k.project,k.path,t.closure_paths,t.updated_by,p.key
         FROM test_file_keys k LEFT JOIN test_files t USING(project,path)
         LEFT JOIN test_file_keys p ON p.worktree_id=t.updated_by AND p.project=t.project AND p.path=t.path
@@ -77,7 +70,8 @@ pub(super) fn witness(
     let mut rows = q.query([wt])?;
     while let Some(row) = rows.next()? {
         for i in 0..5 {
-            charge(row.get_ref(i)?.as_str_or_null()?)?;
+            let bytes = if i == 2 { &mut walk_bytes } else { &mut left };
+            hash_text(&mut hash, bytes, row.get_ref(i)?.as_str_or_null()?)?;
         }
     }
     Ok(Some(hex(&hash.finalize())))

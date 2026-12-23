@@ -1,0 +1,10 @@
+file:///home/user/bench/paired-cell.mjs:226
+  if (cell.errors.length) throw Error(cell.errors.join("; "));
+                                ^
+
+Error: wt1: wrong or late broad 23; wt2: wrong or late broad 23; wt4: missing recovery delivery 19; wt4: missed fix 19; wt5: wrong or late broad 23
+    at pairedCell (file:///home/user/bench/paired-cell.mjs:226:33)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async file:///home/user/bench/run-cell.mjs:150:3
+
+Node.js v26.13.0

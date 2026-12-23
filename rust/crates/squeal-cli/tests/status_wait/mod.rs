@@ -1,4 +1,9 @@
+mod boundary;
 mod guard;
+mod movement;
+mod pace;
+mod readers;
+mod relay;
 mod remote;
 use std::process::Command;
 
@@ -114,6 +119,13 @@ fn named_wait_then_snapshot_and_stopped_store() {
     let pass = r.status(&["--wait", "10000", "x.test.mjs"], 0);
     assert_eq!(pass["selection"], pass["wait"]);
     assert_eq!(pass["selection"]["result"], "pass");
+    let plain = r.status(&[], 0);
+    assert_eq!(plain["daemon"]["state"], "alive");
+    assert!(plain["daemon"]["lastHeartbeatAt"].as_i64().is_some());
+    assert_ne!(plain["outstanding"][0]["standing"]["kind"], "no-daemon");
+    let full = r.run(&["status", "--full"], 0);
+    assert!(full.contains("Daemon: running"), "{full}");
+    assert!(!full.contains("No daemon is running"), "{full}");
     let snapshot = r.status(&["."], 0);
     assert_eq!(snapshot["selection"], snapshot["named"]);
     assert_eq!(snapshot["selection"]["paths"][0]["kind"], "directory");
@@ -123,6 +135,7 @@ fn named_wait_then_snapshot_and_stopped_store() {
     assert_eq!(mixed["selection"]["reason"], "unmatched");
     r.stop();
     assert!(child.wait().unwrap().success());
+    assert_eq!(r.status(&[], 0)["daemon"]["state"], "down");
     let old = r.status(&["--wait=20", "x.test.mjs"], 3);
     assert_eq!(old["selection"]["reason"], "no-daemon");
     assert_eq!(old["selection"]["testFiles"][0]["verdict"], "pass");

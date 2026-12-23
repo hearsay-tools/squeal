@@ -31,6 +31,9 @@ mod details;
 mod focus;
 pub(crate) mod live;
 mod named;
+mod pace;
+mod phases;
+mod promote;
 mod records;
 mod report;
 mod selection;
@@ -45,6 +48,16 @@ use squeal_states::model::Validity;
 use std::{path::Path, time::Instant};
 
 const SETTLE: Duration = Duration::from_millis(750);
+
+/// One bounded, read-only probe. Plain status must not wait for registration,
+/// reconcile edits or wake a dormant pool just to report presence.
+pub(super) fn heartbeat(cwd: &Path) -> Option<i64> {
+    let end = Instant::now() + SETTLE;
+    let root = squeal_store::layout::find_worktree_root(cwd)?;
+    let (live, _) = Live::connect(&root, false, end).ok()?;
+    live.checkpoint(Checkpoint::default(), end).ok()?["heartbeat"].as_i64()
+}
+
 fn list(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }
@@ -86,17 +99,22 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     };
     // A listener can be up before its writer has initialized the v1 stores.
     // Give that registration time to finish before opening any read transaction.
-    let live = Live::discover(&root, end.min(start + SETTLE));
+    let live = Live::discover(&root, end);
     let mut asks = ask::Wait::default();
     let mut refreshed = false;
-    let mut wake_pending = opts.wait.is_some() && !opts.paths.is_empty();
-    if wake_pending
-        && let Some(l) = &live
-        && wake::dormant(&store, end)
-        && wake::relevant(&root, &store, end)
-    {
-        l.wake(end, io);
-        wake_pending = false;
+    let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
+    let mut wake_pending = named_wait;
+    let mut short_probe = false;
+    let mut pace = pace::Pace::new(opts.wait.is_some());
+    if named_wait && let Some(l) = &live {
+        match wake::dormant(&store, end) {
+            Some(true) if wake::relevant(&root, &store, end) => {
+                l.wake(end, io);
+                wake_pending = false;
+            }
+            Some(false) => (),
+            _ => short_probe = true,
+        }
     }
     let mut initial = if opts.paths.is_empty() {
         let first = snapshot::read(io, opts, None);
@@ -105,15 +123,20 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         None
     };
     loop {
-        // A registration still publishing its first remote summary gets a
-        // short first probe, so discovery cannot consume the wake budget.
-        let probe = if wake_pending && !refreshed {
-            SETTLE
+        let pass = Instant::now();
+        // Reserve time to recheck dormancy once at startup. A routed Refresh
+        // starts discovery over, so repeating the short probe (or the normal
+        // poll cap) can prevent even a healthy listing from ever finishing.
+        let by = if std::mem::take(&mut short_probe) {
+            end.min(Instant::now() + SETTLE)
+        } else if named_wait && !refreshed {
+            end
         } else {
-            Duration::from_secs(5)
+            end.min(Instant::now() + Duration::from_secs(5))
         };
-        let by = end.min(Instant::now() + probe);
+        let refreshing = !refreshed;
         let observation = live.as_ref().and_then(|l| l.status(!refreshed, by).ok());
+        let call = pass.elapsed();
         refreshed |= observation.is_some();
         let obs = observation.as_ref().unwrap_or(&Value::Null);
         let readers = live
@@ -123,7 +146,28 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .unwrap_or_default();
         // Bracket status with the inventory/state marker: publication can change
         // a result without advancing the workspace revision.
-        let selection = store.read(&readers, &mut asks);
+        let mut selection = store.read(&readers, &mut asks);
+        // Queued work lives in the clone's memory, not the stored row. Page
+        // the live phases only when a selected file is neither current nor
+        // stored as pending. A refused cut is no proof either way.
+        let mut pages = 0;
+        let mut phase_gap = false;
+        if named_wait
+            && refreshed
+            && yes(&obs["ready"])
+            && !yes(&obs["quiet"])
+            && !yes(&obs["conflict"])
+            && let (Ok(sel), Some(l)) = (&mut selection, &live)
+            && sel.needs_phases()
+        {
+            match l.phases(obs, by) {
+                Ok(p) => {
+                    pages = ((n(&obs["fileCount"]).max(1) + 1023) / 1024) as u32;
+                    sel.overlay(&p);
+                }
+                Err(_) => phase_gap = true,
+            }
+        }
         let before = live
             .as_ref()
             .filter(|_| observation.is_some())
@@ -168,20 +212,27 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 refreshed && yes(&obs["ready"]) && !yes(&obs["conflict"]) && !yes(&obs["quiet"])
             })
             .and_then(|l| l.checkpoint(Checkpoint::default(), by).ok());
-        let synced = proof.as_ref().is_some_and(|p| {
-            before.as_ref().is_some_and(|b| same_cut(b, p))
-                && !yes(&obs["problem"])
-                && !yes(&obs["unsatisfiable"])
+        // This pass's own cut, unmoved from its status call to its proof.
+        let still = proof.as_ref().zip(before.as_ref()).map(|(p, b)| {
+            same_cut(b, p)
                 && p["revision"] == status["revision"]
                 && p["revision"] == obs["revision"]
-                && p["total"] == obs["fileCount"]
-                && selected.agrees(p)
-                && selected
-                    .files
-                    .iter()
-                    .all(|f| p["revision"] == f.row.revision)
-                && store.unchanged(&selected)
         });
+        let checked = still == Some(true)
+            && proof.as_ref().is_some_and(|p| {
+                !phase_gap
+                    && !yes(&obs["problem"])
+                    && !yes(&obs["unsatisfiable"])
+                    && p["total"] == obs["fileCount"]
+                    && selected.agrees(p)
+                    && selected
+                        .files
+                        .iter()
+                        .all(|f| p["revision"] == f.row.revision)
+            });
+        let synced = checked && store.unchanged(&selected);
+        // Moved under the pass: no proof either way, so worth one recheck.
+        let moved = still == Some(false) || (checked && !synced);
         let transitions = if opts.paths.is_empty() {
             let failures = report::failures(&status);
             let first = initial.get_or_insert_with(|| failures.clone());
@@ -239,16 +290,33 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 }
             }
         }
-        let expired = Instant::now() >= end;
-        // Preserve the last confirmed pending cut at the deadline. Starting a
-        // new RPC with zero budget would replace it with an unsynced snapshot.
-        let last_poll = outcome.is_none()
-            && synced
-            && end.saturating_duration_since(Instant::now()) <= Duration::from_millis(60);
-        if last_poll {
-            std::thread::sleep(end.saturating_duration_since(Instant::now()));
-        }
-        if outcome.is_some() || expired || last_poll {
+        // Each phase page costs the owner a projection: poll in proportion.
+        // Every pass that does not end the wait is paced, confirmed or not.
+        let base = Duration::from_millis(60 * u64::from(pages.max(1)));
+        let left = end.saturating_duration_since(Instant::now());
+        let spent = pace::Spent {
+            pass: pass.elapsed(),
+            call,
+            refresh: refreshing,
+            moved,
+        };
+        let next = match outcome {
+            Some(_) => pace::Next::End(Duration::ZERO),
+            None => pace.next(left, base, spent),
+        };
+        // Keep this cut to the deadline rather than start a pass without
+        // budget: it would replace the cut with an unsynced snapshot. A CLI
+        // can wake later than planned, so check the time actually left.
+        let rest = match next {
+            pace::Next::Pass(pause) => {
+                std::thread::sleep(pause);
+                let left = end.saturating_duration_since(Instant::now());
+                (!pace::may_start(left)).then_some(left)
+            }
+            pace::Next::End(rest) => Some(rest),
+        };
+        if let Some(rest) = rest {
+            std::thread::sleep(rest);
             return report::print(
                 Answer {
                     status,
@@ -263,9 +331,6 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 io,
             );
         }
-        std::thread::sleep(
-            Duration::from_millis(60).min(end.saturating_duration_since(Instant::now())),
-        );
     }
 }
 

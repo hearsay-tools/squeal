@@ -7,6 +7,7 @@ use queue::Queue;
 use squeal_presence::host;
 use squeal_states::reads::runs_in_flight;
 use squeal_store::Snapshot;
+use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 // Like gate history, use the larger of the file duration and the sum of
@@ -72,7 +73,9 @@ fn factor(load: Option<f64>, cpus: i64) -> Option<f64> {
     let n = (load? / cpus.max(1) as f64 * 100.).round() / 100.;
     (n > 1.).then_some(n)
 }
-pub(super) fn both(c: &Call, at: &Queue, now: &Queue, ms: i64) -> Value {
+/// Both sides' estimates. Settings Rust refuses to read give none, and in text one line on
+/// `err` says why; JSON keeps its shape (`"estimate": null`) and says nothing more.
+pub(super) fn both(c: &Call, at: &Queue, now: &Queue, ms: i64, err: &mut dyn Write) -> Value {
     let queues = [at, now];
     let files = queues.map(|q| {
         let mut pending: Vec<_> = q
@@ -100,7 +103,15 @@ pub(super) fn both(c: &Call, at: &Queue, now: &Queue, ms: i64) -> Value {
         .unwrap_or_default();
     let ids = [commit.as_str(), &c.own];
     let load = host::host_load();
-    let widths = pool::widths(c, load.cpus, ids, [files[0].len(), files[1].len()]);
+    let widths = match pool::widths(c, load.cpus, ids, [files[0].len(), files[1].len()]) {
+        Ok(widths) => widths,
+        Err(e) => {
+            if !c.args.json {
+                let _ = writeln!(err, "squeal status --at: no time estimate: {e}");
+            }
+            return Value::Null;
+        }
+    };
     let factor = factor(load.one_minute, load.cpus);
     squeal_store::read(&c.store, StoreKind::Main, |db| {
         let mut work = [0, 1].map(|i| {

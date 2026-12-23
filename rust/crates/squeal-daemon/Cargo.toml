@@ -35,6 +35,8 @@ squeal-keys = { path = "../squeal-keys" }
 squeal-policy = { path = "../squeal-policy" }
 squeal-states = { path = "../squeal-states" }
 squeal-presence = { path = "../squeal-presence" }
+# The clone's one tree and host CPU window for the host pool (032-375).
+squeal-ps = { path = "../squeal-ps" }
 squeal-text = { path = "../squeal-text" }
 # Resolve the selected worktree TZ before projecting hook clock text.
 squeal-zone = { path = "../squeal-zone" }

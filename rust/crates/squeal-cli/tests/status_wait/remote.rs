@@ -1,35 +1,7 @@
 use super::*;
-use squeal_json::{array, object, to_string};
-use std::os::unix::fs::PermissionsExt;
 
-fn dormant() -> Repo {
-    let r = Repo::new();
-    let config = r.home.join(".config/squeal");
-    fs::create_dir_all(&config).unwrap();
-    let remote = object! {
-        "target"=>"fake", "start"=>"on-demand", "runners"=>array!["node-test"],
-        "lanes"=>"all", "planning"=>"local", "whenLost"=>"not-run",
-        "diskCheck"=>object!{"enabled"=>false}
-    };
-    let settings = object! {"repositories"=>object!{r.root.to_str().unwrap()=>remote}};
-    fs::write(config.join("pools.json"), to_string(&settings)).unwrap();
-    let ssh = r.home.join("ssh");
-    fs::write(
-        &ssh,
-        r#"#!/bin/sh
-set -eu
-for cmd; do :; done
-printf '%s\n' "$cmd" >> "$HOME/ssh.log"
-HOME="$HOME/there"
-export HOME
-mkdir -p "$HOME"
-cd "$HOME"
-exec sh -c "$cmd"
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o700)).unwrap();
-    let path = squeal_worktree::path_first(&ssh, std::env::var_os("PATH").as_deref()).unwrap();
+fn dormant(r: Repo, planning: &str) -> Repo {
+    let path = crate::daemon::remote::configure(&r.root, &r.home, planning);
     let started = r
         .cmd(env!("CARGO_BIN_EXE_squeal"))
         .env("PATH", path)
@@ -42,7 +14,7 @@ exec sh -c "$cmd"
 
 #[test]
 fn a_cold_named_wait_wakes_before_discovery() {
-    let r = dormant();
+    let r = dormant(Repo::new(), "local");
     let verdict = r.status(&["--wait=15000", "x.test.mjs"], 0);
     assert!(r.home.join("ssh.log").exists());
     assert_eq!(verdict["selection"]["result"], "pass");
@@ -50,10 +22,50 @@ fn a_cold_named_wait_wakes_before_discovery() {
 }
 
 #[test]
+fn an_awake_remote_gets_time_to_confirm_a_stored_result() {
+    let r = guard::configure_lookup();
+    fs::write(r.home.join("slow-list"), "").unwrap();
+    let r = dormant(r, "remote");
+    let file = r.root.join("x.test.mjs");
+    fs::write(
+        &file,
+        "import test from 'node:test'; test('edit',()=>{throw Error('broken')});",
+    )
+    .unwrap();
+    let fail = r.status(&["--wait=15000", "x.test.mjs"], 1);
+    assert_eq!(fail["selection"]["result"], "fail");
+    fs::write(&file, "import test from 'node:test'; test('edit',()=>{});").unwrap();
+    let pass = r.status(&["--wait=15000", "x.test.mjs"], 0);
+    assert_eq!(pass["selection"]["result"], "pass");
+    assert!(pass["revision"].as_i64().unwrap() > fail["revision"].as_i64().unwrap());
+
+    // A compact read compares the saved publication with disk. It should
+    // not need another full routed walk, even with a long deadline.
+    let listings = r.home.join("listings");
+    let before = fs::metadata(&listings).unwrap().len();
+    let text = r.run(&["status", "--wait=10000", "--full", "x.test.mjs"], 0);
+    assert_eq!(fs::metadata(listings).unwrap().len(), before);
+    assert!(text.contains("each with a current result"), "{text}");
+    assert!(!text.contains("no verdict"), "{text}");
+
+    // The stored pass alone is still insufficient if the real deadline wins.
+    fs::write(
+        &file,
+        "import test from 'node:test'; test('new',()=>{throw Error('new')});",
+    )
+    .unwrap();
+    let short = r.status(&["--wait=250", "x.test.mjs"], 3);
+    assert_eq!(short["selection"]["outcome"], "timeout");
+    assert_eq!(short["selection"]["result"], "none");
+}
+
+#[test]
 fn snapshots_and_unrelated_paths_leave_the_remote_dormant() {
-    let r = dormant();
+    let r = dormant(Repo::new(), "local");
     let log = r.home.join("ssh.log");
-    r.status(&[], 0);
+    let plain = r.status(&[], 0);
+    assert_eq!(plain["daemon"]["state"], "alive");
+    assert_eq!(plain["outstanding"][0]["standing"]["kind"], "listing");
     let snapshot = r.status(&["x.test.mjs"], 3);
     assert_eq!(snapshot["remoteState"], "dormant");
     assert_eq!(snapshot["testFilesListed"].as_bool(), Some(false));

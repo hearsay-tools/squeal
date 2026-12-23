@@ -1,5 +1,5 @@
 //! Read and format one snapshot. Never read a second time just to print `--full`.
-use super::{Io, Options, insert};
+use super::{Io, Options};
 use crate::{
     VERSION,
     status::{pinned_node, wall_ms},
@@ -25,22 +25,8 @@ pub(super) fn read(io: &Io<'_>, opts: &Options, owner: Option<&Value>) -> Value 
     } else {
         ImportsDetail::Newest
     };
-    let mut snapshot = squeal_status::status_json(&request, imports).0;
-    // The pinned owner supplies a wall-clock heartbeat. The legacy row has
-    // none, so its synthetic no-daemon standing no longer applies.
-    if let Some(at) = owner.and_then(|sample| sample["heartbeat"].as_i64())
-        && super::yes(&snapshot["available"])
-    {
-        insert(
-            &mut snapshot,
-            "daemon",
-            squeal_json::object! {"state"=>"alive","lastHeartbeatAt"=>at},
-        );
-        if snapshot["outstanding"][0]["standing"]["kind"] == "no-daemon" {
-            insert(&mut snapshot, "outstanding", Value::Array(vec![]));
-        }
-    }
-    snapshot
+    let heartbeat = owner.and_then(|sample| sample["heartbeat"].as_i64());
+    squeal_status::status_json_with_heartbeat(&request, imports, heartbeat).0
 }
 
 pub(super) fn render(io: &Io<'_>, status: &Value, opts: &Options, command: &JsString) -> String {

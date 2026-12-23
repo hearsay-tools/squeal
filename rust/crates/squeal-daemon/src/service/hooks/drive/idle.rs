@@ -1,5 +1,6 @@
 //! End without a Stop handoff, or drive one cancellable idle observation.
 mod history;
+mod js;
 mod wake;
 use super::*;
 use crate::{
@@ -22,7 +23,10 @@ use std::io;
 
 pub(super) fn run<'a>(ctx: &mut Live<'a>, step: Step<'a>) -> Result<Reply> {
     match step.prepare().event {
-        Event::Wait { .. } if ctx.history.is_some() => Err(Refusal::Unavailable),
+        Event::Wait { timeout_ms } if ctx.history.is_some() => match step.entry().harness {
+            Harness::Pi | Harness::OpenCode => js::wait(ctx, step, timeout_ms),
+            _ => Err(Refusal::Unavailable),
+        },
         Event::Wait { timeout_ms } => wait(ctx, step, timeout_ms),
         _ => end_turn(ctx, step),
     }

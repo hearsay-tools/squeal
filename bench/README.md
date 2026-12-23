@@ -16,6 +16,8 @@ bench/boat-run.sh --ref squeal--v0.1.572 --ref origin/main --cells ref --repeat 
 
 Run only on boat.dev through `boat-run.sh`, not on a shared host or the lab VM.
 
+`beta-check/` is separate: it checks a built beta on a disposable clone of the Cezar repository, not performance ([README](beta-check/README.md)).
+
 ## Private Rust comparison (squeal-pair/1)
 
 ```sh
@@ -28,6 +30,8 @@ bench/boat-run.sh --ref ace84ed8f3 --rust . --profile oxlint --cells size-l --st
 `--profile default` uses the ordinary project. `--profile oxlint` adds Oxlint 1.90.0 over `src/**` without turning off complexity or coverage. An unscored `debugger;` edit and restoration must produce a real lint failure and recovery before the first session. Profiled cells use fresh copies at one canonical path and private homes. They exclude aged stores, churn and fast-forwards. The pair order reverses with each cell and repetition. Before each pair the driver budgets both legs, including long idle, using the slower of its estimate and observed pair times. A failed or time-limited run returns nonzero and keeps partial evidence. `--attach <id>` retrieves a detached run, including its `PARTIAL` marker and `run.log` on failure.
 
 `cell.json` records monotonic startup times in ms. Publication and first matching result are observation intervals from 200 ms store polls, not claimed commit instants. The comparison uses the upper bounds measured from each spawn and the slowest warm join. Peer keys must all come from the cold owner with no local executions. Oxlint preflight follows that proof. `samples.json` records sampled PID lifetimes and simultaneous clone PSS and RSS in bytes, excluding foreground calls. Peaks are sampled lower bounds. A missing rollup makes that observation unknown. Averages use known samples and record gaps. A process entirely between 100 ms ticks can be missed. Per-root memory divides the simultaneous total by the number of worktrees.
+
+For Rust startup only, `cell.json` records `startup[i].statsBusy` per worktree that entered settlement. This counts canonical Busy replies to passive Stats polls, including a refusal at bootstrap or on the second read, even if the leg fails. It is not a readiness count. Only a Busy from the already pinned Ready server permits one more tag 7 read on the same endpoint. Both reads share the original 5 s wall and monotonic deadlines, capped by the remaining 300 s settlement window. The owner and every registration must still match. No CLI call is replayed. Other refusals and all non-settle observations stay strict.
 
 `wt-3` automatically keeps the session processes alive for 420 s after the last Stop. `--post-stop-idle` requests this for other profiled cells. The +120 and +420 s records include the boundary sample, preceding interval averages, observed children, passive writer counters and database, WAL and row counts. No refresh runs in those intervals. The Rust leg reads `Stats` on the live clone socket, checking the same server and worktree registrations. Its last sample (`preStop`) precedes the first `squeal stop`; it does not include shutdown writes. Each stop must succeed and the clone and its children must exit. After shutdown the harness checks consistency and integrity on private closed-store copies, then times `impact --json` there, excluding copying. No `reach` fallback.
 

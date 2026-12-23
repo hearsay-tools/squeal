@@ -4,7 +4,7 @@ use squeal_wire::{BUNDLE_VERSION, HostStarted, RUNNER_HOST_PROTOCOL};
 use squeal_worktree::WorktreeEnv;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     io,
     path::Path,
     sync::Arc,
@@ -55,22 +55,27 @@ impl Producer {
     }
 
     pub(super) fn ci(&self) -> bool {
-        let var = |name: &str| self.env.vars().get(OsStr::new(name));
-        var("CI").is_some_and(|s| !s.is_empty() && s != "false")
-            || [
-                "GITHUB_ACTIONS",
-                "GITLAB_CI",
-                "CIRCLECI",
-                "BUILDKITE",
-                "TF_BUILD",
-                "JENKINS_URL",
-                "TEAMCITY_VERSION",
-                "BITBUCKET_COMMIT",
-                "DRONE_BUILD_EVENT",
-            ]
-            .iter()
-            .any(|n| var(n).is_some_and(|s| !s.is_empty()))
+        ci_mode(self.env.vars())
     }
+}
+
+/// The implicit environment input shared by result keys and hook admission.
+pub fn ci_mode(vars: &BTreeMap<OsString, OsString>) -> bool {
+    let var = |name: &str| vars.get(OsStr::new(name));
+    var("CI").is_some_and(|s| !s.is_empty() && s != "false")
+        || [
+            "GITHUB_ACTIONS",
+            "GITLAB_CI",
+            "CIRCLECI",
+            "BUILDKITE",
+            "TF_BUILD",
+            "JENKINS_URL",
+            "TEAMCITY_VERSION",
+            "BITBUCKET_COMMIT",
+            "DRONE_BUILD_EVENT",
+        ]
+        .iter()
+        .any(|n| var(n).is_some_and(|s| !s.is_empty()))
 }
 
 /// The producer, not the test project's runnerVersion or the daemon's PATH (D14).

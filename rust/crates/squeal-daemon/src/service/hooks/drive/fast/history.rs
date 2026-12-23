@@ -140,10 +140,12 @@ pub(in crate::service) fn run(
     let (Action::Prepare(p), Prior::Expected(stamp)) = (&hook.action, prior) else {
         return Err(Refusal::Invalid);
     };
+    // Pi's settle is its Stop (032-384, tag 18 only).
     if !matches!(
         p.event,
         Event::Stop { guarded: false, .. } | Event::SubagentStop { .. }
-    ) {
+    ) && !(hook.harness == Harness::Pi && p.event == Event::Settle)
+    {
         return Err(Refusal::Invalid);
     }
     let mut step = match &progress {

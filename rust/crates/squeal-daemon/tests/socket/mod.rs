@@ -68,7 +68,11 @@ impl Handler for Service {
             | Request::Checkpoint { .. }
             | Request::HookLifecycle { .. }
             | Request::HookOpen { .. }
-            | Request::Native { .. } => Err(Refusal::Unavailable),
+            | Request::Native { .. }
+            | Request::Intend { .. }
+            | Request::Bind { .. }
+            | Request::HistoryHook { .. }
+            | Request::PinnedOpen { .. } => Err(Refusal::Unavailable),
             Request::Shutdown => Ok(object! {}),
         }
     }

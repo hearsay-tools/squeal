@@ -1,0 +1,4865 @@
+{
+  "no-tree": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 6,
+      "held": [0, 1, 2, 3, 4, 5],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":10,\"grant\":6,\"since\":null,\"project\":null,\"background\":6}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4, 5],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":10,\"grant\":6,\"since\":null,\"project\":null,\"background\":6}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0, 1, 2, 3, 4, 5],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":10,\"grant\":6,\"since\":null,\"project\":null,\"background\":6}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4, 5],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1, 2, 3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 2,
+      "held": [0, 1, 2, 3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [1, 2, 3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [2, 3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [4, 5, 6],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [5, 6],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [6],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 3,
+      "held": [0, 1, 2],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":10,\"grant\":3,\"since\":null,\"project\":null,\"background\":3}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "tree-no-host": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":1,\"since\":1800000000000,\"project\":null,\"cores\":1,\"background\":1}",
+          "gate": {
+            "busyCores": 5.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [2, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":6,\"grant\":1,\"since\":1800000000000,\"project\":null,\"cores\":1,\"background\":1}",
+          "gate": {
+            "busyCores": 6.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "ceiling",
+          "ticking": true,
+          "reads": [2, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":6,\"grant\":1,\"since\":1800000000000,\"project\":null,\"cores\":1,\"background\":1}",
+          "gate": {
+            "busyCores": 6.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "ceiling",
+          "ticking": true,
+          "reads": [2, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":5,\"grant\":1,\"since\":1800000000000,\"project\":null,\"cores\":1,\"background\":1}",
+          "gate": {
+            "busyCores": 8.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "ceiling",
+          "ticking": true,
+          "reads": [2, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 8.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [2, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 8.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [2, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 2,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":2,\"since\":null,\"project\":null,\"cores\":2,\"background\":2}",
+          "gate": {
+            "busyCores": 5.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 0, 2],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":2,\"since\":1800000003000,\"project\":null,\"cores\":2,\"background\":2}",
+          "gate": {
+            "busyCores": 7.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "ceiling",
+          "ticking": true,
+          "reads": [3, 0, 2],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":2,\"since\":1800000003000,\"project\":null,\"cores\":2,\"background\":2}",
+          "gate": {
+            "busyCores": 7.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "ceiling",
+          "ticking": true,
+          "reads": [4, 0, 2],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":2,\"since\":1800000003000,\"project\":null,\"cores\":2,\"background\":2}",
+          "gate": {
+            "busyCores": 7.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "ceiling",
+          "ticking": true,
+          "reads": [4, 0, 2],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":2,\"since\":1800000003000,\"project\":null,\"cores\":3.25,\"background\":2}",
+          "gate": {
+            "busyCores": 7.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "ceiling",
+          "ticking": true,
+          "reads": [5, 0, 2],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":5,\"grant\":2,\"since\":1800000003000,\"project\":null,\"cores\":3.25,\"background\":2}",
+          "gate": {
+            "busyCores": 8.75,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": "ceiling",
+          "ticking": true,
+          "reads": [5, 0, 2],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "tree-and-host": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 1, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 1, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":0,\"since\":1800000001000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 7,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [2, 2, 0],
+          "log": [
+            "the background ceiling refused a backlog tier: 7 busy CPUs, ceiling 6 (0.75 of 8 CPUs)"
+          ]
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":0,\"since\":1800000001000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 7,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [2, 2, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":0,\"since\":1800000001000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 7,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [2, 2, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":0,\"since\":1800000001000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 7,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [3, 3, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":0,\"since\":1800000001000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 7,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [3, 3, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": "no lease",
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":0,\"since\":1800000001000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 7,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [3, 3, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":0,\"since\":1800000001000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 7,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [3, 3, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":1,\"since\":null,\"project\":null,\"cores\":1,\"background\":1}",
+          "gate": {
+            "busyCores": 2.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [5, 5, 1],
+          "log": ["the background ceiling let a backlog tier start after 4 s and 4 refused looks"]
+        }
+      ]
+    },
+    {
+      "result": 2,
+      "held": [0, 1, 2],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":3,\"since\":null,\"project\":null,\"cores\":3,\"background\":3}",
+          "gate": {
+            "busyCores": 3.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [6, 6, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0, 1, 2, 3],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":5,\"grant\":4,\"since\":1800000041000,\"project\":null,\"cores\":4,\"background\":4}",
+          "gate": {
+            "busyCores": 5.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [7, 7, 1],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "episode-quiet-gap": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 1, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 1, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":0,\"since\":1800000001000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 9,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [2, 2, 0],
+          "log": [
+            "the background ceiling refused a backlog tier: 9 busy CPUs, ceiling 6 (0.75 of 8 CPUs)"
+          ]
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":0,\"since\":1800000001000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 9,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [3, 3, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":0,\"since\":1800000001000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 9,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [3, 3, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":0,\"since\":1800000040000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 9,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [4, 4, 0],
+          "log": [
+            "the background ceiling refused a backlog tier: 9 busy CPUs, ceiling 6 (0.75 of 8 CPUs)"
+          ]
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":0,\"since\":1800000040000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 9,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [4, 4, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":0,\"since\":1800000040000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 9,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [4, 4, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":0,\"since\":1800000040000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 9,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [5, 5, 0],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "checkpoint-vs-backlog": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 1, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 1, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 1, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 6.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 3
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [2, 2, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 6.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 3
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [2, 2, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":7,\"grant\":1,\"since\":1800000001000,\"project\":null,\"cores\":1,\"background\":0}",
+          "gate": {
+            "busyCores": 6.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 3
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 3, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":14,\"grant\":1,\"since\":1800000001000,\"project\":null,\"cores\":1,\"background\":0}",
+          "gate": {
+            "busyCores": 7.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 3
+          },
+          "refusal": "ceiling",
+          "ticking": true,
+          "reads": [3, 3, 1],
+          "log": [
+            "the background ceiling refused a backlog tier: 7.5 busy CPUs, ceiling 6 (0.75 of 8 CPUs)"
+          ]
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 7.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 3
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [3, 3, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000001000,\"project\":null,\"least\":2,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 6.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 3
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [4, 4, 1],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "quiet-demand": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":6,\"grant\":0,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":6,\"grant\":0,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":6,\"grant\":0,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 4,
+      "held": [0, 1, 2, 3],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":6,\"grant\":0,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":8,\"grant\":4,\"since\":null,\"project\":null,\"background\":4}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":6,\"grant\":0,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":0,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 5,
+      "held": [0, 1, 2, 3, 4],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":0,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":8,\"grant\":5,\"since\":null,\"project\":null,\"background\":5}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 3,
+      "held": [0, 1, 2, 3, 4, 5, 6, 7],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":6,\"grant\":3,\"since\":1800000038000,\"project\":null,\"background\":3}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 5
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":8,\"grant\":5,\"since\":null,\"project\":null,\"background\":5}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4, 5, 6, 7],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":8,\"grant\":3,\"since\":1800000038000,\"project\":null,\"background\":3}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 5
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":8,\"grant\":5,\"since\":null,\"project\":null,\"background\":5}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000038000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 5
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":8,\"grant\":5,\"since\":null,\"project\":null,\"background\":5}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":0,\"grant\":0,\"since\":1800000038000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 5
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":8,\"grant\":5,\"since\":null,\"project\":null,\"background\":5}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000038000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 5
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":8,\"grant\":5,\"since\":null,\"project\":null,\"background\":5}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 5
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":8,\"grant\":5,\"since\":null,\"project\":null,\"background\":5}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 9,
+            "hostSlots": 8,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "ties-and-reserve": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":1,\"since\":null,\"project\":null,\"background\":1}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "slow-lane": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":1,\"since\":null,\"project\":null,\"background\":1}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":1,\"since\":null,\"project\":null,\"background\":1}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":8,\"grant\":1,\"since\":null,\"project\":null,\"background\":1}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": "share",
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":8,\"grant\":1,\"since\":null,\"project\":null,\"background\":1}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": "share",
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": "share",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":1,\"since\":null,\"project\":null,\"background\":1}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "minima-reserve-closes-all": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000001000,\"project\":null,\"least\":2,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000001000,\"project\":null,\"least\":2,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000001000,\"project\":null,\"least\":2,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 2,
+      "held": [0, 1, 2],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":2,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 4,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "raise-to-least": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000000000,\"project\":null,\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000000000,\"project\":null,\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000000000,\"project\":null,\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 3,
+      "held": [0, 1, 2],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":3,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "project-cap-below-least": [
+    {
+      "result": 3,
+      "held": [0, 1, 2],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":5,\"grant\":3,\"since\":null,\"project\":{\"id\":\"/r\",\"slots\":3},\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":2,\"since\":null,\"project\":{\"id\":\"/r\",\"slots\":3},\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":2,\"since\":null,\"project\":{\"id\":\"/r\",\"slots\":3},\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":4,\"grant\":0,\"since\":1800000002000,\"project\":{\"id\":\"/r\",\"slots\":3},\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0, 1, 2],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":2,\"since\":null,\"project\":{\"id\":\"/r\",\"slots\":3},\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":1,\"grant\":1,\"since\":null,\"project\":{\"id\":\"/r\",\"slots\":3},\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [2],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":1,\"grant\":1,\"since\":null,\"project\":{\"id\":\"/r\",\"slots\":3},\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [2],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":5,\"grant\":1,\"since\":1800000003000,\"project\":{\"id\":\"/r\",\"slots\":3},\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [2],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":5,\"grant\":1,\"since\":1800000003000,\"project\":{\"id\":\"/r\",\"slots\":3},\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0, 2],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":1,\"since\":null,\"project\":{\"id\":\"/r\",\"slots\":3},\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 4
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":5,\"grant\":1,\"since\":1800000003000,\"project\":{\"id\":\"/r\",\"slots\":3},\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "grant-shrink": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 4,
+      "held": [0, 1, 2, 3],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":4,\"since\":null,\"project\":null,\"cores\":4,\"background\":0}",
+          "gate": {
+            "busyCores": 0,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [2, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":2,\"since\":null,\"project\":null,\"cores\":2,\"background\":0}",
+          "gate": {
+            "busyCores": 0,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 0, 2],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":2,\"since\":null,\"project\":null,\"cores\":2,\"background\":0}",
+          "gate": {
+            "busyCores": 0,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 0, 2],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":2,\"since\":null,\"project\":null,\"cores\":2,\"background\":0}",
+          "gate": {
+            "busyCores": 0,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 0, 2],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":2,\"since\":null,\"project\":null,\"cores\":2.5,\"background\":0}",
+          "gate": {
+            "busyCores": 0,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [4, 0, 2],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 2,
+      "held": [0, 1, 2, 3],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":5,\"grant\":4,\"since\":null,\"project\":null,\"cores\":2.5,\"background\":0}",
+          "gate": {
+            "busyCores": 2.5,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [4, 0, 2],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [2, 3],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":2,\"since\":null,\"project\":null,\"cores\":2,\"background\":0}",
+          "gate": {
+            "busyCores": 2.5,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [5, 0, 3],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 2.5,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [5, 0, 3],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 2.5,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [5, 0, 3],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "missing-fields": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 3,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 2.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 3
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 2,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 2.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 3
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 2,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":7,\"grant\":2,\"since\":null,\"project\":null,\"cores\":2,\"background\":2}",
+          "gate": {
+            "busyCores": 2.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 3
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [2, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 2,
+      "held": [0, 1, 2, 3],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":10,\"grant\":4,\"since\":null,\"project\":null,\"cores\":4,\"background\":2}",
+          "gate": {
+            "busyCores": 4.5,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 3
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [2, 0, 1],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "floor-rotation": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 1, 0],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 1, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 1, 0],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 1, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":1,\"since\":null,\"project\":null,\"cores\":1,\"background\":1}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 3, 1],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 1, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":1,\"since\":null,\"project\":null,\"cores\":1,\"background\":1}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 3, 1],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":0,\"since\":1800000001000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [2, 2, 0],
+          "log": [
+            "the background ceiling refused a backlog tier: 5 busy CPUs, ceiling 2 (0.5 of 4 CPUs)"
+          ]
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":1,\"since\":null,\"project\":null,\"cores\":1,\"background\":1}",
+          "gate": {
+            "busyCores": 6,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": "share",
+          "ticking": true,
+          "reads": [4, 4, 1],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":0,\"since\":1800000001000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [2, 2, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 6,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": "share",
+          "ticking": false,
+          "reads": [4, 4, 1],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":0,\"since\":1800000001000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [2, 2, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 6,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": "share",
+          "ticking": false,
+          "reads": [4, 4, 1],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":1,\"since\":null,\"project\":null,\"cores\":1,\"background\":1}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [4, 4, 1],
+          "log": ["the background ceiling let a backlog tier start after 2 s and 1 refused look"]
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000003000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [5, 5, 1],
+          "log": [
+            "the background ceiling refused a backlog tier: 5 busy CPUs, ceiling 2 (0.5 of 4 CPUs)"
+          ]
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":1,\"since\":null,\"project\":null,\"cores\":1,\"background\":1}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [4, 4, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000003000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [5, 5, 1],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [4, 4, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":1,\"since\":null,\"project\":null,\"cores\":1,\"background\":1}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [7, 7, 2],
+          "log": ["the background ceiling let a backlog tier start after 1 s and 1 refused look"]
+        },
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [4, 4, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":1,\"since\":null,\"project\":null,\"cores\":1,\"background\":1}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [7, 7, 2],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":0,\"since\":1800000004000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [5, 5, 1],
+          "log": [
+            "the background ceiling refused a backlog tier: 5 busy CPUs, ceiling 2 (0.5 of 4 CPUs)"
+          ]
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [7, 7, 2],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":0,\"since\":1800000004000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [5, 5, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [7, 7, 2],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":1,\"since\":null,\"project\":null,\"cores\":1,\"background\":1}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [7, 7, 2],
+          "log": ["the background ceiling let a backlog tier start after 1 s and 1 refused look"]
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000005000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 1
+          },
+          "refusal": "ceiling",
+          "ticking": false,
+          "reads": [8, 8, 2],
+          "log": [
+            "the background ceiling refused a backlog tier: 5 busy CPUs, ceiling 2 (0.5 of 4 CPUs)"
+          ]
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":1,\"since\":null,\"project\":null,\"cores\":1,\"background\":1}",
+          "gate": {
+            "busyCores": 5,
+            "cpus": 4,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [7, 7, 2],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "no-starvation": [
+    {
+      "result": 2,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":2,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":2,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":0,\"since\":1800000001000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 2
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":2,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":0,\"since\":1800000001000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 2
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"c\",\"want\":1,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 2
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":1,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":0,\"since\":1800000001000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 2
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"c\",\"want\":1,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 2
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":1,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":0,\"since\":1800000001000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 2
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"c\",\"want\":1,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 1
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":1,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":1,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 1
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"c\",\"want\":1,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 1
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [1],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":1,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 1
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"c\",\"want\":1,\"grant\":0,\"since\":1800000002000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 1
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":2,\"grant\":1,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 1
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"c\",\"want\":1,\"grant\":1,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 1
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":4,\"grant\":1,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 1
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"c\",\"want\":1,\"grant\":1,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 1
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":4,\"grant\":1,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 1
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"c\",\"want\":2,\"grant\":1,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 1
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":4,\"grant\":1,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 1
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"c\",\"want\":2,\"grant\":1,\"since\":1800000040000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "publication-error": [
+    {
+      "result": null,
+      "held": [0],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":0,\"since\":1800000000000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":0,\"since\":1800000000000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": "error",
+      "held": [1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":0,\"since\":1800000000000,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":1,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": "error",
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":1,\"grant\":1,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 2,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "edit-and-forget": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4, 5],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1, 2, 3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000000000,\"project\":null,\"cores\":0,\"background\":0}",
+          "gate": {
+            "busyCores": 0,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000000000,\"project\":null,\"cores\":2,\"background\":0}",
+          "gate": {
+            "busyCores": 0,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [2, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000000000,\"project\":null,\"cores\":1.25,\"background\":0}",
+          "gate": {
+            "busyCores": 0,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":2,\"grant\":0,\"since\":1800000000000,\"project\":null,\"cores\":1,\"background\":0}",
+          "gate": {
+            "busyCores": 0,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [4, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":0.5,\"background\":0}",
+          "gate": {
+            "busyCores": 0,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [5, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":0.5,\"background\":0}",
+          "gate": {
+            "busyCores": 0,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [6, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 0,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [6, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4, 5, 6],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": 0,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [6, 0, 1],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "sibling-split": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":3,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": true,
+          "reads": [2, 0, 1],
+          "log": []
+        },
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [1, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":3,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": true,
+          "reads": [2, 0, 1],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":3,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": true,
+          "reads": [2, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":2,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 0, 1],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":3,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": true,
+          "reads": [2, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":2,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 0, 1],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":2,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 2,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":2,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 0, 1],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":4,\"grant\":2,\"since\":1800000011000,\"project\":null,\"cores\":2,\"background\":2}",
+          "gate": {
+            "busyCores": 4,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 0, 1],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 3,
+      "held": [0, 1, 2, 3, 4],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":0,\"grant\":0,\"since\":null,\"project\":null,\"cores\":2,\"background\":0}",
+          "gate": null,
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 0, 1],
+          "log": []
+        },
+        {
+          "mark": "{\"v\":1,\"id\":\"b\",\"want\":8,\"grant\":5,\"since\":1800000011000,\"project\":null,\"cores\":2,\"background\":2}",
+          "gate": {
+            "busyCores": 4,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [3, 0, 1],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "slow-after-fast": [
+    {
+      "result": null,
+      "held": [0],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1, 2],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":0,\"since\":1800000000000,\"project\":null,\"slow\":true,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [1, 2],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":0,\"since\":1800000000000,\"project\":null,\"slow\":true,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [2],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":0,\"since\":1800000000000,\"project\":null,\"slow\":true,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":0,\"since\":1800000000000,\"project\":null,\"slow\":true,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":0,\"since\":1800000000000,\"project\":null,\"slow\":true,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": "queue",
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":1,\"since\":null,\"project\":null,\"background\":1}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":1,\"since\":null,\"project\":null,\"background\":1}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 3,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "raise-senior-to-least": [
+    {
+      "result": null,
+      "held": [0],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0, 1, 2, 3, 4, 5],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 0,
+      "held": [0, 1, 2, 3, 4, 5],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000000000,\"project\":null,\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [1, 2, 3, 4, 5],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000000000,\"project\":null,\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [2, 3, 4, 5],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000000000,\"project\":null,\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [3, 4, 5],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000000000,\"project\":null,\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [4, 5],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000000000,\"project\":null,\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [5],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000000000,\"project\":null,\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000000000,\"project\":null,\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000000000,\"project\":null,\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":0,\"since\":1800000000000,\"project\":null,\"least\":3,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 3,
+      "held": [0, 1, 2],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":4,\"grant\":3,\"since\":null,\"project\":null,\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 6,
+            "grants": 0
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    }
+  ],
+  "project-held-grant": [
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": null,
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":1,\"since\":1800000000000,\"project\":{\"id\":\"/r\",\"slots\":3},\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":1,\"since\":1800000000000,\"project\":{\"id\":\"/r\",\"slots\":3},\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": null,
+      "held": [],
+      "pools": [
+        {
+          "mark": null,
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 2
+          },
+          "refusal": null,
+          "ticking": false,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    },
+    {
+      "result": 1,
+      "held": [0],
+      "pools": [
+        {
+          "mark": "{\"v\":1,\"id\":\"a\",\"want\":3,\"grant\":1,\"since\":1800000000000,\"project\":{\"id\":\"/r\",\"slots\":3},\"background\":0}",
+          "gate": {
+            "busyCores": null,
+            "cpus": 8,
+            "hostSlots": 7,
+            "grants": 4
+          },
+          "refusal": null,
+          "ticking": true,
+          "reads": [0, 0, 0],
+          "log": []
+        }
+      ]
+    }
+  ]
+}

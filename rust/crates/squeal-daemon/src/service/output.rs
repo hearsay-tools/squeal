@@ -33,7 +33,13 @@ fn file(f: File) -> Value {
         Phase::Settled => "settled",
         Phase::Unknown => "unknown",
     });
-    object! {"project"=>f.project,"path"=>f.path,"key"=>f.key,"current"=>f.current,"phase"=>phase,"known"=>f.known.map(known)}
+    let awaits = f.awaits_moment;
+    let mut row = object! {"project"=>f.project,"path"=>f.path,"key"=>f.key,"current"=>f.current,"phase"=>phase,"known"=>f.known.map(known)};
+    // Only when set: prior clients and frame sizes stay as they were.
+    if awaits && let Value::Object(o) = &mut row {
+        o.insert("awaitsMoment", true);
+    }
+    row
 }
 pub(super) fn snapshot(id: &str, fresh: bool, s: Projected) -> Reply {
     let (files, pids) = if let Some(detail) = s.detail.transpose()? {
@@ -162,11 +168,25 @@ mod tests {
             current: false,
             phase: Some(Phase::Unknown),
             known: Some(&history),
+            awaits_moment: false,
         };
         let mut detail = project(1, 0, || std::iter::once(row), std::iter::empty).unwrap();
         assert_eq!(
             squeal_json::to_string(&file(detail.files.remove(0))),
             r#"{"project":"app","path":"é\".mjs","key":"new","current":false,"phase":"unknown","known":{"runId":"run","revision":3,"recordedAt":4,"pass":1,"fail":2,"skip":1,"unknown":1}}"#
+        );
+        let waiting = File {
+            project: "app".into(),
+            path: "m.mjs".into(),
+            key: "k".into(),
+            current: false,
+            phase: Some(Phase::Queued),
+            awaits_moment: true,
+            known: None,
+        };
+        assert_eq!(
+            squeal_json::to_string(&file(waiting)),
+            r#"{"project":"app","path":"m.mjs","key":"k","current":false,"phase":"queued","known":null,"awaitsMoment":true}"#
         );
     }
 

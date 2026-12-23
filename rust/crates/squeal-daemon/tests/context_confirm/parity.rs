@@ -91,7 +91,7 @@ fn changed_inventory_matches_history_and_live_status_or_refuses_identically() {
         "UPDATE test_file_keys SET key='other'",
         "UPDATE test_file_keys SET key=NULL; UPDATE known_states SET validity='stale'",
         "DELETE FROM known_states; DELETE FROM test_file_keys; DELETE FROM meta WHERE key LIKE 'dev.results.%'",
-        "WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<2048)
+        "WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<8192)
          INSERT INTO test_file_keys SELECT w.id,'app',printf('file-%d',i),NULL,1,NULL FROM worktrees w,n",
     ] {
         db.execute_batch(sql).unwrap();

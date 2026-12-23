@@ -23,7 +23,8 @@ type Owner = Private<Continuation>;
 struct Entry {
     root: File,
     settings: Settings,
-    key: Key,
+    /// `None` only for a whole-root bind (032-384), which never reaches a Call.
+    key: Option<Key>,
     end: Instant,
 }
 impl Entry {
@@ -33,6 +34,11 @@ impl Entry {
         if !matches!(&hook.action, Action::Prepare(p) if p.generation.is_none()) {
             return Err(Refusal::Invalid);
         }
+        Self::root(scratch, s, Some(key), end)
+    }
+    fn root(scratch: &Scratch, s: &Settings, key: Option<Key>, end: Instant) -> Result<Self> {
+        registry::check(end)?;
+        s.validate_literals()?;
         scratch.validate_root(&s.root).map_err(unavailable)?;
         Ok(Self {
             root: File::open(&s.root).map_err(unavailable)?,
@@ -72,7 +78,10 @@ impl Launch {
     }
     pub(crate) fn eligible(self, call: &Call<'_>) -> Result<bool> {
         let Self(entry, source) = self;
-        if call.settings != &entry.settings || call.key != entry.key || call.deadline > entry.end {
+        if call.settings != &entry.settings
+            || entry.key.as_ref() != Some(&call.key)
+            || call.deadline > entry.end
+        {
             return Err(Refusal::Conflict);
         }
         entry.check(call.scratch)?;
@@ -93,6 +102,22 @@ impl Launch {
     }
 }
 
+impl Launch {
+    /// 032 D16, a start intent only: the History binding this Preflight held
+    /// and its stop decision, verified again now. No consumer, no Call.
+    pub(super) fn intent(self, scratch: &Scratch) -> Result<(Arc<Binding>, Decision)> {
+        let Self(entry, source) = self;
+        entry.check(scratch)?;
+        let Source::Peer(binding, evidence) = source else {
+            return Err(Refusal::Conflict);
+        };
+        let decision = evidence
+            .verify(scratch, &entry.settings.root, now()?, entry.end)
+            .map_err(unavailable)?;
+        Ok((binding, decision))
+    }
+}
+
 impl Service {
     pub(crate) fn preflight(
         &self,
@@ -102,6 +127,25 @@ impl Service {
         end: Instant,
     ) -> Result<Launch> {
         let entry = Entry::new(&self.scratch, settings, hook, end)?;
+        self.launch(entry, selected)
+    }
+
+    /// 032-384: the same Preflight for a whole root, for `hook bind` (no
+    /// session, stamp or consumer). The History binding it held, and its stop
+    /// decision verified again now.
+    pub(super) fn root_preflight(
+        &self,
+        settings: &Settings,
+        end: Instant,
+    ) -> Result<(Arc<Binding>, Decision)> {
+        let entry = Entry::root(&self.scratch, settings, None, end)?;
+        self.launch(entry, None)?.intent(&self.scratch)
+    }
+
+    fn launch(&self, entry: Entry, selected: Option<&str>) -> Result<Launch> {
+        // Owned: the entry moves into the Launch below.
+        let settings = &entry.settings.clone();
+        let end = entry.end;
         self.validate(settings)?;
         // Remember even an initially absent slot across Git. A registration
         // that came and went must not make the old comparison valid again.
@@ -134,6 +178,23 @@ impl Service {
             .map_err(unavailable)?;
         self.registry.lock().unwrap().check_history(&binding, end)?;
         Ok(Launch(entry, Source::Peer(binding, evidence)))
+    }
+
+    /// 032 D16: the stop decision now, under an intent's own reservation.
+    /// No legacy migration here (that needs the Preflight's binding): a
+    /// legacy mark fails closed.
+    pub(super) fn decision_now(&self, settings: &Settings, end: Instant) -> Result<Decision> {
+        registry::check(end)?;
+        let git = Git {
+            scratch: &self.scratch,
+            settings,
+        };
+        let plan = git.strict_preflight(now()?, end).map_err(unavailable)?;
+        let evidence = plan
+            .finish(true, |_| Err(io::Error::other("legacy stop needs a hook")))
+            .map_err(unavailable)?;
+        registry::check(end)?;
+        Ok(evidence.decision())
     }
 
     fn change_legacy(

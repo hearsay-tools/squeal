@@ -80,7 +80,11 @@ impl Wait {
             if f.row.key.is_none() {
                 continue;
             }
-            if focused || f.row.pending == Some(PendingPhase::Queued) {
+            // The clone keeps its queue in memory: a stored row shows no queued phase.
+            // An own file awaiting its group's moment is asked as before (`Run`).
+            let queued = f.row.pending == Some(PendingPhase::Queued)
+                || matches!(f.live, Some(phases::Phase::Queued | phases::Phase::Awaits));
+            if focused || queued {
                 promote.push(f.row.test_file.clone());
             } else if matches!(f.state, Validity::Stale | Validity::Unknown) {
                 candidates.push(f);
@@ -110,7 +114,12 @@ impl Wait {
                 }
             }
         }
-        for chunk in promote.chunks(1024) {
+        // The readers a source path selects, as TS promotes them (row 024-01).
+        let readers = promote::readers(store, selected).unwrap_or_else(|e| {
+            let _ = writeln!(io.stderr, "squeal status: readers not moved up: {e}");
+            promote::Readers::default()
+        });
+        for chunk in promote::chunks(&promote) {
             if Instant::now() >= end {
                 break;
             }
@@ -119,6 +128,21 @@ impl Wait {
                     self.focused.extend_from_slice(chunk);
                 }
                 reread = true;
+            }
+        }
+        // One queue-only move at the observed revision and keys: no run is
+        // asked and no group opened for a reader (spec 032 D15).
+        if !readers.is_empty() && Instant::now() < end {
+            let action = Explicit::MoveUp {
+                revision: readers.revision,
+                files: readers.promote,
+                release: readers.release,
+            };
+            match live.explicit(action, end) {
+                Ok(()) => reread = true,
+                Err(e) => {
+                    let _ = writeln!(io.stderr, "squeal status: readers not moved up: {e}");
+                }
             }
         }
         reread

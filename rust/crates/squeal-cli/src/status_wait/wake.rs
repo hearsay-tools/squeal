@@ -9,13 +9,11 @@ use std::collections::HashSet;
 
 // Probe before Refresh: waiting for that call to settle can itself require
 // discovery. A missing summary at startup can still appear in the first poll.
-pub(super) fn dormant(store: &Store, end: Instant) -> bool {
+pub(super) fn dormant(store: &Store, end: Instant) -> Option<bool> {
     squeal_store::read_with(&store.paths.store, StoreKind::Main, options(end), |db| {
-        Ok(remote_summary(db, &store.id)?
-            .as_deref()
-            .is_some_and(is_dormant))
+        Ok(remote_summary(db, &store.id)?.as_deref().map(is_dormant))
     })
-    .unwrap_or(false)
+    .ok()?
 }
 
 fn options(end: Instant) -> ReadOptions {

@@ -1,5 +1,6 @@
 //! Remote CLI commands (026 D12, D30). Only the proxy command knows a vendor.
 mod list;
+mod owner;
 mod prune;
 mod sleep;
 pub(crate) use sleep::{ask, ask_checked};

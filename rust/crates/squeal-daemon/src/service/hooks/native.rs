@@ -1,9 +1,15 @@
 //! Tag 12 after socket validation. A target is a requirement, not a hint.
 //! Keep the original route through encoding. No retry or output wait here.
+mod admission;
 use super::*;
 use crate::service::preflight::Launch;
 use crate::socket::native::{Operation, Prior, Reply as NativeReply, Route as Target};
 use squeal_hooks::{Event, Reply as HookReply};
+
+enum Compared {
+    Quiet(Option<consumers::LeaveStamp>),
+    Writing,
+}
 
 fn first_slow(hook: &Hook) -> bool {
     matches!(&hook.action, Action::Prepare(p) if matches!(p.event, Event::StopSlow { guarded: false }))
@@ -25,6 +31,12 @@ impl Service {
                 self.ready_slow(settings, hook, expected, resume, end, observation)
             }
             Operation::Observe => self.observe(settings, hook, end, observation),
+            Operation::Admit {
+                engine: Some(id),
+                prior,
+            } if admission::direct(hook, prior) => {
+                self.admit_idle(settings, id, hook, prior, end, encode)
+            }
             Operation::Admit {
                 engine: Some(id),
                 prior,
@@ -169,6 +181,13 @@ impl Call<'_> {
         hook: &Hook,
         prior: &Prior,
     ) -> Result<Option<consumers::LeaveStamp>> {
+        match self.compare_for_entry(hook, prior)? {
+            Compared::Quiet(mark) => Ok(mark),
+            Compared::Writing => Err(Refusal::Busy),
+        }
+    }
+
+    fn compare_for_entry(&self, hook: &Hook, prior: &Prior) -> Result<Compared> {
         // Never bind after reading durable evidence. Lifecycle movement in
         // the gap since resolution must invalidate this same pin or absence.
         let compare = || {
@@ -186,9 +205,13 @@ impl Call<'_> {
                 rusqlite::Error::QueryReturnedNoRows => Refusal::Conflict,
                 _ => Refusal::Failed,
             })?;
-            self.check_quiescent()?;
+            let comparison = match self.check_quiescent() {
+                Ok(()) => Compared::Quiet(mark),
+                Err(Refusal::Busy) => Compared::Writing,
+                Err(error) => return Err(error),
+            };
             self.recheck()?;
-            Ok(mark)
+            Ok(comparison)
         };
         // A live prior is another requester read, not a lifecycle mutation.
         // Bind has released its slot; release this one before driving too.

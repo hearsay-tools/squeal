@@ -1,7 +1,9 @@
 use super::*;
 use crate::writer::Writers;
-use squeal_scheduler::capacity::Capacity;
 use std::os::unix::fs::DirBuilderExt;
+
+#[path = "lane_permits.rs"]
+mod permits;
 
 #[test]
 fn superseded_analysis_rolls_back_without_failing_or_reopening_the_writer() {
@@ -19,8 +21,7 @@ fn superseded_analysis_rolls_back_without_failing_or_reopening_the_writer() {
             pids: Default::default(),
             kind,
             scratch: scratch.clone(),
-            capacity: Capacity::new(1.try_into().unwrap(), 1.try_into().unwrap()),
-            origin: std::time::Instant::now(),
+            permits: None,
             id: "root".into(),
             writer: writers.writer(kind),
             shared: Default::default(),

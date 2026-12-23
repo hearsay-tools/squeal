@@ -62,7 +62,7 @@ fn launcher_sessions_share_one_registration_but_validation_settings_must_match()
     };
     config.insert(
         "env",
-        object! {"allowlist" => squeal_json::array!["NODE_ENV", "PLUGIN_DATA"]},
+        object! {"allowlist" => squeal_json::array!["NODE_ENV", "PLUGIN_DATA", "CODEX_PROJECT_INPUT", "MALLOC_ARENA_MAX", "NODE_COMPILE_CACHE"]},
     );
     fs::write(path, to_string(&Value::Object(config))).unwrap();
 
@@ -118,6 +118,7 @@ fn launcher_sessions_share_one_registration_but_validation_settings_must_match()
         }
     }
     for changed in [
+        ("CI", "true"),
         ("NODE_ENV", "production"),
         ("CODEX_PROJECT_INPUT", "changed"),
         ("MALLOC_ARENA_MAX", "2"),
@@ -136,7 +137,7 @@ fn launcher_sessions_share_one_registration_but_validation_settings_must_match()
             "{changed:?}: {refused:?}"
         );
         assert!(
-            String::from_utf8_lossy(&refused.stderr).contains("hook unavailable"),
+            String::from_utf8_lossy(&refused.stderr).contains("validation settings conflict"),
             "{changed:?}: {refused:?}"
         );
         check_registration();
@@ -164,4 +165,38 @@ fn launcher_sessions_share_one_registration_but_validation_settings_must_match()
         "{admitted:?}"
     );
     check_registration();
+}
+
+#[test]
+fn setup_and_agent_can_have_different_launch_environments() {
+    let repo = Repo::new();
+    seed(&repo.root, &repo.runtime);
+    let setup = repo
+        .cli()
+        .env("HSQ_PROJECT_ROOT", "/project")
+        .arg("start")
+        .output()
+        .unwrap();
+    assert!(setup.status.success(), "{setup:?}");
+    let (layout, owner) = repo.ready();
+    let stats = || call(&layout, &owner, Request::Stats);
+    let before = stats();
+    for harness in ["claude-code", "antigravity", "codex"] {
+        let env = [("HSQ_HANDOFF_FILE", "fixture"), ("HSQ_TASK_ID", harness)];
+        let start = repo.hook_output(harness, harness, "session-start", "SessionStart", &env);
+        assert!(
+            start.status.success()
+                && String::from_utf8_lossy(&start.stdout).contains("SQUEAL · registered"),
+            "{harness}: {start:?}"
+        );
+        let stop = repo.hook_output(harness, harness, "stop", "Stop", &env);
+        assert!(
+            stop.status.success() && stop.stderr.is_empty(),
+            "{harness}: {stop:?}"
+        );
+        assert_eq!(
+            before["roots"][0]["registration"],
+            stats()["roots"][0]["registration"]
+        );
+    }
 }

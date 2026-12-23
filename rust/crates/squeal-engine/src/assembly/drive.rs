@@ -2,6 +2,7 @@ use super::*;
 use squeal_scheduler::{Ask, Grant};
 use squeal_watch::Batch;
 use squeal_wire::Event;
+use squeal_wire::runner::CancelCause;
 
 impl WorktreeEngine {
     /// Absolute monotonic next wake. `at` is the epoch clock in ms for records and stats.
@@ -39,7 +40,6 @@ impl WorktreeEngine {
                 let message = e.to_string();
                 self.loss(message.clone());
                 self.problem = Some(message);
-                self.keying.invalidate();
                 for f in self.flight.iter_mut().chain(&mut self.sibling) {
                     if self
                         .outcomes
@@ -52,17 +52,21 @@ impl WorktreeEngine {
                 if let Err(e) = self.retire_hosts() {
                     self.loss(format!("retirement: {e}"));
                 }
-                self.scan = Scan::default();
-                self.state = State::Dirty;
-                self.watch.request_reconcile();
-                self.retry_at = now.saturating_add(1000);
-                self.retry_at
+                self.retry_discovery()
             }
         };
         Ok(self
             .idle_deadline()
             .filter(|d| *d > now)
             .map_or(wake, |d| wake.min(d)))
+    }
+    fn retry_discovery(&mut self) -> u64 {
+        self.keying.invalidate();
+        self.scan = Scan::default();
+        self.state = State::Dirty;
+        self.watch.request_reconcile();
+        self.retry_at = self.now.saturating_add(1000);
+        self.retry_at
     }
     pub(super) fn loss(&mut self, message: String) {
         self.last_loss = Some(message);
@@ -110,8 +114,12 @@ impl WorktreeEngine {
         // Its own verification starts only after the front result's exact ack.
         if ended && self.outcomes.pending().is_none() && !self.can_verify_tier() {
             let empty_crash = self.can_record_empty_crash();
-            self.state = State::Dirty;
-            self.watch.request_reconcile();
+            if self.can_regrow_routed() {
+                self.regrow();
+            } else {
+                self.state = State::Dirty;
+                self.watch.request_reconcile();
+            }
             if empty_crash {
                 self.learn()?;
                 self.finish(at)?;
@@ -155,11 +163,19 @@ impl WorktreeEngine {
             .chain(&mut self.sibling)
             .filter(|f| f.active())
         {
-            let vitest_batch = f.tier.kind == squeal_scheduler::Kind::Batch
-                && matches!(
-                    self.config.hosts[f.part],
-                    Spec::Js(squeal_wire::HostRunner::Vitest, _)
-                );
+            let vitest = matches!(
+                self.config.hosts[f.part],
+                Spec::Js(squeal_wire::HostRunner::Vitest, _)
+            );
+            let vitest_batch = vitest && f.tier.kind == squeal_scheduler::Kind::Batch;
+            // A backlog tier can run for minutes. Only an edit lists beside
+            // it (032-354); the tier keeps its own session through ack.
+            // Never a routed or remote host: those keep their own sessions.
+            let vitest_backlog = vitest
+                && f.tier.kind == squeal_scheduler::Kind::Backlog
+                && !f.routed
+                // A restart drains the listing hosts while a detached tier runs.
+                && matches!(self.hosts.get(f.part), Some(Host::Js(_)));
             if f.bar_all
                 // A re-keyed member of a promoted Vitest batch can run at
                 // its new key beside the original. Its old key stays barred.
@@ -169,24 +185,42 @@ impl WorktreeEngine {
             {
                 f.cancel(&mut self.hosts, now, self.reg.cancel_timeout(), false)?;
             }
+            // 011 C4 step 5: once an edit's re-key queues work in its lane,
+            // the scheduler cuts this backlog tier and only it. The cut goes
+            // to the tier's own session, detached or not, as a signal that
+            // names the scheduler's reason, never a stop.
+            if vitest
+                && f.tier.kind == squeal_scheduler::Kind::Backlog
+                && !f.routed
+                // Decide only when the cut can be sent: no scheduler record
+                // (cancel, 20 s quiet) for a run that has already answered.
+                && f.cuttable()
+                && !f.bar_all
+                && (f.owned.is_some() || self.hosts.get(f.part).is_some())
+                && let Some(reason) = self.scheduler.backlog_cancellation(now, f.tier.id)
+            {
+                let cause = match reason {
+                    squeal_scheduler::Cancel::Superseded => CancelCause::Supersession,
+                    _ => CancelCause::Backlog,
+                };
+                f.cut(&mut self.hosts, now, self.reg.cancel_timeout(), cause)?;
+            }
             wake = wake
                 .min(soon)
                 .min(f.tier.deadline.filter(|d| *d > now).unwrap_or(u64::MAX));
             if f.owned.is_some() {
                 continue;
             }
-            if !vitest_batch || f.cutting() {
+            if !(vitest_batch || vitest_backlog) || f.cutting() {
                 return Ok(wake);
             }
             // No discovery on a busy adapter. A timer-only reconciliation
             // can wait; an edit or a second pass needs a separate listing.
             if self.state != State::Ready {
-                if !paired
-                    && !f.paired_batch
-                    && self.changed.is_empty()
-                    && self.invalidations.is_empty()
-                    && self.affected.is_empty()
-                {
+                let edited = !self.changed.is_empty()
+                    || !self.invalidations.is_empty()
+                    || !self.affected.is_empty();
+                if !edited && (vitest_backlog || (!paired && !f.paired_batch)) {
                     return Ok(wake);
                 }
                 let Host::Js(fast) = &self.hosts[f.part] else {
@@ -197,6 +231,7 @@ impl WorktreeEngine {
                 // events and cancellation receipts) through result ack.
                 self.cache.remove(&f.part);
                 f.owned = Some(std::mem::replace(&mut self.hosts[f.part], listing));
+                f.detached = true;
             }
         }
         if self.held() {
@@ -238,18 +273,29 @@ impl WorktreeEngine {
                             &self.invalidations,
                             self.kit.as_deref_mut().and_then(kit::KitTrace::pending),
                             &self.config,
-                            &self.remote,
+                            &mut self.remote,
                             self.reg.call_timeout,
                         )
                         .map_err(io::Error::other)?
                     {
+                        scan::Poll::NotPlanned(error) => {
+                            // The adapter answered. Retiring it would discard the lane's
+                            // reconnect deadline and wake the same guest on every poll.
+                            // A flight still needs the ordinary loss and retirement fences.
+                            if self.flight.is_some() || self.sibling.is_some() || self.restart {
+                                return Err(io::Error::other(error));
+                            }
+                            self.last_loss = Some(error.to_string());
+                            self.problem = Some(error.to_string());
+                            return Ok(self.retry_discovery());
+                        }
                         scan::Poll::Progressed => return Ok(now),
                         scan::Poll::Waiting => return Ok(wake.min(soon)),
                         scan::Poll::Done => {
                             if !self.edit_cuts().map_err(io::Error::other)? {
                                 return Ok(wake.min(soon));
                             }
-                            self.remote.listing.lock().unwrap().take();
+                            self.remote.listing = None;
                             self.invalidations.clear();
                             self.state = State::Fence;
                         }

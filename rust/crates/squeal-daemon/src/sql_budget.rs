@@ -4,6 +4,21 @@
 use rusqlite::{Error, Result, Row, types::ValueRef};
 use sha2::{Digest, Sha256};
 
+// Closure JSON repeats the same source paths across thousands of tests.
+// This larger budget is only for hashing borrowed cells, never for decoding.
+pub(crate) const WALK_HASH_BYTES: usize = 64 << 20;
+
+pub(crate) fn hash_text(hash: &mut Sha256, left: &mut usize, text: Option<&str>) -> Result<()> {
+    if let Some(text) = text {
+        *left = left.checked_sub(text.len()).ok_or(Error::InvalidQuery)?;
+        hash.update((text.len() as u64).to_le_bytes());
+        hash.update(text);
+    } else {
+        hash.update(u64::MAX.to_le_bytes());
+    }
+    Ok(())
+}
+
 pub(crate) struct SqlBudget {
     bytes: usize,
     format: Format,

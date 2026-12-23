@@ -19,6 +19,40 @@ impl WorktreeEngine {
                 .all(|h| matches!(h, Host::Js(_)) && h.omitted() == 0)
     }
 
+    /// A JS listing is due or under way, here or on an awake routed lane. A
+    /// reader that arrives now can wait for its publication and compare that
+    /// with the producers and disk, as for one published before the call.
+    /// Asking for another pass adds no proof, and frequent readers would keep
+    /// the listing from ever finishing (032-525). A native graph cannot be
+    /// compared, so its reader still needs a new pass.
+    pub fn can_join_discovery(&self) -> bool {
+        !self.control().ready
+            && self.state != State::Quiet
+            && self.problem.is_none()
+            && !self.held()
+            && !self.tentative_inventory()
+            && self
+                .remote()
+                .is_none_or(|r| !r.dormant() && r.why().is_none())
+            && self.config.hosts.iter().all(|h| matches!(h, Spec::Js(..)))
+    }
+
+    /// Compact status may wait for routed JS discovery and compare its
+    /// publication with disk. This does not grant incremental scan reuse,
+    /// confirm native graphs or let a tentative dormant listing certify a pass.
+    pub fn can_compare_routed_status(&self) -> bool {
+        !self.tentative_inventory()
+            && self
+                .remote()
+                .is_some_and(|r| !r.dormant() && r.why().is_none())
+            && self.hosts.len() == self.config.hosts.len()
+            && self.hosts.iter().all(|h| {
+                matches!(h, Host::Routed(r) if r.native.is_none())
+                    && h.healthy()
+                    && h.omitted() == 0
+            })
+    }
+
     /// Synchronous convenience for callers without an owner loop.
     pub fn confirm_inputs(&mut self, at: i64) -> io::Result<bool> {
         let end = Instant::now() + self.reg.call_timeout;

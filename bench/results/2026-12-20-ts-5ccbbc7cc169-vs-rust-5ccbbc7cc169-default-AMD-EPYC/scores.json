@@ -1,0 +1,206 @@
+{
+  "meta": {
+    "startedAt": "2026-12-20T21:47:50.905Z",
+    "format": "squeal-pair/1",
+    "profile": "default",
+    "steps": 24,
+    "squealVersion": "ts-5ccbbc7cc169 vs rust-5ccbbc7cc169",
+    "plugins": [
+      {
+        "version": "0.1.812",
+        "label": "ts-5ccbbc7cc169",
+        "backend": "ts",
+        "sha": "5ccbbc7cc1693f03f2c2b8980ee80a8a6ae0c5ef",
+        "bundleSha256": "a5922d525ecf968eb4dae2c34046779412aaec7badf22dfe9eab51bc83dadbb5",
+        "launcherSha256": "629b746b9cf1c984ac00b83aa1df65629a0b9e725cb6ec84ed00ec8aaeae0e7d"
+      },
+      {
+        "version": "0.1.812",
+        "backend": "rust",
+        "label": "rust-5ccbbc7cc169",
+        "sha": "5ccbbc7cc1693f03f2c2b8980ee80a8a6ae0c5ef",
+        "target": "x86_64-unknown-linux-gnu",
+        "allocator": "jemalloc",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "archiveSha256": "43c6151e643fc5e31a162e6f1ee62c6ec7cf7d7dc79497177af5a60b32cf39f3",
+        "binSha256": "e11187a45f0e8f51b8e877f8d29e2925cb665c2be8093cc2112a08a9edad78b6"
+      }
+    ],
+    "repeat": 1,
+    "node": "v26.13.0",
+    "cpuModel": "AMD EPYC",
+    "vcpus": 4,
+    "memGiB": 7.7,
+    "freeMemGiB": 6.7,
+    "sha256MiBPerS": [
+      2040,
+      2017.6666666666667,
+      2039
+    ],
+    "loadavgAtStart": "1.87 1.36 0.61 1/394 18628",
+    "cells": [
+      {
+        "name": "ref@ts-5ccbbc7cc169",
+        "files": 500,
+        "worktrees": 1,
+        "load": 0,
+        "profile": "default",
+        "backend": "ts",
+        "base": "ref",
+        "plugin": "ts-5ccbbc7cc169",
+        "rep": 1,
+        "postStop": false,
+        "exit": 0
+      },
+      {
+        "name": "ref@rust-5ccbbc7cc169",
+        "files": 500,
+        "worktrees": 1,
+        "load": 0,
+        "profile": "default",
+        "backend": "rust",
+        "base": "ref",
+        "plugin": "rust-5ccbbc7cc169",
+        "rep": 1,
+        "postStop": false,
+        "exit": 1
+      }
+    ],
+    "deps": {
+      "p500": {
+        "vitest": "5.0.3",
+        "vite": "8.4.0",
+        "@vitest/coverage-v8": "5.0.3"
+      }
+    },
+    "partial": "failed ref@rust-5ccbbc7cc169 exit 1",
+    "endedAt": "2026-12-20T22:00:58.610Z"
+  },
+  "correctness": "failed",
+  "overall": null,
+  "gateFails": {
+    "ref@ts-5ccbbc7cc169": [
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "ref@rust-5ccbbc7cc169": [
+      "wt0: wrong or late break 3",
+      "wt0: wrong or late fix 4",
+      "wt0: wrong or late benign 5",
+      "wt0: wrong or late benign 7",
+      "wt0: wrong or late benign 10",
+      "wt0: wrong or late benign 12",
+      "wt0: wrong or late benign 15",
+      "wt0: wrong or late break 18",
+      "wt0: wrong or late fix 19",
+      "wt0: wrong or late broad 23",
+      "stale or missing result 2324578bf1ea3a18/m0 revision 19",
+      "Error: stale or missing result 2324578bf1ea3a18/m0 revision 19\n    at testProof (file:///home/user/bench/evidence.mjs:155:13)\n    at file:///home/user/bench/evidence.mjs:96:44\n    at read (file:///home/user/bench/evidence.mjs:17:12)\n    at evidence (file:///home/user/bench/evidence.mjs:96:17)\n    at file:///home/user/bench/paired-start.mjs:88:19\n    at Array.map (<anonymous>)\n    at verified (file:///home/user/bench/paired-start.mjs:87:16)\n    at offlineImpact (file:///home/user/bench/paired-cell.mjs:90:16)\n    at measure (file:///home/user/bench/paired-cell.mjs:164:9)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)",
+      "wrong or late break 3",
+      "wrong or late fix 4",
+      "wrong or late benign 5",
+      "wrong or late benign 7",
+      "wrong or late benign 10",
+      "wrong or late benign 12",
+      "wrong or late benign 15",
+      "wrong or late break 18",
+      "wrong or late fix 19",
+      "wrong or late broad 23",
+      "wrong backend, shape or exit",
+      "missing leg or unmatched clone, keys, work or edits"
+    ]
+  },
+  "scores": {
+    "ref@ts-5ccbbc7cc169": null,
+    "ref@rust-5ccbbc7cc169": null
+  },
+  "values": {
+    "ref@ts-5ccbbc7cc169": {
+      "hook.preToolUse.p50": 49.46181800001068,
+      "hook.preToolUse.p95": 77.26695310000039,
+      "hook.preToolUse.p99": 82.77858982000349,
+      "hook.preToolUse.max": 84.15649900000426,
+      "hook.postToolBatch.p50": 70.30825000000186,
+      "hook.postToolBatch.p95": 94.49480299999269,
+      "hook.postToolBatch.p99": 98.22314285999687,
+      "hook.postToolBatch.max": 99.44940399999905,
+      "hook.sessionStart.max": 119.03884699999999,
+      "hook.stop.max": 101.04384999998729,
+      "hook.overTimeout": 0,
+      "cmd.status.p95": 128.41596760000394,
+      "cmd.statusJson.p95": 136.6328502000004,
+      "cmd.start.main": 335.58981499999936,
+      "cmd.start.others.max": null,
+      "cmd.runAll.overhead": 1.3187969320418418,
+      "cmd.runAll": 40.153175295000004,
+      "cold.analysisSettle ms": 107.83198000000266,
+      "session.pushFail.p50": 1145.0279349999964,
+      "session.pushFail.missed": 0,
+      "session.pushRecovery.missed": 0,
+      "session.verdict.p50": 1535.1426794999993,
+      "session.verdict.p95": 3522.834221999999,
+      "session.verdict.within60s": 100,
+      "session.verdict.wrong": 0,
+      "session.broad.verdict": 37.848026958000005,
+      "notice.falseAlarm": 0,
+      "notice.unnamed": 0,
+      "notice.wrongTest": 0,
+      "notice.wrongSession": 0,
+      "cold.ready ms": 335.80416400000104,
+      "cold.returned ms": 335.81883599999856,
+      "cold.publication ms": 2204.8311319999993,
+      "cold.firstResult ms": 17228.009178,
+      "cold.settled ms": 40596.931818000005,
+      "cold.quiet ms": 42597.942523,
+      "peak.rss MiB": 961.06640625,
+      "peak.pss MiB": 659.8740234375,
+      "peak.rssPerRoot MiB": 961.06640625,
+      "peak.pssPerRoot MiB": 659.8740234375,
+      "idle.rss MiB": 679.3630514705883,
+      "idle.pss MiB": 536.8485884978992,
+      "idle.rssPerRoot MiB": 679.3630514705883,
+      "idle.pssPerRoot MiB": 536.8485884978992,
+      "foreground peak.rss MiB": 137.12890625,
+      "foreground peak.pss MiB": 90.369140625,
+      "foreground peak.rssPerRoot MiB": 137.12890625,
+      "foreground peak.pssPerRoot MiB": 90.369140625,
+      "Stop +0s.rss MiB": 644.69921875,
+      "Stop +0s.pss MiB": 501.998046875,
+      "Stop +0s.rssPerRoot MiB": 644.69921875,
+      "Stop +0s.pssPerRoot MiB": 501.998046875,
+      "Stop +0s.observed children": 1,
+      "Stop +0s.boundary PSS MiB": 501.998046875,
+      "Stop +0s.boundary RSS MiB": 644.69921875,
+      "Stop +0s.store bytes": 6406144,
+      "Stop +0s.store WAL bytes": 7502552,
+      "Stop +0s.code bytes": 6889472,
+      "Stop +0s.code WAL bytes": 14477712,
+      "Stop +0s.lint bytes": null,
+      "Stop +0s.lint WAL bytes": null,
+      "wait.p95 ms": 6880.808013099915,
+      "session.pushRecovery.p50 ms": 1138.6797209999932,
+      "clone.idle CPU %": 0.5166666666666704,
+      "clone.session CPU s": 168.14,
+      "clone.session CPU s/root": 168.14,
+      "res.cpuPerEdit": 8.849473684210526,
+      "cmd.impact.s": 0.2237339970000321,
+      "res.impact.rss": 139.87109375,
+      "store.longWrites": 0,
+      "store.longWrite.maxMs": 0
+    }
+  },
+  "diagnostics": {
+    "ref@ts-5ccbbc7cc169": {
+      "lockFailures": 0,
+      "storeExecutionMs": 1101,
+      "hookWriteWait": {
+        "seen": true,
+        "taken": 50,
+        "p95MaxMs": 7,
+        "maxMs": 7,
+        "longWaitsMs": []
+      },
+      "sqliteBusyUs": null
+    }
+  }
+}

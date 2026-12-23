@@ -3,6 +3,12 @@ pub(super) mod claims;
 #[cfg(test)]
 #[path = "../../tests/registration/idle.rs"]
 mod idle;
+#[cfg(test)]
+#[path = "../../tests/registration/order.rs"]
+mod order;
+#[cfg(test)]
+#[path = "../../tests/registration/quiet.rs"]
+mod quiet;
 mod refresh;
 mod retries;
 use super::*;
@@ -39,7 +45,11 @@ struct Refresh {
     // finishes during the next step. A Confirm never waits for settlement.
     flight_withdrawals: Option<u64>,
     // Unlike Confirm, a refresh follows a failed comparison through publication.
+    // It can also wait for a listing that was already under way, then compare.
     try_confirm: bool,
+    // A hook on a routed lane found a listing under way. It waits for that
+    // publication, then compares it like any other, and never starts a walk.
+    joined: bool,
 }
 
 impl Refresh {
@@ -115,9 +125,7 @@ impl Owner {
                         self.mail.trace.inventory_ack();
                     }
                     analysis.committed();
-                    admission
-                        .turn(self.pool.now())
-                        .finish(j.engine().active_tier());
+                    acknowledged(admission, self.pool.now(), j.engine());
                     for n in news {
                         driver.counters.notifications =
                             driver.counters.notifications.saturating_add(1);
@@ -186,11 +194,23 @@ impl Driver {
         pool: &Pool,
         admission: &mut Admission,
     ) -> io::Result<u64> {
-        let now = pool.now();
-        let at = epoch()?;
+        self.step_at(e, pool.now(), epoch()?, admission)
+    }
+
+    fn step_at(
+        &mut self,
+        e: &mut WorktreeEngine,
+        now: u64,
+        at: i64,
+        admission: &mut Admission,
+    ) -> io::Result<u64> {
+        // 032-382 (TS `#stateQuietDemand`): the held catch-up goes in the
+        // pool before the step chooses; 0 withdraws it. Memory only.
+        admission.expect_backlog(e.quiet_demand(now).0);
         // If launch unwinds, even a provisional offer may have been spent.
         // Suppress Turn's normal withdrawal until the whole admission retires.
         let mut turn = std::mem::ManuallyDrop::new(admission.turn(now));
+        let mut refused = false;
         let stepped = e.step_collect_coverage(
             now,
             at,
@@ -198,6 +218,7 @@ impl Driver {
             // but never start a new tier before that write is acknowledged.
             |ask| {
                 if self.checkpoint.opening() {
+                    refused = true;
                     None
                 } else {
                     turn.offer(ask)
@@ -208,9 +229,21 @@ impl Driver {
                 load.one_minute.map(|one| one / load.cpus.max(1) as f64)
             },
         );
-        let decision = std::mem::ManuallyDrop::into_inner(turn).finish(e.active_tier());
+        let turn = std::mem::ManuallyDrop::into_inner(turn);
+        // A refused ask proves demand the pool never saw.
+        let decision = if refused || unplanned(&e.control()) {
+            turn.interrupted(e.active_tier())
+        } else {
+            turn.finish(e.active_tier())
+        };
         self.counters.unsatisfiable = decision.unsatisfiable;
-        Ok(stepped?.min(decision.retry_at.unwrap_or(u64::MAX)))
+        // The step may have moved or ended a wait: state that now, and wake
+        // at the next change instead of polling toward the lead.
+        let (files, until) = e.quiet_demand(now);
+        admission.expect_backlog(files);
+        Ok(stepped?
+            .min(decision.retry_at.unwrap_or(u64::MAX))
+            .min(until.unwrap_or(u64::MAX)))
     }
 
     fn control(
@@ -254,23 +287,41 @@ impl Driver {
             | Command::Fresh
             | Command::Confirm { .. } => {
                 let view = e.status_view();
-                let flight_withdrawals = (matches!(call.command, Command::Fresh)
-                    && view.control().running)
-                    .then(|| view.withdrawals());
                 let c = view.control();
+                // A hook must not restart a remote walk or wait for a dormant
+                // pool to wake. Compare the publication under the same ledger,
+                // producer and disk fences as a flight. No ready cut means
+                // WouldBlock, never a verdict from the last stored result.
+                let compare_remote = e.remote().is_some_and(|r| !c.quiet || r.dormant());
+                let flight_withdrawals = (matches!(call.command, Command::Fresh)
+                    && (c.running || compare_remote))
+                    .then(|| view.withdrawals());
                 // A second explicit run needs a compact refresh before it
                 // can join. Do not force rediscovery behind its own flight.
                 let join = matches!(&call.command, Command::Checkpoint(q) if q.wait && q.refresh)
                     || (self.checkpoint.busy() && matches!(call.command, Command::Refresh(false)));
-                let try_confirm = c.ready
+                let routed_status = matches!(call.command, Command::Refresh(false))
                     && !c.quiet
-                    && (!c.running || (join && e.can_join_checkpoint()))
-                    && !c.pending
-                    && e.can_confirm_refresh()
-                    && (matches!(call.command, Command::Fresh | Command::Refresh(_))
-                        || matches!(&call.command, Command::Checkpoint(q) if q.refresh));
+                    && !c.conflict
+                    && c.problem.is_none()
+                    && e.can_compare_routed_status();
+                let listing = matches!(call.command, Command::Fresh | Command::Refresh(_))
+                    && e.can_join_discovery();
+                // Beside a flight a hook still refuses at once.
+                let joined = listing && flight_withdrawals.is_some() && !c.running;
+                let join_listing = listing && flight_withdrawals.is_none();
+                let try_confirm = routed_status
+                    || join_listing
+                    || c.ready
+                        && !c.quiet
+                        && (!c.running || (join && e.can_join_checkpoint()))
+                        && !c.pending
+                        && e.can_confirm_refresh()
+                        && (matches!(call.command, Command::Fresh | Command::Refresh(_))
+                            || matches!(&call.command, Command::Checkpoint(q) if q.refresh));
                 let refresh = Refresh {
                     try_confirm,
+                    joined,
                     call,
                     flight_withdrawals,
                 };
@@ -294,6 +345,7 @@ impl Driver {
                         call,
                         flight_withdrawals: Some(e.status_view().withdrawals()),
                         try_confirm: false,
+                        joined: false,
                     });
                     return;
                 }
@@ -330,12 +382,19 @@ impl Driver {
             }
             Command::Explicit(action) => match action {
                 Explicit::Page { .. } | Explicit::Checkpoint { .. } => unreachable!(),
+                // Admission only: the walk's outcome reaches the client's own
+                // bounded poll, never by holding this owner (032-431).
                 Explicit::Wake if e.remote().is_some_and(|r| r.dormant()) => e
-                    .wake_remote(false)
+                    .admit_remote_wake()
                     .map_err(io::Error::other)
                     .map(|()| e.reconcile()),
                 Explicit::Wake => Ok(()),
                 Explicit::Force(files) => e.request_live_forced(files),
+                Explicit::MoveUp {
+                    revision,
+                    files,
+                    release,
+                } => e.move_up(*revision, files, *release).map(drop),
                 Explicit::Lint { group, paths } => analysis.release_lint(e, group, paths),
                 Explicit::Retries => {
                     self.retries.nudge();
@@ -431,6 +490,20 @@ impl Driver {
             self.settled = None;
         }
     }
+}
+
+/// The observation right after a journal commit is not a planned step. It
+/// releases an acknowledged tier but keeps a waiter's place (032-353).
+fn acknowledged(admission: &mut Admission, now: u64, e: &WorktreeEngine) {
+    admission.turn(now).interrupted(e.active_tier());
+}
+
+/// The engine plans only when ready: no deferred watch batch, reconciliation,
+/// pending write, restart, unready state or lost host. A step that returned
+/// for one of those knows nothing about demand (032-353). A problem's retry or
+/// a merge conflict does: they hold all work, so the place goes.
+fn unplanned(c: &squeal_engine::assembly::Control) -> bool {
+    !c.ready && c.problem.is_none() && !c.conflict
 }
 
 fn quiet_after(policy: &squeal_policy::LoadedPolicy, default: Duration) -> Option<Duration> {

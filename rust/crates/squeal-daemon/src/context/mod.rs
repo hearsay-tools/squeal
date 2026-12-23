@@ -107,9 +107,14 @@ impl External {
     fn pinned(&self, tx: &Transaction<'_>, pin: &Pin, basis: Basis<'_>) -> Result<Status> {
         let since = slot(tx, pin, Slot::Revision)?.as_i64();
         let mut status = self.project(tx, pin.key(), since, basis)?;
-        status
-            .header
-            .with_told_start(&slot(tx, pin, Slot::Liveness)?, self.at);
+        status.header.with_told_start(
+            &slot(tx, pin, Slot::Liveness)?,
+            self.at,
+            match &self.live.header {
+                squeal_presence::DaemonView::Down(d) => d.serving,
+                _ => None,
+            },
+        );
         Ok(status)
     }
 

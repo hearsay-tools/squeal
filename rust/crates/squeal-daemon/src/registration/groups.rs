@@ -64,7 +64,7 @@ impl Groups {
     ) -> io::Result<usize> {
         let view = engine.status_view();
         let c = view.control();
-        projection::budget(c.files, c.hosts).map_err(|_| io::ErrorKind::FileTooLarge)?;
+        projection::hook_inventory(c.files, c.hosts)?;
         if let Some(pin) = &self.pin {
             if !c.ready || view.policy().as_ref() != &pin.policy {
                 return Err(io::ErrorKind::WouldBlock.into());

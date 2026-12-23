@@ -4,7 +4,9 @@ mod marks;
 use super::Session;
 use crate::Io;
 use marks::{Mark, Peers, Tree};
-use rusqlite::{Connection, ErrorCode, OpenFlags, params};
+use rusqlite::{Connection, OpenFlags};
+use squeal_policy::user::load_user_config;
+use squeal_presence::host::pool::{Owner, take_permit};
 use squeal_presence::host::{self, HostEnv};
 use std::{
     fs, io,
@@ -21,38 +23,26 @@ fn now() -> i64 {
         .as_millis() as i64
 }
 
-fn slots(env: &HostEnv) -> i64 {
-    let cpus = host::host_load().cpus.max(1);
-    fs::read_to_string(host::user_config_path(env))
-        .ok()
-        .and_then(|s| squeal_json::parse(&s).ok())
-        .and_then(|v| v["capacity"]["hostSlots"].as_i64())
-        .filter(|n| *n > 0)
-        .unwrap_or(cpus - 1)
-        .clamp(1, cpus)
+/// `loadUserConfig({ env }).config.capacity.hostSlots` (`local-permit.ts`): D11's rules, cut to
+/// the CPUs, and no project cap for a host-only command. A file Rust refuses to read is an
+/// error: nothing may start on a guessed width (032 D16).
+fn slots(env: &HostEnv) -> io::Result<i64> {
+    let cpus = host::host_load().cpus.max(1) as usize;
+    Ok(load_user_config(&host::user_config_path(env), cpus)?.host_slots as i64)
+}
+
+/// Why no permit was taken: the settings, read before any pool state, or the pool itself.
+enum NotTaken {
+    Settings(io::Error),
+    Pool(String),
 }
 
 fn take(path: &Path, id: &str) -> rusqlite::Result<Option<Connection>> {
-    let db = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE
-            | OpenFlags::SQLITE_OPEN_CREATE
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )?;
-    db.busy_timeout(Duration::ZERO)?;
-    if let Err(e) = db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE") {
-        return match e.sqlite_error_code() {
-            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => Ok(None),
-            _ => Err(e),
-        };
-    }
-    db.execute_batch("CREATE TABLE IF NOT EXISTS holder(pid INTEGER NOT NULL, worktree_id TEXT NOT NULL, since INTEGER NOT NULL); DELETE FROM holder")?;
-    db.execute(
-        "INSERT INTO holder(pid,worktree_id,since) VALUES (?,?,?)",
-        params![process::id(), id, now()],
-    )?;
-    db.execute_batch("COMMIT")?;
-    Ok(Some(db))
+    let owner = Owner {
+        pid: process::id(),
+        worktree_id: id.to_owned(),
+    };
+    take_permit(path, &owner, &now)
 }
 
 pub(super) struct Permit {
@@ -80,7 +70,12 @@ impl Permit {
 }
 
 pub(super) fn acquire(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, u8> {
-    let result = wait(s, io);
+    let env = HostEnv::from_env(io.env, &host::home_dir);
+    // Before the pool directory, a mark, the gate or a lock: a refusal leaves none of them.
+    let result = match slots(&env) {
+        Ok(count) => wait(s, io, &env, count).map_err(NotTaken::Pool),
+        Err(e) => Err(NotTaken::Settings(e)),
+    };
     if let Some((code, _)) = s.signals.pending() {
         let _ = writeln!(
             io.stderr,
@@ -90,11 +85,19 @@ pub(super) fn acquire(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, u8> {
         return Err(code);
     }
     result.map_err(|e| {
-        let _ = writeln!(
-            io.stderr,
-            "squeal {}: nothing is on hold and `{}` did not start: {e}",
-            s.name, s.text
-        );
+        let _ = match e {
+            // Another command's hold may be live: say only what happened to this one.
+            NotTaken::Settings(e) => writeln!(
+                io.stderr,
+                "squeal {}: `{}` did not start: {e}",
+                s.name, s.text
+            ),
+            NotTaken::Pool(e) => writeln!(
+                io.stderr,
+                "squeal {}: nothing is on hold and `{}` did not start: {e}",
+                s.name, s.text
+            ),
+        };
         125
     })
 }
@@ -125,11 +128,9 @@ fn pool_dir(env: &HostEnv) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
-fn wait(s: &Session<'_>, io: &mut Io<'_>) -> Result<Permit, String> {
-    let env = HostEnv::from_env(io.env, &host::home_dir);
-    let count = slots(&env);
+fn wait(s: &Session<'_>, io: &mut Io<'_>, env: &HostEnv, count: i64) -> Result<Permit, String> {
     let error = |e: io::Error| format!("could not take a host permit: {e}");
-    let dir = pool_dir(&env).map_err(error)?;
+    let dir = pool_dir(env).map_err(error)?;
     let mut last = None;
     let start = Instant::now();
     let mark = Mark::new(&dir, s, now());

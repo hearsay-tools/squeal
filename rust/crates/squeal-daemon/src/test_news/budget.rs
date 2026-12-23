@@ -6,7 +6,9 @@ use sha2::{Digest, Sha256};
 use squeal_json::{Value, parse};
 
 pub(super) const CHECKS: usize = 16384;
-pub(crate) const FILES: usize = 2048;
+// Hook proofs cover the whole inventory, not one socket detail response.
+// Keep the owner, SQL witnesses and delivery on the same admission bound.
+pub(crate) const FILES: usize = 8192;
 
 pub(crate) struct Budget {
     hash: Sha256,

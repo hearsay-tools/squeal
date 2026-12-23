@@ -22,6 +22,9 @@ pub struct Group {
     pub max_defer_ms: Option<u64>,
     pub after_fast: bool,
     pub after: Vec<u32>,
+    /// A `"low"` priority group: its tiers ask the host's slow lane (TS
+    /// `poolLaneOf`, 019 D3). The caller sets it from the group's priority.
+    pub low: bool,
 }
 
 impl Group {
@@ -33,6 +36,7 @@ impl Group {
             max_defer_ms: None,
             after_fast: true,
             after: Vec::new(),
+            low: false,
         }
     }
 }
@@ -131,6 +135,20 @@ impl Scheduler {
         }
     }
 
+    /// Queued in a group whose moment is not an edit's, with no request or
+    /// commit ask open: only that moment or its group's run starts it, so a
+    /// named wait cannot hold for it (TS `pauseOnlyIds`, 019 D6).
+    pub fn awaits_moment(&self, id: FileId) -> bool {
+        self.files.get(&id).is_some_and(|e| {
+            e.phase == Phase::Queued
+                && !e.requested
+                && !e.commit_asked
+                && e.work
+                    .group
+                    .is_some_and(|g| !matches!(self.groups[&g].policy.moment, Moment::Edit { .. }))
+        })
+    }
+
     pub fn commit_asked(&self, id: FileId, key: &str) -> bool {
         self.files.get(&id).is_some_and(|e| {
             e.commit_asked
@@ -223,6 +241,17 @@ impl Scheduler {
             queue.retain(|e| e.work.lane == lane && e.work.part == part);
             queue.truncate(limit);
             let least = group.policy.workers_per_file;
+            // 365: the host lane and exemption ride with the tier to a
+            // return. Width inputs (`workers_per_file` as a floor) unchanged.
+            let pool = PoolAsk {
+                lane: if group.policy.low {
+                    capacity::host::Lane::Slow
+                } else {
+                    capacity::host::Lane::Fast
+                },
+                explicit,
+                ..PoolAsk::of(Kind::Slow)
+            };
             let want = queue.len().saturating_mul(least);
             let allocation = if let Placement::Remote(width) = queue[0].work.placement
                 && queue
@@ -245,6 +274,7 @@ impl Scheduler {
                     kind: Kind::Slow,
                     want,
                     least,
+                    pool,
                 };
                 let Some(g) = grant(ask).filter(|g| g.workers >= least) else {
                     wake.at(now.saturating_add(RECHECK));
@@ -253,7 +283,9 @@ impl Scheduler {
                 queue.truncate(g.workers / least);
                 Allocation::Local(queue.len() * least)
             };
-            return Some(Candidate::new(&queue, Kind::Slow, allocation));
+            let mut next = Candidate::new(&queue, Kind::Slow, allocation);
+            next.pool = pool;
+            return Some(next);
         }
         None
     }

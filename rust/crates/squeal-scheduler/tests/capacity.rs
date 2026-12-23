@@ -11,6 +11,7 @@ fn ask(kind: Kind, want: usize, least: usize) -> Ask {
         kind,
         want,
         least,
+        pool: PoolAsk::of(kind),
     }
 }
 
@@ -301,22 +302,40 @@ fn narrow_batch_grant_is_not_a_lease_when_the_planner_falls_back() {
 
 #[test]
 fn remote_releases_and_reacquires_a_local_slot_until_terminal_ack() {
+    use squeal_scheduler::capacity::{Back, Entitlement};
     let capacity =
         squeal_scheduler::capacity::Capacity::new(1.try_into().unwrap(), 2.try_into().unwrap());
     let mut admission = capacity.register().unwrap();
+    let works = [work(0), work(1), work(2)];
+    let tier = Tier {
+        id: RunId(1),
+        lane: Lane(0),
+        kind: Kind::Backlog,
+        files: works.iter().map(|w| w.id).collect(),
+        allocation: Allocation::Remote(None),
+        started_at: 0,
+        estimated_end: 0.0,
+        deadline: None,
+        pool: PoolAsk::of(Kind::Backlog),
+    };
+    admission.turn(0).finish(Some(&tier));
     let handoff = admission.handoff();
-    let permit = handoff.flight();
+    let permit = handoff.flight(Entitlement::of(&tier, &works.iter().collect::<Vec<_>>()));
     permit.away();
-    assert_eq!(permit.back(3), Some(1));
+    assert_eq!(permit.back(), Back::Leased(1));
     assert_eq!(capacity.usage().local, 1);
     permit.away();
     assert_eq!(capacity.usage().local, 0);
     admission.turn(1).finish(None);
-    assert_eq!(permit.back(3), None, "late fallback after ack");
+    assert_eq!(permit.back(), Back::Retired, "late fallback after ack");
 }
 
 #[path = "capacity/backlog.rs"]
 mod backlog;
+#[path = "capacity/handoff.rs"]
+mod handoff;
+#[path = "capacity/order.rs"]
+mod order;
 
 #[test]
 fn surviving_beside_costs_one_worker_but_does_not_own_the_batch_slot() {

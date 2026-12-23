@@ -108,6 +108,13 @@ impl Inventory {
                 },
             );
         }
+        // 032-394: owed work stays `queued` at the key written here, so no
+        // capture opens a NULL window before its claim; never a new key.
+        for (file, row) in &mut files {
+            if engine.owes(file, row.key.as_deref()) {
+                row.pending = Some("queued");
+            }
+        }
         // A relist may overlap an active flight. Never transfer its claim
         // to the replacement key or to a file withdrawn from that flight.
         for (file, key) in engine.live_claims() {

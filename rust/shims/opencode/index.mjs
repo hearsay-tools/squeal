@@ -1,5 +1,5 @@
 import { delimiter, isAbsolute, resolve } from "node:path";
-import { ask, deadline, register, sessions, within } from "./session.mjs";
+import { ask, bindings, deadline, register, sessions, within } from "./session.mjs";
 import { arrived, stored, turns } from "./turns.mjs";
 
 const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -16,19 +16,30 @@ function partAfter(parts) {
   return fresh > last ? fresh : `${last}z`;
 }
 
-/** Private factory for the OpenCode server callback, not a shipping entry. */
-export function squealPlugin({ directory, bin, binding, path, worktree = binding?.root, client }) {
+/** Private factory for the OpenCode server callback. `resolve` re-resolves
+ * the binding at safe boundaries; without it `binding` is static. */
+export function squealPlugin({
+  directory,
+  bin,
+  binding,
+  resolve: resolver,
+  path,
+  worktree = binding?.root,
+  client,
+}) {
   return async (input) => {
     if (
-      !binding ||
+      (!binding && typeof resolver !== "function") ||
       input.directory !== directory ||
       input.worktree !== worktree ||
+      typeof worktree !== "string" ||
       !isAbsolute(directory) ||
       !isAbsolute(worktree) ||
       !isAbsolute(bin)
     )
       return {};
-    const map = sessions(input.client.session, binding, client);
+    const owner = bindings(binding, resolver);
+    const map = sessions(input.client.session, owner, client);
     const pending = new Set();
     const turn = turns(input.client.session);
     let disposed = false;
@@ -110,6 +121,9 @@ export function squealPlugin({ directory, bin, binding, path, worktree = binding
           const c = await map.identify(sessionID, limit);
           if (!c || disposed) return;
           if (c.agent === "main") turn.message(c.session, message.id, parts);
+          // The stable boundary: what a stop, edit or start changed is seen
+          // by this prompt, not one event later. No confirmed binding, no news.
+          if (!(await owner.resolve("prepare", limit)) || disposed) return;
           let text;
           if (c.registered) {
             text = delta(await ask(c, ["prompt", true], limit));

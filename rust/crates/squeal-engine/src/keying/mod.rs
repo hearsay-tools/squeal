@@ -11,7 +11,7 @@ use crate::{
     paths::PathId,
     revision::{Content, Ledger},
 };
-pub use identity::{Identity, Producer};
+pub use identity::{Identity, Producer, ci_mode};
 pub use index::{FileKey, Impact, Imports, Index, ProjectKey};
 pub use observed::GlobListings;
 use observed::Observed;
@@ -45,7 +45,6 @@ pub struct Keying {
     memo: reads::Memo,
     declared: BTreeSet<PathId>,
     extras: BTreeSet<PathId>,
-    listings: BTreeSet<Directory>,
     waiting: Option<u64>,
     observed: Observed,
 }
@@ -136,24 +135,28 @@ impl Keying {
         }
         let plan = Plan::new(ledger, listing, read, &mut self.observed)?;
         let mut extras = BTreeSet::new();
-        let mut named = BTreeSet::new();
+        let mut unobserved = false;
         let declared = plan.policy.members(ledger)?;
         for name in plan.inputs() {
             if name != ".git" && name.split('/').any(|p| p == ".git") {
                 return Err(invalid(format!("unsupported git metadata path {name}")));
             }
             if name.ends_with('/') {
-                listing.name(ledger, name)?;
-                named.insert(directory(ledger, name)?);
+                // What a tree reaches is observed as long as it is there.
+                if !listing.followed(ledger, name) {
+                    unobserved |= listing.name(ledger, name)?;
+                }
             } else if name != ".git" {
                 extras.insert(ledger.intern(name.as_bytes())?);
             }
         }
-        if extras != self.extras || declared != self.declared || !named.is_subset(&self.listings) {
+        for dir in plan.trees() {
+            unobserved |= listing.follow(dir);
+        }
+        if extras != self.extras || declared != self.declared || unobserved {
             listing.set_extras(&extras.iter().copied().collect::<Vec<_>>());
             self.declared = declared;
             self.extras = extras;
-            self.listings.extend(named);
             self.waiting = Some(ledger.epoch());
             return Ok(None);
         }

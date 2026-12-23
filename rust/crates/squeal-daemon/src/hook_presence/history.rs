@@ -125,6 +125,7 @@ impl Reading {
         }
         let mut down = Down {
             since: self.state.beat,
+            serving: self.serving,
             ..Down::default()
         };
         if self.state.row.as_ref().is_some_and(|r| r.socket.is_some()) {

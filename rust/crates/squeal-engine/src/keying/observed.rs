@@ -86,6 +86,9 @@ impl Directories {
         }
         Ok(())
     }
+    pub fn recursive(&self) -> impl Iterator<Item = Directory> + '_ {
+        self.recursive.iter().copied()
+    }
     pub fn markers(&self, ledger: &Ledger) -> io::Result<Vec<String>> {
         self.named
             .iter()

@@ -2,6 +2,7 @@
 pub(crate) mod hooks;
 pub use hooks::{History, HistoryAccess, HistoryRequest};
 mod inputs;
+mod intake;
 mod output;
 pub(crate) mod preflight;
 pub(crate) mod private;
@@ -108,7 +109,11 @@ impl Service {
     fn stats(&self) -> Value {
         let used = self.capacity.usage();
         let c = self.controls;
-        let (roots, failures, cleanup) = self.registry.lock().unwrap().observations();
+        // Rows and pending intents from one registry snapshot (032-369).
+        let ((roots, failures, cleanup), intents) = {
+            let registry = self.registry.lock().unwrap();
+            (registry.observations(), registry.intent_ids())
+        };
         object! {
             "server"=>&self.server,"pid"=>i64::from(std::process::id()),
             "allocator"=>object!{"dirtyDecayMs"=>c.dirty_decay_ms as i64,"backgroundThread"=>c.background_thread,
@@ -116,7 +121,7 @@ impl Service {
             "writers"=>self.writer_stats(),
             "capacity"=>object!{"limit"=>self.slots as i64,"local"=>used.local as i64,"reserved"=>used.reserved as i64,"unleased"=>used.unleased as i64},
             "roots"=>roots,"ownerFailures"=>failures,"cleanupFailures"=>cleanup.total(),
-            "cleanupFailureDetails"=>cleanup.details(),
+            "cleanupFailureDetails"=>cleanup.details(),"intents"=>intents,
         }
     }
     fn purge(&self, last: &mut [u64; 3]) {
@@ -161,18 +166,48 @@ impl Service {
                 hook,
             } => self.event(&root, &registration, &hook, end, hooks::drive),
             Request::HookLifecycle { root, hook } => self.lifecycle(&root, None, &hook, end),
+            // 032-384 (dispatch only, agreed with 369's owner via the parent).
+            Request::Bind {
+                settings,
+                harness,
+                phase,
+            } => self.bind(settings, harness, phase, end),
+            Request::HistoryHook { root, epoch, hook } => {
+                hooks::HistoryAccess(self).admit_js(&root, &epoch, &hook, end)
+            }
+            Request::PinnedOpen { root, target, hook } => {
+                self.pinned_open(&root, &target, &hook, end)
+            }
             Request::HookOpen {
                 settings,
                 hook,
                 check,
-            } => self.lifecycle_with(
-                &settings.root,
-                Some(&settings),
-                &hook,
-                Some((check.target(), &check.prior)),
-                end,
-            ),
-            Request::Native { settings, op, hook } => self.native(&settings, &op, &hook, end),
+            } => {
+                let target = check.target();
+                let engine = match target {
+                    crate::lifecycle::OpenTarget::Engine(id) => Some(id),
+                    crate::lifecycle::OpenTarget::Inactive { .. } => None,
+                };
+                // A checked Open compares a preflight pin. Losing that engine
+                // here is the same conflict as losing it under the lifecycle fence.
+                let settings = self
+                    .hook_inputs(settings, engine, end)
+                    .map_err(|e| match e {
+                        Refusal::NotRegistered => Refusal::Conflict,
+                        other => other,
+                    })?;
+                self.lifecycle_with(
+                    &settings.root,
+                    Some(&settings),
+                    &hook,
+                    Some((target, &check.prior)),
+                    end,
+                )
+            }
+            Request::Native { settings, op, hook } => {
+                let settings = self.hook_inputs(settings, op.engine(), end)?;
+                self.native(&settings, &op, &hook, end)
+            }
             Request::Remote {
                 root,
                 registration,
@@ -199,6 +234,8 @@ impl Service {
                 Ok(value)
             }),
             Request::Stats => Ok(self.stats()),
+            // The desk answers intent itself, only while Starting.
+            Request::Intend { .. } => Err(Refusal::Invalid),
             Request::Register { settings, replace } => self.register(settings, replace, end),
             Request::Unregister { root, registration } => {
                 self.unregister(&root, &registration, end)
@@ -310,7 +347,14 @@ pub fn serve_with_quiet_after(
     inherited: bool,
     quiet_after: Duration,
 ) -> io::Result<()> {
-    serve_layout(Scratch::open(anchor)?, anchor, inherited, quiet_after, None)
+    serve_layout(
+        Scratch::open(anchor)?,
+        anchor,
+        inherited,
+        quiet_after,
+        None,
+        &|| {},
+    )
 }
 
 /// The detached entry has no worktree environment. A foreground daemon may
@@ -325,7 +369,20 @@ pub fn serve_live(
     } else {
         Scratch::ensure_live(anchor)?
     };
-    serve_layout(scratch, anchor, inherited, QUIET_AFTER, initial)
+    serve_layout(scratch, anchor, inherited, QUIET_AFTER, initial, &|| {})
+}
+
+/// Test fixture only (feature `dev-harness`, never the shipping CLI): a
+/// foreground live daemon in the caller's process whose startup holds after
+/// bind, before the writers, until `after_bind` returns (032 D16 tests).
+#[cfg(feature = "dev-harness")]
+pub fn serve_live_held(
+    anchor: &Path,
+    runtime: Option<PathBuf>,
+    after_bind: &dyn Fn(),
+) -> io::Result<()> {
+    let scratch = Scratch::open_live_in(anchor, runtime)?;
+    serve_layout(scratch, anchor, false, QUIET_AFTER, None, after_bind)
 }
 
 fn serve_layout(
@@ -334,6 +391,7 @@ fn serve_layout(
     inherited: bool,
     quiet_after: Duration,
     initial: Option<crate::socket::Settings>,
+    after_bind: &dyn Fn(),
 ) -> io::Result<()> {
     let guard = if inherited {
         ServerGuard::inherit(&scratch)?
@@ -346,6 +404,7 @@ fn serve_layout(
     }
     let desk = Arc::new(Desk::default());
     let server = Server::bind(&scratch, guard.lifetime_file(), desk.clone())?;
+    after_bind();
     let temp = temp::prepare(&scratch, anchor)?;
     let writers = Writers::open(&scratch)?;
     let service = Service::new(
@@ -362,7 +421,9 @@ fn serve_layout(
             .register(settings, None, Instant::now() + Duration::from_secs(30))
             .map_err(|why| io::Error::other(format!("initial registration: {why:?}")))?;
     }
-    server.ready();
+    // Ready is never delayed: intents taken at the flip start afterwards.
+    // Taken and published as stop evidence under one registry lock (032-369).
+    let intents = intake::spawn(&desk, service.take_intents(|| server.ready_taking()))?;
     let mut last = [0; 3];
     let mut expiry = Instant::now() + CONSUMER_EXPIRY;
     loop {
@@ -387,6 +448,14 @@ fn serve_layout(
         thread::sleep(TICK);
         service.tick(Instant::now());
     }
+    // Stopping refuses its Register; join before the writers close.
+    if let Some(intents) = intents {
+        let _ = intents.join();
+        while !service.registry.lock().unwrap().drained() {
+            thread::sleep(TICK);
+            service.tick(Instant::now());
+        }
+    }
     let closed = writers.close();
     let _ = desk
         .1
@@ -397,6 +466,21 @@ fn serve_layout(
     }
     socket.and(closed)?;
     fs::remove_dir(&service.temp)
+}
+
+/// Test fixture only (feature `dev-harness`, never the shipping CLI): the
+/// inherited scratch daemon of `squeal-dev`, holding after bind, before the
+/// writers, until `after_bind` returns (032-455).
+#[cfg(feature = "dev-harness")]
+pub fn serve_inherited_held(anchor: &Path, after_bind: &dyn Fn()) -> io::Result<()> {
+    serve_layout(
+        Scratch::open(anchor)?,
+        anchor,
+        true,
+        QUIET_AFTER,
+        None,
+        after_bind,
+    )
 }
 
 #[cfg(test)]

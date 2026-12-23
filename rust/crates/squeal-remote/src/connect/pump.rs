@@ -82,6 +82,17 @@ fn attempt(result: io::Result<usize>) -> io::Result<Option<usize>> {
     }
 }
 impl Pump {
+    fn enqueue(&mut self, item: Outgoing) {
+        if self.input.is_empty() {
+            self.input = item.line.into_bytes();
+        } else {
+            self.input.extend_from_slice(item.line.as_bytes());
+        }
+        if let Some((id, pending)) = item.pending {
+            self.pending.insert(id, pending);
+        }
+    }
+
     fn drive(&mut self, child: &mut SshChild, recv: &mpsc::Receiver<Outgoing>) -> Result<()> {
         nonblocking(child.stdin.as_ref().unwrap())?;
         let mut stdout = child.stdout.take().unwrap();
@@ -90,23 +101,14 @@ impl Pump {
         nonblocking(&stderr)?;
         let mut buf = [0; 65536];
         loop {
-            if self.state.lost.get().is_some() {
+            if self.state.lost().is_some() {
                 return Ok(());
             }
             if self.closing || self.exit.draining() {
                 child.stdin.take();
             } else {
                 match recv.try_recv() {
-                    Ok(item) => {
-                        if self.input.is_empty() {
-                            self.input = item.line.into_bytes()
-                        } else {
-                            self.input.extend_from_slice(item.line.as_bytes())
-                        }
-                        if let Some((id, pending)) = item.pending {
-                            self.pending.insert(id, pending);
-                        }
-                    }
+                    Ok(item) => self.enqueue(item),
                     Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
                     Err(mpsc::TryRecvError::Empty) => (),
                 }
@@ -162,16 +164,27 @@ impl Pump {
                     return Ok(());
                 }
             } else if self.exit.finished(status, out == Some(0), err == Some(0)) {
-                return Err(self.exit.reason(runner));
+                self.state.record_loss(self.exit.reason(runner), status);
+                return Ok(());
             }
-            if !progress {
-                thread::sleep(Duration::from_millis(
-                    if self.pending.is_empty() && !self.closing {
-                        15
-                    } else {
-                        3
-                    },
-                ));
+            if progress {
+                continue;
+            }
+            if self.pending.is_empty()
+                && self.input.is_empty()
+                && !self.closing
+                && !self.exit.draining()
+            {
+                // A serial planner submits the next closure just after we send
+                // its predecessor's reply. Wake on submission, but still poll
+                // unsolicited events and child exit on an idle connection.
+                match recv.recv_timeout(Duration::from_millis(15)) {
+                    Ok(item) => self.enqueue(item),
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+                    Err(mpsc::RecvTimeoutError::Timeout) => (),
+                }
+            } else {
+                thread::sleep(Duration::from_millis(3));
             }
         }
     }

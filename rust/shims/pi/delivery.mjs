@@ -33,6 +33,9 @@ export function delivery(session, resolve, client, disposed) {
   let generation = null;
   let handed = null;
   let turn = 0;
+  // The kind of the last binding the owner gave. A history binding answers
+  // its one wait at once, so the extension does not re-arm it (032-385).
+  let historic = false;
 
   async function bind(phase, cwd, { by, signal, live }, paired) {
     const facts = await resolve({ session, cwd, phase, by, signal });
@@ -42,19 +45,34 @@ export function delivery(session, resolve, client, disposed) {
     const connection = client(pins);
     location ??= { root: pins.root, clone: pins.clone };
     if (location.root !== pins.root || location.clone !== pins.clone) return;
+    if (phase !== "end") historic = !!connection.history;
     return { connection, server: pins.server };
   }
 
+  // Once more only if the first send was proven unsent, after one resolve
+  // in the same budget. Never after a write, never a vote or poll.
+  async function retried(phase, cwd, budget, paired, call) {
+    const first = await bind(phase, cwd, budget, paired);
+    if (!first || !budget.live()) return;
+    const result = await call(first);
+    if (result?.kind !== "unsent" || !budget.live()) return result;
+    const next = await bind(phase, cwd, budget, paired);
+    if (next && budget.live()) return call(next);
+  }
+
   async function open(cwd, current, event, budget) {
-    const lifecycle = await bind("open", cwd, budget);
-    if (!lifecycle || !budget.live() || !current()) return;
-    const opened = await lifecycle.connection.open(event, { by: budget.by, signal: budget.signal });
-    if (!budget.live()) return;
+    let server;
+    const opened = await retried("open", cwd, budget, null, (lifecycle) => {
+      if (!current()) return;
+      server = lifecycle.server;
+      return lifecycle.connection.open(event, { by: budget.by, signal: budget.signal });
+    });
+    if (!budget.live() || !opened) return;
     if (opened.kind !== "opened" && opened.kind !== "kept") return;
     generation = opened.generation;
     if (!current()) return;
     // Pair only this call. Retain the pin, not the disposition, for the next event.
-    return { server: lifecycle.server, kept: opened.kind === "kept" ? generation : null };
+    return { server, kept: opened.kind === "kept" ? generation : null };
   }
 
   async function prepare(engine, event, budget, current, epoch, paired) {
@@ -85,6 +103,7 @@ export function delivery(session, resolve, client, disposed) {
         return true;
       },
     });
+    if (result.kind === "unsent") return result;
     if (result.kind !== "answer" || !budget.live()) return;
     if (renewed !== undefined) {
       if (
@@ -120,10 +139,10 @@ export function delivery(session, resolve, client, disposed) {
         paired = await open(cwd, current, event, budget);
         if (!paired) return;
       }
-      const engine = await bind("prepare", cwd, budget, paired);
-      if (!engine || !budget.live() || !current()) return;
-      const result = await prepare(engine, event, budget, current, epoch, paired);
-      if (!result || !budget.live()) return;
+      const result = await retried("prepare", cwd, budget, paired, (engine) =>
+        current() ? prepare(engine, event, budget, current, epoch, paired) : undefined,
+      );
+      if (result?.kind !== "answer" || !budget.live()) return;
 
       // Only a validated answer can supply the next pin. No parsing mixed
       // news and no inference about header clearance from a verdict reply.
@@ -153,14 +172,14 @@ export function delivery(session, resolve, client, disposed) {
     return bounded(3000, null, false, async (budget) => {
       await tail;
       if (!budget.live()) return;
-      const lifecycle = await bind("end", cwd, budget);
-      if (lifecycle && budget.live())
-        await lifecycle.connection.end("endSession", {
+      await retried("end", cwd, budget, null, (lifecycle) =>
+        lifecycle.connection.end("endSession", {
           by: budget.by,
           signal: budget.signal,
           generation,
-        });
+        }),
+      );
     });
   }
-  return { ask, end };
+  return { ask, end, historic: () => historic };
 }

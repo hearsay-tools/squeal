@@ -3,13 +3,17 @@ import {
   engine,
   family,
   generation,
+  history,
   miss,
   origin,
   timestamp,
   validPair,
   validPins,
 } from "./protocol.mjs";
-import { exchange } from "./socket.mjs";
+import { exchange, UNSENT } from "./socket.mjs";
+
+/** Proven not sent: the host may resolve again and send this call once more. */
+export const unsent = Object.freeze({ kind: "unsent" });
 
 // Keep one absolute budget through prepare, every poll, and the vote. Never
 // grant extra time for delayed callbacks or a backwards wall-clock change.
@@ -41,10 +45,17 @@ export function createClient(input) {
   if (!validPins(pins)) throw new TypeError("Invalid hook client binding");
   if (pins.process) pins.process = pins.process.slice();
   const { harness, session, agent, server } = pins;
+  const historic = history(pins);
+  const HOOK = historic ? 18 : 9;
+  // An open names its exact target: never a successor on the same server.
+  const pinned = historic || /^[a-f0-9]{32}$/.test(pins.registration ?? "");
 
-  async function send(tag, action, b, expected) {
+  // Only a first send may report `unsent`. Polls, cancels and votes belong
+  // to one exact exchange and are never retried: a miss for them.
+  async function send(tag, action, b, expected, first = false) {
     if (!live(b)) return miss;
     const frame = await exchange(pins, tag, [1, harness, session, agent, action], b);
+    if (frame === UNSENT) return first && live(b) ? unsent : miss;
     const result = decode(frame, server, action, expected);
     return live(b) ? result : miss;
   }
@@ -54,7 +65,7 @@ export function createClient(input) {
     async function vote(accepted) {
       if (used || typeof accepted !== "boolean") return miss;
       used = true;
-      return send(9, ["verdict", report, accepted], b);
+      return send(HOOK, ["verdict", report, accepted], b);
     }
     return {
       kind: "answer",
@@ -83,7 +94,8 @@ export function createClient(input) {
     ];
     if (handed !== null) action.push(handed);
     if (kept !== null) action.push("kept");
-    let result = await send(9, action, b, expected);
+    let result = await send(HOOK, action, b, expected, true);
+    if (result === unsent) return unsent;
     if (result.kind === "pending") result = await follow(result, b, expected);
     if (!live(b)) return miss;
     if (result.kind === "renewed") {
@@ -112,32 +124,34 @@ export function createClient(input) {
       if (remaining <= result.delay) {
         // No poll can fit. Release this continuation within the original
         // deadline, without starting a second cancel on lost acknowledgement.
-        await send(9, ["cancel", wait], b);
+        await send(HOOK, ["cancel", wait], b);
         return miss;
       }
       await sleep(result.delay, b);
-      result = await send(9, ["poll", wait], b, expected);
+      result = await send(HOOK, ["poll", wait], b, expected);
     }
     if (wait && b.signal?.aborted) {
       // Do not block disposal on cancellation. No new budget, no replay.
-      void send(9, ["cancel", wait], { ...b, background: true, signal: undefined });
+      void send(HOOK, ["cancel", wait], { ...b, background: true, signal: undefined });
     }
     return result.kind === "pending" ? miss : result;
   }
 
   return {
     async open(source, options) {
-      if (!origin(harness, source)) return miss;
-      return send(10, ["open", pins.process, source.slice()], budget(options));
+      if (!origin(harness, source) || !pinned) return miss;
+      return send(19, ["open", pins.process, source.slice()], budget(options), undefined, true);
     },
     async end(target, options) {
       const valid =
         target === "endSession"
           ? agent === "main"
           : target === "endConsumer" && harness === "opencode";
-      if (!valid || !generation(options.generation)) return miss;
-      return send(10, [target, options.generation], budget(options));
+      // Only an exact generation: a null end could retire a successor.
+      if (!valid || options.generation === null || !generation(options.generation)) return miss;
+      return send(10, [target, options.generation], budget(options), undefined, true);
     },
     prepare,
+    history: historic,
   };
 }

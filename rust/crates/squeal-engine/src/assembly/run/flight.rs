@@ -10,6 +10,9 @@ pub(in crate::assembly) struct Flight {
     /// Both halves retain this flag through ack, independent of slot order.
     pub paired_batch: bool,
     pub owned: Option<Host>,
+    /// The listing replaced this pass's session mid-run (drive). Its own
+    /// session must still prove its environment before any completion counts.
+    pub detached: bool,
     pub files: Vec<TestFileRef>,
     pub run: String,
     pub coverage: Vec<Value>,
@@ -114,6 +117,11 @@ impl Flight {
             .filter(|cut| cut.delivered)
             .map(|cut| cut.cause)
     }
+    /// A cut can still reach this run: a request not yet sent, or a live
+    /// call not yet cut. Draining and proof phases after the reply cannot.
+    pub fn cuttable(&self) -> bool {
+        self.unsent.is_some() || self.call.is_some() && self.cut.is_none()
+    }
     pub fn active(&self) -> bool {
         self.unsent.is_some()
             || self.draining
@@ -161,6 +169,17 @@ impl Flight {
             self.timed_out = timeout;
         }
         Ok(())
+    }
+
+    /// A scheduler's policy cut (032-354): signal only, with its own reason.
+    pub fn cut(
+        &mut self,
+        hosts: &mut [Host],
+        now: u64,
+        budget: Duration,
+        cause: CancelCause,
+    ) -> io::Result<()> {
+        self.request(hosts, now, budget, cause).map(drop)
     }
 
     /// Terminal evidence and cancellation receipts have independent lifetimes.

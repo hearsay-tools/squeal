@@ -1,9 +1,49 @@
 use super::*;
 use crate::keying::{Identity, Producer};
+use squeal_remote::lane::PlanError;
 use squeal_wire::{
     ClientError, Method,
     runner::{self, Closure, Environment},
 };
+use std::{sync::mpsc, time::Instant};
+
+pub(in crate::assembly) struct Discovery {
+    rx: mpsc::Receiver<io::Result<Discovered>>,
+    progress: Arc<Mutex<Progress>>,
+    budget: Duration,
+}
+
+type Failure = (ClientError, Option<Value>);
+
+struct Progress {
+    method: Method,
+    since: Instant,
+}
+impl Progress {
+    fn limit(&self, budget: Duration) -> Duration {
+        // testFiles can be the first call on a cold lane. It waits for the
+        // remote tree, install and runner startup before listing. Respect the
+        // transport's start window; later closures still use the call budget.
+        if self.method == Method::TestFiles {
+            let start = squeal_remote::connect::Deadlines::default().start_ms;
+            return budget.max(Duration::from_millis(start));
+        }
+        budget
+    }
+
+    fn timeout(&self, budget: Duration) -> ClientError {
+        ClientError::Lost {
+            reason: format!(
+                "routed {} timed out after {} ms",
+                self.method.as_str(),
+                self.limit(budget).as_millis()
+            )
+            .into(),
+            timed_out: true,
+            stderr: String::new(),
+        }
+    }
+}
 
 pub(in crate::assembly) struct Discovered {
     projects: Vec<(Environment, Identity)>,
@@ -11,13 +51,15 @@ pub(in crate::assembly) struct Discovered {
     peer: Option<Arc<host::Admission>>,
     closures: Vec<Closure>,
 }
-impl Discovered {
+impl Discovery {
     pub(in crate::assembly) fn submit(
         h: &host::Routed,
         changes: &[InvalidatedPath],
+        mut known: Option<scan::Part>,
         remote: &Remote,
         budget: Duration,
-    ) -> Result<host::Reply<Self>, ClientError> {
+    ) -> Result<Self, ClientError> {
+        let edits = changes.to_vec();
         let changes = changes
             .iter()
             .map(InvalidatedPath::json)
@@ -26,20 +68,63 @@ impl Discovered {
         let python = h.native.clone();
         let live = Arc::downgrade(&h.runner);
         let machine = Arc::downgrade(remote.handle.as_ref().unwrap());
-        let listing = remote.listing.clone();
-        h.submit(budget, move |r, stop| {
+        let progress = Arc::new(Mutex::new(Progress {
+            method: if changes.is_empty() {
+                Method::TestFiles
+            } else {
+                Method::Invalidate
+            },
+            since: Instant::now(),
+        }));
+        // A superseding edit can discard the scan without retiring the host.
+        // Don't keep walking its old inventory ahead of the replacement.
+        let active = Arc::downgrade(&progress);
+        let rx = h.submit(move |r, stop| {
+            // Only a decoded planning reply earns the next call a fresh
+            // budget. Queue time counts, and a late reply cannot revive a
+            // stall even if the owner hasn't polled it yet.
+            let advance = |method| -> io::Result<()> {
+                if stop.load(Ordering::Acquire) {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                let active = active.upgrade().ok_or(io::ErrorKind::Interrupted)?;
+                let mut p = active.lock().unwrap();
+                let now = Instant::now();
+                if now.duration_since(p.since) >= p.limit(budget) {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                if let Some(method) = method {
+                    p.method = method;
+                    p.since = now;
+                }
+                Ok(())
+            };
+            advance(None)?;
             if !changes.is_empty() {
-                runner::invalidation(r.invalidate(&changes).map_err(|e| {
-                    *listing.lock().unwrap() = Some((e.to_string(), e.reason.clone()));
-                    io::Error::other(e)
-                })?)
-                .map_err(io::Error::other)?;
+                let reply = runner::invalidation(r.invalidate(&changes).map_err(io::Error::other)?)
+                    .map_err(io::Error::other)?;
+                known = known
+                    .filter(|_| reply.relist != Some(true) && reply.recreated_projects.is_empty());
+                if let Some(mut walks) = known.take() {
+                    advance(Some(Method::Affected))?;
+                    let paths: Vec<Value> = edits.iter().map(|e| e.path.as_str().into()).collect();
+                    // Without an answer every walk is asked for again.
+                    known = r
+                        .plan(Method::Affected, vec![paths.into()])
+                        .ok()
+                        .and_then(|v| runner::affected(v).ok())
+                        .map(|reached| {
+                            walks.invalidate(&edits, &reached);
+                            walks
+                        });
+                }
+                advance(Some(Method::TestFiles))?;
             }
-            let list = r.plan(Method::TestFiles, vec![]).map_err(|e| {
-                *listing.lock().unwrap() = Some((e.to_string(), e.reason.clone()));
-                io::Error::other(e)
-            })?;
+            let list = r
+                .plan(Method::TestFiles, vec![])
+                .map_err(io::Error::other)?;
             let files = runner::files(&list).map_err(io::Error::other)?;
+            advance(Some(Method::Environment))?;
             let (environments, native) = match &python {
                 Some(py) => py.environments(r)?,
                 None => (
@@ -86,24 +171,66 @@ impl Discovered {
                 };
                 projects.push((env, producer));
             }
-            let mut closures = vec![];
+            // The lane just named its files, environment and machine again.
+            let mut known = known.filter(|k| k.matches_routed(&projects));
+            let mut closures = Vec::with_capacity(files.len());
             for f in files {
-                if stop.load(Ordering::Acquire) {
-                    return Err(io::ErrorKind::Interrupted.into());
+                if let Some(walk) = known.as_mut().and_then(|k| k.take(&f)) {
+                    closures.push(walk);
+                    continue;
                 }
+                advance(Some(Method::Closure))?;
                 let v = r
                     .plan(Method::Closure, vec![f.json()])
                     .map_err(io::Error::other)?;
                 closures.push(runner::closure(v, f).map_err(io::Error::other)?);
             }
-            Ok(Self {
+            advance(None)?;
+            Ok(Discovered {
                 projects,
                 closures,
                 native,
                 peer,
             })
+        })?;
+        Ok(Self {
+            rx,
+            progress,
+            budget,
         })
     }
+
+    // Only the owner of the current scan can publish a listing failure. A
+    // late worker reply cannot replace a timeout or a newer revision's note.
+    pub(in crate::assembly) fn try_take(&self) -> Option<Result<Discovered, Failure>> {
+        let progress = self.progress.lock().unwrap();
+        let (error, reason) = match self.rx.try_recv() {
+            Ok(Ok(reply)) => return Some(Ok(reply)),
+            Ok(Err(e)) if e.kind() == io::ErrorKind::TimedOut => {
+                (progress.timeout(self.budget), None)
+            }
+            Ok(Err(e)) => {
+                let reason = e
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<PlanError>())
+                    .and_then(|e| e.reason.clone());
+                (
+                    ClientError::Invalid(format!("{}: {e}", progress.method.as_str())),
+                    reason,
+                )
+            }
+            Err(mpsc::TryRecvError::Disconnected) => (ClientError::Closed, None),
+            Err(mpsc::TryRecvError::Empty)
+                if progress.since.elapsed() < progress.limit(self.budget) =>
+            {
+                return None;
+            }
+            Err(_) => (progress.timeout(self.budget), None),
+        };
+        Some(Err((error, reason)))
+    }
+}
+impl Discovered {
     pub(in crate::assembly) fn accept(
         self,
         scan: &mut Scan,

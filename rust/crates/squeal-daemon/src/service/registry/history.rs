@@ -89,6 +89,37 @@ impl Registry {
         }
     }
 
+    /// 032 D16: an intent creates only if absent, and only from the exact
+    /// History binding its own Preflight held. Any other slot (a normal
+    /// registration, a successor binding, a transition) is not its to start
+    /// or retire: `None`, and nothing changes.
+    pub(in crate::service) fn reserve_intent(
+        &mut self,
+        binding: &Arc<Binding>,
+        end: Instant,
+    ) -> Result<Option<Arc<Binding>>, Refusal> {
+        self.accepting(end)?;
+        if self.changing {
+            return Err(Refusal::Busy);
+        }
+        let root = binding.settings.root.as_os_str().to_owned();
+        match self.roots.get(&root) {
+            Some(Slot::History { binding: held, .. }) if Arc::ptr_eq(held, binding) => (),
+            _ => return Ok(None),
+        }
+        match self.reserve_start(&root, None)? {
+            Some(Active::History(old)) => Ok(Some(old)),
+            _ => Err(Refusal::Failed),
+        }
+    }
+
+    /// Give back an intent's own `Starting` reservation before any engine.
+    pub(in crate::service) fn release_starting(&mut self, root: &OsString) {
+        if matches!(self.roots.get(root), Some(Slot::Starting)) {
+            self.roots.remove(root);
+        }
+    }
+
     pub(in crate::service) fn check_history(
         &self,
         expected: &Binding,
@@ -97,6 +128,22 @@ impl Registry {
         self.accepting(end)?;
         match self.roots.get(expected.settings.root.as_os_str()) {
             Some(Slot::History { binding, .. }) if std::ptr::eq(expected, binding.as_ref()) => {
+                Ok(())
+            }
+            _ => Err(Refusal::Conflict),
+        }
+    }
+
+    /// 032-384: an admitted pinned Open is a use of its exact History
+    /// binding. Only under the caller's own lifecycle reservation, which
+    /// keeps the reaper and every transition out; never mints or moves a slot.
+    pub(in crate::service) fn use_history(&mut self, expected: &Binding) -> Result<(), Refusal> {
+        if !self.changing {
+            return Err(Refusal::Invalid);
+        }
+        match self.roots.get_mut(expected.settings.root.as_os_str()) {
+            Some(Slot::History { binding, used }) if std::ptr::eq(expected, binding.as_ref()) => {
+                *used = Instant::now();
                 Ok(())
             }
             _ => Err(Refusal::Conflict),
@@ -129,7 +176,7 @@ impl Service {
             let _ = self.close_history(&root, h, None);
         }
     }
-    pub(super) fn close_history(
+    pub(in crate::service) fn close_history(
         &self,
         root: &OsString,
         h: Arc<Binding>,
@@ -146,9 +193,19 @@ impl Service {
             return Err(Refusal::Unavailable);
         }
         r.roots.remove(root);
-        if let Some(end) = start {
-            r.accepting(end)?;
-            r.roots.insert(root.clone(), Slot::Starting);
+        match start {
+            Some(end) => {
+                r.accepting(end)?;
+                r.roots.insert(root.clone(), Slot::Starting);
+            }
+            // 011 C9, 032 D15 (decision 20370): one idle period. Only the
+            // reaper closes with no start, and only after `EMPTY` from the
+            // last use (or at shutdown). When that empties the map, exit now,
+            // under the lock that admits, instead of a second `EMPTY` in
+            // `candidates`. Any other slot (a sibling, a start, a drain)
+            // keeps the clone. A startup intent can precede its slot (032-369).
+            None if r.roots.is_empty() && r.intents.is_empty() && !r.changing => r.stop(),
+            None => (),
         }
         Ok(())
     }

@@ -21,16 +21,24 @@ pub(crate) struct Live {
 
 impl Live {
     pub(super) fn discover(root: &Path, end: Instant) -> Option<Self> {
+        let mut by = end.min(Instant::now() + super::SETTLE);
         loop {
-            if let Ok((live, _)) = Self::connect(root, false, end) {
-                return Some(live);
+            match Self::connect(root, false, by) {
+                Ok((live, _)) => return Some(live),
+                // The socket answers before the writers and initial root
+                // are ready. Keep waiting while startup progresses, without
+                // waiting out a long --wait on a missing or stopped daemon.
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    by = end.min(Instant::now() + super::SETTLE);
+                }
+                Err(_) => (),
             }
-            if Instant::now() >= end {
+            if Instant::now() >= by {
                 return None;
             }
             std::thread::sleep(
                 std::time::Duration::from_millis(40)
-                    .min(end.saturating_duration_since(Instant::now())),
+                    .min(by.saturating_duration_since(Instant::now())),
             );
         }
     }
@@ -46,8 +54,10 @@ impl Live {
         } else {
             socket::ping(&layout, end)?
         };
-        if owner.lifecycle != Lifecycle::Ready {
-            return Err(io::ErrorKind::WouldBlock.into());
+        match owner.lifecycle {
+            Lifecycle::Starting => return Err(io::ErrorKind::WouldBlock.into()),
+            Lifecycle::Stopping => return Err(io::ErrorKind::NotConnected.into()),
+            Lifecycle::Ready => (),
         }
         let id = worktree_id_for(root)?;
         let call = |r| {
@@ -137,6 +147,29 @@ impl Live {
             return Err(io::ErrorKind::NotConnected.into());
         }
         Ok(stats)
+    }
+    /// Live phases at the observed revision, through bounded detail pages.
+    /// A full `files` projection cannot carry a large inventory.
+    pub(super) fn phases(&self, obs: &Value, end: Instant) -> io::Result<super::phases::Phases> {
+        let revision = obs["revision"].as_i64().ok_or(io::ErrorKind::InvalidData)?;
+        let total = obs["fileCount"]
+            .as_i64()
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or(io::ErrorKind::InvalidData)?;
+        super::phases::collect(revision, total, |offset| {
+            if Instant::now() >= end {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            let page = self.call(end, |root, registration| Request::Explicit {
+                root,
+                registration,
+                action: Explicit::Page { revision, offset },
+            })?;
+            if page["registration"] != self.registration.as_str() {
+                return Err(io::ErrorKind::NotConnected.into());
+            }
+            Ok(page)
+        })
     }
     pub(super) fn promote(&self, files: Vec<TestFileRef>, end: Instant) -> io::Result<()> {
         let promote_ms = end

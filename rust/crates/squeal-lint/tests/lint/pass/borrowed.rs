@@ -185,6 +185,7 @@ fn only_committed_parts_advance_and_a_failed_job_closes_the_provider() -> Result
     };
     let mut rev = revision(root, 1, &paths, "0.js");
     rev.refused = Some(LintGate {
+        pending: false,
         busy: None,
         limit: 1.,
         cause: LintWaitCause::Queue,

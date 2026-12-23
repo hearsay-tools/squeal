@@ -60,6 +60,143 @@ fn fresh_success_cannot_outrun_its_ready_observation() {
     assert!(!h.retire(end()).unwrap().failed);
 }
 
+/// 032-525: an agent's batches keep arriving during a listing. Each used to
+/// start it again, so a large worktree never got an inventory or a run.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn hooks_and_status_that_keep_coming_do_not_restart_a_listing() {
+    const FILES: usize = 400;
+    let repo = Repo::live(fixture::journal::PASS, false);
+    for n in 0..FILES {
+        fs::write(
+            repo.root.join(format!("wide{n}.test.mjs")),
+            fixture::journal::PASS,
+        )
+        .unwrap();
+    }
+    let (pool, _) = single_slot(&repo);
+    let h = pool.start(settings(&repo.root)).unwrap();
+    // Each call gives up long before the listing can finish.
+    let short = || Instant::now() + Duration::from_millis(15);
+    let by = Instant::now() + Duration::from_secs(20);
+    while !h.last().is_ok_and(|o| o.ready && o.files > FILES) {
+        assert!(Instant::now() < by, "never listed");
+        let _ = h.fresh(short());
+        let _ = h.refresh(false, short());
+    }
+    let proof = h.fresh(end()).unwrap();
+    assert!(proof.fresh && proof.files.len() > FILES);
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
+/// Joining is not trusting: an edit after the listing's own last disk pass,
+/// before the call, must be in the answer.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_joined_listing_is_still_compared_with_disk() {
+    let repo = Repo::live(fixture::journal::PASS, false);
+    let (mut pool, _) = single_slot(&repo);
+    let (pause, release) = gate();
+    let (signal, rx) = mpsc::channel();
+    let first = std::sync::atomic::AtomicBool::new(true);
+    install(&mut pool, move |cut, j| {
+        // The closing pass is over and its inventory is on the way to the store.
+        let publishing = matches!(
+            j.engine().pending(),
+            Some((_, squeal_engine::assembly::Write::Inventory(_)))
+        );
+        if matches!(cut, Cut::BeforePoll) && publishing && first.swap(false, Ordering::SeqCst) {
+            signal.send(j.engine().control().revision).unwrap();
+            pause();
+        }
+    });
+    let h = pool.start(settings(&repo.root)).unwrap();
+    let listed = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    let reader = h.clone();
+    let read = thread::spawn(move || reader.fresh(end()));
+    fs::write(repo.root.join("tracked"), "after the closing pass").unwrap();
+    release.send(()).unwrap();
+    let proof = read.join().unwrap().unwrap();
+    assert!(proof.fresh && proof.revision > listed, "{proof:?}");
+    assert!(h.confirm(&proof, end()).unwrap());
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
+/// A lookup-only worktree on a slow lane: one listing and no run after it.
+fn slow_listing() -> (Repo, Settings) {
+    let (repo, s) = remote_fixture::fixture("not-run", false, "off");
+    let config = s.home.join("repo/squeal.config.json");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(
+        config,
+        text.replace("lookup-then-run-missing", "lookup-only"),
+    )
+    .unwrap();
+    let peer = squeal_json::object! {"files"=>squeal_json::array!["x.test.mjs","y.test.mjs"],"trace"=>true,"slowMs"=>400};
+    fs::write(s.home.join("peer.json"), squeal_json::to_string(&peer)).unwrap();
+    (repo, s)
+}
+fn asked(calls: &std::path::Path, call: &str) -> usize {
+    let calls = fs::read_to_string(calls).unwrap_or_default();
+    calls.lines().filter(|l| l.ends_with(call)).count()
+}
+
+/// 032-525: a batch during a routed listing used to be refused at once.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_hook_waits_for_a_routed_listing_under_way() {
+    let (repo, s) = slow_listing();
+    let calls = s.home.join("calls");
+    let (owners, _) = single_slot(&repo);
+    let h = owners.start(s).unwrap();
+    wait(|| asked(&calls, "there closure") > 0);
+    assert!(!h.last().is_ok_and(|o| o.ready));
+    let proof = h.fresh(end()).unwrap();
+    assert!(proof.fresh && proof.files.len() == 2, "{proof:?}");
+    assert!(h.confirm(&proof, end()).unwrap());
+    assert_eq!(asked(&calls, "there testFiles"), 1);
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
+/// Waiting for a dormant lane could take forever: it lists only once woken.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_hook_does_not_wait_for_a_dormant_lane() {
+    let (repo, s) = slow_listing();
+    let pools = s.home.join(".config/squeal/pools.json");
+    let text = fs::read_to_string(&pools).unwrap();
+    let asleep = r#""start":"on-demand","listWhenDormant":false"#;
+    assert!(text.contains(r#""start":"eager""#));
+    fs::write(pools, text.replace(r#""start":"eager""#, asleep)).unwrap();
+    let calls = s.home.join("calls");
+    let (owners, _) = single_slot(&repo);
+    let h = owners.start(s).unwrap();
+    wait(|| h.last().is_ok());
+    let error = h.fresh(end()).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+    assert_eq!(asked(&calls, "there testFiles"), 0);
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
+/// Readers that give up early must not start the routed walk again.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn hooks_and_status_do_not_restart_a_routed_listing() {
+    let (repo, s) = slow_listing();
+    let calls = s.home.join("calls");
+    let (owners, _) = single_slot(&repo);
+    let h = owners.start(s).unwrap();
+    let short = || Instant::now() + Duration::from_millis(15);
+    let by = Instant::now() + Duration::from_secs(20);
+    while !h.last().is_ok_and(|o| o.ready && o.files == 2) {
+        assert!(Instant::now() < by, "never listed");
+        let _ = h.fresh(short());
+        let _ = h.refresh(false, short());
+    }
+    assert_eq!(asked(&calls, "there testFiles"), 1);
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
 #[cfg(feature = "daemon-allocator")]
 #[test]
 #[ignore = "requires paired Node executables"]

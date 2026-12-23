@@ -85,6 +85,30 @@ pub(super) const NATIVE: u8 = 12;
 const REMOTE: u8 = 13;
 const CHECKPOINT: u8 = 14;
 const EXPLICIT: u8 = 15;
+const INTEND: u8 = 16;
+const BIND: u8 = 17;
+const HISTORY_HOOK: u8 = 18;
+const PINNED_OPEN: u8 = 19;
+
+/// 032-384: the JS shapes are Pi and OpenCode only. Shell harnesses keep
+/// tags 11 and 12.
+fn js(harness: squeal_hooks::Harness) -> io::Result<()> {
+    match harness {
+        squeal_hooks::Harness::Pi | squeal_hooks::Harness::OpenCode => Ok(()),
+        _ => Err(invalid()),
+    }
+}
+fn epoch(v: &Value) -> io::Result<String> {
+    let id = text(v)?;
+    if !super::native::history(id) {
+        return Err(invalid());
+    }
+    Ok(id.into())
+}
+/// An exact engine registration or History epoch, never either.
+fn target(v: &Value) -> io::Result<String> {
+    epoch(v).or_else(|_| registration(v))
+}
 
 fn utf8(p: &Path) -> io::Result<&str> {
     p.to_str().filter(|s| s.len() <= 4096).ok_or_else(invalid)
@@ -134,6 +158,10 @@ impl Request {
                 settings.params(replace.as_deref().map(Value::from).unwrap_or(Value::Null))?,
             ),
             Self::Native { settings, op, hook } => (NATIVE, settings.params(op.encode(hook)?)?),
+            Self::Intend { settings, hook } => (
+                INTEND,
+                settings.params(hook.encode().map_err(|_| invalid())?)?,
+            ),
             Self::HookOpen {
                 settings,
                 hook,
@@ -201,6 +229,19 @@ impl Request {
                 HOOK_LIFECYCLE,
                 array![utf8(root)?, hook.encode().map_err(|_| invalid())?],
             ),
+            Self::Bind {
+                settings,
+                harness,
+                phase,
+            } => (BIND, settings.params(array![harness.name(), phase.name()])?),
+            Self::HistoryHook { root, epoch, hook } => (
+                HISTORY_HOOK,
+                array![utf8(root)?, epoch, hook.encode().map_err(|_| invalid())?],
+            ),
+            Self::PinnedOpen { root, target, hook } => (
+                PINNED_OPEN,
+                array![utf8(root)?, target, hook.encode().map_err(|_| invalid())?],
+            ),
             Self::Remote {
                 root,
                 registration,
@@ -255,7 +296,9 @@ impl Request {
             (STATS, Value::Null) => Self::Stats,
             (SHUTDOWN, Value::Null) => Self::Shutdown,
             _ => match (tag, args(params)?) {
-                (REGISTER | HOOK_OPEN | NATIVE, fields) => settings::request(tag, fields, private)?,
+                (REGISTER | HOOK_OPEN | NATIVE | INTEND | BIND, fields) => {
+                    settings::request(tag, fields, private)?
+                }
                 (STATUS | FILES, [root, reg]) => Self::Status {
                     root: path(root)?,
                     registration: registration(reg)?,
@@ -318,6 +361,27 @@ impl Request {
                     root: path(root)?,
                     hook: Hook::decode_lifecycle(payload).map_err(|_| invalid())?,
                 },
+                (HISTORY_HOOK, [root, id, payload]) => {
+                    let hook = Hook::decode(payload).map_err(|_| invalid())?;
+                    js(hook.harness)?;
+                    Self::HistoryHook {
+                        root: path(root)?,
+                        epoch: epoch(id)?,
+                        hook,
+                    }
+                }
+                (PINNED_OPEN, [root, pin, payload]) => {
+                    let hook = Hook::decode_lifecycle(payload).map_err(|_| invalid())?;
+                    js(hook.harness)?;
+                    if !matches!(hook.action, squeal_hooks::Lifecycle::Open { .. }) {
+                        return Err(invalid());
+                    }
+                    Self::PinnedOpen {
+                        root: path(root)?,
+                        target: target(pin)?,
+                        hook,
+                    }
+                }
                 (UNREGISTER, [root, reg]) => Self::Unregister {
                     root: path(root)?,
                     registration: registration(reg)?,
@@ -329,5 +393,7 @@ impl Request {
     }
 }
 
+#[cfg(test)]
+mod js_routes;
 #[cfg(test)]
 mod limits;

@@ -1,5 +1,7 @@
 //! The process table, not a registry or cwd, defines the cutover. A command
 //! line is evidence for the warning, never authority to signal a process.
+mod recorded;
+
 use super::{Io, Paths, Result, variable};
 use squeal_daemon::{
     scratch::Scratch,
@@ -26,7 +28,7 @@ pub(super) enum Kind {
     Store,
 }
 impl Kind {
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::Ts => "TS daemon",
             Self::Store => "TS store process",
@@ -43,7 +45,18 @@ pub(super) struct Active {
     pub common: PathBuf,
     pub endpoint: PathBuf,
     pub incarnation: Option<String>,
-    roots: Vec<PathBuf>,
+    roots: Vec<Root>,
+}
+/// One Stats registration, pinned whole so that a changed token, phase or
+/// classification between discovery and confirmation refuses the cutover.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Root {
+    path: PathBuf,
+    worktree: String,
+    phase: String,
+    registration: Option<String>,
+    /// Absent from Git and named by its hash-proven store row (032-427).
+    removed: bool,
 }
 
 // Darwin ps splits both the launcher and the root at spaces. A later
@@ -253,6 +266,51 @@ impl Host {
     }
 }
 
+/// Name a path to stop only when a refused read proved it and nothing has
+/// taken that path since: a reused path may now be another clone's.
+fn recovery(main: &Path, former: Option<&Path>) -> String {
+    match former {
+        Some(path)
+            if path
+                .symlink_metadata()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            format!(
+                "run `squeal stop {}` inside {}, then check again",
+                super::install::quote(path),
+                main.display()
+            )
+        }
+        _ => "cannot verify its path, so nothing was stopped; check again".into(),
+    }
+}
+
+impl Root {
+    fn of(row: &squeal_json::Value) -> Option<Self> {
+        let hex = |s: &str, n: usize| {
+            s.len() == n
+                && s.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        };
+        let worktree = row["worktree"].as_str().filter(|s| hex(s, 16))?;
+        let phase = row["phase"].as_str()?;
+        let registration = match (phase, row.get("registration")?) {
+            ("starting", squeal_json::Value::Null) => None,
+            ("active" | "retiring" | "quarantined", token) => {
+                Some(token.as_str().filter(|s| hex(s, 32))?.to_owned())
+            }
+            _ => return None,
+        };
+        Some(Self {
+            path: PathBuf::new(),
+            worktree: worktree.into(),
+            phase: phase.into(),
+            registration,
+            removed: false,
+        })
+    }
+}
+
 impl Active {
     fn new(
         row: &ProcessRow,
@@ -274,13 +332,15 @@ impl Active {
     }
 
     pub fn print(&self, io: &mut Io<'_>) -> Result<()> {
-        for path in std::iter::once(&self.root).chain(&self.roots) {
+        let roots = self.roots.iter().map(|r| (&r.path, r.removed));
+        for (path, removed) in std::iter::once((&self.root, false)).chain(roots) {
             writeln!(
                 io.stdout,
-                "  {} PID {}: {}",
+                "  {} PID {}: {}{}",
                 self.kind.name(),
                 self.pid,
-                path.display()
+                path.display(),
+                if removed { " (removed from Git)" } else { "" }
             )?;
         }
         Ok(())
@@ -314,9 +374,10 @@ impl Active {
             return Err("native daemon PID changed".into());
         }
         self.incarnation = Some(owner.incarnation);
-        // Stats exposes worktree IDs, not paths. Resolve them without opening
-        // SQLite (even a read connection can create -shm on --check).
-        let mut candidates = vec![self.common.parent().unwrap().to_owned()];
+        // Stats exposes worktree IDs, not paths. Resolve them through Git
+        // first; only an ID Git no longer lists reads the store (recorded).
+        let main = self.common.parent().ok_or("missing clone root")?.to_owned();
+        let mut candidates = vec![main.clone()];
         let dir = self.common.join("worktrees");
         if dir.try_exists()? {
             for entry in fs::read_dir(dir)? {
@@ -328,18 +389,53 @@ impl Active {
                 }
             }
         }
-        for row in stats["roots"]
+        candidates.sort();
+        candidates.dedup();
+        let rows = stats["roots"]
             .as_array()
-            .ok_or("missing worktree inventory")?
-        {
-            let path = candidates
+            .ok_or("missing worktree inventory")?;
+        let mut tokens = std::collections::BTreeSet::new();
+        for row in rows {
+            let root = Root::of(row).ok_or("invalid worktree inventory")?;
+            if self.roots.iter().any(|r| r.worktree == root.worktree)
+                || root
+                    .registration
+                    .as_ref()
+                    .is_some_and(|t| !tokens.insert(t.clone()))
+            {
+                return Err("invalid worktree inventory".into());
+            }
+            let id = &root.worktree;
+            let mut matches = candidates
                 .iter()
-                .find(|p| {
-                    row["worktree"]
-                        == layout::worktree_id_of_real_path(&p.to_string_lossy()).as_str()
-                })
-                .ok_or("cannot locate registered worktree")?;
-            self.roots.push(path.clone());
+                .filter(|p| layout::worktree_id_of_real_path(&p.to_string_lossy()) == *id);
+            let path = match (matches.next(), matches.next()) {
+                (Some(path), None) => path.clone(),
+                (Some(_), Some(_)) => return Err(format!("ambiguous worktree {id}").into()),
+                // Absent from Git: the store row may still name it. Never
+                // skip a writer it cannot name (032-427).
+                (None, _) => match recorded::former_root(&self.common, id) {
+                    Ok(path) => {
+                        self.roots.push(Root {
+                            path,
+                            removed: true,
+                            ..root
+                        });
+                        continue;
+                    }
+                    Err(unnamed) => {
+                        return Err(format!(
+                            "native clone daemon PID {} for {} holds worktree {id}, which Git no longer lists ({}); {}",
+                            self.pid,
+                            main.display(),
+                            unnamed.why,
+                            recovery(&main, unnamed.former.as_deref()),
+                        )
+                        .into());
+                    }
+                },
+            };
+            self.roots.push(Root { path, ..root });
         }
         self.roots.sort();
         Ok(())
@@ -436,7 +532,8 @@ mod tests {
             fn handle(&self, request: Request, _: Instant) -> socket::Reply {
                 assert!(matches!(request, Request::Stats));
                 let pid = i64::from(std::process::id()) + self.1.fetch_add(1, SeqCst) as i64;
-                Ok(object! {"pid"=>pid, "roots"=>array![object!{"worktree"=>self.0.as_str()}]})
+                let row = object! {"worktree"=>self.0.as_str(), "phase"=>"active", "registration"=>"a".repeat(32)};
+                Ok(object! {"pid"=>pid, "roots"=>array![row]})
             }
         }
 
@@ -474,13 +571,71 @@ mod tests {
         assert_eq!(calls.1.load(SeqCst), 1);
         assert_eq!(items[0].kind, Kind::Native);
         assert_eq!(items[0].incarnation.as_deref(), Some(server.incarnation()));
-        assert_eq!(items[0].roots, [root]);
+        assert_eq!(items[0].roots.len(), 1);
+        assert_eq!(
+            (&items[0].roots[0].path, items[0].roots[0].removed),
+            (&root, false)
+        );
         candidate.private_home = None;
         assert!(candidate.discover().unwrap().is_empty());
         assert_eq!(calls.1.load(SeqCst), 2);
         server.close().unwrap();
         let locked = host(home, "My", &args, Some(&scratch.lifetime_lock().unwrap()));
         assert_eq!(locked.discover().unwrap()[0].kind, Kind::Native);
+    }
+
+    #[test]
+    fn recovery_names_only_a_proven_path_that_is_still_absent() {
+        let tmp = repo();
+        let main = tmp.path().join("work tree");
+        let gone = tmp.path().join("it's gone");
+        let advice = recovery(&main, Some(&gone));
+        let parent = tmp.path().display();
+        let expected = format!("`squeal stop '{parent}/it'\\''s gone'`");
+        assert!(advice.contains(&expected), "{advice}");
+        // A reused path, or none at all, is never named.
+        fs::create_dir(&gone).unwrap();
+        for former in [Some(gone.as_path()), None] {
+            let advice = recovery(&main, former);
+            assert!(!advice.contains("squeal stop"), "{advice}");
+            assert!(advice.contains("nothing was stopped"), "{advice}");
+        }
+    }
+
+    // The installer's registration checks, row by row (032-427).
+    #[test]
+    fn stats_rows_pin_worktree_phase_and_token() {
+        use squeal_json::{Value, object};
+        let id = "0123456789abcdef";
+        let token = "b".repeat(32);
+        let row = |w: Value, phase: &str, r: Value| object! {"worktree"=>w, "phase"=>phase, "registration"=>r};
+        for valid in [
+            row(id.into(), "active", token.as_str().into()),
+            row(id.into(), "retiring", token.as_str().into()),
+            row(id.into(), "quarantined", token.as_str().into()),
+            row(id.into(), "starting", Value::Null),
+        ] {
+            assert!(Root::of(&valid).is_some(), "{valid:?}");
+        }
+        for invalid in [
+            row(id.into(), "unknown", token.as_str().into()),
+            row(
+                Value::Array(vec![id.into()]),
+                "active",
+                token.as_str().into(),
+            ),
+            row("0123456789ABCDEF".into(), "active", token.as_str().into()),
+            row("0123456789abcde".into(), "active", token.as_str().into()),
+            row(id.into(), "active", Value::Null),
+            row(id.into(), "active", "A".repeat(32).into()),
+            row(id.into(), "active", "g".repeat(32).into()),
+            row(id.into(), "active", "a".repeat(31).into()),
+            row(id.into(), "active", "a".repeat(33).into()),
+            row(id.into(), "starting", token.as_str().into()),
+            object! {"worktree"=>id, "phase"=>"starting"},
+        ] {
+            assert!(Root::of(&invalid).is_none(), "{invalid:?}");
+        }
     }
 
     #[test]

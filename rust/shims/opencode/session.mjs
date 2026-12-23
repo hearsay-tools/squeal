@@ -31,10 +31,73 @@ export async function within(limit, call) {
   return null;
 }
 
-export function sessions(host, binding, connect = createClient) {
+// The instance's binding (032-385). The first one fixes root and clone; a
+// later resolution elsewhere is ignored, never adopted. `end` facts serve
+// that cleanup only. Without a resolver the binding is static.
+export function bindings(initial, resolver) {
+  let current = null;
+  let location = null;
+  function valid(facts) {
+    if (!facts || typeof facts !== "object") return false;
+    location ??= { root: facts.root, clone: facts.clone };
+    return facts.root === location.root && facts.clone === location.clone;
+  }
+  if (valid(initial)) current = initial;
+  return {
+    current: () => current,
+    async resolve(phase, limit) {
+      if (typeof resolver !== "function") return current;
+      const facts = await within(limit, (signal) => resolver({ phase, by: limit.by, signal }));
+      if (!valid(facts)) return null;
+      if (phase !== "end") current = facts;
+      return facts;
+    },
+    // A refused binding is stale for everyone; the next safe boundary resolves.
+    drop(facts) {
+      if (current === facts) current = null;
+    },
+  };
+}
+
+const stale = new Set(["NotRegistered", "Conflict"]);
+
+export function sessions(host, owner, connect = createClient) {
   const parents = new Map();
   const active = new Map();
   const saw = ({ id, parentID }) => parents.set(id, parentID ?? null);
+  const pins = (c, facts) => ({
+    ...facts,
+    harness: "opencode",
+    session: c.session,
+    agent: c.agent,
+    skill: null,
+  });
+  function bound(c, facts = owner.current()) {
+    if (!facts) return null;
+    if (c.facts !== facts) {
+      try {
+        c.client = connect(pins(c, facts));
+      } catch {
+        return null; // Invalid owner facts: no client, no I/O.
+      }
+      c.facts = facts;
+    }
+    return c.client;
+  }
+  // One call, then once more only if it was proven unsent. Never after a write.
+  async function call(c, phase, limit, send) {
+    let client = bound(c);
+    if (!client && phase !== "wait") client = bound(c, await owner.resolve(phase, limit));
+    if (!client) return null;
+    let result = await send(client);
+    if (result.kind === "unsent" && phase !== "wait" && limit.left() > 0) {
+      const facts = await owner.resolve(phase, limit);
+      client = facts && limit.left() > 0 ? bound(c, facts) : null;
+      if (client) result = await send(client);
+    }
+    if (result.kind === "refused" && stale.has(result.reason)) owner.drop(c.facts);
+    return result;
+  }
 
   async function identify(id, limit) {
     const seen = new Set();
@@ -54,14 +117,11 @@ export function sessions(host, binding, connect = createClient) {
         if (root.includes("\n") || agent.includes("\n")) return null;
         const key = `${root}\n${agent}`;
         if (!active.has(key)) {
-          const client = connect({
-            ...binding,
-            harness: "opencode",
-            session: root,
-            agent,
-            skill: null,
-          });
-          active.set(key, { client, session: root, agent, generation: null, registered: false });
+          const c = { session: root, agent, generation: null, registered: false };
+          c.call = (phase, limit, send) => call(c, phase, limit, send);
+          // The owner answers a history wait at once (news or null): no re-arm.
+          c.historic = () => !!c.client?.history;
+          active.set(key, c);
         }
         return active.get(key);
       }
@@ -79,10 +139,26 @@ export function sessions(host, binding, connect = createClient) {
       if (record.registering) pending.push(record.registering);
     }
     if (pending.length) await within(limit, () => Promise.allSettled(pending));
-    await c.client.end(whole ? "endSession" : "endConsumer", {
-      generation: c.generation,
-      by: limit.by,
-    });
+    await close(c, whole ? "endSession" : "endConsumer", limit);
+  }
+
+  // Only an exact generation, never null: that could end a successor. End
+  // facts serve this cleanup only and never start validation.
+  async function close(c, target, limit) {
+    const generation = c.generation;
+    if (generation === null) return;
+    const send = (client) => client.end(target, { generation, by: limit.by });
+    let client = bound(c);
+    const result = client ? await send(client) : { kind: "unsent" };
+    if (result.kind !== "unsent" || limit.left() <= 0) return;
+    const facts = await owner.resolve("end", limit);
+    if (!facts || limit.left() <= 0) return;
+    try {
+      client = connect(pins(c, facts));
+    } catch {
+      return;
+    }
+    await send(client);
   }
 
   async function dispose(limit) {
@@ -90,8 +166,7 @@ export function sessions(host, binding, connect = createClient) {
     // here: a successor may already own the same session and agent.
     for (const c of active.values()) {
       if (limit.left() <= 0) break;
-      if (c.opened && c.generation !== null)
-        await c.client.end("endConsumer", { generation: c.generation, by: limit.by });
+      if (c.opened && c.generation !== null) await close(c, "endConsumer", limit);
     }
     active.clear();
   }
@@ -135,14 +210,16 @@ export async function ask(c, event, limit, signal, onAccept) {
   if (!live() || (boundary && !limit.current?.())) return null;
   const generation = c.generation;
   const change = renewal(c, generation, live, limit.current);
-  const result = await c.client.prepare(event, {
+  const options = {
     startedMs: limit.startedMs,
     by: limit.by,
     generation,
     signal,
     renew: boundary ? change.renew : undefined,
-  });
-  if (result.kind !== "answer") return null;
+  };
+  const phase = event[0] === "wait" ? "wait" : "prepare";
+  const result = await c.call(phase, limit, (client) => client.prepare(event, options));
+  if (result?.kind !== "answer") return null;
   const accept = live() && change.matches(result);
   if (accept && generation === null) c.generation = result.generation;
   if (accept) onAccept?.(result.answer);
@@ -152,8 +229,8 @@ export async function ask(c, event, limit, signal, onAccept) {
 
 export async function register(c, limit) {
   const origin = ["register"];
-  const opened = await c.client.open(origin, { by: limit.by });
-  if (opened.kind !== "opened") return null;
+  const opened = await c.call("open", limit, (client) => client.open(origin, { by: limit.by }));
+  if (opened?.kind !== "opened") return null;
   c.opened = true;
   c.generation = opened.generation;
   const result = await ask(c, origin, limit);

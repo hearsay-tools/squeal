@@ -10,7 +10,6 @@ use squeal_lint::{
     pass::*,
     provider::{eslint::*, oxlint::*},
     store::{LintBackend, LintBatch, LintQuery},
-    surface::LintWaitCause,
 };
 use std::{io::Read, process::Stdio, time::Instant};
 
@@ -203,18 +202,14 @@ impl Consumer for Lint {
             idle_in,
             refused: None,
         };
+        let permits = db.permits.as_ref().expect("the lint lane has permits");
+        let generation = db.generation();
         let admit = |part| match part {
-            LintPart::Edit => Ok(db.capacity.running_edit()),
-            LintPart::Backlog => db
-                .capacity
-                .try_backlog(db.origin.elapsed().as_millis() as u64)
-                .map_err(|limit| LintGate {
-                    limit: limit as f64,
-                    busy: None,
-                    cause: LintWaitCause::Queue,
-                }),
+            LintPart::Edit => permits.edit(generation),
+            LintPart::Backlog => permits.backlog(generation),
         };
         let mut status = Progress::default();
+        let (mut missing, mut linted) = (vec![], false);
         for tool in [LintTool::Oxlint, LintTool::Eslint] {
             if db.stale() {
                 return Err(io::ErrorKind::Interrupted.into());
@@ -254,17 +249,35 @@ impl Consumer for Lint {
                 }
                 .map_err(io::Error::other)
             })?;
-            if report.failed.is_some() || report.off.is_some() {
-                status.problem = true;
+            match (&report.failed, &report.off) {
+                (None, Some(off)) if not_installed(off) => missing.push(tool),
+                (None, None) => linted |= policy.tools.contains(&tool),
+                _ => status.problem = true,
             }
             if let Some(at) = report.wake_at {
                 status.wake_at = Some(status.wake_at.map_or(at, |w| w.min(at)));
             }
         }
+        // Spec 017 D11: a tool that is not installed is no failure while
+        // another lints, unless it left rows that would pass for current.
+        let (committed, left) = db.read(|tx| {
+            let left = match missing.as_slice() {
+                [] => false,
+                _ if !linted => true,
+                tools => tools.iter().try_fold(false, |left, tool| {
+                    let rows = "SELECT EXISTS(SELECT 1 FROM states s JOIN checks c
+                        ON c.id=s.check_id WHERE s.worktree_id=? AND c.tool=?)";
+                    Ok::<_, rusqlite::Error>(
+                        left || tx.query_row(rows, (&db.id, tool.as_str()), |r| r.get(0))?,
+                    )
+                })?,
+            };
+            Ok((Progress::lint(tx, &db.id)?, left))
+        })?;
+        status.problem |= left;
         if !status.problem {
             self.sources.ack();
         }
-        let committed = db.read(|tx| Progress::lint(tx, &db.id))?;
         Ok(Progress {
             problem: status.problem,
             wake_at: status.wake_at,
@@ -272,6 +285,11 @@ impl Consumer for Lint {
             ..committed
         })
     }
+}
+
+// The off reasons D11 hides while another tool lints (`surface/snapshot.rs`).
+fn not_installed(off: &str) -> bool {
+    off.starts_with("no ESLint installed in ") || off.starts_with("no oxlint installed in ")
 }
 
 // A commit may have arrived before the provider's first cursor. Establish
