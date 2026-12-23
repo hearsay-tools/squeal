@@ -116,6 +116,7 @@ Events (first element is the string tag; flags are booleans):
 | pi | `[start,reason]` (startup/resume/fork/new/reload), `[run]`, `[boundary,edited,primed]`, `[settle]`. |
 | opencode | `[register]`, `[prompt,true]`, `[after,tool,primer]` (request primer), `[stop,false,false]`. |
 | Both shims | `[endTurn,continued]` (false on Pi), `[wait,timeoutMs]`, `[ping]`. |
+| Claude main | Also `[endTurn,false]`, from its Stop waiter (032-510). |
 
 Replies are `{"hook":[1,tag,...]}`. Lifecycle: `opened,g`, `kept,g` or
 `ended,count`. Only an existing main compact/reload start (Pi: reload)

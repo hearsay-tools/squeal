@@ -1,7 +1,9 @@
 //! One native waiter per clone and consumer, including before registration.
 //! No database access. A file left behind on process death is liveness evidence.
 mod cleanup;
+mod going;
 mod notice;
+pub use going::{keep_going, went_on};
 pub use notice::{Contender, attempt};
 
 pub use cleanup::{Offline, departed};
@@ -39,6 +41,7 @@ impl WaiterLock {
                 return Err(io::Error::other("waiter lock replaced"));
             }
             self.take_notice(None)?;
+            self.slot.forget_going()?;
             if !current(&self.file, &path)? {
                 return Err(io::Error::other("waiter lock replaced"));
             }
@@ -66,7 +69,10 @@ pub fn state(scratch: &Scratch, key: &Key) -> io::Result<State> {
 
 /// On explicit end or expiry only. Do not rely on an earlier state probe.
 pub fn remove(scratch: &Scratch, key: &Key) -> io::Result<()> {
-    if let Probe::Locked(lock) = Slot::new(scratch, key).probe(false)? {
+    let slot = Slot::new(scratch, key);
+    // A session can renew its mark without ever having had a waiter.
+    slot.forget_going()?;
+    if let Probe::Locked(lock) = slot.probe(false)? {
         lock.release(true)?;
     }
     Ok(())

@@ -171,6 +171,26 @@ fn plain_ends_capture_untold_but_continued_waits_only_for_pending() {
     }
 }
 
+/// 032-510: the waiter's end of a turn whose fast Stop did get through.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_late_claude_end_leaves_the_fast_stops_end_alone() {
+    let l = Live::new();
+    let s = l.session("s", Harness::ClaudeCode);
+    let stop = Event::Stop {
+        active: false,
+        guarded: false,
+    };
+    s.call(s.action(stop, 0)).unwrap();
+    let fast = s.idle().expect("the fast Stop's end");
+    assert!(fast.owed.is_empty());
+    l.edit(RED);
+    l.settled();
+    let late = s.action(Event::EndTurn { continued: false }, 0);
+    assert_eq!(s.call(late).err(), Some(Refusal::Conflict));
+    assert_eq!(s.idle(), Some(fast));
+}
+
 #[path = "cuts.rs"]
 mod cuts;
 

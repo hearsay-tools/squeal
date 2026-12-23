@@ -1,6 +1,7 @@
 //! A call pins the Ready daemon and its engine (or confirmed absence) across
 //! the stamped lifecycle and admission. No private child, rebind or replay.
 mod handoff;
+mod late_end;
 use crate::daemon::settings;
 use squeal_daemon::{
     invocation::{
@@ -20,7 +21,7 @@ use squeal_daemon::{
 };
 use squeal_hooks::{
     Event, Generation, Harness, Hook, Lifecycle, LifecycleReply, Origin,
-    shell::{Fault, Input, Location},
+    shell::{Call, Fault, Input, Location},
 };
 use squeal_store::layout::worktree_id_of_real_path;
 use std::{
@@ -299,13 +300,9 @@ impl Session {
     }
 }
 
-impl Provider for Client<'_> {
-    fn entry_cwd(&self) -> Option<&Path> {
-        Some(self.cwd)
-    }
-    fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>> {
+impl Client<'_> {
+    fn enter(&mut self, request: Admission<'_>, layout: Scratch) -> Result<Option<Prepared>> {
         let call = request.call();
-        let layout = self.roots.borrow_mut().lookup(call.at).map_err(|_| MISS)?;
         let wait = match call.event {
             Event::Wait { timeout_ms } => {
                 let wait = Duration::from_millis(u64::from(*timeout_ms));
@@ -362,6 +359,42 @@ impl Provider for Client<'_> {
                     .saturating_duration_since(Instant::now())
                     .min(Duration::from_millis(100)),
             );
+        }
+    }
+}
+
+impl Provider for Client<'_> {
+    fn entry_cwd(&self) -> Option<&Path> {
+        Some(self.cwd)
+    }
+    fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>> {
+        let call = request.call();
+        let layout = self.roots.borrow_mut().lookup(call.at).map_err(|_| MISS)?;
+        // First of all, so that a hook which runs out of time still counts.
+        if !late_end::at_stop(call.event) {
+            late_end::keep_going(call, &layout);
+        }
+        let Event::Wait { timeout_ms } = call.event else {
+            return self.enter(request, layout);
+        };
+        let wait = Duration::from_millis(u64::from(*timeout_ms));
+        let until = request.by().min(self.origin + wait);
+        let recorder = late_end::start(&request, &layout, self.origin, until);
+        let prepared = self.enter(request, layout);
+        // A waiter that is not needed still owes this Stop its end. One that
+        // waits sees that end by itself, and its exit is the recorder's too.
+        if !matches!(prepared, Ok(Some(_)))
+            && let Some(recorder) = recorder
+        {
+            let _ = recorder.join();
+        }
+        prepared
+    }
+    fn speaking(&mut self, call: &Call<'_>) {
+        if late_end::at_stop(call.event)
+            && let Ok(layout) = self.roots.borrow_mut().lookup(call.at)
+        {
+            late_end::keep_going(call, &layout);
         }
     }
     fn resume(&mut self, request: Admission<'_>) -> Result<Option<Prepared>> {
