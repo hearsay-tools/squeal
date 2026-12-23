@@ -20,6 +20,8 @@ use std::time::Instant;
 mod agent;
 #[path = "hosted/cases.rs"]
 mod cases;
+#[path = "hosted/unheld.rs"]
+mod unheld;
 #[path = "hosted/w7.rs"]
 mod w7;
 use agent::Agent;
