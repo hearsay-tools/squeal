@@ -3,6 +3,7 @@
 //! wall clock (marks and holder rows), and where the clone's CPU is read.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use super::super::cpu::{CloneSource, ProcClone};
@@ -34,7 +35,7 @@ pub struct Platform {
     pub pid: u32,
     /// Epoch ms. Marks, holder rows and `since` only; never compared with
     /// the clone's monotonic clock.
-    pub wall: Box<dyn Fn() -> i64 + Send>,
+    pub wall: Arc<dyn Fn() -> i64 + Send + Sync>,
     pub cpu: CpuSource,
 }
 
@@ -45,7 +46,7 @@ impl Platform {
         Self {
             uid: squeal_presence::host::uid(),
             pid: std::process::id(),
-            wall: Box::new(wall_ms),
+            wall: Arc::new(wall_ms),
             cpu: CpuSource::Proc(PathBuf::from("/")),
         }
     }

@@ -17,6 +17,8 @@ mod started;
 
 #[path = "host_runtime/processes.rs"]
 mod processes;
+#[path = "host_runtime/restart.rs"]
+mod restart;
 #[path = "host_runtime/source.rs"]
 mod source;
 
