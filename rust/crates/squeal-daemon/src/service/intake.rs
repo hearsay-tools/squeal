@@ -6,7 +6,7 @@
 //! stop and expiry are read again under the intent's own reservation, before
 //! any engine. Never a rollback of another registration. No consumer,
 //! generation, output, vote or replay.
-use super::{Desk, Service};
+use super::{Desk, Service, in_turn};
 use crate::{
     hook_presence::Decision,
     socket::{INTENT_LIFETIME, Intent, Refusal},
@@ -183,7 +183,10 @@ impl Service {
         // Permission: the existing Preflight, which joins or creates the
         // root's History binding. Its legacy migration is the same a hook's
         // own SessionStart Preflight performs.
-        let launch = self.preflight(&intent.settings, &intent.hook, None, end)?;
+        // Another worktree's start delays this one, it does not cancel it.
+        let launch = in_turn(end, || {
+            self.preflight(&intent.settings, &intent.hook, None, end)
+        })?;
         let (binding, decision) = launch.intent(&self.scratch)?;
         if decision != Decision::Open {
             return Ok(Started::Ineligible);
@@ -192,12 +195,8 @@ impl Service {
         // Create only if absent, from that exact binding. A normal
         // registration (equal settings or not) or a successor binding wins
         // and is never touched.
-        let Some(old) = self
-            .registry
-            .lock()
-            .unwrap()
-            .reserve_intent(&binding, end)?
-        else {
+        let reserve = || self.registry.lock().unwrap().reserve_intent(&binding, end);
+        let Some(old) = in_turn(end, reserve)? else {
             return Ok(Started::Skipped);
         };
         let root = intent.settings.root.as_os_str().to_owned();

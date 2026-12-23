@@ -14,7 +14,7 @@ use crate::{
     launch::ServerGuard,
     registration::{Handle, Owners},
     scratch::Scratch,
-    socket::{Handler, Lifecycle, Refusal, Reply, Request, Server},
+    socket::{Handler, Lifecycle, Refusal, Reply, Request, Server, native::Operation},
     writer::{Writer, Writers},
 };
 use registry::{ROOTS, Registry};
@@ -196,16 +196,16 @@ impl Service {
                         Refusal::NotRegistered => Refusal::Conflict,
                         other => other,
                     })?;
-                self.lifecycle_with(
-                    &settings.root,
-                    Some(&settings),
-                    &hook,
-                    Some((target, &check.prior)),
-                    end,
-                )
+                let check = Some((target, &check.prior));
+                in_turn(end, || {
+                    self.lifecycle_with(&settings.root, Some(&settings), &hook, check, end)
+                })
             }
             Request::Native { settings, op, hook } => {
                 let settings = self.hook_inputs(settings, op.engine(), end)?;
+                if matches!(op, Operation::Preflight | Operation::EnginePreflight(_)) {
+                    return in_turn(end, || self.native(&settings, &op, &hook, end));
+                }
                 self.native(&settings, &op, &hook, end)
             }
             Request::Remote {
@@ -236,7 +236,9 @@ impl Service {
             Request::Stats => Ok(self.stats()),
             // The desk answers intent itself, only while Starting.
             Request::Intend { .. } => Err(Refusal::Invalid),
-            Request::Register { settings, replace } => self.register(settings, replace, end),
+            Request::Register { settings, replace } => in_turn(end, || {
+                self.register(settings.clone(), replace.clone(), end)
+            }),
             Request::Unregister { root, registration } => {
                 self.unregister(&root, &registration, end)
             }
@@ -299,6 +301,19 @@ impl Service {
                 h.request(files, promote_ms, end).map_err(unavailable)?;
                 Ok(object! {"registration"=>&registration})
             }),
+        }
+    }
+}
+/// A start waits for another worktree's start or change instead of failing
+/// (032-546). Only for calls whose Busy means that nothing was reserved or
+/// written, or whose own prior check refuses a second write. Within the
+/// caller's deadline; a stopping clone answers Unavailable at the next try.
+fn in_turn<T>(end: Instant, mut op: impl FnMut() -> Result<T, Refusal>) -> Result<T, Refusal> {
+    const AGAIN: Duration = Duration::from_millis(5);
+    loop {
+        match op() {
+            Err(Refusal::Busy) if Instant::now() + AGAIN < end => thread::sleep(AGAIN),
+            reply => return reply,
         }
     }
 }

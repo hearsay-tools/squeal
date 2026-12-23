@@ -320,3 +320,16 @@ and identity across distinct operations. Never retry a lost response.
   and retained-size checks. On error drop the checkout. See the [Slow](hooks/drive/slow/NOTES.md)
   and [Wait](hooks/drive/idle/NOTES.md) limits. No transport or launcher
   parity claim from these scratch dispatch tests.
+
+## Two worktrees that start at once (032-546)
+
+The registry refuses a lifecycle change with `Busy` while any other worktree
+of the clone is starting, closing or changing. A SessionStart hook asks once
+and its host gives it no second try, so that refusal used to leave the
+worktree without an engine, silently. `dispatch` now asks again every 5 ms
+within the caller's deadline for the three calls of a start: Preflight, tag 11
+Open and Register. The startup intent waits the same way for its Preflight and
+its reservation. This is not a replayed mutation: their `Busy` comes before
+any write (reservation, lifecycle exclusion, or a writer queue that took no
+job), except from a side seed after Main committed, and then the checked prior
+of tag 11 answers `Conflict`. All other calls keep the refusal at once.
