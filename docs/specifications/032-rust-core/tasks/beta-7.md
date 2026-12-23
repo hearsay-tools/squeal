@@ -4895,7 +4895,7 @@ deterministic test with a delayed lookup. Also decide what a policy-only change
   51225123862 passed; Rust 51225123920 passed on Linux, three timing tests failed on
   macOS. Cezar check: 59 steps, alerts 5.6, 6.7, 43.0 and 38.6 s after the saved
   result, stable 1.3 to 2.2 s. The public download installs over stable.
-- beta.15 candidate `96b9fce9f4`: row 398, second attempt (`49223d3ed4`, a new design,
+- beta.15, 2026-12-23 03:52Z, `96b9fce9f4`: row 398, second attempt (`49223d3ed4`, a new design,
   not r1). Until an Answer the waiter keeps its lock, deadline and turn and admits
   again at whichever engine serves the root; it never launches one. Restart cases
   120 of 120 (20 each, both Node orders); 7 of 8 new cases fail on beta.14. One waiter
@@ -4907,6 +4907,7 @@ deterministic test with a delayed lookup. Also decide what a policy-only change
   stopped on x64 at 529 after about 650. The whole workflow again (51237604220) stopped
   on x64 at two session starts that printed nothing: `restart.rs:270` and the sibling's
   start in `resumed.rs:142`, before any restart. Starts do not enter the changed path.
+  Published on the full x64 pass of beta.16 (51239450167, 3,494 tests), a superset.
 - beta.16 candidate `80100ae1ab`: row 521 (`fbad206c2d`, same patch as `299061ee26`) and
   the test-only repair of 529 (`23d0f1ea84`). A registration rereads when its evidence
   moved. Real CLI hook 20 of 20 per Node; peer during the read 50 of 50; peer during
