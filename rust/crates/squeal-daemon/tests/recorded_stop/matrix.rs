@@ -176,7 +176,7 @@ fn mixed_file_holds_only_for_its_matching_failure_and_raw_stopped_excuses_only_o
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn missing_witness_conflicting_key_and_unwitnessed_setup_refuse_only_the_recorded_decision() {
+fn conflicting_key_and_unwitnessed_setup_refuse_only_the_recorded_decision() {
     let (r, p, c) = recorded(RED);
     r.handoff(&p, &c);
     let refuse = || {
@@ -233,7 +233,20 @@ fn missing_witness_conflicting_key_and_unwitnessed_setup_refuse_only_the_recorde
         UPDATE known_states SET validity='current';
         DELETE FROM meta WHERE key LIKE 'dev.results.%'",
     );
-    refuse();
+    // A missing witness is no refusal, but neither a hold nor a pass (032-545).
+    for (presence, slot) in [(down(), "pending"), (stopped(), "silent")] {
+        r.facts(&c, presence, |s| {
+            assert_eq!(slow(&s), slot);
+            assert!(s.untold.is_empty());
+            let f = s.facts.unwrap();
+            assert!(!f.fast.current_failure);
+            assert_eq!(f.required().open_tests, ["suite"]);
+            assert_eq!(
+                f.recorded.unwrap().failures[0].class,
+                RecordedClass::Unknown
+            );
+        });
+    }
 }
 
 #[test]

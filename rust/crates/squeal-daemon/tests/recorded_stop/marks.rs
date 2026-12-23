@@ -140,19 +140,29 @@ fn malformed_observation_or_missing_witness_cannot_pay_a_recorded_match() {
     .unwrap();
     r.book.release(lease).unwrap();
     let prior = group_mark(&r, &c);
-    for sql in [
-        "UPDATE known_states SET observed_at=999",
+    r.sql(Main, "UPDATE known_states SET observed_at=999");
+    let lease = r.book.reserve(&p, end()).unwrap();
+    assert!(
+        r.observe(&c, Mode::RecordedStop(&r.env), stopped(), plan(), |_| ())
+            .is_err()
+    );
+    r.book.release(lease).unwrap();
+    assert_eq!(group_mark(&r, &c), prior);
+    // A missing witness is no refusal: the result is unknown, not matched.
+    r.sql(
+        Main,
         "UPDATE known_states SET observed_at=0; DELETE FROM meta WHERE key LIKE 'dev.results.%'",
-    ] {
-        r.sql(Main, sql);
-        let lease = r.book.reserve(&p, end()).unwrap();
-        assert!(
-            r.observe(&c, Mode::RecordedStop(&r.env), stopped(), plan(), |_| ())
-                .is_err()
-        );
-        r.book.release(lease).unwrap();
-        assert_eq!(group_mark(&r, &c), prior);
-    }
+    );
+    let lease = r.book.reserve(&p, end()).unwrap();
+    r.observe(&c, Mode::RecordedStop(&r.env), stopped(), plan(), |s| {
+        let text = s.delta.unwrap().prepared.text.unwrap();
+        let text = text.as_str().unwrap();
+        assert!(text.contains("1 failure (unknown)"), "{text}");
+        assert!(text.contains("(excluding setup): 0 matched"), "{text}");
+    })
+    .unwrap();
+    r.book.release(lease).unwrap();
+    assert_eq!(group_mark(&r, &c), prior);
     // A genuinely stale result needs no witness and must not pay a match.
     r.sql(Main, "UPDATE known_states SET validity='stale'");
     let (text, id) = offer(&r, &p, &c);
