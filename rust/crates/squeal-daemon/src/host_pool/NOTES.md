@@ -29,9 +29,9 @@ of the clone. Every daemon of the user, stable's too, uses the same files in
   stable daemons without a grant do. Status shows it for each.
 
 Time from an edit of a test to the start of its run, with an idle pool
-(`measure_edit_to_start`, debug build, 15 edits): median 257 ms (231 to 365)
-before, 226 ms (206 to 236) after, the second on a less busy computer. The
-pool adds nothing that shows: the edit does not ask it.
+(`measure_edit_to_start`, debug build, 4 alternating pairs of 15 edits, load
+14 to 19 on 16 CPUs): medians 237 to 242 ms before, 233 to 253 ms after. No
+difference shows: the edit does not ask the pool.
 
 ## Identity
 
