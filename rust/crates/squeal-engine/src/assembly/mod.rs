@@ -5,6 +5,8 @@ mod confirm;
 mod drive;
 mod edit;
 mod executable;
+mod gap;
+pub use gap::{FailedRunner, NoRunner, Withheld};
 mod groups;
 mod host;
 use host::{Host, Spec};
@@ -45,7 +47,7 @@ pub use squeal_wire::runner::CancelCause;
 use squeal_wire::runner::{InvalidatedPath, Session};
 use squeal_worktree::WorktreeEnv;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     io,
     path::{Path, PathBuf},
     time::Duration,
@@ -192,6 +194,13 @@ pub struct WorktreeEngine {
     hold: Option<u64>,
     last_loss: Option<String>,
     problem: Option<String>,
+    /// Runners with no listing because they failed, by host part.
+    gaps: BTreeMap<usize, gap::Gap>,
+    /// Parts that must not start: their project's own Node is not verified.
+    barred: HashSet<usize>,
+    /// Why no runner can be configured at all.
+    unlisted: Option<String>,
+    listing_failures: u64,
     retry_at: u64,
     events: u64,
     restart: bool,
@@ -244,8 +253,8 @@ impl WorktreeEngine {
             Watch::start
         };
         let watch = subscribe(env.root(), listing.watch_spec(&ledger)?, now)?;
-        let config = Config::read(&reg)?;
-        let scheduler = config.scheduler()?;
+        let config = Config::read(&reg).map_err(NoRunner::wrap)?;
+        let scheduler = config.scheduler().map_err(NoRunner::wrap)?;
         Ok(Self {
             claim_before_send: false,
             kit: None,
@@ -293,6 +302,10 @@ impl WorktreeEngine {
             hold: None,
             last_loss: None,
             problem: None,
+            gaps: BTreeMap::new(),
+            barred: HashSet::new(),
+            unlisted: None,
+            listing_failures: 0,
             retry_at: 0,
             events: 0,
             restart: false,

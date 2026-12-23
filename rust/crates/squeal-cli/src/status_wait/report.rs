@@ -88,6 +88,7 @@ pub(super) fn print(a: Answer, opts: &Options, io: &mut Io<'_>) -> u8 {
                 "Returned without a daemon: {}; results are as of revision {rev}",
                 no_daemon(status)
             ),
+            "runner-failed" => format!("Returned {after}: no runner here can list test files"),
             "on-hold" => format!("Returned on hold at revision {rev} {after}"),
             _ => format!(
                 "Returned on timeout {after}: {} pending at revision {rev}",
@@ -100,7 +101,11 @@ pub(super) fn print(a: Answer, opts: &Options, io: &mut Io<'_>) -> u8 {
             object! {"outcome"=>a.outcome,"waitedMs"=>a.ms,"transitions"=>a.transitions},
         );
         (
-            if a.outcome == "on-hold" { 3 } else { 0 },
+            if matches!(a.outcome, "on-hold" | "runner-failed") {
+                3
+            } else {
+                0
+            },
             vec![line + &worktree(status)],
         )
     } else {

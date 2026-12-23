@@ -11,7 +11,7 @@ use squeal_json::{Value, object};
 use squeal_scheduler::Phase;
 
 pub(super) fn observation(o: Observation) -> Value {
-    object! {
+    let mut row = object! {
         "atMs"=>o.at_ms as i64,"revision"=>o.revision,"ready"=>o.ready,"quiet"=>o.quiet,
         "running"=>o.running,"executing"=>o.executing,"pending"=>o.pending,
         "conflict"=>o.conflict,"held"=>o.hold_until.is_some(),"fileCount"=>o.files as i64,
@@ -20,7 +20,15 @@ pub(super) fn observation(o: Observation) -> Value {
         "notifications"=>o.notifications as i64,"latest"=>o.latest,
         "coverage"=>object!{"helpers"=>o.coverage.helpers as i64,"pending"=>o.coverage.pending,"commits"=>o.coverage.commits as i64,"drops"=>o.coverage.drops as i64},
         "code"=>o.analysis[0].projection(),"lint"=>o.analysis[1].projection(),
+    };
+    // Only when set (003-52): prior clients and frame sizes stay as they were.
+    if o.failed_runners > 0
+        && let Value::Object(row) = &mut row
+    {
+        row.insert("failedRunners", o.failed_runners as i64);
+        row.insert("failedRetrying", o.retrying);
     }
+    row
 }
 fn known(k: Counts) -> Value {
     object! {"runId"=>k.run_id,"revision"=>k.revision,"recordedAt"=>k.recorded_at,
@@ -208,6 +216,8 @@ mod tests {
             problem: false,
             last_loss: false,
             idle_due: false,
+            failed_runners: 0,
+            retrying: false,
             unsatisfiable: None,
             analysis: Default::default(),
             coverage: Default::default(),

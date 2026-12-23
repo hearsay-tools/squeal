@@ -21,7 +21,8 @@ pub(super) fn named(
     let unlisted = yes(&a.status["runnerPartPending"])
         || !yes(&a.status["testFilesListed"])
         || yes(&a.status["awaitingInstall"]);
-    let complete = sel.paths.iter().all(|p| p["kind"] == "test-file") || (a.synced && !unlisted);
+    let complete = sel.paths.iter().all(|p| p["kind"] == "test-file")
+        || (a.synced && !unlisted && !sel.failed);
     for f in &sel.files {
         counts[f.state.index()] += 1;
         files.push(details::entry(f, &a.status, cmd));
@@ -47,8 +48,13 @@ pub(super) fn named(
         } else {
             format!("at least {}", plural(total as f64, "test file"))
         };
+        let why = if sel.failed {
+            "a runner cannot list its test files"
+        } else {
+            "Squeal catches up with your latest edits"
+        };
         lines.push(format!(
-            "Selection: {count}; the list is partial while Squeal catches up with your latest edits"
+            "Selection: {count}; the list is partial while {why}"
         ));
     }
     for p in &sel.paths {
@@ -114,7 +120,7 @@ pub(super) fn named(
         }
     }
     let reason = match a.outcome {
-        "no-daemon" | "on-hold" => Some(a.outcome),
+        "no-daemon" | "on-hold" | "runner-failed" => Some(a.outcome),
         _ if !a.synced => Some("unsynced"),
         _ if unlisted => Some("unlisted"),
         _ if total == 0 => Some("unmatched"),
@@ -126,6 +132,10 @@ pub(super) fn named(
         }
         _ if failed.is_empty() && !sel.unmatched.is_empty() => Some("unmatched"),
         _ => None,
+    };
+    let reason = match reason {
+        Some("unmatched") if sel.failed => Some("runner-failed"),
+        reason => reason,
     };
     let (code, result) = if reason.is_some() {
         (3i64, "none")
@@ -190,7 +200,15 @@ pub(super) fn named(
             format!(", {after}")
         }
     );
-    let paths = format!("no test file's closure holds {}", sel.unmatched.join(", "));
+    // The worktree clause at the end of the line names the runner and its reason.
+    let paths = if sel.failed {
+        format!(
+            "no listed test file's closure holds {}, but a failed runner's may",
+            sel.unmatched.join(", ")
+        )
+    } else {
+        format!("no test file's closure holds {}", sel.unmatched.join(", "))
+    };
     let mut line = match reason {
         None | Some("focused") if focused.is_some() => {
             "Focused: selected checks only; no file verdict requested".into()
@@ -212,8 +230,11 @@ pub(super) fn named(
                 no_daemon(&a.status)
             )
         }
-        Some("unmatched") if total == 0 => format!("No verdict: {paths}"),
-        Some("unmatched") => format!(
+        Some("runner-failed") if !a.synced || sel.unmatched.is_empty() => {
+            "Named test files have no verdict: no runner here can list test files".into()
+        }
+        Some("unmatched" | "runner-failed") if total == 0 => format!("No verdict: {paths}"),
+        Some("unmatched" | "runner-failed") => format!(
             "Named test files have no verdict: {paths}; the test files the other paths select at revision {rev}: {counted}"
         ),
         Some(why) => {
@@ -240,7 +261,7 @@ pub(super) fn named(
             format!("Named test files have no verdict: {deadline}{what}")
         }
     };
-    if !sel.unmatched.is_empty() && reason != Some("unmatched") {
+    if !sel.unmatched.is_empty() && !matches!(reason, Some("unmatched" | "runner-failed")) {
         line += &format!("; {paths}");
     }
     line += &worktree(&a.status);

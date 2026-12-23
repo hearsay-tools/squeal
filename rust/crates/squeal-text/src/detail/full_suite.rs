@@ -4,6 +4,7 @@
 use squeal_json::{JsString, Value};
 
 use crate::decode::{Decoded, Fields, boolean, number, one_of};
+use crate::detail::checks::failed_runners;
 use crate::js;
 use crate::js::num;
 
@@ -31,6 +32,8 @@ pub struct FullSuiteHeader {
     pub last_completed_revision: Option<f64>,
     /// `lane`: a one-lane checkpoint after the last full one, its lane and revision.
     pub lane: Option<(CheckpointLane, f64)>,
+    /// A runner has no listing because it failed (003-52).
+    pub failed_runner: bool,
 }
 
 impl FullSuiteHeader {
@@ -63,6 +66,7 @@ impl FullSuiteHeader {
             at_current_revision: suite.0,
             last_completed_revision: suite.1,
             lane: suite.2,
+            failed_runner: failed_runners(&f)?.is_some(),
         })
     }
 }
@@ -72,6 +76,12 @@ pub fn full_suite_text(h: &FullSuiteHeader, command: &JsString) -> JsString {
     let revision = num(h.revision);
     if h.at_current_revision {
         return format!("completed at revision {revision}").into();
+    }
+    if h.failed_runner {
+        return format!(
+            "none is complete at revision {revision}: it cannot cover the test files of a failed runner"
+        )
+        .into();
     }
     let none = match h.last_completed_revision {
         None => "none completed at any revision".to_owned(),

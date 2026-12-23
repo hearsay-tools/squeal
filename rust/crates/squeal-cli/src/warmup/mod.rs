@@ -2,7 +2,7 @@
 //! acknowledgement, a missing listing, or a stale store as a completed run.
 mod summary;
 use crate::{
-    Io,
+    Io, failed_runner,
     status_wait::{live::Live, warmup_text},
 };
 use squeal_daemon::socket::Checkpoint;
@@ -47,27 +47,47 @@ pub(crate) fn setup(root: &Path, io: &mut Io<'_>) -> u8 {
     warm(root, io, true)
 }
 
+/// What the final line says: a code, and why the checkpoint is not complete.
+struct End {
+    code: u8,
+    failed: Option<String>,
+}
+
+const CARRIES: &str =
+    "The results carry over to this repository's other worktrees where their inputs match.";
+
+fn message(root: &Path, end: &End) -> String {
+    match (end.code, &end.failed) {
+        (0, _) => format!("every test file is current with no known failure. {CARRIES}"),
+        (1, None) => {
+            format!("every test file has a result, with the known failures above. {CARRIES}")
+        }
+        (1, Some(why)) => format!(
+            "not complete: {why}. The other runners have the known failures above. {CARRIES}"
+        ),
+        (_, Some(why)) => {
+            format!("not complete: {why}. Repair it, then run squeal warmup again.")
+        }
+        (_, None) => {
+            let hand = failed_runner::by_hand(root)
+                .map_or_else(String::new, |commands| format!(", or {commands}"));
+            format!(
+                "no verdict, so some test files may still lack a result; run squeal warmup again{hand}."
+            )
+        }
+    }
+}
+
 fn warm(root: &Path, io: &mut Io<'_>, setup: bool) -> u8 {
-    let code = match checkpoint(root, io, setup) {
-        Ok(result) => result,
-        Err(e) => {
-            let _ = writeln!(io.stdout, "No verdict: {e}");
-            3
+    let end = checkpoint(root, io, setup).unwrap_or_else(|e| {
+        let _ = writeln!(io.stdout, "No verdict: {e}");
+        End {
+            code: 3,
+            failed: failed_runner::stored(root),
         }
-    };
-    let message = match code {
-        0 => {
-            "every test file is current with no known failure. The results carry over to this repository's other worktrees where their inputs match."
-        }
-        1 => {
-            "every test file has a result, with the known failures above. The results carry over to this repository's other worktrees where their inputs match."
-        }
-        _ => {
-            "no verdict, so some test files may still lack a result; run squeal warmup again, or npx vitest run."
-        }
-    };
-    let _ = writeln!(io.stdout, "\nsqueal warmup: {message}");
-    if code != 3
+    });
+    let _ = writeln!(io.stdout, "\nsqueal warmup: {}", message(root, &end));
+    if end.code != 3
         && let Err(e) = summary::print(root, io, setup)
     {
         let _ = writeln!(
@@ -75,7 +95,7 @@ fn warm(root: &Path, io: &mut Io<'_>, setup: bool) -> u8 {
             "squeal warmup: slow file summary unavailable: {e}"
         );
     }
-    code
+    end.code
 }
 
 fn dispatch_warmup_files(live: &Live, _setup: bool, end: Instant) -> io::Result<Value> {
@@ -90,19 +110,39 @@ fn dispatch_warmup_files(live: &Live, _setup: bool, end: Instant) -> io::Result<
     )
 }
 
-fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<u8> {
+fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<End> {
     let start = Instant::now();
-    let (live, joined) = Live::connect(root, true, start + Duration::from_secs(30))?;
+    let by = start + Duration::from_secs(30);
+    let (live, joined) = failed_runner::reopened(root, by, || {
+        let opened = Live::connect(root, true, by)?;
+        // The registration does not prove that its owner still runs. A busy one has only
+        // not listed yet.
+        match opened.0.status(false, by) {
+            Err(e) if e.kind() != io::ErrorKind::WouldBlock => Err(e),
+            _ => Ok(opened),
+        }
+    })?;
     let action = if joined { "already running" } else { "spawned" };
     writeln!(io.stdout, "Squeal daemon {action} for {}", root.display())?;
     let end = start + Duration::from_secs(600);
-    let mut obs = live.status(true, end)?;
+    let mut obs = failed_runner::listed(
+        end,
+        |o| o,
+        || live.status(true, end),
+        || live.status(false, end),
+    )?;
     let mut progress = start;
     let mut last = None;
     let mut asked = None;
     loop {
         if obs["held"].as_bool() == Some(true) {
             return Err(io::Error::other("the worktree is on hold"));
+        }
+        if failed_runner::alone(&obs) {
+            return Ok(End {
+                code: 3,
+                failed: failed_runner::why(root, &obs),
+            });
         }
         if ["conflict", "quiet", "unsatisfiable", "problem"]
             .iter()
@@ -140,11 +180,17 @@ fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<u8> {
                     if let Some(text) = warmup_text(io, &sample) {
                         let confirmed = live.checkpoint(Checkpoint::default(), end)?;
                         if crate::status_wait::same_cut(&sample, &confirmed) {
+                            let failed = failed_runner::why(root, &live.status(false, end)?);
+                            let (ended, code) = match (&failed, code) {
+                                (Some(_), 0) => ("is not complete", 3),
+                                (Some(_), _) => ("is not complete", code),
+                                (None, _) => ("completed", code),
+                            };
                             writeln!(
                                 io.stdout,
-                                "Checkpoint completed at revision {rev}: {done} of {files} done\n\n{text}"
+                                "Checkpoint {ended} at revision {rev}: {done} of {files} done\n\n{text}"
                             )?;
-                            return Ok(code);
+                            return Ok(End { code, failed });
                         }
                     } else if progress.elapsed() > Duration::from_secs(2) {
                         return Err(io::Error::other("no matching stored test listing"));

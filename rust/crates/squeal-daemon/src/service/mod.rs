@@ -262,11 +262,9 @@ impl Service {
                 registration,
                 files,
             } => self.pinned(&root, &registration, end, |h| {
-                output::snapshot(
-                    &registration,
-                    true,
-                    h.projected_refresh(files, end).map_err(unavailable)?,
-                )
+                let reply = h.projected_refresh(files, end).map_err(unavailable)?;
+                // Not ready: every runner failed to list (003-52).
+                output::snapshot(&registration, reply.observation.ready, reply)
             }),
             Request::Explicit {
                 root,

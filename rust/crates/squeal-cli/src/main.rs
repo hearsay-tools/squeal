@@ -10,6 +10,7 @@ mod code_gate;
 mod daemon;
 mod exec;
 pub mod exec_ssh;
+mod failed_runner;
 mod failures;
 mod help;
 mod hold;

@@ -174,7 +174,13 @@ impl Header {
                     ]);
                 }
             }
-            let why = if self.dormant {
+            let why = if let Some(failed) = &self.failed {
+                js![
+                    "Test files are not listed: ",
+                    failed,
+                    ". Squeal tries again at once after an edit."
+                ]
+            } else if self.dormant {
                 js![
                     "Tests not listed: remote dormant (starts on first code edit or squeal run). `",
                     c,

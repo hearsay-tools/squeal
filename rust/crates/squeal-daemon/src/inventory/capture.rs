@@ -131,6 +131,7 @@ impl Inventory {
             at,
             projects,
             files,
+            failed: super::withheld::Failed::pending(engine),
         })
     }
 }

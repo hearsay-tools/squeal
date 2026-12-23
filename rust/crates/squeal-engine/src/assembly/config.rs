@@ -34,10 +34,13 @@ impl Config {
         let env = &reg.env;
         let loaded = load(env.root())?;
         if !loaded.problems.is_empty() || loaded.unparsed {
-            return Err(io::Error::other(format!(
-                "squeal.config.json: {:?}",
-                loaded.problems
-            )));
+            let problems: Vec<_> = loaded
+                .problems
+                .iter()
+                .map(|p| p.to_string_lossy())
+                .collect();
+            let problems = problems.join("; ");
+            return Err(io::Error::other(format!("squeal.config.json: {problems}")));
         }
         let facts =
             PolicyFacts::of(env.root(), &loaded).map_err(|e| io::Error::other(e.to_string()))?;
@@ -150,13 +153,7 @@ impl Config {
                 squeal_hosts::process::runner_nice(&self.loaded),
             );
         };
-        let launch = Launch {
-            program: self.effective.session_node().unwrap().into(),
-            cwd: reg.env.root().into(),
-            temp: reg.env.temp().into(),
-            env: self.effective.vars().clone(),
-            cli: reg.cli.clone(),
-        };
+        let launch = self.launch(reg);
         if let Some(remote) =
             remote.filter(|r| r.handle.is_some() && !r.machine.node_version.is_empty())
         {
@@ -178,6 +175,36 @@ impl Config {
         )
         .map(|s| Host::Js(Box::new(s)))
         .map_err(io::Error::other)
+    }
+
+    fn launch(&self, reg: &Registration) -> Launch {
+        Launch {
+            program: self.effective.session_node().unwrap().into(),
+            cwd: reg.env.root().into(),
+            temp: reg.env.temp().into(),
+            env: self.effective.vars().clone(),
+            cli: reg.cli.clone(),
+        }
+    }
+
+    /// Start one failed runner beside the others, off the owner's loop.
+    pub fn attempt(&self, reg: &Registration, id: usize) -> io::Result<host::Attempt> {
+        let spec = &self.hosts[id];
+        if let Spec::Js(kind, options) = spec {
+            if *kind == HostRunner::NodeTest {
+                self.project_node(&options["process"]["project"], &mut vec![])?;
+            }
+            return host::Attempt::js(
+                self.launch(reg),
+                *kind,
+                options.clone(),
+                self.policy.clone(),
+                reg.call_timeout,
+            );
+        }
+        let nice = squeal_hosts::process::runner_nice(&self.loaded);
+        let host = Host::native(reg, spec.clone(), &self.policy, nice)?;
+        host::Attempt::native(host, reg.call_timeout)
     }
 
     pub fn limits(&self, id: usize) -> &Value {

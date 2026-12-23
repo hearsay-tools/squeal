@@ -18,6 +18,10 @@ pub struct Control<'a> {
     pub events: u64,
     pub idle_due: bool,
     pub quiet: bool,
+    /// Runners with no listing because they failed. `ready` covers the others.
+    pub failed_runners: usize,
+    /// One of them is being tried again now.
+    pub retrying: bool,
 }
 #[derive(Debug)]
 pub struct Status {
@@ -94,6 +98,7 @@ impl WorktreeEngine {
     }
     pub fn control(&self) -> Control<'_> {
         let pending = self.pending().is_some();
+        let (failed_runners, retrying) = self.gap_counts();
         let ready = self.problem.is_none()
             && !pending
             && self.deferred.is_none()
@@ -113,6 +118,8 @@ impl WorktreeEngine {
             conflict: self.ledger.head().is_some() && self.held(),
             quiet: self.state == State::Quiet,
             pending,
+            failed_runners,
+            retrying,
             files: self.inventory.len(),
             hosts: self.hosts.len(),
             events: self.events,
@@ -194,7 +201,11 @@ impl<'a> StatusView<'a> {
         self.control
     }
     pub fn hosts(&self) -> impl Iterator<Item = i64> {
-        self.engine.hosts.iter().map(|h| h.pid())
+        self.engine
+            .hosts
+            .iter()
+            .filter(|h| !matches!(h, Host::Failed))
+            .map(|h| h.pid())
     }
     /// Allocates one ordered list of borrowed rows. No file visits until this call.
     pub fn files(&self) -> impl Iterator<Item = FileView<'a>> {

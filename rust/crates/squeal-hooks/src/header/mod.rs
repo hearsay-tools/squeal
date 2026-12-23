@@ -63,6 +63,8 @@ pub struct Header {
     pub commit: Option<J>,
     pub optimizer: Option<J>,
     pub last_suite: Option<f64>,
+    /// Why a runner has no listing (003-52).
+    pub failed: Option<J>,
 }
 
 impl Header {
@@ -119,6 +121,7 @@ impl Header {
                 .unwrap_or_default(),
             commit: f.opt("commitLine", |v, w| Fields::of(v, w)?.req("text", text))?,
             optimizer: f.opt("optimizerOff", text)?,
+            failed: squeal_text::detail::checks::failed_runners(&f)?,
             last_suite: f
                 .opt("fullSuite", |v, w| {
                     Fields::of(v, w)?.opt_nullable("lastCompletedRevision", number)

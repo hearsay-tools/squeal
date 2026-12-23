@@ -128,7 +128,7 @@ impl Worker {
         self.cancel.store(true, Ordering::Release);
         self.tx.take();
     }
-    pub(super) fn finished(&self) -> bool {
+    pub(in crate::assembly) fn finished(&self) -> bool {
         self.thread.as_ref().unwrap().is_finished()
     }
     fn collect(&mut self) -> io::Result<()> {

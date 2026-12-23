@@ -12,11 +12,12 @@ impl WorktreeEngine {
             && self.hosts.len() == self.config.hosts.len()
             // Every live JS part gets a cache entry at publication, even
             // if none of its walks are reusable. Drift revokes that proof.
-            && self.cache.len() == self.hosts.len()
-            && self
-                .hosts
-                .iter()
-                .all(|h| matches!(h, Host::Js(_)) && h.omitted() == 0)
+            && self.cache.len() == self.hosts.iter().filter(|h| !matches!(h, Host::Failed)).count()
+            && self.hosts.iter().all(|h| match h {
+                Host::Js(_) => h.omitted() == 0,
+                Host::Failed => true,
+                _ => false,
+            })
     }
 
     /// A JS listing is due or under way, here or on an awake routed lane. A

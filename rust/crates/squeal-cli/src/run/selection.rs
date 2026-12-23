@@ -22,6 +22,8 @@ pub(super) struct Selection {
     pub unmatched: Vec<String>,
     pub others: Vec<Value>,
     pub omitted: usize,
+    /// The runners with no listing, when the verdict was read (003-52).
+    pub failed: Option<String>,
     covered: HashSet<TestFileRef>,
 }
 fn rows(reply: &Value) -> io::Result<&[Value]> {
@@ -61,6 +63,7 @@ impl Selection {
             unmatched: vec![],
             others: vec![],
             omitted: 0,
+            failed: None,
             covered: HashSet::new(),
         };
         let mut inventory = vec![];
@@ -229,6 +232,7 @@ impl Selection {
                 && self.files.iter().all(|f| f.result != "not-finished")
             {
                 if confirm {
+                    self.failed = failed_runner::why(&plan.root, &reply["observation"]);
                     return self.verdict(plan);
                 }
                 confirm = true;
@@ -283,7 +287,8 @@ impl Selection {
         }
         let failures: usize = self.files.iter().map(|f| f.failures).sum();
         if failures == 0 && !self.unmatched.is_empty() {
-            return (self.unmatched_text(), 3);
+            let failed = self.failed.iter().map(|why| format!("; {why}"));
+            return (self.unmatched_text() + &failed.collect::<String>(), 3);
         }
         let outcome = if failures == 0 {
             "no known failures".to_owned()
@@ -305,11 +310,23 @@ impl Selection {
         } else {
             format!("; {}", self.unmatched_text())
         };
+        let read = format!("{outcome}; {}, {counts}{nothing}", plural(n, "test file"));
+        // Paths ask only about the files they select. Every other request
+        // covers a set that a failed runner's files may belong to.
+        if let Some(why) = self.failed.as_ref().filter(|_| plan.args.paths.is_empty()) {
+            let line =
+                format!("not complete at revision {rev}: {why}; from the other runners: {read}");
+            return (
+                line,
+                if failures > 0 && plan.args.mode != Mode::Slow {
+                    1
+                } else {
+                    3
+                },
+            );
+        }
         (
-            format!(
-                "completed at revision {rev}: {outcome}; {}, {counts}{nothing}",
-                plural(n, "test file")
-            ),
+            format!("completed at revision {rev}: {read}"),
             // A slow-only wait reports news, not a pass/fail verdict (005 D1).
             u8::from(plan.args.mode != Mode::Slow && failures > 0),
         )

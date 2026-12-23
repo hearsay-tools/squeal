@@ -88,6 +88,17 @@ pub struct Parts {
 
 impl Header {
     pub fn current_files(&self, c: &J) -> Option<J> {
+        self.counted_files(c).map(|line| self.with_failed(line))
+    }
+    /// The counts never cover the files of a runner that cannot list.
+    pub(super) fn with_failed(&self, line: J) -> J {
+        match &self.failed {
+            Some(why) => js![line, " Not every test file is counted: ", why, "."],
+            None => line,
+        }
+    }
+
+    fn counted_files(&self, c: &J) -> Option<J> {
         let f = self.counts.filter(|_| self.listed)?;
         let total = f.current + f.pending + f.stale + f.unknown;
         if total == 0. {
@@ -114,7 +125,8 @@ impl Header {
         }
         let all = matches!(&self.daemon,Some(Daemon::Alive(a)) if a.late.is_none())
             && !self.pending
-            && !self.awaiting;
+            && !self.awaiting
+            && self.failed.is_none();
         Some(js![if all { "all " } else { "" }, files, "."])
     }
 

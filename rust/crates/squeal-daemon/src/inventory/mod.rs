@@ -3,6 +3,7 @@ mod capture;
 mod sets;
 mod shared;
 mod walks;
+pub(crate) mod withheld;
 pub(crate) mod witness;
 pub use shared::{Delta, Growth, Shared, load, stamp};
 
@@ -19,6 +20,7 @@ pub struct Inventory {
     at: i64,
     projects: HashMap<String, Project>,
     files: HashMap<TestFileRef, File>,
+    failed: withheld::Failed,
 }
 
 struct Project {
@@ -59,6 +61,7 @@ impl Inventory {
         files.sort_unstable_by_key(|(f, _)| (&f.project, &f.path));
         let mut dirty = Vec::new();
         let removed = self.membership(tx, &files, &mut dirty)?;
+        dirty.extend(self.failed.apply(tx, &self.worktree, self.revision)?);
         if !self.tentative {
             self.closures(tx, &files)?;
         }
@@ -125,7 +128,10 @@ impl Inventory {
             let Some((file, entry)) =
                 next.next_if(|(f, _)| (f.project.as_str(), f.path.as_str()) == id)
             else {
-                removed.push(TestFileRef::new(project, path));
+                // `failed.apply` handles the files of a failed runner.
+                if !self.failed.covers(project) {
+                    removed.push(TestFileRef::new(project, path));
+                }
                 continue;
             };
             if row.get_ref(4)?.as_str_or_null()? != entry.pending

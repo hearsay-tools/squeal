@@ -14,7 +14,7 @@ pub(super) struct Cut {
 impl WorktreeEngine {
     // Poll after collecting all walks, before fencing discovery. Only mixed
     // edits need another runner call: affected answers for its paths together.
-    pub(super) fn edit_cuts(&mut self) -> Result<bool, ClientError> {
+    pub(super) fn edit_cuts(&mut self) -> Result<bool, (usize, ClientError)> {
         for (part, reply) in take(&mut self.scan.affected) {
             let (cut, bare) = self.cut(part, reply);
             self.scan.cuts.insert(part, cut);
@@ -22,9 +22,8 @@ impl WorktreeEngine {
                 let Host::Js(host) = &mut self.hosts[part] else {
                     unreachable!()
                 };
-                self.scan
-                    .bare
-                    .push((part, host.affected(&bare, self.reg.call_timeout)?));
+                let call = host.affected(&bare, self.reg.call_timeout);
+                self.scan.bare.push((part, call.map_err(|e| (part, e))?));
             }
         }
         while let Some((part, call)) = self.scan.bare.last_mut() {
@@ -36,7 +35,7 @@ impl WorktreeEngine {
                 Ok(own) => cut.keep.extend(own.direct),
                 // The aggregate direct set stands in for a missing bare-only answer.
                 Err(ClientError::Rejected(_)) => cut.keep.extend(cut.direct.iter().cloned()),
-                Err(e) => return Err(e),
+                Err(e) => return Err((*part, e)),
             }
             self.scan.bare.pop();
         }

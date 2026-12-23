@@ -151,7 +151,11 @@ impl WorktreeEngine {
             && squeal_policy::keying_deferred(&self.config.loaded.policy) == Ok(false)
         {
             d.revision = self.ledger.number();
-            self.project_nodes = self.config.project_nodes()?;
+            let (nodes, bad) = self.config.project_nodes();
+            if let Some((_, e)) = bad.into_iter().next() {
+                return Err(e);
+            }
+            self.project_nodes = nodes;
             let job = list::Job {
                 env: self.config.effective.clone(),
                 cli: self.reg.cli.clone(),

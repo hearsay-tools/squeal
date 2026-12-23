@@ -64,6 +64,29 @@ impl Scan {
         (!projects.is_empty()).then_some(projects)
     }
 
+    /// Drop what a failed part reported. Its slot is skipped from here on.
+    pub fn forget(&mut self, part: usize) {
+        let own = |project: &String| self.parts.get(project).is_some_and(|&p| p as usize == part);
+        self.environments.retain(|e| !own(&e.runner.project));
+        self.producers.retain(|(name, _)| !own(name));
+        self.admissions.retain(|name, _| !own(name));
+        self.closures.retain(|c| !own(&c.test_file.project));
+        self.incomplete.retain(|f, _| !own(&f.project));
+        self.parts.retain(|_, p| *p as usize != part);
+        self.affected.remove(&part);
+        self.cuts.remove(&part);
+        self.bare.retain(|(p, _)| *p != part);
+        self.cache.remove(&part);
+        if self.part == part {
+            self.call = Call::Begin;
+            self.files.clear();
+            self.window = window::Window::default();
+        }
+    }
+    pub fn part(&self) -> usize {
+        self.part
+    }
+
     /// A complete list, environment and every closure, including unchanged files.
     pub fn poll(
         &mut self,
@@ -86,6 +109,10 @@ impl Scan {
                         None => return Ok(progress),
                     }
                 };
+            }
+            if matches!(host, Host::Failed) {
+                self.part += 1;
+                return Ok(Poll::Progressed);
             }
             if let Host::Routed(h) = host {
                 match &self.call {
@@ -137,12 +164,13 @@ impl Scan {
                         let reply = take!(call);
                         let name = &reply.environment.runner.project;
                         if Some(name.as_str()) != config.hosts[self.part].required_project()
-                            || self.parts.insert(name.clone(), slot(self.part)?).is_some()
+                            || self.parts.contains_key(name)
                         {
                             return Err(ClientError::Invalid(format!(
                                 "wrong or duplicate project {name}"
                             )));
                         }
+                        self.parts.insert(name.clone(), slot(self.part)?);
                         if let Some(admission) = reply.admission {
                             self.admissions.insert(name.clone(), admission);
                         } else if !matches!(config.hosts[self.part], Spec::Process(_)) {
@@ -263,16 +291,14 @@ impl Scan {
                     }
                     for env in envs {
                         if env.runner.runner_version == "unavailable"
-                            || self
-                                .parts
-                                .insert(env.runner.project.clone(), part)
-                                .is_some()
+                            || self.parts.contains_key(&env.runner.project)
                         {
                             return Err(ClientError::Invalid(format!(
                                 "unavailable or duplicate project {}",
                                 env.runner.project
                             )));
                         }
+                        self.parts.insert(env.runner.project.clone(), part);
                         self.producers
                             .push((env.runner.project.clone(), producer.clone()));
                         self.environments.push(env);

@@ -4,13 +4,14 @@ use squeal_wire::Event;
 impl WorktreeEngine {
     /// Return true when the event budget was consumed. Drain before using HostValues.
     pub(in crate::assembly) fn drain(&mut self, sink: &mut impl FnMut(Event)) -> io::Result<bool> {
+        let mut lost = None;
         for (part, host) in self.hosts.iter_mut().enumerate() {
             let flight = self
                 .flight
                 .iter()
                 .chain(&self.sibling)
                 .find(|f| f.part == part && f.owned.is_none());
-            if host.drain(&mut self.events, &mut |event| {
+            let drained = host.drain(&mut self.events, &mut |event| {
                 if let Event::FileEnded { run, test_file } = &event
                     && let Some(f) = flight
                     && f.call.as_ref().is_some_and(|p| p.id() == Some(*run))
@@ -23,11 +24,25 @@ impl WorktreeEngine {
                     return;
                 }
                 sink(event);
-            })? {
-                return Ok(true);
+            });
+            match drained {
+                Ok(true) => return Ok(true),
+                Ok(false) => (),
+                Err(e) => {
+                    lost = Some((part, e));
+                    break;
+                }
             }
         }
-        Ok(false)
+        let Some((part, e)) = lost else {
+            return Ok(false);
+        };
+        // A session that ends while it lists is a failed runner, not a loss
+        // for the others (003-52).
+        if self.state == State::Discover && self.fail_part(part, &e.to_string()) {
+            return Ok(true);
+        }
+        Err(e)
     }
 }
 

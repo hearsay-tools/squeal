@@ -6,7 +6,7 @@ pub(crate) mod live;
 mod narrow;
 mod report;
 mod selection;
-use crate::Io;
+use crate::{Io, failed_runner};
 use args::{Args, Mode};
 use live::Live;
 use squeal_json::{Value, object};
@@ -134,13 +134,25 @@ impl Plan {
         if Instant::now() >= end {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        let live = Live::connect(&self.root, end, true)?;
-        live.wake()?;
+        let live = failed_runner::reopened(&self.root, end, || {
+            let live = Live::connect(&self.root, end, true)?;
+            live.wake()?;
+            Ok(live)
+        })?;
         if let Some(lint) = &self.lint {
             let first = live.snapshot(true, false)?;
             return lint.run(self, io, &live, &first);
         }
-        let first = live.inventory(true)?;
+        let first = failed_runner::listed(
+            end,
+            |r| &r["observation"],
+            || live.refreshed(),
+            || live.inventory(false),
+        )?;
+        if failed_runner::alone(&first["observation"]) {
+            let why = failed_runner::why(&self.root, &first["observation"]);
+            return Err(io::Error::other(why.unwrap_or_default()));
+        }
         let mut selection = selection::Selection::new(self, &live, &first)?;
         if matches!(self.args.mode, Mode::All | Mode::Fast) {
             selection.checkpoint = Some(live.begin(self, &first, &selection)?);
@@ -193,7 +205,10 @@ pub(crate) fn command(args: &[String], io: &mut Io<'_>) -> u8 {
             let why = if e.kind() == io::ErrorKind::TimedOut {
                 "the deadline passed before the daemon answered the request; it may still take it once its current work allows".into()
             } else {
-                format!("run failed for {}: {e}", plan.root.display())
+                let e = e.to_string();
+                let failed = failed_runner::stored(&plan.root).filter(|why| !e.contains(why));
+                let failed = failed.map_or_else(String::new, |why| format!("; {why}"));
+                format!("run failed for {}: {e}{failed}", plan.root.display())
             };
             if plan.args.json {
                 let mut fields =

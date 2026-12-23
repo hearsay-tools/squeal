@@ -6,6 +6,7 @@ use squeal_states::{
 };
 use squeal_store::{
     Snapshot, StoreError, StoreKind,
+    failed_runners::FailedRunners,
     layout::{self, StorePaths},
     repos::test_file_keys,
 };
@@ -29,7 +30,9 @@ pub(super) struct Selection {
     pub paths: Vec<Value>,
     pub unmatched: Vec<String>,
     marker: Option<String>,
-    listed: usize,
+    listed: i64,
+    /// A runner that failed may own a path that no listed file holds (003-52).
+    pub failed: bool,
 }
 
 impl Selection {
@@ -42,7 +45,13 @@ impl Selection {
             unmatched: vec![],
             marker: None,
             listed: 0,
+            failed: false,
         }
+    }
+    /// Only a failed runner's retry can still answer for these paths.
+    pub fn awaits_runner(&self, obs: &Value) -> bool {
+        yes(&obs["failedRetrying"])
+            && (!self.unmatched.is_empty() || self.files.iter().any(|f| f.row.key.is_none()))
     }
     /// A non-current file the store cannot show as pending may be queued in
     /// the clone's memory. Ask for its live phase only then.
@@ -75,9 +84,7 @@ impl Selection {
             .filter(|f| f.verdict == Some("fail"))
             .count() as i64;
         let passed = current.count() as i64 - failed;
-        n(&p["total"]) == self.listed as i64
-            && n(&p["failed"]) >= failed
-            && n(&p["passed"]) >= passed
+        n(&p["total"]) == self.listed && n(&p["failed"]) >= failed && n(&p["passed"]) >= passed
     }
 }
 
@@ -156,6 +163,7 @@ impl Store {
     ) -> Result<Selection, StoreError> {
         let rows = test_file_keys(db, &self.id)?;
         let states = read_worktree_states(db, &self.id)?;
+        let failed = FailedRunners::read(db, &self.id)?;
         let listed = rows
             .iter()
             .map(|k| k.test_file.path.as_str())
@@ -246,7 +254,9 @@ impl Store {
             files,
             paths,
             unmatched,
-            listed: rows.len(),
+            // The daemon's listing does not hold a failed runner's files.
+            listed: rows.len() as i64 - failed.files,
+            failed: !failed.is_empty(),
             marker: self.marker(db)?,
         })
     }

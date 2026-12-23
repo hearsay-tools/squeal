@@ -18,8 +18,20 @@ pub(crate) struct Live {
 }
 const SOCKET: Duration = Duration::from_secs(30);
 /// A revision or a re-key landed between two pages of one inventory.
-pub(super) fn moved(e: &io::Error) -> bool {
+pub(crate) fn moved(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::Interrupted
+}
+/// Reads until no publication lands between two pages; `pause` ends it at the deadline.
+fn whole(
+    mut read: impl FnMut() -> io::Result<Value>,
+    mut pause: impl FnMut() -> io::Result<()>,
+) -> io::Result<Value> {
+    loop {
+        match read() {
+            Err(e) if moved(&e) => pause()?,
+            answer => return answer,
+        }
+    }
 }
 fn budget(end: Instant) -> Instant {
     end.min(Instant::now() + SOCKET)
@@ -152,6 +164,11 @@ impl Live {
         }
         Ok(())
     }
+    /// The refreshed inventory a request selects from. A listing can land while it is read,
+    /// as when a failed runner comes back; the request then reads the newer one.
+    pub fn refreshed(&self) -> io::Result<Value> {
+        whole(|| self.inventory(true), || self.pause())
+    }
     /// One compact control cut, then bounded detail pages. Registration is
     /// pinned by send; a re-key can withdraw a listing even at the same revision.
     pub fn inventory(&self, refresh: bool) -> io::Result<Value> {
@@ -245,5 +262,45 @@ impl Live {
                 analysis: false,
             },
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Value, io, whole};
+
+    #[test]
+    fn a_listing_that_lands_between_two_pages_is_read_again() {
+        let mut reads = 0;
+        let read = || {
+            reads += 1;
+            if reads < 3 {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            Ok(Value::from(7))
+        };
+        assert_eq!(whole(read, || Ok(())).unwrap(), Value::from(7));
+        assert_eq!(reads, 3);
+    }
+
+    #[test]
+    fn a_listing_that_keeps_moving_ends_at_the_deadline_and_other_errors_at_once() {
+        let end = |kind: io::ErrorKind| {
+            let mut left = 2;
+            let pause = || {
+                left -= 1;
+                if left < 0 {
+                    Err(io::ErrorKind::TimedOut.into())
+                } else {
+                    Ok(())
+                }
+            };
+            whole(|| Err(kind.into()), pause).unwrap_err().kind()
+        };
+        assert_eq!(end(io::ErrorKind::Interrupted), io::ErrorKind::TimedOut);
+        assert_eq!(
+            end(io::ErrorKind::ConnectionReset),
+            io::ErrorKind::ConnectionReset
+        );
     }
 }

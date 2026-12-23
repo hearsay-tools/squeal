@@ -6,6 +6,7 @@ use squeal_json::{JsString, Value};
 
 use crate::daemon::Daemon;
 use crate::decode::{Decoded, Fields, boolean, list, number, one_of, text, texts};
+use crate::detail::checks::failed_runners;
 use crate::retry_views::{HoldWait, RetryReason};
 use crate::views::TestFileRef;
 use crate::work::focused_views::{Focused, PendingTestFiles};
@@ -288,6 +289,8 @@ pub struct WorkSnapshot {
     pub runner_part_pending: Option<bool>,
     pub listing_runners: Option<Vec<JsString>>,
     pub test_files_listed: Option<bool>,
+    /// A runner has no listing because it failed (003-52).
+    pub failed_runner: bool,
     pub outstanding: Option<Vec<OutstandingGroup>>,
     pub checkpoint: Option<Checkpoint>,
     pub pending_retries: Option<PendingRetries>,
@@ -306,6 +309,7 @@ impl WorkSnapshot {
             runner_part_pending: f.opt("runnerPartPending", boolean)?,
             listing_runners: f.opt("listingRunners", texts)?,
             test_files_listed: f.opt("testFilesListed", boolean)?,
+            failed_runner: failed_runners(&f)?.is_some(),
             outstanding: f.opt("outstanding", |v, w| list(v, w, OutstandingGroup::decode))?,
             checkpoint: f.opt("checkpoint", Checkpoint::decode)?,
             pending_retries: f.opt("pendingRetries", PendingRetries::decode)?,

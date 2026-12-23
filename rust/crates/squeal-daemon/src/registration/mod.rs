@@ -255,7 +255,13 @@ impl Owner {
             let bundle = settings.bundle.clone();
             let commit = self.pool.scratch.is_live()
                 && checkout::verified(self.pool.scratch.common_dir(), &settings.root);
-            let mut j = self.start(settings, commit)?;
+            let mut j = match self.start(settings, commit) {
+                Ok(j) => j,
+                Err(e) => {
+                    drive::record_unstarted(&self, &e)?;
+                    return Err(e);
+                }
+            };
             j.first_result = self.mail.trace.result.clone();
             j.mapper.pid = self.mail.trace.mapper.clone();
             j.coverage_generation = self.pool.coverage_generation.clone();

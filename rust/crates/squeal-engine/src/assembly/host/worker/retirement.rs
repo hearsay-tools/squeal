@@ -4,8 +4,12 @@ impl WorktreeEngine {
     pub(in crate::assembly) fn retire_hosts(&mut self) -> io::Result<()> {
         self.stop_probe();
         self.cache.clear();
+        self.stop_attempts();
         let mut result = self.close_beside();
         for (part, host) in self.hosts.drain(..).enumerate() {
+            if matches!(host, Host::Failed) {
+                continue;
+            }
             let dispatch = self
                 .flight
                 .iter()
@@ -52,6 +56,18 @@ impl WorktreeEngine {
         worker.stop();
         self.retiring.push(worker);
         Ok(())
+    }
+    /// The gap owns this worker: it delays that runner's retry, never another
+    /// runner's start.
+    pub(in crate::assembly) fn retire_failed(
+        &mut self,
+        host: Host,
+        stalled: bool,
+    ) -> io::Result<Worker> {
+        let abort = stalled || !host.healthy();
+        let mut worker = retire(host, self.reg.close_timeout, abort)?;
+        worker.stop();
+        Ok(worker)
     }
     pub(in crate::assembly) fn reap_finished(&mut self) -> io::Result<()> {
         let mut result = Ok(());
@@ -151,6 +167,7 @@ fn drain_workers(
 fn retire(host: Host, budget: Duration, abort: bool) -> io::Result<Worker> {
     match host {
         Host::Pytest(w) | Host::Process(w) | Host::Container(w) => Ok(w),
+        Host::Failed => Worker::start(|_, _| Ok(())),
         Host::Routed(h) => {
             drop(h.tx);
             Ok(h.worker)

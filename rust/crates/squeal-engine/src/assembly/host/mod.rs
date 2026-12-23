@@ -1,7 +1,9 @@
 //! The owner loop only polls. Native workers own their admission snapshots and
 //! all process waits, including retirement before a replacement can start.
 mod admission;
+mod attempt;
 pub(super) use admission::{Admission, Probe};
+pub(super) use attempt::{Attempt, Polled};
 mod container;
 mod events;
 pub use events::LocalCoverage;
@@ -74,6 +76,8 @@ pub(super) enum Host {
     Pytest(Worker),
     Container(Worker),
     Process(Worker),
+    /// No session: this runner failed, and `gaps` says why.
+    Failed,
 }
 
 pub(super) struct Discovery {
@@ -134,8 +138,10 @@ impl Host {
             Spec::Js(..) => unreachable!(),
         }
     }
+    /// A failed slot has no session to lose; its gap keeps the listing incomplete.
     pub fn healthy(&self) -> bool {
         match self {
+            Self::Failed => true,
             Self::Routed(h) => !h.worker.finished(),
             Self::Js(h) => h.lost().is_none(),
             Self::Pytest(w) | Self::Process(w) | Self::Container(w) => !w.finished(),
@@ -167,6 +173,7 @@ impl Host {
             Self::Pytest(w) | Self::Process(w) | Self::Container(w) => {
                 w.run(files, options, budget)
             }
+            Self::Failed => Err(ClientError::Closed),
         }
     }
 }

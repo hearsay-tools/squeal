@@ -1,5 +1,7 @@
 mod checkpoint;
 pub(super) mod claims;
+mod failed;
+pub(super) use failed::record_unstarted;
 #[cfg(test)]
 #[path = "../../tests/registration/idle.rs"]
 mod idle;
@@ -24,6 +26,7 @@ struct Driver {
     retries: retries::Drain,
     checkpoint: checkpoint::Tracker,
     claims: claims::Claims,
+    failed: failed::Record,
     counters: Counters,
     refresh: Option<Refresh>,
     settled: Option<Settled>,
@@ -50,6 +53,8 @@ struct Refresh {
     // A hook on a routed lane found a listing under way. It waits for that
     // publication, then compares it like any other, and never starts a walk.
     joined: bool,
+    // Listing failures of every runner that answer this call (003-52).
+    failures_due: u64,
 }
 
 impl Refresh {
@@ -100,6 +105,7 @@ impl Owner {
             driver.checkpoint.tick(self, j.engine_mut())?;
             driver.claims.tick(&self.pool, j.engine_mut())?;
             let mut wake = driver.step(j.engine_mut(), &self.pool, admission)?;
+            driver.failed.tick(self, j.engine())?;
             if self.mail.stopped() {
                 break;
             }
@@ -319,13 +325,17 @@ impl Driver {
                         && e.can_confirm_refresh()
                         && (matches!(call.command, Command::Fresh | Command::Refresh(_))
                             || matches!(&call.command, Command::Checkpoint(q) if q.refresh));
+                let failures_due = e.listing_failure_due();
                 let refresh = Refresh {
+                    failures_due,
                     try_confirm,
                     joined,
                     call,
                     flight_withdrawals,
                 };
                 if !refresh.compares() {
+                    // An install changes no watched file. Try again now.
+                    e.retry_failed();
                     if !try_confirm
                         && !matches!(&refresh.call.command,Command::Checkpoint(q) if !q.refresh && !e.control().quiet)
                     {
@@ -346,6 +356,7 @@ impl Driver {
                         flight_withdrawals: Some(e.status_view().withdrawals()),
                         try_confirm: false,
                         joined: false,
+                        failures_due: u64::MAX,
                     });
                     return;
                 }

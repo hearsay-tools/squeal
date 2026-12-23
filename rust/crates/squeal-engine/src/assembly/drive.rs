@@ -38,6 +38,7 @@ impl WorktreeEngine {
             Ok(next) => next,
             Err(e) => {
                 let message = e.to_string();
+                self.count_listing_failure();
                 self.loss(message.clone());
                 self.problem = Some(message);
                 for f in self.flight.iter_mut().chain(&mut self.sibling) {
@@ -58,7 +59,8 @@ impl WorktreeEngine {
         Ok(self
             .idle_deadline()
             .filter(|d| *d > now)
-            .map_or(wake, |d| wake.min(d)))
+            .map_or(wake, |d| wake.min(d))
+            .min(self.gap_wake()))
     }
     fn retry_discovery(&mut self) -> u64 {
         self.keying.invalidate();
@@ -249,6 +251,7 @@ impl WorktreeEngine {
             }
             self.resume_remote()?;
         }
+        self.poll_gaps();
         match self.state {
             State::Dirty => {
                 self.learn()?;
@@ -260,24 +263,42 @@ impl WorktreeEngine {
                 }
                 if self.hosts.len() < self.config.hosts.len() {
                     let part = self.hosts.len();
+                    if self.starts_failed(part) {
+                        self.hosts.push(Host::Failed);
+                        return Ok(now);
+                    }
                     let host = match self.remote.prepared.remove(&part) {
-                        Some(host) => host,
-                        None => self.config.start(&self.reg, part, Some(&self.remote))?,
+                        Some(host) => Ok(host),
+                        None => self.config.start(&self.reg, part, Some(&self.remote)),
                     };
-                    self.hosts.push(host);
+                    match host {
+                        Ok(host) => self.hosts.push(host),
+                        Err(e) => {
+                            if !self.fail_part(part, &e.to_string()) {
+                                return Err(e);
+                            }
+                        }
+                    }
+                } else if let Some(e) = self.all_failed() {
+                    return Err(e);
                 } else {
-                    match self
-                        .scan
-                        .poll(
-                            &mut self.hosts,
-                            &self.invalidations,
-                            self.kit.as_deref_mut().and_then(kit::KitTrace::pending),
-                            &self.config,
-                            &mut self.remote,
-                            self.reg.call_timeout,
-                        )
-                        .map_err(io::Error::other)?
-                    {
+                    let polled = match self.scan.poll(
+                        &mut self.hosts,
+                        &self.invalidations,
+                        self.kit.as_deref_mut().and_then(kit::KitTrace::pending),
+                        &self.config,
+                        &mut self.remote,
+                        self.reg.call_timeout,
+                    ) {
+                        Ok(polled) => polled,
+                        Err(e) => {
+                            if self.fail_part(self.scan.part(), &e.to_string()) {
+                                return Ok(now);
+                            }
+                            return Err(io::Error::other(e));
+                        }
+                    };
+                    match polled {
                         scan::Poll::NotPlanned(error) => {
                             // The adapter answered. Retiring it would discard the lane's
                             // reconnect deadline and wake the same guest on every poll.
@@ -292,8 +313,15 @@ impl WorktreeEngine {
                         scan::Poll::Progressed => return Ok(now),
                         scan::Poll::Waiting => return Ok(wake.min(soon)),
                         scan::Poll::Done => {
-                            if !self.edit_cuts().map_err(io::Error::other)? {
-                                return Ok(wake.min(soon));
+                            match self.edit_cuts() {
+                                Ok(true) => (),
+                                Ok(false) => return Ok(wake.min(soon)),
+                                Err((part, e)) => {
+                                    if self.fail_part(part, &e.to_string()) {
+                                        return Ok(now);
+                                    }
+                                    return Err(io::Error::other(e));
+                                }
                             }
                             self.remote.listing = None;
                             self.invalidations.clear();
@@ -336,8 +364,8 @@ impl WorktreeEngine {
     fn prepare(&mut self) -> io::Result<()> {
         // A parked session has not seen the next listing's invalidations.
         self.close_beside()?;
-        let next = Config::read(&self.reg)?;
-        let nodes = next.project_nodes()?;
+        let next = Config::read(&self.reg).map_err(|e| self.no_runner(e))?;
+        let (nodes, bad) = next.project_nodes();
         let reload = !self.config.same_settings(&next);
         if reload && self.flight.iter().chain(&self.sibling).any(Flight::active) {
             self.invalidate_hosts();
@@ -356,13 +384,18 @@ impl WorktreeEngine {
             for f in self.flight.iter().chain(&self.sibling) {
                 self.reschedule.extend(&f.tier.files);
             }
-            self.scheduler = next.scheduler()?;
+            self.scheduler = next.scheduler().map_err(|e| self.no_runner(e))?;
             self.scheduler.set_idle(self.idle_since.is_some());
             self.scheduler.hold_until(self.hold);
             self.scheduler.note_revision(self.now);
+            // Parts and settings changed: judge every runner again.
+            self.stop_attempts();
+            self.gaps.clear();
             self.config = next;
             self.set_load_per_cpu(self.load_per_cpu)?;
         }
+        self.unlisted = None;
+        self.record_bad_nodes(bad)?;
         if reload || nodes != self.project_nodes {
             self.project_nodes = nodes;
             self.invalidate_hosts();

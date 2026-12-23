@@ -29,7 +29,9 @@ impl WorktreeEngine {
         let mut files = Vec::new();
         for c in &self.scan.closures {
             let f = &c.test_file;
-            if self.outcomes.known(&self.ledger, f).is_some()
+            // A runner that failed at start gets the same lookup when it returns.
+            if (self.inventory.index.is_some() && !self.returning(&f.project))
+                || self.outcomes.known(&self.ledger, f).is_some()
                 || self.scan.incomplete.contains_key(f)
             {
                 continue;
@@ -82,7 +84,9 @@ impl WorktreeEngine {
             if let Some(kit) = &mut self.kit {
                 kit.capture(&self.ledger, &self.scan, &index, &self.inventory)?;
             }
-            if self.inventory.index.is_none() && !self.tentative_inventory() {
+            if (self.inventory.index.is_none() || !self.gaps.is_empty())
+                && !self.tentative_inventory()
+            {
                 self.remote.lookup.inherited = self.peer_results(&index)?;
             }
             let mut next =

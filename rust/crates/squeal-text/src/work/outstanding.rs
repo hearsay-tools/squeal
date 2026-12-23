@@ -120,6 +120,13 @@ fn group_line(
 ) -> Result<JsString, InvalidTime> {
     let files = &group.files;
     let standing = match &group.standing {
+        Outstanding::Listing if s.failed_runner => {
+            return Ok(js![
+                "no runner here can list its test files; `",
+                command,
+                " status --wait 60000` tries once more"
+            ]);
+        }
         Outstanding::Listing => {
             return Ok(js![
                 "the daemon is still listing this worktree's test files; `",

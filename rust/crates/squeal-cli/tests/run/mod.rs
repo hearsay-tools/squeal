@@ -31,6 +31,7 @@ fn rejects_conflicting_options_before_daemon_access() {
     }
 }
 
+mod failed_runner;
 mod lint_verdict;
 mod newer_revision;
 mod owed;

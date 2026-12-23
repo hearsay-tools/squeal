@@ -75,6 +75,8 @@ impl Live {
             }
             match row.end.as_deref() {
                 Some("completed") if row.completed_at.is_some() => return Ok(()),
+                // 003-52: the runners that listed are done. The verdict names the other.
+                Some(_) if obs["observation"]["failedRunners"].as_i64().is_some() => return Ok(()),
                 Some(end) => {
                     let mut why = format!("checkpoint ended {end}");
                     if let Ok(now) = self.revision()

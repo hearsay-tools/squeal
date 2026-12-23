@@ -49,6 +49,10 @@ impl Driver {
             }
         }
         if !c.ready || c.quiet {
+            if self.listing_failed(j, refresh.failures_due) {
+                self.end_unlisted(j, pool, analysis);
+                return Ok(true);
+            }
             self.refuse_comparison(j);
             return Ok(false);
         }

@@ -133,12 +133,16 @@ impl Tracker {
         }
         let view = e.status_view();
         let c = view.control();
-        if !c.ready
-            || c.quiet
-            || c.running
-            || e.tentative_inventory()
-            || view.omitted() != Some(0)
-            || view.file_details().any(|row| stale(&row))
+        // 003-52: no runner is left, so no inventory comes to take it up from.
+        // The empty selection is not the original, and the request ends.
+        let unlisted = e.listing_failures() > 0 && c.problem.is_some();
+        if !unlisted
+            && (!c.ready
+                || c.quiet
+                || c.running
+                || e.tentative_inventory()
+                || view.omitted() != Some(0)
+                || view.file_details().any(|row| stale(&row)))
         {
             return Ok(());
         }

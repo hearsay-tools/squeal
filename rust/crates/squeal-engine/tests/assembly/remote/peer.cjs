@@ -61,13 +61,19 @@ function handle({ id, m, a }) {
   if (m === "coreEnvironment") return reply(core);
   if (m === "environment" || m === "recheck") return environment(m, reply);
   if (m === "blobs") return reply(blobs(a[0]));
-  if (m === "closure") return closure(a[0], reply);
+  if (m === "closure")
+    return closure(a[0], (r) => (fs.existsSync("fail-walk") ? fail(id) : reply(r)));
   if (m === "invalidate") return reply({ recreatedProjects: [], relist: config.relist });
   if (m === "affected") return reply(affected());
   if (m === "testFiles") return reply(config.files.map((path) => ({ project, path })));
   if (m === "cancel") return cancel(a, reply, log);
   if (m === "run") return run(a, reply, log, id);
   reply(null);
+}
+// 003-52: the walk ends in an error, while its readers already wait for it.
+function fail(id) {
+  const e = { message: "forced walk error" };
+  process.stdout.write(`${marker}${JSON.stringify({ id, e })}\n`);
 }
 // 032-525: a static walk names its imports. `slowMs` holds each walk.
 function closure(testFile, reply) {

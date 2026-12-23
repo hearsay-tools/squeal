@@ -191,6 +191,7 @@ fn abandoned_cleanup_is_confined_to_one_private_child_and_bounded() {
 mod live;
 
 mod evidence;
+mod failed_runner;
 mod warm;
 
 #[test]

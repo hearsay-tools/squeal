@@ -174,6 +174,9 @@ impl Active {
         self.withdrawals = view.withdrawals() as i64;
         if owed {
             Check::Held
+        } else if c.failed_runners > 0 {
+            // 003-52: the healthy files are done. A failed runner's are in no selection.
+            Check::End("abandoned")
         } else {
             Check::End("completed")
         }

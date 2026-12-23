@@ -252,6 +252,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let mut outcome = None;
         if no_daemon {
             outcome = Some("no-daemon");
+        } else if refreshed && crate::failed_runner::alone(obs) {
+            outcome = Some("runner-failed");
         } else if synced {
             if yes(&obs["held"]) || !list(&status["holds"]).is_empty() {
                 outcome = Some("on-hold");
@@ -266,6 +268,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 {
                     outcome = Some("quiet");
                 }
+            } else if opts.wait.is_some() && selected.awaits_runner(obs) {
+                // The deadline still ends a retry that hangs.
+            } else if selected.failed && !yes(&status["testFilesListed"]) {
+                outcome = Some("runner-failed");
             } else if !yes(&status["runnerPartPending"]) && yes(&status["testFilesListed"]) {
                 let reread = opts.wait.is_some()
                     && live.as_ref().is_some_and(|l| {

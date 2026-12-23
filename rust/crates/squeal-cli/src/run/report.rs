@@ -205,7 +205,7 @@ impl Plan {
                 })
                 .collect::<Vec<_>>();
             let verdict = verdict
-                .filter(|_| n > 0)
+                .filter(|_| n > 0 || s.failed.is_some())
                 .map(|line| object! {"line"=>line,"code"=>i64::from(code)});
             self.json(
                 io,

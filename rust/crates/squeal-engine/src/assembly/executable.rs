@@ -177,8 +177,9 @@ fn resolve(env: &WorktreeEnv, project: &Value, nodes: &mut Vec<Executable>) -> i
 }
 
 impl Config {
-    pub(super) fn project_nodes(&self) -> io::Result<Vec<Executable>> {
+    pub(super) fn project_nodes(&self) -> (Vec<Executable>, Vec<(String, io::Error)>) {
         let mut nodes = Vec::new();
+        let mut bad = Vec::new();
         for project in self
             .loaded
             .policy
@@ -190,14 +191,25 @@ impl Config {
             if project.get("container").is_some() {
                 continue;
             }
-            resolve(&self.effective, project, &mut nodes).map_err(|e| {
-                io::Error::other(format!(
-                    "cannot verify Node executable of project {:?}: {e}",
-                    project["name"]
-                ))
-            })?;
+            let mut own = Vec::new();
+            match self.project_node(project, &mut own) {
+                Ok(()) => nodes.append(&mut own),
+                Err(e) => bad.push((project["name"].as_str().unwrap_or_default().into(), e)),
+            }
         }
-        Ok(nodes)
+        (nodes, bad)
+    }
+    pub(super) fn project_node(
+        &self,
+        project: &Value,
+        nodes: &mut Vec<Executable>,
+    ) -> io::Result<()> {
+        resolve(&self.effective, project, nodes).map_err(|e| {
+            io::Error::other(format!(
+                "cannot verify its Node executable {}: {e}",
+                project["node"].as_str().unwrap_or_default()
+            ))
+        })
     }
 }
 
