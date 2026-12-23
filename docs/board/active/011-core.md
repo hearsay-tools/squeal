@@ -106,11 +106,3 @@ The proposed `retry-untriggered-group` row is now [gh-359](../proposed/gh-359.md
 
 | Task | Status | Scope | Done when |
 |---|---|---|---|
-
-### Wave 161: a test's scratch files keep the checkpoint's verdict (the human, 2026-12-22, #382; brief `specifications/011-core/tasks/wave-161.md`; coordinator 7dfa75d0)
-
-Rust only: the human, 2026-12-22 (task 8e974372, 032 D13), "Do not fix TS now because we are about to replace it". The engine half, saving the scratch-writing test's own result, is row 032-526 on the beta board (coordinator 60735288's branch), taken by this coordinator.
-
-| Task | Status | Scope | Done when |
-|---|---|---|---|
-| 011-500 a newer revision that moves no covered file keeps the checkpoint's verdict (gh-382, [#382](https://github.com/hearsay-tools/squeal/issues/382)) | review (coordinator 7dfa75d0; `reviews/wave-161.md` FAIL B1/B2, repaired, `reviews/wave-161-r2.md` PASS both, 2026-12-22; `reviews/wave-161-r3.md` PASS both on beta.8, 2026-12-23; published by coordinator 60735288: 032-526 in 0.2.0-beta.10 (`87eefd7607`), this row in 0.2.0-beta.11 (`46418d50a3`), same patches; to land on main in beta order; `warmup`'s advice to run `npx vitest run` without Vitest is corrected by 003-52) | `tasks/wave-161.md`; amends 005 D1. `run --all --wait` in Rust ends without a verdict at any newer revision (`squeal-cli/src/run/selection.rs`, `wait`); `warmup` starts over. One beta change, after 032-526. | The brief's cases pass, each kept verdict failing before; the #382 fixture ends `warmup` and `run --all --wait` with exit 0, twice. |

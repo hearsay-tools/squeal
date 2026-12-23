@@ -135,7 +135,7 @@ The read-only inventory (`git diff --name-only`, `git cat-file`, and blob inspec
 
 The largest new file outside benchmark data is the intentional deterministic capacity-policy fixture `rust/crates/squeal-scheduler/tests/capacity_host/expected.json`, 115,529 bytes. The larger changed files are existing specs, status/board records and installer source. No unexpected large artifact needs removal. Benchmark raw data remains intentionally under `bench/results`.
 
-Private-material CI checked the whole main-to-candidate added-lines range with the private denylist and passed. Additional source scans of the new files outside benchmark data found no private-key/token patterns or real absolute home paths. The apparent `/home/git` substring in R1 is prose (`root/home/git/node/bundle`), not an absolute account path. Email values found were synthetic example domains. No private-data finding was established.
+Private-material CI checked the whole main-to-candidate added-lines range with the private denylist and passed. Additional source scans of the new files outside benchmark data found no private-key/token patterns or real absolute home paths. The one match in R1 is prose that lists root, home, git, node and bundle with slashes, not an absolute account path. Email values found were synthetic example domains. No private-data finding was established.
 
 `git diff --check 05bd2e938a dcc085ec50` reports seven trailing blank lines in retained benchmark `run.log` files only. The same check excluding `bench/results/**` exits 0. These raw-log whitespace observations are not product or landing blockers.
 
