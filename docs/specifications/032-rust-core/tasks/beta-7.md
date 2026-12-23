@@ -4875,6 +4875,16 @@ Two starts in run 51237604220 printed nothing, and their logs do not say why (mo
 evidence, or no time left). Turn on hook debug in the `register` helpers, so the next
 silent start in CI names its refusal.
 
+## 540. A Codex hook gives up after half a second on a frozen daemon
+
+`blocked_and_healthy_two_second_hooks_exit_inside_the_host_limit` freezes the daemon and
+expects each hook to wait out its 1.8 s. The Codex PostToolUse hook sometimes ends
+silently after 518 or 519 ms: arm64 at beta.7 (r13 review), x64 in run 51185176641
+(a beta.8 candidate, 518 ms) and in run 51261526312 (beta.18, 519 ms). The hook program
+is unchanged between beta.17 and beta.18. Nothing is lost: an early end votes no
+report. Find what ends it at about half a second, turn on hook debug in the test, then
+repair the hook or the test. A failure here also stops every later test binary of the job.
+
 ## Publications after beta.7
 
 - beta.8, 2026-12-23 00:33Z, `9ef5d169c7`: row 530, see there.
