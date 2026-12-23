@@ -114,20 +114,24 @@ impl Rig {
             _dir: dir,
         }
     }
+    /// Rows as a run leaves them, with the proof of that run.
     pub fn sql(&self, sql: &str) {
-        let wt = &self.consumer.key().identity().worktree_id;
-        let sql = sql.replace("@wt", wt);
-        write(
-            &self.writers,
-            Job::new(wt.clone(), Priority::Edit, move |tx| tx.execute_batch(&sql)),
-        )
+        self.rows(sql, true);
     }
-    pub fn prove(&self) {
+    pub fn unproved(&self, sql: &str) {
+        self.rows(sql, false);
+    }
+    fn rows(&self, sql: &str, proved: bool) {
         let wt = self.consumer.key().identity().worktree_id.clone();
+        let sql = sql.replace("@wt", &wt);
         write(
             &self.writers,
             Job::new(wt.clone(), Priority::Edit, move |tx| {
-                crate::results_fixture::prove(tx, &wt)
+                tx.execute_batch(&sql)?;
+                if proved {
+                    crate::prove::prove(tx, &wt)?;
+                }
+                Ok(())
             }),
         )
     }

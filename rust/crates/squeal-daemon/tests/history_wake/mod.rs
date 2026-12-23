@@ -49,8 +49,6 @@ fn pending_regression_survives_rejection_and_only_the_displayed_patch_lands() {
         });
         if let Some(done) = vote {
             let next = r.end_on(&done.pin, owed(Saved::Key(Some("L".into()))));
-            r.quiet(&next); // Not verified without the proof of a run.
-            r.prove();
             r.accept(&next, "FAIL -> PASS");
         }
     }
@@ -63,6 +61,9 @@ const FAIL: &str = "UPDATE known_states SET outcome='fail',fingerprint='A',summa
 fn changed_fingerprint_and_recovery_at_same_key_are_historical_even_if_stored_current() {
     let r = Rig::new();
     let p = r.end(at_k());
+    // A recorded failure without its proof neither wakes nor holds (032-545).
+    r.unproved(FAIL);
+    r.quiet(&p);
     r.sql(FAIL);
     let p = r.accept(&p, "PASS -> FAIL");
     let p = r.end_on(&p, at_k());
@@ -71,8 +72,6 @@ fn changed_fingerprint_and_recovery_at_same_key_are_historical_even_if_stored_cu
     let p = r.accept(&p, "FAIL -> FAIL");
     let p = r.end_on(&p, at_k());
     r.sql("UPDATE known_states SET outcome='pass',fingerprint=NULL,summary=NULL");
-    r.quiet(&p); // Not verified without the proof of a run.
-    r.prove();
     r.accept(&p, "FAIL -> PASS");
     r.close();
 }
@@ -161,14 +160,14 @@ fn torn_identity_or_inventory_overflow_refuses_the_whole_read() {
     let p = r.end(at_k());
     r.sql(FAIL);
     let lease = r.book.reserve(&p, by()).unwrap();
-    r.sql(
+    r.unproved(
         "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<32768)
            INSERT INTO test_file_keys SELECT '@wt','other',cast(i AS TEXT),NULL,1,NULL FROM n",
     );
     assert!(r.read().is_err());
-    r.sql("DELETE FROM test_file_keys WHERE project='other' AND path='32768'");
+    r.unproved("DELETE FROM test_file_keys WHERE project='other' AND path='32768'");
     assert!(r.read().unwrap().prepared.vote);
-    r.sql("DELETE FROM checks WHERE id=1");
+    r.unproved("DELETE FROM checks WHERE id=1");
     assert!(r.read().is_err());
     r.book.release(lease).unwrap();
     r.close();

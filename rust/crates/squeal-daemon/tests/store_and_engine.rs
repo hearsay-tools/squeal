@@ -13,6 +13,8 @@ mod ledger;
 mod mixed_flight;
 #[path = "common/poll.rs"]
 mod poll;
+#[path = "results/prove.rs"]
+mod prove;
 mod published;
 #[path = "common/read.rs"]
 mod read;

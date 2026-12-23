@@ -43,7 +43,7 @@ fn peer_delay_does_not_park_or_reserve_a_receipt() {
 }
 
 const X: &str = "app\0x";
-const RED: &str = "UPDATE known_states SET outcome='fail',validity='pending',fingerprint='A',summary='broken' WHERE check_id=1";
+const RED: &str = "UPDATE known_states SET outcome='fail',validity='pending',fingerprint='A',summary='broken',observed_at=1,origin_kind='own' WHERE check_id=1";
 
 fn at_k() -> Idle {
     Idle {
@@ -76,7 +76,10 @@ fn write<T: Send + 'static>(
 fn sql(f: &Fixture, sql: &str) {
     let id = squeal_store::layout::worktree_id_of_real_path(f.settings.root.to_str().unwrap());
     let sql = sql.replace("@wt", &id);
-    write(f, move |tx| tx.execute_batch(&sql));
+    write(f, move |tx| {
+        tx.execute_batch(&sql)?;
+        crate::prove::prove(tx, &id)
+    });
 }
 
 fn seed(f: &Fixture, harness: Harness, idle: Option<Idle>) -> Session<'_> {
@@ -222,6 +225,7 @@ fn private_delay_then_lost_rejected_and_accepted_wake_use_distinct_owners() {
     let (c, stamp) = s.read(|tx, c| Ok((c.clone(), c.turn_stamp(tx)?)));
     let scratch = f.service.scratch.clone();
     let settings = f.settings.clone();
+    let id = c.key().identity().worktree_id.clone();
     let _dir = std::mem::replace(&mut f._tmp, tempfile::tempdir().unwrap());
     drop(f);
     let open = || receipts::Private::<Continuation>::open(&scratch, &settings.root, end()).unwrap();
@@ -241,10 +245,13 @@ fn private_delay_then_lost_rejected_and_accepted_wake_use_distinct_owners() {
         let writers = Writers::open(&scratch).unwrap();
         let mut ticket = writers
             .writer(StoreKind::Main)
-            .submit(Job::new("fail", Priority::Edit, |tx| tx.execute(RED, [])))
+            .submit(Job::new("fail", Priority::Edit, move |tx| {
+                tx.execute(RED, [])?;
+                crate::prove::prove(tx, &id)
+            }))
             .unwrap();
         wait(|| match ticket.poll() {
-            Some(writer::Completion::Committed(1)) => true,
+            Some(writer::Completion::Committed(())) => true,
             None => false,
             _ => panic!(),
         });

@@ -126,6 +126,8 @@ fn inherited_baseline_reads_registration_key_closure_frame_and_history() {
             fingerprint='B',summary='timed out in 10ms',location_path='src',location_line=1,location_column=2;
         INSERT INTO meta VALUES('failure-keys:root','{"test\u0000app\u0000x\u00001":"K"}');
         INSERT INTO meta VALUES('state.baseline-findings.root','{"checkpointId":"id","entries":["test\u0000app\u0000x\u00001\u0000B"]}');"#)?;
+        crate::prove::prove_by(tx, "root", "peer")?;
+        tx.execute("UPDATE results SET run_id='proof' WHERE key='K'", [])?;
         let read = test_news::read(tx, &c, 3, None)?;
         let roots = news::TempRoots::new(&["/tmp"]);
         let p = news::plan(&read.snapshot(&roots), None);

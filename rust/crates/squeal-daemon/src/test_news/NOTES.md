@@ -53,8 +53,8 @@ receipt, side-store read or writes here. No consumer means no plan.
   `unproved` (032-545). The stable release leaves one behind when it records a
   newer result. An unproved state is neither news nor an answer to earlier
   news: what was told stays told until a run writes a new witness. A file with
-  no witness at all is the same, except that without an engine its recorded
-  failure is still told as history. Its pass is not.
+  no witness at all is the same, also without an engine. Its recorded failure
+  does not hold a Stop and is told when a run confirms it.
 - 32,768 inventory members, 262,144 current rows and as many stored view entries,
   1,048,576 charged rows and 128 MiB cumulative charged text including repeated
   lookups and key copies (`sql_budget.rs`, shared by every reader of a whole
