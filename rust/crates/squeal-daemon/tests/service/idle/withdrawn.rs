@@ -9,11 +9,19 @@ const V: &str = "app\0v.test.mjs";
 const NULL: &str = "UPDATE test_file_keys SET key=NULL,pending='queued' WHERE worktree_id='@wt' AND path='x.test.mjs'";
 
 fn sql(l: &Live, text: &str) {
+    write(l, text, false)
+}
+
+fn write(l: &Live, text: &str, prove: bool) {
     let root = l.f.settings.root.to_str().unwrap();
     let id = squeal_store::layout::worktree_id_of_real_path(root);
     let text = text.replace("@wt", &id);
     let job = Job::new("withdrawn", Priority::Edit, move |tx| {
-        tx.execute_batch(&text)
+        tx.execute_batch(&text)?;
+        if prove {
+            crate::prove::prove(tx, &id)?;
+        }
+        Ok(())
     });
     let mut ticket = l.f.service.writers[0].submit(job).unwrap();
     let mut done = None;
@@ -24,9 +32,9 @@ fn sql(l: &Live, text: &str) {
     assert!(matches!(done, Some(writer::Completion::Committed(_))));
 }
 
-/// A stored failure of `path`, whatever its file's key says now.
+/// A stored and proven failure of `path`, whatever its file's key says now.
 fn fail(l: &Live, path: &str) {
-    sql(
+    write(
         l,
         &format!(
             "INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
@@ -34,6 +42,7 @@ fn fail(l: &Live, path: &str) {
              INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,fingerprint,summary)
                VALUES('@wt',9001,'fail','stale',2,'F','broken')"
         ),
+        true,
     );
 }
 
