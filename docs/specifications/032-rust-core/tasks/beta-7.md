@@ -5038,6 +5038,15 @@ step it reached, then lengthen the barrier or name what is slow.
   1.4 to 1.9 s; a fix told 38.4 and 36.5 s after the edit, stable 11.6 and 16.6 s. The public
   download installs over stable.
 
+**Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
+Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
+tool on PATH (`integrations()`): Claude Code, Codex, Antigravity, Pi and OpenCode. Checked with the public
+beta.20 in throwaway homes: the old command rewrote the ten Codex adapter files and Antigravity's `hooks.json`;
+with `--claude-code` neither changed. After the old command, `squeal update --rollback` put all four tools back
+on stable. All 14 notes now give `--claude-code` and carry a dated correction with the way back. The publish
+script refuses notes without the flag. The real-repository check always installed with `--claude-code`, so it
+never saw this. Not tested: stable tools and the beta in one repository (one store); the notes advise against it.
+
 ## Landing beta.5 to beta.8 on main
 
 **Landed 2026-12-23 07:49Z**: `6bd5330f98` (`cand/land-beta-8-r3`), after the human approved it with
