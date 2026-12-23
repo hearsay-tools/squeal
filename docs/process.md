@@ -63,7 +63,7 @@ The operating model is the one from mega.dev's "autonomous product development",
 
    **After publishing**, start an independent review of the change against the previous beta. Its findings go into later betas unless they meet the blocking list. A change lands on main only after its review passes (step 6), in the order the betas shipped. Land regularly, so that main does not fall far behind.
 
-   **Every night** a cockpit automation runs the slow checks on the newest beta: the six-worktree and 2,000-file benchmarks, the longer installed scenarios and the macOS CI result. It skips a beta it has already checked, reports once and changes nothing. A timing drop never withdraws a beta.
+   **Every night** a cockpit automation runs the slow checks on the newest beta: the six-worktree and 2,000-file benchmarks, the large used-store benchmark (`used-store`, with main's harness), the longer installed scenarios and the macOS CI result. It skips a beta it has already checked, reports once and changes nothing. A timing drop never withdraws a beta.
 
    A stable release still needs everything in steps 5, 6, 6a and 6c.
 7. **Proof.** The last waves are an end-to-end suite that runs the product the way it ships and a dogfooding report written to `lessons.md`, which resolves the spec's open questions with evidence. The spec moves to `shipped` when its goals hold in dogfooding with no blocker.
