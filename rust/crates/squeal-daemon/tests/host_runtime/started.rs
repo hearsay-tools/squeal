@@ -85,7 +85,7 @@ impl Started {
     pub fn finish(&mut self, ms: u64) -> Result<squeal_daemon::host_pool::thread::Health, ()> {
         let x = self.0.take().unwrap();
         x.finish(Duration::from_millis(ms)).map_err(|x| {
-            self.0 = Some(x);
+            self.0 = Some(*x);
         })
     }
 }

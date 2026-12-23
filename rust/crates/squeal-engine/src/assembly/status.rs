@@ -103,6 +103,19 @@ impl WorktreeEngine {
             .min_by_key(|f| f.beside)
             .map(|f| &f.tier)
     }
+    /// The group and the runner that name an ask's lane in status.
+    pub fn lane_of(
+        &self,
+        lane: squeal_scheduler::Lane,
+        group: Option<u32>,
+    ) -> Option<(String, &'static str)> {
+        let facts = &self.config.facts;
+        let project = self.config.hosts.get(lane.0 as usize)?.required_project();
+        let runner = project.map_or(squeal_policy::Kind::Vitest, |p| facts.runner_kind(p));
+        let group = group.and_then(|g| facts.groups().get(g as usize));
+        let name = group.map_or("tests".into(), |g| g.name.to_string());
+        Some((name, runner.id()))
+    }
     pub fn control(&self) -> Control<'_> {
         let pending = self.pending().is_some();
         let (failed_runners, retrying) = self.gap_counts();

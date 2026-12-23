@@ -36,19 +36,19 @@ pub struct Root<'a> {
 pub type Resolve = Box<dyn Fn(&Root<'_>) -> io::Result<Config> + Send + Sync>;
 
 impl Owners {
-    /// Opt-in (032-410): owners on `runtime`'s host-leased `Capacity` and
-    /// clock origin. Each registration resolves its settings with `resolve`
-    /// and submits them before it plans. `Owners::new` is unchanged.
+    /// Owners on the host's `Capacity` and clock origin (the service since
+    /// 032-556). Each registration resolves its settings with `resolve` and
+    /// submits them before it plans. `Owners::new` is clone-only, for tests.
     pub fn hosted(
         scratch: Scratch,
         main: Writer,
-        runtime: Arc<Runtime>,
+        host: Host,
         temp_parent: PathBuf,
         quiet_after: Duration,
-        resolve: Resolve,
     ) -> io::Result<Self> {
+        let runtime = &host.runtime;
         let (capacity, origin) = (runtime.capacity().clone(), runtime.origin());
-        let host = Some(Host { runtime, resolve });
+        let host = Some(host);
         Self::build(
             scratch,
             main,
@@ -61,9 +61,14 @@ impl Owners {
     }
 }
 
-pub(super) struct Host {
-    runtime: Arc<Runtime>,
-    resolve: Resolve,
+/// What the clone shares with its registrations.
+pub struct Host {
+    pub runtime: Arc<Runtime>,
+    pub resolve: Resolve,
+    /// The runtime directory of a registration that names none. Only a
+    /// development scratch has one: its tests must not take, or wait for,
+    /// this computer's own test slots.
+    pub private: Option<PathBuf>,
 }
 
 /// The outcome of the hosted step, before anything else starts.
@@ -77,14 +82,24 @@ pub(super) enum Admit {
 impl Host {
     /// A cheap synchronous refusal before taking an admission. Not proof
     /// of admission: the owner thread's submission is the authority.
-    pub fn open(&self) -> io::Result<()> {
-        if self.runtime.serving() {
-            return Ok(());
+    pub(super) fn open(&self, settings: &Settings) -> io::Result<()> {
+        if !self.runtime.serving() {
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "the execution host is not serving",
+            ));
         }
-        Err(io::Error::new(
-            io::ErrorKind::BrokenPipe,
-            "the execution host is not serving",
-        ))
+        if cfg!(feature = "dev-harness") {
+            own_pool(&self.env(settings))?;
+        }
+        Ok(())
+    }
+
+    fn env(&self, settings: &Settings) -> HostEnv {
+        let mut env = host_env(&settings.env, &settings.home);
+        let private = || Some(self.private.as_ref()?.to_str()?.to_owned());
+        env.xdg_runtime_dir = env.xdg_runtime_dir.or_else(private);
+        env
     }
 
     /// Resolves this root's settings and submits them once. `Err`: the
@@ -95,7 +110,7 @@ impl Host {
         settings: &Settings,
         admission: &Admission,
     ) -> io::Result<Admit> {
-        let env = host_env(&settings.env, &settings.home);
+        let env = self.env(settings);
         let config = (self.resolve)(&Root {
             worktree_id: &owner.id,
             root: &settings.root,
@@ -122,4 +137,24 @@ impl Host {
             )),
         }
     }
+}
+
+/// A build for tests refuses this computer's real pool: a test that forgot
+/// its own `XDG_RUNTIME_DIR` would take slots from the user's daemons, and
+/// pass or fail with their load.
+fn own_pool(env: &HostEnv) -> io::Result<()> {
+    use squeal_presence::host::{slow_slot_dir, uid};
+    let real = |p: PathBuf| p.canonicalize().unwrap_or(p);
+    let uid = uid();
+    let dir = real(slow_slot_dir(env, uid));
+    let run = PathBuf::from(format!("/run/user/{uid}/squeal"));
+    if dir != real(slow_slot_dir(&HostEnv::default(), uid)) && dir != real(run) {
+        return Ok(());
+    }
+    let why = format!(
+        "a test registration must name its own XDG_RUNTIME_DIR, not {}",
+        dir.display()
+    );
+    eprintln!("{why}");
+    Err(io::Error::new(io::ErrorKind::PermissionDenied, why))
 }

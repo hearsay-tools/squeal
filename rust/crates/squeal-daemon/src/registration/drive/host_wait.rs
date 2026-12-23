@@ -1,0 +1,255 @@
+//! 032-556: status says that background tests wait for CPU, and why the
+//! shared pool cannot be used. One `pool-wait:<id>` row as stable writes it
+//! (011-309) and one note. Writes never hold the engine up, and an error
+//! only delays them: they say nothing that a result depends on.
+use super::*;
+use crate::{
+    journal::queue::{Request, Step},
+    writer::{Job, Priority},
+};
+use rusqlite::Transaction;
+use squeal_json::{Object, Value, object, to_string};
+use squeal_scheduler::{
+    Allocation,
+    capacity::{Decision, host::Gate},
+};
+use std::collections::BTreeMap;
+
+/// Shorter waits are the usual turn-taking and cost no write.
+const SHOWN_MS: u64 = 1_000;
+/// A row that goes on is written this often. Status drops one of 30 s.
+const REFRESH_MS: u64 = 10_000;
+/// A lane without a refusal this long waits no more.
+const FRESH_MS: u64 = 30_000;
+const TOPIC: &str = "capacity:pool";
+
+struct Lane {
+    began: u64,
+    last: u64,
+    since: i64,
+    gate: Gate,
+}
+
+pub(super) struct Desk {
+    lanes: BTreeMap<String, Lane>,
+    trouble: Option<Arc<str>>,
+    /// The lanes that the store shows, and when it was written.
+    row: (Vec<String>, u64),
+    /// The trouble that it shows, and when the last one was written.
+    note: (Option<Arc<str>>, Option<u64>),
+    /// Status ignores a row older than the daemon: a clock set back must
+    /// not make it one.
+    started: i64,
+    job: Option<Request<()>>,
+}
+
+impl Desk {
+    /// What the worktree's last owner left is checked at once.
+    pub fn new(at: i64) -> Self {
+        Self {
+            lanes: BTreeMap::new(),
+            trouble: None,
+            row: (vec![String::new()], 0),
+            note: (Some("".into()), None),
+            started: at,
+            job: None,
+        }
+    }
+
+    /// What one step's admission said. `planned`: the engine asked for all
+    /// that may run now.
+    pub fn observe(
+        &mut self,
+        decision: Decision,
+        planned: bool,
+        e: &WorktreeEngine,
+        clock: (u64, i64),
+    ) {
+        let name = |lane, group| {
+            let (group, runner) = e.lane_of(lane, group)?;
+            Some(squeal_states::group_lane(&group, runner))
+        };
+        let asked = (decision.waits.iter())
+            .filter_map(|w| Some((name(w.ask.lane, w.ask.pool.group)?, w.gate)))
+            .collect();
+        let running = (e.active_tiers())
+            .filter_map(|t| {
+                let local = matches!(t.allocation, Allocation::Local(_));
+                Some((name(t.lane, t.pool.group)?, local))
+            })
+            .collect::<Vec<_>>();
+        self.turn(asked, &running, planned && !decision.started, clock);
+        self.trouble = decision.trouble;
+    }
+
+    /// `asked`: the denied asks. `running`: each open tier's lane, and whether
+    /// it has slots here. `all`: every lane that may run now was asked for.
+    fn turn(
+        &mut self,
+        asked: Vec<(String, Option<Gate>)>,
+        running: &[(String, bool)],
+        all: bool,
+        (now, at): (u64, i64),
+    ) {
+        // An ask without an answer holds back the ones behind it.
+        let all = all && asked.iter().all(|(_, gate)| gate.is_some());
+        for (name, gate) in &asked {
+            if let Some(gate) = *gate {
+                let lane = self.lanes.entry(name.clone()).or_insert(Lane {
+                    began: now,
+                    last: now,
+                    since: at,
+                    gate,
+                });
+                (lane.last, lane.gate) = (now, gate);
+            }
+        }
+        self.lanes.retain(|name, lane| {
+            let granted = running.iter().any(|(n, local)| n == name && *local);
+            // A lane whose own tier runs is not asked for: it waits still.
+            let wanted =
+                asked.iter().any(|(n, _)| n == name) || running.iter().any(|(n, _)| n == name);
+            !granted && (wanted || !all) && now.saturating_sub(lane.last) < FRESH_MS
+        });
+    }
+
+    /// At most one write is under way.
+    pub fn tick(&mut self, owner: &Owner, now: u64, at: i64) {
+        let writer = &owner.pool.writer;
+        if let Some(job) = self.job.take() {
+            match job.poll(writer) {
+                Ok(Step::Pending(job)) => return self.job = Some(job),
+                Ok(Step::Committed(())) => (),
+                Err(e) => eprintln!("capacity status: {e}"),
+            }
+        }
+        if let Some(job) = self.due(&owner.id, now, at) {
+            self.job = Some(Request::new(job.settlement()));
+        }
+    }
+
+    fn due(&mut self, id: &str, now: u64, at: i64) -> Option<Job<()>> {
+        let shown = |l: &Lane| now.saturating_sub(l.began) >= SHOWN_MS;
+        let names: Vec<String> = (self.lanes.iter().filter(|(_, l)| shown(l)))
+            .map(|(name, _)| name.clone())
+            .collect();
+        let old = |since: u64| now.saturating_sub(since) >= REFRESH_MS;
+        if names != self.row.0 || (!names.is_empty() && old(self.row.1)) {
+            let lanes = names.iter().map(|n| (&**n, &self.lanes[n]));
+            let row = row(lanes, at.max(self.started));
+            self.row = (names, now);
+            return Some(put(id, row));
+        }
+        // A pool that fails now and then must not write at each turn: the
+        // note goes at once and comes back after the pause.
+        let quiet = self.trouble.is_none() || self.note.1.is_none_or(old);
+        if self.trouble == self.note.0 || !quiet {
+            return None;
+        }
+        self.note.0 = self.trouble.clone();
+        if self.trouble.is_some() {
+            self.note.1 = Some(now);
+        }
+        say(id, self.trouble.as_deref())
+    }
+
+    /// The owner ends, and its lanes with it.
+    pub fn stop(self, owner: &Owner) {
+        if self.job.is_some() || !self.row.0.is_empty() {
+            let end = Request::new(put(&owner.id, String::new()).settlement());
+            if let Err(e) = end.wait(&owner.pool.writer) {
+                eprintln!("capacity status: {e}");
+            }
+        }
+    }
+}
+
+/// `{at, lanes}`, or nothing to drop the row.
+fn row<'a>(lanes: impl Iterator<Item = (&'a str, &'a Lane)>, at: i64) -> String {
+    let mut all = Object::new();
+    for (name, Lane { since, gate, .. }) in lanes {
+        let wait = object! {
+            "busyCores"=>gate.busy_cores.map_or(Value::Null, Value::Real),
+            "cpus"=>gate.cpus as i64,"hostSlots"=>gate.host_slots as i64,
+            "grants"=>gate.grants as i64,"since"=>*since,
+        };
+        all.insert(name, wait);
+    }
+    if all.is_empty() {
+        return String::new();
+    }
+    to_string(&object! {"at"=>at,"lanes"=>all})
+}
+
+fn put(id: &str, row: String) -> Job<()> {
+    let key = format!("pool-wait:{id}");
+    write(id, move |tx| notes::set(tx, &key, &row))
+}
+
+fn say(id: &str, why: Option<&str>) -> Option<Job<()>> {
+    let Some(why) = why else {
+        let own = id.to_owned();
+        return Some(write(id, move |tx| notes::clear(tx, &own, TOPIC)));
+    };
+    let text = format!(
+        "Squeal cannot share test slots with your other repositories: {why}. \
+         Until it can, background tests keep to this repository's own limit."
+    );
+    let job = notes::add(id, &text, Some(TOPIC), None, None);
+    job.inspect_err(|e| eprintln!("capacity status: {e}")).ok()
+}
+
+fn write(
+    id: &str,
+    f: impl Fn(&Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
+) -> Job<()> {
+    Job::new(id.to_owned(), Priority::Ledger, f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GATE: Option<Gate> = Some(Gate {
+        busy_cores: None,
+        cpus: 4,
+        host_slots: 2,
+        grants: 2,
+    });
+    fn lane(name: &str) -> String {
+        name.to_owned()
+    }
+    fn waiting(desk: &Desk) -> Vec<&str> {
+        desk.lanes.keys().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn each_lane_waits_until_its_own_grant() {
+        let mut desk = Desk::new(0);
+        let both = || vec![(lane("jest"), GATE), (lane("vitest"), GATE)];
+        desk.turn(both(), &[], true, (0, 0));
+        assert_eq!(waiting(&desk), ["jest", "vitest"]);
+        // Vitest starts here. This turn did not come to Jest.
+        let vitest = [(lane("vitest"), true)];
+        desk.turn(vec![], &vitest, false, (1, 1));
+        assert_eq!(waiting(&desk), ["jest"]);
+        // An edit or a remote slot of Jest is no grant for its background.
+        let jest = [(lane("vitest"), true), (lane("jest"), false)];
+        desk.turn(vec![], &jest, true, (2, 2));
+        assert_eq!(waiting(&desk), ["jest"]);
+        assert_eq!(desk.lanes["jest"].since, 0);
+        // Nothing of Jest runs and nothing asks for it: it waits no more.
+        desk.turn(vec![], &vitest, true, (3, 3));
+        assert!(waiting(&desk).is_empty());
+    }
+
+    #[test]
+    fn an_unanswered_ask_ends_no_wait_behind_it() {
+        let mut desk = Desk::new(0);
+        desk.turn(vec![(lane("slow:jest"), GATE)], &[], true, (0, 0));
+        desk.turn(vec![(lane("jest"), None)], &[], true, (1, 1));
+        assert_eq!(waiting(&desk), ["slow:jest"]);
+        desk.turn(vec![], &[], false, (FRESH_MS, 0));
+        assert!(waiting(&desk).is_empty(), "too old");
+    }
+}

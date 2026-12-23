@@ -17,6 +17,9 @@ pub enum CpuSource {
     Proc(PathBuf),
     /// No CPU source: no gate, no `cores` in marks.
     Absent,
+    /// Test fault: opening it panics, so the thread dies at each start.
+    #[cfg(feature = "dev-harness")]
+    Broken,
 }
 
 /// What the agent thread actually opened: TypeScript's three CPU states.
@@ -61,8 +64,11 @@ pub fn wall_ms() -> i64 {
 /// Opens `cpu` for `pid` on the agent thread (the source is not `Send`),
 /// on the clone's clock from `origin`.
 pub(super) fn open(cpu: &CpuSource, pid: u32, origin: Instant) -> Option<Box<dyn CloneSource>> {
-    let CpuSource::Proc(root) = cpu else {
-        return None;
+    let root = match cpu {
+        CpuSource::Proc(root) => root,
+        CpuSource::Absent => return None,
+        #[cfg(feature = "dev-harness")]
+        CpuSource::Broken => panic!("a broken host, for a test"),
     };
     let clock = Box::new(move || millis(origin));
     let source = ProcClone::open(root, pid, clock)?;
