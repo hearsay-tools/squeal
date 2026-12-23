@@ -4694,6 +4694,10 @@ pipe" on the other), never the moving-cut test. So it does not come from
 that change. Accept a client that left (reset or broken pipe) in all three
 places: the greeting write, the first request byte and the client EOF.
 
+Seen again on beta.15 (`96b9fce9f4`, run 51233086406, Linux x64, 2026-12-23): the
+crossing test, "request: Connection reset by peer", with the right answer printed.
+Beta.15 changes nothing in `status_wait/` or the relay. Not rerun.
+
 ## 530. A new directory in an empty one is missed by a recursive read
 
 Blocking; beta.7 was withdrawn for it on 2026-12-22, about 15 minutes after
