@@ -4950,6 +4950,34 @@ that prepares the offer, before the lost vote itself. The same commit passed on 
 candidate (51280400148). 192 local repeats passed, 32 of them with the whole `votes::recovery` group. A
 Conflict confirms nothing, so no news is lost by it. Name what moved between the read and the write.
 
+## 545. Hooks are refused in a worktree with many checks
+
+Found on 2026-12-23, when the human used beta.20 on this host. Every hook in a worktree with more than
+16,384 recorded checks is refused ("registration unavailable", "hook unavailable"): no session message, no
+alert, for new and resumed sessions. This repository has about 26,500 checks per worktree, Cezar about 45,800.
+Causes: `CHECKS = 16384` (`test_news/budget.rs`) and, behind it, the byte budget in `sql_budget.rs`. All
+betas from 2 on have the limit. Reproduced on a copy of the real store. Beta.2 to beta.20 are withdrawn.
+
+Done when every hook event works within its normal time with 26,500 and with 46,000 checks, a test with a
+generated store of about 50,000 checks fails without the fix, and too much data shortens an answer but never
+refuses a session.
+
+## 546. One Windows-style file name stops the test listing for ever
+
+Found on 2026-12-23 by a user session in Cezar on beta.20: no test, lint or complexity check ever started.
+Two tests there fake a Windows path, so the shared row `observed.server` holds two POSIX file names with
+backslashes. `normal()` in `keying/plan.rs` refuses them, the engine step fails after all closures are listed
+(67 s), and `retry_discovery` starts from zero after one second, with no reason in `squeal status`. This hits
+every worktree that shares the store. TypeScript leaves such names out (#166); the port did not.
+
+Done when such a name, new or already stored, costs no listing; a step error that repeats shows its reason in
+`squeal status` and waits longer each time; and `squeal run lint` gives an answer or a real reason instead of
+"unexpected end of file".
+
+**Why the release check missed 545 and 546**: it started from a fresh clone with an empty store, and it only
+noted a missing session message. It now takes `--store <dir>`, copies of a real store, and requires the
+message. On beta.20 it fails with the Cezar store at the first session start.
+
 ## Publications after beta.7
 
 - beta.8, 2026-12-23 00:33Z, `9ef5d169c7`: row 530, see there.
