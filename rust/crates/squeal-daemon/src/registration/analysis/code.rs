@@ -89,6 +89,9 @@ fn patterns(v: &Value) -> Vec<JsString> {
         .collect()
 }
 impl Consumer for Code {
+    fn rest(&mut self) {
+        self.memory = Memory::default();
+    }
     fn run(&mut self, db: &Arc<Backend>, input: &Input) -> io::Result<Progress> {
         let p = &input.policy.policy;
         let cp = squeal_policy::Policy::from_settled(p).complexity;
@@ -97,7 +100,7 @@ impl Consumer for Code {
             self.disabled = true;
             self.pass = None;
             self.sources = Default::default();
-            self.memory = Memory::default();
+            self.rest();
             return Ok(Progress::default());
         }
         let c = p.get("complexity").unwrap();

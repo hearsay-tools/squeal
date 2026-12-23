@@ -229,6 +229,7 @@ impl Analysis {
     pub fn publish(&mut self, e: &WorktreeEngine) -> io::Result<[Progress; 2]> {
         let view = e.status_view();
         self.lint.busy(view.control().running);
+        self.code.quiet(view.control().quiet);
         if !self.held
             && view.control().ready
             && !view.control().quiet

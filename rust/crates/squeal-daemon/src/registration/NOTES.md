@@ -219,6 +219,10 @@ A step at an earlier clock than the last one forgets all. Part ids are never
 used again. Each judgement reads the bytes of its parts again, so a pruned
 part is unread.
 
+A quiet worktree keeps no memory: `Lane::quiet` drops it at once and after
+each pass that a sibling's record still causes. Such a pass hashes the
+signatures again, but reads records only for files that it must judge.
+
 ### The legacy lock of a live root (032-436)
 
 Stable (TS) probes a worktree's daemon by `locks/<id>.sqlite` (001 D10)

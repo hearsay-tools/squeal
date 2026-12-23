@@ -7,7 +7,7 @@ use crate::{
 };
 use std::sync::{
     Condvar,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 #[derive(Default)]
@@ -16,13 +16,16 @@ struct Slot {
     stopped: bool,
     status: Progress,
     finished: u64,
+    quiet: bool,
+    /// It became quiet and the worker does not know yet.
+    rest: bool,
 }
 #[derive(Default)]
 struct Shared {
     slot: Mutex<Slot>,
     generation: AtomicU64,
     wake: Condvar,
-    busy: std::sync::atomic::AtomicBool,
+    busy: AtomicBool,
 }
 pub(super) struct Lane {
     shared: Arc<Shared>,
@@ -32,6 +35,8 @@ pub(super) struct Lane {
 
 pub(super) trait Consumer {
     fn run(&mut self, db: &Arc<Backend>, input: &Input) -> io::Result<Progress>;
+    /// The worktree went quiet: keep only what the next pass cannot read again.
+    fn rest(&mut self) {}
 }
 
 impl Lane {
@@ -87,6 +92,15 @@ impl Lane {
     }
     pub fn busy(&self, busy: bool) {
         self.shared.busy.store(busy, Ordering::Release);
+    }
+    /// A quiet lane still runs the passes it is given. It rests after each.
+    pub fn quiet(&self, quiet: bool) {
+        let mut slot = self.shared.slot.lock().unwrap();
+        if slot.quiet != quiet {
+            slot.quiet = quiet;
+            slot.rest = quiet;
+            self.shared.wake.notify_one();
+        }
     }
     pub fn nudge(&self) {
         let mut slot = self.shared.slot.lock().unwrap();
@@ -146,7 +160,7 @@ pub(super) struct Backend {
     writer: Writer,
     shared: Arc<Shared>,
     active: AtomicU64,
-    broken: std::sync::atomic::AtomicBool,
+    broken: AtomicBool,
 }
 impl Backend {
     fn drive(self: Arc<Self>, worker: Box<dyn Consumer>) {
@@ -164,6 +178,9 @@ impl Backend {
             loop {
                 if slot.stopped {
                     return;
+                }
+                if std::mem::take(&mut slot.rest) {
+                    worker.rest();
                 }
                 if let Some(next) = slot.next.take() {
                     current = Some(next);
@@ -226,6 +243,10 @@ impl Backend {
                 return;
             }
             let mut slot = self.shared.slot.lock().unwrap();
+            if slot.quiet {
+                slot.rest = false;
+                worker.rest();
+            }
             if !self.stale() {
                 slot.finished = slot.finished.wrapping_add(1);
                 slot.status = match result {

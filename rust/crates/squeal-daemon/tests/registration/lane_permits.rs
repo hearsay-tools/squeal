@@ -39,6 +39,18 @@ impl Consumer for Sleeper {
     }
 }
 
+/// `(0, false)` for a rest, else a pass.
+struct Rester(Sender<(u64, bool)>);
+impl Consumer for Rester {
+    fn run(&mut self, db: &Arc<Backend>, _: &Input) -> io::Result<Progress> {
+        let _ = self.0.send((db.generation(), true));
+        Ok(Progress::default())
+    }
+    fn rest(&mut self) {
+        let _ = self.0.send((0, false));
+    }
+}
+
 struct Fixture {
     host: Host,
     lane: Option<Lane>,
@@ -154,6 +166,28 @@ fn a_clock_set_back_does_not_make_a_wake_later() {
         let pass = f.out.recv_timeout(Duration::from_secs(5));
         assert_eq!(pass, Ok((1, first)));
     }
+}
+
+/// 032-552: many worktrees are quiet at a time, and each held its facts.
+#[test]
+fn a_quiet_lane_rests_at_once_and_after_each_pass() {
+    let f = Fixture::with(|_, out| Box::new(Rester(out)));
+    let next = || f.out.recv_timeout(Duration::from_secs(5));
+    f.lane().quiet(false);
+    f.lane().replace(Some(f.input.clone()));
+    assert_eq!(next(), Ok((1, true)));
+    f.lane().quiet(true);
+    assert_eq!(next(), Ok((0, false)));
+    f.lane().quiet(true);
+    // A sibling's record still gives it a pass.
+    f.lane().replace(Some(f.input.clone()));
+    assert_eq!(next(), Ok((2, true)));
+    assert_eq!(next(), Ok((0, false)));
+    f.lane().quiet(false);
+    f.lane().replace(Some(f.input.clone()));
+    assert_eq!(next(), Ok((3, true)));
+    f.lane().replace(Some(f.input.clone()));
+    assert_eq!(next(), Ok((4, true)));
 }
 
 #[test]
