@@ -105,14 +105,16 @@ impl Native {
         Ok(())
     }
 
-    pub fn pump(&mut self, feed: &mut Feed) -> io::Result<()> {
+    /// One read. True once the kernel has nothing more: an edit made before the
+    /// call is then in the feed.
+    pub fn pump(&mut self, feed: &mut Feed) -> io::Result<bool> {
         let mut buf = [MaybeUninit::uninit(); 16384];
         let mut read = inotify::Reader::new(&self.fd, &mut buf);
         let mut changed = BTreeSet::new();
-        loop {
+        let empty = loop {
             let event = match read.next() {
                 Ok(event) => event,
-                Err(Errno::AGAIN) => break,
+                Err(Errno::AGAIN) => break true,
                 Err(e) => return Err(e.into()),
             };
             let flags = event.events();
@@ -149,13 +151,13 @@ impl Native {
                 }
             }
             if read.is_buffer_empty() {
-                break;
+                break false;
             }
-        }
+        };
         if !changed.is_empty() {
             self.refresh(changed, feed)?;
         }
-        Ok(())
+        Ok(empty)
     }
 
     fn refresh(&mut self, changed: BTreeSet<PathBuf>, feed: &mut Feed) -> io::Result<()> {

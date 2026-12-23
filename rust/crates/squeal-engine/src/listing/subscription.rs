@@ -47,12 +47,19 @@ impl Listing {
     ) -> io::Result<Pass> {
         let mut synced = self.synced.take();
         self.names = None;
+        let known = self.unwatched.take();
         let pass = self
             .observe(ledger, watch, hints, now, created_at, &mut synced)
             .inspect_err(|_| watch.request_reconcile())?;
         // Leave no proof on any error, including a failed update.
         self.synced = synced;
         self.names = Some(pass.names.clone());
+        let unseen = pass.unseen.iter().copied();
+        self.unwatched = match known {
+            Some(ids) if !pass.full => Some(ids.into_iter().chain(unseen).collect()),
+            None if !pass.full => None,
+            _ => Some(unseen.collect()),
+        };
         Ok(pass)
     }
 

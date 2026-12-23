@@ -90,15 +90,19 @@ impl WorktreeEngine {
         }
         Ok(false)
     }
-    /// Whether the watch knows of nothing that the publication lacks. For a
-    /// caller that compared it with the disk just before. A change outside the
-    /// watched files, such as an install, is not seen here.
-    pub fn unstirred(&mut self) -> bool {
-        self.deferred.is_none() && !self.watch.stirred()
-    }
     /// Poll with the original absolute deadline until Some. Abandon a pending
     /// request explicitly if its caller goes away.
     pub fn poll_confirm_inputs(&mut self, at: i64, end: Instant) -> io::Result<Option<bool>> {
+        self.poll_confirmation(at, end, true)
+    }
+    /// The same for a caller that has just confirmed this publication. While
+    /// the watch has heard nothing, trust it for the files it watches. Compare
+    /// what it cannot vouch for: the producers, the environment with its
+    /// install, git's own state and the exact inputs beyond a boundary (032-549).
+    pub fn poll_reconfirm_inputs(&mut self, at: i64, end: Instant) -> io::Result<Option<bool>> {
+        self.poll_confirmation(at, end, false)
+    }
+    fn poll_confirmation(&mut self, at: i64, end: Instant, all: bool) -> io::Result<Option<bool>> {
         if Instant::now() >= end {
             self.abandon_confirmation();
             return Err(io::ErrorKind::TimedOut.into());
@@ -108,7 +112,7 @@ impl WorktreeEngine {
             self.abandon_confirmation();
             return Ok(Some(false));
         }
-        let result = self.compare(at, end);
+        let result = self.compare(at, end, all);
         if let Err(error) = &result {
             if error.kind() == io::ErrorKind::TimedOut {
                 self.abandon_confirmation();
@@ -156,7 +160,7 @@ impl WorktreeEngine {
         let c = self.control();
         c.ready || c.standing == Standing::Yes
     }
-    fn compare(&mut self, at: i64, end: Instant) -> io::Result<Option<bool>> {
+    fn compare(&mut self, at: i64, end: Instant, all: bool) -> io::Result<Option<bool>> {
         let Some(current) = self.producers_current(Some(end))? else {
             return Ok(None);
         };
@@ -169,16 +173,27 @@ impl WorktreeEngine {
             }
             return Err(io::ErrorKind::TimedOut.into());
         }
-        // Flush even debouncing hints *before* the observation. Events arriving
-        // during the pass belong to the next turn. Keep the batch on failure.
-        self.watch.request_reconcile();
-        let mut batch = self.watch.drain(self.now).expect("forced full watch drain");
-        if let Some(deferred) = self.deferred.take() {
-            batch.paths.extend(deferred.paths);
-            batch.paths.sort_unstable();
-            batch.paths.dedup();
-            batch.lost = deferred.lost.or(batch.lost);
-        }
+        let quiet = !all && self.deferred.is_none() && !self.watch.stirred();
+        let unwatched = if quiet {
+            self.listing.unwatched(&self.ledger)?
+        } else {
+            None
+        };
+        let batch = if let Some(hints) = unwatched {
+            hints
+        } else {
+            // Flush even debouncing hints *before* the observation. Events arriving
+            // during the pass belong to the next turn. Keep the batch on failure.
+            self.watch.request_reconcile();
+            let mut batch = self.watch.drain(self.now).expect("forced full watch drain");
+            if let Some(deferred) = self.deferred.take() {
+                batch.paths.extend(deferred.paths);
+                batch.paths.sort_unstable();
+                batch.paths.dedup();
+                batch.lost = deferred.lost.or(batch.lost);
+            }
+            batch
+        };
         self.listing.set_deadline(Some(end));
         let pass = self.observe(&batch, at);
         if pass.is_err() {

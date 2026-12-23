@@ -215,7 +215,7 @@ impl Native {
         Ok(())
     }
 
-    pub fn pump(&mut self, feed: &mut Feed) -> io::Result<()> {
+    pub fn pump(&mut self, feed: &mut Feed) -> io::Result<bool> {
         if self.inbox.lost.swap(false, Ordering::AcqRel) {
             feed.report_loss(Loss::Dropped);
         }
@@ -252,6 +252,7 @@ impl Native {
                 }
             }
         }
-        Ok(())
+        // An event arrives some time after its edit, never known to be the last.
+        Ok(false)
     }
 }

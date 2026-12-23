@@ -8,7 +8,7 @@ use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 const GIT: &str = r#"#!/bin/sh
 umask 077
 if [ -e "$0.armed" ]; then
-    echo call >> "$0.calls"
+    echo "$*" >> "$0.calls"
     n=$(($(/usr/bin/wc -l < "$0.calls")))
     if [ -e "$0.hold.$n" ] ; then
         : > "$0.held.$n"
@@ -382,73 +382,96 @@ fn after_a_tool() -> Hook {
     )
 }
 
-/// A comparison takes 0.5 s in a repository of 12,000 files, and the read of
-/// its 46,000 checks as long. With two comparisons per hook none could tell a
-/// fix before its deadline (032-549).
-#[test]
-#[ignore = "requires paired Node executables"]
-fn a_tool_hook_compares_the_disk_once() {
-    let p = Pair::new();
+/// The session's start, a told failure, and its fix saved but not told.
+fn fixed(p: &Pair) {
     let hook = p.start();
-    let (report, _) = told(call(&p.f, &p.id, hook.clone()).unwrap());
-    vote(&p.f, &p.id, &hook, report, true);
-    for (code, change) in [(FAIL, "PASS -> FAIL"), (PASS, "FAIL -> PASS")] {
-        run(&p.f, &p.id, code);
-        let before = p.calls();
-        let hook = after_a_tool();
-        let (reply, _) = p.run(&hook, &[], |_| ());
-        let Ok(Reply::Answer {
-            report: Some(report),
-            answer: Answer::Context(text),
-            ..
-        }) = reply
-        else {
-            panic!("{change} was not told")
-        };
-        assert!(text.as_str().unwrap().contains(change), "{text:?}");
-        assert_eq!(p.calls() - before, READ / 2);
-        vote(&p.f, &p.id, &hook, report, true);
-    }
-    p.silent();
-}
-
-/// What the watch hears after the one comparison is compared again.
-#[test]
-#[ignore = "requires paired Node executables"]
-fn an_edit_after_the_comparison_still_withholds_the_fix() {
-    let p = Pair::new();
-    let hook = p.start();
-    let (report, _) = told(call(&p.f, &p.id, hook.clone()).unwrap());
+    let Reply::Answer {
+        report: Some(report),
+        ..
+    } = call(&p.f, &p.id, hook.clone()).unwrap()
+    else {
+        panic!("expected the startup message")
+    };
     vote(&p.f, &p.id, &hook, report, true);
     run(&p.f, &p.id, FAIL);
-    assert!(matches!(
-        p.batch(),
+    assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
+    run(&p.f, &p.id, PASS);
+}
+
+fn news(reply: Reply) -> Option<String> {
+    match reply {
         Reply::Answer {
-            report: Some(_),
+            answer: Answer::Context(text),
             ..
-        }
-    ));
-    run(&p.f, &p.id, PASS);
-    let file = p.f.settings.root.join("x.test.mjs");
-    let edit = move || fs::write(file, format!("{PASS}//newer")).unwrap();
-    crate::hook_read::BEFORE_FRESH.set(Some(Box::new(edit)));
-    let reply = call(&p.f, &p.id, after_a_tool());
-    assert!(crate::hook_read::BEFORE_FRESH.take().is_none());
-    if let Ok(Reply::Answer {
-        answer: Answer::Context(text),
-        ..
-    }) = &reply
-    {
-        panic!("told an older pass: {text:?}")
+        } => Some(text.as_str().unwrap().into()),
+        _ => None,
     }
-    run(&p.f, &p.id, PASS);
-    let Reply::Answer {
-        answer: Answer::Context(text),
-        ..
-    } = p.batch()
-    else {
-        panic!("the fix was not told")
-    };
-    assert!(text.as_str().unwrap().contains("FAIL -> PASS"), "{text:?}");
-    p.silent();
+}
+
+/// A comparison takes 0.5 s in a repository of 12,000 files, and the read of
+/// its 46,000 checks as long. With two full comparisons per hook none could
+/// tell a fix before its deadline (032-549). Git is asked about a missing
+/// input only by a pass that looks at every file.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_tool_hook_looks_at_every_file_once() {
+    let p = Pair::new();
+    let config = p.f.settings.root.join("squeal.config.json");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        text.replacen('{', r#"{"inputs":["missing.txt"],"#, 1),
+    )
+    .unwrap();
+    fixed(&p);
+    let before = p.calls();
+    let hook = after_a_tool();
+    let (reply, _) = p.run(&hook, &[], |_| ());
+    let text = news(reply.unwrap()).expect("the fix");
+    assert!(text.contains("FAIL -> PASS"), "{text}");
+    let log = fs::read_to_string(p.file(".calls")).unwrap();
+    let calls: Vec<_> = log.lines().skip(before).collect();
+    let count = |name| calls.iter().filter(|c| c.contains(name)).count();
+    assert_eq!(
+        (count("--porcelain=v2"), count("check-ignore")),
+        (2, 1),
+        "{calls:?}"
+    );
+}
+
+/// What the short second comparison leaves to the watch, and what the watch
+/// never hears of: installed packages, which git ignores too.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_change_after_the_comparison_still_withholds_the_fix() {
+    for install in [false, true] {
+        let p = Pair::new();
+        let root = p.f.settings.root.clone();
+        let manifest = root.join("node_modules/pkg/package.json");
+        fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+        fs::create_dir(root.join("node_modules/pkg")).unwrap();
+        fs::write(&manifest, r#"{"name":"pkg","version":"1.0.0"}"#).unwrap();
+        // The install is read from the manifests when its lock is no use.
+        fs::write(root.join("node_modules/.package-lock.json"), "not JSON").unwrap();
+        run(&p.f, &p.id, PASS);
+        p.settled(&root, &p.id);
+        fixed(&p);
+        let file = root.join("x.test.mjs");
+        crate::hook_read::BEFORE_FRESH.set(Some(Box::new(move || {
+            if install {
+                fs::write(manifest, r#"{"name":"pkg","version":"2.0.0"}"#).unwrap();
+            } else {
+                fs::write(file, format!("{PASS}//newer")).unwrap();
+            }
+        })));
+        let reply = call(&p.f, &p.id, after_a_tool());
+        assert!(crate::hook_read::BEFORE_FRESH.take().is_none());
+        let text = reply.ok().and_then(news);
+        assert_eq!(text, None, "an older pass, install: {install}");
+        // The current pass is told once it is known.
+        run(&p.f, &p.id, PASS);
+        let text = news(p.batch()).expect("the fix");
+        assert!(text.contains("FAIL -> PASS"), "{text}");
+        p.silent();
+    }
 }

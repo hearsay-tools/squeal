@@ -45,7 +45,7 @@ pub(super) enum Command {
     Evidence,
     Fresh,
     /// `disk` false: this caller has just compared the publication with the
-    /// disk. Compare it again only when the watch has news (032-549).
+    /// disk. The watch then vouches for the files it watches (032-549).
     Confirm {
         pin_idle: bool,
         disk: bool,

@@ -31,8 +31,8 @@ pub struct Owner<'a> {
     env: WorktreeEnv,
     stop: Option<std::sync::OnceLock<Arc<Evidence>>>,
     /// The pinned cut was compared with the disk in this same hook. The guard
-    /// then asks what the watch has heard since. In a large repository a
-    /// second comparison left no time to tell anything (032-549).
+    /// then trusts the watch for the watched files. In a large repository a
+    /// second look at all of them left no time to tell anything (032-549).
     compared: bool,
 }
 

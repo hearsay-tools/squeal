@@ -5,6 +5,13 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 
+/// Reads of 16 KiB that one question may take. A test run that writes into an
+/// ignored directory leaves some; the kernel holds 16,384 events by default.
+#[cfg(target_os = "linux")]
+const READS: usize = 64;
+#[cfg(not(target_os = "linux"))]
+const READS: usize = 1;
+
 pub struct Watch {
     root: PathBuf,
     native: Option<Native>,
@@ -105,16 +112,31 @@ impl Watch {
         (batch.reconcile || !batch.paths.is_empty()).then_some(batch)
     }
 
-    /// Whether an event waits for its drain, read from the native queue now.
-    /// Without a native watch nothing would announce one.
+    /// Whether anything in the watched files can have moved since the last
+    /// drain. Reads the native queue to its end, as names that the rules
+    /// exclude can stand before an edit. True when that is not known: without
+    /// a native watch, for a queue that keeps filling, and on macOS, whose
+    /// events arrive some time after the edit.
     pub fn stirred(&mut self) -> bool {
         let Some(native) = &mut self.native else {
             return true;
         };
-        if let Err(e) = native.pump(&mut self.feed) {
-            self.feed.report_loss(Loss::Watch(e));
+        let mut empty = false;
+        for _ in 0..READS {
+            match native.pump(&mut self.feed) {
+                Ok(false) => (),
+                Ok(true) => {
+                    empty = true;
+                    break;
+                }
+                Err(e) => {
+                    self.feed.report_loss(Loss::Watch(e));
+                    break;
+                }
+            }
         }
-        self.rearm
+        !empty
+            || self.rearm
             || self.feed.lost.is_some()
             || !self.feed.pending.is_empty()
             || self.feed.temps.values().any(Option::is_some)

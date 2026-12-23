@@ -48,11 +48,13 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   `owner.environment()` or stay inside 114 `before_engine` with its trusted
   environment. Neither of these modes proves a current failure, required
   completion or full checkpoint.
-- A tool or prompt hook compares its cut with the disk once, in `Owner::answers`.
-  Its guard then checks the registration, the policy, the publication and the
-  database, and asks the watch whether anything has moved since. Only then does
-  it compare the disk again (032-549). Every other reader still compares twice.
   For deliberate historical idle selection only, see [129](../delivery/HISTORY_WAKE.md).
+- A tool or prompt hook looks at every file once, in `Owner::answers`. Its guard
+  then compares again, but trusts the watch for the watched files while that
+  has heard nothing (`poll_reconfirm_inputs`, 032-549). It still compares the
+  producers, the environment with its install, git's state and the inputs
+  beyond a boundary. On macOS, and for every other reader, both comparisons
+  are full.
 - For an authorized historical **Stop decision only**, choose
   `Mode::RecordedStop(env)` with `Plan::Facts` or `Plan::Both(News { event:
   Event::Stop, .. })`. No engine proof. Use the same trusted environment and

@@ -28,6 +28,15 @@ fn observed(t: &Scratch, path: &str) -> WorktreeEngine {
     assert!(current(&e) && e.confirm_inputs(1000).unwrap());
     e
 }
+/// What a hook asks right after a full confirmation.
+fn reconfirm(e: &mut WorktreeEngine) -> bool {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        if let Some(ok) = e.poll_reconfirm_inputs(1000, end).unwrap() {
+            return ok;
+        }
+    }
+}
 fn current(e: &WorktreeEngine) -> bool {
     e.status().files[0].current
 }
@@ -90,6 +99,34 @@ fn a_sleeping_worktree_wakes_for_it() {
     pump(&mut e, 60_000);
     assert!(!e.control().quiet);
     stays_withheld(e, &old, 60_000);
+}
+
+/// The watch hears the first level of a nested checkout at most, so the short
+/// form looks itself. It learns of a checkout made around a known absence, too
+/// (032-549).
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_repeated_confirmation_sees_it_too() {
+    for later in [false, true] {
+        let t = Scratch::new(if later { "again-later" } else { "again" });
+        let git = t.0.join("repo/nest/.git");
+        fs::create_dir_all(t.0.join("repo/nest/deep")).unwrap();
+        t.write(".gitignore", "nest/\n");
+        if !later {
+            fs::create_dir(&git).unwrap();
+        }
+        let mut e = observed(&t, "nest/deep/file");
+        assert!(reconfirm(&mut e));
+        if later {
+            fs::create_dir(&git).unwrap();
+            assert!(reconfirm(&mut e));
+        }
+        assert!(e.confirm_inputs(1000).unwrap());
+        assert!(reconfirm(&mut e) && current(&e));
+        t.write("nest/deep/file", "now");
+        assert!(!reconfirm(&mut e), "later: {later}");
+        e.shutdown().unwrap();
+    }
 }
 
 /// The absence was looked up on disk first, and the checkout made around it later.

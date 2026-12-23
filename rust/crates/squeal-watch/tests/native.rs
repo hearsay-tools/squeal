@@ -215,3 +215,30 @@ fn inode_replacement_rejects_stale_observations_and_rearms_after_update() {
     fs::write(&new, "external").unwrap();
     live.until(&["name"]);
 }
+
+/// Names that the rules exclude can fill several reads before an edit.
+#[test]
+#[cfg(target_os = "linux")]
+fn stirred_reads_the_queue_to_its_end() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    fs::create_dir(root.join("ignored")).unwrap();
+    fs::write(root.join("test.mjs"), "before").unwrap();
+    let mut spec = WatchSpec::default();
+    spec.excluded.insert("ignored".into());
+    // An exact input keeps its excluded directory subscribed.
+    spec.extra_files.insert("ignored/keep".into());
+    let mut live = Live::start(root, spec);
+    assert!(!live.watch.stirred());
+    let noise = || {
+        for i in 0..1000 {
+            fs::write(root.join(format!("ignored/out-{i}")), "noise").unwrap();
+        }
+    };
+    noise();
+    assert!(!live.watch.stirred());
+    noise();
+    fs::write(root.join("test.mjs"), "after").unwrap();
+    assert!(live.watch.stirred());
+    live.until(&["test.mjs"]);
+}

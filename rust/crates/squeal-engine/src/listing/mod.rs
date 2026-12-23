@@ -57,6 +57,9 @@ pub struct Listing {
     trees: trees::Trees,
     /// From the last pass, accepted or not. None after a failed one.
     names: Option<Arc<scratch::Names>>,
+    /// Exact inputs at places the watch does not enter, from the last full
+    /// pass and those since. None after a failed one.
+    unwatched: Option<BTreeSet<PathId>>,
 }
 
 #[must_use = "acknowledge the pass after writing, or request reconciliation"]
@@ -69,6 +72,7 @@ pub struct Pass {
     names: Arc<scratch::Names>,
     /// Exact inputs recorded as absent for their place alone, not looked up.
     unseen: Vec<PathId>,
+    full: bool,
 }
 
 impl Pass {
@@ -110,6 +114,7 @@ impl Listing {
             views: views::Views::new(),
             trees: trees::Trees::default(),
             names: None,
+            unwatched: None,
         })
     }
 
@@ -122,6 +127,24 @@ impl Listing {
             self.registration = Arc::new(());
             self.extras = next;
         }
+    }
+
+    /// Hints for a pass over what the watch says nothing about: exact inputs
+    /// beyond a checkout boundary or a directory link. None when only a full
+    /// pass can tell which these are.
+    pub(crate) fn unwatched(&self, ledger: &Ledger) -> io::Result<Option<Hints>> {
+        let Some(ids) = self.unwatched.as_ref().filter(|_| !self.full) else {
+            return Ok(None);
+        };
+        let paths = ids
+            .iter()
+            .map(|&id| Ok(path(ledger.paths().require(id)?).to_owned()))
+            .collect::<io::Result<_>>()?;
+        Ok(Some(Hints {
+            paths,
+            reconcile: false,
+            lost: None,
+        }))
     }
 
     /// Process one drain before the next. `now` is the watch clock; `created_at`
@@ -279,6 +302,7 @@ impl Listing {
             observed,
             names,
             unseen,
+            full,
         })
     }
 

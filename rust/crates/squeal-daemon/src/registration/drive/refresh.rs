@@ -79,12 +79,15 @@ impl Driver {
         let running = c.running;
         let pin_idle = refresh.flight_withdrawals.is_some()
             || matches!(call.command, Command::Confirm { pin_idle: true, .. });
-        let compared = matches!(call.command, Command::Confirm { disk: false, .. })
-            && j.engine_mut().unstirred();
-        if compared {
-            j.engine_mut().abandon_confirmation();
-        } else if refresh.compares() || refresh.try_confirm {
-            match j.engine_mut().poll_confirm_inputs(epoch()?, call.deadline) {
+        if refresh.compares() || refresh.try_confirm {
+            let (engine, at) = (j.engine_mut(), epoch()?);
+            let confirmed = match call.command {
+                Command::Confirm { disk: false, .. } => {
+                    engine.poll_reconfirm_inputs(at, call.deadline)
+                }
+                _ => engine.poll_confirm_inputs(at, call.deadline),
+            };
+            match confirmed {
                 Ok(None) => return Ok(false),
                 Ok(Some(true)) => (),
                 Ok(Some(false)) => {
