@@ -56,8 +56,8 @@ class Watch:
             if idle and now() - s.still > 180:
                 raise Product(f'nothing pending for 180s and no result of the edited test, last sample {x}')
             sleep(.5)
-    def settle(s, limit=900, quiet=15, work=lambda: None):
-        """Wait until nothing is pending or running for `quiet` seconds."""
+    def settle(s, limit=60 if opt.store else 900, quiet=15, work=lambda: None):
+        """Wait until nothing is pending or running for `quiet` seconds. A large store has hours of catch-up: there only a minute."""
         end = now() + limit; since = None
         while True:
             work(); x = s.look()

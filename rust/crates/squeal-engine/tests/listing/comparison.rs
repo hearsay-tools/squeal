@@ -112,8 +112,9 @@ fn inspected_files_match_disk_and_scope_boundaries_stay_opaque() -> io::Result<(
         e.hash("src/sub/link"),
         Content::Present(&blob_hash(b"../target", ObjectFormat::Sha1))
     );
+    // An answer, but no proof of absence: a key looks at the disk again (032-546).
     for name in opaque {
-        assert_eq!(e.hash(name), Content::Unknown);
+        assert_eq!(e.hash(name), Content::Absent);
     }
     assert_eq!(e.listing.watch_spec(&e.ledger)?.hard_links.len(), 2);
     Ok(())

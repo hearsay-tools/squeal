@@ -163,7 +163,8 @@ fn changed_ignores_nested_checkouts_and_exact_inputs() -> io::Result<()> {
     let nested = e.ledger.intern(b"nested/a")?;
     e.listing.set_extras(&[extra, missing, nested]);
     e.start()?;
-    assert_eq!(e.hash("nested/a"), Content::Unknown);
+    // No proof of absence: a key looks at the disk again (032-546, keying/odd_reads.rs).
+    assert_eq!(e.hash("nested/a"), Content::Absent);
     assert_eq!(e.hash("out/build"), Content::Unknown);
     assert!(matches!(e.hash("out/input"), Content::Present(_)));
     assert_eq!(e.hash("out/missing"), Content::Absent);
