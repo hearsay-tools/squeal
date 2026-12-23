@@ -5085,6 +5085,19 @@ message. On beta.20 it fails with the Cezar store at the first session start.
   the first scan of the restored stable, which takes what it finds as its baseline; the check now waits 5 s.
   `test-task-env.test.ts` got no saved result, as in beta.24. Fresh clone: all steps passed, a fix after 22.8 to
   25.1 s, stable 11.7 and 14.8 s. No gain for a single edit; the gain is for the save after a wide edit.
+- beta.26, 2026-12-23 22:26Z, `1a7ce227b1`: row 554. Review [PASS](../reviews/beta-26.md). Parity and packages
+  passed, Rust passed on Linux; CI on Node 22 failed twice in TypeScript tests this beta does not change
+  (`pi-silence.test.ts:91`, 5 of 5 passes alone). Used store: first failures after 328.1, 172.0 and 134.1 s on an almost
+  full disk, fixes after 55.5, 25.8 and 29.3 s, stable 15.5 and 15.8 s; all alerts once, rollback and second upgrade
+  passed. Fresh clone: all steps passed, fixes after 25.0, 21.8 and 23.5 s, stable 10.0 and 18.7 s.
+- beta.27, 2026-12-23 23:21Z, `707d116b10`: row 552. Review [PASS](../reviews/beta-27.md). CI, parity and packages
+  passed; Rust failed one test on x64 (`daemon::budget::blocked_and_healthy_two_second_hooks...`, a silent hook after
+  321 ms). The reviewer made the same silence on beta.26 and beta.27 with a locked route directory; the cause of that
+  one failure is not proven (row 558). Used store: first failures after 260.1, 114.8 and 118.8 s, fixes after 35.9, 23.4
+  and 32.4 s, stable 26.1 s; all alerts once, rollback and second upgrade passed. After the rollback stable's own
+  `squeal start` found its database locked once and asked to be run again; the beta did not run then. Fresh clone: all
+  steps passed, results 20.5, 19.6 and 21.5 s after a fix, stable 11.1 and 14.3 s. `test-task-env.test.ts` got no
+  saved result in either used-store check, as before.
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
@@ -5213,5 +5226,7 @@ Done when: `squeal status --full` takes no longer than the stable on the same st
 ## 558. Tests that fail on a busy computer
 
 `host-nice.test.ts` lines 475 and 647 read a file that is still being written; `pi-silence.test.ts:91`; `status_at::live::live_parity_and_stop`; `code_gate::measures_uncached_node_test_and_reports_missing_loader`; `daemon::restart::a_first_scan_is_a_baseline_not_an_edit`. All failed on 2026-12-23 in CI or beside other work, on code they do not test, and passed alone.
+
+Added on 2026-12-24, each failed once: `serve-before-lookup.test.ts:243`; `daemon::budget::blocked_and_healthy_two_second_hooks...` (cause not proven, may be a product gap); `stop_facts::sides::first::guards::the_new_crossing_lookup...`; `results::cutover::real_typescript_store...`; and `run::live::cap::a_read_is_asked_again_until_the_listing_ends` on macOS, which counts exactly three requests where a slow computer makes four.
 
 Done when: each named test waits for its event and passes 100 times beside other work.
