@@ -52,6 +52,13 @@ def seal():
     if os.environ.get('BETA_CHECK_SEALED') != '1':
         os.environ['BETA_CHECK_SEALED'] = '1'
         binds = [y for x in sorted(live) for y in ('--ro-bind', x, x)]
+        # Root's files belong to nobody in there, and ssh refuses such settings: give it a copy that is ours.
+        import shutil
+        mine = P(tempfile.mkdtemp(prefix='bc-ssh-')); ssh = P('/etc/ssh')
+        for f in [*ssh.glob('ssh_config'), *ssh.glob('ssh_config.d/*'), *ssh.glob('ssh_known_hosts*')]:
+            if os.access(f, os.R_OK):
+                to = mine / f.relative_to(ssh); to.parent.mkdir(exist_ok=True); shutil.copyfile(f, to)
+        binds += ['--ro-bind', str(mine), '/etc/ssh']
         os.execvp('bwrap', ['bwrap', '--dev-bind', '/', '/', '--unshare-pid', '--proc', '/proc', *binds, '--', sys.executable, '-u', *sys.argv])
     for x in live:
         if os.access(x, os.W_OK):
