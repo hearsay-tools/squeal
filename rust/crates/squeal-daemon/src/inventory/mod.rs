@@ -12,9 +12,10 @@ pub(crate) use shared::Grown;
 pub use shared::{Delta, Growth, Shared, load, stamp};
 
 use rusqlite::{Result, Transaction, params};
+use squeal_engine::keying::Packed;
 use squeal_json::{Value, to_string};
 use squeal_store::repos::TestFileRef;
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 /// One retryable full publication. Membership is local, closures and walks are not.
 pub struct Inventory {
@@ -39,13 +40,8 @@ struct File {
     pending: Option<&'static str>,
     key: Option<String>,
     paths: String,
-    walk: Option<Walk>,
+    walk: Option<Arc<Packed>>,
     has_view: bool,
-}
-
-struct Walk {
-    hash: String,
-    bytes: Vec<u8>,
 }
 
 impl Inventory {

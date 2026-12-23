@@ -4,6 +4,7 @@ use super::{
     FileKey, Index, ProjectKey, directory,
     index::ClosurePath,
     invalid,
+    names::{Each, Name, Names},
     plan::{File, Plan, Project},
 };
 use crate::{
@@ -26,13 +27,22 @@ mod memo;
 pub(super) use memo::Memo;
 use std::{
     cell::Cell,
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeSet, HashMap},
     io,
+    sync::Arc,
 };
 
 struct Inputs<'a> {
     ledger: &'a Ledger,
     listing: &'a Listing,
+    names: &'a Names,
+    facts: Each<Fact>,
+}
+/// One name of a closure in this pass.
+struct Fact {
+    segment: Option<Arc<str>>,
+    entry: ClosurePath,
+    unlisted: bool,
 }
 /// The TypeScript name of a key's refused observed reads.
 const REFUSED_OBSERVED: &str = "squeal-refused-observed/1";
@@ -88,6 +98,16 @@ impl Inputs<'_> {
         }
         self.hash(p)
     }
+    fn fact(&self, name: Name) -> io::Result<&Fact> {
+        self.facts.get(name, || {
+            let p = self.names.text(name);
+            Ok(Fact {
+                segment: self.segment(p)?.map(Into::into),
+                entry: self.walk_path(p)?,
+                unlisted: self.unlisted(p),
+            })
+        })
+    }
     fn unlisted(&self, p: &str) -> bool {
         p.ends_with('/')
             && self.listing.hash(self.ledger, p).is_none()
@@ -120,8 +140,9 @@ impl Inputs<'_> {
         project: &ProjectKey,
         shared: &[PathId],
         dependencies: String,
-        imports: Option<Vec<super::Imports>>,
+        imports: Option<Arc<[super::Imports]>>,
     ) -> io::Result<FileKey> {
+        let text = |name: &Name| self.names.text(*name);
         let test = &file.closure.test_file;
         let mut inputs = BTreeSet::from_iter(shared.iter().copied());
         let mut segments = vec![];
@@ -137,12 +158,14 @@ impl Inputs<'_> {
             }
         }
         for name in &file.paths {
-            let hash = self.segment(name)?;
-            segments.push(encode_segment(name, hash.as_deref()));
-            let entry = self.walk_path(name)?;
+            let fact = self.fact(*name)?;
+            segments.push(encode_segment(text(name), fact.segment.as_deref()));
+            let entry = fact.entry.clone();
             match entry {
-                ClosurePath::Listing(_) if self.unlisted(name) => (),
-                ClosurePath::Listing(dir) => listings.push((dir, hash.unwrap())),
+                ClosurePath::Listing(_) if fact.unlisted => (),
+                ClosurePath::Listing(dir) => {
+                    listings.push((dir, fact.segment.as_deref().unwrap().into()));
+                }
                 ClosurePath::File(id) => {
                     inputs.insert(id);
                 }
@@ -194,7 +217,8 @@ impl Inputs<'_> {
         let view = if file.partial {
             None
         } else {
-            walk_view(env, &project.installed, &file.paths, |name| self.view(name))
+            let paths = file.paths.iter().map(text).collect::<Vec<_>>();
+            walk_view(env, &project.installed, &paths, |name| self.view(name))
         };
 
         Ok(FileKey {
@@ -206,13 +230,14 @@ impl Inputs<'_> {
             listings,
             trees: vec![],
             imports,
+            pack: Default::default(),
             view,
             globs: file.closure.globs.is_some(),
             unmade,
             declared: file
                 .declared
                 .iter()
-                .map(|p| self.id(p))
+                .map(|p| self.id(text(p)))
                 .collect::<io::Result<_>>()?,
             excluded: paths
                 .iter()

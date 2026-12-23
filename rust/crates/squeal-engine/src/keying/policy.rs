@@ -1,14 +1,24 @@
 //! Read only the settled policy. An ignored path in the ledger because one
 //! file observed it must not become a declared input of a different file.
-use super::{Observation, invalid};
+use super::{Observation, invalid, names::Name};
 use crate::{listing::Listing, paths::PathId, revision::Ledger};
 use squeal_json::{JsString, Value};
 use squeal_policy::InputMatcher;
 use squeal_store::repos::TestFileRef;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     io,
 };
+
+/// The rules that select each git name. It depends on the globs and the name
+/// alone, so a pass matches only new names: all 12,000 take 0.9 s (032-548).
+#[derive(Default)]
+pub(super) struct Selection {
+    inputs: Option<Value>,
+    rules: HashMap<String, Box<[usize]>>,
+    #[cfg(test)]
+    pub(super) matched: usize,
+}
 
 pub(super) struct Rule {
     tests: Option<InputMatcher>,
@@ -52,7 +62,11 @@ fn matcher(globs: &Value) -> io::Result<InputMatcher> {
     InputMatcher::new(globs).map_err(|_| bad())
 }
 impl<'a> Policy<'a> {
-    pub fn read(read: &Observation<'a>, listing: &Listing) -> io::Result<Self> {
+    pub fn read(
+        read: &Observation<'a>,
+        listing: &Listing,
+        known: &mut Selection,
+    ) -> io::Result<Self> {
         let field = |name: &str| read.policy.get(name).ok_or_else(bad);
         let mut rules = vec![];
         let inputs = field("inputs")?;
@@ -75,16 +89,33 @@ impl<'a> Policy<'a> {
             if !raw.is_empty() && !raw.ends_with(&[0]) {
                 return Err(invalid("truncated git names"));
             }
+            let mut old = std::mem::take(known);
+            if old.inputs.as_ref() != Some(inputs) {
+                old.inputs = Some(inputs.clone());
+                old.rules.clear();
+            }
+            known.inputs = old.inputs;
+            #[cfg(test)]
+            {
+                known.matched = old.matched;
+            }
             for name in raw
                 .split(|&b| b == 0)
                 .filter(|n| !n.is_empty() && !n.ends_with(b"/"))
             {
                 let name = str::from_utf8(name).map_err(io::Error::other)?;
-                for (rule, paths) in rules.iter().zip(&mut selected) {
-                    if rule.matches(name) {
-                        paths.push(name.to_owned());
+                let (name, hits) = old.rules.remove_entry(name).unwrap_or_else(|| {
+                    #[cfg(test)]
+                    {
+                        known.matched += 1;
                     }
+                    let hits = rules.iter().enumerate().filter(|(_, r)| r.matches(name));
+                    (name.to_owned(), hits.map(|(i, _)| i).collect())
+                });
+                for &rule in &hits {
+                    selected[rule].push(name.clone());
                 }
+                known.rules.insert(name, hits);
             }
         }
         let mut runtime = vec![];
@@ -125,12 +156,20 @@ impl<'a> Policy<'a> {
             .map(|name| ledger.intern(name.as_bytes()))
             .collect()
     }
-    pub fn declared(&self, test: &str) -> impl Iterator<Item = &str> {
+    /// The files that each rule selects.
+    pub fn names(
+        &self,
+        mut add: impl FnMut(&str) -> io::Result<Name>,
+    ) -> io::Result<Vec<Vec<Name>>> {
+        let rule = |paths: &Vec<String>| paths.iter().map(|p| add(p)).collect();
+        self.selected.iter().map(rule).collect()
+    }
+    pub fn declared(&self, test: &str, selected: &[Vec<Name>]) -> impl Iterator<Item = Name> {
         self.rules
             .iter()
-            .zip(&self.selected)
+            .zip(selected)
             .filter(move |(r, _)| r.applies(test))
-            .flat_map(|(_, paths)| paths.iter().map(String::as_str))
+            .flat_map(|(_, names)| names.iter().copied())
     }
     pub fn runtime(&self, file: &TestFileRef) -> BTreeMap<String, bool> {
         let mut selected = BTreeMap::new();

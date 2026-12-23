@@ -118,6 +118,22 @@ observations or within unobserved ignored paths.
   -j 2 -p squeal-engine --test keying -- --include-ignored` adds a live
   bundled node:test discovery, import verification, edit and invalidation.
 
+## What a pass keeps (032-548)
+
+Every edit and every ended run keys all files again. In a repository of 2,500
+test files that is 12,000 names in 1.6 million places, so a pass must not
+clone, sort or match the text of each place.
+
+- `Names` gives each input name one number for the life of the keyer. The
+  number is not an order: `rank` once after the last name, then `sort`.
+- `Selection` keeps the rules that select each git name. A changed `inputs`
+  policy or a name that left git scope drops its part.
+- `Memo` keeps a file's key while its facts are equal. `Pack` stays with it:
+  the import graph is written as JSON and compressed once per graph.
+
+None of these is proof. Absence, installs, runtime reads and import bytes are
+still read in each pass.
+
 ## Observed hard links (032-51, Wave 5 R4 B1)
 
 `DiskInstall` records the inode from the open file that supplied patch bytes.

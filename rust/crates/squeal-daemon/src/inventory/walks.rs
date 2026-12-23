@@ -1,6 +1,6 @@
 //! The first graph at a digest wins. Only bind the list to that graph if
 //! the captured environment and compressed bytes actually agree.
-use super::{File, Inventory, TestFileRef, Walk};
+use super::{File, Inventory, Packed, TestFileRef};
 use rusqlite::{Result, Statement, Transaction, params};
 
 pub(super) struct Writer<'a> {
@@ -64,7 +64,7 @@ impl<'a> Writer<'a> {
         inv: &Inventory,
         file: &TestFileRef,
         key: &str,
-        walk: &Walk,
+        walk: &Packed,
     ) -> Result<bool> {
         let env = &inv.projects[&file.project].hash;
         let mut matches = None;

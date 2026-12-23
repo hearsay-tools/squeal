@@ -37,8 +37,14 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
     let mut ledger = Ledger::default();
     let mut watch = Watch::start(&root, listing.watch_spec(&ledger)?, 0)?;
     let file = TestFileRef::new("app", "t");
-    let read = Observation {
-        policy: &squeal_policy::LoadedPolicy::defaults().policy,
+    let defaults = squeal_policy::LoadedPolicy::defaults().policy;
+    let [some, all] = ["t*", "*"].map(|glob| {
+        let mut policy = defaults.clone();
+        policy.insert("inputs", squeal_json::array![glob]);
+        policy
+    });
+    let mut read = Observation {
+        policy: &some,
         producers: &[(
             "app".into(),
             Producer {
@@ -79,6 +85,9 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
         if step == 5 {
             fs::rename(root.join(".git"), tmp.join("metadata"))?;
             fs::write(root.join(".git"), "gitdir: ../metadata\n")?;
+        }
+        if step == 4 {
+            read.policy = &all;
         }
         let mut refresh = |keys: &mut Keying| -> io::Result<_> {
             let mut other = Others::new();
@@ -124,6 +133,16 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
         let warm = refresh(&mut keying)?;
         assert_eq!(warm, refresh(&mut Keying::default())?);
         assert_eq!(keying.memo.hits, usize::from(step == 1));
+        // Neither the rules nor the graph again for what is known (032-548).
+        assert_eq!(keying.selection.matched, 1 + usize::from(step >= 4));
+        let packed = warm.0.pack.get(|| {
+            assert_ne!(step, 1);
+            Ok(crate::keying::Packed {
+                hash: String::new(),
+                bytes: vec![],
+            })
+        })?;
+        drop(packed);
         assert_eq!(warm.1, [".git"]);
         if let Some(remote) = warm.2 {
             assert_ne!(previous_remote.replace(remote.clone()), Some(remote));

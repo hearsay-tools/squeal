@@ -1,14 +1,20 @@
 //! One attempt's transient paths, never kept in a running selection.
-use super::{Directory, Observation, Producer, invalid, observed::Observed, path, policy::Policy};
+use super::{
+    Directory, Imports, Observation, Producer, invalid,
+    names::{Marks, Name, Names, normal},
+    observed::Observed,
+    path,
+    policy::{Policy, Selection},
+};
 use crate::{
     listing::Listing,
-    paths::validate,
+    paths::{PathId, validate},
     revision::{Content, Ledger},
 };
 use squeal_keys::{environment::RunnerEnvironment, js::sort_utf16};
 use squeal_wire::runner::{Closure, Environment, FileImports};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     io,
 };
 
@@ -17,19 +23,23 @@ pub(super) struct Plan<'a> {
     pub projects: BTreeMap<String, Project<'a>>,
     /// Listings that an environment, a walk or a rule names. The other ones
     /// only a run has read.
-    pub named: HashSet<String>,
+    pub named: Marks,
 }
 pub(super) struct Project<'a> {
     pub source: &'a Environment,
     pub producer: &'a Producer,
     pub runner: RunnerEnvironment,
     pub locks: Vec<String>,
+    pub imports: Option<Vec<Imports>>,
+    /// The inputs that are not paths of one file, each once.
+    shared: Vec<Name>,
     pub files: Vec<File<'a>>,
 }
 pub(super) struct File<'a> {
     pub closure: &'a Closure,
-    pub paths: Vec<String>,
-    pub declared: Vec<String>,
+    pub paths: Vec<Name>,
+    pub declared: Vec<Name>,
+    pub imports: Option<Vec<Imports>>,
     pub runtime: BTreeMap<String, bool>,
     /// Observed reads that no closure can hold, which its key names instead
     /// (the TypeScript `RefusedObserved`). The second value is true for one
@@ -75,55 +85,31 @@ fn locks(mut root: &str) -> io::Result<Vec<String>> {
     }
 }
 
-fn normal(name: &str) -> io::Result<String> {
-    let name = name.replace('\\', "/");
-    if name.starts_with('/') || name.as_bytes().get(1..3) == Some(b":/") || name.contains('\0') {
-        return Err(invalid(format!("invalid input {name:?}")));
-    }
-    let mut parts = vec![];
-    for part in name.split('/') {
-        match part {
-            "" | "." => (),
-            ".." => {
-                parts
-                    .pop()
-                    .ok_or_else(|| invalid(format!("escaping input {name}")))?;
-            }
-            _ => parts.push(part),
-        }
-    }
-    let path = parts.join("/");
-    if name.ends_with('/') {
-        return Ok(if path.is_empty() {
-            "./".into()
-        } else {
-            format!("{path}/")
-        });
-    }
-    if path.is_empty() {
-        return Err(invalid("empty closure input"));
-    }
-    Ok(path)
-}
-
-// Edge targets and project roots are graph metadata, not extra segments.
-fn intern_targets(ledger: &mut Ledger, imports: &Option<Vec<FileImports>>) -> io::Result<()> {
-    for i in imports.iter().flatten() {
-        for p in i.static_paths.iter().chain(&i.dynamic) {
-            ledger.intern(p.as_bytes())?;
-        }
-    }
-    Ok(())
-}
-fn listings<'a>(to: &mut HashSet<String>, names: impl IntoIterator<Item = &'a String>) {
-    for name in names {
-        if name.ends_with('/') && !to.contains(name) {
-            to.insert(name.clone());
-        }
-    }
-}
-fn import_names(imports: &Option<Vec<FileImports>>) -> impl Iterator<Item = &str> {
-    imports.iter().flatten().map(|i| i.path.as_str())
+/// Edge targets are graph metadata, not extra segments.
+fn intern_imports(
+    ledger: &mut Ledger,
+    imports: &Option<Vec<FileImports>>,
+) -> io::Result<Option<Vec<Imports>>> {
+    let Some(imports) = imports else {
+        return Ok(None);
+    };
+    let mut ids = |names: &[String]| {
+        names
+            .iter()
+            .map(|p| ledger.intern(p.as_bytes()))
+            .collect::<io::Result<Vec<_>>>()
+    };
+    imports
+        .iter()
+        .map(|i| {
+            Ok(Imports {
+                static_paths: ids(&i.static_paths)?,
+                dynamic: ids(&i.dynamic)?,
+                path: ids(std::slice::from_ref(&i.path))?[0],
+            })
+        })
+        .collect::<io::Result<_>>()
+        .map(Some)
 }
 impl<'a> Plan<'a> {
     pub fn new(
@@ -131,9 +117,11 @@ impl<'a> Plan<'a> {
         listing: &Listing,
         read: &Observation<'a>,
         observed: &mut Observed,
+        table: &mut Names,
+        selection: &mut Selection,
     ) -> io::Result<Self> {
         let mut producers = read.bindings(listing.root())?;
-        let policy = Policy::read(read, listing)?;
+        let policy = Policy::read(read, listing, selection)?;
         let mut projects = BTreeMap::new();
         for source in read.environments {
             let name = source.runner.project.as_str();
@@ -141,7 +129,7 @@ impl<'a> Plan<'a> {
                 .remove(name)
                 .ok_or_else(|| invalid(format!("missing or reused producer for {name}")))?;
             producer.identity.check(&source.runner.runner_name)?;
-            intern_targets(ledger, &source.imports)?;
+            let imports = intern_imports(ledger, &source.imports)?;
             for name in source.roots.iter().flatten() {
                 ledger.intern(name.as_bytes())?;
             }
@@ -178,6 +166,8 @@ impl<'a> Plan<'a> {
                     producer,
                     runner,
                     locks,
+                    imports,
+                    shared: vec![],
                     files: vec![],
                 },
             );
@@ -186,26 +176,52 @@ impl<'a> Plan<'a> {
             return Err(invalid(format!("no environment for producer {name}")));
         }
         let mut expanded = observed.see_globs(ledger, listing, read.closures)?;
-        let mut named = HashSet::new();
-        for project in projects.values() {
-            listings(&mut named, &project.runner.files);
+        // The module of each glob, by the name that a closure has for it.
+        let mut globs = HashMap::<String, Vec<(Name, PathId)>>::new();
+        for (project, module) in observed.globs.keys() {
+            let name = table.of(ledger, *module)?.0;
+            globs
+                .entry(project.clone())
+                .or_default()
+                .push((name, *module));
+        }
+        let selected = policy.names(|name| table.add(name))?;
+        let mut named = table.marks();
+        let mut seen = HashMap::<String, Marks>::new();
+        for (name, project) in &mut projects {
+            let seen = seen.entry(name.clone()).or_insert_with(|| table.marks());
+            for name in &project.runner.files {
+                let name = table.add(name)?;
+                if table.listing(name) {
+                    named.insert(name);
+                }
+            }
+            for name in project.runner.files.iter().chain(&project.locks) {
+                share(seen, &mut project.shared, table.add(name)?);
+            }
+            for i in project.imports.iter().flatten() {
+                share(seen, &mut project.shared, table.of(ledger, i.path)?.0);
+            }
         }
         for closure in read.closures {
-            intern_targets(ledger, &closure.imports)?;
+            let imports = intern_imports(ledger, &closure.imports)?;
             let file = &closure.test_file;
             let project = projects
                 .get_mut(&file.project)
                 .ok_or_else(|| invalid(format!("no environment for {}", file.project)))?;
             let test = ledger.intern(file.path.as_bytes())?;
-            let mut names = BTreeSet::from([file.path.clone()]);
+            let mut names = vec![table.add(&file.path)?];
             for name in &closure.paths {
-                names.insert(normal(name)?);
+                names.push(table.reported(name)?);
             }
+            names.sort_unstable();
+            names.dedup();
+            let holds = |names: &[Name], name| names.binary_search_by(|n| n.cmp(&name)).is_ok();
             let runtime = policy.runtime(file);
             let reader = (file.project.clone(), test);
             let held = observed.files.get_mut(&reader);
             for p in runtime.keys() {
-                let protected = names.contains(p)
+                let protected = (table.find(p)).is_some_and(|p| holds(&names, p))
                     || project.runner.files.contains(p)
                     || p == "squeal.config.json"
                     || p.rsplit('/').next() == Some("package.json")
@@ -226,28 +242,34 @@ impl<'a> Plan<'a> {
             let mut trees = vec![];
             let mut refused = vec![];
             let mut extra = vec![];
-            for p in &names {
-                let Some(module) = ledger.paths().lookup(p.as_bytes()) else {
+            for &(name, module) in globs.get(&file.project).into_iter().flatten() {
+                if !holds(&names, name) {
                     continue;
-                };
+                }
                 let id = (file.project.clone(), module);
                 if let Some(glob) = observed.globs.get_mut(&id) {
                     if expanded.insert(id) {
                         glob.expand(ledger, listing)?;
                     }
-                    extra.extend(glob.markers(ledger)?);
+                    for marker in glob.markers(ledger)? {
+                        extra.push(table.add(&marker)?);
+                    }
                 }
             }
-            listings(&mut named, names.iter().chain(&extra));
+            for &name in names.iter().chain(&extra) {
+                if table.listing(name) {
+                    named.insert(name);
+                }
+            }
             if (policy.observe || project.source.observed_loads)
                 && let Some(reads) = held
             {
                 for &id in &reads.paths {
-                    let name = path(ledger, id)?;
-                    if !normal(name).is_ok_and(|n| n == name) {
-                        refused.push(name.to_owned());
-                    } else if !runtime.contains_key(name) {
-                        extra.push(name.to_owned());
+                    let (name, held) = table.of(ledger, id)?;
+                    if !held {
+                        refused.push(table.text(name).to_owned());
+                    } else if runtime.is_empty() || !runtime.contains_key(table.text(name)) {
+                        extra.push(name);
                     }
                 }
                 refused.extend(reads.unnamed.iter().cloned());
@@ -261,42 +283,59 @@ impl<'a> Plan<'a> {
                     observed.expansions.entry(reader).or_default().extend(added);
                 }
                 expanded?;
-                extra.extend(reads.directories.markers(ledger)?);
+                for marker in reads.directories.markers(ledger)? {
+                    extra.push(table.add(&marker)?);
+                }
                 // Only while they are on disk: neither kept nor shared, or
                 // each scratch directory ever seen would re-key the test.
                 trees = reads.directories.recursive().collect();
                 for &dir in &trees {
-                    extra.extend(listing.reached(ledger, dir)?);
+                    for name in listing.reached(ledger, dir)? {
+                        extra.push(table.add(&name)?);
+                    }
                 }
             }
             names.extend(extra);
-            let declared = policy
-                .declared(&file.path)
-                .map(str::to_owned)
-                .collect::<Vec<_>>();
-            listings(&mut named, &declared);
-            names.extend(declared.iter().cloned());
-            let mut paths: Vec<_> = names
+            let declared = policy.declared(&file.path, &selected).collect::<Vec<_>>();
+            for &name in &declared {
+                if table.listing(name) {
+                    named.insert(name);
+                }
+            }
+            names.extend(&declared);
+            names.sort_unstable();
+            names.dedup();
+            names.retain(|&name| !table.package(name));
+            let refused = refused
                 .into_iter()
-                .filter(|p| {
-                    p.ends_with('/')
-                        || !(p.starts_with("node_modules/") || p.contains("/node_modules/"))
-                })
-                .collect();
-            sort_utf16(&mut paths);
+                .map(|p| (validate(p.as_bytes()).is_ok(), p))
+                .map(|(watched, p)| (p, watched))
+                .collect::<Vec<_>>();
+            let seen = seen.get_mut(&file.project).unwrap();
+            for name in runtime.keys() {
+                share(seen, &mut project.shared, table.add(name)?);
+            }
+            // `inputs` finds the watched ones by their text.
+            for (name, _) in refused.iter().filter(|r| r.1) {
+                table.add(name)?;
+            }
+            for i in imports.iter().flatten() {
+                share(seen, &mut project.shared, table.of(ledger, i.path)?.0);
+            }
             project.files.push(File {
                 closure,
-                paths,
+                paths: names,
                 declared,
+                imports,
                 runtime,
-                refused: refused
-                    .into_iter()
-                    .map(|p| (validate(p.as_bytes()).is_ok(), p))
-                    .map(|(watched, p)| (p, watched))
-                    .collect(),
+                refused,
                 partial: trees.iter().any(|&dir| !listing.whole(dir)),
                 trees,
             });
+        }
+        table.rank();
+        for file in projects.values_mut().flat_map(|p| &mut p.files) {
+            table.sort(&mut file.paths);
         }
         Ok(Self {
             projects,
@@ -304,8 +343,11 @@ impl<'a> Plan<'a> {
             named,
         })
     }
-    pub fn inputs(&self) -> impl Iterator<Item = &str> {
-        self.projects.values().flat_map(Project::inputs)
+    /// Each once.
+    pub fn inputs(&self, table: &Names) -> Vec<Name> {
+        let mut seen = table.marks();
+        let all = self.projects.values().flat_map(|p| p.inputs(table));
+        all.filter(|&name| seen.insert(name)).collect()
     }
     pub fn trees(&self) -> impl Iterator<Item = Directory> {
         self.projects
@@ -314,12 +356,19 @@ impl<'a> Plan<'a> {
     }
 }
 
+fn share(seen: &mut Marks, shared: &mut Vec<Name>, name: Name) {
+    if seen.insert(name) {
+        shared.push(name);
+    }
+}
+
 impl File<'_> {
     /// The walk, or the project, needs this input: only a run read the others.
-    fn needs(&self, name: &str) -> bool {
-        self.closure.test_file.path == name
-            || self.declared.iter().any(|p| p == name)
-            || (self.closure.paths.iter()).any(|p| normal(p).is_ok_and(|p| p == name))
+    fn needs(&self, table: &Names, name: Name) -> bool {
+        let text = table.text(name);
+        self.closure.test_file.path == text
+            || self.declared.contains(&name)
+            || (self.closure.paths.iter()).any(|p| normal(p).is_ok_and(|p| p == text))
     }
 }
 
@@ -327,39 +376,37 @@ impl Project<'_> {
     /// Leave out each read in `unproved`, and each file that has the literal
     /// name of a refused one. Neither is known to stay as it is, so no result
     /// of its test counts (`File::partial`). Another unproved input is an error.
-    pub fn withhold(&mut self, ledger: &Ledger, unproved: &HashSet<String>) -> io::Result<()> {
+    pub fn withhold(&mut self, ledger: &Ledger, table: &Names, unproved: &Marks) -> io::Result<()> {
         for file in &mut self.files {
             for (name, watched) in file.refused.iter_mut().filter(|(_, watched)| *watched) {
                 let id = ledger.paths().lookup(name.as_bytes());
                 *watched = id.is_some_and(|id| ledger.hash(id) == Content::Absent);
                 file.partial |= !*watched;
             }
-            if file.paths.iter().any(|p| unproved.contains(p)) {
+            if file.paths.iter().any(|&p| unproved.contains(p)) {
                 let mut paths = std::mem::take(&mut file.paths);
-                paths.retain(|p| !unproved.contains(p) || file.needs(p));
+                paths.retain(|&p| !unproved.contains(p) || file.needs(table, p));
                 file.paths = paths;
                 file.partial = true;
             }
         }
-        match self.inputs().find(|p| unproved.contains(*p)) {
-            Some(p) => Err(invalid(format!("unproved input {p}"))),
+        match (self.inputs(table).into_iter()).find(|&p| unproved.contains(p)) {
+            Some(p) => Err(invalid(format!("unproved input {}", table.text(p)))),
             None => Ok(()),
         }
     }
-    pub fn inputs(&self) -> impl Iterator<Item = &str> {
-        self.runner
+    /// Each once.
+    pub fn inputs(&self, table: &Names) -> Vec<Name> {
+        let mut seen = table.marks();
+        let watched = |f: &File| {
+            let refused = f.refused.iter().filter(|r| r.1);
+            refused.filter_map(|r| table.find(&r.0)).collect::<Vec<_>>()
+        };
+        let files = self
             .files
             .iter()
-            .chain(&self.locks)
-            .map(String::as_str)
-            .chain(import_names(&self.source.imports))
-            .chain(self.files.iter().flat_map(|f| {
-                f.paths
-                    .iter()
-                    .chain(f.runtime.keys())
-                    .chain(f.refused.iter().filter(|r| r.1).map(|r| &r.0))
-                    .map(String::as_str)
-                    .chain(import_names(&f.closure.imports))
-            }))
+            .flat_map(|f| f.paths.iter().copied().chain(watched(f)));
+        let all = self.shared.iter().copied().chain(files);
+        all.filter(|&name| seen.insert(name)).collect()
     }
 }

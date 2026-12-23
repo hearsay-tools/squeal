@@ -91,7 +91,7 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
         names.extend([test.as_bytes().to_vec(), source.as_bytes().to_vec()]);
         let dep = ledger.intern(source.as_bytes()).unwrap();
         let path = ledger.intern(test.as_bytes()).unwrap();
-        let walk = Walk::capture(
+        let walk = capture::pack(
             &ledger,
             &[
                 Imports {
@@ -114,7 +114,7 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
                 pending: None,
                 key: Some(sha256_hex(&[paths.as_bytes()])),
                 paths,
-                walk: Some(walk),
+                walk: Some(walk.into()),
                 has_view: true,
             },
         );
