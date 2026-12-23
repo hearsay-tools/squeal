@@ -163,8 +163,10 @@ impl Database {
 
     fn connect(&self, flags: OpenFlags) -> io::Result<Connection> {
         let path = self.scratch.database(self.kind)?;
-        let db = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_NOFOLLOW)
-            .map_err(io::Error::other)?;
+        // `Connection` is not `Sync`. SQLite's own mutex, taken for every cell,
+        // was a third of a hook's CPU time with 46,000 checks (032-549).
+        let own = OpenFlags::SQLITE_OPEN_NOFOLLOW | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let db = Connection::open_with_flags(path, flags | own).map_err(io::Error::other)?;
         db.busy_timeout(Duration::ZERO).map_err(io::Error::other)?;
         db.execute_batch("PRAGMA foreign_keys=ON")
             .map_err(io::Error::other)?;

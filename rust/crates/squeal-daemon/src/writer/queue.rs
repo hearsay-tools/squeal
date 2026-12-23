@@ -7,6 +7,10 @@ use std::time::{Duration, Instant};
 
 pub const CAPACITY: usize = 64;
 const IDLE: Duration = Duration::from_secs(1);
+/// While a hook's read is kept. A shrink drops it, and then the next hook reads
+/// and decodes every check of its worktree again: 0.5 to 0.7 s of its 1.8 s for
+/// 46,000 checks. The tool calls of a working agent are seconds apart (032-549).
+const WARM: Duration = Duration::from_secs(30);
 
 /// Per database, cumulative except `depth`, `active`, `closed` and `idle`.
 #[derive(Debug, Default, Clone)]
@@ -184,6 +188,7 @@ impl Queue {
     pub fn run(&self, mut worker: Worker) -> io::Result<()> {
         let mut state = self.state.lock().unwrap();
         worker.watch();
+        let mut quiet = Instant::now();
         loop {
             if let Some(entry) = state.take() {
                 drop(state);
@@ -196,6 +201,7 @@ impl Queue {
                         )));
                     }
                 }
+                quiet = Instant::now();
                 state = self.state.lock().unwrap();
             } else if state.stats.closed {
                 drop(state);
@@ -203,12 +209,16 @@ impl Queue {
             } else if state.stats.idle {
                 state = self.wake.wait(state).unwrap();
             } else {
-                let (guard, timed) = self
+                // A read can become warm during the first wait.
+                let idle = if worker.warm() { WARM } else { IDLE };
+                let left = idle.saturating_sub(quiet.elapsed());
+                let (guard, _) = self
                     .wake
-                    .wait_timeout_while(state, IDLE, |s| s.entries.is_empty() && !s.stats.closed)
+                    .wait_timeout_while(state, left, |s| s.entries.is_empty() && !s.stats.closed)
                     .unwrap();
                 state = guard;
-                if timed.timed_out() && state.entries.is_empty() && !state.stats.closed {
+                let idle = if worker.warm() { WARM } else { IDLE };
+                if quiet.elapsed() >= idle && state.entries.is_empty() && !state.stats.closed {
                     drop(state);
                     let result = worker.shrink();
                     state = self.state.lock().unwrap();

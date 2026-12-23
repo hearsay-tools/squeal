@@ -158,6 +158,11 @@ impl Worker<'_> {
         }
     }
 
+    /// The next hook can still use what the last one read.
+    pub fn warm(&self) -> bool {
+        self.fence.as_ref().is_some_and(|f| f.warm())
+    }
+
     pub fn shrink(&mut self) -> rusqlite::Result<Option<bool>> {
         let Some(db) = &self.db else { return Ok(None) };
         if let Some(f) = &self.fence {
@@ -352,6 +357,10 @@ impl Fence {
 
     fn invalidate(&self) {
         self.observer.lock().unwrap().2 = Arc::default();
+    }
+
+    fn warm(&self) -> bool {
+        self.observer.lock().unwrap().2.warm()
     }
 }
 

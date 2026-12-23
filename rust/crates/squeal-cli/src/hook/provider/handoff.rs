@@ -44,11 +44,13 @@ impl Waiter {
         }
     }
 
-    /// The durable turn left this waiter's. If it is the very next one, let a
-    /// Stop already contending for the lock take over at the current owner.
+    /// The durable turn left this waiter's. Let a Stop already contending for
+    /// the lock take over at the current owner. A prompt between them takes
+    /// two steps once its hook is answered. The contender checks that `now` is
+    /// its own stamp.
     fn displaced(&self, session: &Session, old: &Stamp, now: &Stamp) {
         if now.generation == old.generation
-            && now.turn.checked_sub(1) == Some(old.turn)
+            && now.turn > old.turn
             && let Some(digest) = pin(session, now)
         {
             // Our wait is over. A failed publication grants nothing.

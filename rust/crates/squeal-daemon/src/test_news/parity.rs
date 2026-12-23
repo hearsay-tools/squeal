@@ -403,6 +403,27 @@ fn verified_inventory_lineage_stops_at_arbitrary_external_and_rollback() {
     inventory(true);
 }
 
+/// An agent's tool calls are seconds apart. Without this the hook of each one
+/// decoded all 46,000 checks of a large worktree anew (032-549).
+#[test]
+fn a_kept_read_outlives_seconds_without_a_job() {
+    let (_tmp, s, writers, _db, pin, _) = fixture();
+    let writer = writers.writer(Main);
+    let job = Job::journal("w", Priority::Edit, |_, _| {
+        Ok(((), writer::Effect::Settlement))
+    });
+    let end = Instant::now() + Duration::from_secs(5);
+    let done = writer.submit(job).unwrap().wait_until(end);
+    assert!(matches!(done, Completion::Committed(())));
+    let first = snapshot(&s, &pin);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(writer.stats().shrinks, 0);
+    assert!(std::sync::Arc::ptr_eq(
+        &first.rows,
+        &snapshot(&s, &pin).rows
+    ));
+}
+
 #[test]
 fn patching_replays_identical_digest_including_revision_and_told_only_rows() {
     use writer::Effect;

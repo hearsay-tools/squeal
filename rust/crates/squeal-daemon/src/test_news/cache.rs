@@ -164,6 +164,11 @@ impl Epoch {
         next
     }
 
+    /// Holds a worktree's decoded checks.
+    pub(crate) fn warm(&self) -> bool {
+        self.base.get().is_some() || self.seed.is_some()
+    }
+
     fn seed(&self) -> Option<Seed> {
         self.base
             .get()

@@ -113,7 +113,8 @@ execution or queue time. Both totals are `Duration`. `closed` means intake
 stopped, not necessarily drained.
 
 After one second empty, attempt `wal_checkpoint(TRUNCATE)` without waiting
-for readers, then `shrink_memory`. `shrinks` counts successful maintenance
+for readers, then `shrink_memory`. That ends the epoch, so Main waits 30 s
+while it keeps a hook's read (032-549). `shrinks` counts successful maintenance
 cycles, `checkpoint_busy` counts reader/lock deferrals and `maintenance_errors`
 counts errors. `idle` marks a parked writer after that pass, including if
 no connection remains. A submission resets it. For allocator purge, observe
