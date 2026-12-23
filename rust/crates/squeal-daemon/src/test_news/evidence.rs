@@ -18,6 +18,7 @@ pub(super) struct Context<'a> {
     wt: &'a str,
     registration: Option<changes::Registration>,
     durable: Arc<Durable>,
+    origins: attribution::Origins,
 }
 
 // Only consumer-only commits can carry these reads over. Never cache the
@@ -27,7 +28,8 @@ pub(super) struct Durable {
     runners: HashMap<String, String>,
     baseline: HashMap<String, JsString>,
     failure_keys: Value,
-    flaky: Value,
+    // By check. Every check looks here, and an object is searched in order.
+    flaky: HashMap<JsString, Value>,
     retries: Value,
 }
 
@@ -62,6 +64,7 @@ impl<'a> Context<'a> {
             wt,
             registration,
             durable,
+            origins: Default::default(),
         })
     }
 }
@@ -102,7 +105,10 @@ impl Durable {
             runners,
             baseline,
             failure_keys: b.meta(tx, &format!("failure-keys:{wt}"))?,
-            flaky: b.meta(tx, "flaky-checks")?,
+            flaky: match b.meta(tx, "flaky-checks")? {
+                Value::Object(notes) => notes.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+                _ => HashMap::new(),
+            },
             retries: b.meta(tx, "retries")?,
         })
     }
@@ -128,7 +134,7 @@ impl Context<'_> {
         if present {
             e.worktree = self.wt.into();
         }
-        e.origin = attribution::origin(tx, fact, b)?;
+        e.origin = attribution::origin(tx, &self.origins, fact, b)?;
         e.location.clone_from(&fact.location);
         if let Some(name) = self.durable.runners.get(&check.project) {
             b.charge(name.len())?;
@@ -136,11 +142,15 @@ impl Context<'_> {
                 e.runner = Some(name.clone());
             }
         }
-        if !failed && self.durable.flaky.as_object().is_none_or(|o| o.is_empty()) {
+        if !failed && self.durable.flaky.is_empty() {
             return Ok(());
         }
         let identity = check.identity();
-        e.flaky = self.durable.flaky.get(&identity).and_then(flaky);
+        e.flaky = self
+            .durable
+            .flaky
+            .get(&JsString::from(identity.as_str()))
+            .and_then(flaky);
         if let Some(note) = &e.flaky {
             let mut q = tx.prepare(
                 "SELECT run_id,outcome FROM results WHERE check_id=? AND key=? AND worktree_id=?",

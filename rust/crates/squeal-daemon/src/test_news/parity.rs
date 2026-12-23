@@ -116,6 +116,39 @@ fn reuse_is_tied_to_a_single_unmodified_snapshot() {
 }
 
 #[test]
+fn inherited_checks_share_one_read_of_their_peer() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    static PREPARED: AtomicUsize = AtomicUsize::new(0);
+    let (_tmp, _s, _writers, mut db, a, _) = fixture();
+    db.execute_batch(
+        "INSERT INTO worktrees(id,root,common_dir,is_main,registered_at) VALUES ('peer','/peer','/git',0,1);
+        CREATE TEMP TABLE n AS WITH RECURSIVE n(value) AS
+            (VALUES(2) UNION ALL SELECT value+1 FROM n WHERE value<40) SELECT value FROM n;
+        INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
+            SELECT value,'test','p','x.js','case '||value,0,1 FROM n;
+        INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+            SELECT 'w',value,'pass','stale' FROM n;
+        UPDATE known_states SET origin_kind='inherited',origin_worktree='peer';",
+    )
+    .unwrap();
+    db.authorizer(Some(|c: AuthContext<'_>| {
+        let root = AuthAction::Read {
+            table_name: "worktrees",
+            column_name: "root",
+        };
+        PREPARED.fetch_add(usize::from(c.action == root), Relaxed);
+        Authorization::Allow
+    }))
+    .unwrap();
+    let tx = db.transaction().unwrap();
+    let (_, read) = cache::scan(&tx, &a, None).unwrap();
+    assert_eq!(read.states.len(), 40);
+    // 40 facts name one peer.
+    assert_eq!(PREPARED.load(Relaxed), 1);
+}
+
+#[test]
 fn old_reader_cannot_repopulate_the_epoch_after_a_peer_commits() {
     let (_tmp, s, writers, mut db, a, _) = fixture();
     let writer = writers.writer(Main);
