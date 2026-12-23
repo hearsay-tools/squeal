@@ -120,6 +120,22 @@ impl Drop for Lane {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How far back the lane's next clock reads are set; the last one stays.
+    pub(super) static BACK: std::cell::RefCell<Vec<i64>> = const { std::cell::RefCell::new(vec![]) };
+}
+fn now() -> io::Result<i64> {
+    let at = epoch()?;
+    #[cfg(test)]
+    let at = BACK.with_borrow_mut(|b| match b.len() {
+        0 => at,
+        1 => at - b[0],
+        _ => at - b.remove(0),
+    });
+    Ok(at)
+}
+
 pub(super) struct Backend {
     pub pids: [squeal_lint::provider::LivePid; 2],
     pub kind: StoreKind,
@@ -162,7 +178,7 @@ impl Backend {
                     && !self.stale()
                     && (self.permits.as_ref()).is_some_and(|p| p.renewing(generation));
                 let due = slot.status.wake_at.map(|at| {
-                    let ms = at.saturating_sub(epoch().unwrap_or(at));
+                    let ms = at.saturating_sub(now().unwrap_or(at));
                     Duration::from_millis(ms.max(0) as u64)
                 });
                 if due == Some(Duration::ZERO) {
@@ -174,10 +190,18 @@ impl Backend {
                     true => Some(due.map_or(permits::RENEW, |d| d.min(permits::RENEW))),
                     false => due,
                 };
-                slot = match timeout {
-                    Some(t) => self.shared.wake.wait_timeout(slot, t).unwrap().0,
-                    None => self.shared.wake.wait(slot).unwrap(),
+                let timed_out;
+                (slot, timed_out) = match timeout {
+                    Some(t) => {
+                        let (slot, wait) = self.shared.wake.wait_timeout(slot, t).unwrap();
+                        (slot, wait.timed_out())
+                    }
+                    None => (self.shared.wake.wait(slot).unwrap(), false),
                 };
+                // It waited this long, also when the clock was set back.
+                if timed_out && timeout == due {
+                    slot.status.wake_at = slot.status.wake_at.map(|_| 0);
+                }
                 if renewing
                     && !slot.stopped
                     && slot.next.is_none()

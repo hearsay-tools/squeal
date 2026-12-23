@@ -22,6 +22,23 @@ impl Consumer for Probe {
     }
 }
 
+/// Asks for one wake 200 ms ahead. The clock goes back an hour meanwhile.
+struct Sleeper(Sender<(u64, bool)>);
+impl Consumer for Sleeper {
+    fn run(&mut self, db: &Arc<Backend>, _: &Input) -> io::Result<Progress> {
+        let first = lane::BACK.with_borrow(Vec::is_empty);
+        let _ = self.0.send((db.generation(), first));
+        if !first {
+            return Ok(Progress::default());
+        }
+        lane::BACK.set(vec![0, 3_600_000]);
+        Ok(Progress {
+            wake_at: Some(epoch()? + 200),
+            ..Default::default()
+        })
+    }
+}
+
 struct Fixture {
     host: Host,
     lane: Option<Lane>,
@@ -33,6 +50,11 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
+        Self::with(|go, out| Box::new(Probe { go, out }))
+    }
+    fn with(
+        make: impl FnOnce(Receiver<()>, Sender<(u64, bool)>) -> Box<dyn Consumer> + Send + 'static,
+    ) -> Self {
         let host = Host::new(2);
         let (admission, permits) = host.lint();
         let tmp = tempfile::tempdir().unwrap();
@@ -84,7 +106,7 @@ impl Fixture {
         };
         let (go, rx) = channel();
         let (tx, out) = channel();
-        let join = thread::spawn(move || Arc::new(db).drive(Box::new(Probe { go: rx, out: tx })));
+        let join = thread::spawn(move || Arc::new(db).drive(make(rx, tx)));
         Self {
             host,
             lane: Some(Lane {
@@ -120,6 +142,16 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         self.go.take();
         self.lane.take();
+    }
+}
+
+#[test]
+fn a_clock_set_back_does_not_make_a_wake_later() {
+    let f = Fixture::with(|_, out| Box::new(Sleeper(out)));
+    f.lane().replace(Some(f.input.clone()));
+    for first in [true, false] {
+        let pass = f.out.recv_timeout(Duration::from_secs(5));
+        assert_eq!(pass, Ok((1, first)));
     }
 }
 
