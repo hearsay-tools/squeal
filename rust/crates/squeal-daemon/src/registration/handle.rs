@@ -49,6 +49,12 @@ pub(super) enum Command {
     Run(Vec<TestFileRef>, u32),
     Explicit(crate::socket::Explicit),
 }
+impl Command {
+    /// A hook's bounded read, and its comparison before the answer leaves.
+    pub fn hook(&self) -> bool {
+        matches!(self, Self::Fresh | Self::Confirm { .. })
+    }
+}
 pub(super) struct Call {
     pub command: Command,
     pub deadline: Instant,

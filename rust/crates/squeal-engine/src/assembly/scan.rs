@@ -36,6 +36,7 @@ pub(super) struct Scan {
     pub producers: Vec<(String, Producer)>,
     pub closures: Vec<Closure>,
     pub incomplete: HashMap<TestFileRef, String>,
+    moved: bool,
 }
 #[derive(Default)]
 enum Call {
@@ -86,6 +87,12 @@ impl Scan {
     pub fn part(&self) -> usize {
         self.part
     }
+    /// A lane named other files or another environment than the publication
+    /// holds, or there is nothing to compare its answer with. Known before
+    /// the walks that follow it.
+    pub fn moved(&self) -> bool {
+        self.moved || matches!(&self.call, Call::Routed(d) if d.moved())
+    }
 
     /// A complete list, environment and every closure, including unchanged files.
     pub fn poll(
@@ -127,7 +134,10 @@ impl Scan {
                     Call::Routed(reply) => {
                         let result = match reply.try_take() {
                             None => return Ok(progress),
-                            Some(Ok(result)) => result,
+                            Some(Ok(result)) => {
+                                self.moved |= reply.moved();
+                                result
+                            }
                             Some(Err((error, reason))) => {
                                 let outage =
                                     reason.as_ref().is_some_and(|r| r["kind"] == "not-planned");
@@ -288,6 +298,8 @@ impl Scan {
                             return Ok(Poll::Progressed);
                         }
                         self.files = std::mem::take(&mut cache.files).into();
+                    } else {
+                        self.moved = true;
                     }
                     for env in envs {
                         if env.runner.runner_version == "unavailable"

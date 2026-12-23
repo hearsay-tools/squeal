@@ -22,9 +22,11 @@ mod remote;
 mod run;
 pub use remote::heals;
 mod scan;
+mod standing;
 mod status;
 mod writer;
 pub use run::PendingRun;
+pub use standing::Standing;
 pub use status::{Control, FileDetailView, FileStatus, FileView, Status, StatusView};
 
 use crate::{
@@ -185,6 +187,8 @@ pub struct WorktreeEngine {
     publishing: Option<Inventory>,
     token: u64,
     withdrawals: u64,
+    /// `withdrawals` at the last publication, until its keys are in doubt.
+    stands: Option<u64>,
     sequence: u64,
     reschedule: HashSet<FileId>,
     now: u64,
@@ -293,6 +297,7 @@ impl WorktreeEngine {
             publishing: None,
             token: 0,
             withdrawals: 0,
+            stands: None,
             sequence: 0,
             reschedule: HashSet::new(),
             now,

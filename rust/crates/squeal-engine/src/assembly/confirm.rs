@@ -96,7 +96,7 @@ impl WorktreeEngine {
             return Err(io::ErrorKind::TimedOut.into());
         }
         let control = self.control();
-        if !control.ready || control.quiet {
+        if !self.comparable() || control.quiet {
             self.abandon_confirmation();
             return Ok(Some(false));
         }
@@ -109,6 +109,10 @@ impl WorktreeEngine {
             }
         }
         result
+    }
+    fn comparable(&self) -> bool {
+        let c = self.control();
+        c.ready || c.standing == Standing::Yes
     }
     fn compare(&mut self, at: i64, end: Instant) -> io::Result<Option<bool>> {
         let Some(current) = self.producers_current(Some(end))? else {
@@ -156,7 +160,7 @@ impl WorktreeEngine {
             if Instant::now() >= end {
                 return Err(io::ErrorKind::TimedOut.into());
             }
-            return Ok(Some(self.control().ready));
+            return Ok(Some(self.comparable()));
         }
         self.pass = Some(check);
         self.submit()?;

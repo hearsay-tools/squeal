@@ -168,6 +168,10 @@ impl Part {
                 .all(|((env, id), (e, i))| id == i && same_environment(env, e))
     }
 
+    pub(in crate::assembly) fn lists(&self, files: &[TestFileRef]) -> bool {
+        self.files == files
+    }
+
     pub(in crate::assembly) fn take(&mut self, file: &TestFileRef) -> Option<Closure> {
         self.closures.remove(file)
     }

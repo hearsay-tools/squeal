@@ -21,6 +21,7 @@ require("node:readline")
 // (not `start`) unanswered until the file goes, at most 3 s, so a test can
 // write `widths-next` first. The test owns when it arms the gate.
 function gated(call) {
+  if (side === "there" && fs.existsSync(`hold-${call.m}`)) return hold(call);
   if (side !== "here" || call.m === "start" || !fs.existsSync("hold-here")) return false;
   fs.appendFileSync("calls", `${process.pid} gated ${call.m}\n`);
   const end = Date.now() + 3000;
@@ -29,6 +30,16 @@ function gated(call) {
     if (fs.existsSync("hold-here") && !expired) return;
     if (expired) fs.appendFileSync("calls", `${process.pid} gate expired\n`);
     fs.rmSync("hold-here", { force: true });
+    clearInterval(poll);
+    handle(call);
+  }, 5);
+  return true;
+}
+// 032-525: `hold-<call>` holds this lane's answer until the file goes.
+function hold(call) {
+  fs.appendFileSync("calls", `held ${call.m}\n`);
+  const poll = setInterval(() => {
+    if (fs.existsSync(`hold-${call.m}`)) return;
     clearInterval(poll);
     handle(call);
   }, 5);
@@ -153,14 +164,21 @@ function run(a, reply, log, id) {
   // `notRepo`: these files fail on the destination as outside Git (032-386).
   const notGit = "fatal: not a git repository (or any of the parent directories): .git";
   const outside = (path) => side === "there" && (config.notRepo ?? []).includes(path);
+  // 032-525: these paths fail, for as long as the file `fails` names them.
+  const failing = fs.existsSync("fails") ? fs.readFileSync("fails", "utf8").split("\n") : [];
+  const fails = (path) => side === "there" && failing.includes(path);
   const results = files.map(({ path }) => ({
     check: { kind: "test", project, testPath: path, fullName: "works" },
     outcome:
-      outside(path) || (runner === "pytest" && installedDependencies === "different")
+      fails(path) || outside(path) || (runner === "pytest" && installedDependencies === "different")
         ? "fail"
         : "pass",
     durationMs: 1,
-    errors: outside(path) ? [{ message: notGit }] : [],
+    errors: outside(path)
+      ? [{ message: notGit }]
+      : fails(path)
+        ? [{ name: "Error", message: "scripted failure", location: null }]
+        : [],
     location: null,
   }));
   const proof = { ...opts.expected };
@@ -177,6 +195,10 @@ function run(a, reply, log, id) {
   // 032-523: every file lists these directories.
   for (const testFile of config.list ? files : [])
     observed.push({ testFile, paths: [], ...config.list });
+  // 032-525: what the lane's runner read before any test file.
+  const environmentObserved = fs.existsSync("startup")
+    ? [{ project: files[0].project, paths: [fs.readFileSync("startup", "utf8")] }]
+    : undefined;
   const record = require("node:zlib")
     .deflateRawSync(
       JSON.stringify({
@@ -196,6 +218,7 @@ function run(a, reply, log, id) {
     failure: null,
     proof,
     observed,
+    environmentObserved,
     unsynced,
     coverage,
   });

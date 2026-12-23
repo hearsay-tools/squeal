@@ -133,9 +133,13 @@ impl WorktreeEngine {
         let learned = Value::Object(evidence);
         // Merge with the same monotone sets as a peer update. Unlike loading
         // a seed, a repeated observation must not expire the published index.
+        let startup = self.keying.startup_inputs();
         let grew = self
             .keying
             .merge_shared(&mut self.ledger, |_| true, Some(&learned), &[])?;
+        if self.keying.startup_inputs() != startup {
+            self.stands = None; // an input of every file, not only of this run's
+        }
         f.learned = Some(learned);
         self.outcomes.own_scratch(f.sequence, scratch);
         if grew && self.state == State::Ready {

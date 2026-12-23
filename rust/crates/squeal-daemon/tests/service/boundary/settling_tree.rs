@@ -1,0 +1,270 @@
+//! A worktree with a scripted lane and one agent session (`settling`).
+use super::*;
+use std::path::{Path, PathBuf};
+
+pub const FILES: [&str; 4] = ["a.test.mjs", "b.test.mjs", "c.test.mjs", "d.test.mjs"];
+pub const FAILED: &str = "PASS -> FAIL";
+pub const FIXED: &str = "FAIL -> PASS";
+
+/// One worktree with a lane and a consumer of its own.
+pub struct Tree {
+    pub root: PathBuf,
+    pub home: PathBuf,
+    pub id: String,
+    pub session: String,
+}
+
+pub fn write(path: &Path, value: Value) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, squeal_json::to_string(&value)).unwrap();
+}
+
+pub fn json(text: &str) -> Value {
+    squeal_json::parse(text).unwrap()
+}
+
+/// A lane that runs nothing by itself, except for an edited test file.
+pub fn lane(s: &mut crate::socket::Settings, home: PathBuf, peer: Value) {
+    // A pool names the main checkout, for each of its worktrees.
+    let main = home.parent().unwrap().join("repo");
+    use std::os::unix::fs::PermissionsExt;
+    fs::create_dir_all(&home).unwrap();
+    s.home = home.clone();
+    s.node = std::env::var_os("SQUEAL_NODE").unwrap().into();
+    s.bundle = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../plugins/claude-code/dist/cli/squeal.mjs"
+    )
+    .into();
+    fs::write(
+        home.join("ssh"),
+        "#!/bin/sh\ncd \"$HOME\"\nfor cmd; do :; done\ncase \"$cmd\" in\n *\" runner-host \"*) exec node peer.cjs;;\n *) PATH=\"$PATH:/bin:/usr/bin\" exec sh -c \"$cmd\";;\nesac\n",
+    )
+    .unwrap();
+    fs::set_permissions(home.join("ssh"), fs::Permissions::from_mode(0o755)).unwrap();
+    let path = squeal_worktree::path_first(&s.node, None).unwrap();
+    let path = squeal_worktree::path_first(&home.join("ssh"), Some(&path)).unwrap();
+    s.env.insert("PATH".into(), path);
+    s.env.insert("HOME".into(), home.clone().into());
+    let source = include_str!("../../../../squeal-engine/tests/assembly/remote/peer.cjs");
+    fs::write(home.join("peer.cjs"), source).unwrap();
+    write(&home.join("peer.json"), peer);
+    let pool = json(
+        r#"{"target":"fake","start":"eager","runners":"all","lanes":"all","planning":"remote",
+        "environmentMode":"remote-key","coverage":"off","whenLost":"not-run",
+        "diskCheck":{"enabled":false}}"#,
+    );
+    let pools =
+        squeal_json::object! {"repositories"=>squeal_json::object!{main.to_str().unwrap()=>pool}};
+    write(&home.join(".config/squeal/pools.json"), pools);
+}
+
+pub fn peer_config() -> Value {
+    json(
+        r#"{"files":["a.test.mjs","b.test.mjs","c.test.mjs","d.test.mjs"],"trace":true,"imports":true}"#,
+    )
+}
+
+pub fn files(root: &Path) {
+    fs::create_dir_all(root.join("node_modules")).unwrap();
+    fs::write(
+        root.join("squeal.config.json"),
+        r#"{"checks":[{"name":"suite","runner":"nodeTest","at":"edit"}],
+        "nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],
+        "baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false}}"#,
+    )
+    .unwrap();
+    for name in FILES {
+        fs::write(root.join(name), PASS).unwrap();
+    }
+}
+
+pub fn start(peer: Value) -> (Fixture, Tree) {
+    let mut f = Fixture::new();
+    let root = f.settings.root.clone();
+    let home = root.parent().unwrap().join("lane");
+    files(&root);
+    lane(&mut f.settings, home.clone(), peer);
+    let id = f.register();
+    let session = "s".into();
+    let t = Tree {
+        root,
+        home,
+        id,
+        session,
+    };
+    t.introduce(&f);
+    (f, t)
+}
+
+// A lane that still holds an answer would hold the service's retirement too.
+impl Drop for Tree {
+    fn drop(&mut self) {
+        for call in ["testFiles", "closure"] {
+            let _ = fs::remove_file(self.home.join(format!("hold-{call}")));
+        }
+    }
+}
+
+impl Tree {
+    pub fn status(&self, f: &Fixture) -> Value {
+        let request = Request::Status {
+            root: self.root.clone(),
+            registration: self.id.clone(),
+            files: true,
+        };
+        f.service.dispatch(request, end()).unwrap()
+    }
+
+    pub fn settled(&self, f: &Fixture, name: &str, outcome: &str) {
+        wait(|| {
+            let v = self.status(f);
+            let o = &v["observation"];
+            let file = v["files"]
+                .as_array()
+                .and_then(|r| r.iter().find(|r| r["path"] == name));
+            o["ready"].as_bool() == Some(true)
+                && o["running"].as_bool() == Some(false)
+                && file.is_some_and(|r| {
+                    r["current"].as_bool() == Some(true)
+                        && r["known"]["fail"].as_i64() == Some((outcome == "fail").into())
+                })
+        });
+    }
+
+    pub fn request(&self, f: &Fixture, name: &str) {
+        // Busy for a moment after a settlement or a peer's publication.
+        wait(|| {
+            let request = Request::Run {
+                root: self.root.clone(),
+                registration: self.id.clone(),
+                files: vec![TestFileRef::new("app", name)],
+                promote_ms: 5000,
+            };
+            match f.service.dispatch(request, end()) {
+                Err(Refusal::Busy) => false,
+                reply => reply.is_ok() || panic!("{reply:?}"),
+            }
+        });
+    }
+
+    /// `a` passes, and the consumer has heard so.
+    pub fn introduce(&self, f: &Fixture) {
+        wait(|| self.status(f)["observation"]["ready"].as_bool() == Some(true));
+        self.request(f, "a.test.mjs");
+        self.settled(f, "a.test.mjs", "pass");
+        let mut hook = event(
+            Harness::ClaudeCode,
+            "main",
+            None,
+            Event::Prompt { interactive: true },
+        );
+        hook.session = self.session.as_str().into();
+        let Ok(Reply::Answer {
+            report: Some(report),
+            ..
+        }) = self.hook(f, &hook)
+        else {
+            panic!("expected the primer")
+        };
+        self.accept(f, &hook, report);
+    }
+
+    pub fn hook(&self, f: &Fixture, hook: &Hook) -> Result<Reply, Refusal> {
+        let request = Request::Hook {
+            registration: self.id.clone(),
+            root: self.root.clone(),
+            hook: Hook::decode(&hook.encode().unwrap()).unwrap(),
+        };
+        // The shipping budget of one hook.
+        let v = f
+            .service
+            .dispatch(request, Instant::now() + Duration::from_millis(1800))?;
+        Ok(Reply::decode(&v).unwrap())
+    }
+
+    pub fn accept(&self, f: &Fixture, hook: &Hook, report: ReportId) {
+        let vote = Hook {
+            action: Action::Verdict {
+                report,
+                accepted: true,
+            },
+            ..hook.clone()
+        };
+        self.hook(f, &vote).unwrap();
+    }
+
+    /// What one batch told, and the agent took. None for a silent or a cut one.
+    pub fn batch(&self, f: &Fixture) -> Result<Option<String>, Refusal> {
+        let tool = Event::PostToolBatch { edited: false };
+        let mut hook = event(Harness::ClaudeCode, "main", None, tool);
+        hook.session = self.session.as_str().into();
+        let Reply::Answer { answer, report, .. } = self.hook(f, &hook)? else {
+            panic!("expected an answer")
+        };
+        if let Some(report) = report {
+            self.accept(f, &hook, report);
+        }
+        Ok(match answer {
+            Answer::Context(text) => Some(text.as_str().unwrap().into()),
+            _ => None,
+        })
+    }
+
+    /// Cut or silent, but never the failure of a file whose proof moved.
+    #[track_caller]
+    pub fn untold(&self, f: &Fixture) {
+        if let Ok(Some(text)) = self.batch(f) {
+            assert!(!text.contains(FAILED), "{text}");
+        }
+    }
+
+    #[track_caller]
+    pub fn silent(&self, f: &Fixture) {
+        assert_eq!(self.batch(f), Ok(None));
+    }
+
+    /// Edits `name`; the lane then runs it to `outcome` and settles.
+    pub fn edit(&self, f: &Fixture, name: &str, text: &str, outcome: &str) {
+        let fails = if outcome == "fail" { name } else { "" };
+        fs::write(self.home.join("fails"), fails).unwrap();
+        let revision = || self.status(f)["observation"]["revision"].as_i64();
+        let before = revision();
+        fs::write(self.root.join(name), format!("{PASS}// {text}")).unwrap();
+        wait(|| revision() > before);
+        self.settled(f, name, outcome);
+    }
+
+    pub fn held(&self, call: &str) -> usize {
+        let calls = fs::read_to_string(self.home.join("calls")).unwrap_or_default();
+        let held = format!("held {call}");
+        calls.lines().filter(|l| *l == held).count()
+    }
+
+    pub fn hold(&self, call: &str) {
+        fs::write(self.home.join(format!("hold-{call}")), "").unwrap();
+    }
+
+    pub fn release(&self, call: &str) {
+        fs::remove_file(self.home.join(format!("hold-{call}"))).unwrap();
+    }
+
+    /// Runs `name` and keeps its end unsettled: the lane is asked for its
+    /// files again and does not answer.
+    pub fn window(&self, f: &Fixture, name: &str) {
+        let before = self.held("testFiles");
+        self.hold("testFiles");
+        self.request(f, name);
+        wait(|| self.held("testFiles") > before);
+        let o = self.status(f)["observation"].clone();
+        assert_eq!(o["running"].as_bool(), Some(true));
+        assert_eq!(o["executing"].as_bool(), Some(false));
+    }
+}
+
+#[track_caller]
+pub fn told(news: Result<Option<String>, Refusal>, change: &str, file: &str) -> String {
+    let text = news.unwrap().expect("the batch told nothing");
+    assert!(text.contains(change) && text.contains(file), "{text}");
+    text
+}

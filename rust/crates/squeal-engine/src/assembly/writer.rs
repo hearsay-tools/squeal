@@ -188,6 +188,7 @@ impl WorktreeEngine {
             }
             next.index.as_mut().unwrap().release_closures();
             self.publish(next)?;
+            self.stands = Some(self.withdrawals);
             self.keying.ack_globs();
             // The host can be lost while this inventory was on the writer queue.
             if self.restart || self.state == State::Dirty {

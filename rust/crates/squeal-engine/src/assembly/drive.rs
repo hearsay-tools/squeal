@@ -64,6 +64,7 @@ impl WorktreeEngine {
     }
     fn retry_discovery(&mut self) -> u64 {
         self.keying.invalidate();
+        self.stands = None;
         self.scan = Scan::default();
         self.state = State::Dirty;
         self.watch.request_reconcile();
@@ -73,6 +74,7 @@ impl WorktreeEngine {
     pub(super) fn loss(&mut self, message: String) {
         self.last_loss = Some(message);
         self.restart = true;
+        self.stands = None;
         for f in self.flight.iter_mut().chain(&mut self.sibling) {
             f.bar_all = true;
         }
@@ -372,6 +374,7 @@ impl WorktreeEngine {
             return Ok(());
         }
         if reload {
+            self.stands = None;
             self.remote.prepared.clear();
             if next.loaded.policy.get("remote").unwrap()["allowed"] == Value::Bool(false)
                 && let Some(remote) = self.remote.handle.take()

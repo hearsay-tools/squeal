@@ -186,6 +186,11 @@ impl Keying {
         Ok(())
     }
 
+    /// Startup sets only grow, so an equal count is the same set.
+    pub(crate) fn startup_inputs(&self) -> usize {
+        self.observed.startup.values().map(BTreeSet::len).sum()
+    }
+
     /// Local growth since seed or inventory ack. Resolve before leaving this registration.
     pub fn glob_delta(&self, ledger: &Ledger) -> io::Result<Vec<GlobListings>> {
         let mut rows = vec![];

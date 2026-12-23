@@ -1,4 +1,4 @@
-use squeal_engine::assembly::Control;
+use squeal_engine::assembly::{Control, Standing};
 use squeal_scheduler::Ask;
 
 /// Last observed control data. Readiness is not a verdict or a freshness claim.
@@ -7,6 +7,8 @@ pub struct Observation {
     pub at_ms: u64,
     pub revision: i64,
     pub ready: bool,
+    /// Not ready, but a hook read can still compare its last publication.
+    pub stands: bool,
     pub quiet: bool,
     pub running: bool,
     pub executing: bool,
@@ -42,6 +44,7 @@ impl Counters {
             at_ms,
             revision: c.revision,
             ready: c.ready,
+            stands: c.standing != Standing::No,
             quiet: c.quiet,
             running: c.running,
             executing: c.executing,

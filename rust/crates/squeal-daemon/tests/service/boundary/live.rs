@@ -265,5 +265,8 @@ mod history_news;
 #[path = "post_edit.rs"]
 mod post_edit;
 
+#[path = "settling.rs"]
+mod settling;
+
 #[path = "reread.rs"]
 mod reread;

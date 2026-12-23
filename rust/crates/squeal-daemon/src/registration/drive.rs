@@ -437,7 +437,11 @@ impl Driver {
 
     fn snapshot(&self, e: &WorktreeEngine, pool: &Pool, call: &Call) -> Response {
         let files = matches!(call.command, Command::Status | Command::Refresh(true));
-        let view = e.status_view();
+        let view = if call.command.hook() {
+            e.hook_view()
+        } else {
+            e.status_view()
+        };
         if matches!(
             call.command,
             Command::Evidence | Command::Fresh | Command::Confirm { .. } | Command::Inspect
