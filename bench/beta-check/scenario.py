@@ -178,5 +178,8 @@ def cli_reference(tag, w):
 def no_unsaved(tag, w, since=0, required=True):
     since = max(since, STARTED if opt.store else 0)     # not the runs that came with the store
     with step(f'{tag} every file a run selected has a saved result', required):
-        bad = unsaved(w, since)
+        # The tests an edit reaches indirectly run after 120 s without an edit. Their old pass is shown as stale until then.
+        end = now() + 200; bad = unsaved(w, since)
+        while any("'stale'" in x or 'pending None' not in x for x in bad) and now() < end:
+            sleep(15); bad = unsaved(w, since)
         check(not bad, f'{len(bad)} without a result: ' + ', '.join(x.split(' key ')[0] for x in bad))
