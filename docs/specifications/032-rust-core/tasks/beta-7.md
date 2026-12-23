@@ -5102,6 +5102,10 @@ private material 51286848970 passed. Rust 51286848979 passed on Linux and failed
 three known tests. Main before it: parity 51286295022 failed once in row 543 and passed on attempt 2; Rust
 51286294938 failed on macOS in the known tests and on Linux x64 in row 544.
 
+**Beta.21 to beta.24 landed 2026-12-23 20:41Z**: `1a36516da7` (`cand/land-beta.24`).
+[Review](../reviews/land-beta-24.md) PASS. CI 51428787415, parity 51428787573, packages 51428787317 and private
+material 51428787291 passed; Rust 51428787516 passed on Linux, macOS was still running.
+
 Promised to @1773 (2026-12-23): `87eefd7607` (032-526) and `46418d50a3` (011-500) land with the
 beta line; then archive rows 011-500 and 032-526 together. Reviews: 011-core `wave-161-r3.md`, PASS.
 
@@ -5119,3 +5123,75 @@ version 0.1.812, plugins identical to main. [Review](../reviews/land-beta-8.md):
 FAIL on one finding, the idle alert that review 9 saw missing once (B2, rows
 510 and 514). Decision 73344 accepted it for the beta and excluded main. The
 human decides. [Round 2](../reviews/land-beta-8.md#round-2): PASS for the test repair alone.
+
+## 547. A long `squeal run` ends after 30 seconds
+
+`squeal run` and `squeal run --all` ended with "the deadline passed before the daemon answered the request" after 30 s, whatever `--wait` said. Not in beta.21 to beta.24; their notes name it.
+
+Done when: `squeal run --wait` waits as long as it was told, also in a repository with thousands of test files.
+
+## 548. Listing a large repository again takes minutes
+
+An edit during a listing started the runners again, and a remote lane listed one test file per round trip.
+
+Done when: a second edit continues the listing, and a remote lane is asked for 16 test files at once.
+
+## 549. A tool hook reads the whole worktree each time
+
+With 46,000 checks a tool hook used most of its 1.8 s to compare the worktree with the recorded results.
+
+Done when: a hook reuses what the last one read. After a prompt an idle waiter takes over again.
+
+## 550. Every run lists all test files again
+
+The engine dropped all import walks after most runs. It now keeps them until something they depend on changes, and packs them while the worktree is quiet. The first candidate, `5cee533c6b`, failed the used-store check on row 555 and could time out on the first edit after a pause; both are repaired in the published one.
+
+Done when: a run, a pause, a status request or a file saved without a change costs no new listing.
+
+## 551. Remote test batches run one at a time
+
+One remote batch costs 11 to 17 s, and the Rust engine ran one at a time where the stable runs four or five. Scripted peer, 24 files: all results after 3.7 s instead of 15.7 s (12 Vitest and 12 node:test files), 7.4 s instead of 26.7 s (24 node:test files), no change for 24 Vitest files.
+
+Done when: on a remote machine several batches of one worktree run at once, up to `runner.tierSize`, and an edit starts beside them. Local worktrees keep one batch per lane until row 556.
+
+## 552. Judging coverage reads every record again
+
+With 2,500 test files and 570 modules, one judgement after a batch of 4 tests takes 26 to 44 s of CPU, mostly to decode the same records again. A first try let the judgement rest between batches (460 instead of 995 CPU seconds over 44 batches, one run each). [Review](../reviews/beta-26.md) round 1 failed it: during the rest `squeal code` showed an old pass as current. Dropped.
+
+Done when: one judgement costs what changed since the last one. No reader ever sees an older verdict than today without a reason.
+
+## 553. A remote edit is not cut to its own tests
+
+The lane answered which tests an edit reached, and the engine dropped the answer. All 92 files of one edit were urgent, in some 23 batches, and the next save waited behind them.
+
+Done when: with remote runners the edited test, its namesake and the closest tests run first; the rest is catch-up, as on the local host.
+
+## 554. Publishing an inventory costs the size of the repository
+
+With 2,500 files and 570 modules a publication cost the engine about 190 ms and the store writer about 170 ms, also when nothing had changed. Now 16 to 20 ms and 5 ms; after an edit of one test 11 to 13 ms and 16 to 18 ms. Left: two worktrees that publish in turn take over each other's lists (about 80 ms), and results that add reads classify everything again. Note of the review: the journal's kept connection trusts `data_version`, so a file overwritten in place under a live daemon is seen only at the next full read; write this assumption into the journal NOTES.
+
+Done when: after an edit of one test the daemon writes only what moved.
+
+## 555. A rollback stops when a session reads the store
+
+`install.sh` flushed the stores with no wait after it had stopped the daemons. One hook or `squeal status` that was reading at that moment made it stop with "busy store". Nothing was switched, and a second try worked. All betas since 2026-12-19 have it; the used-store check of beta.24 found it.
+
+Done when: the install script waits up to 5 s for a reader before it flushes the stores.
+
+## 556. The production daemon has no host-wide limit
+
+`service/mod.rs` gives each clone its own slots (CPUs minus one). The pool that clones share exists (`host_pool`), but only tests use it. So two active clones can take twice the CPUs.
+
+Done when: background tests of all clones on one computer share one pool, with `hostSlots` and the ceiling of 75 % of the CPUs, as in the stable. Then local worktrees may run batches side by side too.
+
+## 557. The full status report takes over a minute
+
+On the copy of a used store it took 62 to 90 s, the stable 10 to 14 s (used-store check of beta.24). The cause is not known; profile it first.
+
+Done when: `squeal status --full` takes no longer than the stable on the same store.
+
+## 558. Tests that fail on a busy computer
+
+`host-nice.test.ts` lines 475 and 647 read a file that is still being written; `pi-silence.test.ts:91`; `status_at::live::live_parity_and_stop`; `code_gate::measures_uncached_node_test_and_reports_missing_loader`; `daemon::restart::a_first_scan_is_a_baseline_not_an_edit`. All failed on 2026-12-23 in CI or beside other work, on code they do not test, and passed alone.
+
+Done when: each named test waits for its event and passes 100 times beside other work.
