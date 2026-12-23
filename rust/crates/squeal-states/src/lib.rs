@@ -52,6 +52,7 @@ use squeal_store::{Snapshot, StoreError};
 pub use claims::claimant_of;
 pub use commit::commit_line;
 pub use failures::{ScratchFailures, Witness, known_failure, known_failures};
+pub use group_lane::group_lane;
 pub use holds::read_holds;
 pub use input::{
     DaemonView, Group, HarnessProcess, HeldPermit, HostLoad, Inputs, PolicyView, Probes, SlowFacts,
@@ -146,6 +147,8 @@ pub fn states_sections(
         header: &header.json,
         runs: &runs,
         started_at: live_started,
+        // A native daemon records no start here and clears its own row.
+        pool_since: live_started.or(inputs.daemon.alive().then_some(0)),
         holds: &holds,
         slow_slot: slow_slot.as_ref(),
         retries: &retries,

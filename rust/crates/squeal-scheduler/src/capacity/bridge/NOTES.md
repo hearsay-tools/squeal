@@ -72,7 +72,9 @@ the root's mark is not held past the incarnation; the clone's own
 ## Answers
 
 - **Pending** (no answer yet) is not a refusal. `Grant { wait: true }`:
-  the planner starts nothing on that ask and retries at 25 ms. A named
+  the planner starts nothing on that ask and retries at 25 ms. No slow
+  file passes it either: a requested one needs no grant, so it would run
+  before the fast files of the same `run --all` (`plan.rs`, `step`). A named
   batch therefore waits for the first answer and then takes a checkpoint
   lease; only a real `Answer::Busy` gives its edit-sized `Unleased`
   exception (`width.rs`, `batch`).

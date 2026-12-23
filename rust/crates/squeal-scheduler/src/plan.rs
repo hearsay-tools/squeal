@@ -213,9 +213,18 @@ impl Scheduler {
         for entry in self.pending().filter(|e| e.ready_at > now) {
             wake.at(entry.ready_at);
         }
-        let next = self
-            .fast(now, &mut grant, &mut wake, None)
-            .or_else(|| self.slow(now, &mut grant, &mut wake));
+        // The pool's first answer is on its way: nothing behind may pass, and
+        // a slow file that needs no grant would run first.
+        let mut waiting = false;
+        let mut asks = |ask| {
+            let offer = grant(ask);
+            waiting |= offer.is_some_and(|g| g.wait);
+            offer
+        };
+        let mut next = self.fast(now, &mut asks, &mut wake, None);
+        if next.is_none() && !waiting {
+            next = self.slow(now, &mut grant, &mut wake);
+        }
         match next {
             Some(candidate) => Step::Start(self.begin(now, candidate, false)),
             None => Step::Idle(wake.0),
