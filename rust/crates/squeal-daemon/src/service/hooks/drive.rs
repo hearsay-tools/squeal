@@ -171,6 +171,26 @@ impl<'a> Live<'a> {
         plan: hook_read::Plan<'_>,
         decide: impl FnOnce(hook_read::Step<'_>, Option<i64>) -> io::Result<T>,
     ) -> Result<T> {
+        self.project_or(
+            harness,
+            prepare,
+            mode,
+            plan,
+            crate::service::unavailable,
+            decide,
+        )
+    }
+
+    /// As `project`, for a caller that tells moved evidence from a loss.
+    fn project_or<T, E: From<Refusal>>(
+        &self,
+        harness: Harness,
+        prepare: &Prepare,
+        mode: hook_read::Mode<'_>,
+        plan: hook_read::Plan<'_>,
+        refuse: fn(io::Error) -> E,
+        decide: impl FnOnce(hook_read::Step<'_>, Option<i64>) -> io::Result<T>,
+    ) -> std::result::Result<T, E> {
         let (consumer, receipt) = self.pins.as_ref().ok_or(Refusal::Conflict)?;
         let request = hook_read::Request {
             pin: consumer,
@@ -187,7 +207,7 @@ impl<'a> Live<'a> {
             request,
             mode,
             plan,
-            crate::service::unavailable,
+            refuse,
             #[cfg(test)]
             None,
             |view, _, started| decide(view, started),
@@ -197,15 +217,15 @@ impl<'a> Live<'a> {
 
 // Fast needs the mutable call back for settlement, but only after SQL ends.
 // Carry the start stamp sampled after Fresh through that same projection.
-fn project_with<'a, T, C: std::ops::Deref<Target = Live<'a>>>(
+fn project_with<'a, T, E: From<Refusal>, C: std::ops::Deref<Target = Live<'a>>>(
     ctx: C,
     request: hook_read::Request<'_>,
     mode: hook_read::Mode<'_>,
     plan: hook_read::Plan<'_>,
-    refuse: fn(io::Error) -> Refusal,
+    refuse: fn(io::Error) -> E,
     #[cfg(test)] history: Option<bool>,
     decide: impl FnOnce(hook_read::Step<'_>, C, Option<i64>) -> io::Result<T>,
-) -> Result<T> {
+) -> std::result::Result<T, E> {
     let scratch = ctx.scratch;
     request
         .observe_with(
@@ -228,6 +248,7 @@ fn project_with<'a, T, C: std::ops::Deref<Target = Live<'a>>>(
             |cut, (ctx, started)| decide(cut, ctx, started),
         )
         .map_err(refuse)?
+        .map_err(E::from)
 }
 
 fn observe<T>(

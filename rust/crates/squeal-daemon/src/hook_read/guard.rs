@@ -102,8 +102,8 @@ impl Step<'_> {
     pub fn recheck(&self) -> io::Result<()> {
         match self.movement()? {
             None => Ok(()),
-            Some(Movement::Inspection) => Err(io::Error::other("inspection changed")),
-            Some(Movement::Main) => Err(io::Error::other("main evidence changed")),
+            Some(Movement::Inspection) => Err(io::Error::other(Moved("inspection changed"))),
+            Some(Movement::Main) => Err(io::Error::other(Moved("main evidence changed"))),
         }
     }
 
