@@ -38,6 +38,12 @@ impl Family {
             .find_map(|f| key.strip_prefix(f.prefix()).map(|project| (f, project)))
     }
 
+    /// What runs read. The engine keeps a name here that it cannot use out of
+    /// the closure (032-546), so it fails neither a load nor a merge.
+    fn any_name(self) -> bool {
+        matches!(self, Reads | Direct | Modules)
+    }
+
     pub fn decode(self, raw: &str) -> io::Result<Entries> {
         let parsed = parse(raw).map_err(io::Error::other)?;
         let mut table = PathTable::default();
@@ -46,8 +52,9 @@ impl Family {
             for item in array(items)? {
                 let path = text(item)?;
                 match (self, directory(path)) {
-                    (Reads | Globs | Recursive, Some("")) if path == "./" => (),
-                    (Reads | Globs | Recursive, Some(dir)) => {
+                    _ if self.any_name() => (),
+                    (Globs | Recursive, Some("")) if path == "./" => (),
+                    (Globs | Recursive, Some(dir)) => {
                         table.intern(dir.as_bytes())?;
                     }
                     (Globs | Recursive, None) => return Err(invalid()),
@@ -70,7 +77,7 @@ impl Family {
             let paths = read(value)?;
             entries.insert(name.to_owned(), paths);
         }
-        for name in entries.keys() {
+        for name in entries.keys().filter(|_| !self.any_name()) {
             table.intern(name.as_bytes())?;
         }
         Ok(entries)

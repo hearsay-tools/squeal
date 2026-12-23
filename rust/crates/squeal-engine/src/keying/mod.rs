@@ -147,9 +147,6 @@ impl Keying {
         let mut read_only = true;
         let declared = plan.policy.members(ledger)?;
         for name in plan.inputs() {
-            if name != ".git" && name.split('/').any(|p| p == ".git") {
-                return Err(invalid(format!("unsupported git metadata path {name}")));
-            }
             if name.ends_with('/') {
                 // What a tree reaches is observed as long as it is there.
                 if !listing.followed(ledger, name) && listing.name(ledger, name)? {

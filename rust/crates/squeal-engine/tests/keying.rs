@@ -135,6 +135,8 @@ mod globs;
 mod impact;
 #[path = "keying/inventory.rs"]
 mod inventory;
+#[path = "keying/odd_reads.rs"]
+mod odd_reads;
 #[path = "keying/patches.rs"]
 mod patches;
 

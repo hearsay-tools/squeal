@@ -1,0 +1,125 @@
+//! 032-546. A read that a run reported can carry a name no closure can hold,
+//! or lie where the ledger does not look. The store keeps such names for every
+//! worktree, so one of them must never stop a listing.
+use super::*;
+use squeal_engine::keying::{FileKey, Index};
+
+fn learn(t: &mut Fixture, paths: &[&str], directories: &[&str]) {
+    let row = object! {
+        "testFile"=>file("a").json(), "paths"=>paths.to_vec(), "directories"=>directories.to_vec()
+    };
+    t.keying
+        .learn(&mut t.ledger, &object! {"observed"=>array![row]})
+        .unwrap();
+}
+fn pair() -> (Fixture, Index) {
+    let mut t = Fixture::new();
+    t.add("a", &[]);
+    t.add("b", &[]);
+    t.pass();
+    let index = t.index();
+    (t, index)
+}
+fn row<'a>(t: &Fixture, index: &'a Index) -> &'a FileKey {
+    index.get(&t.ledger, &file("a")).unwrap()
+}
+/// Its key matches no saved result, and no run of it can be accepted.
+fn never_reused(t: &Fixture, index: &Index, read: &str) {
+    let key = row(t, index);
+    assert_eq!(key.view, None, "{read}");
+    let id = t.ledger.paths().lookup(read.as_bytes());
+    assert!(id.is_none_or(|id| !key.inputs.contains(&id)), "{read}");
+}
+
+#[test]
+fn a_read_no_closure_can_hold_is_named_in_the_key_instead() {
+    const FAKED: &str = "C:\\Users\\dev\\repo \"quoted\" $&\nfolder/.skills.json";
+    let (mut t, before) = pair();
+    learn(&mut t, &["\\home\\cache", FAKED, "C:/abs", "later"], &[]);
+    let after = t.index();
+    let key = row(&t, &after);
+    // The encoding of src/core/scheduler/refused-observed.ts.
+    let refused = array!["C:/abs", FAKED, "\\home\\cache"];
+    assert_eq!(
+        key.runtime,
+        squeal_json::to_string(&array!["squeal-refused-observed/1", refused, ""])
+    );
+    // A pass from before the read was known does not count.
+    assert_ne!(t.key(&before, "a"), t.key(&after, "a"));
+    assert_eq!(t.key(&before, "b"), t.key(&after, "b"));
+    // They stay inputs: a run that reads them is covered, and their creation
+    // is an edit of this test.
+    assert!(key.view.is_some());
+    for name in [FAKED, "C:/abs", "\\home\\cache", "later"] {
+        assert!(key.inputs.contains(&t.id(name)), "{name:?}");
+    }
+    t.write("\\home\\cache", "here");
+    let made = t.stage();
+    assert_eq!(
+        after.impact(&t.ledger, &made).unwrap().affected,
+        [file("a")]
+    );
+    t.accept(made);
+    let made = t.index();
+    never_reused(&t, &made, "\\home\\cache");
+    assert_ne!(t.key(&after, "a"), t.key(&made, "a"));
+    assert_eq!(t.key(&after, "b"), t.key(&made, "b"));
+}
+
+#[test]
+fn a_read_with_no_proof_yet_is_only_withheld_until_the_next_pass() {
+    let (mut t, before) = pair();
+    learn(&mut t, &["late"], &[]);
+    t.index();
+    t.write("late", "made after the pass");
+    let early = t.refresh().unwrap().unwrap();
+    never_reused(&t, &early, "late");
+    t.pass();
+    let index = t.index();
+    assert!(row(&t, &index).inputs.contains(&t.id("late")));
+    assert_eq!(t.key(&before, "b"), t.key(&index, "b"));
+}
+
+#[test]
+fn a_read_that_names_nothing_in_the_worktree_is_named_in_the_key_too() {
+    let (mut t, before) = pair();
+    learn(&mut t, &["../out", "/abs", "", "a//b"], &[]);
+    let after = t.index();
+    assert_eq!(
+        row(&t, &after).runtime,
+        r#"["squeal-refused-observed/1",["","../out","/abs","a//b"],""]"#
+    );
+    assert_ne!(t.key(&before, "a"), t.key(&after, "a"));
+    assert_eq!(t.key(&before, "b"), t.key(&after, "b"));
+}
+
+#[test]
+fn a_read_in_another_checkout_is_absent_or_never_reused() {
+    for (read, directory) in [
+        ("nest/.git/commondir", false),
+        ("nest/file", false),
+        ("nest/sub", true),
+    ] {
+        let (mut t, before) = pair();
+        let one = [read];
+        let (paths, directories) = if directory {
+            (&[][..], &one[..])
+        } else {
+            (&one[..], &[][..])
+        };
+        learn(&mut t, paths, directories);
+        let absent = t.index();
+        if !directory {
+            assert_eq!(t.key(&before, "a"), t.key(&absent, "a"), "{read}");
+            assert!(row(&t, &absent).inputs.contains(&t.id(read)), "{read}");
+        }
+        t.write("nest/.git/commondir", "x");
+        t.write("nest/file", "x");
+        t.write("nest/sub/file", "x");
+        t.pass();
+        let present = t.index();
+        never_reused(&t, &present, read);
+        assert_ne!(t.key(&absent, "a"), t.key(&present, "a"), "{read}");
+        assert_eq!(t.key(&before, "b"), t.key(&present, "b"), "{read}");
+    }
+}

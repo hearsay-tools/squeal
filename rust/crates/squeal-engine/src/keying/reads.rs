@@ -12,6 +12,7 @@ use crate::{
     paths::PathId,
     revision::{Content, Ledger},
 };
+use squeal_json::{array, to_string};
 use squeal_keys::{
     check_key::{TestFile, encode_segment, key_from_segments, runtime_identity},
     environment::{KEY_FORMAT_VERSION, environment_record},
@@ -25,7 +26,7 @@ mod memo;
 pub(super) use memo::Memo;
 use std::{
     cell::Cell,
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     io,
 };
 
@@ -33,6 +34,8 @@ struct Inputs<'a> {
     ledger: &'a Ledger,
     listing: &'a Listing,
 }
+/// The TypeScript name of a key's refused observed reads.
+const REFUSED_OBSERVED: &str = "squeal-refused-observed/1";
 /// A segment that no path encodes to. It keys a test apart from every saved
 /// result: their trees were listed whole.
 fn partial() -> String {
@@ -166,7 +169,17 @@ impl Inputs<'_> {
                 missing.push(name.clone());
             }
         }
-        let runtime = runtime_identity(&paths, &missing);
+        let mut runtime = runtime_identity(&paths, &missing);
+        if !file.refused.is_empty() {
+            let mut names = Vec::with_capacity(file.refused.len());
+            for (name, watched) in &file.refused {
+                names.push(name.as_str());
+                if *watched {
+                    inputs.insert(self.id(name)?);
+                }
+            }
+            runtime = to_string(&array![REFUSED_OBSERVED, names, runtime]);
+        }
         let env = &project.environment.hash;
         let key = key_from_segments(
             env,

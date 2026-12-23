@@ -7,6 +7,7 @@ use rusqlite::{Error, OptionalExtension, Result, Statement, Transaction};
 use squeal_engine::{
     assembly::{WorktreeEngine, Write},
     keying::GlobListings,
+    paths::validate,
 };
 use squeal_json::{Value, object};
 use squeal_keys::js::{compare_utf16, sort_utf16};
@@ -259,7 +260,9 @@ pub fn load(tx: &Transaction<'_>) -> Result<Shared> {
                 }
                 Reads => {
                     for path in paths {
-                        if let Some(dir) = directory(&path) {
+                        if let Some(dir) = directory(&path)
+                            && (path == "./" || validate(dir.as_bytes()).is_ok())
+                        {
                             file.directories.push(dir.into());
                         } else {
                             file.paths.push(path);

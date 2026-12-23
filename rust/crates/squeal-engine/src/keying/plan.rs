@@ -1,6 +1,10 @@
 //! One attempt's transient paths, never kept in a running selection.
 use super::{Directory, Observation, Producer, invalid, observed::Observed, path, policy::Policy};
-use crate::{listing::Listing, paths::validate, revision::Ledger};
+use crate::{
+    listing::Listing,
+    paths::validate,
+    revision::{Content, Ledger},
+};
 use squeal_keys::{environment::RunnerEnvironment, js::sort_utf16};
 use squeal_wire::runner::{Closure, Environment, FileImports};
 use std::{
@@ -27,9 +31,14 @@ pub(super) struct File<'a> {
     pub paths: Vec<String>,
     pub declared: Vec<String>,
     pub runtime: BTreeMap<String, bool>,
+    /// Observed reads that no closure can hold, which its key names instead
+    /// (the TypeScript `RefusedObserved`). The second value is true for one
+    /// that is watched under its literal name, and false for one that cannot
+    /// be in the worktree or that a run may not count on.
+    pub refused: Vec<(String, bool)>,
     /// Roots its runs read recursively, to follow on disk.
     pub trees: Vec<Directory>,
-    /// One of them was not listed whole.
+    /// One of them was not listed whole, or a read has no proof.
     pub partial: bool,
 }
 
@@ -215,6 +224,7 @@ impl<'a> Plan<'a> {
                 }
             }
             let mut trees = vec![];
+            let mut refused = vec![];
             let mut extra = vec![];
             for p in &names {
                 let Some(module) = ledger.paths().lookup(p.as_bytes()) else {
@@ -234,10 +244,14 @@ impl<'a> Plan<'a> {
             {
                 for &id in &reads.paths {
                     let name = path(ledger, id)?;
-                    if !runtime.contains_key(name) {
-                        extra.push(normal(name)?);
+                    if !normal(name).is_ok_and(|n| n == name) {
+                        refused.push(name.to_owned());
+                    } else if !runtime.contains_key(name) {
+                        extra.push(name.to_owned());
                     }
                 }
+                refused.extend(reads.unnamed.iter().cloned());
+                sort_utf16(&mut refused);
                 let mut added = vec![];
                 let expanded = reads
                     .directories
@@ -275,6 +289,11 @@ impl<'a> Plan<'a> {
                 paths,
                 declared,
                 runtime,
+                refused: refused
+                    .into_iter()
+                    .map(|p| (validate(p.as_bytes()).is_ok(), p))
+                    .map(|(watched, p)| (p, watched))
+                    .collect(),
                 partial: trees.iter().any(|&dir| !listing.whole(dir)),
                 trees,
             });
@@ -295,7 +314,38 @@ impl<'a> Plan<'a> {
     }
 }
 
+impl File<'_> {
+    /// The walk, or the project, needs this input: only a run read the others.
+    fn needs(&self, name: &str) -> bool {
+        self.closure.test_file.path == name
+            || self.declared.iter().any(|p| p == name)
+            || (self.closure.paths.iter()).any(|p| normal(p).is_ok_and(|p| p == name))
+    }
+}
+
 impl Project<'_> {
+    /// Leave out each read in `unproved`, and each file that has the literal
+    /// name of a refused one. Neither is known to stay as it is, so no result
+    /// of its test counts (`File::partial`). Another unproved input is an error.
+    pub fn withhold(&mut self, ledger: &Ledger, unproved: &HashSet<String>) -> io::Result<()> {
+        for file in &mut self.files {
+            for (name, watched) in file.refused.iter_mut().filter(|(_, watched)| *watched) {
+                let id = ledger.paths().lookup(name.as_bytes());
+                *watched = id.is_some_and(|id| ledger.hash(id) == Content::Absent);
+                file.partial |= !*watched;
+            }
+            if file.paths.iter().any(|p| unproved.contains(p)) {
+                let mut paths = std::mem::take(&mut file.paths);
+                paths.retain(|p| !unproved.contains(p) || file.needs(p));
+                file.paths = paths;
+                file.partial = true;
+            }
+        }
+        match self.inputs().find(|p| unproved.contains(*p)) {
+            Some(p) => Err(invalid(format!("unproved input {p}"))),
+            None => Ok(()),
+        }
+    }
     pub fn inputs(&self) -> impl Iterator<Item = &str> {
         self.runner
             .files
@@ -307,6 +357,7 @@ impl Project<'_> {
                 f.paths
                     .iter()
                     .chain(f.runtime.keys())
+                    .chain(f.refused.iter().filter(|r| r.1).map(|r| &r.0))
                     .map(String::as_str)
                     .chain(import_names(&f.closure.imports))
             }))

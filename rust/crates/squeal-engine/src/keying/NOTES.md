@@ -100,7 +100,18 @@ observations or within unobserved ignored paths.
   Recursive globs and observed listings expand. A **report** claiming any
   other rewritten read cannot certify a result (53). A newly
   created runtime file can require a second stable run. `.git` is keyed by
-  kind, not its text; observations of its contents are unsupported.
+  kind, not its text.
+- 032-546. The store never drops a name a run reported, and every worktree
+  loads it, so no such name may fail a listing. A read whose name no closure
+  can hold (`C:\x`, `/x`, `../x`) stays out of the closure, and the key names
+  it in its runtime part as TypeScript does (`refused-observed.ts`). It is
+  still an input under its literal name if the worktree can have that name.
+  A read with no proof (a present file under a refused name, a file or
+  directory in another checkout or a `.git`) is no input, and its test keys as
+  `partial`: no saved result matches and `covered` accepts no run. An absent
+  one in another checkout is looked at only when keys are made: nothing
+  watches there. A walk's or a project's own input with no proof stays an
+  error.
 - Ordinary Cargo tests replay all 14 installed `corpusKey` vectors using
   physical install trees and the corpus's synthetic source hashes. From
   `rust/`, `SQUEAL_NODE=$(command -v node) ~/.cargo/bin/cargo test --locked

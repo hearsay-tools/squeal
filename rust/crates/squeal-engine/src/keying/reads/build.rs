@@ -13,24 +13,27 @@ pub(in crate::keying) fn build(
     let mut next = Memo::default();
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
     let mut checked = BTreeSet::new();
-    for (name, project_plan) in plan.projects {
+    let mut unproved = HashSet::new();
+    for (name, mut project_plan) in plan.projects {
         let inputs = Inputs { ledger, listing };
         let source = DiskInstall::new(listing.root())?;
         // 52 drops old members at scope boundaries. That is not proof of
         // absence for a path still named by a closure. Check once per id.
-        for p in project_plan
-            .inputs()
-            .filter(|p| *p != ".git" && !p.ends_with('/'))
-        {
-            let id = inputs.id(p)?;
-            if ledger.hash(id) == Content::Absent
-                && checked.insert(id)
-                && source.modified(p)?.is_some()
-                && !source.is_directory(p)?
-            {
-                return Err(invalid(format!("unproved absence of {p}")));
+        for p in project_plan.inputs().filter(|p| *p != ".git") {
+            let known = if p.ends_with('/') {
+                inputs.unlisted(p) || listing.hash(ledger, p).is_some()
+            } else {
+                let id = inputs.id(p)?;
+                ledger.hash(id) != Content::Absent
+                    || !checked.insert(id)
+                    || source.modified(p)?.is_none()
+                    || source.is_directory(p)?
+            };
+            if !known {
+                unproved.insert(p.to_owned());
             }
         }
+        project_plan.withhold(ledger, &unproved)?;
         let Project {
             source: host,
             producer,

@@ -208,7 +208,10 @@ impl Listing {
             if matches!(entry, Entry::Outside)
                 || (excluded && self.extras.as_ref().is_none_or(|ids| !ids.contains(&id)))
             {
-                if ledger.record(id).is_some() {
+                // An exact input needs an answer even beyond a boundary.
+                if ledger.record(id).is_some()
+                    || (self.extras.as_ref()).is_some_and(|ids| ids.contains(&id))
+                {
                     candidates.push(Candidate::absent(id).ignored(excluded));
                 }
                 continue;
