@@ -140,7 +140,7 @@ function addWorktreeRows(db, p) {
       Math.round((total * w.files) / p.files.length),
     );
     // Only some worktrees ran the tests that ask for the odd names.
-    if (w.n % 3 === 0)
+    if (p.oddNames && w.n % 3 === 0)
       for (const [k, name] of ODD_NAMES.entries())
         odd.run(w.id, name, p.now - age, p.now - age, w.n * 10 + k, p.id("odd", name).slice(0, 40));
     for (let number = 1; number <= w.generation + 1; number++) {

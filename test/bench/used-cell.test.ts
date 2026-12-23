@@ -3,16 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 
-const { CELLS, GROUPS, chosenCells, schedule, selectCells, templateKey } = await import(
-  "../../bench/run-all.mjs" as string
-);
-const { daemonsOf, firstMessage, refused, stepper } = await import(
+const { CELLS, GROUPS, chosenCells, measuredPlugins, schedule, selectCells, templateKey } =
+  await import("../../bench/run-all.mjs" as string);
+const { daemonsOf, firstMessage, listed, refused, stepper } = await import(
   "../../bench/used-cell.mjs" as string
 );
 const { holdTracker, summarizeHolds, writersOf } = await import(
   "../../bench/lock-watch.mjs" as string
 );
-const { briefErrors, ownHolds, sessionFacts, usedReport } = await import(
+const { briefErrors, namedHolds, ownHolds, sessionFacts, usedReport } = await import(
   "../../bench/used-report.mjs" as string
 );
 const dirs: string[] = [];
@@ -44,6 +43,7 @@ it("gives the used cells their own template and leaves every other cell's as it 
   expect(used).toEqual([
     ["used-store", "p2550-c17-f0-used"],
     ["used-store-small", "p60-c17-f0-used"],
+    ["used-store-plain", "p2550-c17-f0-used-plain"],
   ]);
   expect(new Set(keys.map(([, key]: string[]) => key))).toEqual(
     new Set(["p100", "p500", "p2000", "p2000-c10-f30", ...used.map(([, key]: string[]) => key)]),
@@ -117,6 +117,44 @@ it("asks for a first message until a real one comes, and never takes a refusal f
   expect((await firstMessage(ctx, "/r", at, 5000, wait)).ms).toBeNull();
   expect(refused("registration unavailable")).toBe(true);
   expect(refused(null)).toBe(false);
+});
+
+it("asks until the test files are listed and keeps the last answer when they never are", async () => {
+  let at = 0;
+  const answers = [() => ({ code: 0, status: { testFilesListed: true } })];
+  const ctx = {
+    now: () => at,
+    bridge: {
+      status: async () =>
+        (
+          answers.pop() ??
+          (() => {
+            throw Error("end of file");
+          })
+        )(),
+    },
+  };
+  const wait = async (ms: number) => {
+    at += ms;
+  };
+  answers.push(() => ({ code: 0, status: { testFilesListed: false } }));
+  expect(await listed(ctx, "/r", 0, 5000, wait)).toEqual({ ms: 1000 });
+  expect(await listed(ctx, "/r", 0, 5000, wait)).toEqual({ ms: null, last: "end of file" });
+});
+
+it("runs one leg of a used-store pair on request, and of no other cell", () => {
+  const plugins = [{ backend: "ts" }, { backend: "rust" }];
+  const used = chosenCells("used-store-plain", { profiled: true });
+  expect(measuredPlugins(plugins, undefined, used)).toBe(plugins);
+  expect(measuredPlugins(plugins, "rust", used)).toEqual([{ backend: "rust" }]);
+  for (const [list, only, spec] of [
+    [plugins, "rust", "ref"],
+    [plugins, "go", "used-store"],
+    [plugins.slice(0, 1), "ts", "used-store"],
+  ])
+    expect(() => measuredPlugins(list, only, chosenCells(spec, { profiled: true }))).toThrow(
+      "--only",
+    );
 });
 
 it("never takes a daemon's child, sampled before its exec, for another daemon", () => {
@@ -198,6 +236,21 @@ it("takes a backend's own holds from the last counters that could be read", () =
   expect(ownHolds({ backend: "ts", logs })).toEqual({ maxMs: 2406, over250ms: 2 });
 });
 
+it("names the writes that held a lock longest, as each backend reports them", () => {
+  const logs = `x long write: store.sqlite write lock held 683 ms by storeClosures < run; 128 rows written
+y long write: code.sqlite write lock held 6145 ms by #write < #record; 14803 rows written`;
+  expect(namedHolds({ backend: "ts" }, logs)).toEqual([
+    { store: "code", ms: 6145, by: "#write < #record", rows: 14803 },
+    { store: "store", ms: 683, by: "storeClosures < run", rows: 128 },
+  ]);
+  const hold = { kind: "listing", mode: "immediate", holdUs: 5_600_000, changes: 7 };
+  const writers = { main: { recentHolds: [hold, { ...hold, mode: "deferred", holdUs: 9e6 }] } };
+  const lastStats = { writers };
+  expect(namedHolds({ backend: "rust", preStop: { writers }, used: { lastStats } })).toEqual([
+    { store: "store", ms: 5600, by: "listing", rows: 7 },
+  ]);
+});
+
 it("shows a failed leg's numbers and reason beside a correct one's", () => {
   const dir = mkdtempSync(join(tmpdir(), "bench-used-"));
   dirs.push(dir);
@@ -212,8 +265,13 @@ it("shows a failed leg's numbers and reason beside a correct one's", () => {
   const cells = [plan("ts"), plan("rust"), { ...plan("rust"), name: "used-store@none", rep: 2 }];
   const before = { store: { bytes: 5e9, wal: 0, rows: { results: 3_700_000 } } };
   const legs = {
-    ts: { firstMessage: [{ ms: 800, attempts: [{}] }], locks: { maxMs: 900, over250ms: 2 } },
+    ts: {
+      listed: [{ ms: 900 }],
+      firstMessage: [{ ms: 800, attempts: [{}] }],
+      locks: { maxMs: 900, over250ms: 2 },
+    },
     rust: {
+      listed: [{ ms: null, last: "x" }],
       lastStats: {
         ownerFailures: 1,
         cleanupFailures: 0,
@@ -247,8 +305,14 @@ it("shows a failed leg's numbers and reason beside a correct one's", () => {
   expect(text).toContain("| Leg | correct | **failed** at full run wt0 |");
   expect(text).toContain("| store.results rows | 3,700,000 | 3,700,000 |");
   expect(text).toContain("| **none** in 1 asks; last: hook \\| unavailable |");
-  expect(text).toMatch(/Longest store lock.*not measured; 0\.90 s \| 5\.61 s; 20 s \|/);
+  expect(text).toMatch(/Longest store lock.*not measured; 0\.90 s \| failed leg: 5\.61 s; 20 s \|/);
   expect(text).toMatch(/Failures the daemon counts itself.*\| not measured \| 1; 0 \|/);
+  expect(text).toContain(
+    "| Test files listed, wt0 / wt1 | 0.90 s / not measured | **never**; last: x",
+  );
+  expect(text).toContain("do not compare them with the other leg's");
+  expect(text).not.toContain("Only the");
+  expect(usedReport(dir, { cells, only: "rust" }, errors).lines.join()).toContain("never a pass");
   expect(text).toContain(`- used-store@rust: ${reason}`);
   expect(data["used-store@none"]).toMatchObject({ before: null, errors: ["missing cell"] });
   expect(usedReport(dir, { cells: [{ name: "ref" }] }, {})).toEqual({ lines: [], legs: null });

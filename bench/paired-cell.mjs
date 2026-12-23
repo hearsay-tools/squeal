@@ -111,7 +111,7 @@ export async function offlineImpact(ctx, revisions, invoke = timedPeak) {
 }
 async function measure(ctx) {
   const { o, roots, env, cell, meter } = ctx;
-  if (o["make-used"]) return makeUsed(ctx, o["make-used"], o.used);
+  if (o["make-used"]) return makeUsed(ctx, o["make-used"], o.used, !o["no-odd-names"]);
   if (o.used) return measureUsed({ ...ctx, close, offlineImpact });
   if (roots.length === 1) {
     const r = await timed(join(roots[0], "node_modules/.bin/vitest"), ["run"], {

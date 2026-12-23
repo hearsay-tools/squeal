@@ -1,7 +1,7 @@
 // The scorecard's "Used store" section (README, "The used-store cell"). It reads what a leg
 // left, also a leg that failed or stopped early, so it takes nothing for granted: a number
 // that was not measured says so. Longest and count, never only a mean.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { quantile } from "./lib.mjs";
 import { refused } from "./used-cell.mjs";
@@ -23,15 +23,49 @@ const TABLES = {
 };
 const NOT = "not measured";
 
+/** The Rust counters a leg left, last first: the daemon may be gone at the stop. */
+const rustStats = (cell) =>
+  [cell.preStop, cell.used?.lastStats, cell.postStop?.at(-1)?.stats, cell.joinStats].filter(
+    (s) => s?.writers,
+  );
+
+/**
+ * The longest write holds that have a name, longest first: which write kept the others out.
+ * TS names each hold over 250 ms in its log; a Rust writer keeps the last 16 of them.
+ */
+export function namedHolds(cell, logs = "") {
+  const holds = [];
+  if (cell.backend === "ts") {
+    const line = /long write: (\w+)\.sqlite write lock held (\d+) ms by (.+); (\d+) rows written/g;
+    for (const [, store, ms, by, rows] of logs.matchAll(line))
+      holds.push({ store, ms: Number(ms), by, rows: Number(rows) });
+  } else {
+    const seen = new Set();
+    for (const stats of rustStats(cell))
+      for (const [writer, w] of Object.entries(stats.writers))
+        for (const h of w.recentHolds ?? []) {
+          const id = `${writer} ${h.kind} ${h.holdUs}`;
+          if (h.mode === "deferred" || seen.has(id)) continue;
+          seen.add(id);
+          const by = `${h.kind}${h.rollback ? " (rolled back)" : ""}`;
+          holds.push({
+            store: writer === "main" ? "store" : writer,
+            ms: h.holdUs / 1000,
+            by,
+            rows: h.changes,
+          });
+        }
+  }
+  return holds.sort((a, b) => b.ms - a.ms).slice(0, 5);
+}
+
 /** The longest write hold and those over 250 ms, as the backend itself counted them. */
 export function ownHolds(cell) {
   if (cell.backend === "ts") {
     const holds = cell.logs?.store.longWriteHoldsMs;
     return holds ? { maxMs: Math.max(0, ...holds), over250ms: holds.length } : null;
   }
-  // The last counters that could be read: the daemon may be gone at the stop.
-  const stats = [cell.preStop, cell.used?.lastStats, cell.postStop?.at(-1)?.stats, cell.joinStats];
-  const writers = Object.values(stats.find((s) => s?.writers)?.writers ?? {});
+  const writers = Object.values(rustStats(cell)[0]?.writers ?? {});
   if (!writers.length) return null;
   return {
     maxMs: Math.max(...writers.map((w) => w.writeMaxHoldUs ?? 0)) / 1000,
@@ -89,8 +123,11 @@ export function briefErrors(errors) {
 function readLeg(dir, plan, errors) {
   const path = join(dir, "cells", plan.name);
   const file = join(path, "cell.json");
-  const leg = { backend: plan.backend, errors: [...errors], cell: null, rows: [] };
+  const leg = { backend: plan.backend, errors: [...errors], cell: null, rows: [], logs: "" };
   if (existsSync(file)) leg.cell = JSON.parse(readFileSync(file, "utf8"));
+  const logs = join(path, "logs");
+  if (existsSync(logs))
+    for (const name of readdirSync(logs)) leg.logs += readFileSync(join(logs, name), "utf8");
   for (let i = 0; i < plan.worktrees; i++) {
     const session = join(path, `session-wt${i}.jsonl`);
     if (!existsSync(session)) continue;
@@ -105,7 +142,7 @@ function readLeg(dir, plan, errors) {
   return leg;
 }
 
-function facts({ backend, errors, cell, rows }) {
+function facts({ backend, errors, cell, rows, logs }) {
   const used = cell?.used ?? {};
   return {
     backend,
@@ -113,7 +150,9 @@ function facts({ backend, errors, cell, rows }) {
     failedStep: used.steps?.find((s) => !s.ok)?.name ?? null,
     before: used.before ?? null,
     firstMessage: used.firstMessage ?? [],
+    listed: used.listed ?? [],
     own: cell ? ownHolds(cell) : null,
+    longest: cell ? namedHolds(cell, logs) : [],
     failures: used.lastStats?.writers
       ? { owner: used.lastStats.ownerFailures, cleanup: used.lastStats.cleanupFailures }
       : null,
@@ -135,6 +174,13 @@ function first(f, i) {
   if (m.ms !== null) return `${s(m.ms)} (ask ${m.attempts.length})`;
   return `**none** in ${m.attempts.length} asks; last: ${(last.text ?? last.stderr) || "no text"}`;
 }
+function listing(f, i) {
+  const l = f.listed[i];
+  if (!l) return NOT;
+  return l.ms === null ? `**never**; last: ${l.last}` : s(l.ms);
+}
+/** A failed leg did other work than its pair, so its locks and times stand for themselves. */
+const own = (f, text) => (f.errors.length ? `failed leg: ${text}` : text);
 const timing = (t, of) =>
   `${t ? `p50 ${s(t.p50Ms)}, longest ${s(t.maxMs)}` : "**none**"}; ${of - (t?.n ?? 0)} of ${of} never`;
 
@@ -142,8 +188,8 @@ function table(legs) {
   const row = (label, cellOf) =>
     `| ${label} | ${legs.map((f) => cellOf(f).replace(/\s+/g, " ").replaceAll("|", "\\|")).join(" | ")} |`;
   const both = (f, key, show) => {
-    const own = f.own ? show(f.own[key]) : NOT;
-    return `${own}; ${f.kernel ? show(f.kernel[key]) : NOT}`;
+    const counted = f.own ? show(f.own[key]) : NOT;
+    return own(f, `${counted}; ${f.kernel ? show(f.kernel[key]) : NOT}`);
   };
   return [
     `| | ${legs.map((f) => (f.backend === "ts" ? "TS" : "Rust")).join(" | ")} |`,
@@ -157,8 +203,18 @@ function table(legs) {
     ]),
     row("First session message, wt0 (known)", (f) => first(f, 0)),
     row("First session message, wt1 (new)", (f) => first(f, 1)),
+    row("Test files listed, wt0 / wt1", (f) => `${listing(f, 0)} / ${listing(f, 1)}`),
     row("Longest store lock (own count; seen in the kernel)", (f) => both(f, "maxMs", s)),
     row("Locks over 250 ms (own count; seen in the kernel)", (f) => both(f, "over250ms", count)),
+    row("Writes behind the longest locks (own count)", (f) =>
+      own(
+        f,
+        f.longest
+          .slice(0, 3)
+          .map((h) => `${s(h.ms)} ${h.store} ${h.by}, ${count(h.rows)} rows`)
+          .join("; ") || "none named",
+      ),
+    ),
     row("Failures the daemon counts itself (owner; cleanup)", (f) =>
       f.failures ? `${count(f.failures.owner)}; ${count(f.failures.cleanup)}` : NOT,
     ),
@@ -169,10 +225,10 @@ function table(legs) {
       f.sessions.hooks ? `${f.sessions.refusedHooks} of ${f.sessions.hooks}` : NOT,
     ),
     row("Edit to result", (f) =>
-      f.sessions.edits ? timing(f.sessions.result, f.sessions.edits) : NOT,
+      f.sessions.edits ? own(f, timing(f.sessions.result, f.sessions.edits)) : NOT,
     ),
     row("Edit to alert", (f) =>
-      f.sessions.alerts ? timing(f.sessions.alert, f.sessions.alerts) : NOT,
+      f.sessions.alerts ? own(f, timing(f.sessions.alert, f.sessions.alerts)) : NOT,
     ),
     row("Broad edit to the whole result", (f) =>
       f.sessions.broadEdits
@@ -195,6 +251,12 @@ export function usedReport(dir, meta, errors) {
     const own = plans.filter((c) => `${c.base}, run ${c.rep}` === key);
     for (const c of own) legs[c.name] = facts(readLeg(dir, c, errors[c.name]));
     lines.push("", `## Used store: ${key}`, "", ...table(own.map((c) => legs[c.name])), "");
+    if (meta.only) lines.push(`Only the ${meta.only} leg ran, as asked. This is never a pass.`, "");
+    if (own.some((c) => legs[c.name].errors.length))
+      lines.push(
+        "A failed leg did less or other work than a correct one. Its locks, edits and alerts say what happened in it; do not compare them with the other leg's.",
+        "",
+      );
     for (const c of own)
       for (const error of briefErrors(legs[c.name].errors)) lines.push(`- ${c.name}: ${error}`);
   }

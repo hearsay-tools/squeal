@@ -4,6 +4,7 @@
 // Run it only while no process has the store open.
 //
 // Usage: node used-store.mjs <store dir> <worktree root> [--scale full|small] [--seed 1] [--now <ms>]
+//          [--no-odd-names]   leave out the file names of another system (ODD_NAMES)
 //
 // Never changed: the real worktree's own rows, and every row that decides a key or a
 // selection for the checked-out code (test_files, observed.*, observedModules.*,
@@ -156,7 +157,11 @@ function tempTables(db, p) {
 }
 
 /** Adds the history to `dir`'s closed store. Returns what it made and how long it took. */
-export function useStore(dir, root, { scale = "full", seed = 1, now = Date.now() } = {}) {
+export function useStore(
+  dir,
+  root,
+  { scale = "full", seed = 1, now = Date.now(), oddNames = true } = {},
+) {
   const t0 = performance.now();
   if (!SCALES[scale]) throw Error(`no scale ${scale}; scales: ${Object.keys(SCALES).join(", ")}`);
   const { db, close } = bulk(join(dir, "store.sqlite"), [
@@ -167,6 +172,7 @@ export function useStore(dir, root, { scale = "full", seed = 1, now = Date.now()
     "runs",
   ]);
   const p = plan(db, idOf(root), { scale: SCALES[scale], seed, now });
+  p.oddNames = oddNames;
   Object.assign(p, planImports(p));
   db.exec("BEGIN");
   tempTables(db, p);
@@ -182,6 +188,7 @@ export function useStore(dir, root, { scale = "full", seed = 1, now = Date.now()
     scale,
     seed,
     now,
+    oddNames,
     ms: Math.round(performance.now() - t0),
     store: bytes("store"),
     code: bytes("code"),
@@ -212,14 +219,23 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       scale: { type: "string", default: "full" },
       seed: { type: "string", default: "1" },
       now: { type: "string" },
+      "no-odd-names": { type: "boolean", default: false },
     },
   });
   if (positionals.length !== 2) {
     console.error(
-      "usage: used-store.mjs <store dir> <worktree root> [--scale full|small] [--seed 1] [--now <ms>]",
+      "usage: used-store.mjs <store dir> <worktree root> [--scale full|small] [--seed 1] [--now <ms>] [--no-odd-names]",
     );
     process.exit(2);
   }
   const now = o.now ? Number(o.now) : Date.now();
-  console.log(JSON.stringify(useStore(resolve(positionals[0]), positionals[1], { ...o, now })));
+  console.log(
+    JSON.stringify(
+      useStore(resolve(positionals[0]), positionals[1], {
+        ...o,
+        now,
+        oddNames: !o["no-odd-names"],
+      }),
+    ),
+  );
 }

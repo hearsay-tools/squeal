@@ -69,9 +69,20 @@ export const CELLS = [
   // proves the harness in minutes; its numbers are not a measurement.
   { name: "used-store", files: 2550, worktrees: 2, load: 0, cases: USED_CASES, used: "full" },
   { name: "used-store-small", files: 60, worktrees: 2, load: 0, cases: USED_CASES, used: "small" },
+  // The same store without the file names of another system: a backend that fails on those
+  // (beta.20, 032-546) stops early on used-store and never reaches its large writes.
+  {
+    name: "used-store-plain",
+    files: 2550,
+    worktrees: 2,
+    load: 0,
+    cases: USED_CASES,
+    used: "full",
+    oddNames: false,
+  },
 ];
 /** Cells a plain run and `@all` leave out; name them or their group. */
-export const OPT_IN = new Set(["scale-real", "used-store", "used-store-small"]);
+export const OPT_IN = new Set(["scale-real", "used-store", "used-store-small", "used-store-plain"]);
 
 /**
  * Named groups for `--cells`: `@<group>` stands for its cells, and groups and
@@ -128,6 +139,17 @@ export function chosenCells(spec, { profiled, profile = "default" }) {
     throw Error(`${used.name} runs only in the default profile with --rust or --post-stop-idle`);
   return chosen;
 }
+/**
+ * The backends a run measures. `--only` leaves one leg out of a used-store pair, for a question
+ * about that leg alone; the store is made all the same, and the pair check fails, as it must.
+ */
+export function measuredPlugins(plugins, only, chosen) {
+  if (!only) return plugins;
+  const one = plugins.filter((p) => p.backend === only);
+  if (plugins.length !== 2 || one.length !== 1 || !chosen.every((c) => c.used))
+    throw Error("--only ts|rust takes one leg of a --rust run of used-store cells");
+  return one;
+}
 /** Runs per cell and version when --repeat is not given: 3 for a paired run (row 025-27), else 1. */
 export function defaultRepeat(versions) {
   return versions > 1 ? 3 : 1;
@@ -171,7 +193,8 @@ async function main() {
   const binaryArgs = o.rust ? buildPair(o, plugins) : [];
   const pairedWork = profiled ? join(mkdtempSync(`${out}-pair-`), "leg") : null;
   const repeat = Number(o.repeat ?? defaultRepeat(plugins.length));
-  const cells = schedule(chosen, plugins, repeat, o.profile);
+  const measured = new Set(measuredPlugins(plugins, o.only, chosen).map((p) => p.label));
+  const cells = schedule(chosen, plugins, repeat, o.profile).filter((c) => measured.has(c.plugin));
   for (const c of cells) c.postStop = !!o["post-stop-idle"] || (profiled && c.base === "wt-3");
   const meta = metadata(o, plugins, repeat, cells, profiled);
   save(out, meta);
@@ -219,6 +242,7 @@ function options(args) {
       // Run each cell (and each version of it) this many times, to see run-to-run noise.
       // Default 3 for a paired run, so the comparison can tell a change from the spread; 1 otherwise.
       repeat: { type: "string" },
+      only: { type: "string" },
     },
   });
   dependencies(o.profile);
@@ -243,6 +267,7 @@ function metadata(o, plugins, repeat, cells, profiled) {
     startedAt: new Date().toISOString(),
     format: profiled ? "squeal-pair/1" : undefined,
     profile: o.profile,
+    only: o.only,
     steps: Number(o.steps),
     squealVersion: plugins.map((p) => (o.rust ? p.label : p.version)).join(" vs "),
     plugins: plugins.map(({ dir, ...info }) => info),
@@ -265,9 +290,10 @@ async function run(ctx) {
   const { o, meta, out } = ctx;
   const { cells } = meta;
   const elapsed = new Map();
+  const legs = o.only ? 1 : 2;
   let start;
   for (const [i, c] of cells.entries()) {
-    if (o.rust && i % 2 === 0) {
+    if (o.rust && i % legs === 0) {
       start = Date.now();
       if (start + pairBudget(c, elapsed.get(c.base)) >= Number(o.deadline) * 1000) {
         meta.partial = `Insufficient TTL for ${c.name}`;
@@ -283,7 +309,7 @@ async function run(ctx) {
       }
     }
     const code = await runLeg(ctx, c, log);
-    if (o.rust && i % 2 === 1)
+    if (o.rust && i % legs === legs - 1)
       elapsed.set(c.base, Math.max(Date.now() - start, elapsed.get(c.base) ?? 0));
     save(out, meta);
     // A used-store leg that failed is a result: the other leg still runs, unless the failed one

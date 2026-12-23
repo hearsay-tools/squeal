@@ -82,6 +82,7 @@ const { values: o } = parseArgs({
     used: { type: "string" },
     made: { type: "string" },
     "make-used": { type: "string" },
+    "no-odd-names": { type: "boolean", default: false },
   },
 });
 validate(o);

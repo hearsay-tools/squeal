@@ -6,6 +6,7 @@
 #        bench/boat-run.sh --ref <ts-ref> --rust [<rust-ref>] [--profile default|oxlint] [--post-stop-idle]
 #        bench/boat-run.sh --attach <sandbox id>
 #
+# --only ts|rust: one leg of a --rust run of used-store cells; never a pass.
 # --ref: test the plugin as committed at that ref (for example squeal--v0.1.572);
 # `.` is this worktree's plugins/claude-code, the default without --ref. Give
 # --ref twice or more to compare versions: one sandbox runs every cell once per
@@ -39,6 +40,7 @@ REPEAT=""
 KEEP=0
 REFS=()
 ATTACH=""
+ONLY=""
 TRIES=12
 TTL=21600
 while [ $# -gt 0 ]; do
@@ -51,6 +53,7 @@ while [ $# -gt 0 ]; do
     --cells) CELLS=$2; shift 2 ;;
     --steps) STEPS=$2; shift 2 ;;
     --repeat) REPEAT=$2; shift 2 ;;
+    --only) ONLY=$2; shift 2 ;;
     --keep) KEEP=1; shift ;;
     --attach) ATTACH=$2; shift 2 ;;
     --ref) REFS+=("$2"); shift 2 ;;
@@ -63,6 +66,9 @@ done
 if [[ -n $RUST ]]; then
   umask 077
   (( ${#REFS[@]} <= 1 )) || { echo 'use one TS --ref with --rust' >&2; exit 2; }
+fi
+if [[ -n $ONLY ]]; then
+  [[ -n $RUST && $CELLS == used* && $ONLY =~ ^(ts|rust)$ ]] || { echo '--only ts|rust needs --rust and used-store cells' >&2; exit 2; }
 fi
 PROFILED=""
 if [[ -n $RUST || -n $POST_STOP || $PROFILE == oxlint ]]; then PROFILED=1; fi
@@ -166,7 +172,7 @@ ARGS="--profile $PROFILE$POST_STOP --out /home/user/results --steps $STEPS${REPE
 if [[ -n $RUST ]]; then
   ENTRY="bash bench/boat-pair.sh"
   CHECK="$CHECK && test -f /home/user/bench/boat-pair.sh && test -f /home/user/bench/clone-socket.mjs && echo '$DIGEST  /home/user/bench/source.tar.gz' | sha256sum -c -"
-  ARGS="$ARGS --rust $RUST_SHA --ts-sha $TS_SHA --deadline $DEADLINE --archive /home/user/bench/source.tar.gz"
+  ARGS="$ARGS --rust $RUST_SHA --ts-sha $TS_SHA --deadline $DEADLINE --archive /home/user/bench/source.tar.gz${ONLY:+ --only $ONLY}"
 fi
 for i in "${!PLUGINS[@]}"; do
   CHECK="$CHECK && test -f /home/user/plugin-$i/dist/cli/squeal.mjs"

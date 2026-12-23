@@ -5,7 +5,8 @@
 //   observedModules.*         a pack of CommonJS units Node itself loads
 //   observed.*                JSON records each test file reads
 //   observedDirect.*          every tenth test file starts a Node process that loads a pack
-// Two test files ask for odd names, as a test that fakes another system does (ODD_NAMES).
+// Two test files ask for odd names, as a test that fakes another system does (ODD_NAMES);
+// the `used-plain` shape leaves these out.
 // Everything is under lib/, which the scripted session never edits.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -66,10 +67,10 @@ export function libFiles() {
 }
 
 /** Test file i: `cases` cases of about 1 ms, the first four on what it loads and reads. */
-export function usedTest(i, cases, expected) {
+export function usedTest(i, cases, expected, oddNames = true) {
   const v = pad(i % LIB.variants, 2);
   const child = i % CHILD_EVERY === CHILD_AT;
-  const odd = ODD_FILES.includes(i);
+  const odd = oddNames && ODD_FILES.includes(i);
   const ids = recordsOf(i);
   const bodies = [
     `expect(pack.length).toBe(${LIB.units.each});`,
@@ -111,7 +112,7 @@ ${text}
 }
 
 /** Turns a project gen-project.mjs just wrote into the used-store shape. */
-export function writeUsedShape(dir, count, cases, expected) {
+export function writeUsedShape(dir, count, cases, expected, oddNames = true) {
   if (cases < 4) throw Error("the used shape needs at least 4 cases per file");
   for (const name of [
     "native/measurements",
@@ -123,7 +124,7 @@ export function writeUsedShape(dir, count, cases, expected) {
     mkdirSync(join(dir, "lib", name), { recursive: true });
   for (const [path, text] of libFiles()) writeFileSync(join(dir, path), text);
   for (let i = 0; i < count; i++)
-    writeFileSync(join(dir, `test/m${i}.test.ts`), usedTest(i, cases, expected));
+    writeFileSync(join(dir, `test/m${i}.test.ts`), usedTest(i, cases, expected, oddNames));
   // Vite would inline the packs; a real repository's native loads come from Node.
   writeFileSync(
     join(dir, "vitest.config.ts"),

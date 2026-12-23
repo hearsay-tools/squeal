@@ -24,7 +24,7 @@ export async function prepareTemplates(out, o, meta, log) {
         String(c.cases ?? 6),
         "--functions",
         String(c.functions ?? 0),
-        ...(c.used ? ["--shape", "used"] : []),
+        ...(c.used ? ["--shape", c.oddNames === false ? "used-plain" : "used"] : []),
       ]);
       if (gen.code !== 0) throw Error(gen.stderr);
       const gitEnv = {
@@ -126,6 +126,7 @@ export async function makeStore({ o, plugins, out, pairedWork, binaryArgs, templ
       ...["--plugin", plugins.find((p) => p.backend === "ts").dir, "--out", join(out, name)],
       ...["--backend", "ts", "--work", pairedWork, ...binaryArgs],
       ...["--used", c.used, "--make-used", made],
+      ...(c.oddNames === false ? ["--no-odd-names"] : []),
     ],
     { timeoutMs: 7_200_000 },
   );
@@ -139,7 +140,7 @@ export function templateKey(c) {
   const functions = c.functions ?? 0;
   const shape =
     cases === 6 && functions === 0 ? `p${c.files}` : `p${c.files}-c${cases}-f${functions}`;
-  if (c.used) return `${shape}-used`;
+  if (c.used) return `${shape}-used${c.oddNames === false ? "-plain" : ""}`;
   return c.profile === "oxlint" ? `${shape}-oxlint` : shape;
 }
 

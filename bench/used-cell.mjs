@@ -21,6 +21,7 @@ export const LIMITS = {
   settleMs: 900_000,
   quietMs: 300_000,
   firstMessageMs: 120_000,
+  listedMs: 300_000,
   // visibility() reads 46,000 checks; five times a second would load the machine.
   pollMs: 2000,
   // Both worktrees rerun the whole project after the broad edit: 14 min for the TS plugin on
@@ -30,7 +31,7 @@ export const LIMITS = {
 };
 
 /** After a start that already failed, later steps only look for a result; they do not wait it out. */
-const FAILED = { settleMs: 120_000, broadMs: 300_000 };
+const FAILED = { settleMs: 120_000, broadMs: 300_000, listedMs: 60_000 };
 
 /**
  * The daemons themselves. A child sampled between its fork and its exec still has the
@@ -47,7 +48,7 @@ export function refused(text) {
 }
 
 /** The made store at `made`, from the real run in wt0 and the generator. Returns made.json. */
-export async function makeUsed(ctx, made, scale) {
+export async function makeUsed(ctx, made, scale, oddNames = true) {
   const { cell, bridge, roots, dir, scope, meter } = ctx;
   const begin = Date.now();
   cell.startup = [];
@@ -85,6 +86,7 @@ export async function makeUsed(ctx, made, scale) {
       roots[0],
       "--scale",
       scale,
+      ...(oddNames ? [] : ["--no-odd-names"]),
     ],
     { timeoutMs: 3_600_000 },
   );
@@ -143,6 +145,28 @@ export async function firstMessage(
   }
 }
 
+/**
+ * Waits until the backend says it has listed the worktree's test files: `ms` from the start
+ * command's spawn, null when it never did. Beta.20 never finished a listing (032-546), which
+ * hid what its save would have cost, so a report has to say it.
+ */
+export async function listed({ bridge, now }, root, spawn, limitMs, wait = sleep) {
+  const deadline = now() + limitMs;
+  for (;;) {
+    let last;
+    try {
+      const { code, status } = await bridge.status(root);
+      if (code === 0 && status.testFilesListed === true) return { ms: now() - spawn };
+      last = `status exit ${code}, testFilesListed ${status.testFilesListed}`;
+    } catch (error) {
+      // A refused read is one try; the reason stays when no later one succeeds.
+      last = error.message;
+    }
+    if (now() >= deadline) return { ms: null, last };
+    await wait(1000);
+  }
+}
+
 /** Runs the leg's steps in order. A step that throws is an error of the leg, not its end. */
 export function stepper(errors, now = () => performance.now()) {
   const steps = [];
@@ -174,6 +198,12 @@ async function startOne(ctx, i, step) {
     const first = await firstMessage(ctx, roots[i], cell.startup[i].spawn);
     cell.used.firstMessage[i] = first;
     if (first.ms === null) throw Error(`no session message in ${LIMITS.firstMessageMs / 1000} s`);
+  });
+  await step.run(`listing wt${i}`, async () => {
+    const list = await listed(ctx, roots[i], cell.startup[i].spawn, ctx.limits.listedMs);
+    cell.used.listed[i] = list;
+    if (list.ms === null)
+      throw Error(`test files not listed in ${ctx.limits.listedMs / 1000} s; last: ${list.last}`);
   });
 }
 
@@ -241,7 +271,7 @@ function keepLogs({ cell, dir, o }) {
 export async function measureUsed(ctx) {
   const { cell, meter, roots, dir, o } = ctx;
   ctx.limits = LIMITS;
-  cell.used = { firstMessage: [] };
+  cell.used = { firstMessage: [], listed: [] };
   cell.startup = [];
   cell.postStop = [];
   cell.phases.startOthers = [];

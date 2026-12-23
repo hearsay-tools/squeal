@@ -40,9 +40,12 @@ For Rust startup only, `cell.json` records `startup[i].statsBusy` per worktree t
 ```sh
 bench/boat-run.sh --ref <ts-ref> --rust <rust-ref> --cells used-store --repeat 1
 bench/boat-run.sh --ref <ts-ref> --rust <rust-ref> --cells used-store-small --repeat 1   # harness check, no measurement
+bench/boat-run.sh --ref <ts-ref> --rust <rust-ref> --cells used-store-plain --only rust --repeat 1   # one leg, no odd names
 ```
 
 Every other paired cell starts on an empty store, which stays under 30 MB. On 2026-12-23 a Rust beta that had passed them refused hooks and held one lock for 20 s on the store of a real repository (5.4 GB, about 90 worktrees). `used-store` starts both backends on a store of that size. It is opt-in: only by name or `@used`, only with `--rust` or `--post-stop-idle`, and only in the default profile. `used-store-small` runs the same steps on 60 test files and 3 made worktrees, to check the harness.
+
+`used-store-plain` is the same cell without the odd names below. A backend that cannot handle such a name may stop before it reaches its large writes: Rust beta.20 never finished listing the test files (032-546), so its longest lock on `used-store` was not the one its listing would take. Run it when `used-store` fails on the names. `--only ts|rust` measures one leg of a used-store run. The TS plugin still makes the store. The scorecard names the missing leg and never says pass.
 
 **The project** has 2,550 test files of 17 cases: 45,900 checks in a worktree. The cases cost almost no CPU. The tests load and read about 1,300 files under `lib/` (`used-project.mjs`), so the large rows are Squeal's own recording of a real run. Two test files ask for a Windows path and for files inside a nested `.git`, as a test that fakes another system does.
 
@@ -67,7 +70,7 @@ Every other paired cell starts on an empty store, which stays under 30 MB. On 20
 
 **Correctness** is the pair's own check, with one rule changed: `wt1` may run test files itself instead of taking every result from `wt0`. A rerun is allowed and counted. A missing or wrong result, a key that differs from the made store's or from the other leg's, or a missed alert is not. Long steps have their own time limits (`LIMITS` in `used-cell.mjs`).
 
-**A failed leg is a result.** A step that fails is recorded with its reason, the next steps still run, and the other leg runs as well. The scorecard's "Used store" section has both legs side by side also then, and `scores.json` has the same numbers under `used`: the store before the start, the first message in each worktree, the longest store lock and the locks over 250 ms, the hooks that were silent where the scenario expects text, the refused hooks, and edit to result and to alert with the longest and the number that never came. Locks are counted twice: by the backend itself, and by `lock-watch.mjs`, which reads the kernel's lock table every 20 ms and still works when a daemon cannot answer. Holds with a gap shorter than that read as one.
+**A failed leg is a result.** A step that fails is recorded with its reason, the next steps still run, and the other leg runs as well. The scorecard's "Used store" section has both legs side by side also then, and `scores.json` has the same numbers under `used`: the store before the start, the first message in each worktree, when its test files were listed, the longest store lock and the locks over 250 ms, the hooks that were silent where the scenario expects text, the refused hooks, and edit to result and to alert with the longest and the number that never came. Locks are counted twice: by the backend itself, and by `lock-watch.mjs`, which reads the kernel's lock table every 20 ms and still works when a daemon cannot answer. Holds with a gap shorter than that read as one. The backend also names the writes behind its longest locks. A failed leg did less or other work than a correct one, so its locks, edits and alerts are marked `failed leg` and do not compare with the other leg's.
 
 Not covered: the stable release writing to the store again after the beta (mixed use), the prune and the daily integrity check of such a store, more than two active worktrees, Oxlint, and a file scattered by weeks of deletes.
 
@@ -94,7 +97,7 @@ bench/boat-run.sh --ref squeal--v0.1.579 --ref .                       # stage 2
 | `@size`, `@worktrees`, `@load` | one axis each, with ref | how one factor scales |
 | `@scale` | size-l, scale-real | `status` and store reads at a real repository's check and function counts (opt-in) |
 | `@used` | used-store | a paired run on a real repository's store size (opt-in, see "The used-store cell") |
-| `@all` | every cell except the opt-in ones: `scale-real`, `used-store`, `used-store-small` | the default |
+| `@all` | every cell except the opt-in ones: `scale-real`, `used-store`, `used-store-small`, `used-store-plain` | the default |
 
 A paired run repeats each cell 3 times per version unless `--repeat` says otherwise (row 025-27): one run per version cannot tell a change from run-to-run noise. On 2026-11-27 three `wt-3` runs of 0.1.640 in one sandbox gave a PreToolUse p95 of 116 to 157 ms and a longest hook write wait of 9 to 194 ms (`research/probes/hook-slowdown/bench/wt3/` in spec 025). A paired cell takes about 35 minutes per run and version (about 45 with an aged store), so the default three runs take three times as long as one. "Moved" means a change the comparison does not mark **noise** (see "The comparison" below). `--steps 12` halves the sessions for a rough first look; `--repeat 1` keeps one run per version. The groups live in `run-all.mjs` (`GROUPS`).
 
@@ -161,6 +164,7 @@ The benchmark varies one factor at a time from the reference cell, and adds one 
 | scale-real | 2000 | 1 | 0% (10 cases and 30 helper functions per file: 20,000 checks, about 62,000 functions; opt-in) |
 | used-store | 2550 | 2 | 0% (17 cases per file, on a 5 GB store with 90 more worktrees; paired runs only; opt-in) |
 | used-store-small | 60 | 2 | 0% (the same steps on a small store, to check the harness; opt-in) |
+| used-store-plain | 2550 | 2 | 0% (used-store without the odd names; opt-in) |
 
 `scale-real` stands for a real repository's size: Squeal's own repository has about 20,000 checks. Its synthetic project has 2,000 test files of 10 cases (about 300 CPU-seconds for a full run) and 30 helper functions per module, so the store and `status` read at that scale. It is not part of a plain run or `@all`: name it (`--cells scale-real`) or its group (`--cells @scale`, with `size-l` beside it to compare).
 

@@ -8,6 +8,7 @@ import { afterEach, expect, it } from "vitest";
 
 const { useStore, markPruned, SCALES } = await import("../../bench/used-store.mjs" as string);
 const { IMPORT_TABLES } = await import("../../bench/used-imports.mjs" as string);
+const { ODD_NAMES, usedTest } = await import("../../bench/used-project.mjs" as string);
 const { idOf } = await import("../../bench/evidence.mjs" as string);
 const contract = readFileSync(join(import.meta.dirname, "../contracts/store/schema.sql"), "utf8");
 const schema = contract.split(/^-- database: .*$/m);
@@ -196,6 +197,23 @@ it("records odd names and only invented worktrees whose folders are gone", () =>
     const copied = db.prepare("SELECT key FROM meta WHERE key LIKE 'daemon-token:%'").all();
     expect(copied).toEqual([{ key: `daemon-token:${wt}` }]);
   });
+});
+
+it("leaves the odd names out when asked, and nothing else", () => {
+  const rows = (oddNames: boolean) => {
+    const { dir } = realStore();
+    useStore(dir, ROOT, { scale: "small", now: NOW, oddNames });
+    return dump(dir, "store").tables;
+  };
+  const [odd, plain] = [rows(true), rows(false)];
+  const names = [...ODD_NAMES].map((name: string) => JSON.stringify(name));
+  const isOdd = (row: string) => names.some((name) => row.includes(name));
+  expect(odd.file_hashes?.filter(isOdd)).toHaveLength(ODD_NAMES.length);
+  for (const [table, all] of Object.entries(odd))
+    expect(plain[table], table).toEqual(all.filter((row) => !isOdd(row)));
+  expect(usedTest(3, 17, () => 0)).toContain("someone");
+  expect(usedTest(3, 17, () => 0, false)).not.toMatch(/someone|existsSync|\.git/);
+  expect(usedTest(4, 17, () => 0, false)).toBe(usedTest(4, 17, () => 0));
 });
 
 it("marks the store as pruned at the leg's start and refuses a store without a run", () => {
