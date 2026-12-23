@@ -10,17 +10,21 @@ def sampler():
              cwd='/', env={'PATH': '/usr/bin:/bin'}, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
 
 def register(w):
-    sessions[w] = str(uuid.uuid4()); t = now(); text = event(w, 'SessionStart')
-    for _ in range(240):
+    sessions[w] = str(uuid.uuid4()); t = now(); text = event(w, 'SessionStart'); heard_at = now() - t; later = 0
+    for n in range(240):
         i = roots().get(str(w))
-        if i and locked(i) and meta('remote-summary:' + i):
+        if text and i and locked(i) and meta('remote-summary:' + i):
+            break
+        if opt.store and not text and n % 8 == 7:   # a start out of time goes on with the session's next hook, as an agent's would
+            text = event(w, 'PostToolBatch'); heard_at = now() - t; later += 1
+        elif not opt.store and not text:
             break
         sleep(.25)
     else:
         raise Product(f'{w.name} did not register within 60s')
     ids[w] = i; state['ids'][str(w)] = i; save()
     check(text, f'{w.name}: the session start hook said nothing')
-    return f'{w.name} {now() - t:.2f}s remote {flags(w)}'
+    return f'{w.name} {now() - t:.2f}s, start message after {heard_at:.1f}s with hook {later + 1}, remote {flags(w)}'
 
 def begin():
     """Sessions in both worktrees, nothing run yet, both runners configured."""
