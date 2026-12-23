@@ -42,6 +42,16 @@ struct Walks {
     known: Option<scan::Part>,
 }
 
+impl Walks {
+    /// The next scan may have taken everything here between this call's last
+    /// check and its answer. Nothing is left to fill then.
+    fn answer(&mut self, n: usize, walk: Closure) -> io::Result<()> {
+        let slot = self.closures.get_mut(n).ok_or(io::ErrorKind::Interrupted)?;
+        *slot = Some(walk);
+        Ok(())
+    }
+}
+
 impl Progress {
     fn limit(&self, budget: Duration) -> Duration {
         // testFiles can be the first call on a cold lane. It waits for the
@@ -239,7 +249,7 @@ impl Discovery {
                     // A lane that answers one by one still has its others to
                     // answer when the last call was sent.
                     advance(Some(Method::Closure))?;
-                    found()?.lock().unwrap().walks.closures[*n] = Some(walk);
+                    found()?.lock().unwrap().walks.answer(*n, walk)?;
                 }
                 Ok(())
             };
@@ -376,5 +386,41 @@ impl Discovered {
         }
         scan.closures.extend(self.closures);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A worker holds its strong reference when the edit takes the walks.
+    #[test]
+    fn an_answer_after_the_walks_were_taken_is_an_interruption() {
+        let walk = |path: &str| {
+            let file = TestFileRef::new("app", path);
+            let reply = squeal_json::object! {"testFile" => file.json(), "paths" => squeal_json::array![path], "imports" => squeal_json::array![]};
+            runner::closure(reply, file).unwrap()
+        };
+        let progress = Arc::new(Mutex::new(Progress {
+            method: Method::Closure,
+            since: Instant::now(),
+            moved: false,
+            walks: Walks {
+                closures: vec![None, None],
+                ..Walks::default()
+            },
+        }));
+        let worker = Arc::downgrade(&progress).upgrade().unwrap();
+        let (_tx, rx) = mpsc::channel();
+        let call = Discovery {
+            rx,
+            progress,
+            budget: Duration::from_secs(1),
+        };
+        worker.lock().unwrap().walks.answer(0, walk("a")).unwrap();
+        call.walks();
+        drop(call);
+        let late = worker.lock().unwrap().walks.answer(1, walk("b"));
+        assert_eq!(late.unwrap_err().kind(), io::ErrorKind::Interrupted);
     }
 }
