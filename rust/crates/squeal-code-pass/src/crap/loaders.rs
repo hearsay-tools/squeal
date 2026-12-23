@@ -7,7 +7,7 @@ use squeal_keys::{
     digest::{sha1_16, sha1_hex},
     js::{sort_utf16, sorted_unique},
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Pending {
@@ -90,6 +90,25 @@ pub(super) struct Evidence<'a> {
     pub unchanged: bool,
     pub signature: String,
     pub reuse_early: bool,
+}
+/// One record by path. Each source file asks each record of a test that loads
+/// it, so a search through the sources takes files times loaders times sources.
+pub(super) struct Indexed<'a> {
+    sources: HashMap<&'a str, &'a CoverageSource>,
+    unread: HashSet<&'a str>,
+}
+impl<'a> Indexed<'a> {
+    pub fn new(record: &'a CoverageRecord) -> Self {
+        let mut sources = HashMap::with_capacity(record.sources.len());
+        for source in &record.sources {
+            // The first one of a path, as in a search from the start.
+            sources.entry(source.path.as_str()).or_insert(source);
+        }
+        Self {
+            sources,
+            unread: record.unread.iter().map(String::as_str).collect(),
+        }
+    }
 }
 impl Evidence<'_> {
     pub fn early(&self) -> bool {
@@ -192,7 +211,7 @@ impl<'a> Signature<'a> {
     }
     pub fn evidence<'b>(
         self,
-        records: &'b HashMap<&str, CoverageRecord>,
+        records: &'b HashMap<&str, Indexed<'b>>,
         file: &CodeFile,
         before: &Value,
     ) -> Evidence<'b>
@@ -207,11 +226,11 @@ impl<'a> Signature<'a> {
                 unread = true;
                 continue;
             };
-            if record.unread.contains(&file.path) {
+            if record.unread.contains(file.path.as_str()) {
                 unread = true;
                 continue;
             }
-            if let Some(source) = record.sources.iter().find(|s| s.path == file.path) {
+            if let Some(&source) = record.sources.get(file.path.as_str()) {
                 if source.blob != file.blob {
                     unread = true;
                     continue;
