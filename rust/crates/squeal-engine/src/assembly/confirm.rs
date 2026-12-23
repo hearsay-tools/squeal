@@ -24,12 +24,13 @@ impl WorktreeEngine {
     /// reader that arrives now can wait for its publication and compare that
     /// with the producers and disk, as for one published before the call.
     /// Asking for another pass adds no proof, and frequent readers would keep
-    /// the listing from ever finishing (032-525). A native graph cannot be
-    /// compared, so its reader still needs a new pass.
+    /// the listing from ever finishing (032-525). That holds as well for the
+    /// listing that follows a failed step: its problem stays until it ends
+    /// (032-546). A native graph cannot be compared, so its reader still needs
+    /// a new pass.
     pub fn can_join_discovery(&self) -> bool {
         !self.control().ready
             && self.state != State::Quiet
-            && self.problem.is_none()
             && !self.held()
             && !self.tentative_inventory()
             && self

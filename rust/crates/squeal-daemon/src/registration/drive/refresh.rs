@@ -28,7 +28,7 @@ impl Driver {
         // Until the listing is published there is no verdict to withdraw. The
         // comparison starts from the publication, never from an earlier cut.
         if refresh.joined {
-            if !c.ready && j.engine().can_join_discovery() {
+            if !c.ready && c.problem.is_none() && j.engine().can_join_discovery() {
                 return Ok(false);
             }
             let withdrawals = view.withdrawals();

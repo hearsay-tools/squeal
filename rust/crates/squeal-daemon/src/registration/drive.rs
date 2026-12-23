@@ -316,9 +316,11 @@ impl Driver {
                     && e.can_compare_routed_status();
                 let listing = matches!(call.command, Command::Fresh | Command::Refresh(_))
                     && e.can_join_discovery();
-                // Beside a flight a hook still refuses at once.
+                // Beside a flight, or after a failed step on a routed lane, a
+                // hook still refuses at once.
                 let joined = listing
                     && flight_withdrawals.is_some()
+                    && c.problem.is_none()
                     && !c.running
                     && c.standing == Standing::No;
                 let join_listing = listing && flight_withdrawals.is_none();
