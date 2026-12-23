@@ -114,7 +114,7 @@ impl Inventory {
                 key.unmade.is_empty()
             };
             let walk = match (&key.imports, usable) {
-                (Some(imports), true) => Some(key.pack.get(|| pack(ledger, imports))?),
+                (Some(imports), true) => Some(key.pack.get(|| made.pack(ledger, imports))?),
                 _ => None,
             };
             files.insert(

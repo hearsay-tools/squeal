@@ -52,6 +52,12 @@ impl Made {
         self.names.clone()
     }
 
+    /// For a graph that keeps its own pack.
+    pub(super) fn pack(&mut self, ledger: &Ledger, imports: &[Imports]) -> io::Result<Packed> {
+        self.counts.1 += 1;
+        pack(ledger, imports)
+    }
+
     pub(super) fn graph(
         &mut self,
         ledger: &Ledger,
@@ -63,8 +69,7 @@ impl Made {
         {
             return Ok(packed.clone());
         }
-        let packed = Arc::new(pack(ledger, imports)?);
-        self.counts.1 += 1;
+        let packed = Arc::new(self.pack(ledger, imports)?);
         self.graphs
             .insert(project.into(), (imports.to_vec(), packed.clone()));
         Ok(packed)

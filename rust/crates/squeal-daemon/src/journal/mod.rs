@@ -277,7 +277,7 @@ impl Journal {
         };
     }
 
-    /// How many path names and project graphs the captures of inventories made.
+    /// How many path names and import graphs the captures of inventories made.
     #[cfg(feature = "dev-harness")]
     pub fn made(&self) -> (usize, usize) {
         self.made.borrow().counts

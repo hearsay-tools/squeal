@@ -30,7 +30,7 @@ fn a_capture_names_and_packs_only_what_is_new() {
         })
     };
     let (names, graphs) = publish(&mut a);
-    assert!(names > 1 && graphs == 1, "{names} names, {graphs} graphs");
+    assert!(names > 1 && graphs == 2, "{names} names, {graphs} graphs");
     let first = list();
     assert!(first.contains(r#""repo.mjs""#) && !first.contains("later.mjs"));
 
