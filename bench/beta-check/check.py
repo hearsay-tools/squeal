@@ -92,6 +92,7 @@ def rollback():
                 break
             sleep(.5)
         check(v == [(STABLE,)], f'daemon version {v}')
+        sleep(5)     # stable looks up what its first scan finds and does not run it: an edit before that scan gets no run
     return passed('restored stable serves B')
 
 def trial():
