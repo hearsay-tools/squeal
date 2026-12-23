@@ -10,13 +10,37 @@ use std::{
     time::Instant,
 };
 
+/// A client that gives up closes with the greeting unread, which resets us.
+fn left(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe
+    )
+}
+
+/// Like EOF, a client that left before its first byte made no request.
+fn request(client: &mut UnixStream) -> io::Result<Option<Vec<u8>>> {
+    let mut first = [0];
+    match client.read(&mut first) {
+        Ok(0) => Ok(None),
+        Err(e) if left(&e) => Ok(None),
+        Ok(_) => rest(client, first[0]).map(Some),
+        Err(e) => Err(e),
+    }
+}
+
 /// Only EOF before the first byte can be a ping. A partial header or
 /// payload, including WouldBlock, is a transport failure.
 fn read_frame(stream: &mut UnixStream) -> io::Result<Option<Vec<u8>>> {
-    let mut frame = vec![0; 4];
-    if stream.read(&mut frame[..1])? == 0 {
+    let mut first = [0];
+    if stream.read(&mut first)? == 0 {
         return Ok(None);
     }
+    rest(stream, first[0]).map(Some)
+}
+
+fn rest(stream: &mut UnixStream, first: u8) -> io::Result<Vec<u8>> {
+    let mut frame = vec![first, 0, 0, 0];
     stream.read_exact(&mut frame[1..])?;
     let len = u32::from_be_bytes(frame[..4].try_into().unwrap()) as usize;
     if len == 0 {
@@ -24,7 +48,7 @@ fn read_frame(stream: &mut UnixStream) -> io::Result<Option<Vec<u8>>> {
     }
     frame.resize(4 + len, 0);
     stream.read_exact(&mut frame[4..])?;
-    Ok(Some(frame))
+    Ok(frame)
 }
 
 fn upstream(stream: &mut UnixStream) -> io::Result<Vec<u8>> {
@@ -73,7 +97,7 @@ pub(super) fn relay(
             let _ = respond(&mut up_read, &mut client_write, log, marked, started);
             let _ = client_write.shutdown(Shutdown::Write);
         });
-        if let Ok(Some(frame)) = log.record("request", read_frame(&mut client)) {
+        if let Ok(Some(frame)) = log.record("request", request(&mut client)) {
             let seen = log.request(&frame, started, rule, pass);
             if log.record("forward request", up.write_all(&frame)).is_ok() {
                 log.calls.lock().unwrap()[seen.0].forwarded = true;
@@ -83,7 +107,10 @@ pub(super) fn relay(
         drop(mark);
         // Keep the request side open until the client leaves: an early EOF
         // could read as a cancelled call.
-        let _ = log.record("client EOF", io::copy(&mut client, &mut io::sink()));
+        match io::copy(&mut client, &mut io::sink()) {
+            Err(e) if !left(&e) => drop(log.record::<()>("client EOF", Err(e))),
+            _ => {}
+        }
         let _ = up.shutdown(Shutdown::Write);
     });
     Ok(())
@@ -97,7 +124,10 @@ fn respond(
     started: Instant,
 ) -> io::Result<()> {
     let hello = log.record("greeting", upstream(up_read))?;
-    log.record("write greeting", client_write.write_all(&hello))?;
+    match client_write.write_all(&hello) {
+        Err(e) if left(&e) => return Ok(()),
+        written => log.record("write greeting", written)?,
+    }
     let Ok((index, flip)) = marked.recv() else {
         return Ok(());
     };
@@ -139,4 +169,21 @@ fn a_partial_header_is_not_a_ping() {
         io::ErrorKind::UnexpectedEof
     );
     assert!(read_frame(&mut relay).unwrap().is_none());
+}
+
+#[test]
+fn a_client_that_leaves_with_the_greeting_unread_made_no_request() {
+    let (client, mut relay) = UnixStream::pair().unwrap();
+    relay.write_all(b"greeting").unwrap();
+    drop(client);
+    assert!(request(&mut relay).unwrap().is_none());
+
+    let (mut client, mut relay) = UnixStream::pair().unwrap();
+    relay.write_all(b"greeting").unwrap();
+    client.write_all(&[0, 0]).unwrap();
+    drop(client);
+    assert!(
+        request(&mut relay).is_err(),
+        "a partial request is a failure"
+    );
 }
