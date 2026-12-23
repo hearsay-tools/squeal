@@ -104,7 +104,11 @@ export async function offlineImpact(ctx, revisions, invoke = timedPeak) {
     !report.files?.length ||
     !report.testFiles?.length ||
     report.coverage !== "on" ||
-    report.coverageSource !== "current"
+    // With records lost, older ones of the same files are shown beside the current ones.
+    !(
+      report.coverageSource === "current" ||
+      (cell.lostCoverage && report.coverageSource === "mixed")
+    )
   )
     throw Error("impact unavailable, stale or incomplete");
   cell.phases.impact.files = report.suite.testFiles;

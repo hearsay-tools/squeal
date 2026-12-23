@@ -69,7 +69,7 @@ export function trend(runs) {
         return `${base}: ${mean}`;
       });
       lines.push(
-        `| ${r.meta.startedAt.slice(0, 16).replace("T", " ")} | ${r.meta.cpuModel} | ${r.meta.profile} | ${p.label} | ${r.correctness === "pass" ? "✅" : "❌"} | ${means.join(", ")} | [${r.dir}](${r.dir}/scorecard.md) |`,
+        `| ${r.meta.startedAt.slice(0, 16).replace("T", " ")} | ${r.meta.cpuModel} | ${r.meta.profile} | ${p.label} | ${r.correctness === "pass" ? "✅" : r.correctness?.startsWith("pass") ? r.correctness : "❌"} | ${means.join(", ")} | [${r.dir}](${r.dir}/scorecard.md) |`,
       );
     }
   return lines.join("\n");

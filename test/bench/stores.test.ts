@@ -89,6 +89,47 @@ it("checks real D5 tables including test-file coverage parts, changed bytes and 
   }
 });
 
+it("lets only a used-store TS leg miss exactly the records its daemon named", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bench-db-"));
+  const root = join(dir, "root");
+  for (const d of ["src", "test"]) mkdirSync(join(root, d), { recursive: true });
+  const { main, code, lint } = fixture(dir, root, idOf(root));
+  const wt = idOf(root);
+  const base = {
+    files: 1,
+    cases: 1,
+    backend: "ts",
+    clone: idOf(dir),
+    profile: "default",
+    used: {},
+  };
+  const check = (over: object) => {
+    const cell = { ...base, ...over };
+    return checkEvidence(evidence(dir, root, cell, 0), cell);
+  };
+  const named = { lostCoverage: { [wt]: [test] } };
+  try {
+    expect(check({})).toEqual([]);
+    // Named as lost, but there.
+    expect(() => check(named)).toThrow("1 records named as lost are there");
+    code.exec("delete from coverage; delete from states where measure<>'complexity'");
+    // The fixture's one record is the only one, so the parts are gone with it.
+    expect(evidence(dir, root, { ...base, ...named }, 0)).toMatchObject({
+      manifests: 0,
+      lostCoverage: 1,
+    });
+    expect(check(named)).toEqual(["missing coverage parts"]);
+    expect(() => check({})).toThrow(`missing coverage ${test}`);
+    expect(() => check({ lostCoverage: { [wt]: ["test/m1.test.ts"] } })).toThrow(
+      "missing coverage",
+    );
+    expect(() => check({ ...named, used: undefined })).toThrow("missing coverage");
+  } finally {
+    for (const db of [main, code, lint]) db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const { offlineImpact } = await import("../../bench/paired-cell.mjs" as string);
 it.each(["ts", "rust"])(
   "times %s impact only on independent copies after shutdown",

@@ -66,6 +66,7 @@ export function visibility(dir, roots) {
     return roots.map((root) => query.get(idOf(root)));
   });
 }
+const mayLoseCoverage = (cell) => cell.backend === "ts" && !!cell.used;
 export function checkEvidence(e, cell, warm = false) {
   const n = cell.files,
     sources = n * (cell.functions ? 2 : 1) + 1,
@@ -84,11 +85,23 @@ export function checkEvidence(e, cell, warm = false) {
   };
   if (cell.profile === "oxlint") expected.lint = sources;
   if (warm) Object.assign(expected, { inherited: n, executed: 0 });
+  // Only a used-store TS leg may lose records (lost-coverage.mjs). A function whose record is
+  // lost has no coverage check either; its result, key, count and complexity stay required.
+  const lost = e.lostCoverage ?? 0;
+  if (lost && mayLoseCoverage(cell)) {
+    expected.manifests = n - lost;
+    delete expected.crap;
+    delete expected.uncovered;
+  }
   const errors = Object.entries(expected)
     .filter(([k, v]) => e[k] !== v)
     .map(([k, v]) => `${k} ${e[k]} expected ${v}`);
   if (!Number.isSafeInteger(e.revision) || e.revision < 0) errors.push("missing revision");
   if (!(e.parts >= sources)) errors.push("missing coverage parts");
+  if (lost && !mayLoseCoverage(cell)) errors.push(`lost ${lost} coverage records`);
+  // The start-up proof of the same leg lost none.
+  if (lost && lost !== cell.lostCoverage?.[e.id]?.length)
+    errors.push(`lost ${lost} coverage records, not those the daemon named`);
   return errors;
 }
 export function evidence(dir, root, cell, statusRevision) {
@@ -100,7 +113,16 @@ export function evidence(dir, root, cell, statusRevision) {
       blob(readFileSync(join(root, "src", name))),
     ]),
   );
-  const code = read(dir, "code", (db) => codeProof(db, wt, sources, tests.keys, root));
+  const code = read(dir, "code", (db) =>
+    codeProof(
+      db,
+      wt,
+      sources,
+      tests.keys,
+      root,
+      mayLoseCoverage(cell) ? cell.lostCoverage?.[wt] : undefined,
+    ),
+  );
   const lint =
     cell.profile === "oxlint"
       ? read(dir, "lint", (db) => lintProof(db, wt, sources, tests.revision))
@@ -211,7 +233,7 @@ function verifyWitnesses(db, wt, rows) {
       throw Error(`invalid witness ${name}`);
   }
 }
-function codeProof(db, wt, sources, keys, root) {
+function codeProof(db, wt, sources, keys, root, lost) {
   const files = db
     .prepare(`SELECT path,blob,functions,errors FROM files JOIN counts USING(blob,language,counter_version)
  WHERE worktree_id=? AND too_big=0 AND path LIKE 'src/%'`)
@@ -239,10 +261,10 @@ function codeProof(db, wt, sources, keys, root) {
     complexity: valid.filter((s) => s.measure === "complexity").length,
     crap: valid.filter((s) => s.measure === "crap").length,
     uncovered: valid.filter((s) => s.measure === "uncovered").length,
-    ...coverage(db, keys, sources, root),
+    ...coverage(db, keys, sources, root, lost),
   };
 }
-function coverage(db, keys, sources, root) {
+function coverage(db, keys, sources, root, lost = []) {
   const blobs = new Map(sources);
   for (const [path] of keys) blobs.set(path, blob(readFileSync(join(root, path))));
   // The used-store project's tests also load lib/: its records must name the bytes there now.
@@ -253,39 +275,54 @@ function coverage(db, keys, sources, root) {
   const part = db.prepare("SELECT hash,part FROM coverage_parts WHERE id=?");
   const cached = new Map(),
     covered = new Set();
+  const decoded = (id) => {
+    if (!cached.has(id)) cached.set(id, decodePart(part.get(id), id));
+    return cached.get(id);
+  };
+  // The test files the daemon named as lost: each must be missing, and no other.
+  const named = new Set(lost);
   let parts = 0;
   for (const [path, key] of keys) {
     const row = manifest.get(key);
-    if (!row) throw Error(`missing coverage ${path}`);
-    const m = JSON.parse(inflateRawSync(row.record));
-    if (m.v !== 1 || !m.parts?.length || m.parts.length % 2 || m.unreadAt.length)
-      throw Error(`incomplete coverage ${path}`);
-    let at = 0,
-      id = 0;
-    const paths = new Set();
-    for (let i = 0; i < m.parts.length; i += 2) {
-      at += m.parts[i];
-      id += m.parts[i + 1];
-      if (!cached.has(id)) cached.set(id, decodePart(part.get(id), id));
-      const source = cached.get(id);
-      if (
-        source.path !== m.unread[at] ||
-        !blobs.has(source.path) ||
-        blobs.get(source.path) !== source.blob
-      )
-        throw Error(`stale coverage ${source.path}`);
-      paths.add(source.path);
-      if (sources.has(source.path)) covered.add(source.path);
-      parts++;
+    if (!row) {
+      if (!named.delete(path)) throw Error(`missing coverage ${path}`);
+      continue;
     }
-    if (
-      !paths.has(path.replace("test/", "src/").replace(".test.ts", ".ts")) ||
-      !paths.has("src/core.ts")
-    )
-      throw Error(`missing source in ${path}`);
+    const paths = recordSources(path, JSON.parse(inflateRawSync(row.record)), decoded, blobs);
+    for (const source of paths) if (sources.has(source)) covered.add(source);
+    parts += paths.length;
   }
-  if (covered.size !== sources.size) throw Error("missing coverage sources");
-  return { manifests: keys.length, parts };
+  if (named.size) throw Error(`${named.size} records named as lost are there`);
+  if (!lost.length && covered.size !== sources.size) throw Error("missing coverage sources");
+  return {
+    manifests: keys.length - lost.length,
+    parts,
+    ...(lost.length && { lostCoverage: lost.length }),
+  };
+}
+/** The sources one test file's record names, each checked against the bytes there now. */
+function recordSources(path, m, decoded, blobs) {
+  if (m.v !== 1 || !m.parts?.length || m.parts.length % 2 || m.unreadAt.length)
+    throw Error(`incomplete coverage ${path}`);
+  let at = 0,
+    id = 0;
+  const paths = [];
+  for (let i = 0; i < m.parts.length; i += 2) {
+    at += m.parts[i];
+    id += m.parts[i + 1];
+    const source = decoded(id);
+    if (
+      source.path !== m.unread[at] ||
+      !blobs.has(source.path) ||
+      blobs.get(source.path) !== source.blob
+    )
+      throw Error(`stale coverage ${source.path}`);
+    paths.push(source.path);
+  }
+  const own = path.replace("test/", "src/").replace(".test.ts", ".ts");
+  if (!paths.includes(own) || !paths.includes("src/core.ts"))
+    throw Error(`missing source in ${path}`);
+  return paths;
 }
 function libPaths(root) {
   const lib = join(root, "lib");

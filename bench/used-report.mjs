@@ -158,6 +158,9 @@ function facts({ backend, errors, cell, rows, logs }) {
       : null,
     kernel: used.locks && !used.locks.error ? used.locks : null,
     reruns: used.reruns ?? null,
+    lostCoverage: cell?.final
+      ? Object.fromEntries(cell.final.map((e, i) => [`wt${i}`, e.lostCoverage ?? 0]))
+      : null,
     steps: used.steps ?? [],
     sessions: sessionFacts(rows),
   };
@@ -184,6 +187,8 @@ const own = (f, text) => (f.errors.length ? `failed leg: ${text}` : text);
 const timing = (t, of) =>
   `${t ? `p50 ${s(t.p50Ms)}, longest ${s(t.maxMs)}` : "**none**"}; ${of - (t?.n ?? 0)} of ${of} never`;
 
+const lost = (f) => Object.values(f.lostCoverage ?? {}).reduce((a, b) => a + b, 0);
+
 function table(legs) {
   const row = (label, cellOf) =>
     `| ${label} | ${legs.map((f) => cellOf(f).replace(/\s+/g, " ").replaceAll("|", "\\|")).join(" | ")} |`;
@@ -195,7 +200,11 @@ function table(legs) {
     `| | ${legs.map((f) => (f.backend === "ts" ? "TS" : "Rust")).join(" | ")} |`,
     `|---|${legs.map(() => "---").join("|")}|`,
     row("Leg", (f) =>
-      f.errors.length ? `**failed**${f.failedStep ? ` at ${f.failedStep}` : ""}` : "correct",
+      f.errors.length
+        ? `**failed**${f.failedStep ? ` at ${f.failedStep}` : ""}`
+        : lost(f)
+          ? `**pass, with ${lost(f)} coverage records lost by stable**`
+          : "correct",
     ),
     ...Object.entries(TABLES).flatMap(([name, tables]) => [
       row(`${name}.sqlite before the start`, (f) => size(f.before?.[name])),
@@ -234,6 +243,9 @@ function table(legs) {
       f.sessions.broadEdits
         ? `longest ${s(f.sessions.broad?.maxMs)}; ${f.sessions.broadEdits - (f.sessions.broad?.n ?? 0)} of ${f.sessions.broadEdits} never`
         : NOT,
+    ),
+    row("Coverage records lost, wt0 / wt1", (f) =>
+      f.lostCoverage ? Object.values(f.lostCoverage).map(count).join(" / ") : NOT,
     ),
     row("Test files run at the start, wt0 / wt1", (f) =>
       f.reruns ? f.reruns.map((r) => count(r.runs)).join(" / ") : NOT,

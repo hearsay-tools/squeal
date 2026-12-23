@@ -165,7 +165,16 @@ function leg(dir, meta, plan, standard, errors) {
     baseline: c.baseline.map((e) => e.keysHash),
     final: c.final.map((e) => [e.keysHash, e.parts, e.counts, e.lint]),
   };
-  return { v, match: JSON.stringify(match), diagnostic: diagnostic(c) };
+  const lost = c.final.reduce((n, e) => n + (e.lostCoverage ?? 0), 0);
+  // Coverage parts compare only between legs that have them all; lost-coverage.mjs.
+  const without = { ...match, final: c.final.map((e) => [e.keysHash, e.counts, e.lint]) };
+  return {
+    v,
+    lost,
+    match: JSON.stringify(match),
+    matchWithoutParts: JSON.stringify(without),
+    diagnostic: diagnostic(c),
+  };
 }
 function matchPairs(meta, legs, errors) {
   const pairs = new Map();
@@ -176,6 +185,7 @@ function matchPairs(meta, legs, errors) {
   }
   for (const pair of pairs.values()) {
     const [a, b] = pair;
+    const by = pair.some((c) => legs[c.name]?.lost) ? "matchWithoutParts" : "match";
     if (meta.plugins.length === 1 && pair.length === 1 && a.backend === "ts") continue;
     if (
       pair.length !== 2 ||
@@ -183,7 +193,7 @@ function matchPairs(meta, legs, errors) {
       a.plugin === b.plugin ||
       (meta.plugins.some((p) => p.backend === "rust") && a.backend === b.backend) ||
       !legs[a.name] ||
-      legs[a.name].match !== legs[b.name]?.match
+      legs[a.name][by] !== legs[b.name]?.[by]
     )
       for (const c of pair)
         errors[c.name].push("missing leg or unmatched clone, keys, work or edits");
@@ -212,13 +222,15 @@ export function pairedReport(dir, meta, standard, grade) {
   matchPairs(meta, legs, gateFails);
   const failed =
     !meta.cells.length || Object.values(gateFails).some((e) => e.length) || !!meta.partial;
+  const lost = Object.values(legs).reduce((n, l) => n + l.lost, 0);
+  const pass = lost ? `pass, with ${lost} coverage records lost by stable` : "pass";
   const lines = [
     "# Squeal paired benchmark (squeal-pair/1)",
     "",
     `${meta.plugins.map((p) => p.label).join(" vs ")} · ${meta.profile} · Node ${meta.node} · ${meta.cpuModel}`,
     `Calibration SHA-256 (MiB/s): ${meta.sha256MiBPerS?.map(Math.round).join("/") ?? "unknown"}. Installed: ${JSON.stringify(meta.deps ?? {})}`,
     "",
-    `**Correctness: ${failed ? "FAILED" : "PASS"}**`,
+    `**Correctness: ${failed ? "FAILED" : pass.replace("pass", "PASS")}**`,
     meta.partial ?? "",
   ];
   for (const [name, errors] of Object.entries(gateFails)) {
@@ -238,7 +250,7 @@ export function pairedReport(dir, meta, standard, grade) {
     lines.push(`- ${name}: ${JSON.stringify(d)}`);
   const result = {
     meta,
-    correctness: failed ? "failed" : "pass",
+    correctness: failed ? "failed" : pass,
     overall: null,
     gateFails,
     scores,

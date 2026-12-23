@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { snapshot } from "./evidence.mjs";
 import { readDaemonLogs, sleep, timed } from "./lib.mjs";
 import { watchLocks } from "./lock-watch.mjs";
+import { finalProof } from "./lost-coverage.mjs";
 import { sessions } from "./paired-sessions.mjs";
 import { checkpoint, observe, quiet, settle, startRoot, verified } from "./paired-start.mjs";
 import { endStores, summarizeMemory } from "./processes.mjs";
@@ -298,17 +299,9 @@ export async function measureUsed(ctx) {
     revisions = await step.run("sessions", () => sessions(ctx));
     // As in the other paired cells: a named wait need not wait for the coverage mapper.
     if (revisions)
-      await step.run("final proof", async () => {
-        const deadline = ctx.now() + (cell.errors.length ? FAILED : LIMITS).settleMs;
-        for (;;) {
-          try {
-            return verified(ctx, revisions, false);
-          } catch (error) {
-            if (ctx.now() >= deadline) throw error;
-          }
-          await sleep(5000);
-        }
-      });
+      await step.run("final proof", () =>
+        finalProof(ctx, revisions, (cell.errors.length ? FAILED : LIMITS).settleMs),
+      );
     cell.peak = summarizeMemory(meter.samples, roots.length, true);
     cell.foregroundPeak = summarizeMemory(
       meter.samples.map((s) => ({ clone: s.byRole.foreground })),

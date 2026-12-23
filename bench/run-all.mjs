@@ -209,7 +209,11 @@ async function main() {
   if (s.code !== 0) throw Error(s.stderr);
   writeFileSync(join(out, "scorecard.md"), s.stdout);
   console.log(s.stdout + s.stderr);
-  if (profiled && JSON.parse(readFileSync(join(out, "scores.json"))).correctness !== "pass")
+  // A pass can say what it excepts (lost-coverage.mjs).
+  if (
+    profiled &&
+    !JSON.parse(readFileSync(join(out, "scores.json"))).correctness.startsWith("pass")
+  )
     process.exitCode = 1;
 }
 function log(m) {
