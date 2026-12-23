@@ -1,5 +1,5 @@
 //! No path ids, Index, Scan, host or filesystem work cross the transaction boundary.
-use super::{File, Inventory, Project};
+use super::{File, Inventory, Project, made::Made};
 use miniz_oxide::deflate::compress_to_vec;
 use squeal_engine::{
     assembly::{WorktreeEngine, Write},
@@ -48,7 +48,7 @@ pub(super) fn pack(ledger: &Ledger, imports: &[Imports]) -> io::Result<Packed> {
 }
 
 impl Project {
-    fn capture(ledger: &Ledger, project: &ProjectKey) -> io::Result<Self> {
+    fn capture(ledger: &Ledger, project: &ProjectKey, made: &mut Made) -> io::Result<Self> {
         let descriptor = &project.environment.descriptor;
         Ok(Self {
             hash: project.environment.hash.clone(),
@@ -58,7 +58,11 @@ impl Project {
                 ledger,
                 project.roots.as_deref().unwrap_or_default(),
             )?),
-            imports: pack(ledger, project.imports.as_deref().unwrap_or_default())?.bytes,
+            imports: made.graph(
+                ledger,
+                &descriptor.project,
+                project.imports.as_deref().unwrap_or_default(),
+            )?,
         })
     }
 }
@@ -66,15 +70,29 @@ impl Project {
 impl Inventory {
     /// Capture one pending full replacement, with the caller's epoch milliseconds.
     pub fn capture(engine: &WorktreeEngine, at: i64) -> io::Result<Self> {
+        Self::capture_after(engine, at, &mut Made::default())
+    }
+
+    /// The same, with what earlier captures of this engine made.
+    pub(crate) fn capture_after(
+        engine: &WorktreeEngine,
+        at: i64,
+        made: &mut Made,
+    ) -> io::Result<Self> {
         let Some((_, Write::Inventory(index))) = engine.pending() else {
             return Err(io::Error::other("no inventory pending"));
         };
         let ledger = engine.ledger();
         let mut projects = HashMap::new();
         for (name, project) in &index.projects {
-            projects.insert(name.clone(), Project::capture(ledger, project)?);
+            projects.insert(name.clone(), Project::capture(ledger, project, made)?);
         }
         let mut files = HashMap::new();
+        for file in engine.inventory_files() {
+            if let Some(key) = index.get(ledger, &file) {
+                made.learn(ledger, &file, key.closure()?)?;
+            }
+        }
         for file in engine.inventory_files() {
             let key = index
                 .get(ledger, &file)
@@ -92,20 +110,22 @@ impl Inventory {
                 key.unmade.is_empty()
             };
             let walk = match (&key.imports, usable) {
-                (Some(imports), true) => Some(key.pack.get(|| pack(ledger, imports))?),
+                (Some(imports), true) => Some(key.pack.get(|| made.pack(ledger, imports))?),
                 _ => None,
             };
+            let paths = made.paths(&file);
             files.insert(
                 file,
                 File {
                     pending: None,
                     key: usable.then(|| key.key.clone()),
-                    paths: to_string(&Value::from(key.closure_paths(ledger)?)),
+                    paths,
                     walk,
                     has_view: key.view.is_some(),
                 },
             );
         }
+        made.keep(&files);
         // 032-394: owed work stays `queued` at the key written here, so no
         // capture opens a NULL window before its claim; never a new key.
         for (file, row) in &mut files {

@@ -17,8 +17,8 @@
    The journal runs it as a chain of short jobs (032-546), because a large
    repository has 80 MB of lists: `prepare` stores lists and walks ahead, for
    about 100 ms of files each. `replace_tracked` is the one transaction that
-   makes the inventory current. It checks each row again, so it repairs what
-   a peer pruned in between. `sweep` then prunes in jobs of its own. Lists of
+   makes the inventory current. It checks again each row that the mirror (see
+   below) does not prove, so it repairs what a peer pruned in between. `sweep` then prunes in jobs of its own. Lists of
    an early part have no real producer (`updated_by`), so no reader trusts
    them. A stop between parts leaves the last inventory current.
 3. `let growth = delta.merge(tx)?;` once in that transaction, or in the
@@ -103,8 +103,9 @@ shared writers use this protocol. It is not a general SQLite change marker.
   per file and 8 MiB of payload total). A miss or oversized file uses the
   original verifier. Clear on rollback or idle shrink. This is only for
   inventory reclassification, never a shortcut through a reader's budget.
-- Keep changed revision, timestamp, producer, walk and validity writes even
-  for identical paths. They are observable. The existing conditional updates
+- Keep changed revision, producer, walk and validity writes even for
+  identical paths. They are observable. A list and its binding that the
+  mirror proves are in place keep the time of their own write (032-554). The existing conditional updates
   skip identical rows. `tests/scale` checks whole-table replay and damage.
 
 ## Why a partly published listing never looks complete (032-546)
@@ -125,9 +126,35 @@ So stable that reads or writes the store between two parts sees the previous
 listing, or none for a new worktree. A daemon that dies there leaves the same
 state: unreachable rows, that a next publication reuses or a sweep prunes.
 The last transaction does not rely on the parts. It checks or writes every
-row again and installs keys, pointers and states together or not at all. The
+row that the mirror does not prove, and installs keys, pointers and states together or not at all. The
 whole chain publishes one captured inventory. An edit in between waits in the
 engine and is published next, as one that came during a single transaction.
+
+## What a publication leaves out (`mirror.rs`, `rows.rs`, 032-554)
+
+The writer thread remembers, for each file, the digest of the stored list, its
+producer, the stored walk and whether they are bound. This memory counts only
+while the writer connection's `data_version` and the stored `closure-writes`
+value are, inside the transaction, as after the last job here. Any commit of
+another process, a new connection, a failed or ambiguous write or a restart
+loses it, and the next publication looks at every row.
+
+- A file with everything in place is left as it is.
+- A stored list with another producer or walk is claimed and bound without its
+  text. Readers trust a list by its producer, so two worktrees that publish in
+  turn claim each other's lists each time.
+- Only another list writes its text. The engine thread keeps a digest for each
+  ordered list of path ids (`made.rs`). A key is no proof of its list: an
+  absent path is not in the key.
+
+## Which walks a sweep looks at (`sweep.rs`, 032-554)
+
+A walk loses its last key when a publication re-keys, withdraws or removes its
+file. The same memory keeps those files, so a sweep looks up only them, on the
+primary key. Without it, after an environment moved, and at the first publication after
+10 minutes, a sweep is whole: it reads every walk of the project. So a walk
+that lost its key without a publication, as in a worktree that ended, goes with
+the first publication after at most 10 minutes. No sweep runs without one.
 
 ## Which text a merge may copy (`splice.rs`, 032-546)
 

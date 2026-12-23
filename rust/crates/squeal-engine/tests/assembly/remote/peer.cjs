@@ -75,7 +75,7 @@ function handle({ id, m, a }) {
   if (m === "closure")
     return closure(a[0], (r) => (fs.existsSync("fail-walk") ? fail(id) : reply(r)));
   if (m === "invalidate") return reply({ recreatedProjects: [], relist: config.relist });
-  if (m === "affected") return reply(affected());
+  if (m === "affected") return reply(affected(a[0]));
   if (m === "testFiles") return reply(config.files.map((path) => ({ project, path })));
   if (m === "cancel") return cancel(a, reply, log);
   if (m === "run") return run(a, reply, log, id);
@@ -88,8 +88,15 @@ function fail(id) {
 }
 // 032-525: a static walk names its imports. `slowMs` holds each walk.
 function closure(testFile, reply) {
-  const walk = { testFile, paths: [testFile.path, ...(config.closure ?? [])] };
+  const direct = importsOf(config.graph, testFile.path);
+  const reached = [...direct, ...importsOf(config.through, testFile.path)];
+  const walk = { testFile, paths: [testFile.path, ...(config.closure ?? []), ...reached] };
   if (config.imports) walk.imports = [];
+  if (config.imports && direct.length) {
+    const bytes = fs.readFileSync(`repo/${testFile.path}`);
+    const sha1 = require("node:crypto").createHash("sha1").update(bytes).digest("hex");
+    walk.imports.push({ path: testFile.path, sha1, static: direct, dynamic: [] });
+  }
   // 032-548: `hold-<path>` holds this file's walk until it goes.
   if (fs.existsSync(`hold-${testFile.path}`)) return setTimeout(closure, 5, testFile, reply);
   if (config.slowMs) setTimeout(reply, config.slowMs, walk);
@@ -104,8 +111,24 @@ function blob(bytes) {
   const { createHash } = require("node:crypto");
   return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 }
+// 032-553: `graph` maps a source to the test files that import it, `through`
+// to those that reach it by another module.
+function importsOf(graph, testPath) {
+  return Object.keys(graph ?? {}).filter((source) => graph[source].includes(testPath));
+}
 // 032-525: null is no answer, as from a lane that cannot place an edit.
-function affected() {
+// 032-553: with a `graph` this lane gives `answers` answers and then no more.
+let answered = 0;
+function affected(paths) {
+  if (config.graph) {
+    // A lane that connects asks about no path, to read its files.
+    if (paths.length && answered++ >= (config.answers ?? Infinity)) return null;
+    const within = (graph) => (path) => paths.some((p) => p === path || graph?.[p]?.includes(path));
+    const direct = config.files.filter(within(config.graph));
+    const rest = config.files.filter((path) => !direct.includes(path));
+    const named = (files) => files.map((path) => ({ project, path }));
+    return { direct: named(direct), transitive: named(rest.filter(within(config.through))) };
+  }
   const transitive = config.affected?.map((path) => ({ project, path }));
   return transitive ? { direct: [], transitive } : null;
 }

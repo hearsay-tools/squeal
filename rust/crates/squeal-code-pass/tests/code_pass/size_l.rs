@@ -2,7 +2,7 @@
 use super::store::rows;
 use rusqlite::{Result, Transaction, TransactionBehavior};
 use squeal_code_pass::{
-    crap::{Loader, Step},
+    crap::{Memory, Step},
     pass::*,
     store::{COVERAGE_RECORD_VERSION, CoverageRecord, Store},
 };
@@ -170,15 +170,16 @@ fn exercise(pairs: usize) -> Duration {
     let mut step = Step::new(W, 3, 3, 1.);
     step.exclude = vec!["test/**".into()];
     let files = db.files(W).unwrap();
-    for file in &files {
-        step.loaders
-            .insert(&file.path, vec![Loader::ready("test.ts", "key")]);
-    }
+    let paths: Vec<_> = files.iter().map(|f| f.path.as_str()).collect();
+    super::crap::load(&mut step, &paths, &[("test.ts", "key")]);
+    let mut memory = Memory::default();
     let plan = step
-        .read(&db.connection().unchecked_transaction().unwrap())
+        .read(
+            &mut memory,
+            &db.connection().unchecked_transaction().unwrap(),
+        )
         .unwrap()
-        .plan()
-        .unwrap();
+        .plan(&mut memory);
     let batch = plan
         .read(&db.connection().unchecked_transaction().unwrap())
         .unwrap()

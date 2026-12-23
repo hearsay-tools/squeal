@@ -106,9 +106,14 @@ impl Inputs<'_> {
             .iter()
             .map(|(p, &create)| Ok((self.id(p)?, create, self.hash(p)?)))
             .collect::<io::Result<Vec<_>>>()?;
-        if let Some(saved) = attempt.old.as_mut().and_then(|m| m.files.remove(test))
+        let saved = attempt.old.as_mut().and_then(|m| m.files.remove(test));
+        // New content seldom moves the graph: one copy and its pack go on (032-554).
+        let graph = (saved.as_ref())
+            .filter(|s| s.key.imports == imports)
+            .map(|s| (s.key.imports.clone(), s.key.pack.clone()));
+        if let Some(saved) = saved
             && saved.key.dependencies == dependencies
-            && saved.key.imports == imports
+            && graph.is_some()
             && saved.paths == file.paths
             && saved.hashes == inputs
             && saved.views == views
@@ -142,7 +147,10 @@ impl Inputs<'_> {
         }
         let (paths, partial) = (file.paths.clone(), file.partial);
         let refused = file.refused.clone();
-        let key = self.file(source, file, project, shared, dependencies, imports)?;
+        let mut key = self.file(source, file, project, shared, dependencies, imports)?;
+        if let Some((imports, pack)) = graph {
+            (key.imports, key.pack) = (imports, pack);
+        }
         attempt.next.files.insert(
             test.clone(),
             Saved {

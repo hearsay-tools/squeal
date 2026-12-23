@@ -2,13 +2,22 @@
 use super::*;
 use squeal_keys::js::compare_utf16;
 use squeal_scheduler::{Origin, Priority, Work};
-use squeal_wire::{ClientError, runner::Affected};
+use squeal_wire::{
+    ClientError,
+    runner::{Affected, Pending},
+};
 use std::mem::take;
 
 pub(super) struct Cut {
     direct: HashSet<TestFileRef>,
     readers: HashSet<TestFileRef>,
     keep: HashSet<TestFileRef>,
+}
+
+/// The second question, about the sources without a namesake alone.
+pub(super) enum Bare {
+    Local(Pending<Affected>),
+    Routed(host::Reply<Affected>),
 }
 
 impl WorktreeEngine {
@@ -19,23 +28,34 @@ impl WorktreeEngine {
             let (cut, bare) = self.cut(part, reply);
             self.scan.cuts.insert(part, cut);
             if !bare.is_empty() {
-                let Host::Js(host) = &mut self.hosts[part] else {
-                    unreachable!()
+                let budget = self.reg.call_timeout;
+                let call = match &mut self.hosts[part] {
+                    Host::Js(host) => host.affected(&bare, budget).map(Bare::Local),
+                    Host::Routed(lane) => lane.affected(bare, budget).map(Bare::Routed),
+                    _ => unreachable!(),
                 };
-                let call = host.affected(&bare, self.reg.call_timeout);
                 self.scan.bare.push((part, call.map_err(|e| (part, e))?));
             }
         }
         while let Some((part, call)) = self.scan.bare.last_mut() {
-            let Some(answer) = call.try_take() else {
-                return Ok(false);
+            let answer = match call {
+                Bare::Local(call) => match call.try_take() {
+                    None => return Ok(false),
+                    Some(Ok(own)) => Some(own),
+                    Some(Err(ClientError::Rejected(_))) => None,
+                    Some(Err(e)) => return Err((*part, e)),
+                },
+                // The next call finds out that a lane is lost.
+                Bare::Routed(call) => match call.try_take() {
+                    None => return Ok(false),
+                    Some(answer) => answer.ok(),
+                },
             };
             let cut = self.scan.cuts.get_mut(part).unwrap();
+            // The aggregate direct set stands in for a missing bare-only answer.
             match answer {
-                Ok(own) => cut.keep.extend(own.direct),
-                // The aggregate direct set stands in for a missing bare-only answer.
-                Err(ClientError::Rejected(_)) => cut.keep.extend(cut.direct.iter().cloned()),
-                Err(e) => return Err((*part, e)),
+                Some(own) => cut.keep.extend(own.direct),
+                None => cut.keep.extend(cut.direct.iter().cloned()),
             }
             self.scan.bare.pop();
         }

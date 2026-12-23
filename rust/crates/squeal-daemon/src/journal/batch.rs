@@ -1,9 +1,6 @@
 use super::{Journal, queue::Request, shared};
 use crate::{
-    inventory::{
-        self,
-        parts::{PART, Sweep},
-    },
+    inventory::{self, parts::PART, sweep::Sweep},
     ledger, results,
     writer::{Effect, Job, Priority},
 };
@@ -116,7 +113,11 @@ impl Journal {
                 )
                 .map_err(io::Error::other)?;
                 let inherited = engine.pending_inherited().clone();
-                let inventory = Arc::new(inventory::Inventory::capture(engine, at)?);
+                let inventory = Arc::new(inventory::Inventory::capture_after(
+                    engine,
+                    at,
+                    &mut self.made.borrow_mut(),
+                )?);
                 let delta = inventory::Delta::capture(engine)?;
                 let (shared, root) = (inventory.clone(), id.clone());
                 let applied = self.stamp;
@@ -141,7 +142,7 @@ impl Journal {
                     let cursor = ledger::replace_exact(tx, &exact)?;
                     // Row 032-448: the same transaction lists this checked revision.
                     ledger::refined::applied(tx, &cursor)?;
-                    let sweep = inventory.sweep();
+                    let sweep = inventory.sweep(tx)?;
                     Ok((
                         Commit {
                             retained,

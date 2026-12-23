@@ -161,7 +161,7 @@ impl Database {
         })
     }
 
-    fn connect(&self, flags: OpenFlags) -> io::Result<Connection> {
+    pub fn connect(&self, flags: OpenFlags) -> io::Result<Connection> {
         let path = self.scratch.database(self.kind)?;
         // `Connection` is not `Sync`. SQLite's own mutex, taken for every cell,
         // was a third of a hook's CPU time with 46,000 checks (032-549).

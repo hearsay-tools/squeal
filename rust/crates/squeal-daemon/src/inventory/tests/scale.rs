@@ -113,7 +113,7 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
             File {
                 pending: None,
                 key: Some(sha256_hex(&[paths.as_bytes()])),
-                paths,
+                paths: paths.into(),
                 walk: Some(walk.into()),
                 has_view: true,
             },
@@ -124,7 +124,11 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
         descriptor: r#"{"project":"app","runnerName":"vitest"}"#.into(),
         files: "[]".into(),
         roots: "[]".into(),
-        imports: vec![],
+        imports: Packed {
+            hash: String::new(),
+            bytes: vec![],
+        }
+        .into(),
     };
     (
         Inventory {
@@ -330,6 +334,8 @@ fn narrow_replay_matches_full_withdrawal_after_rollback() {
         after
     };
     let expected = {
+        // The writer has a new connection after each rollback.
+        forget();
         let tx = db.transaction().unwrap();
         results::invalidate(&tx, ROOT, None).unwrap();
         let removed = inv.replace(&tx).unwrap();
@@ -338,6 +344,7 @@ fn narrow_replay_matches_full_withdrawal_after_rollback() {
     };
     for commit in [false, true] {
         assert_eq!(snapshot(&db), before);
+        forget();
         let tx = db.transaction().unwrap();
         results::invalidate_files(&tx, ROOT, &[file(0), file(4)]).unwrap();
         assert_eq!(

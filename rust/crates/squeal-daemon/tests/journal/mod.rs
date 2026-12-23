@@ -32,9 +32,13 @@ fn lost_first_reply_is_fenced_before_reusing_token_one() {
     b.retire().unwrap();
 }
 
+mod captures;
+
 mod recovery;
 
 mod peers;
+
+mod cost;
 
 mod faults;
 

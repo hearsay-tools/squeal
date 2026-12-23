@@ -34,7 +34,7 @@ pub(super) struct Scan {
     listed: bool,
     pub affected: HashMap<usize, Affected>,
     pub cuts: HashMap<usize, edit::Cut>,
-    pub bare: Vec<(usize, Pending<Affected>)>,
+    pub bare: Vec<(usize, edit::Bare)>,
     pub parts: HashMap<String, u32>,
     pub environments: Vec<Environment>,
     pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,

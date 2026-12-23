@@ -1,16 +1,22 @@
 //! Capture the pending engine view before entering the main-store writer.
 mod capture;
 mod lists;
+pub(crate) mod made;
+mod mirror;
 pub(crate) mod parts;
+mod rows;
 mod sets;
 mod shared;
 mod splice;
+pub(crate) mod sweep;
 mod walks;
 pub(crate) mod withheld;
 pub(crate) mod witness;
+pub(crate) use mirror::forget;
 pub(crate) use shared::Grown;
 pub use shared::{Delta, Growth, Shared, load, stamp};
 
+use mirror::Mirror;
 use rusqlite::{Result, Transaction, params};
 use squeal_engine::keying::Packed;
 use squeal_json::{Value, to_string};
@@ -33,13 +39,13 @@ struct Project {
     descriptor: String,
     files: String,
     roots: String,
-    imports: Vec<u8>,
+    imports: Arc<Packed>,
 }
 
 struct File {
     pending: Option<&'static str>,
     key: Option<String>,
-    paths: String,
+    paths: made::Paths,
     walk: Option<Arc<Packed>>,
     has_view: bool,
 }
@@ -60,18 +66,25 @@ impl Inventory {
         &self,
         tx: &Transaction<'_>,
     ) -> Result<(Vec<TestFileRef>, Vec<TestFileRef>)> {
-        self.environments(tx)?;
+        let mut mirror = Mirror::take(tx)?;
+        if self.environments(tx)? {
+            mirror.sweep_whole();
+        }
         let files = self.sorted();
         let mut dirty = Vec::new();
-        let removed = self.membership(tx, &files, &mut dirty)?;
-        dirty.extend(self.failed.apply(tx, &self.worktree, self.revision)?);
+        let removed = self.membership(tx, &files, &mut dirty, &mut mirror)?;
+        let withheld = self.failed.apply(tx, &self.worktree, self.revision)?;
+        mirror.loosen(&withheld);
+        dirty.extend(withheld);
         if !self.tentative {
-            self.closures(tx, &files)?;
+            self.closures(tx, &files, &mut mirror)?;
         }
+        mirror.keep(tx)?;
         Ok((removed, dirty))
     }
 
-    fn environments(&self, tx: &Transaction<'_>) -> Result<()> {
+    /// Whether this worktree's environment of any project moved.
+    fn environments(&self, tx: &Transaction<'_>) -> Result<bool> {
         let mut environment = tx.prepare(
             "INSERT INTO environments(hash,descriptor,recorded_at) VALUES (?,?,?)
              ON CONFLICT(hash) DO UPDATE SET descriptor=excluded.descriptor,
@@ -89,20 +102,28 @@ impl Inventory {
             "INSERT INTO environment_walks(project,environment,files,roots,imports,recorded_at)
              VALUES (?,?,?,?,?,?) ON CONFLICT(project,environment) DO NOTHING",
         )?;
+        let mut moved = 0;
         for (name, p) in &self.projects {
             environment.execute(params![p.hash, p.descriptor, self.at])?;
-            associate.execute(params![self.worktree, name, p.hash, self.at])?;
+            moved += associate.execute(params![self.worktree, name, p.hash, self.at])?;
             if !self.tentative {
-                walk.execute(params![name, p.hash, p.files, p.roots, p.imports, self.at])?;
+                walk.execute(params![
+                    name,
+                    p.hash,
+                    p.files,
+                    p.roots,
+                    p.imports.bytes,
+                    self.at
+                ])?;
             }
         }
         let names: Vec<_> = self.projects.keys().collect();
-        tx.execute(
+        moved += tx.execute(
             "DELETE FROM worktree_environment_hashes WHERE worktree_id=?
             AND project NOT IN (SELECT value FROM json_each(?))",
             params![self.worktree, to_string(&Value::from(names))],
         )?;
-        Ok(())
+        Ok(moved != 0)
     }
 
     fn membership(
@@ -110,6 +131,7 @@ impl Inventory {
         tx: &Transaction<'_>,
         files: &[(&TestFileRef, &File)],
         dirty: &mut Vec<TestFileRef>,
+        mirror: &mut Mirror,
     ) -> Result<Vec<TestFileRef>> {
         let mut current = tx.prepare(
             "SELECT project,path,key,revision,pending FROM test_file_keys
@@ -140,6 +162,10 @@ impl Inventory {
             if row.get_ref(4)?.as_str_or_null()? != entry.pending
                 || row.get_ref(2)?.as_str_or_null()? != entry.key.as_deref()
             {
+                // A withdrawn key does not say which one it was.
+                if row.get_ref(2)?.as_str_or_null()? != entry.key.as_deref() {
+                    mirror.loose.insert(file.clone());
+                }
                 dirty.push(file.clone());
                 changed.push((file, entry));
             } else {
@@ -153,6 +179,7 @@ impl Inventory {
         }
         let mut delete =
             tx.prepare("DELETE FROM test_file_keys WHERE worktree_id=? AND project=? AND path=?")?;
+        mirror.loosen(&removed);
         for file in &removed {
             delete.execute([&self.worktree, &file.project, &file.path])?;
         }
@@ -175,17 +202,20 @@ impl Inventory {
         Ok(removed)
     }
 
-    fn closures(&self, tx: &Transaction<'_>, files: &[(&TestFileRef, &File)]) -> Result<()> {
+    fn closures(
+        &self,
+        tx: &Transaction<'_>,
+        files: &[(&TestFileRef, &File)],
+        mirror: &mut Mirror,
+    ) -> Result<()> {
         // A post-walk view alone cannot prove the before/after equality for an own walk.
         tx.execute(
             "DELETE FROM test_file_own_walks WHERE worktree_id=?",
             [&self.worktree],
         )?;
-        let mut lists = lists::Lists::new(tx, self.at, &self.worktree, true)?;
-        let mut walks = walks::Writer::new(tx)?;
+        let mut rows = rows::Rows::new(tx, self)?;
         for &(file, row) in files {
-            lists.publish(file, row)?;
-            walks.publish(self, file, row)?;
+            rows.last(mirror, file, row)?;
         }
         Ok(())
     }

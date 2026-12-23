@@ -159,6 +159,12 @@ only a mismatch that this pass cannot explain restarts the hosts.
 A remote lane is asked for 16 walks at a time, as in TypeScript (026-32). One
 at a time, 2,500 test files took more than a minute of round trips.
 
+A lane's `affected` answer also cuts the edit (032-553), as the local host's
+does: the edited tests, namesakes and shortest importers run first, the rest is
+catch-up. Without kept walks the lane is asked after its listing. As in
+TypeScript, no answer leaves the edit uncut, and no answer for the sources
+without a namesake keeps every direct importer.
+
 ## Observed hard links (032-51, Wave 5 R4 B1)
 
 `DiskInstall` records the inode from the open file that supplied patch bytes.

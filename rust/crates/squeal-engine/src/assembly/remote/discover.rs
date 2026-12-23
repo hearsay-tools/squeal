@@ -1,9 +1,9 @@
 use super::*;
 use crate::keying::{Identity, Producer};
-use squeal_remote::lane::PlanError;
+use squeal_remote::{daemon_lane::Runner, lane::PlanError};
 use squeal_wire::{
     ClientError, Method,
-    runner::{self, Closure, Environment},
+    runner::{self, Affected, Closure, Environment},
 };
 use std::{
     sync::{atomic::AtomicUsize, mpsc},
@@ -85,6 +85,25 @@ pub(in crate::assembly) struct Discovered {
     native: Option<Arc<host::Discovery>>,
     peer: Option<Arc<host::Admission>>,
     closures: Vec<Closure>,
+    /// None leaves the edit uncut, as in TypeScript.
+    reached: Option<Affected>,
+}
+/// Ask a lane which test files these paths reach.
+fn affected(r: &Runner, paths: &[String]) -> io::Result<Affected> {
+    let v = r
+        .plan(Method::Affected, vec![paths.into()])
+        .map_err(io::Error::other)?;
+    runner::affected(v).map_err(io::Error::other)
+}
+impl host::Routed {
+    pub(in crate::assembly) fn affected(
+        &self,
+        paths: Vec<String>,
+        budget: Duration,
+    ) -> Result<host::Reply<Affected>, ClientError> {
+        let rx = self.submit(move |r, _| affected(r, &paths))?;
+        Ok(host::Reply::new(rx, budget))
+    }
 }
 impl Discovery {
     pub(in crate::assembly) fn submit(
@@ -141,6 +160,8 @@ impl Discovery {
             };
             let found = || active.upgrade().ok_or(io::ErrorKind::Interrupted);
             advance(None)?;
+            let paths = scan::edited(&edits);
+            let mut reached = None;
             if !changes.is_empty() {
                 let reply = runner::invalidation(r.invalidate(&changes).map_err(io::Error::other)?)
                     .map_err(io::Error::other)?;
@@ -153,21 +174,17 @@ impl Discovery {
                     known.is_some()
                 };
                 if kept {
-                    let paths = scan::edited(&edits);
                     // Without an answer every walk is asked for again.
-                    let reached = if paths.is_empty() {
-                        Some(runner::Affected::default())
+                    reached = if paths.is_empty() {
+                        Some(Affected::default())
                     } else {
                         advance(Some(Method::Affected))?;
-                        let paths: Vec<Value> = paths.into_iter().map(Value::from).collect();
-                        r.plan(Method::Affected, vec![paths.into()])
-                            .ok()
-                            .and_then(|v| runner::affected(v).ok())
+                        affected(r, &paths).ok()
                     };
                     let found = found()?;
                     let known = &mut found.lock().unwrap().walks.known;
-                    match (reached, known.as_mut()) {
-                        (Some(reached), Some(walks)) => walks.invalidate(&edits, &reached),
+                    match (&reached, known.as_mut()) {
+                        (Some(reached), Some(walks)) => walks.invalidate(&edits, reached),
                         _ => *known = None,
                     }
                 }
@@ -272,6 +289,11 @@ impl Discovery {
                     .map(|w| w.join().unwrap())
                     .fold(Ok(()), io::Result::and)
             })?;
+            // The lane has just read every file, so this costs one round trip.
+            if reached.is_none() && !paths.is_empty() {
+                advance(Some(Method::Affected))?;
+                reached = affected(r, &paths).ok();
+            }
             advance(None)?;
             let walks = std::mem::take(&mut found()?.lock().unwrap().walks);
             Ok(Discovered {
@@ -279,6 +301,7 @@ impl Discovery {
                 closures: walks.closures.into_iter().flatten().collect(),
                 native,
                 peer,
+                reached,
             })
         })?;
         Ok(Self {
@@ -391,6 +414,9 @@ impl Discovered {
             return Err(invalid());
         }
         scan.closures.extend(self.closures);
+        if let Some(reached) = self.reached {
+            scan.affected.insert(part, reached);
+        }
         Ok(())
     }
 }

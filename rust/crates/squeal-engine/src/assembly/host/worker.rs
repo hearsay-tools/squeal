@@ -37,6 +37,14 @@ pub(in crate::assembly) struct Reply<T> {
     pub(super) budget: Duration,
 }
 impl<T> Reply<T> {
+    pub fn new(rx: Receiver<io::Result<T>>, budget: Duration) -> Self {
+        let started = Instant::now();
+        Self {
+            rx,
+            started,
+            budget,
+        }
+    }
     pub fn try_take(&self) -> Option<Result<T, ClientError>> {
         Some(match self.rx.try_recv() {
             Ok(v) => v.map_err(Into::into),

@@ -8,7 +8,7 @@ mod shared;
 pub use queue::fence;
 
 use crate::{
-    inventory::{self, parts::Sweep},
+    inventory::{self, sweep::Sweep},
     ledger, results,
     scratch::Scratch,
     writer::{self, Job, Priority, Writer},
@@ -18,6 +18,7 @@ use queue::{Request, Step};
 use squeal_engine::assembly::{Registration, Seed, WorktreeEngine};
 use squeal_store::{StoreKind, layout};
 use std::{
+    cell::RefCell,
     io,
     path::Path,
     sync::{Arc, atomic::AtomicU64},
@@ -38,7 +39,9 @@ pub struct Journal {
     engine: WorktreeEngine,
     cursor: ledger::Cursor,
     stamp: u64,
+    made: RefCell<inventory::made::Made>,
     checked: Option<u64>,
+    reader: writer::reader::Reader,
     pending: Option<Pending>,
     code: Option<coverage::Saving>,
     pub(crate) mapper: Mapper,
@@ -56,6 +59,8 @@ fn main_snapshot<T>(
     read: impl FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<T>,
 ) -> io::Result<T> {
     let deadline = Instant::now() + Duration::from_secs(5);
+    #[cfg(test)]
+    tests::SNAPSHOTS.set(tests::SNAPSHOTS.get() + 1);
     writer::snapshot_until(scratch, StoreKind::Main, deadline, read)
 }
 
@@ -140,7 +145,9 @@ impl Journal {
             engine,
             cursor,
             stamp,
+            made: Default::default(),
             checked: None,
+            reader: Default::default(),
             pending: None,
             code: None,
             bundle,
@@ -269,6 +276,12 @@ impl Journal {
         };
     }
 
+    /// How many path names and import graphs the captures of inventories made.
+    #[cfg(feature = "dev-harness")]
+    pub fn made(&self) -> (usize, usize) {
+        self.made.borrow().counts
+    }
+
     /// Before steps without a pending write. True means drive reconciliation again.
     pub fn sync_shared(&mut self) -> io::Result<bool> {
         self.sync(false)
@@ -305,14 +318,21 @@ impl Journal {
         if !force && watermark.is_some() && self.checked == watermark {
             return Ok(false);
         }
-        let shared = main_snapshot(&self.scratch, |tx| {
+        // A forced refresh reads a snapshot, whatever this connection says.
+        if !force && self.reader.still(self.stamp) {
+            self.checked = watermark;
+            return Ok(false);
+        }
+        let (schema, shared) = main_snapshot(&self.scratch, |tx| {
+            let schema = writer::reader::schema(tx)?;
             if inventory::stamp(tx)? == self.stamp {
-                Ok(None)
+                Ok((schema, None))
             } else {
                 let restore = shared::withdrawn_since(tx, self.engine.worktree(), self.stamp)?;
-                Ok(Some((inventory::load(tx)?, restore)))
+                Ok((schema, Some((inventory::load(tx)?, restore))))
             }
         })?;
+        self.reader.validated(&self.scratch, schema);
         self.checked = watermark;
         let Some((shared, restore)) = shared else {
             return Ok(false);
@@ -343,3 +363,6 @@ impl Journal {
         stopped.and(handed.map(drop))
     }
 }
+
+#[cfg(test)]
+mod tests;

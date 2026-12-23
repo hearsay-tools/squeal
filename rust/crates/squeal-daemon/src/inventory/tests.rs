@@ -4,6 +4,7 @@ use squeal_engine::keying::GlobListings;
 use squeal_json::{array, object};
 
 fn database() -> Connection {
+    forget();
     let db = Connection::open_in_memory().unwrap();
     let sql = include_str!("../../../../../test/contracts/store/schema.sql");
     db.execute_batch(sql.split("-- database: code.sqlite").next().unwrap())
@@ -243,6 +244,7 @@ fn frozen_shared_rows_round_trip_and_a_stale_noop_reports_peer_growth() {
     assert_eq!(names, ["src/b.ts", "😀", "\u{e000}"]);
 }
 
+mod mirror;
 mod parts;
 mod scale;
 mod splice;

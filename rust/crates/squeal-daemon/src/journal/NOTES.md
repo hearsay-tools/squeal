@@ -53,6 +53,10 @@ watermark sampled **before** an earlier snapshot (no active job and zero
 queue depth). Every later write increments submissions before it can commit.
 An active job or a queue defeats the shortcut, even between COMMIT and stats
 publication. Forced refresh and every successful ack always read a snapshot.
+Otherwise an ordinary sync first asks a read connection that the journal keeps
+(`writer/reader.rs`, 032-554): the same `data_version`, or the same growth stamp at the
+same `schema_version`, in the same file, means that nothing moved. Any other
+answer or error drops the connection and takes the validated snapshot below.
 This assumes the one writer, no external mutations and 63's monotone stamp.
 The check is as of that snapshot, not a lock against later activity.
 

@@ -1,6 +1,7 @@
 //! Bounded, clone-local scratch writers. Rust jobs only, never a socket API.
 mod database;
 mod queue;
+pub(crate) mod reader;
 mod transaction;
 
 pub use database::snapshot_until;

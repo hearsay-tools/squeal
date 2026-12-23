@@ -78,7 +78,7 @@ pub(super) enum ClosurePath {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FileKey {
-    pub(super) closure: Box<[ClosurePath]>,
+    pub(super) closure: Arc<[ClosurePath]>,
     pub key: String,
     pub dependencies: String,
     pub runtime: String,
@@ -96,7 +96,33 @@ pub struct FileKey {
     pub(crate) excluded: Vec<PathId>,
 }
 
+/// The ordered list of a key, for a reader that names its paths later.
+#[derive(Clone, Eq, PartialEq)]
+pub struct ClosureList(Arc<[ClosurePath]>);
+impl ClosureList {
+    /// A dense number for each entry. Within one ledger, it has one name.
+    pub fn slots(&self) -> impl Iterator<Item = usize> {
+        self.0.iter().map(|p| match *p {
+            ClosurePath::Git => 0,
+            ClosurePath::Listing(None) => 1,
+            ClosurePath::File(id) => 2 + 2 * id.slot() as usize,
+            ClosurePath::Listing(Some(id)) => 3 + 2 * id.slot() as usize,
+        })
+    }
+    /// The name of the entry at this position.
+    pub fn name(&self, ledger: &Ledger, at: usize) -> io::Result<String> {
+        name(ledger, &self.0[at])
+    }
+}
+
 impl FileKey {
+    /// Before inventory ack, like `closure_paths`.
+    pub fn closure(&self) -> io::Result<ClosureList> {
+        if self.closure.is_empty() {
+            return Err(invalid("inventory already acknowledged"));
+        }
+        Ok(ClosureList(self.closure.clone()))
+    }
     /// Resolve exactly the ordered key segments used for the walk view, before inventory ack.
     pub fn closure_paths(&self, ledger: &Ledger) -> io::Result<Vec<String>> {
         if self.closure.is_empty() {
@@ -118,14 +144,15 @@ impl ProjectKey {
 }
 
 fn resolve(ledger: &Ledger, paths: &[ClosurePath]) -> io::Result<Vec<String>> {
-    paths
-        .iter()
-        .map(|p| match *p {
-            ClosurePath::File(id) => Ok(path(ledger, id)?.to_owned()),
-            ClosurePath::Listing(dir) => super::marker(ledger, dir),
-            ClosurePath::Git => Ok(".git".into()),
-        })
-        .collect()
+    paths.iter().map(|p| name(ledger, p)).collect()
+}
+
+fn name(ledger: &Ledger, entry: &ClosurePath) -> io::Result<String> {
+    match *entry {
+        ClosurePath::File(id) => Ok(path(ledger, id)?.to_owned()),
+        ClosurePath::Listing(dir) => super::marker(ledger, dir),
+        ClosurePath::Git => Ok(".git".into()),
+    }
 }
 
 pub struct Impact {
@@ -157,7 +184,7 @@ impl Index {
             project.walk_files = None;
         }
         for (_, key) in &mut self.files {
-            key.closure = Box::default();
+            key.closure = Arc::default();
         }
     }
 

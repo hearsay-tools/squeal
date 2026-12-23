@@ -1,7 +1,7 @@
 use super::*;
 use rustix::fs::{Mode, OFlags, open, openat};
 use squeal_code_pass::{
-    crap::{self, Condition, Loader, Pending, Step, Unknown},
+    crap::{self, Condition, Loader, Memory, Pending, Step, Unknown},
     pass::{self, Pass, Read, Source},
 };
 use squeal_json::{JsString, Value};
@@ -42,6 +42,8 @@ pub(super) struct Code {
     sources: sources::Sources,
     disabled: bool,
     retry_at: Option<i64>,
+    /// Of the coverage step.
+    memory: Memory,
 }
 
 // Pin each ancestor, not just the leaf. The size limit still applies if the
@@ -87,6 +89,9 @@ fn patterns(v: &Value) -> Vec<JsString> {
         .collect()
 }
 impl Consumer for Code {
+    fn rest(&mut self) {
+        self.memory = Memory::default();
+    }
     fn run(&mut self, db: &Arc<Backend>, input: &Input) -> io::Result<Progress> {
         let p = &input.policy.policy;
         let cp = squeal_policy::Policy::from_settled(p).complexity;
@@ -95,6 +100,7 @@ impl Consumer for Code {
             self.disabled = true;
             self.pass = None;
             self.sources = Default::default();
+            self.rest();
             return Ok(Progress::default());
         }
         let c = p.get("complexity").unwrap();
@@ -154,7 +160,7 @@ impl Consumer for Code {
         } else {
             self.sources.ack();
         }
-        let batch = coverage(db, input, at, policy.coverage_exclude)?;
+        let batch = coverage(db, input, at, policy.coverage_exclude, &mut self.memory)?;
         let mut status = db.read(|tx| Progress::code(tx, &db.id))?;
         status.wake_at = self.retry_at;
         status.pending |= batch.report().counting || status.wake_at.is_some();
@@ -198,6 +204,7 @@ fn coverage(
     input: &Input,
     at: i64,
     exclude: Vec<JsString>,
+    memory: &mut Memory,
 ) -> io::Result<Arc<crap::Batch>> {
     let p = &input.policy.policy;
     let cov = p.get("coverage").unwrap();
@@ -214,8 +221,9 @@ fn coverage(
     step.children = cov["children"].as_bool() == Some(true);
     step.exclude = exclude;
     step.listed = input.listed;
+    step.names = input.names.clone();
     for test in &input.tests {
-        let Some(paths) = &test.imports else {
+        let Some(walk) = &test.imports else {
             step.without_imports += 1;
             step.listed = false;
             continue;
@@ -231,17 +239,19 @@ fn coverage(
         } else {
             Condition::Ready(&test.key)
         };
-        for path in paths.iter() {
-            step.loaders.entry(path).or_default().push(Loader {
-                project: &test.project,
-                test_path: &test.path,
-                condition,
-                runner: Some(test.runner.name()),
-            });
-        }
+        step.tests.push(Loader {
+            project: &test.project,
+            test_path: &test.path,
+            condition,
+            runner: Some(test.runner.name()),
+            walk: walk.clone(),
+        });
     }
-    let cursor = db.read(|tx| step.read(tx))?;
-    let plan = cursor.plan().map_err(io::Error::other)?;
+    if !enabled {
+        *memory = Memory::default();
+    }
+    let cursor = db.read(|tx| step.read(memory, tx))?;
+    let plan = cursor.plan(memory);
     let snapshot = db.read(|tx| plan.read(tx))?;
     let batch = Arc::new(snapshot.compute().map_err(io::Error::other)?);
     for i in 0..batch.stages() {
@@ -278,7 +288,9 @@ fn coverage_commits_between_crap_reads_survive_a_dropped_ticket_and_coalesce() {
     };
     assert!(!peer.take());
     let step = Step::new("peer", 0, 1, 4.);
-    let cursor = writer::snapshot(&scratch, StoreKind::Code, |tx| step.read(tx)).unwrap();
+    let mut memory = Memory::default();
+    let cursor =
+        writer::snapshot(&scratch, StoreKind::Code, |tx| step.read(&mut memory, tx)).unwrap();
     // Two accepted jobs, then a duplicate which rolls back. The producer
     // retires without collecting any replies, while the peer holds its cursor.
     for key in ["a", "b", "b"] {
@@ -292,7 +304,7 @@ fn coverage_commits_between_crap_reads_survive_a_dropped_ticket_and_coalesce() {
     fence(&writer, "producer").unwrap();
     assert_eq!(generation.load(Ordering::Acquire), 2);
     assert!(!peer.follow_up(progress));
-    let plan = cursor.plan().unwrap();
+    let plan = cursor.plan(&mut memory);
     writer::snapshot(&scratch, StoreKind::Code, |tx| plan.read(tx)).unwrap();
     progress.revision = Some(0);
     assert!(peer.follow_up(progress));

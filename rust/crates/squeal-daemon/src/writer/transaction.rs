@@ -18,6 +18,7 @@ impl Worker<'_> {
         if self.db.is_none() {
             match self.store.writer(false) {
                 Ok(db) => {
+                    crate::inventory::forget();
                     self.db = Some(db);
                     self.watch();
                 }

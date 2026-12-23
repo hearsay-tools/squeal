@@ -1,7 +1,7 @@
 use super::{walks::*, *};
 use std::time::{Duration, Instant};
 
-fn far() -> Instant {
+pub(super) fn far() -> Instant {
     Instant::now() + Duration::from_secs(60)
 }
 /// Keys whose walk no reader can find.
@@ -64,5 +64,5 @@ fn a_part_ends_at_its_time_and_the_next_goes_on() {
     assert_eq!(count(&tx, "SELECT count(*) FROM test_files"), 2);
     inv.tentative = true;
     assert_eq!(inv.prepare(&tx, 0, past).unwrap(), None);
-    assert!(inv.sweep().is_none());
+    assert!(inv.sweep(&tx).unwrap().is_none());
 }

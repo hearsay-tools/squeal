@@ -141,7 +141,7 @@ pub(super) fn tally(
     pool: &Pool,
     input: &Input,
     e: &mut WorktreeEngine,
-    walks: &Walks,
+    walks: &walks::Walks,
     side: &Side,
     ask: bool,
 ) -> io::Result<(Value, Vec<Value>)> {
@@ -154,16 +154,14 @@ pub(super) fn tally(
         counts.files += 1;
         let row = detail.file;
         let file = TestFileRef::new(row.project, row.path);
-        let Some((_, closure)) = walks
-            .get(&file)
-            .filter(|(k, _)| detail.keyed && k == row.key)
-        else {
+        let closure = || walks.paths(&file, row.key).into_iter().flatten();
+        if !detail.keyed || walks.paths(&file, row.key).is_none() {
             counts.unknown += 1;
             continue;
         };
         let mut apart: Vec<_> = side.environment.iter().map(String::as_str).collect();
-        for p in closure.iter().filter(|p| side.different.contains(*p)) {
-            if !apart.contains(&p.as_str()) {
+        for p in closure().filter(|p| side.different.contains(*p)) {
+            if !apart.contains(&p) {
                 apart.push(p);
             }
         }
@@ -189,7 +187,7 @@ pub(super) fn tally(
             && moment == Some("commit")
             && (e.commit_asked(&file, row.key)
                 || side.every
-                || closure.iter().any(|p| side.changed.contains(p)))
+                || closure().any(|p| side.changed.contains(p)))
         {
             counts
                 .waiting

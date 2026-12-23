@@ -280,6 +280,8 @@ fn jest_remote_needs_no_local_install() {
 mod backoff;
 #[path = "routing/discovery.rs"]
 mod discovery;
+#[path = "routing/edit_cut.rs"]
+mod edit_cut;
 #[path = "routing/listings.rs"]
 mod listings;
 #[path = "routing/proof.rs"]
