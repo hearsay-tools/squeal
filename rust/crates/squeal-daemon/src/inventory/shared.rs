@@ -3,6 +3,7 @@ use super::sets::{
     Family::{self, *},
     array, directory, invalid, marker, text,
 };
+use super::splice::Map;
 use rusqlite::{Error, OptionalExtension, Result, Statement, Transaction};
 use squeal_engine::{
     assembly::{WorktreeEngine, Write},
@@ -172,10 +173,15 @@ impl Delta {
         let mut after = before;
         for ((family, project), adds) in &self.additions {
             let key = family.key(project);
-            let mut entries = get(&mut query, &key)?
-                .map(|raw| family.decode(&raw).map_err(|_| bad(&key)))
-                .transpose()?
-                .unwrap_or_default();
+            let raw = get(&mut query, &key)?;
+            let map = (raw.as_deref())
+                .and_then(|raw| Map::read(*family, raw, adds.keys().map(String::as_str)));
+            let mut entries = match (&map, &raw) {
+                (Some(map), _) => map.decode(*family),
+                (None, Some(raw)) => family.decode(raw),
+                (None, None) => Ok(Entries::default()),
+            }
+            .map_err(|_| bad(&key))?;
             let mut grew = BTreeSet::new();
             for (name, additions) in adds {
                 let paths = entries.entry(name.clone()).or_default();
@@ -189,7 +195,11 @@ impl Delta {
             }
             if !grew.is_empty() {
                 after = before.checked_add(1).ok_or_else(|| bad(STAMP))?;
-                put.execute([key, family.encode(entries)])?;
+                let text = match &map {
+                    Some(map) => map.encode(entries, &grew),
+                    None => family.encode(entries),
+                };
+                put.execute([key, text])?;
                 let all = projects
                     .entry(project.as_str())
                     .or_insert_with(|| Grown::Files(BTreeSet::new()));

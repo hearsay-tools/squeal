@@ -4,6 +4,7 @@ mod lists;
 pub(crate) mod parts;
 mod sets;
 mod shared;
+mod splice;
 mod walks;
 pub(crate) mod withheld;
 pub(crate) mod witness;

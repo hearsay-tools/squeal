@@ -245,6 +245,7 @@ fn frozen_shared_rows_round_trip_and_a_stale_noop_reports_peer_growth() {
 
 mod parts;
 mod scale;
+mod splice;
 
 // Run alone with cargo test --release -p squeal-daemon --lib inventory::tests::size_l -- --ignored --nocapture
 #[cfg(not(debug_assertions))]

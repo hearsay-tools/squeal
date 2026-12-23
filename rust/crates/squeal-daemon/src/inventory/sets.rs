@@ -40,7 +40,7 @@ impl Family {
 
     /// What runs read. The engine keeps a name here that it cannot use out of
     /// the closure (032-546), so it fails neither a load nor a merge.
-    fn any_name(self) -> bool {
+    pub fn any_name(self) -> bool {
         matches!(self, Reads | Direct | Modules)
     }
 

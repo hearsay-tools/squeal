@@ -47,8 +47,9 @@ shared writers use this protocol. It is not a general SQLite change marker.
 - Use 73's keyed `closure_paths` in order, not stability inputs. Resolve
   checked local path ids on the issuing ledger, one file at a time. Pending
   data owns encoded lists, descriptors, compressed imports and additions, not
-  scans. No persistent JSON equality cache. Merge decodes one touched meta
-  family at a time; full load costs the size of the shared evidence. No new
+  scans. No persistent JSON equality cache. Merge decodes only the
+  entries that a run names, and copies the rest of the text (`splice.rs`,
+  032-546: one project had 41 MB, decoded under the main lock); full load costs the size of the shared evidence. No new
   waits, queues, retry loops or size policy beyond engine and SQLite limits.
 - TS `keys/runtime-files.ts` tracks unmade `createdByRun` inputs separately
   from the content key. `scheduler/runtime-moved.ts` rejects a run ending
