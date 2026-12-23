@@ -121,3 +121,84 @@ fn a_stop_and_a_shutdown_while_three_run() {
     w.e.shutdown().unwrap();
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+/// A person who asks for the status sees every running file, with the kind of
+/// its own tier. A hook still tells the settled files while one run settles
+/// beside another.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn status_and_hooks_name_every_run_while_one_settles_beside_another() {
+    use squeal_engine::assembly::Standing;
+    let (t, mut w) = remote("remote-status", &["a.test.mjs", "v.spec.mjs"]);
+    let settled = ["b.test.mjs", "c.test.mjs"];
+    w.until("two runs", |w| {
+        held(&t).len() == 2 && w.e.control().ready && settled.iter().all(|f| w.said(f) == [PASS])
+    });
+    let running = |w: &Watched| -> Vec<_> {
+        w.e.status_view()
+            .file_details()
+            .filter(|f| f.tier.is_some())
+            .map(|f| (f.file.path.to_owned(), f.tier.unwrap()))
+            .collect()
+    };
+    let backlog = squeal_scheduler::Kind::Backlog;
+    let mut both = running(&w);
+    both.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(both[0], ("a.test.mjs".into(), backlog));
+    assert_eq!(both[1].0, "v.spec.mjs");
+    assert_eq!(both.len(), 2);
+    assert!(!w.e.control().settling);
+    // The lane holds its answer to the listing that judges the ended run.
+    fs::write(t.0.join("hold-testFiles"), "").unwrap();
+    release(&t, "a.test.mjs");
+    w.until("settling", |w| w.e.control().standing == Standing::Yes);
+    let c = w.e.control();
+    assert!(c.settling && c.executing && !c.ready);
+    let seen: Vec<_> = w.e.hook_view().files().filter(|f| f.current).collect();
+    let mut seen: Vec<_> = seen.iter().map(|f| f.path).collect();
+    seen.sort_unstable();
+    assert_eq!(seen, settled);
+    assert_eq!(running(&w).len(), 2, "its result is not written yet");
+    fs::remove_file(t.0.join("hold-testFiles")).unwrap();
+    w.until("ended", |w| w.said("a.test.mjs") == [PASS]);
+    assert!(w.said("v.spec.mjs").is_empty());
+    release(&t, "v.spec.mjs");
+    w.settled();
+    w.e.shutdown().unwrap();
+}
+
+/// One lane cannot connect again. The run in the other lane goes on, and the
+/// lost file runs once its lane is back, while that run is still open.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_lane_that_stays_away_and_comes_back_beside_a_run() {
+    let (t, mut w) = remote("remote-away", &["a.test.mjs", "v.spec.mjs"]);
+    w.until("two runs", |w| {
+        held(&t).len() == 2
+            && ["b.test.mjs", "c.test.mjs"]
+                .iter()
+                .all(|f| w.said(f) == [PASS])
+    });
+    let vitest = held(&t)
+        .into_iter()
+        .find(|(_, f)| f == "v.spec.mjs")
+        .unwrap()
+        .0;
+    fs::write(t.0.join("fail-pass"), "").unwrap();
+    kill(&vitest);
+    w.until("lost", |w| !w.said("v.spec.mjs").is_empty());
+    assert_ne!(w.said("v.spec.mjs")[0].0, Decision::Accepted);
+    let end = Instant::now() + Duration::from_millis(1500);
+    w.until("away", |_| Instant::now() > end);
+    assert!(w.said("a.test.mjs").is_empty(), "{:?}", w.batches);
+    release(&t, "v.spec.mjs");
+    fs::remove_file(t.0.join("fail-pass")).unwrap();
+    // Not after the lane's own backoff, which is longer than a test.
+    w.e.remote().unwrap().reach_now();
+    w.until("back", |w| w.said("v.spec.mjs").last() == Some(&PASS));
+    assert!(w.said("a.test.mjs").is_empty(), "{:?}", w.batches);
+    release(&t, "a.test.mjs");
+    w.settled();
+    assert_eq!(w.said("a.test.mjs"), [PASS]);
+    w.e.shutdown().unwrap();
+}

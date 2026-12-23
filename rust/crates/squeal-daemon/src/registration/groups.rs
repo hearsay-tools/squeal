@@ -51,7 +51,7 @@ impl Handle {
 impl Groups {
     pub(super) fn settling(&self, engine: &WorktreeEngine) -> bool {
         let c = engine.control();
-        self.pin.is_some() && c.running && !c.executing
+        self.pin.is_some() && c.settling
     }
 
     pub(super) fn queue(

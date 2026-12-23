@@ -221,7 +221,7 @@ impl Analysis {
         let ready = c.ready
             && !c.quiet
             && !c.conflict
-            && (!c.running || c.executing)
+            && !c.settling
             && !e.tentative_inventory()
             && e.status_view().omitted() == Some(0);
         let mut counts = if ready {

@@ -221,8 +221,8 @@ impl WorktreeEngine {
             if self.remote.handle.is_some() {
                 self.leave_dormant();
             }
-            self.resume_remote()?;
         }
+        self.resume_remote()?;
         self.poll_gaps();
         match self.state {
             State::Dirty => {
@@ -275,9 +275,14 @@ impl WorktreeEngine {
                         scan::Poll::NotPlanned(error) => {
                             // The adapter answered. Retiring it would discard the lane's
                             // reconnect deadline and wake the same guest on every poll.
-                            // A flight still needs the ordinary loss and retirement fences.
-                            if !self.flights.is_empty() || self.restart {
+                            if self.restart {
                                 return Err(io::Error::other(error));
+                            }
+                            // Nothing can judge a run that has ended. Another
+                            // lane's open run goes on, and this lane's own
+                            // answers for itself (032-551).
+                            for f in self.flights.iter_mut().filter(|f| !f.active()) {
+                                f.lost(&self.hosts);
                             }
                             self.last_loss = Some(error.to_string());
                             self.problem = Some(error.to_string());
