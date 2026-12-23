@@ -90,12 +90,17 @@ impl Host {
             ));
         }
         if cfg!(feature = "dev-harness") {
-            own_pool(&self.env(settings))?;
+            own_pool(&self.named(settings))?;
         }
         Ok(())
     }
 
+    /// The environment whose directory holds the pool.
     fn env(&self, settings: &Settings) -> HostEnv {
+        existing(self.named(settings))
+    }
+
+    fn named(&self, settings: &Settings) -> HostEnv {
         let mut env = host_env(&settings.env, &settings.home);
         let private = || Some(self.private.as_ref()?.to_str()?.to_owned());
         env.xdg_runtime_dir = env.xdg_runtime_dir.or_else(private);
@@ -139,6 +144,18 @@ impl Host {
     }
 }
 
+/// The pool makes its directory with the parents. A runtime directory that
+/// does not exist must stay so: this daemon's socket is in the fallback
+/// because of that, and later commands would look for it in the new one. The
+/// pool then is in the fallback too, `/tmp/squeal-<uid>`.
+fn existing(mut env: HostEnv) -> HostEnv {
+    let dir = env.xdg_runtime_dir.as_deref().map(Path::new);
+    if dir.is_some_and(|d| d.is_absolute() && matches!(d.try_exists(), Ok(false))) {
+        env.xdg_runtime_dir = None;
+    }
+    env
+}
+
 /// A build for tests refuses this computer's real pool: a test that forgot
 /// its own `XDG_RUNTIME_DIR` would take slots from the user's daemons, and
 /// pass or fail with their load.
@@ -157,4 +174,25 @@ fn own_pool(env: &HostEnv) -> io::Result<()> {
     );
     eprintln!("{why}");
     Err(io::Error::new(io::ErrorKind::PermissionDenied, why))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_runtime_directory_gives_the_pool_the_fallback() {
+        let tmp = tempfile::tempdir().unwrap();
+        let of = |dir: &Path| {
+            let xdg_runtime_dir = Some(dir.to_str().unwrap().to_owned());
+            existing(HostEnv {
+                xdg_runtime_dir,
+                ..HostEnv::default()
+            })
+            .xdg_runtime_dir
+        };
+        assert_eq!(of(tmp.path()).as_deref(), tmp.path().to_str());
+        assert_eq!(of(&tmp.path().join("run")), None);
+        assert!(!tmp.path().join("run").exists());
+    }
 }
