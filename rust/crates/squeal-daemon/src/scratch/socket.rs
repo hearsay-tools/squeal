@@ -1,8 +1,8 @@
-use super::{Namespace, Scratch, check, geteuid, optional, private, private_dir};
-use std::fs::{self, DirBuilder};
+use super::{Namespace, Scratch, check, geteuid, optional, private_dir, validate_removable};
+use std::fs::{self, DirBuilder, Metadata};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 impl Scratch {
     pub(super) fn socket_path(&self) -> io::Result<PathBuf> {
@@ -16,10 +16,7 @@ impl Scratch {
         let path = dir.join(format!("squeal-{}.sock", self.id));
         check(path.as_os_str().len() < 104, &path)?;
         if let Some(stat) = optional(&path)? {
-            check(
-                stat.file_type().is_socket() && stat.nlink() == 1 && private(&stat, 0o600),
-                &path,
-            )?;
+            validate(&path, &stat)?;
         }
         Ok(path)
     }
@@ -42,4 +39,59 @@ impl Scratch {
         };
         Ok(tmp.join(format!("{prefix}-{}", geteuid().as_raw())))
     }
+}
+
+fn validate(path: &Path, stat: &Metadata) -> io::Result<()> {
+    validate_removable(path, stat, |m| m.file_type().is_socket())
+}
+
+/// 032-542: a leaving owner unlinks its socket between two looks.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_unlinked_socket_is_absent_but_its_replacement_must_be_safe() {
+    use std::os::unix::{fs::OpenOptionsExt, fs::PermissionsExt, net::UnixListener};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("squeal-x.sock");
+    let mode = |mode| fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+    let bind = |bits| {
+        let listener = UnixListener::bind(&path).unwrap();
+        mode(bits);
+        listener
+    };
+    // Pin the inode: its zero-link sample does not depend on timing.
+    let detached = |bits| {
+        let _listener = bind(bits);
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_PATH | libc::O_NOFOLLOW)
+            .open(&path)
+            .unwrap();
+        fs::remove_file(&path).unwrap();
+        let gone = held.metadata().unwrap();
+        assert_eq!(gone.nlink(), 0);
+        (gone, held)
+    };
+    let (gone, _held) = detached(0o600);
+    validate(&path, &gone).unwrap();
+    {
+        let _next = bind(0o600);
+        validate(&path, &gone).unwrap();
+        mode(0o666);
+        assert!(validate(&path, &gone).is_err());
+        mode(0o600);
+        fs::hard_link(&path, tmp.path().join("link")).unwrap();
+        assert!(validate(&path, &gone).is_err());
+        assert!(validate(&path, &path.symlink_metadata().unwrap()).is_err());
+        fs::remove_file(&path).unwrap();
+    }
+    fs::write(&path, "").unwrap();
+    mode(0o600);
+    assert!(validate(&path, &gone).is_err());
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(tmp.path().join("link"), &path).unwrap();
+    assert!(validate(&path, &gone).is_err());
+    fs::remove_file(&path).unwrap();
+    let (wrong, _held) = detached(0o644);
+    assert!(validate(&path, &wrong).is_err());
 }

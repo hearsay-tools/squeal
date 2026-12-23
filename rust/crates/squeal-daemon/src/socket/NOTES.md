@@ -17,6 +17,7 @@ temp directory or server log in this layer.
   endpoint. Only connect `NotFound` / `ConnectionRefused` suggest absence.
   **Never treat a timeout, full backlog, mismatch, EOF or transient mode
   error as permission to launch, unlink or replace.** A probe is not a lock.
+  Reset and EOF only allow another probe (032-542).
 * `Server::bind(&scratch, guard.lifetime_file(), Arc::new(service))?` borrows
   the scratch handle and 66's exclusive `&File` until cleanup. Checks the
   lifetime inode and reasserts nonblocking exclusive flock on that same open

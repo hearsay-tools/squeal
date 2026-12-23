@@ -78,3 +78,10 @@ sample once. Absence or the same detached inode counts as gone. A visible
 replacement still needs the ordinary checks, including one link. This is
 not a retry of entry or of any mutation. No change to permanent files,
 live aliases or the trusted-filesystem assumptions above.
+
+## The socket of a leaving owner (032-542)
+
+The same one recheck applies to the published socket name. A private 0600
+socket with zero links is an owner's just-removed endpoint and counts as gone.
+A replacement needs the full check. Type, owner, mode and a second link stay
+fatal.
