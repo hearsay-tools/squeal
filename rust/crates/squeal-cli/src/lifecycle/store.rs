@@ -4,11 +4,22 @@ use super::{Repo, Result, stat};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use squeal_json::Value;
 use std::{
+    fs::Metadata,
+    io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     time::Duration,
 };
 
+/// Absent, or one plain file. 032-542: while a leaving daemon closes its
+/// store, `lstat` can still find a sidecar just unlinked, with no link left.
+/// Look at the name once more. What is there now needs the full check.
+fn safe(path: &Path, mut seen: Option<Metadata>) -> io::Result<bool> {
+    if seen.as_ref().is_some_and(|m| m.is_file() && m.nlink() == 0) {
+        seen = stat(path)?;
+    }
+    Ok(seen.is_none_or(|m| m.is_file() && m.nlink() == 1))
+}
 pub(super) fn open(path: &Path, create: bool, timeout: Duration) -> Result<Connection> {
     let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW;
     if create {
@@ -17,9 +28,7 @@ pub(super) fn open(path: &Path, create: bool, timeout: Duration) -> Result<Conne
     for suffix in ["", "-wal", "-shm", "-journal"] {
         let mut p = path.as_os_str().to_owned();
         p.push(suffix);
-        if let Some(m) = stat(Path::new(&p))?
-            && (!m.is_file() || m.nlink() != 1)
-        {
+        if !safe(Path::new(&p), stat(Path::new(&p))?)? {
             return Err(format!("unsafe store path {}", Path::new(&p).display()).into());
         }
     }
@@ -181,4 +190,26 @@ pub(super) fn busy(error: &(dyn std::error::Error + 'static)) -> bool {
         .downcast_ref::<rusqlite::Error>()
         .and_then(|e| e.sqlite_error_code())
         == Some(rusqlite::ErrorCode::DatabaseBusy)
+}
+
+#[cfg(test)]
+#[test]
+fn a_removed_sidecar_is_absent_but_what_replaced_it_must_be_safe() {
+    use std::fs;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("store.sqlite-wal");
+    // The open file pins the inode: no timing decides its zero links.
+    let file = fs::File::create(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    let removed = || Some(file.metadata().unwrap());
+    assert_eq!(removed().unwrap().nlink(), 0);
+    assert!(safe(&path, removed()).unwrap());
+    fs::write(&path, "").unwrap();
+    assert!(safe(&path, removed()).unwrap());
+    fs::hard_link(&path, tmp.path().join("other")).unwrap();
+    assert!(!safe(&path, removed()).unwrap());
+    assert!(!safe(&path, stat(&path).unwrap()).unwrap());
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(tmp.path().join("other"), &path).unwrap();
+    assert!(!safe(&path, removed()).unwrap());
 }
