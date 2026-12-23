@@ -165,9 +165,20 @@ function rawRows(run, base, labels, metrics) {
   return rows;
 }
 
+/** `100 ms, 500 ms` when these cells were sampled at more than one interval, else null. */
+export function mixedIntervals(cells, intervals) {
+  const all = [...new Set(cells.map((c) => intervals[c.name]).filter(Boolean))];
+  return all.length > 1
+    ? all
+        .sort((a, b) => a - b)
+        .map((ms) => `${ms} ms`)
+        .join(", ")
+    : null;
+}
+
 // Only compare a complete series. A missing leg, gap or late wait must not
 // silently reduce one side's denominator. Backend counters aren't in values.
-export function pairedComparison(meta, values, gateFails) {
+export function pairedComparison(meta, values, gateFails, intervals = {}) {
   const [a, b] = meta.plugins.map((p) => p.label);
   const lines = [
     "",
@@ -178,6 +189,11 @@ export function pairedComparison(meta, values, gateFails) {
   ];
   for (const base of new Set(meta.cells.map((c) => c.base))) {
     const group = meta.cells.filter((c) => c.base === base);
+    const mix = mixedIntervals(group, intervals);
+    if (mix) {
+      lines.push(`| ${base} | not compared: sampled at different intervals (${mix}) | | | |`);
+      continue;
+    }
     const series = (label, key) =>
       group
         .filter((c) => c.plugin === label)

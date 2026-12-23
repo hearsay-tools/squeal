@@ -61,14 +61,20 @@ export function trend(runs) {
   for (const r of pairs)
     for (const p of r.meta.plugins) {
       const cells = r.meta.cells.filter((c) => c.plugin === p.label);
-      const means = [...new Set(cells.map((c) => c.base))].map((base) => {
-        const xs = cells.filter((c) => c.base === base).map((c) => r.scores[c.name]);
+      // The harness's own load differs with its sampling interval: one mean for each.
+      const label = (c) => {
+        const used = r.used?.[c.name];
+        if (!used) return c.base;
+        // A result from before the field was sampled every 100 ms; null is a leg nobody could read.
+        const { sampleMs = 100 } = used;
+        return `${c.base} (${sampleMs === null ? "unknown sampling" : `${sampleMs} ms samples`})`;
+      };
+      const means = [...new Set(cells.map(label))].map((group) => {
+        const xs = cells.filter((c) => label(c) === group).map((c) => r.scores[c.name]);
         const mean = xs.every(Number.isFinite)
           ? (xs.reduce((a, b) => a + b) / xs.length).toFixed(0)
           : "unknown";
-        // The harness's own load differs with its sampling, so such runs do not compare.
-        const every = cells.map((c) => c.base === base && r.used?.[c.name]?.sampleMs).find(Boolean);
-        return `${base}${every ? ` (${every} ms samples)` : ""}: ${mean}`;
+        return `${group}: ${mean}`;
       });
       lines.push(
         `| ${r.meta.startedAt.slice(0, 16).replace("T", " ")} | ${r.meta.cpuModel} | ${r.meta.profile} | ${p.label} | ${r.correctness === "pass" ? "✅" : r.correctness?.startsWith("pass") ? r.correctness : "❌"} | ${means.join(", ")} | [${r.dir}](${r.dir}/scorecard.md) |`,

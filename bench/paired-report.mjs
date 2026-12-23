@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pairedComparison } from "./compare.mjs";
+import { mixedIntervals, pairedComparison } from "./compare.mjs";
 import { checkEvidence, stores } from "./evidence.mjs";
 import { quantile } from "./lib.mjs";
 import { checkSession, editHashes } from "./paired-sessions.mjs";
@@ -138,9 +138,11 @@ function metrics(c, rows, standard) {
     : null;
   return { ...v, ...writeMetrics(c) };
 }
-function leg(dir, meta, plan, standard, errors) {
+function leg(dir, meta, plan, standard, errors, intervals) {
   const path = join(dir, "cells", plan.name);
   const c = json(join(path, "cell.json"));
+  // Every paired cell samples; only one that differs from 100 ms records how often.
+  intervals[plan.name] = c.sampleMs ?? 100;
   errors.push(...c.errors);
   if (plan.used) {
     const missing = unmeasured(c, plan.worktrees).filter((e) => !errors.includes(e));
@@ -181,6 +183,17 @@ function leg(dir, meta, plan, standard, errors) {
     matchWithoutParts: JSON.stringify(without),
     diagnostic: diagnostic(c),
   };
+}
+/**
+ * The harness's own load follows its sampling interval, so legs and repetitions of a cell compare
+ * only at one interval. A mix is an error of each of them.
+ */
+function matchIntervals(meta, intervals, errors) {
+  for (const base of new Set(meta.cells.map((c) => c.base))) {
+    const cells = meta.cells.filter((c) => c.base === base);
+    const mix = mixedIntervals(cells, intervals);
+    if (mix) for (const c of cells) errors[c.name].push(`sampled at different intervals: ${mix}`);
+  }
 }
 function matchPairs(meta, legs, errors) {
   const pairs = new Map();
@@ -224,12 +237,13 @@ export function pairedReport(dir, meta, standard, grade) {
     gateFails = {},
     values = {},
     scores = {},
-    diagnostics = {};
+    diagnostics = {},
+    intervals = {};
   for (const c of meta.cells) {
     const errors = [];
     gateFails[c.name] = errors;
     try {
-      const entry = leg(dir, meta, c, standard, errors);
+      const entry = leg(dir, meta, c, standard, errors, intervals);
       legs[c.name] = entry;
       values[c.name] = entry.v;
       diagnostics[c.name] = entry.diagnostic;
@@ -237,6 +251,7 @@ export function pairedReport(dir, meta, standard, grade) {
       errors.push(e.message);
     }
   }
+  matchIntervals(meta, intervals, gateFails);
   const own = structuredClone(gateFails);
   matchPairs(meta, legs, gateFails);
   const used = usedReport(dir, meta, legErrors(meta, own, gateFails));
@@ -265,7 +280,12 @@ export function pairedReport(dir, meta, standard, grade) {
     }
   }
   lines.push(...used.lines);
-  lines.push(...pairedComparison(meta, values, gateFails), "", "## Diagnostics (not compared)", "");
+  lines.push(
+    ...pairedComparison(meta, values, gateFails, intervals),
+    "",
+    "## Diagnostics (not compared)",
+    "",
+  );
   for (const [name, d] of Object.entries(diagnostics))
     lines.push(`- ${name}: ${JSON.stringify(d)}`);
   const result = {

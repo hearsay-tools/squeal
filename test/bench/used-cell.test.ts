@@ -345,6 +345,48 @@ it("shows no leg of a pair that does not match as correct, and keeps a good leg 
   expect(peer.scorecard).toMatch(/\| Edit to result \| p50 .* \| failed leg: /);
 });
 
+it("never compares or pools legs and repetitions sampled at different intervals", () => {
+  const reason = "sampled at different intervals: 100 ms, 500 ms";
+  // A cell.json without the field was sampled every 100 ms.
+  for (const old of [{ sampleMs: 100 }, { sampleMs: undefined }]) {
+    const mixed = usedPair((cell) => {
+      if (cell.backend === "ts") Object.assign(cell, old);
+    });
+    expect(mixed.correctness).toBe("failed");
+    for (const leg of ["ref@ts-abc", "ref@rust-def"]) {
+      expect(mixed.gateFails[leg]).toContain(reason);
+      expect(mixed.used[leg].errors).toEqual([reason]);
+      expect(mixed.scores[leg]).toBeNull();
+    }
+    expect(mixed.scorecard).toContain("| ref | not compared: sampled at different intervals");
+    expect(mixed.scorecard).not.toContain("| ref | peak.pss");
+  }
+  const same = usedPair((cell) => {
+    delete cell.sampleMs;
+  });
+  expect(same.correctness).toBe("pass");
+  expect(same.scorecard).toContain("| ref | peak.pss");
+  // Two repetitions of one backend, scored 40 at 100 ms and 80 at 500 ms.
+  const cells = [1, 2].map((rep) => ({ name: `ref@ts-r${rep}`, base: "ref", rep, plugin: "ts" }));
+  const run = {
+    dir: "pair",
+    correctness: "pass",
+    meta: {
+      format: "squeal-pair/1",
+      startedAt: "2026-12-23T00:00:00Z",
+      plugins: [{ label: "ts" }],
+      cells,
+    },
+    scores: { "ref@ts-r1": 40, "ref@ts-r2": 80 },
+    used: { "ref@ts-r1": { sampleMs: 100 }, "ref@ts-r2": { sampleMs: 500 } },
+  };
+  expect(trend([run])).toContain("| ref (100 ms samples): 40, ref (500 ms samples): 80 |");
+  // A scores.json from before the field, and a leg whose cell.json could not be read.
+  const old = { ...run, used: { "ref@ts-r1": {}, "ref@ts-r2": { sampleMs: null } } };
+  expect(trend([old])).toContain("| ref (100 ms samples): 40, ref (unknown sampling): 80 |");
+  expect(trend([{ ...run, used: undefined }])).toContain("| ref: 60 |");
+});
+
 it("fails a leg whose lock watcher failed or that lacks a number, and says which", () => {
   const reason = "lock watch: EACCES opening /proc/locks";
   const watch = usedPair((cell) => {
