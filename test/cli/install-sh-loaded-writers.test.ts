@@ -22,7 +22,7 @@ import { expect, it, onTestFinished } from "vitest";
 const script = resolve("install.sh");
 const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
 const target = `${process.arch === "x64" ? "x86_64" : "aarch64"}-${os}`;
-const VERSION = "0.2.0-beta.26";
+const VERSION = "0.2.0-beta.27";
 // A loaded stable entry: it marks itself loaded, then holds until released.
 // With CALL it is a stable command running the installer (an updater).
 const HELD = `import { existsSync, writeFileSync } from "node:fs";
