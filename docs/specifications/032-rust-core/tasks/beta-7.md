@@ -4819,6 +4819,13 @@ Two things are wrong beside the design:
 
 Not a blocker for a beta: stable gives the same result (fixed later, in Rust).
 
+## 536. An installer stop test fails when its own process is slow
+
+CI 51215074968 attempt 1, Node 22 shard 2/6: `install-sh-native-stop.test.ts:251`
+expected "timed out stopping 4242" and got "Stats timeout". The fake daemon runs in
+the Vitest process and answered after `install.sh`'s 2 s limit; the late write then
+raised an unhandled `ECONNRESET`. Attempt 2 passed. Test only: the refusal is right.
+
 ## Publications after beta.7
 
 - beta.8, 2026-12-23 00:33Z, `9ef5d169c7`: row 530, see there.
@@ -4844,4 +4851,4 @@ test process answered after the installer's 2 s limit); only the failed jobs wer
 version 0.1.812, plugins identical to main. [Review](../reviews/land-beta-8.md):
 FAIL on one finding, the idle alert that review 9 saw missing once (B2, rows
 510 and 514). Decision 73344 accepted it for the beta and excluded main. The
-human decides.
+human decides. [Round 2](../reviews/land-beta-8.md#round-2): PASS for the test repair alone.

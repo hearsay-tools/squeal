@@ -142,3 +142,46 @@ Private-material CI checked the whole main-to-candidate added-lines range with t
 ## Handoff
 
 The merge and covered code need no new fix from this review. Hold landing on the open idle-alert failure. Preserve R9's failed observation, both successful measurement controls, the absence of matching stable evidence and the beta-only scope of decision 73344 when asking the human. Pending CI must be reported as pending and cannot close an installed scenario it does not exercise. A later landing decision needs the human's explicit disposition or a reviewed repair; this reviewer supplies neither on the human's behalf.
+
+## Round 2
+
+**PASS `8b4f4b921b466e1450303634f5e0bcb2c0f03c1f` for the delta alone. Zero proven blockers in the three-file test repair.** This does not change the first round's whole-candidate FAIL or decide the idle-alert finding now with the human.
+
+### Scope and evidence
+
+Used `export GIT_NO_REPLACE_OBJECTS=1`. The clean documentation worktree starts at review commit `816280479d`, not the product candidate. Inspected candidate files with `git show 8b4f4b921b:<path>` and the complete `git diff dcc085ec50..8b4f4b921b`. The candidate has exactly the reviewed merge as its parent. The delta is three test files, 17 insertions and nine deletions; `git diff --check dcc085ec50..8b4f4b921b` exits 0. No product, build or workflow change is hidden in it. Also read the unchanged relay transport, TypeScript version producer/build definition and native-stop fixture to judge these specific assertions. No build, test, install, full suite or Boat run was performed.
+
+Read run metadata and attempt-specific jobs with `gh api repos/hearsay-tools/squeal/actions/runs/<id>`, `/jobs` and `/attempts/<n>/jobs`; read relevant job logs with `gh api --allow-escape-sequences repos/hearsay-tools/squeal/actions/jobs/<job>/logs`. Every run below names the full Round 2 candidate SHA.
+
+| Exact-candidate evidence | Actual result |
+| --- | --- |
+| [Rust 51215074928](https://github.com/hearsay-tools/squeal/actions/runs/51215074928) | Both Linux jobs passed, including all three movement cases in jobs `158190959355` and `158190959750`. Workflow overall remains **failure**: macOS has three failed timing cases, boundary last-second settlement, expensive moving first refresh and pace last-second settlement; 349 passed, three failed, three ignored in that CLI target. No all-platform pass claimed. |
+| [Parity 51215074918](https://github.com/hearsay-tools/squeal/actions/runs/51215074918) | Success. |
+| [Packages 51215074995](https://github.com/hearsay-tools/squeal/actions/runs/51215074995) | Success. |
+| [Private material 51215075129](https://github.com/hearsay-tools/squeal/actions/runs/51215075129) | Success. |
+| [CI 51215074968](https://github.com/hearsay-tools/squeal/actions/runs/51215074968), attempt 1 | Failed Node 22 shard 2, job `158190962992`: one failed native-stop case and an unhandled fixture `read ECONNRESET`; 465 other files passed, one skipped in the affected test invocation. Retain this failed attempt. |
+| Same CI, attempt 2 | Success, including Node 22 shard 2 job `158200924955`, lint/typecheck/version-sensitive jobs and CI result. Native-stop file passed all 13 cases; its previously failing case took 16,280 ms. This is existing CI evidence, not a local rerun or a new full-suite request. |
+
+### TypeScript writer identity
+
+`test/cli/install-ts-writers.ts` launches the absolute committed `plugins/claude-code/dist/cli/squeal.mjs`. It does not launch the packed native beta being installed. That CLI's version is baked from the root manifest by `bundleOptions`; both worktree and Code-store ping producers use `squealVersion()`. The root and Claude Code manifests agree at 0.1.812 on this landing candidate and at 0.2.0-beta.8 on the beta tag. Reading the checkout's root version is therefore the right expectation on either stamp. It remains independent of the ping response being checked.
+
+Only the wrong version source changes in `readyWriters`. The exact schema, root, worktree ID, PID/start identity, ready phase, pinned endpoint, live lock descriptor, distinct Code-store process and common startup budget checks remain. Rechecking the same incarnations after a refused install remains. `drainWriters` still checks the native `current` link against the requested beta version and checks both original writers are gone. Removing the version argument from `lateStore` and its sole caller removes no assertion: its only use was the old ping expectation. There is no wildcard, relaxed version comparison or fallback to an unrelated writer.
+
+### Moving-cut proof
+
+`Call::moved` is set only after the relay writes the complete changed proof to the client. A proof request that expires without a reply, or whose write loses the expired client, is recorded with `moved == false`. It is not evidence that a non-moving proof was delivered. `Call::success()` requires a complete write and a successfully parsed positive response. Selecting the last successful proof corrects that distinction.
+
+The test still demands exit 3, `outcome: timeout`, `result: none`, `2500 <= waitedMs < 2750` and the same maximum pass count. Its shared `wait` helper still requires successful Stats/Refresh, a delayed successful Status, the first actual moved checkpoint pair and unequal pending flags. The all-moving rule still flips every proof; an unexpected non-successful proof cannot be silently accepted by that transform. No successful proof still makes the new `unwrap` fail. Taking a verdict from a moved read still fails the exit/outcome/result assertions and the shared successful-exit freshness guard. The two positive movement cases and their strict `< 2500` / `< 900` limits are untouched. This does not repair or waive the older R9 strict-deadline finding.
+
+### Native-stop rerun disposition
+
+**Accept attempt 2 as evidence for this bounded delta; no additional repair is required to pass it.** Attempt 1's actual message was `cannot verify daemon root for PID 4242: Stats timeout`, not the expected `timed out stopping 4242`. The fake Stats endpoint lives in the Vitest process; the installer is a separate process with its unchanged 2,000 ms identity-query deadline (`install.sh:1154`). A delayed fixture answer can miss that deadline. The log establishes this earlier timeout and the fixture-side connection reset, but does not individually timestamp the fake handler, so precise scheduling attribution remains unverified.
+
+The installer refused at identity verification, before reaching the intended drained-but-still-live stop-budget case. This is not a recorded successful switch, wrong verdict, missed user alert or broken rollback. The first failing message assertion prevented that attempt's later file-identity and shutdown-count assertions from running; do not claim they passed. Attempt 2 reached and passed all 13 cases, including those checks and the intended approximately 15-second stop timeout. No product deadline, assertion or fixture was changed between the two attempts. This is a test-fixture service failure with a valid later check, not a repeat of an established failing product result until green. Retain the flake as a non-blocking fixture follow-up: isolate service timing and handle the socket reset without weakening the native identity or stop budgets. A future repetition is not automatically excused by this disposition.
+
+### Whole-candidate boundary
+
+The first review's B1 here (R9 B2, missed installed idle alert) remains for the human's explicit landing decision or a reviewed repair. This delta has neither. The beta-only acceptance still supplies no main acceptance. The older strict-deadline finding remains open outside this delta; the known macOS timing failures remain failed and disclosed. The coordinator must complete the normal process 6 landing checks and use the exact checked candidate. This PASS approves only the three-file test correction and its CI-evidence disposition.
+
+Final documentation check: the session launcher `status --wait 60000 docs/specifications/032-rust-core/reviews/land-beta-8.md` returned exit 3 after 60.0 s at revision 3, `Selection: unknown`, `remote dormant`, with no named-test verdict. No affected-test pass is claimed. The appended review is the only changed file.
