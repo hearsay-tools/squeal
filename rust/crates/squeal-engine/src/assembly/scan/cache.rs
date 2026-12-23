@@ -14,6 +14,8 @@ pub(in crate::assembly) struct Part {
     /// A routed lane can change machines between two listings.
     identities: Vec<Identity>,
     closures: HashMap<TestFileRef, Closure>,
+    /// The walks during a pause, when `closures` is empty.
+    packed: Option<super::packed::Packed>,
     /// Kept from a scan that an edit ended, so never compared with the
     /// published listing.
     pub(super) moved: bool,
@@ -155,6 +157,7 @@ impl WorktreeEngine {
         {
             cache.clear();
         }
+        cache.values_mut().for_each(Part::unpack);
         self.scan = Scan {
             cache,
             relist: !regrown,
@@ -208,12 +211,25 @@ impl Part {
             environments,
             identities,
             closures: known.map(|k| k.closures).unwrap_or_default(),
+            packed: None,
             moved: true,
         };
         for c in walks {
             part.keep(c);
         }
         part
+    }
+
+    /// Nothing reads a walk until the next scan begins.
+    pub(in crate::assembly) fn pack(&mut self) {
+        let walks = std::mem::take(&mut self.closures);
+        self.packed = Some(super::packed::Packed::new(walks.into_values()));
+    }
+
+    fn unpack(&mut self) {
+        for c in self.packed.take().into_iter().flat_map(|p| p.open()) {
+            self.closures.insert(c.test_file.clone(), c);
+        }
     }
 
     /// Whether an edit can be judged by the paths of this walk alone.

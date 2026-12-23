@@ -1,5 +1,6 @@
 //! Poll discovery without waiting on a call behind a run.
 mod cache;
+mod packed;
 mod proof;
 mod window;
 pub(super) use cache::{Cache, Part, edited, incremental};

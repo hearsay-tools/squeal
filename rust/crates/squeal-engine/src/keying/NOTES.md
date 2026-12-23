@@ -144,6 +144,18 @@ to name readers, so only such plain edits continue it; anything else starts the
 runners again. Before, a second edit always did, and an agent that edits more
 often than one listing takes never got a result.
 
+The walks also outlive the scan itself (032-550). A walk holds as long as the
+files it names do, and a full pass compares those before every scan. So a
+request to look again, a run that ended (`relist_run`: only its own files are
+walked again), a listing session started beside a run and a pause that closed
+the hosts all go on from them. The files and the environment are still asked
+for, and another environment drops the walks. So do an edit that is not
+`incremental`, a lost host, other settings and, after a pause, other installed
+packages. While every file has its walk, `Part::affected` answers for the
+runner, which after a pause would have to read the whole repository first.
+A file saved while it is keyed (`raced`) is taken as an edit by the next pass;
+only a mismatch that this pass cannot explain restarts the hosts.
+
 A remote lane is asked for 16 walks at a time, as in TypeScript (026-32). One
 at a time, 2,500 test files took more than a minute of round trips.
 
