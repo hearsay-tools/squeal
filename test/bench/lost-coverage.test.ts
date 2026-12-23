@@ -1,14 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { meta, pair } from "./paired-fixture.js";
+import { usedPair } from "./used-fixture.js";
 
 const { broadEditAt, finalProof, lostSince } = await import(
   "../../bench/lost-coverage.mjs" as string
 );
 const { idOf } = await import("../../bench/evidence.mjs" as string);
-const { summarize } = await import("../../bench/summarize.mjs" as string);
 const { trend } = await import("../../bench/trend.mjs" as string);
 const dirs: string[] = [];
 afterEach(() => {
@@ -84,25 +83,13 @@ it("accepts a TS leg only when the missing records are exactly the named ones", 
 });
 
 /** The paired fixture as a used-store pair in which `backend` lost one of its two records. */
-function lossy(backend: string, change: object = {}) {
-  const dir = scratch();
-  pair(dir);
-  for (const c of meta.cells) {
-    const file = join(dir, "cells", c.name, "cell.json");
-    const cell = JSON.parse(readFileSync(file, "utf8"));
-    cell.used = {};
-    if (c.backend === backend) {
-      cell.lostCoverage = { w: ["test/m1.test.ts"] };
-      Object.assign(cell.final[0], { id: "w", lostCoverage: 1, manifests: 1, parts: 4 });
-      Object.assign(cell.final[0], { crap: 2, uncovered: 2 }, change);
-    }
-    writeFileSync(file, JSON.stringify(cell));
-  }
-  const written = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8"));
-  for (const c of written.cells) c.used = "full";
-  writeFileSync(join(dir, "meta.json"), JSON.stringify(written));
-  return summarize(dir);
-}
+const lossy = (backend: string, change: object = {}) =>
+  usedPair((cell) => {
+    if (cell.backend !== backend) return;
+    cell.lostCoverage = { w: ["test/m1.test.ts"] };
+    Object.assign(cell.final[0], { id: "w", lostCoverage: 1, manifests: 1, parts: 4 });
+    Object.assign(cell.final[0], { crap: 2, uncovered: 2 }, change);
+  });
 
 it("labels a pass that lost records and fails each other loss", () => {
   const label = "pass, with 1 coverage records lost by stable";

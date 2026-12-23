@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { usedPair } from "./used-fixture.js";
 
 const { CELLS, GROUPS, chosenCells, measuredPlugins, schedule, selectCells, templateKey } =
   await import("../../bench/run-all.mjs" as string);
@@ -316,4 +317,27 @@ it("shows a failed leg's numbers and reason beside a correct one's", () => {
   expect(text).toContain(`- used-store@rust: ${reason}`);
   expect(data["used-store@none"]).toMatchObject({ before: null, errors: ["missing cell"] });
   expect(usedReport(dir, { cells: [{ name: "ref" }] }, {})).toEqual({ lines: [], legs: null });
+});
+
+it("shows no leg of a pair that does not match as correct, and keeps a good leg whose peer failed", () => {
+  const mismatch = "missing leg or unmatched clone, keys, work or edits";
+  const legs = ["ref@ts-abc", "ref@rust-def"];
+  const good = usedPair(() => {});
+  expect(good.correctness).toBe("pass");
+  expect(good.scorecard).toContain("| Leg | correct | correct |");
+  const unmatched = usedPair((cell) => {
+    if (cell.backend === "rust") Object.assign(cell.final[0], { keysHash: "other" });
+  });
+  expect(unmatched.correctness).toBe("failed");
+  for (const leg of legs) expect(unmatched.used[leg].errors).toEqual([mismatch]);
+  expect(unmatched.scorecard).toContain("| Leg | **failed** | **failed** |");
+  expect(unmatched.scorecard).toMatch(/\| Edit to result \| failed leg: .* \| failed leg: /);
+  const peer = usedPair((cell) => {
+    if (cell.backend === "rust") cell.errors.push("no first message");
+  });
+  expect(peer.gateFails["ref@ts-abc"]).toEqual([mismatch]);
+  expect(peer.used["ref@ts-abc"].errors).toEqual([]);
+  expect(peer.used["ref@rust-def"].errors).toEqual(["no first message"]);
+  expect(peer.scorecard).toContain("| Leg | correct | **failed** |");
+  expect(peer.scorecard).toMatch(/\| Edit to result \| p50 .* \| failed leg: /);
 });

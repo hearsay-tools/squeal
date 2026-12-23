@@ -199,6 +199,20 @@ function matchPairs(meta, legs, errors) {
         errors[c.name].push("missing leg or unmatched clone, keys, work or edits");
   }
 }
+/**
+ * The errors that speak of each leg itself. The pair check fails both legs: when neither had an
+ * error of its own, they differ from each other and neither is shown as correct. A good leg
+ * whose peer failed, or was not asked for (`--only`), keeps its own numbers.
+ */
+function legErrors(meta, own, gateFails) {
+  const failed = (c) => own[c.name].length > 0;
+  return Object.fromEntries(
+    meta.cells.map((c) => {
+      const pair = meta.cells.filter((d) => d.base === c.base && d.rep === c.rep);
+      return [c.name, meta.only || pair.some(failed) ? own[c.name] : gateFails[c.name]];
+    }),
+  );
+}
 export function pairedReport(dir, meta, standard, grade) {
   const legs = {},
     gateFails = {},
@@ -217,9 +231,9 @@ export function pairedReport(dir, meta, standard, grade) {
       errors.push(e.message);
     }
   }
-  // Before the pair check, which also fails the good leg of a pair whose other leg failed.
-  const used = usedReport(dir, meta, gateFails);
+  const own = structuredClone(gateFails);
   matchPairs(meta, legs, gateFails);
+  const used = usedReport(dir, meta, legErrors(meta, own, gateFails));
   const failed =
     !meta.cells.length || Object.values(gateFails).some((e) => e.length) || !!meta.partial;
   const lost = Object.values(legs).reduce((n, l) => n + l.lost, 0);

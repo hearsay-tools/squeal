@@ -241,7 +241,10 @@ function table(legs) {
     ),
     row("Broad edit to the whole result", (f) =>
       f.sessions.broadEdits
-        ? `longest ${s(f.sessions.broad?.maxMs)}; ${f.sessions.broadEdits - (f.sessions.broad?.n ?? 0)} of ${f.sessions.broadEdits} never`
+        ? own(
+            f,
+            `longest ${s(f.sessions.broad?.maxMs)}; ${f.sessions.broadEdits - (f.sessions.broad?.n ?? 0)} of ${f.sessions.broadEdits} never`,
+          )
         : NOT,
     ),
     row("Coverage records lost, wt0 / wt1", (f) =>
