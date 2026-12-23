@@ -20,11 +20,7 @@ pub(super) fn read(io: &Io<'_>, opts: &Options, owner: Option<&Value>) -> Value 
         uid: squeal_presence::host::uid(),
         version: VERSION,
     };
-    let imports = if opts.full || !opts.paths.is_empty() {
-        ImportsDetail::All
-    } else {
-        ImportsDetail::Newest
-    };
+    let imports = ImportsDetail::of(opts.full, !opts.paths.is_empty());
     let heartbeat = owner.and_then(|sample| sample["heartbeat"].as_i64());
     squeal_status::status_json_with_heartbeat(&request, imports, heartbeat).0
 }

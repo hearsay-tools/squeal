@@ -60,11 +60,7 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
         version: VERSION,
     };
     if has("--json") {
-        let imports = if full {
-            ImportsDetail::All
-        } else {
-            ImportsDetail::Newest
-        };
+        let imports = ImportsDetail::of(full, false);
         let (json, available) = status_json_with_heartbeat(&request, imports, heartbeat);
         let text = format!("{}\n", squeal_json::to_string_pretty(&json));
         let _ = io.stdout.write_all(text.as_bytes());

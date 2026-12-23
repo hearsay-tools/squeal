@@ -54,11 +54,24 @@ pub struct Reads<'a> {
 
 /// `ImportsDetail` (row 018-84): how much of the imports a read reads. `Newest`, the default
 /// text's, gives `newestImport` (which `--json` leaves out); `All`, `--full`'s, every import
-/// with a file here as `imports`.
+/// with a file here as `imports`; `None`, a read of named paths, no import at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImportsDetail {
+    None,
     Newest,
     All,
+}
+
+impl ImportsDetail {
+    /// `importsDetail(full, named)`. A large store holds hundreds of imports
+    /// with a row for each test file: never read them all without `--full`.
+    pub fn of(full: bool, named: bool) -> Self {
+        match (full, named) {
+            (true, _) => Self::All,
+            (_, true) => Self::None,
+            _ => Self::Newest,
+        }
+    }
 }
 
 /// The snapshot of the worktree at `reads.root`, or what TypeScript throws while building it.
@@ -164,6 +177,7 @@ pub(super) fn snapshot(
     // leaves it out); `--full` reads every import as `imports`.
     let shared_ref = policy.shared_ref();
     let imports = match reads.imports {
+        ImportsDetail::None => Vec::new(),
         ImportsDetail::Newest => {
             let of = imports_of(s, &wt, &keys, shared_ref.is_some())?;
             splice(&mut o, of.fragment);
