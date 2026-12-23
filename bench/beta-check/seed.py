@@ -35,7 +35,7 @@ def place(src):
             c.execute('delete from consumers'); c.execute('delete from consumer_views')
             c.executemany("delete from meta where key like ?||'%'", [(k + sep,) for k in PROCESS for sep in (':', '.')])
             c.execute("update runs set log_dir=?||'/runs/'||id", (str(G),))
-            c.execute("update worktrees set common_dir=?, root=?||id, daemon_socket=null, daemon_started_at=null, daemon_heartbeat_at=null, is_main=0",
+            c.execute("update worktrees set common_dir=?, root=?||id, daemon_socket=null, daemon_heartbeat_interval_ms=null, is_main=0",
                       (str(A / '.git'), str(R / 'gone') + '/'))
             c.execute('update worktrees set root=?, is_main=1 where id=?', (str(A), donor))
             c.execute('update worktrees set id=? where id=?', (a, donor))
