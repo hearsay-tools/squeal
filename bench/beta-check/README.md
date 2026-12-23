@@ -12,6 +12,10 @@ A full check takes 25 to 30 minutes, nearly all of it guest time. `--setup-only`
 - Never delete a guest, a lease, the lock file or a process by hand. If the cleanup is not proven, stop and report.
 - Do not print, copy or commit `~/.config/squeal/remote.json`, the environment, `state.json` or the trial tree `p/`.
 
+## Start from a real store
+
+A fresh clone has an empty store. Two bugs that broke every large repository passed this check because of that (rows 032-545 and 032-546). So a beta needs a full run with `--store <dir>` too. The directory holds offline copies of `store.sqlite`, `code.sqlite` and `lint.sqlite` from a real Cezar checkout, made with SQLite's backup from read-only connections. Worktree `a` takes over the history of the worktree with the most checks, and `b` is new to the store. `seed.py` rewrites the paths of the real repository, and removes its sessions and processes, before anything starts. It refuses a store that still names a real path. The copies hold private data: never publish or commit them.
+
 ## Before a run
 
 - Linux x64, Python 3.12 or later, `git`, `curl`, and `gh` signed in.
