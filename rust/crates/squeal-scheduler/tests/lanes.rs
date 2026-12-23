@@ -162,3 +162,27 @@ fn a_group_tier_does_not_hold_its_runners_fast_lane() {
     assert_eq!(edit.kind, Kind::Edit);
     assert!(!s.is_beside(edit.id));
 }
+
+/// `run --all` asks for a slow file while the backlog runs. On this machine it
+/// waits for the fast run; a remote machine takes both, as the stable does.
+#[test]
+fn a_requested_slow_file_waits_for_a_local_backlog_run_only() {
+    for (fast_away, slow_away) in [(false, false), (true, false), (false, true), (true, true)] {
+        let place = |w, away| if away { remote(w) } else { w };
+        let mut s = scheduler();
+        s.configure_group(0, Group::slow(Moment::Edit { quiet_ms: 0 }, 1));
+        let mut slow = place(work(9), slow_away);
+        slow.group = Some(0);
+        let (id, key) = (slow.id, slow.key.clone());
+        s.enqueue(0, place(slot(0, 1), fast_away), Origin::Backlog);
+        s.enqueue(0, slow, Origin::Backlog);
+        s.request(id, &key);
+        let fast = start(&mut s, 0);
+        assert_eq!(fast.kind, Kind::Backlog);
+        if !fast_away && !slow_away {
+            idle(&mut s, 0);
+            s.finish(fast.id, End::Completed, [(work(0).id, Report::Accepted)]);
+        }
+        assert_eq!(start(&mut s, 1).kind, Kind::Slow, "{fast_away} {slow_away}");
+    }
+}

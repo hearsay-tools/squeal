@@ -182,9 +182,11 @@ impl Local {
         })
     }
     fn open<'a>(&self, state: &'a mut Opened) -> Result<&'a mut Client> {
-        if state.client.is_some() {
-            return Ok(state.client.as_mut().unwrap());
-        }
+        let Opened { client, number, .. } = state;
+        let slot = match client {
+            Some(client) => return Ok(client),
+            none => none,
+        };
         let l = &self.launch;
         let client = Client::start(
             Launch {
@@ -209,8 +211,8 @@ impl Local {
         self.omitted
             .store(values.omitted_test_files, Ordering::Release);
         self.widths.set(&values.widths);
-        state.number += 1;
-        Ok(state.client.insert(client))
+        *number += 1;
+        Ok(slot.insert(client))
     }
     fn wait(
         &self,
