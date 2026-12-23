@@ -23,6 +23,10 @@ of the clone. Every daemon of the user, stable's too, uses the same files in
   Its mark stops counting after 30 s.
 - A refused clone looks again after 2 s, as stable does. With one slot, a
   hand-over between clones can leave it unused for that long.
+- A runtime directory that is named but missing is never made (`existing`,
+  `registration/hosted.rs`): the pool is then in `/tmp/squeal-<uid>`, as the
+  daemon's socket is. Stable makes it, so the two do not share in that case
+  until one of them has made it.
 - If the files cannot be used, or the thread died, the worktrees of one
   clone share `hostSlots` and the ceiling between them, and status says why.
   **Two clones that both fall back can together exceed the ceiling**, as two
