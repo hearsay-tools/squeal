@@ -229,3 +229,32 @@ No other blocker was proved. Ordinary paired cells still start their 100 ms time
 Startup proof, post-Stop boundaries and final exit checks explicitly call `meter.sample()`; their ownership and exit decisions do not wait for a particular periodic sample count. Post-Stop deadlines use elapsed time. The TS daemon-exit grace period remains 20 seconds, longer than either interval. Session results, store proofs, child exits and Rust writer checks remain independent of process sampling. The separate kernel lock watcher still samples every 20 ms. No fixed count of process samples gates a leg. Memory peaks and memory scores use observed samples; the README correctly calls peaks lower bounds and describes potentially missed short-lived CPU. Its measurement-cost figures were not remeasured here.
 
 An independent fake `/proc` probe ran at both 100 ms and 500 ms: mutate a pinned child's stat to unreadable, restore it, then remove both daemon and child before an explicit exit sample. Both retained the unknown process during the gap, recovered its memory, and detected both exits; each produced four samples, two unknown memory ticks and a 2,048-byte peak PSS. No live process was signalled. The interval is recorded in cell/sample artifacts, the used scorecard section and scores; TREND's aggregation is the B4 exception.
+
+## Third re-review: 93d4b7681d
+
+PASS `93d4b7681d99ed851ebbaa0cd052665d41ff001c`: **B4 resolved; 0 remaining blockers**. This review is bounded to B4 and delta `92431bf61a..93d4b7681d`. The brief explicitly chooses to fail mixed-interval pairs while retaining their numbers marked `failed leg`; that choice supersedes B4's earlier suggestion to preserve each leg's correctness. N1 remains unchanged and nonblocking.
+
+Checks and independent probes ran detached at the exact candidate on a clean tracked tree. The reviewer returned to `cez/ceff509c` at `41b762895a62a9b3629f4c3140505a8ff81eaa6f` solely to append this section.
+
+| Command | Actual result |
+| --- | --- |
+| `pnpm install --frozen-lockfile` | Exit 0; pnpm 12.15.0; lockfile current; 38 ms. |
+| The complete explicit benchmark test command above, including `test/bench/sampling.test.ts`, Node 26.13.0 | Exit 0; 16 files passed, 1 skipped; 144 tests passed, 1 skipped. |
+| Same command with `PATH=$HOME/.nvm/versions/node/v22.19.0/bin:$PATH` | Exit 0; Node printed `v22.19.0`; 144 tests passed, 1 skipped. |
+| `pnpm run lint` | Exit 0; 5,569 files checked; no fixes; the same three warnings and two infos in unchanged tests. |
+| `pnpm run typecheck`; `pnpm run build` | Both exit 0; all five plugin builds completed; no tracked drift. |
+| `gh run list --commit 93d4b7681d99ed851ebbaa0cd052665d41ff001c --json databaseId,name,status,conclusion,headSha --limit 20` | `[]`; no exact-candidate CI result available. |
+
+The shipping-binary smoke test remains skipped. Squeal affected checks remain unverified under the prohibition on opening live stores. No full suite, benchmark cell, sandbox, live store or push was used.
+
+The reviewer rebuilt the prior two-worktree, 17-case, default-profile fixture from `paired-fixture.ts`, without `usedPair()`, then independently mutated its artifacts. The unmodified 500 ms baseline passes. Each case used separate temporary fixtures, all deleted afterward:
+
+| Mutation | Observed result |
+| --- | --- |
+| TS 100 ms, Rust 500 ms | Fails; both used error lists say `sampled at different intervals: 100 ms, 500 ms`; both scores null; first-message numbers retained; measured timings marked `failed leg`; comparison replaced by `not compared`, with no memory delta. |
+| Two complete repetitions per backend, one 500 ms and one 100 ms | All four legs fail with the interval reason; scores null; no pooled comparison. A separate TREND input with scores 80 and 40 prints separate `500 ms samples: 80` and `100 ms samples: 40` groups for each backend, never 60. |
+| Both cell files omit `sampleMs` | Passes as a comparable 100 ms pair, with explicit interval labels. Deleting the field from the corresponding historical `scores.json` used facts also labels TREND as 100 ms. |
+| Only TS omits the field, Rust explicitly 500 ms | Fails with the same 100/500 ms mismatch reason. |
+| Truncate only TS `cell.json`, leaving both sessions intact | Failed report and scores are still produced; TS retains the decode reason and session edit facts, with `sampleMs: null`; Rust retains its 500 ms metadata and no own error; both scores null. No invented 100/500 ms mismatch appears. TREND prints `unknown sampling: unknown` separately from `500 ms samples: unknown`. |
+
+The delta records effective intervals before the remaining leg checks, applies interval mismatches before copying each leg's errors for the used section, and independently suppresses mixed-interval comparison rows. TREND partitions by interval before averaging, with separate historical and unreadable cases. README matches the chosen failure behavior. Entire ordinary passing and independently failing paired summary objects, scorecards, JSON results and TREND output were compared with modules extracted from `92431bf61a`: exactly equal. No new blocker or note is raised; actual sandbox performance remains outside this verdict.
