@@ -23,8 +23,8 @@ impl Exchange {
     pub fn poll(&mut self, now: u64) -> Vec<Notice> {
         let mut state = self.state.lock().unwrap();
         state.host_clock(now);
-        let unleased: Vec<(u64, usize)> = (state.slots.iter())
-            .map(|(owner, slot)| (*owner, slot.tiers.values().map(|t| t.unleased).sum()))
+        let without: Vec<(u64, usize)> = (state.slots.keys())
+            .map(|owner| (*owner, state.without_permits(*owner)))
             .collect();
         let Some(bridge) = state.bridge.as_mut() else {
             return Vec::new();
@@ -75,11 +75,11 @@ impl Exchange {
                     ask: w.ask,
                 });
             }
-            let edits = unleased
+            let tiers = without
                 .iter()
                 .find(|(o, _)| o == owner)
                 .map_or(0, |(_, w)| *w);
-            let workers = edits.saturating_add(r.edits);
+            let workers = tiers.saturating_add(r.analysis);
             if !r.retired && workers != r.running_sent {
                 r.running_sent = workers;
                 out.push(Notice::Running { root, workers });

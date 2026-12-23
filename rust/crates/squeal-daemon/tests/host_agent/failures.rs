@@ -7,6 +7,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use squeal_daemon::host_pool::Worktree;
 use squeal_daemon::host_pool::agent::Standing;
 use squeal_presence::host::HostEnv;
+use squeal_scheduler::capacity::host::{Kind as HostKind, TreeCpu};
 
 use crate::common::{Runtime, hold_elsewhere};
 use crate::rig::*;
@@ -56,7 +57,8 @@ fn busy_permits_wait_while_a_failed_permit_runs_on_clone_accounting() {
     assert_eq!((c.busy, c.failed, stats.failures), (1, 1, 1), "{c:?}");
     let ran = ran.expect("a failed pool runs without a grant (C10)");
     assert_eq!(ran.allocation, squeal_scheduler::Allocation::Local(2));
-    assert!(rig.agent.weights().is_empty(), "no lease was taken");
+    assert_eq!(rig.agent.counts().staged, 0, "no lease was taken");
+    assert_eq!(rig.agent.weights()[0].workers, 2, "its CPU is its own");
     ack(&mut a, rig.now());
     rig.round();
 }
@@ -144,6 +146,51 @@ fn a_registration_io_failure_answers_failed_and_registers_again_later() {
     offer(&mut a, rig.now(), backlog(2));
     rig.round();
     assert_eq!(rig.agent.counts().staged, 1);
+}
+
+/// A process tree whose CPU no one has read yet: a core per worker.
+struct Unread;
+impl TreeCpu for Unread {
+    fn read(&mut self) -> Option<f64> {
+        None
+    }
+    fn reset(&mut self) {}
+}
+
+/// Review of 032-556: the run is still going when the pool works again. Its
+/// CPUs are then in use for a peer clone too, until its exact ack.
+#[test]
+fn a_run_that_started_without_the_pool_counts_for_a_peer_once_it_works() {
+    let rt = Runtime::new("ag-back");
+    let runtime = rt.0.join("runtime");
+    fs::write(&runtime, b"a file, not a directory").unwrap();
+    // Eight CPUs: background tests of all clones keep below six.
+    let measured = |id: &str| Worktree {
+        config: config(id, 7),
+        tree: Some(Box::new(Unread)),
+        ..worktree_at(&runtime, id)
+    };
+    let mut rig = Rig::new(8);
+    let mut a = rig.admit();
+    rig.agent.register(a.root(), measured("a"));
+    offer(&mut a, rig.now(), backlog(6));
+    rig.round();
+    launch(&mut a, rig.now(), backlog(6), 6).expect("on its own limits");
+    fs::remove_file(&runtime).unwrap();
+    private_dir(&runtime);
+    rig.hold(2_100, |_| ());
+    assert_eq!(rig.agent.standing(a.root()), Some(Standing::Served));
+    let mut peer = crate::common::driver(&rig.wall);
+    let b = peer.register(measured("b")).unwrap();
+    let four = crate::common::ask(4, 1, HostKind::Backlog);
+    // Six are in use: the peer gets the one worker of the floor.
+    let (lease, grant) = crate::common::staged(peer.acquire(b, 1, four));
+    assert_eq!(grant, 1);
+    peer.release(lease);
+    ack(&mut a, rig.now());
+    rig.round();
+    let (_, grant) = crate::common::staged(peer.acquire(b, 2, four));
+    assert_eq!(grant, 4, "the run ended");
 }
 
 #[test]

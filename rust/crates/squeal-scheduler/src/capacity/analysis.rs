@@ -15,7 +15,8 @@ const LINT: host::Ask = host::Ask {
 pub struct AnalysisPermit {
     pool: Capacity,
     edit: bool,
-    /// (owner, token) of a host lease, or the owner of a rooted edit.
+    /// (owner, token) of a host lease; no token: an edit's, or a part that
+    /// started without the pool.
     host: Option<(u64, Option<u64>)>,
 }
 
@@ -133,7 +134,7 @@ impl Analysis {
             Cap::Clone if budget.is_some_and(|b| state.alone(b, 1) == 0) => {
                 return Err((limit, AnalysisWait::Clone));
             }
-            Cap::Clone => None,
+            Cap::Clone => None, // Stated as running below, as an edit is.
             Cap::Staged { token, .. } => Some(token),
             Cap::Pending | Cap::Refused => {
                 if let Some(b) = &mut state.bridge {
@@ -156,8 +157,11 @@ impl Analysis {
             }
             return Ok(None);
         }
-        if let (Some(b), Some(token)) = (&mut state.bridge, token) {
-            b.hold(self.owner, token, 1);
+        if let Some(b) = &mut state.bridge {
+            match token {
+                Some(token) => b.hold(self.owner, token, 1),
+                None => b.analysis(self.owner, true),
+            }
         }
         state.analysis.local += 1;
         drop(state);
@@ -174,7 +178,7 @@ impl Analysis {
         let mut state = self.pool.state.lock().unwrap();
         state.analysis.unleased += 1;
         if let Some(b) = &mut state.bridge {
-            b.edits(self.owner, true);
+            b.analysis(self.owner, true);
         }
         drop(state);
         self.pool.signal.notify_all();
@@ -203,8 +207,7 @@ impl Drop for AnalysisPermit {
         if let (Some(b), Some((owner, token))) = (&mut state.bridge, self.host) {
             match token {
                 Some(token) => b.release(owner, token),
-                None if self.edit => b.edits(owner, false),
-                None => (),
+                None => b.analysis(owner, false),
             }
         }
         drop(state);
