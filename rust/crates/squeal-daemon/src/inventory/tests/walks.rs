@@ -6,11 +6,11 @@ use squeal_store::{
     decode::{Encoding, decode},
 };
 
-fn file() -> TestFileRef {
+pub(super) fn file() -> TestFileRef {
     TestFileRef::new("app", "t")
 }
 
-fn view(worktree: &str, key: &str, target: &str) -> Inventory {
+pub(super) fn view(worktree: &str, key: &str, target: &str) -> Inventory {
     let mut ledger = Ledger::default();
     let path = ledger.intern(b"t").unwrap();
     let dep = ledger.intern(target.as_bytes()).unwrap();
@@ -60,7 +60,7 @@ fn imports(tx: &Transaction<'_>, sql: &str) -> String {
     squeal_json::to_string(&decoded)
 }
 
-fn count(tx: &Transaction<'_>, sql: &str) -> i64 {
+pub(super) fn count(tx: &Transaction<'_>, sql: &str) -> i64 {
     tx.query_row(sql, [], |r| r.get(0)).unwrap()
 }
 

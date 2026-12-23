@@ -228,6 +228,36 @@ fn retirement_drops_certain_rollback_before_retry() {
     b.retire(end()).unwrap();
 }
 
+// 032-546: stable, or a large write of another worktree, can hold the store
+// for seconds. The run that ends meanwhile is saved after it.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_foreign_writer_for_ten_seconds_loses_no_run() {
+    let repo = Repo::live(BLOCK, true);
+    let peer = repo.linked();
+    let (pool, capacity) = single_slot(&repo);
+    let b = pool.start(settings(&peer)).unwrap();
+    wait(|| b.temp().join("starts").exists());
+    let db = repo.fault_db();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    fs::write(b.temp().join("go"), "").unwrap();
+    for _ in 0..100 {
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(b.last().unwrap().notifications, 0);
+    }
+    assert!(repo.writer.stats().busy_attempts > 7 * 3);
+    db.execute_batch("ROLLBACK").unwrap();
+    wait(|| b.last().unwrap().notifications == 1);
+    let file = &b.status(true, end()).unwrap().detail.unwrap().files[0];
+    assert!(file.current);
+    let run = &file.known.as_ref().unwrap().run.run_id;
+    assert_eq!(*run, format!("{}-1", b.incarnation()));
+    let id = layout::worktree_id_for(&peer).unwrap();
+    assert!(matches!(row(&repo, &id), (Some(_), None)));
+    b.retire(end()).unwrap();
+    assert_eq!(capacity.usage(), Default::default());
+}
+
 fn row(repo: &Repo, id: &str) -> (Option<String>, Option<String>) {
     repo.read(|tx| {
         tx.query_row(

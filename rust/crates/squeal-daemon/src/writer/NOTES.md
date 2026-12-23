@@ -27,6 +27,8 @@ Release the lifetime guard only afterwards. Shutdown bounds are the queue
 capacity, SQLite retry bound and time for each trusted job. No deadline can
 safely detach an active SQLite writer. Local filesystem stalls, hung callbacks
 and process abort are outside this bound.
+`Writer::beats()` moves when a job gets the store and every 1000 steps of a statement,
+so a waiter can tell slow work from no work. It says nothing during a COMMIT.
 
 ## Journal (67, 68)
 

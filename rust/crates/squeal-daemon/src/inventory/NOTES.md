@@ -14,6 +14,13 @@
    same transaction. Include 62's exact inputs. The current project runner
    is `environments.descriptor.runnerName` via `worktree_environment_hashes`,
    not historical run provenance. No result or revision is written here.
+   The journal runs it as a chain of short jobs (032-546), because a large
+   repository has 80 MB of lists: `prepare` stores lists and walks ahead, for
+   about 100 ms of files each. `replace_tracked` is the one transaction that
+   makes the inventory current. It checks each row again, so it repairs what
+   a peer pruned in between. `sweep` then prunes in jobs of its own. Lists of
+   an early part have no real producer (`updated_by`), so no reader trusts
+   them. A stop between parts leaves the last inventory current.
 3. `let growth = delta.merge(tx)?;` once in that transaction, or in the
    result transaction beside 64. On **any** error roll back the whole batch.
    Retry unchanged only after proven rollback. The payload has no cached

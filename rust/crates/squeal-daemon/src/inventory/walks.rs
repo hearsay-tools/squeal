@@ -6,7 +6,6 @@ use rusqlite::{Result, Statement, Transaction, params};
 pub(super) struct Writer<'a> {
     prior: Statement<'a>,
     insert: Statement<'a>,
-    prune: Statement<'a>,
     bind: Statement<'a>,
     bound: Statement<'a>,
     unbind: Statement<'a>,
@@ -17,19 +16,14 @@ impl<'a> Writer<'a> {
     pub fn new(tx: &'a Transaction<'_>) -> Result<Self> {
         Ok(Self {
             // Every file occurs once in this inventory. If there are no
-            // imports yet, no file in this batch needs a lookup or a prune.
+            // imports yet, no file in this batch needs a lookup.
             fresh: !tx.prepare("SELECT 1 FROM test_file_imports")?.exists([])?,
             prior: tx.prepare(
-                "SELECT key,environment,imports FROM test_file_imports WHERE project=? AND path=?",
+                "SELECT environment,imports FROM test_file_imports WHERE project=? AND path=? AND key=?",
             )?,
             insert: tx.prepare(
                 "INSERT INTO test_file_imports(project,path,key,environment,imports,recorded_at)
                  VALUES (?,?,?,?,?,?)",
-            )?,
-            prune: tx.prepare(
-                "DELETE FROM test_file_imports AS i WHERE project=? AND path=? AND key<>?
-                 AND NOT EXISTS (SELECT 1 FROM test_file_keys k
-                     WHERE k.key=i.key AND k.project=i.project AND k.path=i.path)",
             )?,
             bind: tx.prepare(
                 "INSERT INTO test_file_list_walks
@@ -65,7 +59,7 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    fn store(
+    pub fn store(
         &mut self,
         inv: &Inventory,
         file: &TestFileRef,
@@ -74,17 +68,11 @@ impl<'a> Writer<'a> {
     ) -> Result<bool> {
         let env = &inv.projects[&file.project].hash;
         let mut matches = None;
-        let mut superseded = false;
         if !self.fresh {
-            let mut rows = self.prior.query([&file.project, &file.path])?;
-            while let Some(r) = rows.next()? {
-                if r.get_ref(0)?.as_str()? == key {
-                    matches = Some(
-                        r.get_ref(1)?.as_str()? == env && r.get_ref(2)?.as_blob()? == walk.bytes,
-                    );
-                } else {
-                    superseded = true;
-                }
+            let mut rows = self.prior.query([&file.project, &file.path, key])?;
+            if let Some(r) = rows.next()? {
+                matches =
+                    Some(r.get_ref(0)?.as_str()? == env && r.get_ref(1)?.as_blob()? == walk.bytes);
             }
         }
         if matches.is_none() {
@@ -96,11 +84,6 @@ impl<'a> Writer<'a> {
                 walk.bytes,
                 inv.at
             ])?;
-        }
-        // Delisting must leave the last walk alone. A peer can still own an old key.
-        if superseded {
-            self.prune
-                .execute([file.project.as_str(), &file.path, key])?;
         }
         Ok(matches.unwrap_or(true))
     }

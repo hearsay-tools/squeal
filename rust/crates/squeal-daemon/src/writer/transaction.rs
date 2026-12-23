@@ -2,6 +2,7 @@ use super::{Completion, Effect, Job, database::Database, queue::Queue};
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use std::{io, thread};
 
@@ -16,7 +17,10 @@ impl Worker<'_> {
     pub fn execute<T>(&mut self, job: Job<T>) -> Completion<T> {
         if self.db.is_none() {
             match self.store.writer(false) {
-                Ok(db) => self.db = Some(db),
+                Ok(db) => {
+                    self.db = Some(db);
+                    self.watch();
+                }
                 Err(error) => {
                     let reply = Completion::RolledBack { job, error };
                     self.queue.finished(&reply);
@@ -57,6 +61,20 @@ impl Worker<'_> {
         reply
     }
 
+    /// A statement that still works is progress, however long it takes.
+    pub fn watch(&mut self) {
+        let beats = self.queue.beats();
+        let beat = move || {
+            beats.fetch_add(1, Ordering::Relaxed);
+            false
+        };
+        if let Some(db) = &mut self.db
+            && let Err(e) = db.progress_handler(1000, Some(beat))
+        {
+            eprintln!("watching the writer: {e}");
+        }
+    }
+
     fn run<T>(&mut self, job: Job<T>) -> Completion<T> {
         let db = self.db.as_mut().unwrap();
         if job.guard.is_some()
@@ -75,6 +93,7 @@ impl Worker<'_> {
             Err(error) => return Completion::RolledBack { job, error },
         };
         let start = Instant::now();
+        self.queue.beats().fetch_add(1, Ordering::Relaxed);
         let mut effect = Effect::Unknown;
         let version = fence.and_then(|_| data_version(db));
         // A TEMP trigger can expand even a contact-only write. The same

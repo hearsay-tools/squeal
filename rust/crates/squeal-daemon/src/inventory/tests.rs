@@ -243,6 +243,7 @@ fn frozen_shared_rows_round_trip_and_a_stale_noop_reports_peer_growth() {
     assert_eq!(names, ["src/b.ts", "😀", "\u{e000}"]);
 }
 
+mod parts;
 mod scale;
 
 // Run alone with cargo test --release -p squeal-daemon --lib inventory::tests::size_l -- --ignored --nocapture

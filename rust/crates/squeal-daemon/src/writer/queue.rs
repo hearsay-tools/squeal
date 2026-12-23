@@ -2,7 +2,7 @@ use super::{Completion, Priority, Rejected, transaction::Worker};
 use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, atomic::AtomicU64};
 use std::time::{Duration, Instant};
 
 pub const CAPACITY: usize = 64;
@@ -84,6 +84,7 @@ impl State {
 pub(super) struct Queue {
     state: Mutex<State>,
     wake: Condvar,
+    beats: Arc<AtomicU64>,
 }
 
 impl Queue {
@@ -113,6 +114,10 @@ impl Queue {
     pub fn close(&self) {
         self.state.lock().unwrap().stats.closed = true;
         self.wake.notify_one();
+    }
+
+    pub fn beats(&self) -> Arc<AtomicU64> {
+        self.beats.clone()
     }
 
     pub fn stats(&self) -> Stats {
@@ -178,6 +183,7 @@ impl Queue {
 
     pub fn run(&self, mut worker: Worker) -> io::Result<()> {
         let mut state = self.state.lock().unwrap();
+        worker.watch();
         loop {
             if let Some(entry) = state.take() {
                 drop(state);

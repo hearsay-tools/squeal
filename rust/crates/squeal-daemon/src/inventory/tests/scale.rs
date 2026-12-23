@@ -352,6 +352,7 @@ fn narrow_replay_matches_full_withdrawal_after_rollback() {
         let (removed, changed) = inv.replace_tracked(&tx).unwrap();
         assert_eq!(changed.len(), 4);
         results::reclassify_files(&tx, ROOT, &removed, &changed).unwrap();
+        inv.sweep_all(&tx).unwrap();
         assert_eq!(checked(&tx), expected);
         if commit {
             tx.commit().unwrap();

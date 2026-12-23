@@ -321,6 +321,11 @@ impl Writer {
         })
     }
 
+    /// Moves with each job that gets the store and while a statement works.
+    pub(crate) fn beats(&self) -> u64 {
+        self.0.beats().load(Ordering::Relaxed)
+    }
+
     pub fn stats(&self) -> Stats {
         self.0.stats()
     }
