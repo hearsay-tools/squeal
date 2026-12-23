@@ -3915,6 +3915,15 @@ start, if the same turn is still open and no hook of the session ran since (`.go
 mark). Eight new session tests on both Node orders; six fail without the fix. Stable has
 the same gap (read from source). Goes into beta.19.
 
+**Third result, 2026-12-23.** The repair `efd16cfa40` closes the r1 note (a working session taken
+for idle) and shipped in beta.19. Its [review](../reviews/beta-19-r2.md) fails on one gap: after a
+late end and new activity, the old waiter leaves quietly while the next Stop's waiter has already
+given up on the lock, so an idle session is left without a waiter; the next batch tells the news.
+Coordinator: published, because every order starts with an end lost to a frozen daemon, where
+beta.18 loses the wake outright, although the reviewer shows one order in which beta.18 still wakes.
+One more repair (a waiter that printed nothing only because the session went on keeps its place)
+goes into a later beta. No landing before its review passes.
+
 ## 511. Linux moving cut at the deadline
 
 Use /researcher. Own only `research/beta-7-linux-cut.md`. Read 011 C6,
@@ -4971,6 +4980,14 @@ repair the hook or the test. A failure here also stops every later test binary o
   the whole workflow again (51265643072) passed on both (3,500 tests each). Cezar check: 59
   steps, alerts 5.6, 5.3, 5.5 and 5.0 s after the saved result, stable 1.4 to 1.8 s. The
   public download installs over stable. Mixed versions on one store: source audit only.
+- beta.19, 2026-12-23 07:41Z, `28c9668b30` (second candidate): row 510 (`828121d56c`, `efd16cfa40`).
+  Review [FAIL](../reviews/beta-19-r2.md) on one gap; published with it named, see section 510. First
+  candidate `0553e0c291`: review [PASS with five notes](../reviews/beta-19.md), not published. Parity
+  51274012310 and packages 51274012242 passed; Rust 51274012221 passed on Linux, macOS still running
+  at publication. CI 51274012351 failed in one unchanged TypeScript test
+  (`test/daemon/serve-before-lookup.test.ts:243`, also beta.8); rerun started. Cezar check: 59 steps,
+  alerts 6.2, 6.0, 5.6 and 5.3 s after the saved result, stable 1.6 to 2.0 s. The public download
+  installs over stable.
 
 ## Landing beta.5 to beta.8 on main
 
