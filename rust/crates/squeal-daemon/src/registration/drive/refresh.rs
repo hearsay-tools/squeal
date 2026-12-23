@@ -51,7 +51,7 @@ impl Driver {
         match c.standing {
             Standing::Yes if call.command.hook() => stands = true,
             Standing::Soon if call.command.hook() => return Ok(false),
-            _ if c.running && !c.executing && refresh.flight_withdrawals.is_some() => {
+            _ if c.settling && refresh.flight_withdrawals.is_some() => {
                 return Ok(false);
             }
             _ => (),
