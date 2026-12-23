@@ -4920,11 +4920,15 @@ silent start in CI names its refusal.
   on x64 at two session starts that printed nothing: `restart.rs:270` and the sibling's
   start in `resumed.rs:142`, before any restart. Starts do not enter the changed path.
   Published on the full x64 pass of beta.16 (51239450167, 3,494 tests), a superset.
-- beta.16 candidate `80100ae1ab`: row 521 (`fbad206c2d`, same patch as `299061ee26`) and
+- beta.16, 2026-12-23 04:04Z, `80100ae1ab`: row 521 (`fbad206c2d`, same patch as `299061ee26`) and
   the test-only repair of 529 (`23d0f1ea84`). A registration rereads when its evidence
   moved. Real CLI hook 20 of 20 per Node; peer during the read 50 of 50; peer during
   every read 40 of 40. Not covered: a start that runs out of its 1.8 s, a config change
   during the read, an engine still settling its listing.
+  Review [PASS](../reviews/beta-16.md). CI 51239450084, parity 51239449996, packages
+  51239449929 passed; Rust 51239450167 passed on Linux, three timing tests failed on
+  macOS. Cezar check: 59 steps, alerts 5.5, 5.3, 74.7 and 51.5 s after the saved
+  result, stable 1.5 to 2.0 s. The public downloads of beta.15 and 16 install over stable.
 
 ## Landing beta.5 to beta.8 on main
 
