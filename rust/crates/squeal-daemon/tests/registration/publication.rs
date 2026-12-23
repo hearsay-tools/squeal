@@ -191,7 +191,7 @@ fn a_listing_joined_after_a_failed_step_is_still_compared_with_disk() {
     let proof = read.join().unwrap().unwrap();
     assert!(proof.fresh && proof.revision > listed, "{proof:?}");
     // The edit was read: at most its own run has started since.
-    assert!(h.compare(&proof, end(), true).unwrap());
+    assert!(h.compare(&proof, end(), true, true).unwrap());
     assert!(!h.retire(end()).unwrap().failed);
 }
 

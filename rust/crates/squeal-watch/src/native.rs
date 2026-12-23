@@ -105,6 +105,21 @@ impl Watch {
         (batch.reconcile || !batch.paths.is_empty()).then_some(batch)
     }
 
+    /// Whether an event waits for its drain, read from the native queue now.
+    /// Without a native watch nothing would announce one.
+    pub fn stirred(&mut self) -> bool {
+        let Some(native) = &mut self.native else {
+            return true;
+        };
+        if let Err(e) = native.pump(&mut self.feed) {
+            self.feed.report_loss(Loss::Watch(e));
+        }
+        self.rearm
+            || self.feed.lost.is_some()
+            || !self.feed.pending.is_empty()
+            || self.feed.temps.values().any(Option::is_some)
+    }
+
     pub fn request_reconcile(&mut self) {
         self.feed.request_reconcile();
     }

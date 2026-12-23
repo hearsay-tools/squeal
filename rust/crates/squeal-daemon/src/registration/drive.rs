@@ -275,7 +275,7 @@ impl Driver {
             Command::Status | Command::Inspect => Ok(self.snapshot(e, pool, &call)),
             // A published comparison must not acquire readiness by stepping
             // past an intervening withdrawal or pending journal write.
-            Command::Confirm { pin_idle: true }
+            Command::Confirm { pin_idle: true, .. }
                 if !(e.control().ready || e.control().standing == Standing::Yes)
                     || e.control().quiet =>
             {

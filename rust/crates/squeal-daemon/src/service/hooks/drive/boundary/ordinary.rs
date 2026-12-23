@@ -152,8 +152,9 @@ fn open(ctx: &mut Live<'_>, step: &Step<'_>, op: Open<'_>) -> Result<()> {
 }
 
 /// What a hook keeps of its 1.8 s to read the recorded results. The read of
-/// 46,000 checks takes 0.95 s on a loaded host.
-const RECORDED: Duration = Duration::from_millis(1200);
+/// 46,000 checks takes 0.5 to 0.95 s. The rest is for the one comparison with
+/// the disk, 0.5 s in the same repository on an idle host (032-549).
+const RECORDED: Duration = Duration::from_millis(1000);
 
 fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool) -> Result<Reply> {
     let lease = reserve(ctx)?;

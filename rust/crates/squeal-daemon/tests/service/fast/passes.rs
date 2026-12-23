@@ -40,7 +40,8 @@ fn unchanged_hook_passes() {
             },
             2,
         ),
-        (Event::PostToolBatch { edited: false }, 2),
+        // One comparison, then a question to the watch (032-549).
+        (Event::PostToolBatch { edited: false }, 1),
         (
             Event::Stop {
                 active: false,

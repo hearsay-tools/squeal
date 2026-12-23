@@ -372,3 +372,83 @@ fn another_turn_ends_the_start_even_when_the_evidence_moved() {
     assert_eq!(p.calls(), READ + READ / 2);
     assert_eq!(owed(&p.f, "main"), Some(true));
 }
+
+fn after_a_tool() -> Hook {
+    event(
+        Harness::ClaudeCode,
+        "main",
+        None,
+        Event::PostToolBatch { edited: false },
+    )
+}
+
+/// A comparison takes 0.5 s in a repository of 12,000 files, and the read of
+/// its 46,000 checks as long. With two comparisons per hook none could tell a
+/// fix before its deadline (032-549).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_tool_hook_compares_the_disk_once() {
+    let p = Pair::new();
+    let hook = p.start();
+    let (report, _) = told(call(&p.f, &p.id, hook.clone()).unwrap());
+    vote(&p.f, &p.id, &hook, report, true);
+    for (code, change) in [(FAIL, "PASS -> FAIL"), (PASS, "FAIL -> PASS")] {
+        run(&p.f, &p.id, code);
+        let before = p.calls();
+        let hook = after_a_tool();
+        let (reply, _) = p.run(&hook, &[], |_| ());
+        let Ok(Reply::Answer {
+            report: Some(report),
+            answer: Answer::Context(text),
+            ..
+        }) = reply
+        else {
+            panic!("{change} was not told")
+        };
+        assert!(text.as_str().unwrap().contains(change), "{text:?}");
+        assert_eq!(p.calls() - before, READ / 2);
+        vote(&p.f, &p.id, &hook, report, true);
+    }
+    p.silent();
+}
+
+/// What the watch hears after the one comparison is compared again.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_edit_after_the_comparison_still_withholds_the_fix() {
+    let p = Pair::new();
+    let hook = p.start();
+    let (report, _) = told(call(&p.f, &p.id, hook.clone()).unwrap());
+    vote(&p.f, &p.id, &hook, report, true);
+    run(&p.f, &p.id, FAIL);
+    assert!(matches!(
+        p.batch(),
+        Reply::Answer {
+            report: Some(_),
+            ..
+        }
+    ));
+    run(&p.f, &p.id, PASS);
+    let file = p.f.settings.root.join("x.test.mjs");
+    let edit = move || fs::write(file, format!("{PASS}//newer")).unwrap();
+    crate::hook_read::BEFORE_FRESH.set(Some(Box::new(edit)));
+    let reply = call(&p.f, &p.id, after_a_tool());
+    assert!(crate::hook_read::BEFORE_FRESH.take().is_none());
+    if let Ok(Reply::Answer {
+        answer: Answer::Context(text),
+        ..
+    }) = &reply
+    {
+        panic!("told an older pass: {text:?}")
+    }
+    run(&p.f, &p.id, PASS);
+    let Reply::Answer {
+        answer: Answer::Context(text),
+        ..
+    } = p.batch()
+    else {
+        panic!("the fix was not told")
+    };
+    assert!(text.as_str().unwrap().contains("FAIL -> PASS"), "{text:?}");
+    p.silent();
+}

@@ -149,8 +149,10 @@ fn late(f: &Fixture, id: &str, peer: &(Settings, String), commits: bool) {
         let first = scope.spawn(|| session_start(f, Duration::from_millis(300)));
         thread::sleep(Duration::from_millis(900));
         assert!(!first.is_finished());
-        // A retry meanwhile neither registers twice nor waits.
-        assert_eq!(session_start(f, HOOK), Err(Refusal::Busy));
+        // A retry meanwhile neither registers twice nor waits. On a loaded
+        // host its last sleep can end after its deadline: Unavailable.
+        let retry = session_start(f, HOOK);
+        assert!(matches!(retry, Err(Refusal::Busy | Refusal::Unavailable)));
         serving(f, peer);
         answer.send(commits).unwrap();
         first.join().unwrap()

@@ -90,6 +90,12 @@ impl WorktreeEngine {
         }
         Ok(false)
     }
+    /// Whether the watch knows of nothing that the publication lacks. For a
+    /// caller that compared it with the disk just before. A change outside the
+    /// watched files, such as an install, is not seen here.
+    pub fn unstirred(&mut self) -> bool {
+        self.deferred.is_none() && !self.watch.stirred()
+    }
     /// Poll with the original absolute deadline until Some. Abandon a pending
     /// request explicitly if its caller goes away.
     pub fn poll_confirm_inputs(&mut self, at: i64, end: Instant) -> io::Result<Option<bool>> {

@@ -31,7 +31,10 @@ pub(super) fn confirm(
     let root = owner.env.root();
     owner.scratch.validate_root(root)?;
     check_policy(root, evidence.loaded())?;
-    if !owner.handle.compare(evidence, end, allow_edit_launch)? {
+    if !owner
+        .handle
+        .compare(evidence, end, allow_edit_launch, !owner.compared)?
+    {
         return Err(io::Error::other(Moved("engine changed")));
     }
     Ok(())

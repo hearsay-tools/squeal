@@ -44,7 +44,12 @@ pub(super) enum Command {
     Nudge,
     Evidence,
     Fresh,
-    Confirm { pin_idle: bool },
+    /// `disk` false: this caller has just compared the publication with the
+    /// disk. Compare it again only when the watch has news (032-549).
+    Confirm {
+        pin_idle: bool,
+        disk: bool,
+    },
     Refresh(bool),
     Run(Vec<TestFileRef>, u32),
     Explicit(crate::socket::Explicit),

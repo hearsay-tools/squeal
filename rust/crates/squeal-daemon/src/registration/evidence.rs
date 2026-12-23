@@ -199,7 +199,13 @@ impl Handle {
         if !last.ready || last.quiet {
             return Err(io::ErrorKind::WouldBlock.into());
         }
-        self.read_evidence(Command::Confirm { pin_idle: true }, deadline)
+        self.read_evidence(
+            Command::Confirm {
+                pin_idle: true,
+                disk: true,
+            },
+            deadline,
+        )
     }
     /// Inspect pending work during discovery or a long flight. Never a current claim.
     pub fn hook_status(&self, deadline: Instant) -> io::Result<Evidence> {
@@ -215,7 +221,7 @@ impl Handle {
     /// even before watch delivery, and force the shared check. An unchanged
     /// inventory is not republished. A changed or busy owner can refuse.
     pub fn confirm(&self, before: &Evidence, deadline: Instant) -> io::Result<bool> {
-        self.compare(before, deadline, false)
+        self.compare(before, deadline, false, true)
     }
 
     pub(crate) fn compare(
@@ -223,12 +229,13 @@ impl Handle {
         before: &Evidence,
         deadline: Instant,
         allow_edit_launch: bool,
+        disk: bool,
     ) -> io::Result<bool> {
         if !before.fresh || before.registration != self.incarnation() {
             return Ok(false);
         }
         let pin_idle = before.ledger.as_ref().is_some_and(|l| !l.running);
-        let mut after = self.read_evidence(Command::Confirm { pin_idle }, deadline)?;
+        let mut after = self.read_evidence(Command::Confirm { pin_idle, disk }, deadline)?;
         if before.ledger.is_none() {
             after.ledger = after.ledger.filter(|l| l.running);
         } else if allow_edit_launch && pin_idle && after.ledger.as_ref().is_some_and(|l| l.running)

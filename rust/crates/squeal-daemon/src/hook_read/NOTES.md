@@ -37,8 +37,8 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
 - `Mode::Fresh(&owner)` takes one fresh cut. A failed refresh, torn observation,
   missing proof, expired deadline or oversized projection is an error. **Do not
   retry it as inspection or history.** One exception, before the projection
-  and never after it (032-545): when `Owner::answers` got no reply 1.2 s
-  before the deadline of a tool or prompt hook (1.5 s during a listing), that hook reads
+  and never after it (032-545): when `Owner::answers` got no reply 1 s
+  before the deadline of a tool or prompt hook (1.3 s during a listing), that hook reads
   `Mode::Unanswered(env)`. It tells recorded failures only, labelled as not
   confirmed. A pass waits for a fresh read, as it may be older than the last
   edit. A reply that refuses (`WouldBlock`) still refuses the hook. `Mode::Pending(&owner)`
@@ -48,6 +48,10 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   `owner.environment()` or stay inside 114 `before_engine` with its trusted
   environment. Neither of these modes proves a current failure, required
   completion or full checkpoint.
+- A tool or prompt hook compares its cut with the disk once, in `Owner::answers`.
+  Its guard then checks the registration, the policy, the publication and the
+  database, and asks the watch whether anything has moved since. Only then does
+  it compare the disk again (032-549). Every other reader still compares twice.
   For deliberate historical idle selection only, see [129](../delivery/HISTORY_WAKE.md).
 - For an authorized historical **Stop decision only**, choose
   `Mode::RecordedStop(env)` with `Plan::Facts` or `Plan::Both(News { event:

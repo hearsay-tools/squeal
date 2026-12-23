@@ -30,6 +30,10 @@ pub struct Owner<'a> {
     handle: &'a Handle,
     env: WorktreeEnv,
     stop: Option<std::sync::OnceLock<Arc<Evidence>>>,
+    /// The pinned cut was compared with the disk in this same hook. The guard
+    /// then asks what the watch has heard since. In a large repository a
+    /// second comparison left no time to tell anything (032-549).
+    compared: bool,
 }
 
 impl<'a> Owner<'a> {
@@ -50,6 +54,7 @@ impl<'a> Owner<'a> {
             handle,
             env,
             stop: None,
+            compared: false,
         })
     }
 
@@ -135,12 +140,16 @@ impl Owner<'_> {
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn answers(&mut self, end: Instant, rest: Duration) -> io::Result<bool> {
         self.start_stop_attempt();
+        self.compared = false;
         // A listing rarely ends within the hook. Do not wait long for one.
         let ready = self.handle.last().is_ok_and(|o| o.ready);
         let rest = rest + Duration::from_millis(if ready { 0 } else { 300 });
         let by = end.checked_sub(rest).unwrap_or(end);
         match self.observe(by) {
-            Ok(_) => Ok(true),
+            Ok(_) => {
+                self.compared = true;
+                Ok(true)
+            }
             Err(e) if e.kind() == io::ErrorKind::TimedOut => {
                 self.handle.live()?;
                 Ok(false)
