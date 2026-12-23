@@ -4858,12 +4858,16 @@ raised an unhandled `ECONNRESET`. Attempt 2 passed. Test only: the refusal is ri
   failed on arm64, three timing tests failed on macOS. Cezar check: 59 steps, alerts
   5.5, 5.3, 74.1 and 51.8 s after the saved result, stable 1.4 to 1.8 s. The public
   download installs over stable.
-- beta.13 candidate `4728e19bae`: parity 51223032525 attempt 1 failed in one job
-  (`hook_process`, floor-first). Two tests ended because `git init` and `git clone`
-  passed the helper's 5 s limit. In the third, `child_block_and_release`, a session
-  start printed nothing; starts do not enter the path 518 changed. The dev-first job
+- beta.13, 2026-12-23 02:55Z, `4728e19bae`: row 518 (`9568d6bf33`, same patch as
+  `42e5f1a2ec`, [review](../reviews/beta-13.md) PASS). CI 51223032513, packages
+  51223032527 passed; Rust 51223032533 passed on Linux, four timing tests failed on
+  macOS. Cezar check: 59 steps, alerts 5.6, 41.6, 74.6 and 52.4 s after the saved
+  result, stable 1.2 to 2.2 s. Parity 51223032525 failed in one job (`hook_process`,
+  floor-first). Two tests ended because `git init` and `git clone` passed the
+  helper's 5 s limit. In the third, `child_block_and_release`, a session start
+  printed nothing; starts do not enter the path 518 changed. The dev-first job
   passed, and the three tests passed 25 of 25 local runs. Runner stall. GitHub left
-  the job's rerun queued, so 51229533837 runs the whole workflow on the same commit.
+  the job's rerun queued; the whole workflow passed on the same commit (51229533837).
 
 ## Landing beta.5 to beta.8 on main
 
