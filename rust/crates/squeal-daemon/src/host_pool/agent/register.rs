@@ -1,6 +1,5 @@
 //! Registration of a root with the driver, and its retries.
 
-use squeal_presence::host::pool::PoolError;
 use squeal_scheduler::capacity::host::{Config, Pool, backlog_share_slots};
 use squeal_scheduler::capacity::{Limits, Root};
 
@@ -92,10 +91,12 @@ impl Agent {
             Err(refused) => refused,
         };
         let standing = match failed {
-            Failed::Dir(PoolError::Refused(why)) => Standing::Closed(why),
             Failed::Mismatch { .. } => Standing::Conflict,
-            other => Standing::Failed(format!("{other:?}")),
+            other => Standing::Failed(other.to_string()),
         };
+        if let Standing::Failed(why) = &standing {
+            self.exchange.report(root, None, Some(why.clone()));
+        }
         let served = self.served_mut(root);
         let retry = now.saturating_add(RECHECK_MS);
         served.reg = Reg::Waiting {
@@ -113,6 +114,7 @@ impl Agent {
     /// The root is registered: its pending demands look now and its
     /// unleased workers and quiet count are stated.
     fn serve(&mut self, root: Root, inc: Incarnation, now: u64) {
+        self.exchange.report(root, None, None);
         let served = self.served_mut(root);
         served.reg = Reg::Live(inc);
         served.standing = Standing::Served;
