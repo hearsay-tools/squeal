@@ -47,7 +47,7 @@ impl WorktreeEngine {
         let Some((options, budget)) = f.unsent.take() else {
             return Ok(());
         };
-        let beside = f.beside;
+        let (part, owned) = (f.part, f.owned.is_some());
         if !claimed
             || f.bar_all
             || !f.barred.is_empty()
@@ -76,14 +76,15 @@ impl WorktreeEngine {
         f.not_started = call.is_err();
         match call {
             Ok(call) => f.call = Some(call),
-            Err(e) if f.paired_batch => {
+            Err(e) if self.flights.len() > 1 => {
                 // Registration already owns this turn and its charge. Stage
                 // NotStarted first; only its exact ack can release either.
                 self.front_failed(sequence);
-                let run = &self.flights.first().unwrap().run;
-                self.last_loss = Some(format!("{run}: run launch: {e}"));
+                let f = self.flights.iter().find(|f| f.sequence == sequence);
+                let e = format!("{}: run launch: {e}", f.unwrap().run);
+                self.last_loss = Some(e.clone());
                 self.reconcile();
-                if !beside {
+                if !owned && !self.lose_part(part, &e) {
                     // The failed warm send was on the listing session. It
                     // must not fail the next drain; the survivor owns its pass.
                     if let Err(e) = self.retire_hosts() {
@@ -97,7 +98,10 @@ impl WorktreeEngine {
     }
 
     fn front_failed(&mut self, sequence: u64) {
-        if let Some(n) = self.flights.iter().position(|f| f.sequence == sequence) {
+        // The front owns a write until its ack. `drive` settles this one next.
+        if self.outcomes.pending().is_none()
+            && let Some(n) = self.flights.iter().position(|f| f.sequence == sequence)
+        {
             self.flights[..=n].rotate_right(1);
         }
     }

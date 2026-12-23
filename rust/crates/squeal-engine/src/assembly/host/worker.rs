@@ -63,8 +63,8 @@ pub(in crate::assembly) struct Worker {
     tx: Option<Sender<Request>>,
     thread: Option<JoinHandle<()>>,
     done: Receiver<io::Result<()>>,
-    writer: Option<PathBuf>,
-    logs: Option<logs::RunLogs>,
+    writers: Vec<PathBuf>,
+    logs: Vec<logs::RunLogs>,
     cancel: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
 }
@@ -85,8 +85,8 @@ impl Worker {
             tx: Some(tx),
             thread: Some(thread),
             done,
-            writer: None,
-            logs: None,
+            writers: vec![],
+            logs: vec![],
             cancel: Arc::default(),
             stop,
         })
@@ -144,7 +144,9 @@ impl Worker {
             .done
             .try_recv()
             .unwrap_or_else(|_| Err(io::Error::other("native runner panicked")));
-        result.and(self.logs.take().map_or(Ok(()), logs::RunLogs::cleanup))
+        self.logs
+            .drain(..)
+            .fold(result, |all, logs| all.and(logs.cleanup()))
     }
     fn join(&mut self) -> io::Result<()> {
         self.stop();

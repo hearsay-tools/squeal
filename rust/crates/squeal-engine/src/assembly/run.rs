@@ -181,10 +181,6 @@ impl WorktreeEngine {
             });
         self.scheduler.finish(f.tier.id, end, reports);
         self.outcomes.ack(batch.seq)?;
-        if self.flights.first().is_some_and(|other| !other.active()) && !self.can_verify_tier() {
-            self.reconcile();
-            self.relist_run();
-        }
         if let Some((lane, _)) = &self.parked_beside
             && !self.scheduler.has_batch(*lane)
             && let Err(e) = self.close_beside()

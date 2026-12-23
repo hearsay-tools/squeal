@@ -1,5 +1,4 @@
-//! 032-354: `backlog_cancellation` is `preempt`'s backlog rule for one
-//! running backlog tier, for an owner that cannot `step` while it runs.
+//! 032-354: what cuts a running backlog tier.
 use squeal_scheduler::*;
 
 fn work(path: u32) -> Work {
@@ -10,6 +9,13 @@ fn start(s: &mut Scheduler, now: u64) -> Tier {
         panic!("expected a tier")
     };
     t
+}
+/// The cut this step decides, if any.
+fn cut(s: &mut Scheduler, now: u64) -> Option<Cancel> {
+    match s.step(now, |_| None) {
+        Step::Cancel(_, cause) => Some(cause),
+        _ => None,
+    }
 }
 fn complete(s: &mut Scheduler, t: &Tier) {
     let files = t.files.iter().map(|&id| (id, Report::Accepted));
@@ -29,11 +35,11 @@ fn backlog(s: &mut Scheduler) -> Tier {
 fn an_edit_cuts_the_backlog_tier_once_and_starts_the_quiet_wait() {
     let mut s = Scheduler::new(Policy::new(1, 10, None));
     let tier = backlog(&mut s);
-    assert_eq!(s.backlog_cancellation(1, tier.id), None, "no demand yet");
+    assert_eq!(cut(&mut s, 1), None, "no demand yet");
     s.enqueue(1, work(9), Origin::Edit);
-    assert_eq!(s.backlog_cancellation(1, tier.id), Some(Cancel::Backlog));
+    assert_eq!(cut(&mut s, 1), Some(Cancel::Backlog));
     // Decided once: no duplicate cancel, and nothing started meanwhile.
-    assert_eq!(s.backlog_cancellation(1, tier.id), None);
+    assert_eq!(cut(&mut s, 1), None);
     assert_eq!(s.running().map(|t| t.id).collect::<Vec<_>>(), [tier.id]);
     // The tier stays running until its own report. One file ended whole.
     s.file_ended(0, tier.id, work(0).id);
@@ -58,62 +64,35 @@ fn an_edit_cuts_the_backlog_tier_once_and_starts_the_quiet_wait() {
 }
 
 #[test]
-fn the_same_decision_as_step() {
-    for owner in [true, false] {
-        let mut s = Scheduler::new(Policy::new(1, 10, None));
-        let tier = backlog(&mut s);
-        s.enqueue(1, work(9), Origin::Edit);
-        let cut = if owner {
-            s.backlog_cancellation(1, tier.id)
-        } else {
-            match s.step(1, |_| None) {
-                Step::Cancel(run, cause) if run == tier.id => Some(cause),
-                other => panic!("{other:?}"),
-            }
-        };
-        assert_eq!(cut, Some(Cancel::Backlog));
-        assert!(matches!(s.step(1, |_| None), Step::Idle(_)));
-    }
-}
-
-#[test]
 fn hold_deadline_and_ended_membership_keep_the_tier() {
     let mut s = Scheduler::new(Policy::new(1, 10, None));
     let tier = backlog(&mut s);
     s.enqueue(1, work(9), Origin::Edit);
     s.hold_until(Some(5));
-    assert_eq!(s.backlog_cancellation(4, tier.id), None);
+    assert_eq!(cut(&mut s, 4), None);
     s.hold_until(None);
     for n in 0..3 {
         s.file_ended(0, tier.id, work(n).id);
     }
-    assert_eq!(s.backlog_cancellation(5, tier.id), None, "every file ended");
+    assert_eq!(cut(&mut s, 5), None, "every file ended");
 
     let mut s = Scheduler::new(Policy::new(1, 10, Some(1_000)));
     let tier = backlog(&mut s);
     s.enqueue(1, work(9), Origin::Edit);
     let deadline = tier.deadline.unwrap();
-    assert_eq!(
-        s.backlog_cancellation(deadline, tier.id),
-        None,
-        "timeout wins"
-    );
-    assert_eq!(
-        s.backlog_cancellation(deadline - 1, tier.id),
-        Some(Cancel::Backlog)
-    );
+    assert_eq!(cut(&mut s, deadline), Some(Cancel::Timeout), "timeout wins");
 }
 
 #[test]
 fn a_replaced_file_supersedes_and_another_lane_does_not_count() {
     let mut s = Scheduler::new(Policy::new(1, 10, None));
-    let tier = backlog(&mut s);
+    let _ = backlog(&mut s);
     s.enqueue(
         1,
         Work::new(work(9).id, "k9".into(), 1, Lane(1)),
         Origin::Edit,
     );
-    assert_eq!(s.backlog_cancellation(1, tier.id), None, "other lane");
+    assert_eq!(cut(&mut s, 1), None, "other lane");
     for n in 0..3 {
         s.enqueue(
             2,
@@ -125,7 +104,7 @@ fn a_replaced_file_supersedes_and_another_lane_does_not_count() {
             Origin::Backlog,
         );
     }
-    assert_eq!(s.backlog_cancellation(2, tier.id), Some(Cancel::Superseded));
+    assert_eq!(cut(&mut s, 2), Some(Cancel::Superseded));
 }
 
 #[test]
@@ -133,9 +112,9 @@ fn only_a_running_backlog_tier() {
     // Edit tier.
     let mut s = Scheduler::new(Policy::new(1, 10, None));
     s.enqueue(0, work(0), Origin::Edit);
-    let edit = start(&mut s, 0);
+    let _ = start(&mut s, 0);
     s.enqueue(1, work(1), Origin::Edit);
-    assert_eq!(s.backlog_cancellation(1, edit.id), None);
+    assert_eq!(cut(&mut s, 1), None);
     // A named batch's tier.
     let mut s = Scheduler::new(Policy::new(1, 10, None));
     s.enqueue(0, work(0), Origin::Backlog);
@@ -143,7 +122,7 @@ fn only_a_running_backlog_tier() {
     let batch = start(&mut s, 0);
     assert_eq!(batch.kind, Kind::Batch);
     s.enqueue(1, work(1), Origin::Edit);
-    assert_eq!(s.backlog_cancellation(1, batch.id), None);
+    assert_eq!(cut(&mut s, 1), None);
     // The backlog's turn after four edit tiers.
     let mut s = Scheduler::new(Policy::new(1, 10, None));
     s.enqueue(0, work(9), Origin::Backlog);
@@ -157,8 +136,8 @@ fn only_a_running_backlog_tier() {
     }
     let turn = start(&mut s, 0);
     assert_eq!(turn.kind, Kind::Turn);
-    assert_eq!(s.backlog_cancellation(0, turn.id), None);
+    assert_eq!(cut(&mut s, 0), None);
     // A finished or unknown run.
     complete(&mut s, &turn);
-    assert_eq!(s.backlog_cancellation(0, turn.id), None);
+    assert_eq!(cut(&mut s, 0), None);
 }

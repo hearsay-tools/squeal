@@ -131,14 +131,14 @@ impl Keying {
         listing: &mut Listing,
         read: &Observation<'_>,
     ) -> io::Result<Option<Index>> {
-        self.refresh_for(ledger, listing, read, None)
+        self.refresh_for(ledger, listing, read, &mut [])
     }
     pub(crate) fn refresh_for(
         &mut self,
         ledger: &mut Ledger,
         listing: &mut Listing,
         read: &Observation<'_>,
-        others: Option<&mut Others>,
+        others: &mut [&mut Others],
     ) -> io::Result<Option<Index>> {
         self.invalidate();
         if ledger.head().is_none() || self.waiting == Some(ledger.epoch()) {

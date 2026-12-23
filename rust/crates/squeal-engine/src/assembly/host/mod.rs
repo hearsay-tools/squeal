@@ -62,6 +62,33 @@ impl Spec {
             _ => None,
         }
     }
+    fn kind(&self) -> Option<HostRunner> {
+        match self {
+            Self::Js(kind, _) | Self::Container(kind, _) => Some(*kind),
+            Self::Pytest(_) => Some(HostRunner::Pytest),
+            Self::Process(_) => None,
+        }
+    }
+    /// How this runner's files share the worktree (TS `laneKey`, `backlogSlot`):
+    /// its lane, and the files of one backlog slot if it cannot cancel a run.
+    /// Each command has a lane of its own.
+    pub fn lane(hosts: &[Self], part: usize) -> (usize, Option<usize>) {
+        let own = &hosts[part];
+        let first = |kind| hosts.iter().position(|h| h.kind() == Some(kind));
+        let lane = own.kind().and_then(first).unwrap_or(part);
+        let slot = match (own.kind(), own) {
+            (Some(HostRunner::Vitest), _) => None,
+            (Some(HostRunner::Jest | HostRunner::Pytest), Self::Js(_, v)) => {
+                Some(batch_size(&v["process"]["project"]))
+            }
+            (
+                Some(HostRunner::Jest | HostRunner::Pytest),
+                Self::Pytest(v) | Self::Container(_, v),
+            ) => Some(batch_size(v)),
+            _ => Some(1),
+        };
+        (lane, slot)
+    }
     pub fn required_project(&self) -> Option<&str> {
         match self {
             Self::Js(_, v) => v["process"]["project"]["name"].as_str(),
@@ -69,6 +96,10 @@ impl Spec {
             Self::Process(p) => Some(&p.project),
         }
     }
+}
+/// The adapters' own default is 5 as well.
+fn batch_size(project: &Value) -> usize {
+    project["batchSize"].as_i64().unwrap_or(5) as usize
 }
 pub(super) enum Host {
     Js(Box<Session>),

@@ -207,7 +207,10 @@ impl WorktreeEngine {
     /// fences, and a routed listing keeps the remote lane's own recovery.
     pub(super) fn fail_part(&mut self, part: usize, error: &str) -> bool {
         self.record_gap(part, error);
-        let busy = self.flights.iter().any(|f| f.part == part);
+        let busy = self.flights.iter().any(|f| {
+            let over = f.lost_or_not_started() || self.submitted(f);
+            f.part == part && !(f.owned.is_none() && over)
+        });
         if busy
             || self.config.hosts.len() < 2
             || matches!(self.hosts.get(part), Some(Host::Routed(_)))
@@ -228,6 +231,35 @@ impl WorktreeEngine {
             None => self.hosts.push(Host::Failed),
         }
         true
+    }
+    /// A session ended while other sessions run tests. It takes only its own
+    /// runs with it, and comes back like any failed runner. False: nothing
+    /// else runs, so every host starts again.
+    pub(super) fn lose_part(&mut self, part: usize, error: &str) -> bool {
+        let own = |f: &Flight| f.part == part && f.owned.is_none();
+        if self.config.hosts.len() < 2
+            || matches!(self.hosts.get(part), Some(Host::Routed(_)))
+            || !self.flights.iter().any(|f| f.active() && f.part != part)
+            || self.flights.iter().any(|f| f.part == part && !own(f))
+        {
+            return false;
+        }
+        let submitted = self.outcomes.pending().map(|b| b.run.run_id.clone());
+        for f in self.flights.iter_mut().filter(|f| own(f)) {
+            if !f.lost_or_not_started() && submitted.as_ref() != Some(&f.run) {
+                f.lost(&self.hosts);
+            }
+        }
+        self.last_loss = Some(error.to_owned());
+        let failed = self.fail_part(part, error);
+        self.reconcile();
+        failed
+    }
+    /// Its result is with the writer, which owns it until the ack.
+    fn submitted(&self, f: &Flight) -> bool {
+        self.outcomes
+            .pending()
+            .is_some_and(|b| b.run.run_id == f.run)
     }
     pub(super) fn record_gap(&mut self, part: usize, error: &str) {
         let now = self.now;
