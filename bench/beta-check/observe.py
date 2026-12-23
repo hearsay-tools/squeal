@@ -8,6 +8,7 @@ projects = {A: 'web', B: 'test:unit'}
 CLI_REF = 'packages/cezar/src/cli-references.test.ts'
 edits = {('a', False): (".toBe('Results')", ".toBe('WrongBetaA')"),
          ('a', True): (".toBe('Results')", ".toBe('WrongStableA')"),
+         ('a', 'again'): (".toBe('Results')", ".toBe('WrongAgainA')"),
          ('b', False): ("'fix-and-review'", "'wrong-beta-b'"),
          ('b', True): ("'fix-and-review'", "'wrong-stable-b'")}
 ids = {}; sessions = {}; heard = collections.defaultdict(list)      # worktree -> [(seconds, event, text)]

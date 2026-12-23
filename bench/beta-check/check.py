@@ -117,10 +117,24 @@ def trial():
         since = int(time.time() * 1000)
         scenario('stable failure', B, True, stable=True); scenario('stable fix', B, False, stable=True)
         no_unsaved('stable', B, since, required=False)
-        measure_stable()
+        measure_stable(); again()
     else:
         for x in ('stable failure', 'stable fix'):
             skip(x, 'the rollback or its registration failed')
+
+def again():
+    """The beta once more on a store that both versions have written: what a tester does after a rollback."""
+    name = 'upgraded again after the rollback'
+    with step(name) as note:
+        for w in (A, B):
+            if locked(ids[w]):
+                stop(w)
+        prepare.upgrade()
+        for w in (B, A):
+            note.append(register(w))
+    if passed(name):
+        since = int(time.time() * 1000)
+        scenario('again A failure', A, True, stable='again'); scenario('again A fix', A, False, stable='again'); no_unsaved('again A', A, since)
 
 def measure_stable():
     """Recorded only: the same edits, batches and hooks in A on the stable, to compare with 'A failure' and 'A fix'."""
