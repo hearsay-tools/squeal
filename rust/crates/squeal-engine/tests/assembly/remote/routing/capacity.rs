@@ -183,15 +183,15 @@ fn control_3_lost_under_local_waits_for_a_slot_then_runs_at_local_width() {
     o.hold(2);
     let mut e = with_capacity(&t, lane("box", "local"), single(), Some(&o.seat));
     e.wake_remote(true).unwrap();
-    until(|| {
-        assert!(o.step(&mut e).is_none());
-        calls(&t).contains("admit background")
-    });
-    // The fallback waits as a clone waiter: a second of steps runs nothing.
+    let sent = o.result(&mut e);
+    assert!(calls(&t).contains("admit background"), "{}", calls(&t));
+    assert_eq!(sent.files[0].decision, Decision::Cancelled, "{sent:?}");
+    assert!(sent.files[0].states.is_empty(), "queued again: {sent:?}");
+    // It waits like any queued file: a second of steps runs nothing.
     let started = std::time::Instant::now();
     while started.elapsed() < Duration::from_secs(1) {
         assert!(o.step(&mut e).is_none());
-        assert!(!ran_here(&t));
+        assert!(!calls(&t).contains(" run "), "{}", calls(&t));
         assert_eq!(o.usage(), usage(2, 0));
     }
     o.release();
@@ -199,7 +199,7 @@ fn control_3_lost_under_local_waits_for_a_slot_then_runs_at_local_width() {
     assert_eq!(b.files[0].remote, None, "{b:?}");
     assert_eq!(b.files[0].decision, Decision::Accepted, "{b:?}");
     assert!(ran_here(&t));
-    assert!(o.asked.is_empty(), "the fallback pays through its permit");
+    assert!(o.asked.contains(&Kind::Backlog), "the planner asks for it");
     let paid = Some(usage(1, 0));
     assert_eq!(o.at_result, paid, "one file's local width, paid once");
     assert_eq!(o.usage(), usage(0, 0), "released by the exact ack");

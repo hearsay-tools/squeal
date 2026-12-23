@@ -418,18 +418,18 @@ mod tests {
     fn delivery_is_monotone_until_handoff_or_loss() {
         let mut state = DispatchEvidence::start();
         state.record_delivery(false);
-        assert_eq!(state.handoff(), Some(false));
+        assert_eq!(state.handoff(), (Some(false), false));
         let mut state = DispatchEvidence::start();
         state.record_delivery(false);
         state.record_delivery(true);
         state.begin().unwrap();
         state.record_delivery(false);
-        assert_eq!(state.handoff(), Some(true));
+        assert_eq!(state.handoff(), (Some(true), false));
         let mut state = DispatchEvidence::start();
         state.record_delivery(true);
         state.retire();
         state.record_delivery(true);
-        assert_eq!(state.handoff(), None);
+        assert_eq!(state.handoff(), (None, false));
     }
 
     #[test]
@@ -438,8 +438,8 @@ mod tests {
         state.receive(leg("a")).unwrap();
         state.record_delivery(true);
         state.complete(&leg("a"));
-        assert_eq!(state.handoff(), Some(true));
-        assert_eq!(state.handoff(), None);
+        assert_eq!(state.handoff(), (Some(true), false));
+        assert_eq!(state.handoff(), (None, false));
         state.record_delivery(true);
         state.complete(&leg("late"));
         assert_eq!(state.delivered, None);
