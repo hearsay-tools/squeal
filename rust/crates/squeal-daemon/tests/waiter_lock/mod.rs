@@ -255,9 +255,13 @@ mod handoff {
         stopped_late(&s, &k, stop, 3).unwrap();
         assert!(went_on_after_late_end(&s, &k, 3));
         assert!(!went_on_after_late_end(&s, &k, 4));
-        stopped(&s, &k, now_ms() + 1).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        stopped(&s, &k, now_ms()).unwrap();
         assert!(!went_on_after_late_end(&s, &k, 3));
+        // Nor does an older Stop move it back, whoever asks for it.
         stopped(&s, &k, stop).unwrap();
+        assert!(!went_on_after_late_end(&s, &k, 3));
+        stopped_late(&s, &k, stop, 3).unwrap();
         assert!(!went_on_after_late_end(&s, &k, 3));
         remove(&s, &k).unwrap();
         assert!(!path.exists());

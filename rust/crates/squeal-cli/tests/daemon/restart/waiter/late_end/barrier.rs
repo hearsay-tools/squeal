@@ -5,13 +5,15 @@ use super::*;
 use std::{
     io,
     os::unix::fs::PermissionsExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering::SeqCst},
         mpsc::{Receiver, Sender, channel},
     },
 };
+
+mod keeper;
 
 const SOON: Duration = Duration::from_secs(20);
 
@@ -21,6 +23,8 @@ enum At {
     Admission,
     /// The daemon's wake, not yet at the waiter.
     Wake,
+    /// The same, and then the waiter's refusal of it, not yet at the daemon.
+    Refusal,
 }
 
 struct Hold {
@@ -28,14 +32,15 @@ struct Hold {
     real: PathBuf,
     done: AtomicBool,
     used: AtomicBool,
+    refused: AtomicBool,
     arrived: Mutex<Sender<()>>,
     release: Mutex<Receiver<()>>,
 }
 
 impl Hold {
-    fn once(&self, frame: &[u8], what: &str) {
+    fn once(&self, used: &AtomicBool, frame: &[u8], what: &str) {
         let hit = String::from_utf8_lossy(frame).contains(what);
-        if hit && !self.used.swap(true, SeqCst) {
+        if hit && !used.swap(true, SeqCst) {
             self.arrived.lock().unwrap().send(()).unwrap();
             let _ = self.release.lock().unwrap().recv_timeout(SOON);
         }
@@ -46,12 +51,15 @@ impl Hold {
         client.write_all(&frame(&mut up)?)?;
         let request = frame(&mut client)?;
         if matches!(self.at, At::Admission) {
-            self.once(&request, r#"["endTurn","#);
+            self.once(&self.used, &request, r#"["endTurn","#);
+        }
+        if matches!(self.at, At::Refusal) {
+            self.once(&self.refused, &request, r#"["verdict","#);
         }
         up.write_all(&request)?;
         let reply = frame(&mut up)?;
-        if matches!(self.at, At::Wake) {
-            self.once(&reply, r#"["wake","#);
+        if matches!(self.at, At::Wake | At::Refusal) {
+            self.once(&self.used, &reply, r#"["wake","#);
         }
         client.write_all(&reply)
     }
@@ -75,6 +83,7 @@ impl Barrier {
             real: path.with_extension("real"),
             done: false.into(),
             used: false.into(),
+            refused: false.into(),
             arrived: arrived_tx.into(),
             release: release_rx.into(),
         });
@@ -242,28 +251,8 @@ fn a_held_late_end_or_wake_without_a_tool_call_wakes_once() {
     }
 }
 
-/// No batch follows the lost tool hook, so the next Stop ends the very same turn.
-#[test]
-fn the_next_stop_of_the_same_turn_waits_and_wakes_again() {
-    let mut s = open();
-    s.ends_late();
-    let late = turn(&s.repo, &s.key).0;
-    let frozen = Frozen::new(&s.repo);
-    lost_tool(&s);
-    drop(frozen);
-    quiet(finish(&mut s.waiter));
-    end_turn(&s.repo);
-    assert!(turn(&s.repo, &s.key).0 == late);
-    s.waiter = Waiter::parked_for(&s.repo, "Stop", LONG);
-    s.wakes();
-}
-
-/// Started with the Stop, but so slowly that the tool call came first.
-#[test]
-fn a_waiter_that_starts_after_the_tool_call_records_no_end() {
-    let (repo, layout, key) = session();
-    let (listener, gate, _) = gated(&repo, &key);
-    let go = repo.runtime.join("go");
+/// Started now, but its first line runs only once `go` exists.
+fn slow_waiter(repo: &Repo, go: &Path) -> Waiter {
     let mut child = repo
         .command("sh")
         .args(["-c", r#"until [ -e "$0" ]; do sleep 0.05; done; exec "$@""#])
@@ -279,10 +268,18 @@ fn a_waiter_that_starts_after_the_tool_call_records_no_end() {
     let payload = claude_payload("Stop", object! {});
     let mut stdin = child.stdin.take().unwrap();
     stdin.write_all(payload.as_bytes()).unwrap();
-    drop(stdin);
+    Waiter(Some(child))
+}
+
+/// Started with the Stop, but so slowly that the tool call came first.
+#[test]
+fn a_waiter_that_starts_after_the_tool_call_records_no_end() {
+    let (repo, layout, key) = session();
+    let (listener, gate, _) = gated(&repo, &key);
+    let go = repo.runtime.join("go");
+    let waiter = slow_waiter(&repo, &go);
     tool(&repo);
     fs::write(go, "").unwrap();
-    let waiter = Waiter(Some(child));
     let gate = Some(gate);
     let mut s = Idle {
         repo,

@@ -111,8 +111,9 @@ impl Client<'_> {
         Ok(None)
     }
 
-    /// 032-398: the owner stopped, died or refused before any Answer, so this
-    /// waiter has printed and voted nothing. Keep its lock, deadline, entry
+    /// 032-398: the owner stopped, died or refused before any Answer, or the
+    /// session went on after a late end (032-510), so this waiter has printed
+    /// nothing and accepted nothing. Keep its lock, deadline, entry
     /// clock and pinned turn. While the durable turn is unchanged, look for an
     /// engine serving this root and admit afresh. Never launch or start one.
     pub(super) fn resume_wait(&self, request: Admission<'_>) -> Result<Option<Prepared>> {
@@ -139,10 +140,10 @@ impl Client<'_> {
                     }
                     return Ok(None);
                 }
-                if self.went_on(request.call()) {
-                    return Ok(None);
-                }
-                if let Some(session) = owner()
+                // Silenced, it keeps its place: the next Stop's waiter loses to
+                // this lock, moves the late end to its Stop and leaves.
+                if !self.went_on(request.call())
+                    && let Some(session) = owner()
                     && let generation = Some(stamp.generation.clone())
                     && let Ok(prepared) = admit(request.clone(), session, stamp.clone(), generation)
                 {

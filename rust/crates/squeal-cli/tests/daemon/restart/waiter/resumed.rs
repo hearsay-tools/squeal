@@ -34,7 +34,7 @@ impl Idle {
         }
     }
 
-    fn lock(&self) -> State {
+    pub(super) fn lock(&self) -> State {
         waiter_lock::state(&self.layout, &self.key).unwrap()
     }
 

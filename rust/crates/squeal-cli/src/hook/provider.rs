@@ -386,6 +386,8 @@ impl Provider for Client<'_> {
         if !matches!(prepared, Ok(Some(_)))
             && let Some(recorder) = recorder
         {
+            // Not under the lock: the next Stop's waiter has only a second.
+            self.waiter = None;
             let _ = recorder.join();
         }
         prepared
