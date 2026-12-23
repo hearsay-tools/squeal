@@ -356,6 +356,8 @@ mod deadline;
 #[path = "discovery/edit.rs"]
 mod edit;
 
+#[path = "discovery/kept_walks.rs"]
+mod kept_walks;
 #[path = "discovery/second_edit.rs"]
 mod second_edit;
 

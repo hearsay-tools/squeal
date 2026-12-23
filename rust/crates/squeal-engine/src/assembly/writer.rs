@@ -223,7 +223,7 @@ impl WorktreeEngine {
         let full = batch.reconcile;
         let mut pass = self.observe_change(&batch, at)?;
         let quiet = self.state == State::Quiet;
-        let moved = quiet && full && !pass.changed() && self.environment_moved()?;
+        let moved = quiet && (full || hinted || pass.changed()) && self.environment_moved()?;
         if moved {
             // Other packages can hide behind the walks of a closed host.
             self.cache.clear();
