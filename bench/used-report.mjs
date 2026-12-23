@@ -1,6 +1,7 @@
 // The scorecard's "Used store" section (README, "The used-store cell"). It reads what a leg
 // left, also a leg that failed or stopped early, so it takes nothing for granted: a number
 // that was not measured says so. Longest and count, never only a mean.
+import { USUAL_MS } from "./edit-limit.mjs";
 import { legFacts } from "./used-facts.mjs";
 
 const TABLES = {
@@ -54,6 +55,25 @@ function listing(f, i) {
 const own = (f, text) => (f.errors.length ? `failed leg: ${text}` : text);
 const timing = (t, of) =>
   `${t ? `p50 ${s(t.p50Ms)}, longest ${s(t.maxMs)}` : "**none**"}; ${of - (t?.n ?? 0)} of ${of} never`;
+
+/** Each edit slower than 60 s by name: a middle value would hide them. */
+function slow(f, compared) {
+  const named = f.slow.map((e) => {
+    const time = e.ms === null ? `no result in ${s(e.waitedMs)}` : s(e.ms);
+    return `wt${e.wt} ${e.type} ${e.step}: ${time}${e.lockMs ? ` (store lock ${s(e.lockMs)})` : ""}`;
+  });
+  const all = [`${f.slow.length} of ${f.sessions.edits}`, ...named].join("; ");
+  return compared ? all : `${all}; not compared, only one leg ran`;
+}
+function limits(f) {
+  return f.limits
+    .map(({ wt, ms, shortFrom }) => {
+      if (shortFrom !== null)
+        return `wt${wt} ${s(ms)}, ${s(USUAL_MS)} from step ${shortFrom} on after 3 edits in a row without a result`;
+      return `wt${wt} ${s(ms ?? USUAL_MS)}${ms === USUAL_MS ? " after a failed start" : ""}`;
+    })
+    .join("; ");
+}
 
 const lost = (f) => Object.values(f.lostCoverage ?? {}).reduce((a, b) => a + b, 0);
 
@@ -112,6 +132,10 @@ function table(legs) {
     row("Edit to result", (f) =>
       f.sessions.edits ? own(f, timing(f.sessions.result, f.sessions.edits)) : NOT,
     ),
+    row("Limit for one edit", (f) => limits(f) || NOT),
+    row(`Edits slower than ${USUAL_MS / 1000} s`, (f) =>
+      f.sessions.edits ? own(f, slow(f, legs.filter((l) => l.sessions.edits).length > 1)) : NOT,
+    ),
     row("Edit to alert", (f) =>
       f.sessions.alerts ? own(f, timing(f.sessions.alert, f.sessions.alerts)) : NOT,
     ),
@@ -124,7 +148,11 @@ function table(legs) {
         : NOT,
     ),
     row("Coverage records lost, wt0 / wt1", (f) =>
-      f.lostCoverage ? Object.values(f.lostCoverage).map(count).join(" / ") : NOT,
+      f.coverageUnsettled
+        ? "not settled"
+        : f.lostCoverage
+          ? Object.values(f.lostCoverage).map(count).join(" / ")
+          : NOT,
     ),
     row("Test files run at the start, wt0 / wt1", (f) =>
       f.reruns ? f.reruns.map((r) => count(r.runs)).join(" / ") : NOT,

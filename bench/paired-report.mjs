@@ -5,7 +5,7 @@ import { checkEvidence, stores } from "./evidence.mjs";
 import { quantile } from "./lib.mjs";
 import { checkSession, editHashes } from "./paired-sessions.mjs";
 import { diagnostic, writeMetrics } from "./paired-writers.mjs";
-import { unmeasured } from "./used-facts.mjs";
+import { slowerLegs, unmeasured } from "./used-facts.mjs";
 import { briefErrors, usedReport } from "./used-report.mjs";
 
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
@@ -195,6 +195,10 @@ function matchIntervals(meta, intervals, errors) {
     if (mix) for (const c of cells) errors[c.name].push(`sampled at different intervals: ${mix}`);
   }
 }
+/** A used-store Rust leg may have no more edits slower than 60 s than its TS leg. */
+function matchSlow(dir, meta, errors) {
+  for (const [name, reason] of Object.entries(slowerLegs(dir, meta))) errors[name].push(reason);
+}
 function matchPairs(meta, legs, errors) {
   const pairs = new Map();
   for (const c of meta.cells) {
@@ -252,6 +256,7 @@ export function pairedReport(dir, meta, standard, grade) {
     }
   }
   matchIntervals(meta, intervals, gateFails);
+  matchSlow(dir, meta, gateFails);
   const own = structuredClone(gateFails);
   matchPairs(meta, legs, gateFails);
   const used = usedReport(dir, meta, legErrors(meta, own, gateFails));

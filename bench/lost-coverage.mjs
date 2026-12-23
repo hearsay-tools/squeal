@@ -11,6 +11,9 @@ import { idOf } from "./evidence.mjs";
 import { sleep } from "./lib.mjs";
 import { verified } from "./paired-start.mjs";
 
+/** Starts the reason of a leg whose wait ended before its coverage records settled. */
+export const UNSETTLED = "coverage records not settled";
+
 const LOST =
   /^(\S+) \[\d+\] squeal daemon: coverage: (\S+): Error: Error: ENOENT: no such file or directory, open '[^']*\/coverage-[^/']+\/\.tmp\/coverage-[^/']+\.json'/gm;
 
@@ -55,7 +58,11 @@ export async function finalProof(ctx, revisions, limitMs, prove = verified, wait
           delete cell.lostCoverage;
         }
       }
-      if (now() >= deadline) throw error;
+      if (now() >= deadline) {
+        // Neither lost nor there: the wait ended first, and nothing is claimed about them.
+        if (!/missing coverage/.test(error.message)) throw error;
+        throw Error(`${UNSETTLED} in ${limitMs / 1000} s: ${error.message}`);
+      }
     }
     // Each try reads every record of both worktrees, on the CPU the mapper needs.
     await wait(15_000);

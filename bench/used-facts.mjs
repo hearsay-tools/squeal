@@ -3,7 +3,9 @@
 // its reason and hides neither the others nor the other leg.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { limitsOf, slowEdits, USUAL_MS } from "./edit-limit.mjs";
 import { quantile } from "./lib.mjs";
+import { UNSETTLED } from "./lost-coverage.mjs";
 import { refused } from "./used-cell.mjs";
 
 /** The Rust counters a leg left, last first: the daemon may be gone at the stop. */
@@ -22,6 +24,9 @@ function tsHolds(logs) {
     rows: Number(rows),
   }));
 }
+
+/** What the lock watcher saw, with the ten longest holds; cell.json keeps each over 250 ms. */
+const kernelHolds = (locks) => (locks ? { ...locks, longest: locks.longest?.slice(0, 10) } : null);
 
 /**
  * What a used-store leg must have measured to be correct: each number the scorecard shows for
@@ -115,6 +120,28 @@ export function sessionFacts(rows) {
   };
 }
 
+/**
+ * The Rust legs with more edits slower than 60 s than the TS leg of the same pair, and why
+ * that fails them: the longer limit lets a slow sandbox through, not a slow beta. No reason
+ * where there is nothing to compare: such a pair is never a pass.
+ */
+export function slowerLegs(dir, meta) {
+  const slower = {};
+  for (const rust of meta.cells.filter((c) => c.used && c.backend === "rust")) {
+    const ts = meta.cells.find(
+      (c) => c.base === rust.base && c.rep === rust.rep && c.backend === "ts",
+    );
+    if (!ts) continue;
+    const [stable, beta] = [ts, rust].map((c) => readLeg(dir, c, []).rows);
+    if (sessionFacts(stable).edits !== sessionFacts(beta).edits) continue;
+    const [allowed, slow] = [stable, beta].map((rows) => slowEdits(rows).length);
+    if (slow > allowed)
+      slower[rust.name] =
+        `${slow} edits slower than ${USUAL_MS / 1000} s, more than the TS leg's ${allowed}`;
+  }
+  return slower;
+}
+
 /** One leg's facts from its folder in the results `dir`, with the errors the gates gave it. */
 export const legFacts = (dir, plan, errors) => facts(readLeg(dir, plan, errors));
 
@@ -170,11 +197,14 @@ function facts({ backend, errors, cell, rows, logs }) {
     failures: used.lastStats?.writers
       ? { owner: used.lastStats.ownerFailures, cleanup: used.lastStats.cleanupFailures }
       : null,
-    kernel: used.locks ?? null,
+    kernel: kernelHolds(used.locks),
+    slow: slowEdits(rows, used.locks?.longest),
+    limits: limitsOf(rows),
     reruns: used.reruns ?? null,
     lostCoverage: cell?.final
       ? Object.fromEntries(cell.final.map((e, i) => [`wt${i}`, e.lostCoverage ?? 0]))
       : null,
+    coverageUnsettled: errors.some((e) => e.includes(UNSETTLED)),
     steps: used.steps ?? [],
     sessions: sessionFacts(rows),
   };

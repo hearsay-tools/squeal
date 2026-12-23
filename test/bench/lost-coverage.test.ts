@@ -75,7 +75,10 @@ it("accepts a TS leg only when the missing records are exactly the named ones", 
   expect(await complete.run()).toBe("proof");
   expect(complete.lost()).toBeUndefined();
   const unexplained = proofOf("ts", ["test/m1.test.ts", "test/m2.test.ts", "test/m7.test.ts"]);
-  await expect(unexplained.run()).rejects.toThrow("missing coverage");
+  // The wait ended first: the records are neither there nor lost.
+  await expect(unexplained.run()).rejects.toThrow(
+    "coverage records not settled in 60 s: missing coverage",
+  );
   expect(unexplained.lost()).toBeUndefined();
   await expect(proofOf("rust", ["test/m1.test.ts", "test/m2.test.ts"]).run()).rejects.toThrow(
     "missing coverage",

@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { FAILED_BROAD_MS, USUAL_MS } from "./edit-limit.mjs";
 import { snapshot } from "./evidence.mjs";
 import { readDaemonLogs, sleep, timed } from "./lib.mjs";
 import { watchLocks } from "./lock-watch.mjs";
@@ -28,6 +29,9 @@ export const LIMITS = {
   // Both worktrees rerun the whole project after the broad edit: 14 min for the TS plugin on
   // 2026-12-23. Its coverage records then follow for minutes more (settleMs).
   broadMs: 2_400_000,
+  // The stable release held the store lock for 28 to 90 s after a broad edit, by the speed of
+  // the sandbox. An edit past the usual 60 s is named, and may not be Rust's alone.
+  editMs: 180_000,
   sessionMs: 5_400_000,
 };
 
@@ -39,7 +43,12 @@ export const LIMITS = {
 export const SAMPLE_MS = 500;
 
 /** After a start that already failed, later steps only look for a result; they do not wait it out. */
-const FAILED = { settleMs: 120_000, broadMs: 300_000, listedMs: 60_000 };
+const FAILED = {
+  settleMs: 120_000,
+  broadMs: FAILED_BROAD_MS,
+  editMs: USUAL_MS,
+  listedMs: 60_000,
+};
 
 /**
  * The daemons themselves. A child sampled between its fork and its exec still has the
@@ -297,6 +306,7 @@ export async function measureUsed(ctx) {
     clearInterval(poll);
     await step.run("start-up proof", () => proveStart(ctx, started));
     cell.owners ??= daemonsOf(meter.alive());
+    if (cell.errors.length) ctx.limits = { ...LIMITS, ...FAILED };
     await step.run("idle", async () => {
       const offset = meter.samples.length;
       const start = meter.cpu();
@@ -308,9 +318,7 @@ export async function measureUsed(ctx) {
     revisions = await step.run("sessions", () => sessions(ctx));
     // As in the other paired cells: a named wait need not wait for the coverage mapper.
     if (revisions)
-      await step.run("final proof", () =>
-        finalProof(ctx, revisions, (cell.errors.length ? FAILED : LIMITS).settleMs),
-      );
+      await step.run("final proof", () => finalProof(ctx, revisions, ctx.limits.settleMs));
     cell.peak = summarizeMemory(meter.samples, roots.length, true);
     cell.foregroundPeak = summarizeMemory(
       meter.samples.map((s) => ({ clone: s.byRole.foreground })),

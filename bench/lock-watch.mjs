@@ -49,12 +49,13 @@ export function holdTracker() {
   };
 }
 
-/** What a report needs of a list of holds: the longest, how many passed 250 ms, the worst ten. */
+/** What a report needs of a list of holds: the longest, how many passed 250 ms, and each of those (at least ten). */
 export function summarizeHolds(holds) {
+  const over250ms = holds.filter((h) => h.ms > 250).length;
   return {
     maxMs: holds[0]?.ms ?? 0,
-    over250ms: holds.filter((h) => h.ms > 250).length,
-    longest: holds.slice(0, 10),
+    over250ms,
+    longest: holds.slice(0, Math.max(10, over250ms)),
   };
 }
 

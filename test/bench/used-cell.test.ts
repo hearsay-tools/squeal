@@ -91,6 +91,9 @@ it("folds samples into holds, longest first, with one still open at the end", ()
     ],
   });
   expect(summarizeHolds([])).toEqual({ maxMs: 0, over250ms: 0, longest: [] });
+  // Each hold over 250 ms is kept: a slow edit names the one that overlaps it.
+  const many = Array.from({ length: 12 }, (_, at) => ({ store: "store", at, ms: 300 }));
+  expect(summarizeHolds([...many, { store: "store", at: 99, ms: 9 }]).longest).toEqual(many);
 });
 
 it("asks for a first message until a real one comes, and never takes a refusal for one", async () => {
