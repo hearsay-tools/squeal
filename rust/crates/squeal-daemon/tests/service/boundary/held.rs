@@ -71,7 +71,6 @@ fn behind(hold: Duration, bound: bool) {
         let engine = s.registry.lock().unwrap().engine(&f.settings.root, end());
         restored(s, &engine.unwrap().unwrap(), g);
     }
-    // An engine that starts now would meet the journal's own limit instead.
     wait(|| {
         let stats = s.stats();
         let mut roots = stats["roots"].as_array().unwrap().iter();
@@ -92,19 +91,8 @@ fn behind(hold: Duration, bound: bool) {
     assert_eq!(s.lifecycle.exclusive(end(), || Ok(())), Ok(()));
     serving(&f, &peer);
     thread::sleep((hold + Duration::from_millis(300)).saturating_sub(start.elapsed()));
-    // An engine with something to write gives up after the journal's own 5 s
-    // (journal/queue.rs). The daemon stays and starts it again.
-    let mut id = id;
-    if hold > Duration::from_secs(5) {
-        assert!(!s.registry.lock().unwrap().failed);
-        wait(|| {
-            s.tick(Instant::now());
-            s.stats()["roots"].as_array().unwrap().is_empty()
-        });
-        id = f.register();
-    } else {
-        serving(&f, &peer);
-    }
+    // A slow write is not a lost one: every engine goes on (032-546).
+    serving(&f, &peer);
     assert_eq!(registrations(&f), i64::from(bound), "withdrawn, not late");
     session_start(&f, end() - Instant::now()).unwrap();
     told_once(&f, &id);
