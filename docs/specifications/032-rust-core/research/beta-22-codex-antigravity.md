@@ -1,6 +1,6 @@
 # Beta.22 in the real Codex and Antigravity CLIs
 
-2026-12-23, 19:00 to 19:19 Warsaw time. Worker of coordinator `152e8132`'s line, task code 6524.24. Nothing was fixed.
+2026-12-23, 19:00 to 19:19 Warsaw time. Task code 6524.24, for coordinator 6524. Nothing was fixed.
 
 **No real model ran.** The throwaway user has no Codex, Antigravity or Claude Code login. Each session below is the real CLI with its real hooks and tools, but a local script played the model: it replayed fixed commands, and recorded what the CLI sent it. That proves delivery (what reaches the model, when, how often). It does not prove what a model does with it, or that a signed-in session behaves the same.
 
