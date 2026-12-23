@@ -151,13 +151,17 @@ impl Discovery {
                     known.is_some()
                 };
                 if kept {
-                    advance(Some(Method::Affected))?;
-                    let paths: Vec<Value> = edits.iter().map(|e| e.path.as_str().into()).collect();
+                    let paths = scan::edited(&edits);
                     // Without an answer every walk is asked for again.
-                    let reached = r
-                        .plan(Method::Affected, vec![paths.into()])
-                        .ok()
-                        .and_then(|v| runner::affected(v).ok());
+                    let reached = if paths.is_empty() {
+                        Some(runner::Affected::default())
+                    } else {
+                        advance(Some(Method::Affected))?;
+                        let paths: Vec<Value> = paths.into_iter().map(Value::from).collect();
+                        r.plan(Method::Affected, vec![paths.into()])
+                            .ok()
+                            .and_then(|v| runner::affected(v).ok())
+                    };
                     let found = found()?;
                     let known = &mut found.lock().unwrap().walks.known;
                     match (reached, known.as_mut()) {

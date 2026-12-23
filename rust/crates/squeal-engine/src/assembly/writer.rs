@@ -222,11 +222,17 @@ impl WorktreeEngine {
         let hinted = !batch.paths.is_empty();
         let full = batch.reconcile;
         let mut pass = self.observe_change(&batch, at)?;
-        if self.state == State::Quiet
-            && (hinted
+        let quiet = self.state == State::Quiet;
+        let moved = quiet && full && !pass.changed() && self.environment_moved()?;
+        if moved {
+            // Other packages can hide behind the walks of a closed host.
+            self.cache.clear();
+        }
+        if quiet
+            && (moved
+                || hinted
                 || self.ledger.head() != Some(pass.pass.revision().head())
-                || pass.force_withdrawal
-                || (full && !pass.changed() && self.environment_moved()?))
+                || pass.force_withdrawal)
         {
             pass.force_withdrawal = true;
             self.state = State::Dirty;

@@ -94,6 +94,18 @@ impl WorktreeEngine {
     /// withdrawal or restart before the scan starts takes that back.
     pub(in crate::assembly) fn regrow(&mut self) {
         self.reconcile();
+        self.keep_other_walks();
+    }
+
+    /// A run ended that its publication cannot judge any more, for example
+    /// because an edit was keyed while it ran. That is a reason to list its
+    /// own files again, not the thousands beside them (032-550).
+    pub(in crate::assembly) fn relist_run(&mut self) {
+        self.interrupt_scan();
+        self.keep_other_walks();
+    }
+
+    fn keep_other_walks(&mut self) {
         for f in self.flight.iter().chain(&self.sibling) {
             if let Some(part) = self.cache.get_mut(&f.part) {
                 for file in &f.files {
@@ -133,22 +145,34 @@ impl WorktreeEngine {
         let changes = &self.invalidations;
         let mut cache = std::mem::take(&mut self.cache);
         let edit = self.kit.as_deref_mut().and_then(kit::KitTrace::pending);
-        if (changes.is_empty() && !regrown)
-            || !changes.iter().all(incremental)
-            || edit.is_some_and(|e| e.external() || changes.iter().any(|c| c.path != e.path))
+        // A walk holds as long as the files it names do, and the pass before
+        // this scan compared those. Being asked again, a run that ended or a
+        // pause says nothing against it (032-550).
+        if !changes.iter().all(incremental)
+            || edit.is_some_and(|e| {
+                e.external() || changes.is_empty() || changes.iter().any(|c| c.path != e.path)
+            })
         {
             cache.clear();
         }
         self.scan = Scan {
             cache,
+            relist: !regrown,
             ..Default::default()
         };
     }
 }
 
+/// The paths to ask a runner's graph about. A touched file is the bytes it
+/// was (001-159), so it reaches nothing new.
+pub(in crate::assembly) fn edited(changes: &[InvalidatedPath]) -> Vec<String> {
+    let edits = changes.iter().filter(|c| c.kind != Change::Touch);
+    edits.map(|c| c.path.clone()).collect()
+}
+
 pub(in crate::assembly) fn incremental(change: &InvalidatedPath) -> bool {
     let name = change.path.rsplit('/').next().unwrap();
-    change.kind == Change::Change
+    matches!(change.kind, Change::Change | Change::Touch)
         && !change.path.split('/').any(|p| p == "node_modules")
         && !name.contains(".config.")
         && !name.starts_with("tsconfig")
@@ -218,6 +242,35 @@ impl Part {
         {
             self.closures.clear();
         }
+    }
+
+    /// What the runner would answer for these edits, from its own walks. Only
+    /// if every file has one: a runner that has just started would have to
+    /// read the whole repository to say the same.
+    pub(in crate::assembly) fn affected(&self, changes: &[InvalidatedPath]) -> Option<Affected> {
+        if self.files.is_empty() || !self.files.iter().all(|f| self.closures.contains_key(f)) {
+            return None;
+        }
+        let edits = edited(changes);
+        let edits: HashSet<_> = edits.iter().map(String::as_str).collect();
+        let names = |paths: &[String]| paths.iter().any(|p| edits.contains(p.as_str()));
+        let mut found = Affected::default();
+        for file in &self.files {
+            let walk = &self.closures[file];
+            let own = edits.contains(file.path.as_str());
+            if !own && !names(&walk.paths) {
+                continue;
+            }
+            let hop = |i: &FileImports| {
+                i.path == file.path && (names(&i.static_paths) || names(&i.dynamic))
+            };
+            if own || walk.imports.iter().flatten().any(hop) {
+                found.direct.push(file.clone());
+            } else {
+                found.transitive.push(file.clone());
+            }
+        }
+        Some(found)
     }
 
     pub(in crate::assembly) fn matches(&self, envs: &[Environment]) -> bool {

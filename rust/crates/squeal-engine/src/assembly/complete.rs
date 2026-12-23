@@ -194,6 +194,7 @@ impl WorktreeEngine {
     pub(super) fn verify_tier(&mut self, at: i64) -> io::Result<()> {
         if !self.can_verify_tier() {
             self.reconcile();
+            self.relist_run();
             return Ok(());
         }
         self.learn()?;
