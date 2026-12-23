@@ -39,7 +39,9 @@ export default {test:{cache:false,isolate:false,include:['*.test.mjs']}};
     let d = Daemon::init(&path);
     let reg = d.register(root, None, false);
     let id = reg["registration"].as_str().unwrap();
-    let limit = d.call("stats", &[])["capacity"]["limit"].as_i64().unwrap();
+    // `hostSlots` by default: all CPUs but one.
+    let cpus = d.call("stats", &[])["capacity"]["limit"].as_i64().unwrap();
+    let limit = (cpus - 1).max(1);
     // A one-slot host must complete 51 serial Vitest runs, not one wide run.
     let wait = if limit == 1 { "60000" } else { "20000" };
     if all {

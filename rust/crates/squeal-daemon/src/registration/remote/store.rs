@@ -1,5 +1,6 @@
 //! All callbacks return owned data. No provider, filesystem probe or SSH wait in a transaction.
 use super::*;
+use crate::registration::notes::{self, list, read, set};
 use crate::{
     journal::queue::Request,
     writer::{self, Job, Priority},
@@ -17,27 +18,6 @@ pub(super) struct Store {
     scratch: Scratch,
     writer: Writer,
     id: String,
-}
-fn read(tx: &Transaction<'_>, key: &str) -> rusqlite::Result<Option<String>> {
-    tx.query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))
-        .optional()
-}
-fn set(tx: &Transaction<'_>, key: &str, value: &str) -> rusqlite::Result<()> {
-    if value.is_empty() {
-        tx.execute("DELETE FROM meta WHERE key=?", [key])?;
-    } else {
-        tx.execute(
-            "INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
-            [key, value],
-        )?;
-    }
-    Ok(())
-}
-fn list(raw: Option<String>) -> Vec<Value> {
-    match raw.and_then(|s| parse(&s).ok()) {
-        Some(Value::Array(rows)) => rows,
-        _ => vec![],
-    }
 }
 fn report(r: io::Result<()>) {
     if let Err(e) = r {
@@ -79,7 +59,7 @@ impl Store {
         if let Some(key) = self.key(topic) {
             return self.lookup(&key);
         }
-        list(self.lookup(&format!("notes.{}", self.id)))
+        list(self.lookup(&notes::key(&self.id)))
             .iter()
             .rev()
             .find(|r| r["topic"] == topic)?["text"]
@@ -97,53 +77,8 @@ impl Store {
         if let Some(key) = self.key(topic) {
             return self.write(move |tx| set(tx, &key, &text));
         }
-        let key = format!("notes.{}", self.id);
-        let mut note = squeal_json::Object::new();
-        note.insert("at", epoch()?);
-        let id = self.id.clone();
-        note.insert("topic", topic);
-        note.insert(
-            "text",
-            squeal_keys::volatile::strip_vt_control(
-                &text.into(),
-                squeal_keys::volatile::VtPattern::Node24_21,
-            ),
-        );
-        if let Some(reason) = reason {
-            note.insert("notRun", reason);
-        }
-        self.write(move |tx| {
-            let mut rows = list(read(tx, &key)?);
-            let mut note = note.clone();
-            // Asynchronous lane callbacks have no owner borrow. Snapshot the latest
-            // committed revision in the same writer turn as the note.
-            let revision = match revision {
-                Some(n) => n,
-                None => tx.query_row(
-                    "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?",
-                    [&id],
-                    |r| r.get(0),
-                )?,
-            };
-            note.insert("revision", revision);
-            let note = Value::Object(note);
-            let mut drop = rows
-                .iter()
-                .filter(|v| v["topic"] == note["topic"])
-                .count()
-                .saturating_sub(2);
-            rows.retain(|v| {
-                if drop > 0 && v["topic"] == note["topic"] {
-                    drop -= 1;
-                    false
-                } else {
-                    true
-                }
-            });
-            rows.push(note);
-            rows.drain(..rows.len().saturating_sub(20));
-            set(tx, &key, &to_string(&Value::Array(rows)))
-        })
+        let note = notes::add(&self.id, &text, Some(topic), revision, reason)?;
+        Request::new(note).wait(&self.writer)
     }
     pub fn outages(&self) -> io::Result<Vec<TestFileRef>> {
         let rows = list(self.get("unknown-runs")?);

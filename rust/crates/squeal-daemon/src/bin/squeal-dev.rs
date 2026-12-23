@@ -84,6 +84,11 @@ fn command() -> Reply {
                 let ms = ms.parse().map_err(|_| Refusal::Invalid)?;
                 service::serve_with_quiet_after(root, inherited, Duration::from_millis(ms))
             }
+            [flag, ms] if flag == "--broken-host" => {
+                let ms = ms.parse().map_err(|_| Refusal::Invalid)?;
+                service::broken::arm(Duration::from_millis(ms));
+                service::serve(root, inherited)
+            }
             [flag, fifo] if flag == "--held" && inherited => {
                 let fifo = Path::new(fifo);
                 service::serve_inherited_held(root, &|| held::after_bind(fifo))

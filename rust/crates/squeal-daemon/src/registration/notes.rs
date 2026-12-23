@@ -1,0 +1,130 @@
+//! The worktree's stored notes (`notes.<id>`, TS `src/core/notes.ts`), which
+//! status shows: 20 in all, three of one topic, only its latest shown. All
+//! jobs return owned data and touch the one `meta` row.
+use super::epoch;
+use crate::{
+    host_pool::settings::HostSettings,
+    journal::queue::Request,
+    scratch::Scratch,
+    writer::{self, Job, Priority, Writer},
+};
+use rusqlite::{OptionalExtension, Transaction};
+use squeal_json::{Value, parse, to_string};
+use squeal_store::StoreKind;
+use std::io;
+
+pub(super) fn key(id: &str) -> String {
+    format!("notes.{id}")
+}
+
+pub(super) fn read(tx: &Transaction<'_>, key: &str) -> rusqlite::Result<Option<String>> {
+    tx.query_row("SELECT value FROM meta WHERE key=?", [key], |r| r.get(0))
+        .optional()
+}
+
+/// An empty value drops the row.
+pub(super) fn set(tx: &Transaction<'_>, key: &str, value: &str) -> rusqlite::Result<()> {
+    if value.is_empty() {
+        tx.execute("DELETE FROM meta WHERE key=?", [key])?;
+    } else {
+        tx.execute(
+            "INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
+            [key, value],
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn list(raw: Option<String>) -> Vec<Value> {
+    match raw.and_then(|s| parse(&s).ok()) {
+        Some(Value::Array(rows)) => rows,
+        _ => vec![],
+    }
+}
+
+/// Adds a note of `topic`. Without a `revision`, the latest committed one.
+pub(super) fn add(
+    id: &str,
+    text: &str,
+    topic: Option<&str>,
+    revision: Option<i64>,
+    reason: Option<Value>,
+) -> io::Result<Job<()>> {
+    let mut note = squeal_json::Object::new();
+    note.insert("at", epoch()?);
+    if let Some(topic) = topic {
+        note.insert("topic", topic);
+    }
+    note.insert(
+        "text",
+        squeal_keys::volatile::strip_vt_control(
+            &text.into(),
+            squeal_keys::volatile::VtPattern::Node24_21,
+        ),
+    );
+    if let Some(reason) = reason {
+        note.insert("notRun", reason);
+    }
+    let (id, key, named) = (id.to_owned(), key(id), topic.is_some());
+    Ok(Job::new(id.clone(), Priority::Ledger, move |tx| {
+        let mut rows = list(read(tx, &key)?);
+        let mut note = note.clone();
+        // Asynchronous lane callbacks have no owner borrow. Snapshot the latest
+        // committed revision in the same writer turn as the note.
+        let revision = match revision {
+            Some(n) => n,
+            None => tx.query_row(
+                "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?",
+                [&id],
+                |r| r.get(0),
+            )?,
+        };
+        note.insert("revision", revision);
+        let note = Value::Object(note);
+        let same = |v: &Value| named && v["topic"] == note["topic"];
+        let mut drop = (rows.iter().filter(|v| same(v)).count()).saturating_sub(2);
+        rows.retain(|v| {
+            let old = drop > 0 && same(v);
+            drop -= usize::from(old);
+            !old
+        });
+        rows.push(note);
+        rows.drain(..rows.len().saturating_sub(20));
+        set(tx, &key, &to_string(&Value::Array(rows)))
+    }))
+}
+
+/// Drops every note of `topic`: what it said is over.
+pub(super) fn clear(tx: &Transaction<'_>, id: &str, topic: &str) -> rusqlite::Result<()> {
+    let key = key(id);
+    let mut rows = list(read(tx, &key)?);
+    let before = rows.len();
+    rows.retain(|v| v["topic"].as_str() != Some(topic));
+    if rows.len() == before {
+        return Ok(());
+    }
+    let text = to_string(&Value::Array(rows));
+    set(tx, &key, if text == "[]" { "" } else { &text })
+}
+
+/// The user config's problems, unless the newest note about that file says
+/// the same (`capacityReader`). Before the engine starts, so it may wait.
+pub(crate) fn note_settings(scratch: &Scratch, writer: &Writer, found: &HostSettings) {
+    let id = &found.config.id;
+    let said = writer::snapshot(scratch, StoreKind::Main, |tx| read(tx, &key(id)));
+    let path = found.path.to_string_lossy();
+    let last = |rows: Vec<Value>| {
+        let texts = rows.iter().rev().filter_map(|v| v["text"].as_str());
+        let mut about = texts.filter(|t| t.starts_with(&*path));
+        about.next().map(str::to_owned)
+    };
+    let told = said.and_then(|raw| {
+        let Some(text) = found.note_after(last(list(raw)).as_deref()) else {
+            return Ok(());
+        };
+        Request::new(add(id, text, None, None, None)?).wait(writer)
+    });
+    if let Err(e) = told {
+        eprintln!("cannot store a note about {path}: {e}");
+    }
+}

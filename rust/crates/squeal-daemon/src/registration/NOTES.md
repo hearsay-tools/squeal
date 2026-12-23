@@ -32,22 +32,25 @@ the run prefix, independent of server identity, time, root and token counter.
 settings private and in memory for equality. No implicit Node, git, PATH,
 worktree temp, version, cwd or host environment.
 
-## Hosted registration (032-410, opt-in, not activated)
+## Hosted registration (032-410, in the service since 032-556)
 
-`Owners::hosted(scratch, main, runtime: Arc<Runtime>, temp_parent,
-quiet_after, resolve)` builds the same pool on the execution host's own
-`Capacity` (a clone of `Runtime::capacity()`, the same pool, not a new
-budget) and its `origin`, so `Pool::now` is `Runtime::now`. `Owners::new`
-and the service are unchanged: nothing calls `hosted` in production yet.
+`Owners::hosted(scratch, main, host: Host, temp_parent, quiet_after)` builds
+the same pool on the execution host's own `Capacity` (a clone of
+`Runtime::capacity()`, the same pool, not a new budget) and its `origin`, so
+`Pool::now` is `Runtime::now`. `service/pool.rs` makes the `Host`: the
+runtime, the resolver, and for a development scratch a runtime directory of
+its own, for registrations that name none. `Owners::new` is clone-only and
+only tests use it.
 
 `hosted::Resolve` is `Fn(&hosted::Root) -> io::Result<Config>`. `Root`
 carries the registration's own worktree id, root, the clone's common dir
 and `settings::host_env(&settings.env, &settings.home)`. It runs **once per
 registration on that root's owner thread**, as the first step of startup:
 never under the roots lock, on the caller's thread or on the agent. It may
-block on file I/O; `start` has already returned the handle. No production
-resolver exists here. The test resolver propagates a refusal from
-`settings::resolve` (403) rather than substituting default limits.
+block on file I/O; `start` has already returned the handle. The service's
+resolver propagates a refusal from `settings::resolve` (403) rather than
+substituting default limits, and stores the user config's problems as a note
+(`notes::note_settings`, one per distinct text as in stable).
 
 Then `Runtime::register(&admission, Runtime::worktree(env, config))`
 exactly once, before `checkout::verified`, `Journal::start` (and so the 393
@@ -66,14 +69,16 @@ the first engine step. `Queued` continues the ordinary startup. Otherwise:
   foreign owner.
 
 `start` also refuses at once with `BrokenPipe`, before taking an admission,
-when `Runtime::health()` is `Draining`, `Failed` or `Ended`. That is a hint;
-the submission on the owner thread is the authority.
+when `Runtime::serving()` is false: the daemon stops. That is a hint; the
+submission on the owner thread is the authority. A dead pool thread refuses
+nobody (`host_pool/runtime/NOTES.md`). A build for tests (`dev-harness`)
+refuses here, with a line on stderr, a registration whose pool directory
+would be this computer's real one: `XDG_RUNTIME_DIR` must be the test's own.
 
 ### The integrating caller's duties
 
 - Keep the runtime in one `Arc`. Never fall back to `Capacity::new` when
-  `Runtime::start` or a submission fails (C10: only a pool I/O failure runs
-  ungranted). `Health::Failed` means stop serving host-leased work.
+  `Runtime::start` or a submission fails. Call `Runtime::tend` at every tick.
 - A handle is not proof of admission. A refused root shows only as
   `last()` never succeeding and `retire` giving `Exit.failed`. Do not lift
   a stop, write a serving time or report a start from `start`'s `Ok`.
@@ -87,8 +92,28 @@ the submission on the owner thread is the authority.
   `Owners` releases it, so a nonzero `quarantined()` means: keep the pool,
   end the clone safely, never continue service. Dropping `Owners` is not
   proof of retirement.
-- The host settings note (`HostSettings::note_after`) is not persisted
-  here; activation owns that store write.
+- The service holds its owners for the life of the process, so it does not
+  unwrap the `Arc`: after every root has retired it calls `stop()` and waits
+  for the thread to end (`service/pool.rs`, at most 5 s).
+
+### What status shows (`drive/host_wait.rs`)
+
+The step's `Decision` names the lanes that wait and why the pool cannot be
+used. The owner writes them as stable does:
+
+- `pool-wait:<id>`: each lane that waited more than 1 s, with the last gate
+  the host read. Written when the set of lanes changes and every 10 s,
+  deleted with the last wait and at the end of the owner. A lane's wait ends
+  when a tier of it starts, when a planned step no longer asks for it, or
+  after 30 s without a refusal. Stable writes at the first refusal; a wait
+  under a second is the usual turn-taking and costs no write here.
+- one note of topic `capacity:pool`, deleted when the pool works again. A
+  pool that fails now and then writes it at most every 10 s.
+
+One write at a time, polled and never waited for, except the last one. The
+jobs are `settlement` jobs: they touch only `meta`, so they must not make
+the writer forget what it knows of the worktree. Not shown: the wait of one
+returning remote run (stable's `run:<id>` entries, 026-94).
 
 ## Service calls
 

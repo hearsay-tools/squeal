@@ -1,9 +1,8 @@
 # Host agent rounds (row 032-378)
 
 `Agent` joins the clone's one scheduler `Exchange` (032-365) to `HostPools`
-(032-363) on the calling thread. No thread, timer, settings resolution or
-production wiring exists yet: the future agent thread calls `round`, then
-`wait` until `Round::next` or an owner's wake. `Agent::with_cpu` adds the
+(032-363) on the calling thread. `thread/run.rs` calls `round`, then `wait`
+until `Round::next` or an owner's wake. `Agent::with_cpu` adds the
 clone's one CPU split (032-375; see "CPU accounting" below).
 
 ## Clocks

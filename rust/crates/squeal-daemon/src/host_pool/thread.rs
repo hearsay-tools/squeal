@@ -1,8 +1,8 @@
 //! One sleeping host agent thread per clone (row 032-389). The thread
 //! builds the clone's `Agent` itself (it is not `Send`), registers the
 //! roots submitted to it, runs `Agent::round` and sleeps in `Agent::wait`
-//! until the round's deadline or a wake. No service, registration or
-//! activation wiring here. See `thread/NOTES.md` for the lifecycle and who
+//! until the round's deadline or a wake. `Runtime`
+//! owns it. See `thread/NOTES.md` for the lifecycle and who
 //! owns which failure.
 
 mod queue;

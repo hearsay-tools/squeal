@@ -3,8 +3,8 @@
 //! thread. A round polls the bridge, settles releases, withdrawals, claims,
 //! shrinks, CPU and quiet demand, then looks, then keeps the marks fresh,
 //! and names the next monotonic deadline. With [`Agent::with_cpu`] it also
-//! drives the clone's one CPU split (row 032-388). No thread, timer,
-//! settings or production wiring here. See `agent/NOTES.md`.
+//! drives the clone's one CPU split (row 032-388). No thread, timer or
+//! settings here. See `agent/NOTES.md`.
 
 mod cadence;
 mod cpu;

@@ -190,7 +190,7 @@ impl Runtime {
     /// permits until the process exits. `Err(self)`: still draining (a
     /// root, demand or lease is held, `snapshot().tracked`); keep it.
     /// Only from a teardown thread.
-    pub fn finish(self, within: Duration) -> Result<Health, Self> {
+    pub fn finish(self, within: Duration) -> Result<Health, Box<Self>> {
         self.stop();
         let host = self.keeper().host.take();
         match host.map(|h| h.finish(within)) {
@@ -198,7 +198,7 @@ impl Runtime {
             Some(Ok(health)) => Ok(health),
             Some(Err(host)) => {
                 self.keeper().host = Some(host);
-                Err(self)
+                Err(Box::new(self))
             }
         }
     }

@@ -9,6 +9,7 @@ pub mod evidence;
 mod groups;
 mod handle;
 pub mod hosted;
+mod notes;
 pub mod projection;
 mod remote;
 mod root_lock;
@@ -25,6 +26,8 @@ use crate::{
 pub(crate) use groups::GroupPin;
 use handle::Mailbox;
 pub use handle::{Exit, Handle, Observation, Snapshot};
+#[cfg(feature = "daemon-allocator")]
+pub(crate) use notes::note_settings;
 use squeal_engine::assembly::Registration;
 use squeal_scheduler::capacity::{Admission, Capacity};
 use squeal_store::layout;
@@ -118,7 +121,7 @@ impl Owners {
         let id = layout::worktree_id_of_real_path(root);
         let pool = &self.0;
         if let Some(host) = &pool.host {
-            host.open()?;
+            host.open(&settings)?;
         }
         let admission = pool.capacity.register().ok_or(io::ErrorKind::WouldBlock)?;
         {

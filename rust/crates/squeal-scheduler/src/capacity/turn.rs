@@ -43,6 +43,8 @@ pub struct Decision {
     /// An ask ran on clone accounting alone because the host pool failed
     /// (explicit pool I/O failure only), for a once-per-episode note.
     pub host_failed: bool,
+    /// This turn started a tier, so it did not ask for the lanes after it.
+    pub started: bool,
     /// This turn's denied asks, for `squeal status`.
     pub waits: Vec<Wait>,
     /// Why the shared pool cannot be used now, for the user's note.
@@ -233,6 +235,7 @@ impl Turn<'_> {
         pool.signal.notify_all();
         self.finished = true;
         Decision {
+            started,
             waits: std::mem::take(&mut self.waits),
             trouble,
             retry_at: retry.then(|| self.now.saturating_add(RETRY_MS)),

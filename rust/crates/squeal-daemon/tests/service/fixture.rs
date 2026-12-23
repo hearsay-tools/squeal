@@ -54,6 +54,22 @@ impl Daemon {
         cmd.args(["--quiet-ms", "3000"]);
         Self::serve(root, cmd)
     }
+    /// Its thread of the shared pool panics at each start.
+    pub fn init_broken_host(root: &Path, pause: &str) -> Self {
+        assert!(client(root, "init", &[], "").get("clone").is_some());
+        let mut cmd = dev::command(root, "serve");
+        cmd.args(["--broken-host", pause]);
+        cmd.stderr(Stdio::null());
+        Self::serve(root, cmd)
+    }
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+    /// As a crash does: nothing of it is written or released by its code.
+    pub fn kill(mut self) {
+        self.child.kill().unwrap();
+        self.child.wait().unwrap();
+    }
     pub fn init_with_path(root: &Path, path: &Path) -> Self {
         assert!(client(root, "init", &[], "").get("clone").is_some());
         let mut cmd = dev::command(root, "serve");

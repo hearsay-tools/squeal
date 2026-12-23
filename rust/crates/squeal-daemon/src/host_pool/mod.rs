@@ -2,9 +2,9 @@
 //! permit pools, joining the pure policy (032-359,
 //! `squeal_scheduler::capacity::host`) and the file layer (032-360,
 //! `squeal_presence::host::pool`). Synchronous and single-owner: it runs on
-//! the future host agent thread only. Every call may do file, lock and CPU
+//! the host agent thread only. Every call may do file, lock and CPU
 //! source I/O, so no planner or scheduler step may call it. No thread, timer,
-//! queue, owner or service wiring here. See `NOTES.md`.
+//! queue or owner here. See `NOTES.md`.
 
 pub mod agent;
 pub mod cpu;

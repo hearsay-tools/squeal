@@ -2,11 +2,36 @@
 
 `HostPools` joins the pure policy (032-359, `squeal_scheduler::capacity::host`)
 and the file layer (032-360, `squeal_presence::host::pool`). It is the
-synchronous core of the future host agent: one owner, called in order, on
-the agent thread only. Every call may open SQLite permits, read and write
+synchronous core of the host agent: one owner, called in order, on the
+agent thread only. Every call may open SQLite permits, read and write
 marks and read the injected CPU sources, so no planner step, `Turn::offer`
-or scheduler call may reach it. No thread, timer, queue, owner, service or
-registration wiring exists yet.
+or scheduler call may reach it.
+
+## In the production daemon (032-556)
+
+One `Runtime` per daemon (`service/pool.rs`), one thread, for all worktrees
+of the clone. Every daemon of the user, stable's too, uses the same files in
+`$XDG_RUNTIME_DIR/squeal`, else `/tmp/squeal-<uid>`:
+
+- Background tests of all clones together never hold more than `hostSlots`
+  permits. The ceiling (75 % of the CPUs) holds back background tests when
+  the computer is busy, whoever makes the load.
+- An edit's run never asks. It counts on the mark, so others hold back. A
+  named batch waits only for the first answer, then runs at edit size.
+- A remote run takes no permit. One that comes back asks for one.
+- A daemon that is killed frees its permits at once: they are file locks.
+  Its mark stops counting after 30 s.
+- A refused clone looks again after 2 s, as stable does. With one slot, a
+  hand-over between clones can leave it unused for that long.
+- If the files cannot be used, or the thread died, the worktrees of one
+  clone share `hostSlots` and the ceiling between them, and status says why.
+  **Two clones that both fall back can together exceed the ceiling**, as two
+  stable daemons without a grant do. Status shows it for each.
+
+Time from an edit of a test to the start of its run, with an idle pool
+(`measure_edit_to_start`, debug build, 15 edits): median 257 ms (231 to 365)
+before, 226 ms (206 to 236) after, the second on a less busy computer. The
+pool adds nothing that shows: the edit does not ask it.
 
 ## Identity
 
@@ -112,8 +137,8 @@ stay counted.
 CPU sampling (364 `CloneCpu`; its split per root reaches this driver as the
 injected `TreeCpu`/`HostCpu`), settings resolution, the thread and its
 cadence (2 s recheck, 10 s refresh), clone queue eligibility (H2), claim vs
-expiry (365), remote return (361), tail shrink per ended file, the lint
-permit and the D18 pool-wait publication.
+expiry (365), remote return (361), tail shrink per ended file and the lint
+permit. Status rows: `registration/drive/host_wait.rs`.
 
 ## Limits
 
