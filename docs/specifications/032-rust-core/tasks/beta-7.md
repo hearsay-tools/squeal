@@ -4862,8 +4862,8 @@ raised an unhandled `ECONNRESET`. Attempt 2 passed. Test only: the refusal is ri
   (`hook_process`, floor-first). Two tests ended because `git init` and `git clone`
   passed the helper's 5 s limit. In the third, `child_block_and_release`, a session
   start printed nothing; starts do not enter the path 518 changed. The dev-first job
-  passed, and the three tests passed 25 of 25 local runs. Runner stall; failed job
-  rerun once.
+  passed, and the three tests passed 25 of 25 local runs. Runner stall. GitHub left
+  the job's rerun queued, so 51229533837 runs the whole workflow on the same commit.
 
 ## Landing beta.5 to beta.8 on main
 
