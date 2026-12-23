@@ -10,7 +10,7 @@ const { firstMessage, refused, stepper } = await import("../../bench/used-cell.m
 const { holdTracker, summarizeHolds, writersOf } = await import(
   "../../bench/lock-watch.mjs" as string
 );
-const { ownHolds, sessionFacts, usedReport } = await import(
+const { briefErrors, ownHolds, sessionFacts, usedReport } = await import(
   "../../bench/used-report.mjs" as string
 );
 const dirs: string[] = [];
@@ -164,6 +164,17 @@ it("counts each silent hook, late result and missed alert beside the middle valu
     alerts: 2,
     alert: { n: 1, maxMs: 700 },
   });
+});
+
+it("keeps each reason of a failed leg and counts its failed edit checks", () => {
+  const reason = "full run wt0: unexpected end of file";
+  const twice = ["wt0: missed break 3", "wt1: wrong or late broad 23", "missed break 3"];
+  expect(briefErrors([reason, ...twice, "wrong backend, shape or exit"])).toEqual([
+    reason,
+    "wrong backend, shape or exit",
+    "2 failed checks of edits; first: wt0: missed break 3",
+  ]);
+  expect(briefErrors([])).toEqual([]);
 });
 
 it("takes a backend's own holds from the last counters that could be read", () => {

@@ -72,6 +72,20 @@ export function sessionFacts(rows) {
   };
 }
 
+/**
+ * A leg's errors for a reader: the steps' own reasons in full, then the checks of the scripted
+ * edits as one count with the first of them. `scores.json` keeps every one (`gateFails`).
+ */
+export function briefErrors(errors) {
+  const edit = /(?:^|: )(?:missing (?:failure|recovery) delivery|wrong or late|missed) /;
+  const reasons = errors.filter((e) => !edit.test(e));
+  // The leg and the report both check a session; the report's lines have no worktree.
+  const checks = errors.filter((e) => edit.test(e) && /^wt\d+: /.test(e));
+  const edits = checks.length ? checks : errors.filter((e) => edit.test(e));
+  if (edits.length) reasons.push(`${edits.length} failed checks of edits; first: ${edits[0]}`);
+  return reasons.map((e) => (e.length > 600 ? `${e.slice(0, 600)} ...` : e));
+}
+
 function readLeg(dir, plan, errors) {
   const path = join(dir, "cells", plan.name);
   const file = join(path, "cell.json");
@@ -176,7 +190,7 @@ export function usedReport(dir, meta, errors) {
     for (const c of own) legs[c.name] = facts(readLeg(dir, c, errors[c.name]));
     lines.push("", `## Used store: ${key}`, "", ...table(own.map((c) => legs[c.name])), "");
     for (const c of own)
-      for (const error of legs[c.name].errors) lines.push(`- ${c.name}: ${error.slice(0, 600)}`);
+      for (const error of briefErrors(legs[c.name].errors)) lines.push(`- ${c.name}: ${error}`);
   }
   return { lines, legs };
 }

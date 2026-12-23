@@ -5,7 +5,7 @@ import { checkEvidence, stores } from "./evidence.mjs";
 import { quantile } from "./lib.mjs";
 import { checkSession, editHashes } from "./paired-sessions.mjs";
 import { diagnostic, writeMetrics } from "./paired-writers.mjs";
-import { usedReport } from "./used-report.mjs";
+import { briefErrors, usedReport } from "./used-report.mjs";
 
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
 function phases(c, plan) {
@@ -222,7 +222,8 @@ export function pairedReport(dir, meta, standard, grade) {
     meta.partial ?? "",
   ];
   for (const [name, errors] of Object.entries(gateFails)) {
-    if (errors.length) lines.push(`- ${name}: ${errors.join("; ")}`);
+    const shown = used.legs?.[name] ? briefErrors(errors) : errors;
+    if (errors.length) lines.push(`- ${name}: ${shown.join("; ")}`);
     scores[name] = null;
     if (!errors.length) {
       const { score, breaches } = grade(values[name]);
