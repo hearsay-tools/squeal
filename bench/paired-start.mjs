@@ -5,7 +5,7 @@ import { sleep, waitForQuiet } from "./lib.mjs";
 
 // Observation bounds, not daemon internals. Poll all started roots together,
 // including the cold owner while its checkpoint process is still running.
-function observe({ cell, dir, roots, now }) {
+export function observe({ cell, dir, roots, now }) {
   const active = roots.slice(0, cell.startup.length);
   if (!active.length) return;
   const begin = now();
@@ -57,10 +57,10 @@ function lintReady(l, cell) {
     l.stale === 0
   );
 }
-async function settle(ctx, i, wait = sleep, signal) {
+export async function settle(ctx, i, wait = sleep, signal) {
   const { cell, roots, bridge, now } = ctx;
   const start = cell.startup[i];
-  const deadline = now() + 300000;
+  const deadline = now() + (ctx.limits?.settleMs ?? 300000);
   let poll;
   if (cell.backend === "rust") {
     start.statsBusy = 0;
@@ -100,13 +100,13 @@ export function verified(ctx, revisions, warm) {
     return proof;
   });
 }
-async function quiet({ meter, cell, now }) {
-  const q = await waitForQuiet(meter.cpu);
+export async function quiet({ meter, cell, now, limits }) {
+  const q = await waitForQuiet(meter.cpu, limits && { timeoutMs: limits.quietMs });
   if (!q.settled) throw Error(`clone not quiet: ${q.lastPct}%`);
   for (const s of cell.startup) s.quiet ??= now();
   return q;
 }
-async function startRoot(ctx, i) {
+export async function startRoot(ctx, i) {
   const { cell, bridge, roots, now } = ctx;
   const s = { spawn: now() };
   cell.startup.push(s);
@@ -121,7 +121,7 @@ async function startRoot(ctx, i) {
 export async function checkpoint(ctx, wait) {
   const { cell, bridge, now } = ctx;
   const { phases } = cell;
-  phases.runAll = await bridge.full();
+  phases.runAll = await bridge.full(ctx.limits?.runMs);
   if (phases.runAll.code !== 0) throw Error(JSON.stringify(phases.runAll));
   const begin = now();
   await settle(ctx, 0, wait);

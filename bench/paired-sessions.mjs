@@ -24,8 +24,14 @@ function launch(ctx, root, w) {
     "--out",
     file,
     ...bridge.sessionArgs(),
+    ...(ctx.limits ? ["--broad-wait", String(ctx.limits.broadMs)] : []),
   ];
-  const child = fork(ctx.scope.session, args, { cwd: root, env, timeout: 3600000, execArgv: [] });
+  const child = fork(ctx.scope.session, args, {
+    cwd: root,
+    env,
+    timeout: ctx.limits?.sessionMs ?? 3600000,
+    execArgv: [],
+  });
   const done = new Promise((resolve) => {
     child.once("error", (e) => resolve({ code: -1, error: String(e) }));
     child.once("exit", (code, signal) => resolve({ code, signal }));

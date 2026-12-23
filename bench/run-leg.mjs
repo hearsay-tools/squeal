@@ -24,6 +24,7 @@ export async function prepareTemplates(out, o, meta, log) {
         String(c.cases ?? 6),
         "--functions",
         String(c.functions ?? 0),
+        ...(c.used ? ["--shape", "used"] : []),
       ]);
       if (gen.code !== 0) throw Error(gen.stderr);
       const gitEnv = {
@@ -95,6 +96,7 @@ export async function runLeg({ o, plugins, out, pairedWork, binaryArgs, template
       "--ff-mode",
       c.ffMode ?? "merge",
       ...(c.churn ? ["--churn"] : []),
+      ...(c.used ? ["--used", c.used, "--made", madeStore(out, c)] : []),
     ],
     { timeoutMs: 7_200_000 },
   );
@@ -104,12 +106,40 @@ export async function runLeg({ o, plugins, out, pairedWork, binaryArgs, template
   log(`cell ${c.name} exit ${r.code} in ${(r.ms / 60000).toFixed(1)} min, ${machineText(machine)}`);
   return r.code;
 }
+const madeStore = (out, c) => join(`${out}-made`, c.base);
+/**
+ * Makes the store both legs of a used-store cell start on, once per run, by the TS plugin at
+ * the legs' own path: every key holds that path's worktree id. Its cell.json stays in
+ * the results.
+ */
+export async function makeStore({ o, plugins, out, pairedWork, binaryArgs, templates }, c, log) {
+  const made = madeStore(out, c);
+  if (existsSync(made)) return;
+  log(`making the store of ${c.base}: a real full run, then its history`);
+  const name = `${c.base}-made`;
+  const r = await timed(
+    process.execPath,
+    [
+      join(HERE, "run-cell.mjs"),
+      ...["--name", name, "--template", templates.get(templateKey(c))],
+      ...["--files", String(c.files), "--worktrees", "1", "--steps", o.steps],
+      ...["--plugin", plugins.find((p) => p.backend === "ts").dir, "--out", join(out, name)],
+      ...["--backend", "ts", "--work", pairedWork, ...binaryArgs],
+      ...["--used", c.used, "--make-used", made],
+    ],
+    { timeoutMs: 7_200_000 },
+  );
+  writeFileSync(join(out, `cell-${name}.log`), r.stdout + r.stderr);
+  log(`store of ${c.base} exit ${r.code} in ${(r.ms / 60000).toFixed(1)} min`);
+  if (r.code !== 0) throw Error(`the store of ${c.base} was not made; see cell-${name}.log`);
+}
 /** The template a cell runs on: one per project shape (files, cases per file, helper functions). */
 export function templateKey(c) {
   const cases = c.cases ?? 6;
   const functions = c.functions ?? 0;
   const shape =
     cases === 6 && functions === 0 ? `p${c.files}` : `p${c.files}-c${cases}-f${functions}`;
+  if (c.used) return `${shape}-used`;
   return c.profile === "oxlint" ? `${shape}-oxlint` : shape;
 }
 

@@ -77,6 +77,11 @@ const { values: o } = parseArgs({
     "ff-modules": { type: "string", default: "125" },
     "ff-at": { type: "string" },
     churn: { type: "boolean", default: false },
+    // The used-store cells (used-cell.mjs): the size of the made history, and the made store each
+    // leg copies. With --make-used <dir> the run makes that store instead of measuring.
+    used: { type: "string" },
+    made: { type: "string" },
+    "make-used": { type: "string" },
   },
 });
 validate(o);

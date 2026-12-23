@@ -6,6 +6,8 @@ import { background, readDaemonLogs, sleep, timed, timedPeak } from "./lib.mjs";
 import { sessions } from "./paired-sessions.mjs";
 import { startup, verified } from "./paired-start.mjs";
 import { endStores, monitor, summarizeMemory } from "./processes.mjs";
+import { makeUsed, measureUsed } from "./used-cell.mjs";
+import { USED_CASES } from "./used-project.mjs";
 
 function checkWriters(cell) {
   for (const name of ["main", "code", "lint"]) {
@@ -76,7 +78,8 @@ function offline(ctx) {
     }
     for (const ext of ["", "-wal"])
       if (existsSync(join(source, file + ext)))
-        copyFileSync(join(source, file + ext), join(normal, file + ext));
+        // A used store is too large to keep twice.
+        (cell.used ? renameSync : copyFileSync)(join(source, file + ext), join(normal, file + ext));
     cell.integrity[name] = read(normal, name, integrity);
     if (!cell.integrity[name].ok) cell.errors.push(`${name} integrity`);
   }
@@ -108,6 +111,8 @@ export async function offlineImpact(ctx, revisions, invoke = timedPeak) {
 }
 async function measure(ctx) {
   const { o, roots, env, cell, meter } = ctx;
+  if (o["make-used"]) return makeUsed(ctx, o["make-used"], o.used);
+  if (o.used) return measureUsed({ ...ctx, close, offlineImpact });
   if (roots.length === 1) {
     const r = await timed(join(roots[0], "node_modules/.bin/vitest"), ["run"], {
       env,
@@ -186,7 +191,7 @@ export async function pairedCell(o, cell, roots, work, env) {
     cli: scope.bin ? "squeal" : "bin/squeal",
     errors: [],
     clone: idOf(common),
-    cases: cell.name.startsWith("scale-real") ? 10 : 6,
+    cases: o.used ? USED_CASES : cell.name.startsWith("scale-real") ? 10 : 6,
     functions: cell.name.startsWith("scale-real") ? 30 : 0,
   });
   const load = background(process.execPath, [join(import.meta.dirname, "load.mjs"), o.load], {
@@ -221,7 +226,8 @@ export async function pairedCell(o, cell, roots, work, env) {
       }),
     );
     writeFileSync(join(o.out, "cell.json"), JSON.stringify(cell, null, 2));
-    if (cell.closed) rmSync(work, { force: true, recursive: true });
+    // A used leg is over whatever failed, and the next one needs the same path.
+    if (cell.closed || o.used) rmSync(work, { force: true, recursive: true });
   }
   if (cell.errors.length) throw Error(cell.errors.join("; "));
 }

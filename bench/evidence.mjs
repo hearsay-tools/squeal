@@ -1,7 +1,7 @@
 // Read only disposable stores. No sqlite snapshot survives a poll or external wait.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { constants, inflateRawSync } from "node:zlib";
 export const stores = ["store", "code", "lint"];
@@ -245,6 +245,8 @@ function codeProof(db, wt, sources, keys, root) {
 function coverage(db, keys, sources, root) {
   const blobs = new Map(sources);
   for (const [path] of keys) blobs.set(path, blob(readFileSync(join(root, path))));
+  // The used-store project's tests also load lib/: its records must name the bytes there now.
+  for (const path of libPaths(root)) blobs.set(path, blob(readFileSync(join(root, path))));
   const manifest = db.prepare(
     "SELECT record FROM coverage WHERE provider_version=4 AND result_key=?",
   );
@@ -284,6 +286,13 @@ function coverage(db, keys, sources, root) {
   }
   if (covered.size !== sources.size) throw Error("missing coverage sources");
   return { manifests: keys.length, parts };
+}
+function libPaths(root) {
+  const lib = join(root, "lib");
+  if (!statSync(lib, { throwIfNoEntry: false })) return [];
+  return readdirSync(lib, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(root, join(entry.parentPath, entry.name)));
 }
 function decodePart(row, id) {
   if (!row) throw Error(`missing coverage part ${id}`);

@@ -64,12 +64,16 @@ if [[ -n $RUST ]]; then
   umask 077
   (( ${#REFS[@]} <= 1 )) || { echo 'use one TS --ref with --rust' >&2; exit 2; }
 fi
-if [[ -n $RUST || -n $POST_STOP || $PROFILE == oxlint ]]; then
+PROFILED=""
+if [[ -n $RUST || -n $POST_STOP || $PROFILE == oxlint ]]; then PROFILED=1; fi
+# Refused here, before a sandbox is paid for.
+if [[ -n $PROFILED || $CELLS == *used* ]]; then
   node --input-type=module -e '
-    import { profiledCells } from "./bench/run-all.mjs";
-    try { profiledCells(process.argv[1]); }
+    import { chosenCells } from "./bench/run-all.mjs";
+    const [cells, profile, profiled] = process.argv.slice(1);
+    try { chosenCells(cells, { profiled: !!profiled, profile }); }
     catch (e) { console.error(e.message); process.exitCode = 2; }
-  ' -- "$CELLS" || exit 2
+  ' -- "$CELLS" "$PROFILE" "$PROFILED" || exit 2
 fi
 
 # A stuck CLI (including an SSH connect) cannot defeat the polling bound.

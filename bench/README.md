@@ -27,13 +27,49 @@ bench/boat-run.sh --ref ace84ed8f3 --rust . --profile oxlint --cells size-l --st
 
 `--rust [ref]` pairs one committed TS plugin with a committed Rust tree. In this mode `.` means HEAD on both sides. The sandbox builds only the locked release `squeal` (jemalloc). `meta.json` identifies both SHAs, artifacts, installed dependencies, toolchains and calibration. The versions must agree. Rust uses the matching plugin's runner host and drives `squeal start`, `run --all --wait 600000`, `status --json`, `status --wait`, `hook claude-code <name>` and `stop` in each isolated clone. Both legs use `<common>/squeal/`. Rust named waits without per-path lint require separate Oxlint store evidence for the same blob and revision. `--ref` runs without these options keep the original scorecard and cell set.
 
-`--profile default` uses the ordinary project. `--profile oxlint` adds Oxlint 1.90.0 over `src/**` without turning off complexity or coverage. An unscored `debugger;` edit and restoration must produce a real lint failure and recovery before the first session. Profiled cells use fresh copies at one canonical path and private homes. They exclude aged stores, churn and fast-forwards. The pair order reverses with each cell and repetition. Before each pair the driver budgets both legs, including long idle, using the slower of its estimate and observed pair times. A failed or time-limited run returns nonzero and keeps partial evidence. `--attach <id>` retrieves a detached run, including its `PARTIAL` marker and `run.log` on failure.
+`--profile default` uses the ordinary project. `--profile oxlint` adds Oxlint 1.90.0 over `src/**` without turning off complexity or coverage. An unscored `debugger;` edit and restoration must produce a real lint failure and recovery before the first session. Profiled cells use fresh copies at one canonical path and private homes. They exclude aged stores, churn and fast-forwards; `used-store` below is the one large store a pair runs on. The pair order reverses with each cell and repetition. Before each pair the driver budgets both legs, including long idle, using the slower of its estimate and observed pair times. A failed or time-limited run returns nonzero and keeps partial evidence. `--attach <id>` retrieves a detached run, including its `PARTIAL` marker and `run.log` on failure.
 
 `cell.json` records monotonic startup times in ms. Publication and first matching result are observation intervals from 200 ms store polls, not claimed commit instants. The comparison uses the upper bounds measured from each spawn and the slowest warm join. Peer keys must all come from the cold owner with no local executions. Oxlint preflight follows that proof. `samples.json` records sampled PID lifetimes and simultaneous clone PSS and RSS in bytes, excluding foreground calls. Peaks are sampled lower bounds. A missing rollup makes that observation unknown. Averages use known samples and record gaps. A process entirely between 100 ms ticks can be missed. Per-root memory divides the simultaneous total by the number of worktrees.
 
 For Rust startup only, `cell.json` records `startup[i].statsBusy` per worktree that entered settlement. This counts canonical Busy replies to passive Stats polls, including a refusal at bootstrap or on the second read, even if the leg fails. It is not a readiness count. Only a Busy from the already pinned Ready server permits one more tag 7 read on the same endpoint. Both reads share the original 5 s wall and monotonic deadlines, capped by the remaining 300 s settlement window. The owner and every registration must still match. No CLI call is replayed. Other refusals and all non-settle observations stay strict.
 
 `wt-3` automatically keeps the session processes alive for 420 s after the last Stop. `--post-stop-idle` requests this for other profiled cells. The +120 and +420 s records include the boundary sample, preceding interval averages, observed children, passive writer counters and database, WAL and row counts. No refresh runs in those intervals. The Rust leg reads `Stats` on the live clone socket, checking the same server and worktree registrations. Its last sample (`preStop`) precedes the first `squeal stop`; it does not include shutdown writes. Each stop must succeed and the clone and its children must exit. After shutdown the harness checks consistency and integrity on private closed-store copies, then times `impact --json` there, excluding copying. No `reach` fallback.
+
+### The used-store cell (row 032-560)
+
+```sh
+bench/boat-run.sh --ref <ts-ref> --rust <rust-ref> --cells used-store --repeat 1
+bench/boat-run.sh --ref <ts-ref> --rust <rust-ref> --cells used-store-small --repeat 1   # harness check, no measurement
+```
+
+Every other paired cell starts on an empty store, which stays under 30 MB. On 2026-12-23 a Rust beta that had passed them refused hooks and held one lock for 20 s on the store of a real repository (5.4 GB, about 90 worktrees). `used-store` starts both backends on a store of that size. It is opt-in: only by name or `@used`, only with `--rust` or `--post-stop-idle`, and only in the default profile. `used-store-small` runs the same steps on 60 test files and 3 made worktrees, to check the harness.
+
+**The project** has 2,550 test files of 17 cases: 45,900 checks in a worktree. The cases cost almost no CPU. The tests load and read about 1,300 files under `lib/` (`used-project.mjs`), so the large rows are Squeal's own recording of a real run. Two test files ask for a Windows path and for files inside a nested `.git`, as a test that fakes another system does.
+
+**The store** is made once per run, at the path both legs use:
+
+1. The TS plugin, which stands for the stable release, runs the whole project in `wt0` and stops.
+2. `used-store.mjs` adds the history to the closed files. The made rows are 90 worktrees whose folders are gone, 80 older keys for each test file with their results and coverage, and 400 CI imports with their identities and rekeys. They are the same for the same seed, time and input store. The generator never changes a row of `wt0`, nor a row that decides a key or a selection: a made name there would change what each backend must run.
+3. Each leg copies that store into its own clone.
+
+| Per store | A real repository, 2026-12-23 | `used-store` |
+|---|---|---|
+| `store.sqlite`, `code.sqlite` | 5.4 GB, 2 GB | 5.0 GB, 2.2 GB |
+| worktrees, all but one gone | about 90 | 91 |
+| `known_states`, `state_born` | 3.4 M each, up to 45,800 per worktree | 3.47 M each, up to 45,900 |
+| `test_file_keys`, `file_hashes` | 190,000, 480,000 | 193,035, 487,602 |
+| `results`, `runs` | 3.7 M, 22,000 | 3.72 M, 20,413 |
+| `imports`, `import_files`, `import_rekeys` | 815, 917,000, 686,000 | 815, 921,060, 717,764 |
+| `test_files.closure_paths` | 77 MB, about 30 KB each | 82 MB, 32 KB each |
+| `observed.*`, `observedModules.*`, `observedDirect.*` | 9, 29, 3 MB | 8.9, 29.6, 2.9 MB |
+
+**A leg** starts the backend in `wt0`, which the store knows, asks for a first session message about once a second, requests a full run, then does the same in `wt1`, which is new to the store, and runs the scripted sessions in both. A daemon asks for a prune once an hour and would delete the rows of worktrees whose folders are gone, so the harness marks the store as pruned just now, as a store in daily use is.
+
+**Correctness** is the pair's own check, with one rule changed: `wt1` may run test files itself instead of taking every result from `wt0`. A rerun is allowed and counted. A missing or wrong result, a key that differs from the made store's or from the other leg's, or a missed alert is not. Long steps have their own time limits (`LIMITS` in `used-cell.mjs`).
+
+**A failed leg is a result.** A step that fails is recorded with its reason, the next steps still run, and the other leg runs as well. The scorecard's "Used store" section has both legs side by side also then, and `scores.json` has the same numbers under `used`: the store before the start, the first message in each worktree, the longest store lock and the locks over 250 ms, the hooks that were silent where the scenario expects text, the refused hooks, and edit to result and to alert with the longest and the number that never came. Locks are counted twice: by the backend itself, and by `lock-watch.mjs`, which reads the kernel's lock table every 20 ms and still works when a daemon cannot answer. Holds with a gap shorter than that read as one.
+
+Not covered: the stable release writing to the store again after the beta (mixed use), the prune and the daily integrity check of such a store, more than two active worktrees, Oxlint, and a file scattered by weeks of deletes.
 
 Compare only complete, correct pairs with matching edits, keys and work. The table uses the existing limits where a common measure exists, not a pooled legacy score. TS store execution time and Rust busy retries are different diagnostics. `scores.json` keeps missing samples null and late observations as `late`. The raw session JSONL, snapshots, pre-stop counters, impact report and errors remain evidence even when a score is withheld.
 
@@ -57,7 +93,8 @@ bench/boat-run.sh --ref squeal--v0.1.579 --ref .                       # stage 2
 | `@ff` | ff, ff-known, ff-ci, ff-load50, ff-rebase | fast-forwards, pulls and rebases from the base branch (issue 261) |
 | `@size`, `@worktrees`, `@load` | one axis each, with ref | how one factor scales |
 | `@scale` | size-l, scale-real | `status` and store reads at a real repository's check and function counts (opt-in) |
-| `@all` | every cell except the opt-in `scale-real` | the default |
+| `@used` | used-store | a paired run on a real repository's store size (opt-in, see "The used-store cell") |
+| `@all` | every cell except the opt-in ones: `scale-real`, `used-store`, `used-store-small` | the default |
 
 A paired run repeats each cell 3 times per version unless `--repeat` says otherwise (row 025-27): one run per version cannot tell a change from run-to-run noise. On 2026-11-27 three `wt-3` runs of 0.1.640 in one sandbox gave a PreToolUse p95 of 116 to 157 ms and a longest hook write wait of 9 to 194 ms (`research/probes/hook-slowdown/bench/wt3/` in spec 025). A paired cell takes about 35 minutes per run and version (about 45 with an aged store), so the default three runs take three times as long as one. "Moved" means a change the comparison does not mark **noise** (see "The comparison" below). `--steps 12` halves the sessions for a rough first look; `--repeat 1` keeps one run per version. The groups live in `run-all.mjs` (`GROUPS`).
 
@@ -122,6 +159,8 @@ The benchmark varies one factor at a time from the reference cell, and adds one 
 | ff-load50 | 500 | 1 | 50% (the cold fast-forward on a half-busy machine) |
 | ff-rebase | 500 | 1 | 0% (the agent commits its edits and rebases instead) |
 | scale-real | 2000 | 1 | 0% (10 cases and 30 helper functions per file: 20,000 checks, about 62,000 functions; opt-in) |
+| used-store | 2550 | 2 | 0% (17 cases per file, on a 5 GB store with 90 more worktrees; paired runs only; opt-in) |
+| used-store-small | 60 | 2 | 0% (the same steps on a small store, to check the harness; opt-in) |
 
 `scale-real` stands for a real repository's size: Squeal's own repository has about 20,000 checks. Its synthetic project has 2,000 test files of 10 cases (about 300 CPU-seconds for a full run) and 30 helper functions per module, so the store and `status` read at that scale. It is not part of a plain run or `@all`: name it (`--cells scale-real`) or its group (`--cells @scale`, with `size-l` beside it to compare).
 
@@ -264,6 +303,8 @@ Agreed with the human on 2026-11-20 (paired runs the same day); `docs/process.md
 | `session.mjs` | One scripted agent session |
 | `gen-project.mjs` | The synthetic project |
 | `age-store.mjs` | Adds a week of history to a store, for the store cells |
+| `used-project.mjs`, `used-store.mjs`, `used-rows.mjs`, `used-imports.mjs` | The used-store cell's project and its made history |
+| `used-cell.mjs`, `lock-watch.mjs`, `used-report.mjs` | The used-store cell's steps, its view of the store locks, and its scorecard section |
 | `load.mjs` | Ambient CPU load |
 | `summarize.mjs` | `scorecard.md` and `scores.json` from a results directory; the limits and the score live here |
 | `compare.mjs` | The scorecard's comparison of paired or repeated runs: ranges and the noise mark |

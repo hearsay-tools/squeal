@@ -21,7 +21,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { backendOptions, sessionPath, statusCommand, validate } from "./bridge.mjs";
+import {
+  backendOptions,
+  hookCommand,
+  hookText,
+  sessionPath,
+  statusCommand,
+  validate,
+} from "./bridge.mjs";
 import { blob, idOf, lintRows, read } from "./evidence.mjs";
 import { rng, sleep, timed } from "./lib.mjs";
 import { GROUP, parentOf } from "./module-tree.mjs";
@@ -67,12 +74,6 @@ const record = (row) =>
   appendFileSync(o.out, `${JSON.stringify({ t: Date.now(), session: sessionId, ...row })}\n`);
 
 function hook(name, payload, ifSqueal = false) {
-  const args = [
-    ...(ifSqueal ? ["--if-squeal"] : []),
-    NODE,
-    "--disable-warning=ExperimentalWarning",
-    join(plugin, "dist", `${name}.mjs`),
-  ];
   const input = JSON.stringify({
     session_id: sessionId,
     transcript_path: join(env.TMPDIR ?? "/tmp", `${sessionId}.jsonl`),
@@ -80,24 +81,9 @@ function hook(name, payload, ifSqueal = false) {
     permission_mode: "default",
     ...payload,
   });
-  const [cmd, ...argv] =
-    o.backend === "rust"
-      ? [o["squeal-bin"], "hook", "claude-code", name]
-      : [join(plugin, "hooks/run"), ...args];
+  const [cmd, ...argv] = hookCommand(o, name, ifSqueal);
   return timed(cmd, argv, { input, env, cwd: root, timeoutMs: 30_000 }).then((r) => {
-    let text = null;
-    if (r.stdout.trim() !== "") {
-      try {
-        const j = JSON.parse(r.stdout);
-        text =
-          j.hookSpecificOutput?.additionalContext ??
-          j.hookSpecificOutput?.permissionDecisionReason ??
-          j.reason ??
-          null;
-      } catch {
-        text = r.stdout;
-      }
-    }
+    const text = hookText(r.stdout);
     record({
       kind: "hook",
       hook: name,

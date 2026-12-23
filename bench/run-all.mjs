@@ -1,5 +1,13 @@
 #!/usr/bin/env node
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { cpus, freemem, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +22,8 @@ import { parseArgs } from "node:util";
 import { buildPair, pairBudget } from "./build-pair.mjs";
 import { assertSupported, dependencies, timed } from "./lib.mjs";
 import { calibrate } from "./machine.mjs";
-import { prepareTemplates, recordMachine, runLeg, templateKey } from "./run-leg.mjs";
+import { makeStore, prepareTemplates, recordMachine, runLeg, templateKey } from "./run-leg.mjs";
+import { USED_CASES } from "./used-project.mjs";
 
 export { recordMachine, templateKey };
 export const CELLS = [
@@ -55,9 +64,14 @@ export const CELLS = [
   // (20,000 checks) and 30 helper functions per module (about 62,000 functions). Opt-in: not in
   // @all, only by name or @scale (OPT_IN below); its full run alone is about 300 CPU-seconds.
   { name: "scale-real", files: 2000, worktrees: 1, load: 0, cases: 10, functions: 30 },
+  // Row 032-560: a store with a real repository's history (used-store.mjs), for the TS and Rust
+  // pair; wt0 is known to the store, wt1 is new. Opt-in: only by name or @used. The small one
+  // proves the harness in minutes; its numbers are not a measurement.
+  { name: "used-store", files: 2550, worktrees: 2, load: 0, cases: USED_CASES, used: "full" },
+  { name: "used-store-small", files: 60, worktrees: 2, load: 0, cases: USED_CASES, used: "small" },
 ];
 /** Cells a plain run and `@all` leave out; name them or their group. */
-export const OPT_IN = new Set(["scale-real"]);
+export const OPT_IN = new Set(["scale-real", "used-store", "used-store-small"]);
 
 /**
  * Named groups for `--cells`: `@<group>` stands for its cells, and groups and
@@ -80,6 +94,8 @@ export const GROUPS = {
   scheduler: ["ref", "wt-3", "load-50", "size-l"],
   // Real repository scale (opt-in): size-l's file count, 10 cases and 30 functions per file.
   scale: ["size-l", "scale-real"],
+  // A large used store (opt-in, paired runs only): 5 GB of history made before the cell starts.
+  used: ["used-store"],
   all: [],
 };
 GROUPS.all = CELLS.filter((c) => !OPT_IN.has(c.name)).map((c) => c.name);
@@ -102,6 +118,14 @@ export function selectCells(spec) {
 export function profiledCells(spec) {
   const chosen = selectCells(spec || "ref,wt-3,wt-6");
   for (const c of chosen) assertSupported(c);
+  return chosen;
+}
+/** The cells of a run, or an error for one that this kind of run cannot measure. */
+export function chosenCells(spec, { profiled, profile = "default" }) {
+  const chosen = profiled ? profiledCells(spec) : selectCells(spec);
+  const used = chosen.find((c) => c.used);
+  if (used && (!profiled || profile !== "default"))
+    throw Error(`${used.name} runs only in the default profile with --rust or --post-stop-idle`);
   return chosen;
 }
 /** Runs per cell and version when --repeat is not given: 3 for a paired run (row 025-27), else 1. */
@@ -142,7 +166,7 @@ async function main() {
   const profiled = !!(o.rust || o["post-stop-idle"] || o.profile === "oxlint");
   const out = resolve(o.out);
   mkdirSync(out, { recursive: true });
-  const chosen = profiled ? profiledCells(o.cells) : selectCells(o.cells);
+  const chosen = chosenCells(o.cells, { profiled, profile: o.profile });
   const plugins = descriptors(o, profiled);
   const binaryArgs = o.rust ? buildPair(o, plugins) : [];
   const pairedWork = profiled ? join(mkdtempSync(`${out}-pair-`), "leg") : null;
@@ -154,6 +178,7 @@ async function main() {
   const templates = await prepareTemplates(out, o, meta, log);
   save(out, meta);
   await run({ o, meta, out, plugins, pairedWork, binaryArgs, templates });
+  rmSync(`${out}-made`, { recursive: true, force: true });
   if (meta.partial) writeFileSync(join(out, "PARTIAL"), `${meta.partial}\n`);
   meta.endedAt = new Date().toISOString();
   save(out, meta);
@@ -249,11 +274,21 @@ async function run(ctx) {
         break;
       }
     }
+    if (c.used) {
+      try {
+        await makeStore(ctx, c, log);
+      } catch (error) {
+        meta.partial = error.message;
+        break;
+      }
+    }
     const code = await runLeg(ctx, c, log);
     if (o.rust && i % 2 === 1)
       elapsed.set(c.base, Math.max(Date.now() - start, elapsed.get(c.base) ?? 0));
     save(out, meta);
-    if (meta.format && code !== 0) {
+    // A used-store leg that failed is a result: the other leg still runs, unless the failed one
+    // left its work folder, which the next leg needs. The scorecard reports the failure.
+    if (meta.format && code !== 0 && !(c.used && !existsSync(ctx.pairedWork))) {
       meta.partial = `failed ${c.name} exit ${code}`;
       break;
     }

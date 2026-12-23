@@ -5,6 +5,7 @@ import { checkEvidence, stores } from "./evidence.mjs";
 import { quantile } from "./lib.mjs";
 import { checkSession, editHashes } from "./paired-sessions.mjs";
 import { diagnostic, writeMetrics } from "./paired-writers.mjs";
+import { usedReport } from "./used-report.mjs";
 
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
 function phases(c, plan) {
@@ -74,7 +75,10 @@ function proofStores(c) {
       c.baseline[i].keysHash === c.final[i].keysHash
     )
       throw Error(`wt${i}: no rekey on broad edit`);
-    const errors = [...checkEvidence(c.baseline[i], c, i > 0), ...checkEvidence(c.final[i], c)];
+    const errors = [
+      ...checkEvidence(c.baseline[i], c, i > 0 && !c.used),
+      ...checkEvidence(c.final[i], c),
+    ];
     if (errors.length) throw Error(`wt${i}: ${errors.join(", ")}`);
   }
   if (c.shutdown.length !== c.worktrees || c.shutdown.some((r) => r.code !== 0))
@@ -203,6 +207,8 @@ export function pairedReport(dir, meta, standard, grade) {
       errors.push(e.message);
     }
   }
+  // Before the pair check, which also fails the good leg of a pair whose other leg failed.
+  const used = usedReport(dir, meta, gateFails);
   matchPairs(meta, legs, gateFails);
   const failed =
     !meta.cells.length || Object.values(gateFails).some((e) => e.length) || !!meta.partial;
@@ -225,6 +231,7 @@ export function pairedReport(dir, meta, standard, grade) {
       values[name].score = score;
     }
   }
+  lines.push(...used.lines);
   lines.push(...pairedComparison(meta, values, gateFails), "", "## Diagnostics (not compared)", "");
   for (const [name, d] of Object.entries(diagnostics))
     lines.push(`- ${name}: ${JSON.stringify(d)}`);
@@ -236,6 +243,7 @@ export function pairedReport(dir, meta, standard, grade) {
     scores,
     values,
     diagnostics,
+    ...(used.legs && { used: used.legs }),
   };
   writeFileSync(
     join(dir, "scores.json"),

@@ -1,4 +1,5 @@
 // Both legs use the shipping CLI. Only passive clone telemetry uses the socket.
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { idOf } from "./evidence.mjs";
@@ -24,6 +25,32 @@ export function sessionPath(node, path) {
     ? path
     : [dirname(node), path].filter(Boolean).join(delimiter);
 }
+/** One plugin hook as Claude Code calls it, for either backend: `[cmd, ...args]`. */
+export function hookCommand(o, name, ifSqueal = false) {
+  if (o.backend === "rust") return [o["squeal-bin"], "hook", "claude-code", name];
+  return [
+    join(o.plugin, "hooks/run"),
+    ...(ifSqueal ? ["--if-squeal"] : []),
+    process.execPath,
+    "--disable-warning=ExperimentalWarning",
+    join(o.plugin, "dist", `${name}.mjs`),
+  ];
+}
+/** The text a hook's stdout gives the agent, null for none. */
+export function hookText(stdout) {
+  if (stdout.trim() === "") return null;
+  try {
+    const j = JSON.parse(stdout);
+    return (
+      j.hookSpecificOutput?.additionalContext ??
+      j.hookSpecificOutput?.permissionDecisionReason ??
+      j.reason ??
+      null
+    );
+  } catch {
+    return stdout;
+  }
+}
 export function statusCommand(o, args) {
   const cli = o.backend === "rust" ? [o["squeal-bin"]] : squealCommand(o.plugin, process.execPath);
   return [...cli, "status", ...args];
@@ -41,7 +68,7 @@ export function driver(o, anchor, env, invoke = timed, observe = liveStats) {
   const version = JSON.parse(readFileSync(join(o.plugin, "package.json"))).version;
   const pins = { clone: idOf(common), common, runtime: env.XDG_RUNTIME_DIR, version };
   const registrations = new Map();
-  const run = (root, args) => invoke(bin, args, { cwd: root, env, timeoutMs: 720000 });
+  const run = (root, args, timeoutMs = 720000) => invoke(bin, args, { cwd: root, env, timeoutMs });
   let settlePid;
   async function stats(poll) {
     if (!rust) return null;
@@ -77,7 +104,23 @@ export function driver(o, anchor, env, invoke = timed, observe = liveStats) {
       }
       return result;
     },
-    full: () => run(anchor, ["run", "--all", "--wait", "600000"]),
+    full: (ms = 600000) => run(anchor, ["run", "--all", "--wait", String(ms)], ms + 120000),
+    /** A session that starts and, once answered, ends: `{ ms, code, stderr, text }` of the start. */
+    async sessionStart(root) {
+      const session = { session_id: randomUUID(), cwd: root, permission_mode: "default" };
+      const hook = (name, payload) => {
+        const [cmd, ...args] = hookCommand(o, name);
+        return invoke(cmd, args, {
+          input: JSON.stringify({ ...session, ...payload }),
+          env: { ...env, CLAUDE_PLUGIN_ROOT: o.plugin, CLAUDE_PROJECT_DIR: root },
+          cwd: root,
+          timeoutMs: 30000,
+        });
+      };
+      const r = await hook("session-start", { hook_event_name: "SessionStart", source: "startup" });
+      await hook("session-end", { hook_event_name: "SessionEnd", reason: "other" });
+      return { ms: r.ms, code: r.code, stderr: r.stderr, text: hookText(r.stdout) };
+    },
     async status(root, poll) {
       const [cmd, ...args] = statusCommand(o, ["--json"]);
       const r = await invoke(cmd, args, { cwd: root, env, timeoutMs: 60000 });
