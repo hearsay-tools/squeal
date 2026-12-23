@@ -202,7 +202,7 @@ impl Flight {
             if let Host::Routed(r) = self.owned.as_ref().unwrap_or_else(|| &hosts[self.part]) {
                 // Release the raw fallback even without a cut. A routed stop
                 // flag alone does not prove delivery to the local JS adapter.
-                let delivery = r.handoff();
+                let delivery = r.handoff(&self.run);
                 if let (Some(cut), Some(delivered)) = (&mut self.cut, delivery) {
                     cut.delivered = delivered;
                 }
@@ -228,7 +228,7 @@ impl Flight {
             self.report = Some(report);
         }
         if let Some(Host::Routed(r)) = self.owned.as_ref().or_else(|| hosts.get(self.part)) {
-            if let Some(report) = r.retire() {
+            if let Some(report) = r.retire(&self.run) {
                 self.report.get_or_insert(report);
             }
             // Loss skips remote::provenance. As on normal handoff, the

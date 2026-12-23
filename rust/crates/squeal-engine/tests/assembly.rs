@@ -285,11 +285,13 @@ fn separate_tiers_cannot_learn_one_anothers_graphs() {
     let t = Scratch::new("logs");
     t.write("other.test.mjs", "import test from 'node:test';import fs from 'node:fs';test('other',()=>{if(!fs)throw Error()})");
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
-    let a = result(&mut e, 0);
+    // Two backlog slots run at once and end in either order.
+    let mut both = [result(&mut e, 0), result(&mut e, 0)];
+    both.sort_by(|a, b| a.files[0].file.path.cmp(&b.files[0].file.path));
+    let [a, b] = both;
     assert_eq!(a.files.len(), 1);
     assert_eq!(a.files[0].file.path, "a.test.mjs");
     assert_eq!(a.files[0].decision, Decision::Accepted);
-    let b = result(&mut e, 0);
     assert_eq!(b.files[0].file.path, "other.test.mjs");
     assert_eq!(b.files[0].decision, Decision::Accepted);
     let key = b.files[0].key.clone();
