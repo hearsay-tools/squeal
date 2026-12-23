@@ -61,6 +61,11 @@ impl WorktreeEngine {
                 }
             }
         }
+        for &id in &self.grown {
+            if let Some(part) = self.cache.get_mut(&self.inventory.part(id)) {
+                part.closures.remove(&self.inventory.file(&self.ledger, id));
+            }
+        }
         self.regrown = true;
     }
 

@@ -46,6 +46,8 @@ pub struct Keying {
     declared: BTreeSet<PathId>,
     extras: BTreeSet<PathId>,
     waiting: Option<u64>,
+    /// Every listing `waiting` asked for is one that only a run has read.
+    read_only: bool,
     observed: Observed,
 }
 
@@ -107,6 +109,12 @@ impl Keying {
             .is_some_and(|reads| reads.paths.contains(&path))
     }
 
+    /// The first look at a directory that only a run has read says nothing
+    /// about a walk or a list of files made before it (032-525).
+    pub fn awaits_reads(&self, ledger: &Ledger) -> bool {
+        self.waiting == Some(ledger.epoch()) && self.read_only
+    }
+
     /// Retire the last selection on host loss, policy replacement or failed reads.
     pub fn invalidate(&mut self) {
         self.live = Arc::new(());
@@ -136,6 +144,7 @@ impl Keying {
         let plan = Plan::new(ledger, listing, read, &mut self.observed)?;
         let mut extras = BTreeSet::new();
         let mut unobserved = false;
+        let mut read_only = true;
         let declared = plan.policy.members(ledger)?;
         for name in plan.inputs() {
             if name != ".git" && name.split('/').any(|p| p == ".git") {
@@ -143,8 +152,9 @@ impl Keying {
             }
             if name.ends_with('/') {
                 // What a tree reaches is observed as long as it is there.
-                if !listing.followed(ledger, name) {
-                    unobserved |= listing.name(ledger, name)?;
+                if !listing.followed(ledger, name) && listing.name(ledger, name)? {
+                    unobserved = true;
+                    read_only &= !plan.named.contains(name);
                 }
             } else if name != ".git" {
                 extras.insert(ledger.intern(name.as_bytes())?);
@@ -158,6 +168,7 @@ impl Keying {
             self.declared = declared;
             self.extras = extras;
             self.waiting = Some(ledger.epoch());
+            self.read_only = read_only;
             return Ok(None);
         }
         self.waiting = None;

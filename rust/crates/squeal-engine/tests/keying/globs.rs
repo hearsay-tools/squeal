@@ -172,3 +172,48 @@ fn runtime_expansion_delta_excludes_reports_peer_markers_and_module_globs() {
         ["glob/", "glob/child/"]
     );
 }
+
+/// 032-525: a walk is as old as the scan that made it. A directory it names
+/// must have been observed before that scan, so its first look starts over.
+#[test]
+fn only_a_directory_that_nothing_but_a_run_names_leaves_the_walks_alone() {
+    let globs = || {
+        Some(vec![ModuleGlobs {
+            path: "module".into(),
+            directories: vec!["data".into()],
+            recursive: vec![],
+        }])
+    };
+    for (walked, startup, alone) in [
+        (false, "", true),
+        (true, "", false),
+        (false, "data/", false),
+    ] {
+        let mut t = Fixture::new();
+        t.write("data/file", "x");
+        t.add("a", &["module"]);
+        t.index();
+        assert!(!t.keying.awaits_reads(&t.ledger));
+        let read = object! {
+            "testFile"=>file("a").json(), "paths"=>array![], "directories"=>array!["data"]
+        };
+        let report = object! {"observed"=>array![read]};
+        t.keying.learn(&mut t.ledger, &report).unwrap();
+        if walked {
+            t.closures[0].globs = globs();
+        }
+        if !startup.is_empty() {
+            t.environments[0].runner.files.push(startup.into());
+        }
+        assert!(t.refresh().unwrap().is_none());
+        assert_eq!(t.keying.awaits_reads(&t.ledger), alone);
+        let pass = t.stage();
+        assert_eq!(pass.moved(), ["data/"]);
+        assert!(pass.first_seen());
+        t.accept(pass);
+        assert!(t.refresh().unwrap().is_some());
+        assert!(!t.keying.awaits_reads(&t.ledger));
+        t.write("data/more", "y");
+        assert!(!t.stage().first_seen());
+    }
+}

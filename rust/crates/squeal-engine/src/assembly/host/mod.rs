@@ -147,6 +147,12 @@ impl Host {
             Self::Pytest(w) | Self::Process(w) | Self::Container(w) => !w.finished(),
         }
     }
+    /// Its publication holds without asking a native graph, once compared.
+    pub fn comparable(&self) -> bool {
+        (matches!(self, Self::Js(_)) || matches!(self, Self::Routed(r) if r.native.is_none()))
+            && self.healthy()
+            && self.omitted() == 0
+    }
     pub fn omitted(&self) -> i64 {
         match self {
             Self::Routed(h) => h.omitted.load(Ordering::Acquire),

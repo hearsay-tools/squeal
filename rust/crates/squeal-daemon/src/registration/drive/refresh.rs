@@ -1,5 +1,4 @@
 use super::*;
-use squeal_engine::assembly::Standing;
 impl Driver {
     // Copy explicit file detail *before* the final forced snapshot, never
     // between checking the peer stamp and handing back the observation.
@@ -49,13 +48,13 @@ impl Driver {
         // result ack. Even a ready inventory here is intermediate. A hook
         // still has the publication from before that report to compare.
         let mut stands = false;
-        if c.running && !c.executing {
-            match c.standing {
-                Standing::Yes if call.command.hook() => stands = true,
-                Standing::Soon if call.command.hook() => return Ok(false),
-                _ if refresh.flight_withdrawals.is_some() => return Ok(false),
-                _ => (),
+        match c.standing {
+            Standing::Yes if call.command.hook() => stands = true,
+            Standing::Soon if call.command.hook() => return Ok(false),
+            _ if c.running && !c.executing && refresh.flight_withdrawals.is_some() => {
+                return Ok(false);
             }
+            _ => (),
         }
         if !(c.ready || stands) || c.quiet {
             if self.listing_failed(j, refresh.failures_due) {

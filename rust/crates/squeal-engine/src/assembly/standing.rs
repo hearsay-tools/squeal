@@ -6,11 +6,14 @@
 //! until something moves it. A hook compares it with the disk, as it does
 //! while the tests execute, and does not wait for its replacement. The files
 //! of the finished run stay `Running` throughout.
+//!
+//! The same holds when another worktree's run extends the inputs of some
+//! files. Those have no key until the next publication; the others keep theirs.
 use super::*;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Standing {
-    /// No finished routed run, or its publication is in doubt.
+    /// Nothing but the ordinary listing is due, or its publication is in doubt.
     No,
     /// The next step or two decide: the run's own result, or a new pass.
     Soon,
@@ -20,10 +23,16 @@ pub enum Standing {
 
 impl WorktreeEngine {
     pub(super) fn standing(&self) -> Standing {
-        let Some(f) = self.flight.as_ref().filter(|f| f.routed && !f.active()) else {
-            return Standing::No;
+        let routed = self.hosts.iter().all(|h| matches!(h, Host::Routed(_)));
+        let executing = self.flight.as_ref().is_some_and(Flight::active);
+        let ended = self.flight.as_ref().filter(|f| !f.active());
+        let due = match ended {
+            Some(f) => f.routed,
+            // A local lane lists again within one batch. Not beside its tests.
+            None => !self.grown.is_empty() && (executing || routed),
         };
-        if self.stands != Some(self.withdrawals)
+        if !due
+            || self.stands != Some(self.withdrawals)
             || self.sibling.is_some()
             || self.state == State::Quiet
             || self.problem.is_some()
@@ -37,21 +46,20 @@ impl WorktreeEngine {
             || !self.affected.is_empty()
             || self.hosts.len() != self.config.hosts.len()
             // Only a native graph needs its producer asked before a verdict.
-            || !self.hosts.iter().all(|h| {
-                (matches!(h, Host::Js(_))
-                    || matches!(h, Host::Routed(r) if r.native.is_none()))
-                    && h.healthy()
-                    && h.omitted() == 0
-            })
+            || !self.hosts.iter().all(Host::comparable)
         {
             return Standing::No;
         }
         // What the run read can be an input of every file. Learn it first.
-        let read = f.learned.is_none()
-            && f.report.as_ref().is_some_and(|v| {
-                v.get("observed").is_some() || v.get("environmentObserved").is_some()
-            });
-        let listing = matches!(self.state, State::Discover | State::Fence | State::Key);
+        let read = ended.is_some_and(|f| {
+            f.learned.is_none()
+                && f.report.as_ref().is_some_and(|v| {
+                    v.get("observed").is_some() || v.get("environmentObserved").is_some()
+                })
+        });
+        // A lane that runs tests is not asked for its list before they end.
+        let listing = matches!(self.state, State::Discover | State::Fence | State::Key)
+            || executing && self.state == State::Dirty;
         if listing
             && !read
             && !self.reconciling

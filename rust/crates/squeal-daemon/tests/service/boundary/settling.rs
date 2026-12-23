@@ -4,7 +4,7 @@
 use super::*;
 
 #[path = "settling_tree.rs"]
-mod tree;
+pub mod tree;
 use tree::*;
 
 #[test]
@@ -99,13 +99,8 @@ fn the_old_failure_of_the_finished_run_itself_is_not_told() {
     t.edit(&f, "a.test.mjs", "broken", "fail");
     fs::write(t.home.join("fails"), "").unwrap();
     t.hold("testFiles");
-    let force = Request::Explicit {
-        root: t.root.clone(),
-        registration: t.id.clone(),
-        action: crate::socket::Explicit::Force(vec![TestFileRef::new("app", "a.test.mjs")]),
-    };
     let before = t.held("testFiles");
-    f.service.dispatch(force, end()).unwrap();
+    t.force(&f, "a.test.mjs");
     wait(|| t.held("testFiles") > before);
     t.untold(&f);
     t.release("testFiles");
@@ -118,24 +113,7 @@ fn the_old_failure_of_the_finished_run_itself_is_not_told() {
 #[ignore = "requires paired Node executables"]
 fn a_second_worktree_gets_its_own_news_only() {
     let (f, first) = start(peer_config());
-    let root = first.root.parent().unwrap().join("peer");
-    repo::git(
-        &first.root,
-        &["worktree", "add", "-q", "--detach", "../peer"],
-    );
-    files(&root);
-    let mut s = f.settings.clone();
-    s.root = root.clone();
-    let home = root.parent().unwrap().join("peer-lane");
-    lane(&mut s, home.clone(), peer_config());
-    let reply = f.service.register(s, None, end()).unwrap();
-    let second = Tree {
-        root,
-        home,
-        id: reply["registration"].as_str().unwrap().into(),
-        session: "peer".into(),
-    };
-    second.introduce(&f);
+    let second = first.second(&f);
     first.edit(&f, "a.test.mjs", "broken", "fail");
     second.request(&f, "b.test.mjs");
     second.settled(&f, "b.test.mjs", "pass");

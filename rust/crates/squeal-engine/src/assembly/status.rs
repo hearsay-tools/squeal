@@ -190,6 +190,8 @@ pub struct FileDetailView<'a> {
     pub owner: Option<&'a squeal_policy::ResolvedGroup>,
     pub tier: Option<squeal_scheduler::Kind>,
     pub keyed: bool,
+    /// Another worktree's run extended its inputs since this publication.
+    pub grown: bool,
     pub dependencies: &'a str,
     pub runtime: &'a str,
     pub view: Option<&'a str>,
@@ -273,6 +275,7 @@ impl<'a> StatusView<'a> {
                 owner: group,
                 tier: tier.map(|t| t.kind),
                 keyed,
+                grown: self.stands && e.grown.contains(&id),
                 dependencies: &key.dependencies,
                 runtime: &key.runtime,
                 view: key.view.as_deref(),
@@ -292,6 +295,7 @@ impl<'a> StatusView<'a> {
             let keyed = control.ready
                 && e.inventory.incomplete(id).is_none()
                 && !control.quiet
+                && !(stands && e.grown.contains(&id))
                 && (stands || e.inventory.index.as_ref().unwrap().fresh(&e.ledger))
                 && (e.tentative_inventory()
                     || key.unmade.is_empty()

@@ -17,7 +17,7 @@ use super::*;
 use crate::journal::Progress;
 use crate::socket::Explicit;
 use handle::{Call, Command, Counters, Response};
-use squeal_engine::assembly::WorktreeEngine;
+use squeal_engine::assembly::{Standing, WorktreeEngine};
 use std::sync::mpsc::RecvTimeoutError;
 
 #[derive(Default)]
@@ -275,7 +275,10 @@ impl Driver {
             Command::Status | Command::Inspect => Ok(self.snapshot(e, pool, &call)),
             // A published comparison must not acquire readiness by stepping
             // past an intervening withdrawal or pending journal write.
-            Command::Confirm { pin_idle: true } if !e.control().ready || e.control().quiet => {
+            Command::Confirm { pin_idle: true }
+                if !(e.control().ready || e.control().standing == Standing::Yes)
+                    || e.control().quiet =>
+            {
                 Err(io::ErrorKind::WouldBlock.into())
             }
             Command::Checkpoint(_)
@@ -314,7 +317,10 @@ impl Driver {
                 let listing = matches!(call.command, Command::Fresh | Command::Refresh(_))
                     && e.can_join_discovery();
                 // Beside a flight a hook still refuses at once.
-                let joined = listing && flight_withdrawals.is_some() && !c.running;
+                let joined = listing
+                    && flight_withdrawals.is_some()
+                    && !c.running
+                    && c.standing == Standing::No;
                 let join_listing = listing && flight_withdrawals.is_none();
                 let try_confirm = routed_status
                     || join_listing

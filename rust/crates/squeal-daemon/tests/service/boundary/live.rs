@@ -268,5 +268,8 @@ mod post_edit;
 #[path = "settling.rs"]
 mod settling;
 
+#[path = "growth.rs"]
+mod growth;
+
 #[path = "reread.rs"]
 mod reread;

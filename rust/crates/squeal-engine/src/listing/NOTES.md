@@ -13,6 +13,8 @@
   HEAD, dirty state and conflicts. `Pass::revision()` borrows the `Staged`
   writer input. `Pass::moved()` gives affected registered listing paths in
   UTF-16 order. Process these even if `revision().number()` is `None`.
+  A first look is in `moved()` too. In `State::Key` it does not discard the
+  scan if only runs read those directories (`Keying::awaits_reads`, 032-525).
 - Keep one outstanding pass. Do not register more inputs or advance the ledger
   under it. After atomic writer success, `listing.accept(&mut ledger, pass)?`
   publishes the ledger and views together. It rejects stale or foreign passes.

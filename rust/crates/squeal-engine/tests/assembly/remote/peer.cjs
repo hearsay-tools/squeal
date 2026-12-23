@@ -164,9 +164,7 @@ function run(a, reply, log, id) {
   // `notRepo`: these files fail on the destination as outside Git (032-386).
   const notGit = "fatal: not a git repository (or any of the parent directories): .git";
   const outside = (path) => side === "there" && (config.notRepo ?? []).includes(path);
-  // 032-525: these paths fail, for as long as the file `fails` names them.
-  const failing = fs.existsSync("fails") ? fs.readFileSync("fails", "utf8").split("\n") : [];
-  const fails = (path) => side === "there" && failing.includes(path);
+  const fails = failing();
   const results = files.map(({ path }) => ({
     check: { kind: "test", project, testPath: path, fullName: "works" },
     outcome:
@@ -195,10 +193,7 @@ function run(a, reply, log, id) {
   // 032-523: every file lists these directories.
   for (const testFile of config.list ? files : [])
     observed.push({ testFile, paths: [], ...config.list });
-  // 032-525: what the lane's runner read before any test file.
-  const environmentObserved = fs.existsSync("startup")
-    ? [{ project: files[0].project, paths: [fs.readFileSync("startup", "utf8")] }]
-    : undefined;
+  observed.push(...reads(files));
   const record = require("node:zlib")
     .deflateRawSync(
       JSON.stringify({
@@ -218,10 +213,29 @@ function run(a, reply, log, id) {
     failure: null,
     proof,
     observed,
-    environmentObserved,
+    environmentObserved: startup(files),
     unsynced,
     coverage,
   });
+}
+
+// 032-525: files that steer one lane's later runs. `fails` names the paths that
+// fail, `reads` maps a test file to the row its run reports, and `startup` is
+// what the runner read before any test file.
+const steer = (name, missing) => (fs.existsSync(name) ? fs.readFileSync(name, "utf8") : missing);
+function failing() {
+  const paths = steer("fails", "").split("\n");
+  return (path) => side === "there" && paths.includes(path);
+}
+function reads(files) {
+  const rows = JSON.parse(steer("reads", "{}"));
+  return files
+    .filter((testFile) => rows[testFile.path])
+    .map((testFile) => ({ testFile, paths: [], directories: [], ...rows[testFile.path] }));
+}
+function startup(files) {
+  const path = steer("startup", "");
+  return path ? [{ project: files[0].project, paths: [path] }] : undefined;
 }
 
 // 032-371: the local launch starts with `start`; a destination is set up

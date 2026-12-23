@@ -186,11 +186,6 @@ impl Keying {
         Ok(())
     }
 
-    /// Startup sets only grow, so an equal count is the same set.
-    pub(crate) fn startup_inputs(&self) -> usize {
-        self.observed.startup.values().map(BTreeSet::len).sum()
-    }
-
     /// Local growth since seed or inventory ack. Resolve before leaving this registration.
     pub fn glob_delta(&self, ledger: &Ledger) -> io::Result<Vec<GlobListings>> {
         let mut rows = vec![];
@@ -266,6 +261,20 @@ impl Observed {
     }
 }
 
+/// What a merge added to the selected projects.
+#[derive(Default)]
+pub(crate) struct Growth {
+    /// A startup read or a module's listing: an input of any file.
+    pub shared: bool,
+    /// Reads of these test files, each an input of that file's key alone.
+    pub files: Vec<Id>,
+}
+impl Growth {
+    pub fn any(&self) -> bool {
+        self.shared || !self.files.is_empty()
+    }
+}
+
 fn grow<T: Ord>(set: &mut BTreeSet<T>, additions: BTreeSet<T>) -> bool {
     let before = set.len();
     set.extend(additions);
@@ -273,13 +282,14 @@ fn grow<T: Ord>(set: &mut BTreeSet<T>, additions: BTreeSet<T>) -> bool {
 }
 
 impl Keying {
+    /// The caller retires the live selection if the growth reaches it.
     pub(crate) fn merge_shared(
         &mut self,
         ledger: &mut Ledger,
         selected: impl Fn(&str) -> bool,
         report: Option<&Value>,
         globs: &[GlobListings],
-    ) -> io::Result<bool> {
+    ) -> io::Result<Growth> {
         // Parse with the seed readers on this ledger. A bad last row may intern
         // names, but cannot leave a partial union or retire a live selection.
         let mut incoming = Self::default();
@@ -289,30 +299,29 @@ impl Keying {
         incoming.seed_globs(ledger, globs)?;
         // A later config can select any project. Union every row, but retire
         // only a selection whose project grew (including uncertain membership).
-        let mut invalidate = false;
+        let mut growth = Growth::default();
         for (project, paths) in incoming.observed.startup {
             let local = selected(&project);
             let held = self.observed.startup.entry(project).or_default();
-            invalidate |= grow(held, paths) && local;
+            growth.shared |= grow(held, paths) && local;
         }
         for (file, reads) in incoming.observed.files {
             let local = selected(&file.0);
-            let held = self.observed.files.entry(file).or_default();
+            let held = self.observed.files.entry(file.clone()).or_default();
             let mut grew = grow(&mut held.paths, reads.paths);
             grew |= grow(&mut held.modules, reads.modules);
             grew |= grow(&mut held.directories.named, reads.directories.named);
             grew |= grow(&mut held.directories.recursive, reads.directories.recursive);
-            invalidate |= grew && local;
+            if grew && local {
+                growth.files.push(file);
+            }
         }
         for (id, module) in incoming.observed.globs {
             // Persisted markers aren't local discoveries. Preserve pending deltas.
             let local = selected(&id.0);
             let held = self.observed.globs.entry(id).or_default();
-            invalidate |= grow(&mut held.dirs.named, module.dirs.named) && local;
+            growth.shared |= grow(&mut held.dirs.named, module.dirs.named) && local;
         }
-        if invalidate {
-            self.invalidate();
-        }
-        Ok(invalidate)
+        Ok(growth)
     }
 }

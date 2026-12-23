@@ -5,6 +5,7 @@ mod shared;
 mod walks;
 pub(crate) mod withheld;
 pub(crate) mod witness;
+pub(crate) use shared::Grown;
 pub use shared::{Delta, Growth, Shared, load, stamp};
 
 use rusqlite::{Result, Transaction, params};

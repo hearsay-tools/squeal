@@ -55,14 +55,73 @@ impl WorktreeEngine {
             Some(index) => index.projects.contains_key(name),
             None => cold.as_ref().is_none_or(|projects| projects.contains(name)),
         };
-        let invalidate = self
+        let growth = self
             .keying
             .merge_shared(&mut self.ledger, selected, observed, globs)?;
-        if invalidate {
+        if !growth.any() {
+            return Ok(false);
+        }
+        if growth.shared || !self.can_grow_files() {
+            self.keying.invalidate();
             self.note_withdrawal()?;
             self.reconcile();
+            return Ok(true);
         }
-        Ok(invalidate)
+        let ids = growth.files.iter();
+        let ids: Vec<_> = ids.filter_map(|id| self.inventory.listed(id)).collect();
+        if ids.is_empty() {
+            return Ok(false); // This worktree does not list them.
+        }
+        self.grow_files(ids)?;
+        Ok(true)
+    }
+
+    /// The store holds no key for these files of this worktree. `merged` says
+    /// that the same snapshot also grew the inputs, so new keys are due.
+    pub fn restore_keys(&mut self, files: &[TestFileRef], merged: bool) -> io::Result<()> {
+        let ids = files.iter();
+        let ids: Vec<_> = ids
+            .filter_map(|f| self.inventory.id(&self.ledger, f))
+            .collect();
+        if merged {
+            self.grown.extend(ids);
+        } else if ids.is_empty() || !self.can_grow_files() {
+            self.reconcile();
+        } else {
+            self.grow_files(ids)?;
+        }
+        Ok(())
+    }
+
+    /// Reads that another worktree reported key only the files they name. No
+    /// walk of this worktree depends on them, so a listing under way goes on,
+    /// and one that is due keeps the walks of the last (032-525). A native
+    /// graph, a dormant lane or a doubted inventory starts over instead.
+    fn can_grow_files(&self) -> bool {
+        self.inventory.index.is_some()
+            && !matches!(self.state, State::Quiet | State::Publish)
+            && !self.tentative_inventory()
+            && !self.restart
+            && !self.withdraw_next
+            && !self.held()
+            && self.hosts.len() == self.config.hosts.len()
+            && self.hosts.iter().all(Host::comparable)
+    }
+
+    fn grow_files(&mut self, ids: Vec<FileId>) -> io::Result<()> {
+        // Refuse every read begun before this. Later ones may still compare
+        // the publication, which shows no key for the files that grew.
+        self.keying.invalidate();
+        let stood = self.stands == Some(self.withdrawals);
+        self.note_withdrawal()?;
+        if stood {
+            self.stands = Some(self.withdrawals);
+        }
+        self.grown.extend(ids);
+        if self.state == State::Ready {
+            self.regrow();
+        }
+        Ok(())
     }
 
     pub(super) fn learn(&mut self) -> io::Result<()> {
@@ -133,16 +192,18 @@ impl WorktreeEngine {
         let learned = Value::Object(evidence);
         // Merge with the same monotone sets as a peer update. Unlike loading
         // a seed, a repeated observation must not expire the published index.
-        let startup = self.keying.startup_inputs();
-        let grew = self
+        let growth = self
             .keying
             .merge_shared(&mut self.ledger, |_| true, Some(&learned), &[])?;
-        if self.keying.startup_inputs() != startup {
+        if growth.any() {
+            self.keying.invalidate();
+        }
+        if growth.shared {
             self.stands = None; // an input of every file, not only of this run's
         }
         f.learned = Some(learned);
         self.outcomes.own_scratch(f.sequence, scratch);
-        if grew && self.state == State::Ready {
+        if growth.any() && self.state == State::Ready {
             self.regrow();
         }
         Ok(())

@@ -92,6 +92,13 @@ impl Inventory {
         };
         self.entries.contains_key(&id).then_some(id)
     }
+    pub fn listed(&self, (project, path): &(String, PathId)) -> Option<FileId> {
+        let id = FileId {
+            project: *self.projects.get(project)?,
+            path: path.slot(),
+        };
+        self.entries.contains_key(&id).then_some(id)
+    }
     pub fn contains(&self, id: FileId) -> bool {
         self.entries.contains_key(&id)
     }

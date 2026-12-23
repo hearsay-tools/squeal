@@ -145,11 +145,24 @@ fn unrelated_growth_spares_current_and_delayed_inventory() {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
-fn peer_rollback_preserves_pass_then_same_project_revalidates_unchanged_file() {
+fn peer_rollback_preserves_pass_then_same_file_keys_it_again() {
+    peer_rollback(true);
+}
+
+/// 032-525: a read keys only the file that made it, by project and path.
+#[test]
+#[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
+fn peer_rollback_then_growth_of_another_file_preserves_pass() {
+    peer_rollback(false);
+}
+
+fn peer_rollback(same: bool) {
     use squeal_daemon::writer::{Completion, Job, Priority};
     let repo = Repo::live(DYNAMIC, true);
     let peer = repo.linked();
-    fs::rename(peer.join("x.test.mjs"), peer.join("y.test.mjs")).unwrap();
+    if !same {
+        fs::rename(peer.join("x.test.mjs"), peer.join("y.test.mjs")).unwrap();
+    }
     let mut a = repo.start("local");
     assert!(settle(&mut a).is_empty());
     let id = a.engine().worktree().to_owned();
@@ -159,11 +172,17 @@ fn peer_rollback_preserves_pass_then_same_project_revalidates_unchanged_file() {
     let before = repo.read(inventory::stamp);
     let mut fault = repo
         .writer
-        .submit(Job::new("fault", Priority::Ledger, |tx| {
-            tx.execute_batch(
-                "CREATE TEMP TRIGGER fail_peer AFTER UPDATE ON main.known_states
+        .submit(Job::new("fault", Priority::Ledger, move |tx| {
+            // The last write of a withdrawal, or of a growth that takes nothing.
+            let at = if same {
+                "AFTER UPDATE ON main.known_states"
+            } else {
+                "AFTER UPDATE ON main.meta WHEN NEW.key='dev.inventory.growth'"
+            };
+            tx.execute_batch(&format!(
+                "CREATE TEMP TRIGGER fail_peer {at}
              BEGIN SELECT RAISE(ABORT,'peer rollback'); END;",
-            )
+            ))
         }))
         .unwrap();
     until(|| match fault.poll() {
@@ -186,13 +205,18 @@ fn peer_rollback_preserves_pass_then_same_project_revalidates_unchanged_file() {
     learned_inventory(&mut c);
     assert!(commit(&mut c).is_empty());
     assert_eq!(repo.read(inventory::stamp), before + 1);
-    repo.reader("journal/read.mjs", &[&id, &old.key, "unknown"]);
-    assert!(a.refresh_shared().unwrap());
+    let stored = if same { "unknown" } else { "pass" };
+    repo.reader("journal/read.mjs", &[&id, &old.key, stored]);
+    assert_eq!(a.refresh_shared().unwrap(), same);
     ready(&mut a);
     let file = a.engine().status().files.remove(0);
-    assert!(file.current);
     assert_eq!(file.known, old.known);
-    repo.reader("journal/read.mjs", &[&id, &old.key, "pass"]);
+    // The new read is in the key of its own file, and in no other.
+    assert_eq!(file.current, !same);
+    assert_eq!(file.key == old.key, !same);
+    if !same {
+        repo.reader("journal/read.mjs", &[&id, &old.key, "pass"]);
+    }
     a.retire().unwrap();
     c.retire().unwrap();
 }

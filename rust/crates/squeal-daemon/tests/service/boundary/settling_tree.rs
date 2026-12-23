@@ -1,6 +1,6 @@
 //! A worktree with a scripted lane and one agent session (`settling`).
 use super::*;
-use std::path::{Path, PathBuf};
+pub use std::path::{Path, PathBuf};
 
 pub const FILES: [&str; 4] = ["a.test.mjs", "b.test.mjs", "c.test.mjs", "d.test.mjs"];
 pub const FAILED: &str = "PASS -> FAIL";
@@ -100,13 +100,36 @@ pub fn start(peer: Value) -> (Fixture, Tree) {
 // A lane that still holds an answer would hold the service's retirement too.
 impl Drop for Tree {
     fn drop(&mut self) {
-        for call in ["testFiles", "closure"] {
+        for call in ["testFiles", "closure", "run"] {
             let _ = fs::remove_file(self.home.join(format!("hold-{call}")));
         }
     }
 }
 
 impl Tree {
+    /// Another worktree of the clone, with a lane of its own.
+    pub fn second(&self, f: &Fixture) -> Self {
+        let root = self.root.parent().unwrap().join("peer");
+        repo::git(
+            &self.root,
+            &["worktree", "add", "-q", "--detach", "../peer"],
+        );
+        files(&root);
+        let mut s = f.settings.clone();
+        s.root = root.clone();
+        let home = root.parent().unwrap().join("peer-lane");
+        lane(&mut s, home.clone(), peer_config());
+        let reply = f.service.register(s, None, end()).unwrap();
+        let second = Self {
+            root,
+            home,
+            id: reply["registration"].as_str().unwrap().into(),
+            session: "peer".into(),
+        };
+        second.introduce(f);
+        second
+    }
+
     pub fn status(&self, f: &Fixture) -> Value {
         let request = Request::Status {
             root: self.root.clone(),
@@ -146,6 +169,16 @@ impl Tree {
                 reply => reply.is_ok() || panic!("{reply:?}"),
             }
         });
+    }
+
+    /// Runs `name` again, also at a key that has a result.
+    pub fn force(&self, f: &Fixture, name: &str) {
+        let force = Request::Explicit {
+            root: self.root.clone(),
+            registration: self.id.clone(),
+            action: crate::socket::Explicit::Force(vec![TestFileRef::new("app", name)]),
+        };
+        f.service.dispatch(force, end()).unwrap();
     }
 
     /// `a` passes, and the consumer has heard so.

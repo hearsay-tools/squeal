@@ -131,6 +131,9 @@ pub struct File {
     /// Inventory key, including historical or unmade keys. See `keyed`.
     pub key: String,
     pub keyed: bool,
+    /// Its result was at this key until another worktree's run extended its
+    /// inputs (032-525).
+    pub grown: bool,
     pub current: bool,
     pub phase: Option<Phase>,
     pub tier: Option<Kind>,
@@ -307,6 +310,7 @@ pub(super) fn capture(view: &StatusView<'_>, refresh: bool) -> io::Result<Eviden
                 path: f.path.into(),
                 key: f.key.into(),
                 keyed: fresh && row.keyed,
+                grown: row.grown,
                 current: fresh && f.current,
                 phase: f.phase,
                 tier: row.tier,

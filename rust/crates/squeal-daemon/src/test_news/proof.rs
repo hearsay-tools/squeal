@@ -171,6 +171,10 @@ pub(super) fn verify(
                 .remove(&TestFileRef::new(&live.project, &live.path))
                 .ok_or(Error::InvalidQuery)?;
             f.verify(live, &mut read.states, b)?;
+            // Its next key decides if that result is still true. Wait for it.
+            if live.grown && f.states.values().any(|&i| untold(read, i)) {
+                return Err(Error::InvalidQuery);
+            }
         }
     } else {
         // Move only the already charged evidence, not the result witnesses.
@@ -180,6 +184,14 @@ pub(super) fn verify(
         s.validity = s.effective_validity(read.fresh);
     }
     Ok(())
+}
+
+fn untold(read: &Collected, i: usize) -> bool {
+    let state = &read.states[i];
+    let told = read.view.iter().find(|v| v.check == state.check);
+    told.map(|v| &v.seen) != Some(&state.seen)
+        && (state.seen.outcome != news::Outcome::Pass
+            || told.is_some_and(|v| v.seen.outcome != news::Outcome::Pass))
 }
 
 impl File {

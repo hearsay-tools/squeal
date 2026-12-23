@@ -189,6 +189,8 @@ pub struct WorktreeEngine {
     withdrawals: u64,
     /// `withdrawals` at the last publication, until its keys are in doubt.
     stands: Option<u64>,
+    /// Files whose inputs another worktree extended since that publication.
+    grown: HashSet<FileId>,
     sequence: u64,
     reschedule: HashSet<FileId>,
     now: u64,
@@ -298,6 +300,7 @@ impl WorktreeEngine {
             token: 0,
             withdrawals: 0,
             stands: None,
+            grown: HashSet::new(),
             sequence: 0,
             reschedule: HashSet::new(),
             now,
