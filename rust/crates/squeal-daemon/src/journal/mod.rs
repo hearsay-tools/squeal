@@ -4,7 +4,6 @@ pub(crate) mod coverage;
 mod owed;
 use crate::registration::{CoverageStats, coverage::Mapper};
 pub(crate) mod queue;
-mod reader;
 mod shared;
 pub use queue::fence;
 
@@ -42,7 +41,7 @@ pub struct Journal {
     stamp: u64,
     made: RefCell<inventory::made::Made>,
     checked: Option<u64>,
-    reader: reader::Reader,
+    reader: writer::reader::Reader,
     pending: Option<Pending>,
     code: Option<coverage::Saving>,
     pub(crate) mapper: Mapper,
@@ -61,7 +60,7 @@ fn main_snapshot<T>(
 ) -> io::Result<T> {
     let deadline = Instant::now() + Duration::from_secs(5);
     #[cfg(test)]
-    reader::SNAPSHOTS.set(reader::SNAPSHOTS.get() + 1);
+    tests::SNAPSHOTS.set(tests::SNAPSHOTS.get() + 1);
     writer::snapshot_until(scratch, StoreKind::Main, deadline, read)
 }
 
@@ -325,7 +324,7 @@ impl Journal {
             return Ok(false);
         }
         let (schema, shared) = main_snapshot(&self.scratch, |tx| {
-            let schema = reader::schema(tx)?;
+            let schema = writer::reader::schema(tx)?;
             if inventory::stamp(tx)? == self.stamp {
                 Ok((schema, None))
             } else {
@@ -364,3 +363,6 @@ impl Journal {
         stopped.and(handed.map(drop))
     }
 }
+
+#[cfg(test)]
+mod tests;

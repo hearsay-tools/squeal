@@ -4,20 +4,15 @@
 //!
 //! It never says that anything moved, only that nothing did. Everything else
 //! goes to a validated snapshot: another stamp, another schema, any error.
-//! It is the one read handle outside `writer/database.rs`, and it is kept only
-//! after a snapshot from there validated the same store.
+//! It is kept only after a snapshot validated the same store.
+use super::database::Database;
 use crate::{inventory, scratch::Scratch};
 use rusqlite::{Connection, OpenFlags, Result, Transaction};
 use squeal_store::StoreKind;
 use std::io;
 
-#[cfg(test)]
-thread_local! {
-    pub(super) static SNAPSHOTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 #[derive(Default)]
-pub(super) struct Reader(Option<Open>);
+pub(crate) struct Reader(Option<Open>);
 
 struct Open {
     scratch: Scratch,
@@ -29,7 +24,7 @@ struct Open {
 }
 
 /// It is in the file, so it has the same value on every connection.
-pub(super) fn schema(tx: &Transaction<'_>) -> Result<i64> {
+pub(crate) fn schema(tx: &Transaction<'_>) -> Result<i64> {
     tx.query_row("PRAGMA main.schema_version", [], |r| r.get(0))
 }
 
@@ -93,15 +88,10 @@ impl Open {
 }
 
 fn connect(scratch: &Scratch) -> io::Result<Connection> {
-    let path = scratch.database(StoreKind::Main)?;
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
-        | OpenFlags::SQLITE_OPEN_NOFOLLOW
-        | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let db = Connection::open_with_flags(path, flags).map_err(io::Error::other)?;
+    let store = Database::new(scratch, StoreKind::Main)?;
+    let db = store.connect(OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     // It reads one row of `meta`: 64 KiB of pages are plenty.
     db.execute_batch("PRAGMA cache_size=-64")
-        .map_err(io::Error::other)?;
-    db.busy_timeout(std::time::Duration::ZERO)
         .map_err(io::Error::other)?;
     Ok(db)
 }
@@ -110,54 +100,10 @@ fn connect(scratch: &Scratch) -> io::Result<Connection> {
 mod tests {
     use super::*;
     use crate::{
-        journal::{main_snapshot, queue::Request},
-        writer::{Job, Priority, Writers},
+        journal::queue::Request,
+        writer::{Job, Priority, Writers, snapshot},
     };
     use std::{fs, os::unix::fs::PermissionsExt};
-
-    #[test]
-    fn a_step_opens_the_store_only_after_growth_and_a_forced_refresh_always() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        crate::common::git(&root, &["init", "-q"]);
-        let scratch = Scratch::initialize(&root).unwrap();
-        let writers = Writers::open(&scratch).unwrap();
-        let writer = writers.writer(StoreKind::Main);
-        let temp = tempfile::tempdir().unwrap();
-        let env = squeal_worktree::WorktreeEnv::new(
-            root,
-            temp.path().into(),
-            temp.path().into(),
-            "/usr/bin/git".into(),
-            Some("/usr/bin/true".into()),
-            Default::default(),
-        )
-        .unwrap();
-        let reg = squeal_engine::assembly::Registration::new(env, "/unused".into(), "alpha".into());
-        let mut journal = crate::journal::Journal::start(&scratch, &writer, reg, 0, 100).unwrap();
-        let commit = |sql: &'static str| {
-            let job = Job::new("a", Priority::Ledger, move |tx| tx.execute(sql, []));
-            Request::new(job).wait(&writer).unwrap();
-        };
-        assert!(!journal.sync_shared().unwrap());
-        SNAPSHOTS.set(0);
-        // Each commit moves the writer's count, so each step has to look.
-        for _ in 0..20 {
-            commit("INSERT OR REPLACE INTO meta VALUES ('other',random())");
-            assert!(!journal.sync_shared().unwrap());
-        }
-        assert_eq!(SNAPSHOTS.take(), 0);
-        assert!(!journal.refresh_shared().unwrap());
-        assert_eq!(SNAPSHOTS.take(), 1);
-        commit("INSERT OR REPLACE INTO meta VALUES ('dev.inventory.growth','1')");
-        journal.sync_shared().unwrap();
-        assert_eq!(SNAPSHOTS.take(), 1);
-        journal.sync_shared().unwrap();
-        assert_eq!(SNAPSHOTS.take(), 0);
-        journal.retire().unwrap();
-        writers.close().unwrap();
-    }
 
     #[test]
     fn only_growth_or_another_schema_needs_a_snapshot() {
@@ -176,7 +122,7 @@ mod tests {
         };
         let mut reader = Reader::default();
         assert!(!reader.still(0), "nothing is validated yet");
-        let version = main_snapshot(&scratch, schema).unwrap();
+        let version = snapshot(&scratch, StoreKind::Main, schema).unwrap();
         reader.validated(&scratch, version);
         assert!(reader.still(0));
         for value in ["1", "2", "3"] {
@@ -197,7 +143,7 @@ mod tests {
         fs::copy(&aside, &path).unwrap();
         assert!(!reader.still(1), "this is not the store it opened");
         fs::rename(&aside, &path).unwrap();
-        let version = main_snapshot(&scratch, schema).unwrap();
+        let version = snapshot(&scratch, StoreKind::Main, schema).unwrap();
         reader.validated(&scratch, version);
         assert!(reader.still(1));
         let other = Connection::open(path).unwrap();
