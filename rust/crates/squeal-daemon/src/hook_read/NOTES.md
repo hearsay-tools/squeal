@@ -37,8 +37,8 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
 - `Mode::Fresh(&owner)` takes one fresh cut. A failed refresh, torn observation,
   missing proof, expired deadline or oversized projection is an error. **Do not
   retry it as inspection or history.** One exception, before the projection
-  and never after it (032-545): when `Owner::answers` got no reply one second
-  before the deadline of a tool or prompt hook, that hook reads
+  and never after it (032-545): when `Owner::answers` got no reply 1.2 s
+  before the deadline of a tool or prompt hook (1.5 s during a listing), that hook reads
   `Mode::Unanswered(env)`. It tells recorded failures only, labelled as not
   confirmed. A pass waits for a fresh read, as it may be older than the last
   edit. A reply that refuses (`WouldBlock`) still refuses the hook. `Mode::Pending(&owner)`

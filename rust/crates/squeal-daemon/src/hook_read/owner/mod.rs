@@ -19,7 +19,11 @@ use squeal_hooks::Process;
 use squeal_policy::load_bounded_policy;
 use squeal_store::StoreKind;
 use squeal_worktree::WorktreeEnv;
-use std::{io, sync::Arc, time::Instant};
+use std::{
+    io,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 pub struct Owner<'a> {
     scratch: &'a Scratch,
@@ -125,12 +129,16 @@ impl Owner<'_> {
         self.stop = Some(Default::default());
     }
 
-    /// The first cut of an attempt within `by`, kept for its projection.
-    /// False when the engine has none by then: it lists, or its thread is
-    /// busy. Any other failure stays a failure (032-545).
+    /// The first cut of an attempt, kept for its projection. False when the
+    /// engine does not answer and leave `rest` until `end`: it lists, or its
+    /// thread is busy. Any other failure stays a failure (032-545).
     #[cfg(feature = "daemon-allocator")]
-    pub(crate) fn answers(&mut self, by: Instant) -> io::Result<bool> {
+    pub(crate) fn answers(&mut self, end: Instant, rest: Duration) -> io::Result<bool> {
         self.start_stop_attempt();
+        // A listing rarely ends within the hook. Do not wait long for one.
+        let ready = self.handle.last().is_ok_and(|o| o.ready);
+        let rest = rest + Duration::from_millis(if ready { 0 } else { 300 });
+        let by = end.checked_sub(rest).unwrap_or(end);
         match self.observe(by) {
             Ok(_) => Ok(true),
             Err(e) if e.kind() == io::ErrorKind::TimedOut => {

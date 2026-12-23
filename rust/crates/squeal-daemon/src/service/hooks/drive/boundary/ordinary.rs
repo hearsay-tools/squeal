@@ -124,9 +124,9 @@ fn open(ctx: &mut Live<'_>, step: &Step<'_>, op: Open<'_>) -> Result<()> {
     ctx.adopt(opened.consumer)
 }
 
-/// What a read of the recorded results needs of a hook's 1.8 s, measured with
-/// 46,000 checks.
-const RECORDED: Duration = Duration::from_millis(1000);
+/// What a hook keeps of its 1.8 s to read the recorded results. The read of
+/// 46,000 checks takes 0.95 s on a loaded host.
+const RECORDED: Duration = Duration::from_millis(1200);
 
 fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool) -> Result<Reply> {
     let lease = reserve(ctx)?;
@@ -137,8 +137,7 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
     let (mut owner, mut mode) = (None, hook_read::Mode::History(ctx.env));
     if ctx.history.is_none() {
         let mut live = ctx.bind_owner(unavailable)?;
-        let by = ctx.deadline.checked_sub(RECORDED).unwrap_or(ctx.deadline);
-        if live.answers(by).map_err(unavailable)? {
+        if live.answers(ctx.deadline, RECORDED).map_err(unavailable)? {
             mode = hook_read::Mode::Fresh(owner.insert(live));
         } else {
             mode = hook_read::Mode::Unanswered(ctx.env);
