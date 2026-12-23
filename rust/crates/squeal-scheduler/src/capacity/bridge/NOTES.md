@@ -111,10 +111,11 @@ its own count until that agent's first `poll`.
 A test run, a return or a lint part that started on the clone's own count
 holds no permit. It is part of `Running` until its ack or drop, so a pool
 that works again adds its workers to this clone's mark: the background
-ceiling of every clone counts them. They take no permit file afterwards, so
-a small overshoot stays possible, as beside an edit's run: another clone
-may still start one background worker (the floor), or a checkpoint while
-less than half of `hostSlots` is granted.
+ceiling of every clone counts them. It takes no permit file afterwards, so
+another clone may still start one background worker (the floor), or a
+checkpoint while less than half of `hostSlots` is granted, as beside an
+edit's run. That is accepted: it lasts one run after a rare failure, and a
+permit for a run that already goes would need a demand of its own kind.
 
 `Exchange::report(root, gate, trouble)` carries what a look read and why
 the pool cannot be used. `Decision::waits` lists the turn's denied asks
