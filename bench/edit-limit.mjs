@@ -38,6 +38,9 @@ export function editLimit({ editMs, pushMs = USUAL_MS, broadMs }) {
   };
 }
 
+/** Whether an edit had its result 60 s after it, whatever limit its cell has. */
+export const inUsual = (r) => r.outcome === "settled" && r.verdictMs <= USUAL_MS;
+
 const small = (rows) =>
   rows.filter((r) => r.kind === "step" && r.type !== "status" && r.type !== "broad");
 
@@ -47,7 +50,7 @@ const small = (rows) =>
  */
 export function slowEdits(rows, holds = []) {
   return small(rows)
-    .filter((r) => r.outcome !== "settled" || r.verdictMs > USUAL_MS)
+    .filter((r) => !inUsual(r))
     .map((r) => {
       // A row is written when its result came or its wait ended.
       const over = holds.filter((h) => h.at < r.t && h.at + h.ms > r.t - r.verdictMs);
@@ -57,9 +60,26 @@ export function slowEdits(rows, holds = []) {
         type: r.type,
         ms: r.outcome === "settled" ? r.verdictMs : null,
         waitedMs: r.verdictMs,
+        overLimit: overLimit([r]).length > 0,
         lockMs: over.length ? Math.max(...over.map((h) => h.ms)) : null,
       };
     });
+}
+
+/**
+ * A reason for each edit whose result or alert came after the limit recorded with it. The
+ * session looks once more when the time is up, so an answer can come too late and still read
+ * as settled. Rows without a limit of their own, of other cells or older runs, give none; an
+ * edit without a result has its reason already (`checkSession`).
+ */
+export function overLimit(rows) {
+  const late = (r, what, ms) =>
+    ms > r.limitMs &&
+    `wt${r.wt}: no ${what} within the limit: ${r.type} ${r.step} took ${ms / 1000} s, limit ${r.limitMs / 1000} s`;
+  return small(rows)
+    .filter((r) => r.limitMs !== undefined && r.outcome === "settled")
+    .flatMap((r) => [late(r, "result", r.verdictMs), late(r, "alert", r.pushMs)])
+    .filter(Boolean);
 }
 
 /** Each worktree's limit for an edit, and the first step with a shorter one, if any. */

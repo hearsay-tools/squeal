@@ -59,7 +59,10 @@ const timing = (t, of) =>
 /** Each edit slower than 60 s by name: a middle value would hide them. */
 function slow(f, compared) {
   const named = f.slow.map((e) => {
-    const time = e.ms === null ? `no result in ${s(e.waitedMs)}` : s(e.ms);
+    const time =
+      e.ms === null
+        ? `no result in ${s(e.waitedMs)}`
+        : `${s(e.ms)}${e.overLimit ? ", **past its limit**" : ""}`;
     return `wt${e.wt} ${e.type} ${e.step}: ${time}${e.lockMs ? ` (store lock ${s(e.lockMs)})` : ""}`;
   });
   const all = [`${f.slow.length} of ${f.sessions.edits}`, ...named].join("; ");

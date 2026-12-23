@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { mixedIntervals, pairedComparison } from "./compare.mjs";
+import { overLimit } from "./edit-limit.mjs";
 import { checkEvidence, stores } from "./evidence.mjs";
 import { quantile } from "./lib.mjs";
 import { checkSession, editHashes } from "./paired-sessions.mjs";
@@ -155,7 +156,7 @@ function leg(dir, meta, plan, standard, errors, intervals) {
       .trim()
       .split("\n")
       .map((l) => ({ ...JSON.parse(l), wt: i }));
-    errors.push(...checkSession(session, meta.steps, c, i));
+    errors.push(...checkSession(session, meta.steps, c, i), ...overLimit(session));
     const edits = editHashes(session.filter((r) => r.kind === "step" && r.type !== "status"));
     if (JSON.stringify(edits) !== JSON.stringify(c.editHashes?.[i]))
       errors.push(`wt${i}: mismatched edit log`);

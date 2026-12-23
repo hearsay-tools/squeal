@@ -16,6 +16,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AREAS, comparison, fmt } from "./compare.mjs";
+import { inUsual } from "./edit-limit.mjs";
 import { hookWriteWaitLog, longWriteHolds, quantile } from "./lib.mjs";
 import { machineText } from "./machine.mjs";
 import { reach } from "./module-tree.mjs";
@@ -620,7 +621,8 @@ function commandValues(p, by) {
   };
 }
 
-function verdictValues(by) {
+/** `answered` says which edits had their result in the 60 s agents wait. */
+function verdictValues(by, answered = (s) => !s.late) {
   const edits = [...by("benign"), ...by("break"), ...by("fix")];
   const benign = by("benign").map((s) => (s.late ? INF : s.verdictMs));
   const broad = by("broad");
@@ -634,7 +636,7 @@ function verdictValues(by) {
     "session.verdict.p50": quantile(benign, 0.5),
     "session.verdict.p95": quantile(benign, 0.95),
     "session.verdict.within60s": edits.length
-      ? (100 * edits.filter((s) => !s.late).length) / edits.length
+      ? (100 * edits.filter(answered).length) / edits.length
       : null,
     "session.verdict.wrong": [...edits, ...broad].filter((s) => s.wrong).length,
     "session.broad.verdict": maxOrNull(broad.map((s) => (s.late ? INF : s.verdictMs / 1000))),
@@ -995,12 +997,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 }
 
 function pairedValues(cell, rows) {
+  // A used-store cell waits longer than 60 s, so an edit that is not late can still be slow.
+  const answered = cell.used ? (s) => inUsual(s) && !s.wrong : undefined;
   const by = (type) => rows.filter((r) => r.kind === "step" && r.type === type);
   return {
     ...hookValues(rows),
     ...commandValues(cell.phases, by),
     "cold.analysisSettle ms": cell.phases.analysisSettleMs,
-    ...verdictValues(by),
+    ...verdictValues(by, answered),
     ...noticeValues(rows, cell.files),
   };
 }

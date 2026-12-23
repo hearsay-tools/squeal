@@ -3,10 +3,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { pair, saveRows } from "./paired-fixture.js";
 import { usedPair } from "./used-fixture.js";
 
-const { editLimit, slowEdits } = await import("../../bench/edit-limit.mjs" as string);
+const { editLimit, overLimit, slowEdits } = await import("../../bench/edit-limit.mjs" as string);
 const { limitArgs } = await import("../../bench/paired-sessions.mjs" as string);
+const { summarize } = await import("../../bench/summarize.mjs" as string);
 const { LIMITS } = await import("../../bench/used-cell.mjs" as string);
 
 const dirs: string[] = [];
@@ -107,7 +109,7 @@ it("names each edit past 60 s with the longest store lock beside it", () => {
     { at: at - 80_000, ms: 300 },
     { at: at + 10, ms: 99_000 },
   ];
-  const slow = { wt: 1, step: 20, type: "benign" };
+  const slow = { wt: 1, step: 20, type: "benign", overLimit: false };
   expect(slowEdits([benign(60_000), { ...benign(90_000), type: "broad" }], holds)).toEqual([]);
   expect(slowEdits([benign(90_000)], holds)).toEqual([
     { ...slow, ms: 90_000, waitedMs: 90_000, lockMs: 57_000 },
@@ -121,8 +123,26 @@ it("names each edit past 60 s with the longest store lock beside it", () => {
   ]);
 });
 
-/** A used-store pair whose one small edit took 90 s in the legs of `backends`. */
-const slowPair = (...backends: string[]) =>
+it("gives a reason for a result or an alert after the edit's own limit, not at it", () => {
+  const limitMs = 180_000;
+  const over = (ms: number, change = {}) => overLimit([benign(ms, { limitMs, ...change })]);
+  expect(over(180_000)).toEqual([]);
+  expect(over(180_001)).toEqual([
+    "wt1: no result within the limit: benign 20 took 180.001 s, limit 180 s",
+  ]);
+  // The shortened limit is the edit's own too.
+  expect(over(60_001, { limitMs: 60_000 })).toHaveLength(1);
+  // An alert is part of the edit's time, so this row cannot be written; it is refused anyway.
+  expect(over(1000, { type: "break", pushMs: 180_001 })).toEqual([
+    "wt1: no alert within the limit: break 20 took 180.001 s, limit 180 s",
+  ]);
+  // A broad edit has its own limit, and an older row or another cell's none.
+  expect(over(1_500_000, { type: "broad" })).toEqual([]);
+  expect(over(240_000, { limitMs: undefined })).toEqual([]);
+});
+
+/** A used-store pair whose one small edit took `ms` in the legs of `backends`. */
+const slowPair = (backends: string[], ms = 90_000) =>
   usedPair(
     (cell) => {
       cell.used.locks = { samples: 9, maxMs: 80_000, over250ms: 1, longest: [{ at, ms: 80_000 }] };
@@ -134,24 +154,71 @@ const slowPair = (...backends: string[]) =>
         .map((line) => JSON.parse(line));
       const edit = rows.find((r) => r.type === "benign");
       Object.assign(edit, { t: at + 85_000, limitMs: 180_000 });
-      if (backends.includes(backend)) edit.verdictMs = 90_000;
+      if (backends.includes(backend)) edit.verdictMs = ms;
       writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n"));
     },
   );
 
+it("fails a leg with an edit past its limit, whatever the other leg did", () => {
+  const legs = ["ref@ts-abc", "ref@rust-def"];
+  expect(slowPair(["ts", "rust"], 180_000).correctness).toBe("pass");
+  for (const [ms, shown] of [
+    [180_001, "180.001"],
+    [240_000, "240"],
+  ] as const) {
+    const both = slowPair(["ts", "rust"], ms);
+    const reason = `wt0: no result within the limit: benign 0 took ${shown} s, limit 180 s`;
+    expect(both.correctness).toBe("failed");
+    for (const leg of legs) expect(both.used[leg].errors).toEqual([reason]);
+    expect(both.scorecard).toContain(`- ref@ts-abc: ${reason}`);
+    expect(both.scorecard).toMatch(
+      /Edits slower than 60 s \| failed leg: 1 of 1; .*past its limit/,
+    );
+  }
+  const stable = slowPair(["ts"], 180_001);
+  expect(stable.used["ref@ts-abc"].errors).toHaveLength(1);
+  expect(stable.used["ref@rust-def"].errors).toEqual([]);
+});
+
+it("counts a used cell's edits within 60 s by their real time, and other cells' as before", () => {
+  const legs = ["ref@ts-abc", "ref@rust-def"];
+  const within = (result: { values: Record<string, Record<string, number>> }) =>
+    legs.map((leg) => result.values[leg]?.["session.verdict.within60s"]);
+  const [fast, usual, slow] = [42, 60_000, 90_000].map((ms) => slowPair(["ts", "rust"], ms));
+  expect(within(fast)).toEqual([100, 100]);
+  expect(within(usual)).toEqual([100, 100]);
+  expect(within(slowPair(["ts", "rust"], 60_001))).toEqual([0, 0]);
+  expect(within(slow)).toEqual([0, 0]);
+  for (const leg of legs) expect(slow.scores[leg]).toBeLessThan(usual.scores[leg]);
+  // Another cell's edit waits 60 s for its alert first: its result is late by its own rule.
+  const dir = mkdtempSync(join(tmpdir(), "bench-other-"));
+  dirs.push(dir);
+  pair(dir);
+  for (const leg of legs) {
+    const path = join(dir, "cells", leg);
+    const text = readFileSync(join(path, "session-wt0.jsonl"), "utf8");
+    const rows = text.split("\n").map((line) => JSON.parse(line));
+    for (const r of rows) if (r.type === "benign") r.verdictMs = 90_000;
+    saveRows(path, rows);
+  }
+  const other = summarize(dir);
+  expect(other.correctness).toBe("pass");
+  expect(within(other)).toEqual([100, 100]);
+});
+
 it("passes a slow edit that stable has too and names it in the scorecard", () => {
   const named = "1 of 1; wt0 benign 0: 90 s (store lock 80 s)";
-  const stable = slowPair("ts");
+  const stable = slowPair(["ts"]);
   expect(stable.correctness).toBe("pass");
   expect(stable.scorecard).toContain(`| Edits slower than 60 s | ${named} | 0 of 1 |`);
   expect(stable.scorecard).toContain("| Limit for one edit | wt0 180 s | wt0 180 s |");
-  const both = slowPair("ts", "rust");
+  const both = slowPair(["ts", "rust"]);
   expect(both.correctness).toBe("pass");
   expect(both.scorecard).toContain(`| Edits slower than 60 s | ${named} | ${named} |`);
 });
 
 it("fails a pair whose Rust leg has more slow edits than its TS leg, with both counts", () => {
-  const beta = slowPair("rust");
+  const beta = slowPair(["rust"]);
   expect(beta.correctness).toBe("failed");
   expect(beta.used["ref@rust-def"].errors).toEqual([
     "1 edits slower than 60 s, more than the TS leg's 0",

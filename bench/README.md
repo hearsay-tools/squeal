@@ -74,7 +74,7 @@ Every other paired cell starts on an empty store, which stays under 30 MB. On 20
 
 **Limits for one edit.** In every other cell an edit has 60 s for its alert and 60 s more for its result. Here the limit is 180 s from the edit, for the alert and the result together, and the same for both legs. The stable release needs it: after a broad edit one of its writes held the store lock for 28, 37 and 90 s on three sandboxes, and every edit in the other worktree waited. With 60 s the TS leg passed or failed by the speed of its sandbox. The longer limit is not a softer one for a beta:
 
-- A wrong result, a missed alert, or no result within 180 s fails the leg.
+- A wrong result, a missed alert, or no result within 180 s fails the leg. The report compares each edit's time with the limit recorded for it, so an answer that came after the limit fails the leg too, whatever the other leg did.
 - The row "Edits slower than 60 s" names each such edit with its worktree, step and time, and the longest store lock that overlaps it. Broad edits have their own row and limit (40 min).
 - The pair fails when the Rust leg has more of these edits than the TS leg of the same pair and repetition. The reason has both counts. With `--only` there is nothing to compare, and the row says so.
 - After three edits in a row without a result, the limit in that worktree goes back to 60 s for the rest of the leg, and its broad edit gets 5 min. The row "Limit for one edit" says from which step. After a failed start both worktrees have these short limits from their first edit.
@@ -269,7 +269,7 @@ Each cell also records the machine speed around it in `cell.json` under `machine
 | `session.pushFail.p50` | ≤ 3 s | ≤ 10 s | From the edit that breaks a test to the hook that pushes the failure |
 | `session.pushFail.missed`, `session.pushRecovery.missed` | 0 (gate) | | A missed push breaks the product promise: "PASS → FAIL: notify" |
 | `session.verdict.p50`, `.p95` | ≤ 3 s, ≤ 10 s | ≤ 10 s, ≤ 30 s | From a benign edit to `status --wait` settling; a wait timeout counts as infinite |
-| `session.verdict.within60s` | ≥ 95% | ≥ 80% | Edits whose `status --wait 60000` settled before its timeout |
+| `session.verdict.within60s` | ≥ 95% | ≥ 80% | Edits whose `status --wait 60000` settled before its timeout. In the used-store cells, whose waits are longer: edits with a correct result 60 s after the edit |
 | `session.verdict.wrong` | 0 (gate) | | A settled verdict that disagrees with the truth. This should never happen |
 | `session.failed` | 0 (gate) | | A scripted session that crashed or timed out |
 | `hook.overTimeout` | 0 (gate) | | Hook calls over 2 s. Every hook in `hooks.json` has `timeout: 2`; Claude Code kills a slower call and drops its output. The scripted session allows 30 s, so it records the time instead of losing the call |
