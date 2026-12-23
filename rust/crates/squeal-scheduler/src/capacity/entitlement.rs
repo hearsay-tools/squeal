@@ -14,6 +14,7 @@ pub struct Entitlement {
     /// The host policy it was picked under (`Tier::pool`). A return asks
     /// the host's fast lane with this kind (TS `TierPermits.back`).
     pub(super) pool: crate::PoolAsk,
+    queues: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +43,11 @@ impl Entitlement {
             Allocation::Remote(_) if tier.pool.explicit => (Held::Nothing, files, least),
             Allocation::Remote(_) => (Held::Nothing, want, least),
         };
+        // Its lane may have a local slot already: only the planner knows.
+        let slot = matches!(tier.kind, Kind::Backlog | Kind::Turn)
+            && works.iter().any(|w| w.slot.is_some());
         Self {
+            queues: slot && matches!(tier.allocation, Allocation::Remote(_)),
             run: tier.id,
             kind: tier.kind,
             held,
@@ -57,6 +62,11 @@ impl Entitlement {
     }
     pub fn kind(&self) -> Kind {
         self.kind
+    }
+    /// A background slot sent to the remote machine does not run here in the
+    /// same dispatch: its files go back to the queue (`End::Returned`).
+    pub fn queues(&self) -> bool {
+        self.queues
     }
     /// False for an unleased start, which neither waits nor sizes a grant.
     pub fn leased(&self) -> bool {

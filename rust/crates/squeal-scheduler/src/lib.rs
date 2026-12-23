@@ -251,6 +251,8 @@ struct Entry {
     refused: u8,
     batch: Option<u64>,
     cut: bool,
+    /// It came back from the remote machine, which can refuse it again.
+    here: bool,
     requested: bool,
     commit_asked: bool,
     ready_at: u64,

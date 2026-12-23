@@ -12,6 +12,8 @@ pub(super) struct DispatchEvidence {
     pub(super) current: Option<Pending<Value>>,
     pub(super) native: Option<Reply<Value>>,
     delivered: Option<bool>,
+    /// Its files go back to the queue instead of a run here.
+    pub(super) returned: bool,
 }
 impl DispatchEvidence {
     pub(super) fn start() -> Self {
@@ -98,8 +100,10 @@ impl DispatchEvidence {
             }
         }
     }
-    pub(super) fn handoff(&mut self) -> Option<bool> {
-        std::mem::take(self).delivered
+    /// Whether a cut was delivered, and whether the run came back.
+    pub(super) fn handoff(&mut self) -> (Option<bool>, bool) {
+        let state = std::mem::take(self);
+        (state.delivered, state.returned)
     }
 }
 

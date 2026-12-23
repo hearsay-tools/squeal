@@ -13,6 +13,9 @@ pub enum Cancel {
 pub enum End {
     Completed,
     Cancelled,
+    /// As cancelled: the remote machine did not run the other files, and
+    /// this one runs them when their lane has room here.
+    Returned,
     TimedOut,
     Lost,
     /// Admission or submission failed before the host began running.
@@ -200,7 +203,7 @@ impl Scheduler {
                     Phase::Queued
                 }
                 None if !timeout
-                    && (end == End::Cancelled
+                    && (matches!(end, End::Cancelled | End::Returned)
                         || (end == End::Completed && f.cancelled.is_some())) =>
                 {
                     Phase::Queued
@@ -209,8 +212,9 @@ impl Scheduler {
             };
             if entry.phase != Phase::Queued {
                 entry.batch = None;
-            } else if f.cancelled == Some(Cancel::Yield) {
-                entry.cut = true;
+            } else {
+                entry.cut |= f.cancelled == Some(Cancel::Yield);
+                entry.here |= end == End::Returned;
             }
         }
         true

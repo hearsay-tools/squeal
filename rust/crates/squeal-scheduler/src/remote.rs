@@ -45,6 +45,9 @@ impl Scheduler {
             .filter(|e| e.phase == super::Phase::Queued)
         {
             (entry.work.placement, entry.work.promoted_placement) = route(&entry.work);
+            if entry.here {
+                entry.work.placement = Placement::Local;
+            }
         }
     }
 }
