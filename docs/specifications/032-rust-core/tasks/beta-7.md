@@ -4913,6 +4913,43 @@ other CI jobs on the same code and 182 local repeats passed (86 with several cop
 Nobody reads that hook's output any more, so no news is lost; the hold is not charged. Print the
 hook's stderr and exit code in the test's failure, then name what ends it.
 
+## 542. A start beside a stop ends with an error
+
+`squeal start` while the old daemon is still leaving ends with "no daemon could be reached or
+started for …". A second start works. Found in Rust 51284221505 (beta.20), one test per Linux
+runner, both at `handover.rs:87`: "Connection reset by peer" in
+`resumed::hooks_of_the_same_turn_beside_the_restart_do_not_end_the_waiter`, "unsafe clone layout:
+….sock" in `late_end::the_daemon_restarts_between_the_cut_off_stop_and_the_failure`. `start`,
+`launch`, `scratch` and `socket` are byte-identical from beta.7 to beta.20.
+
+Published packages, `start` launched 0 to 180 ms after `stop` began: beta.19 failed 14 of 19 starts,
+beta.20 13 of 60 (and 4 of 5 in a first try), with "No such file or directory" or "daemon refused
+request: Unavailable". The shares are not comparable: other work ran on the host. After a returned
+stop: 0 of 60 on both. The two CI messages were not reproduced there. Read in the source:
+`launch::observe` takes a reset for fatal, `socket_path` refuses the just-unlinked socket (nlink 0),
+and `start` ends on any error after it saw a ready owner.
+
+Rule: the order at the daemon decides, as in stable. A start that only found a daemon and lost it
+before being served looks again and may launch. A start that launched or registered and then lost it
+ends: the stop came later. Also open: a stop beside a start sometimes reports after 30 s that the
+daemon "still holds its lock".
+
+## 543. A commit order test runs out of its own barrier
+
+`registration::commit::ordering::stalled_initial_and_obsolete_update_keep_observation_order` failed at
+`ordering.rs:50` with "fixture barrier timed out" on main `bcc1459b04` (parity 51286295022, attempt 1),
+and at the same line in parity 50506083995 (see `reviews/wave-11a-3-r4.md`). It passed in the six runs
+of the three parity workflows before. The test waits for the fake Git to report `ls-tree`. Print which
+step it reached, then lengthen the barrier or name what is slow.
+
+## 544. A lost-vote test is refused while it sets up
+
+`votes::recovery::news::a_lost_positive_vote_cannot_be_recovered_even_when_its_guard_missed` failed once
+on Linux x64, on main `bcc1459b04` (Rust 51286294938): `Conflict` at `recovery_news.rs:61`, in the step
+that prepares the offer, before the lost vote itself. The same commit passed on both Linux runners as a
+candidate (51280400148). 192 local repeats passed, 32 of them with the whole `votes::recovery` group. A
+Conflict confirms nothing, so no news is lost by it. Name what moved between the read and the write.
+
 ## Publications after beta.7
 
 - beta.8, 2026-12-23 00:33Z, `9ef5d169c7`: row 530, see there.
@@ -5000,6 +5037,24 @@ hook's stderr and exit code in the test's failure, then name what ends it.
   alerts 6.2, 6.0, 5.6 and 5.3 s after the saved result, stable 1.6 to 2.0 s. The public download
   installs over stable.
 
+- beta.20, 2026-12-23 08:45Z, `844e6ef79d` (second candidate): the rest of row 510 (`2d216a00df`,
+  `b79ae49f2f`). Review [PASS](../reviews/beta-20.md) in round 2, for beta.19 and beta.20 together; the
+  first candidate `600560186c` failed it and was not published. CI 51284221423, parity 51284221621,
+  packages 51284221458 passed. Rust 51284221505 stopped early on both Linux runners at row 542; the
+  complete suite passed on both in 51286848979, on `9db9c1ef01`, whose `rust/` and workflows are
+  identical. Cezar check: 59 steps, alerts 6.0, 5.9, 6.1 and 6.3 s after the recorded result, stable
+  1.4 to 1.9 s; a fix told 38.4 and 36.5 s after the edit, stable 11.6 and 16.6 s. The public
+  download installs over stable.
+
+**Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
+Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
+tool on PATH (`integrations()`): Claude Code, Codex, Antigravity, Pi and OpenCode. Checked with the public
+beta.20 in throwaway homes: the old command rewrote the ten Codex adapter files and Antigravity's `hooks.json`;
+with `--claude-code` neither changed. After the old command, `squeal update --rollback` put all four tools back
+on stable. All 14 notes now give `--claude-code` and carry a dated correction with the way back. The publish
+script refuses notes without the flag. The real-repository check always installed with `--claude-code`, so it
+never saw this. Not tested: stable tools and the beta in one repository (one store); the notes advise against it.
+
 ## Landing beta.5 to beta.8 on main
 
 **Landed 2026-12-23 07:49Z**: `6bd5330f98` (`cand/land-beta-8-r3`), after the human approved it with
@@ -5012,6 +5067,12 @@ timing tests of `status_wait`. The benchmark raw data of the beta.7 candidates
 PASS. CI 51280400127 and packages 51280400162 passed. Parity 51280400104 failed once in row 541 and passed
 on attempt 2. Rust 51280400148 passed on Linux and failed on macOS in the same three tests. Next: beta.19 and
 beta.20 together.
+
+**Beta.19 and beta.20 landed 2026-12-23 09:01Z**: `9db9c1ef01` (`cand/land-beta-20-r1`).
+[Review](../reviews/land-beta-20.md) PASS. CI 51286848980, parity 51286848965, packages 51286848935 and
+private material 51286848970 passed. Rust 51286848979 passed on Linux and failed on macOS in two of the
+three known tests. Main before it: parity 51286295022 failed once in row 543 and passed on attempt 2; Rust
+51286294938 failed on macOS in the known tests and on Linux x64 in row 544.
 
 Promised to @1773 (2026-12-23): `87eefd7607` (032-526) and `46418d50a3` (011-500) land with the
 beta line; then archive rows 011-500 and 032-526 together. Reviews: 011-core `wave-161-r3.md`, PASS.
