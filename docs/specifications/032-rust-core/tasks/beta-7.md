@@ -4792,3 +4792,20 @@ As of 2026-12-22, 23:55 Warsaw. Numbers are final only at publishing.
 
 Then the human's list: lost-reply silent sessions, late short waits, the idle
 session after a restart, the missed startup message.
+
+## Publications after beta.7
+
+- beta.8, 2026-12-23 00:33Z, `9ef5d169c7`: row 530, see there.
+- beta.9, 2026-12-23 01:04Z, `0408d7fb63`: row 003-51 (`88eb70fe5b`, same
+  patch, review in spec 003 wave 6). CI 51209713248, parity 51209713288,
+  packages 51209713281 passed; Rust 51209713318 passed on Linux, three known
+  timing tests failed on macOS. Cezar check: 59 steps, alerts 6.0, 24.9, 86.0
+  and 57.4 s after the saved result, stable 1.3 to 2.3 s.
+
+## Landing beta.5 to beta.8 on main
+
+`dcc085ec50` (`cand/land-beta-8`) merges the tag into main at `05bd2e938a`,
+version 0.1.812, plugins identical to main. [Review](../reviews/land-beta-8.md):
+FAIL on one finding, the idle alert that review 9 saw missing once (B2, rows
+510 and 514). Decision 73344 accepted it for the beta and excluded main. The
+human decides.
