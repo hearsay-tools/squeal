@@ -4838,6 +4838,23 @@ expected "timed out stopping 4242" and got "Stats timeout". The fake daemon runs
 the Vitest process and answered after `install.sh`'s 2 s limit; the late write then
 raised an unhandled `ECONNRESET`. Attempt 2 passed. Test only: the refusal is right.
 
+## 537. A waiter outlives a session closed without a daemon
+
+Found by the [beta.15 review](../reviews/beta-15.md), notes 2 and 3; new with 398.
+Stop the daemon, then close the session: SessionEnd pings first
+(`hook/provider.rs:376`), so the consumer stays, and its waiter reads and pings
+every 750 ms until its deadline, up to one hour. It starts and writes nothing.
+Use the guarded offline departure from this provider. `squeal ps` recognises only
+Node waiters as orphans (`snapshot/flags_processes.rs:109`); add native ones.
+
+## 538. Late hand-over between idle waiters
+
+Same review, notes 1 and 4. Not reproduced. Ten seconds after a loss the old waiter
+looks every 750 ms and may spend 2 s on the owner lookup, while a new Stop's waiter
+waits 1 s. If both end, the failure waits for the next prompt or batch. First a
+deterministic test with a delayed lookup. Also decide what a policy-only change
+(`stop.waitMs`) does to a returning waiter, which now binds the new policy.
+
 ## Publications after beta.7
 
 - beta.8, 2026-12-23 00:33Z, `9ef5d169c7`: row 530, see there.
