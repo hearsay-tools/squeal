@@ -150,3 +150,32 @@ fn a_run_that_an_edit_overtook_lists_only_its_own_file_again() {
     );
     e.shutdown().unwrap();
 }
+
+/// Saved between the last look at the files and their keys.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_file_saved_while_it_is_keyed_starts_nothing_again() {
+    let t = Scratch::new("keyed-edit");
+    let mut e = vitest(&t);
+    let host = e.status().hosts[0];
+    let before = e.status().revision;
+    e.reconcile();
+    // One pass opens the scan, the next closes it, right before the keys.
+    let mut passes = 0;
+    until(|| {
+        e.step(0, 1000).unwrap();
+        if let Some((token, write)) = e.pending() {
+            passes += usize::from(matches!(write, Write::Revision(_)));
+            e.ack(token).unwrap();
+        }
+        passes == 2
+    });
+    t.write("n.mjs", "export default 2;");
+    until(|| {
+        pump(&mut e, 0);
+        e.control().ready && e.status().revision > before
+    });
+    assert_eq!(e.status().hosts[0], host);
+    assert_eq!(calls(&t), ["a.test.mjs"]);
+    assert_true(&t, e);
+}

@@ -160,6 +160,8 @@ pub struct WorktreeEngine {
     reconciling: bool,
     /// The next scan follows only new runtime inputs, not doubt about the graph.
     regrown: bool,
+    /// The revision at which a file last changed while it was being keyed.
+    raced: Option<i64>,
     listing: Listing,
     ledger: Ledger,
     keying: Keying,
@@ -277,6 +279,7 @@ impl WorktreeEngine {
             deferred: None,
             reconciling: true,
             regrown: false,
+            raced: None,
             listing,
             ledger,
             keying,

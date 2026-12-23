@@ -8,7 +8,11 @@ use squeal_wire::runner::FileImports;
 
 impl Inputs<'_> {
     pub(super) fn verify(&self, source: &DiskInstall, name: &str) -> io::Result<String> {
-        let stale = || invalid(format!("unverified bytes for {name}"));
+        // Written since the last pass, which is no defect: the next one sees it.
+        let stale = || {
+            let reason = format!("unverified bytes for {name}");
+            io::Error::new(io::ErrorKind::WouldBlock, reason)
+        };
         let hash = self.hash(name)?.ok_or_else(stale)?;
         let bytes = source.read(name)?.ok_or_else(stale)?;
         let format = if hash.len() == 40 {
