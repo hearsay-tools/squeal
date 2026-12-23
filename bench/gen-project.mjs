@@ -9,11 +9,13 @@
 // Row 025-08, a real repository's scale: --cases sets the cases per test file, and
 // --functions N adds src/h<i>.ts with N small exported functions, which the test
 // file imports and its first case calls. The session never edits src/h<i>.ts.
+// --shape used: the used-store cells' project (used-project.mjs).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { dependencies } from "./lib.mjs";
 import { GROUP, parentOf } from "./module-tree.mjs";
+import { writeUsedShape } from "./used-project.mjs";
 
 const {
   values: opt,
@@ -24,6 +26,7 @@ const {
     profile: { type: "string", default: "default" },
     cases: { type: "string", default: "6" },
     functions: { type: "string", default: "0" },
+    shape: { type: "string", default: "plain" },
   },
 });
 if (!dir || !countArg) {
@@ -101,6 +104,7 @@ for (let i = 0; i < count; i++) {
     `import { describe, expect, it } from "vitest";\nimport { f${i} } from "../src/m${i}.js";\n${helperImport}\nfunction spin(ms: number): number {\n  const end = performance.now() + ms;\n  let n = 0;\n  while (performance.now() < end) n++;\n  return n;\n}\n\ndescribe("m${i}", () => {\n${cases}\n});\n`,
   );
 }
+if (opt.shape === "used") writeUsedShape(dir, count, caseCount, expected);
 console.log(
   JSON.stringify({
     dir,
