@@ -172,3 +172,182 @@ made-store comparison per version, 2,550 files and 44 test batches: daemon
 460 CPU seconds with the rest versus 995 without; coverage threads about
 83 versus 225, with no measured edit-speed gain. This review did not repeat
 or independently validate those performance measurements.
+
+## Round 2: PASS 1a7ce227b1c1c9a9bf85b58f04375c61aab64aa7
+
+Zero beta blockers; one proven non-blocking note. Scope:
+`a2dd53086e..1a7ce227b1`, the seven 032-554 publication-cost commits,
+test-only `c9751db41a`, and the version stamp. This replacement contains
+neither the coverage rest nor its proposed clock repair. Round 1 remains
+the record of the withdrawn candidate.
+
+This verdict applies the beta criteria in `docs/process.md` 6d on
+`origin/main` (`43fd35ee3f`): wrong test results, tests or alerts failing in
+normal use, damage, or broken rollback block. The in-place live-store
+overwrite below was initially reported as blocking, then reassessed against
+those criteria. No supported path to it or wrong-current result was proven.
+
+### Verification
+
+`GIT_NO_REPLACE_OBJECTS=1` was set throughout. The isolated boat.dev source
+copy was checked file by file, including symlinks and executable modes,
+against candidate tree `20a70d5ee9b3b33265d1fbf59398515b5caa2425` before
+testing. The review worktree adds only this report. All throwaway probe
+changes were restored byte-for-byte; the sandbox's final tracked diff was
+empty. No live daemon, installation, store or guest was touched. No full
+suite or benchmark ran. No daemon validated the review checkout; explicit
+focused tests supplied its evidence.
+
+Clean-candidate commands and results:
+
+- `pnpm install --frozen-lockfile`: pass, 325 packages.
+- `pnpm run lint`: pass, 5,561 files, three warnings and two informational
+  diagnostics. `pnpm run typecheck`, `pnpm run build` and tracked drift
+  check: pass.
+- Node 22.19.0 `pnpm exec vitest run test/version-sensitive.test.ts
+  test/harness/antigravity/plugin-version.test.ts
+  test/harness/codex/packaging/runtime-version.test.ts`: **34 passed**.
+- `cargo test -p squeal-daemon --features dev-harness --lib inventory::`:
+  **35 passed**, including mirror, sequence, partial publication, rollback,
+  collision, peer damage and sweep tests.
+- The same command with `writer::reader::` and `journal::tests::`:
+  **one passed each**.
+- `cargo test -p squeal-daemon --features dev-harness --test store_and_engine
+  journal:: -- --include-ignored --skip journal::cost::`: **56 passed**.
+  The measurement was explicitly excluded.
+- `cargo test -p squeal-engine --test assembly discovery::second_edit::
+  -- --include-ignored`: **three passed**; `discovery::kept_walks::`:
+  **six passed**.
+- `cargo build -p squeal-cli`: pass. `cargo clippy -p squeal-daemon
+  --features dev-harness --lib -- -D warnings`: pass.
+
+All Cargo commands used `--locked`, `-j 4` and `nice -n 19`; selected tests
+used at most two threads. That is **103 clean-candidate Rust tests**.
+Four additional throwaway supported-path probes passed:
+
+1. The actual TypeScript `Connection` and `createTestFileRepo` write a foreign
+   list between native publications, on Node 22.19.0 and 26.13.0. Both modules
+   are unchanged from `squeal--v0.1.812`. The foreign producer has no matching
+   key, so its list is not trusted. Each next native publication restores
+   its own list, producer and matching walk binding. This is repository-level
+   mixed-writer evidence, not a complete install/rollback experiment.
+2. An equal-length source edit switches the dependency from `peer.mjs` to
+   `next.mjs`. The published closure changes from
+   `["peer.mjs","repo.mjs","x.test.mjs"]` to
+   `["next.mjs","repo.mjs","x.test.mjs"]` and makes one new graph pack.
+3. Sixteen successive committed growth stamps are all observed by the kept
+   reader, interleaved with `wal_checkpoint(TRUNCATE)`, incremental vacuum
+   and full `VACUUM`. Schema movement falls back to a validated snapshot.
+   Every checkpoint returns non-busy; after reader/writer shutdown an
+   exclusive SQLite transaction succeeds.
+4. Two linked worktrees open and retire journals, followed by 24 sequential
+   starts and retirements. Store descriptors are 5 initially, 7 with the
+   first reader, 9 with two, 8 after retiring the first, and 7 after both;
+   the subsequent peak stays **9**. SQLite defers some duplicate descriptor
+   closes while this process holds other locks and reuses them on later
+   opens. The first probe incorrectly required immediate return to the
+   earlier descriptor count; the corrected probe checks accumulation.
+
+### Why the skipped work remains safe
+
+**Read in source and covered by the focused tests.** `Mirror::take` compares
+the writer connection's `data_version` and the stored `closure-writes`
+marker inside the transaction. It does not infer a shared list from a test
+key. A foreign commit, changed marker, restart or reopened writer loses the
+mirror. An error after taking it loses it; a failed/ambiguous transaction
+retires the writer connection. Refused work has not changed the mirror.
+The conditional code/lint cancellation path does not write these shared
+rows.
+
+The mirror records list content, producer, walk and binding independently.
+Another worktree's producer must be claimed even for equal text. A stored
+walk at the same key with different environment or bytes is not bound to the
+new list. The existing collision and damaged-peer tests pass. Partial jobs
+leave changed lists without a trusted producer; final publication checks
+what its current mirror proves and repairs rows pruned between jobs.
+
+The narrowed sweep checks changed/withdrawn keys and removals, preserving a
+walk still named by any worktree. Pruning invalidates the remembered walk.
+Lost mirror proof or moved environment forces a whole sweep. Its ten-minute
+age uses `Instant`, so wall-clock changes do not extend it. A key ending
+without an inventory can leave an orphan until the next publication after
+that interval; no sweep is promised without a publication, and the orphan
+does not supply a current key. Tests cover this boundary, late sweep jobs,
+delisting, peer ownership, rollback and new connections.
+
+The kept reader completes its short read transaction before returning.
+Normal SQLite commits move `data_version`; another growth stamp, schema,
+error or file identity fails the shortcut. Forced refresh always uses the
+validated snapshot. Replacement/deletion fail the scratch inode binding;
+restart creates a fresh reader. Install/update/rollback stop and wait for
+the daemon processes before flushing their stores. Their checkpoint paths
+use SQLite and do not overwrite database images. No supported prune,
+vacuum, checkpoint or stop path was found that reaches note N1.
+
+Graph equality compares every ordered `Imports` entry, including static and
+dynamic path vectors. `Arc` equality compares content. The path table never
+recycles ids within a registration. `Made` belongs to the journal and
+remembers representations, not store proof; it drops with that worktree's
+journal, as does the reader. The clone's mirror retains compact metadata for
+shared store rows, not a retired journal's packed graphs or expanded lists.
+Current-state reclassification and result/notification publication remain
+in the existing transaction paths. The selected journal tests cover foreign
+growth, withdrawal, lost acknowledgements, retry, restart and provenance.
+
+### N1: overwriting a live SQLite file in place can leave the kept reader stale
+
+**Proven by experiment; non-blocking under 6d.**
+`writer/reader.rs:71-75` reuses a stamp at the same `data_version`.
+`Scratch::database` binds the inode, not the contents of that inode.
+
+Concrete probe, using the real journal:
+
+1. Checkpoint and save the valid database at growth stamp 0.
+2. Commit stamp 1, sync the journal, and checkpoint again. Both images have
+   the same size and first 100 SQLite header bytes.
+3. With daemon-side writer and reader connections still open, overwrite
+   the same inode with the saved image using `fs::write`.
+4. Submit a real no-op writer job (`SELECT 1`) to move the pre-existing idle
+   submission watermark. Ordinary `sync_shared()` returns `Ok(false)` and
+   retains stamp 1. `refresh_shared()` immediately returns
+   `journal growth stamp regressed`.
+
+The throwaway assertion that ordinary sync must reject this restore fails.
+This establishes a hidden regression error after unsupported mutation;
+it does **not** establish a wrong test pass. The base writer also has a
+long-lived SQLite pager. Supported installation and rollback paths stop
+the daemon first; a restore by rename changes the inode and is refused.
+Normal SQLite maintenance passed the separate probe above. Truncation has
+the same cached-pager risk (confirmed in a small standalone SQLite probe);
+the native journal probe stopped at its first failing restore assertion.
+No additional native truncation result is claimed.
+
+Record in a later `journal/NOTES.md` amendment that its shortcut assumes
+open database files are changed through SQLite, never restored or truncated
+in place while connections remain open. No product repair is required by
+this beta verdict. Reopen this finding if a supported path reaches it or a
+wrong-current result is demonstrated.
+
+### CI and remaining release evidence
+
+Exact-SHA CI observed: Private material `51429121314` and Rust release bundles
+`51429121168` succeed; both Linux Cargo jobs in Rust `51429121160` succeed,
+with macOS still running. Rust parity `51429121082` is still running, with
+both native-hook jobs and Rust kit already successful. These observations
+are not a claim that the whole CI run passed.
+
+CI `51429121098` has a failure in Node 22 (3/6), job `158917098130`:
+`test/integration/pi-silence.test.ts:114`, print/dead-daemon case, expects
+`world.spawnedDaemon()` true and gets false. That fixture and its TypeScript
+daemon path are unchanged by this range; this is not an execution of the
+new native inventory path. Its cause and reproduction on the base were not
+independently established here. Other CI jobs remained in progress at the
+last read. The coordinator must account for CI under 6d before publishing.
+
+The isolated built-package and used-store upgrade/rollback/upgrade checks
+remain coordinator-owned. This review does not claim to have repeated them.
+The test-only second-edit repair waits for requests **and answers** before
+the edit; its three selected tests pass. No further finding was found in
+that repair or the stamp.
+
+**No benchmark; owner: the coordinator.**
