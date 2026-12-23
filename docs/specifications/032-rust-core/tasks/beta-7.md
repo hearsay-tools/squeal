@@ -4852,6 +4852,18 @@ raised an unhandled `ECONNRESET`. Attempt 2 passed. Test only: the refusal is ri
   51219053142 passed; Rust 51219053080 passed on Linux, three timing tests failed
   on macOS. Cezar check: 59 steps, alerts 5.4, 24.0, 78.0 and 5.2 s after the saved
   result, stable 1.6 to 2.0 s. The public download installs over stable.
+- beta.12, 2026-12-23 02:17Z, `18f0577d45`: row 003-52 (`ccbf16c51c`, same patch as
+  the reviewed `0ca7da9b54`). CI 51221147887, parity 51221147729, packages
+  51221147980 passed; Rust 51221147771 passed on x64, one known short-wait test (512)
+  failed on arm64, three timing tests failed on macOS. Cezar check: 59 steps, alerts
+  5.5, 5.3, 74.1 and 51.8 s after the saved result, stable 1.4 to 1.8 s. The public
+  download installs over stable.
+- beta.13 candidate `4728e19bae`: parity 51223032525 attempt 1 failed in one job
+  (`hook_process`, floor-first). Two tests ended because `git init` and `git clone`
+  passed the helper's 5 s limit. In the third, `child_block_and_release`, a session
+  start printed nothing; starts do not enter the path 518 changed. The dev-first job
+  passed, and the three tests passed 25 of 25 local runs. Runner stall; failed job
+  rerun once.
 
 ## Landing beta.5 to beta.8 on main
 
