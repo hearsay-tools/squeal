@@ -94,6 +94,9 @@ and `finish`, in any order of ending.
   host-wide pool and the 75 % CPU ceiling. The production Rust daemon has only
   the clone's pool (`Capacity::new`), so more slots would add machine load
   that nothing bounds across clones. Lift this together with that wiring.
+  For the same reason an asked slow file (`run --all`) with local placement
+  waits until no local fast tier is open; the stable starts it beside the
+  backlog. A fast tier still starts beside a slow file that runs already.
   Runs that come back from a lost machine are not counted here: each asks the
   clone's pool for its own permit (`capacity/NOTES.md`, "Remote dispatch").
 - Difference: the stable cuts any cancellable tier an edit supersedes. Here a

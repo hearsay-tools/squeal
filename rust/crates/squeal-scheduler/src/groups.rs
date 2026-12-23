@@ -178,6 +178,12 @@ impl Scheduler {
     ) -> Option<Candidate> {
         let fast = self.pending().any(|e| e.work.group.is_none())
             || self.flights.values().any(|f| f.group().is_none());
+        // An asked slow file goes beside the backlog, as in the stable, but this
+        // machine does not take both: see NOTES, "Lanes and slots" (032-551).
+        let here = self
+            .flights
+            .values()
+            .any(|f| f.group().is_none() && !matches!(f.tier.allocation, Allocation::Remote(_)));
         let edits = self.pending().any(|e| e.work.group.is_none() && e.first())
             || self
                 .running()
@@ -205,7 +211,8 @@ impl Scheduler {
                 continue;
             }
             queue.retain(|e| {
-                e.ready_at <= now && !(group.policy.after_fast && (edits || (fast && !e.requested)))
+                let waits = edits || (fast && !e.requested) || (here && !e.work.remote());
+                e.ready_at <= now && !(group.policy.after_fast && waits)
             });
             if queue.is_empty() {
                 continue;

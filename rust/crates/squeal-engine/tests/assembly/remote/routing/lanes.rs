@@ -14,7 +14,7 @@ fn remote(name: &str, held: &[&str]) -> (Scratch, Watched) {
     for path in held {
         fs::write(gate(&t, path), "").unwrap();
     }
-    let mut e = setup(
+    let e = setup(
         &t,
         lane("box", "not-run"),
         object! {"split"=>true,"files"=>FILES.iter().map(|f| Value::from(*f)).collect::<Vec<_>>()},
