@@ -1,5 +1,6 @@
 mod boundary;
 mod checks;
+mod cost;
 
 use squeal_code_pass::{
     count::{Language, count_file},
