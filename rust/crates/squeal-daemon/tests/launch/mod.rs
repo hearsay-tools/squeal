@@ -123,6 +123,34 @@ fn registration_between_observations_beats_the_absent_socket() {
     assert!(ready.launched.is_none());
 }
 
+/// 032-542: a leaving owner closes a probe it had not greeted. That is no
+/// absence either: with both locks free nothing is launched on it.
+#[test]
+fn an_unanswered_probe_is_asked_again_and_never_launches() {
+    for kind in [io::ErrorKind::ConnectionReset, io::ErrorKind::UnexpectedEof] {
+        let (_dir, s) = fixture();
+        let launch = Launch::new(Path::new("/must-not-start"));
+        // The second one comes under the launch claim.
+        let mut answers = [
+            Err(kind),
+            Err(io::ErrorKind::NotFound),
+            Err(kind),
+            Ok(ping(&s, "new", Lifecycle::Ready)),
+        ]
+        .into_iter();
+        let ready = ensure(&s, &launch, deadline(), |_, _| {
+            answers.next().unwrap().map_err(Into::into)
+        })
+        .unwrap();
+        assert_eq!(ready.incarnation, "new");
+        assert!(ready.launched.is_none() && answers.next().is_none());
+
+        let end = Instant::now() + Duration::from_millis(60);
+        let error = ensure(&s, &launch, end, |_, _| Err(kind.into())).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    }
+}
+
 #[test]
 fn starting_or_replacement_after_stopping_waits_for_ready_without_a_claim() {
     if launch_isolated() {
@@ -179,11 +207,7 @@ fn reject_wrong_identity_ambiguous_probes_and_late_readiness() {
         let error = ensure(&s, &launch, deadline(), |_, _| Ok(bad.clone())).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
-    for kind in [
-        io::ErrorKind::TimedOut,
-        io::ErrorKind::ConnectionReset,
-        io::ErrorKind::WouldBlock,
-    ] {
+    for kind in [io::ErrorKind::TimedOut, io::ErrorKind::WouldBlock] {
         let mut attempts = 0;
         let error = ensure(&s, &launch, deadline(), |_, _| {
             attempts += 1;

@@ -25,7 +25,8 @@ pub struct Ready {
 }
 
 /// `probe` must honor the supplied absolute deadline. Only a missing socket or
-/// connection refused means absence. All other errors fail closed.
+/// connection refused means absence. A connection closed unanswered means
+/// neither: ask again. All other errors fail closed.
 pub fn ensure(
     scratch: &Scratch,
     launch: &Launch,
@@ -110,9 +111,17 @@ fn observe(
     deadline: Instant,
     probe: &mut impl FnMut(&Scratch, Instant) -> io::Result<Ping>,
 ) -> io::Result<Option<Ping>> {
-    remaining(deadline)?;
-    let result = probe(scratch, deadline);
-    remaining(deadline)?;
+    let result = loop {
+        remaining(deadline)?;
+        let result = probe(scratch, deadline);
+        let left = remaining(deadline)?;
+        // 032-542: a leaving owner drops what it had not greeted. Only the
+        // next answer says whether it is gone.
+        if !result.as_ref().is_err_and(unanswered) {
+            break result;
+        }
+        thread::sleep(left.min(Duration::from_millis(10)));
+    };
     match result {
         Ok(p)
             if p.version == VERSION
@@ -130,6 +139,13 @@ fn observe(
         }
         Err(e) => Err(e),
     }
+}
+
+fn unanswered(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        ErrorKind::ConnectionReset | ErrorKind::UnexpectedEof
+    )
 }
 
 fn remaining(deadline: Instant) -> io::Result<Duration> {

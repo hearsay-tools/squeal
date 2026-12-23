@@ -1,0 +1,205 @@
+//! 032-542: `start` while the old owner leaves. A stand-in owner holds the
+//! clone's lifetime lock and leaves at one exact step of the start.
+use super::*;
+use std::{
+    io::{Read, Write},
+    os::unix::{
+        fs::PermissionsExt,
+        net::{UnixListener, UnixStream},
+    },
+    thread,
+};
+
+const REGISTER: u8 = 1;
+const STATS: u8 = 7;
+
+struct Owner {
+    layout: Scratch,
+    listener: Option<UnixListener>,
+    lock: Option<fs::File>,
+    token: String,
+}
+
+impl Owner {
+    fn new(r: &Repo) -> Self {
+        r.run(&["stop", "--until-start"], 0);
+        let layout = r.layout().unwrap();
+        let lock = fs::File::open(layout.lifetime_lock().unwrap()).unwrap();
+        lock.try_lock().unwrap();
+        let path = layout.socket().unwrap();
+        let listener = UnixListener::bind(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        Self {
+            layout,
+            listener: Some(listener),
+            lock: Some(lock),
+            token: "a".repeat(32),
+        }
+    }
+
+    fn next(&self) -> UnixStream {
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Ok((stream, _)) = self.listener.as_ref().unwrap().accept() {
+                stream.set_nonblocking(false).unwrap();
+                return stream;
+            }
+            assert!(Instant::now() < end, "the start asked no more");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn greet(&self, stream: &mut UnixStream, phase: &str) {
+        let version = env!("SQUEAL_VERSION");
+        let (id, token) = (self.layout.clone_id(), &self.token);
+        send(
+            stream,
+            &format!(r#"[1,"{version}","{id}","{token}","{phase}"]"#),
+        );
+    }
+
+    /// The start's own look, before the launcher's.
+    fn seen(&self) {
+        self.greet(&mut self.next(), "ready");
+    }
+
+    /// The next request. Pings only read the greeting and hang up.
+    fn asked(&self) -> (UnixStream, u8) {
+        loop {
+            let mut stream = self.next();
+            self.greet(&mut stream, "ready");
+            let mut len = [0; 4];
+            if stream.read_exact(&mut len).is_ok() {
+                let mut body = vec![0; u32::from_be_bytes(len) as usize];
+                stream.read_exact(&mut body).unwrap();
+                return (stream, body[0]);
+            }
+        }
+    }
+
+    fn answers(&self, tag: u8, value: &str) {
+        let (mut stream, asked) = self.asked();
+        assert_eq!(asked, tag);
+        send(
+            &mut stream,
+            &format!(r#"[1,"{}",true,{value}]"#, self.token),
+        );
+    }
+
+    fn inventory(&self) -> String {
+        format!(r#"{{"server":"{}","roots":[]}}"#, self.token)
+    }
+
+    /// As a real owner: the name first, then the listener, then the lock.
+    fn leaves(&mut self) {
+        if self.listener.is_some() {
+            fs::remove_file(self.layout.socket().unwrap()).unwrap();
+        }
+        self.listener = None;
+        self.lock = None;
+    }
+}
+
+fn send(stream: &mut UnixStream, text: &str) {
+    stream
+        .write_all(&(text.len() as u32).to_be_bytes())
+        .unwrap();
+    stream.write_all(text.as_bytes()).unwrap();
+}
+
+/// `start` beside `owner`, which plays its part and then leaves.
+fn beside(r: &Repo, part: impl FnOnce(&mut Owner) + Send) -> Output {
+    let mut owner = Owner::new(r);
+    thread::scope(|scope| {
+        let played = scope.spawn(move || {
+            part(&mut owner);
+            owner.leaves();
+        });
+        let out = r.cli().arg("start").output().unwrap();
+        // A start that gave up leaves the part unplayed. The caller tells why.
+        assert!(played.join().is_ok() || !out.status.success());
+        out
+    })
+}
+
+#[test]
+fn start_looks_again_when_the_owner_leaves_before_its_inventory() {
+    type Part = fn(&mut Owner);
+    let parts: [(&str, Part); 5] = [
+        // The request arrives, no answer does: reset or end of file.
+        ("unanswered", |o| drop(o.asked())),
+        ("refused", |o| {
+            let (mut stream, _) = o.asked();
+            let why = socket::Refusal::Unavailable as i64;
+            send(&mut stream, &format!(r#"[1,"{}",false,{why}]"#, o.token));
+        }),
+        ("stopping", |o| {
+            o.seen();
+            o.seen();
+            o.greet(&mut o.next(), "stopping");
+        }),
+        ("replaced", |o| {
+            o.seen();
+            o.seen();
+            o.token = "b".repeat(32);
+            drop(o.asked());
+        }),
+        // Its name is gone before the launcher reads that it was ready.
+        ("gone", |o| {
+            o.seen();
+            let mut last = o.next();
+            fs::remove_file(o.layout.socket().unwrap()).unwrap();
+            o.greet(&mut last, "ready");
+            o.listener = None;
+            // It still closes its store.
+            thread::sleep(Duration::from_millis(300));
+        }),
+    ];
+    let failed = parts.into_iter().filter_map(|(name, part)| {
+        let r = Repo::new();
+        let out = beside(&r, part);
+        (!out.status.success()).then(|| (name, String::from_utf8(out.stderr).unwrap()))
+    });
+    assert_eq!(failed.collect::<Vec<_>>(), []);
+}
+
+/// The outcome of the lost registration is unknown, so only a new inventory
+/// may follow it, never a second registration.
+#[test]
+fn a_registration_without_an_answer_is_followed_by_an_inventory() {
+    let r = Repo::new();
+    let out = beside(&r, |o| {
+        o.answers(STATS, &o.inventory());
+        let (stream, tag) = o.asked();
+        assert_eq!(tag, REGISTER);
+        drop(stream);
+        assert_eq!(o.asked().1, STATS);
+    });
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.starts_with("Squeal daemon spawned"), "{out:?}");
+}
+
+/// This start's registration was confirmed, so what ended it came later.
+#[test]
+fn a_stop_after_the_registration_wins_and_nothing_is_launched() {
+    let r = Repo::new();
+    let out = beside(&r, |o| {
+        o.answers(STATS, &o.inventory());
+        o.answers(
+            REGISTER,
+            &format!(r#"{{"registration":"{}"}}"#, "c".repeat(32)),
+        );
+        drop(o.asked());
+    });
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        text.contains("no daemon could be reached or started"),
+        "{text}"
+    );
+    let layout = r.layout().unwrap();
+    assert!(!layout.socket().unwrap().exists());
+    let lock = fs::File::open(layout.lifetime_lock().unwrap()).unwrap();
+    lock.try_lock().unwrap();
+}
