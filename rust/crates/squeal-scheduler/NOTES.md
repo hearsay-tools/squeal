@@ -97,6 +97,9 @@ and `finish`, in any order of ending.
   For the same reason an asked slow file (`run --all`) with local placement
   waits until no local fast tier is open; the stable starts it beside the
   backlog. A fast tier still starts beside a slow file that runs already.
+  It also waits for another group's local tier: an asked tier has no permit
+  (`Unleased`), so nothing else would bound two. One that nobody asked for
+  takes a permit and does not wait.
   A background slot that was sent to a remote machine and comes back does not
   run here in the same dispatch (`Entitlement::queues`): it ends with
   `End::Returned` and its files are queued again, with local placement until
