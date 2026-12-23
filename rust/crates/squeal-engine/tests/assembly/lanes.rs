@@ -5,7 +5,7 @@ use super::*;
 use std::collections::BTreeSet;
 
 /// One Vitest project (`*.spec.mjs`) and one node:test project (`*.test.mjs`).
-fn both(name: &str, settings: &str) -> Scratch {
+pub(crate) fn both(name: &str, settings: &str) -> Scratch {
     let t = Scratch::new(name);
     discovery::install(&t);
     t.write(
@@ -61,18 +61,18 @@ fn open(e: &WorktreeEngine) -> usize {
 }
 
 /// The engine with every result batch it wrote.
-struct Watched {
-    e: WorktreeEngine,
-    batches: Vec<ResultBatch>,
+pub(crate) struct Watched {
+    pub e: WorktreeEngine,
+    pub batches: Vec<ResultBatch>,
 }
 impl Watched {
-    fn start(t: &Scratch) -> Self {
-        Self {
-            e: WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap(),
-            batches: vec![],
-        }
+    pub fn new(e: WorktreeEngine) -> Self {
+        Self { e, batches: vec![] }
     }
-    fn until(&mut self, what: &str, mut done: impl FnMut(&Self) -> bool) {
+    fn start(t: &Scratch) -> Self {
+        Self::new(WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap())
+    }
+    pub fn until(&mut self, what: &str, mut done: impl FnMut(&Self) -> bool) {
         let end = Instant::now() + Duration::from_secs(20);
         while !done(self) {
             self.batches.extend(pump(&mut self.e, now()));
@@ -93,7 +93,7 @@ impl Watched {
         });
     }
     /// What each run said of this file, in the order the runs ended.
-    fn said(&self, path: &str) -> Vec<(Decision, Option<Outcome>)> {
+    pub fn said(&self, path: &str) -> Vec<(Decision, Option<Outcome>)> {
         self.batches
             .iter()
             .flat_map(|b| &b.files)
@@ -101,7 +101,7 @@ impl Watched {
             .map(|f| (f.decision, f.states.first().map(|s| s.outcome)))
             .collect()
     }
-    fn settled(&mut self) {
+    pub fn settled(&mut self) {
         self.until("settled", |w| {
             let c = w.e.control();
             c.ready && !c.running && w.e.status().files.iter().all(|f| f.current)
@@ -109,13 +109,13 @@ impl Watched {
         self.once();
     }
     /// No run has two results.
-    fn once(&self) {
+    pub fn once(&self) {
         let runs: BTreeSet<_> = self.batches.iter().map(|b| b.seq).collect();
         assert_eq!(runs.len(), self.batches.len(), "{:?}", self.batches);
     }
 }
-const PASS: (Decision, Option<Outcome>) = (Decision::Accepted, Some(Outcome::Pass));
-const FAIL: (Decision, Option<Outcome>) = (Decision::Accepted, Some(Outcome::Fail));
+pub(crate) const PASS: (Decision, Option<Outcome>) = (Decision::Accepted, Some(Outcome::Pass));
+pub(crate) const FAIL: (Decision, Option<Outcome>) = (Decision::Accepted, Some(Outcome::Fail));
 
 /// Both lanes hold a run each.
 fn two(name: &str) -> (Scratch, Watched) {
