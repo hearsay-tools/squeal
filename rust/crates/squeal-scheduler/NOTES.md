@@ -95,9 +95,9 @@ and `finish`, in any order of ending.
   pool since 032-556, so the reason for one slot is gone. Lifting it is a row
   of its own.
   An asked group (`run --all`) has no permit (`Unleased`), so nothing else
-  would bound two. It starts here only when nothing else runs here, and no other
-  group starts here beside it; the stable starts it beside the backlog. A
-  fast tier still starts beside a group that runs already.
+  would bound two such groups. One starts here only when nothing else runs
+  here, and no other group starts here beside it; the stable starts it beside
+  the backlog. A fast tier still starts beside a group that runs already.
 - **Back from the remote machine.** A tier that the planner counts as remote
   (`Allocation::Remote`) never runs here in the same dispatch, whatever its
   kind (`Entitlement::queues`). It ends with `End::Returned`: proven files
