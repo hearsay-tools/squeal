@@ -17,7 +17,7 @@ impl WorktreeEngine {
             &mut self.ledger,
             &mut self.listing,
             &observation,
-            self.flight.as_mut().map(|f| &mut f.others),
+            self.flights.first_mut().map(|f| &mut f.others),
         );
         match keyed {
             // A file was saved under these keys. The next pass takes the edit
@@ -106,7 +106,7 @@ impl WorktreeEngine {
                     .replace(&self.scan, index, &mut self.ledger, &self.config)?;
             next.cuts = std::mem::take(&mut self.scan.cuts);
             self.publishing = Some(next);
-            if self.flight.is_none() {
+            if self.flights.is_empty() {
                 self.release_scan();
             }
             self.state = State::Publish;
@@ -121,8 +121,8 @@ impl WorktreeEngine {
     // way. The caller must withdraw readiness before staging the result.
     pub(super) fn can_record_empty_crash(&self) -> bool {
         self.control().ready
-            && self.sibling.is_none()
-            && self.flight.as_ref().is_some_and(|f| {
+            && self.flights.len() == 1
+            && self.flights.first().is_some_and(|f| {
                 !f.active()
                     && f.empty_crash()
                     && f.owned.is_none()
@@ -147,7 +147,7 @@ impl WorktreeEngine {
             && !self.withdraw_next
             && self.can_confirm_refresh()
             && index.fresh(&self.ledger)
-            && self.flight.iter().chain(&self.sibling).all(|f| {
+            && self.flights.iter().all(|f| {
                 f.epoch == self.ledger.epoch()
                     && f.withdrawals == self.withdrawals
                     && !f.bar_all
@@ -200,7 +200,7 @@ impl WorktreeEngine {
     }
 
     pub(super) fn can_verify_tier(&self) -> bool {
-        self.flight.as_ref().is_some_and(|f| !f.active()) && self.current_flights()
+        self.flights.first().is_some_and(|f| !f.active()) && self.current_flights()
     }
 
     pub(super) fn verify_tier(&mut self, at: i64) -> io::Result<()> {

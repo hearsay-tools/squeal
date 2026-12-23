@@ -24,8 +24,8 @@ pub enum Standing {
 impl WorktreeEngine {
     pub(super) fn standing(&self) -> Standing {
         let routed = self.hosts.iter().all(|h| matches!(h, Host::Routed(_)));
-        let executing = self.flight.as_ref().is_some_and(Flight::active);
-        let ended = self.flight.as_ref().filter(|f| !f.active());
+        let executing = self.flights.first().is_some_and(Flight::active);
+        let ended = self.flights.first().filter(|f| !f.active());
         let due = match ended {
             Some(f) => f.routed,
             // A local lane lists again within one batch. Not beside its tests.
@@ -33,7 +33,7 @@ impl WorktreeEngine {
         };
         if !due
             || self.stands != Some(self.withdrawals)
-            || self.sibling.is_some()
+            || self.flights.len() > 1
             || self.state == State::Quiet
             || self.problem.is_some()
             || self.restart

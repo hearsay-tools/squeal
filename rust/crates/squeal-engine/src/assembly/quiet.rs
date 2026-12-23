@@ -118,10 +118,10 @@ impl WorktreeEngine {
             return Ok(wake.min(self.planner_wake.unwrap_or(wake)));
         }
         let mut denied = false;
-        let next = if let Some(f) = &self.flight {
+        let next = if let Some(f) = self.flights.first() {
             if f.bar_all
                 || f.cutting()
-                || self.sibling.is_some()
+                || self.flights.len() > 1
                 || self.planner_wake.is_some_and(|at| at > self.now)
             {
                 return Ok(wake);
@@ -154,8 +154,8 @@ impl WorktreeEngine {
                     // Paired sends that fail after slot installation settle
                     // through launch's terminal write, not this rollback.
                     self.scheduler.finish(id, End::NotStarted, []);
-                    if self.sibling.is_none()
-                        && self.flight.as_ref().is_some_and(|f| f.tier.id != id)
+                    if self.flights.len() == 1
+                        && self.flights.first().is_some_and(|f| f.tier.id != id)
                     {
                         self.reconcile();
                         self.last_loss = Some(format!("beside launch: {e}"));
@@ -167,7 +167,7 @@ impl WorktreeEngine {
                 Ok(self.now)
             }
             Step::Idle(next) => {
-                if self.flight.is_some() && !denied {
+                if !self.flights.is_empty() && !denied {
                     self.planner_wake = Some(next.unwrap_or(u64::MAX));
                 }
                 Ok(next.map_or(wake, |n| n.min(wake)))

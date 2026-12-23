@@ -232,7 +232,7 @@ impl WorktreeEngine {
         self.restart = true;
         self.stands = None;
         self.state = State::Dirty;
-        for f in self.flight.iter_mut().chain(&mut self.sibling) {
+        for f in self.flights.iter_mut() {
             f.bar_all = true;
         }
     }

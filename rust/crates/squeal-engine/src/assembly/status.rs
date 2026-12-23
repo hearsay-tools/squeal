@@ -91,13 +91,12 @@ impl WorktreeEngine {
     /// Every tier from its start to its exact ack, for capacity
     /// reconciliation. The first owns any pending result write.
     pub fn active_tiers(&self) -> impl Iterator<Item = &squeal_scheduler::Tier> {
-        self.flight.iter().chain(&self.sibling).map(|f| &f.tier)
+        self.flights.iter().map(|f| &f.tier)
     }
     /// The tier of a lone run, else the first that is not beside another.
     pub fn active_tier(&self) -> Option<&squeal_scheduler::Tier> {
-        self.flight
+        self.flights
             .iter()
-            .chain(&self.sibling)
             .min_by_key(|f| f.beside)
             .map(|f| &f.tier)
     }
@@ -118,8 +117,8 @@ impl WorktreeEngine {
             standing: self.standing(),
             problem: self.problem.as_deref(),
             last_loss: self.last_loss.as_deref(),
-            running: self.flight.is_some(),
-            executing: self.flight.iter().chain(&self.sibling).any(Flight::active),
+            running: !self.flights.is_empty(),
+            executing: self.flights.iter().any(Flight::active),
             hold_until: self.hold.filter(|&t| t > self.now),
             conflict: self.ledger.head().is_some() && self.held(),
             quiet: self.state == State::Quiet,
@@ -130,7 +129,7 @@ impl WorktreeEngine {
             hosts: self.hosts.len(),
             events: self.events,
             idle_due: self.idle_deadline().is_some_and(|d| d <= self.now)
-                && self.flight.is_none()
+                && self.flights.is_empty()
                 && !pending,
         }
     }

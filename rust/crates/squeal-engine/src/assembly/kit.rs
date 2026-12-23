@@ -161,7 +161,7 @@ impl WorktreeEngine {
     pub fn pending_kit_report(&self) -> Option<&Value> {
         self.kit.as_ref()?;
         self.outcomes.pending()?;
-        self.flight.as_ref()?.report.as_ref()
+        self.flights.first()?.report.as_ref()
     }
 
     /// Drain after each result ack, including when a play spans multiple tiers.

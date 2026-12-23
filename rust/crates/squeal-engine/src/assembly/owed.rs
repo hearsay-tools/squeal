@@ -190,7 +190,7 @@ impl WorktreeEngine {
     /// run's committed result, even when that result's ack was lost.
     pub fn handover(&self) -> Handover {
         let mut out = Handover::default();
-        for f in self.flight.iter().chain(&self.sibling) {
+        for f in self.flights.iter() {
             // A stop's cancel bars the whole flight: bars are not completion.
             for (&id, file) in f.tier.files.iter().zip(&f.files) {
                 let Some(work) = self.scheduler.selected(f.tier.id, id) else {

@@ -7,9 +7,8 @@ impl WorktreeEngine {
     ) -> io::Result<bool> {
         let mut ended = false;
         for f in self
-            .flight
+            .flights
             .iter_mut()
-            .chain(&mut self.sibling)
             .filter(|f| f.active() && f.unsent.is_none())
         {
             if f.environment.is_none() && f.recheck.is_none() {
@@ -94,10 +93,10 @@ impl WorktreeEngine {
         }
         // Only a terminal flight can own a staged write. Never rotate one
         // out when the other worker answers during discovery or writer retry.
-        if self.flight.as_ref().is_some_and(Flight::active)
-            && self.sibling.as_ref().is_some_and(|f| !f.active())
+        if self.flights.first().is_some_and(Flight::active)
+            && let Some(n) = self.flights.iter().position(|f| !f.active())
         {
-            std::mem::swap(&mut self.flight, &mut self.sibling);
+            self.flights[..=n].rotate_right(1);
         }
         Ok(ended)
     }
