@@ -17,7 +17,7 @@ impl WorktreeEngine {
                     && let Some(file) = TestFileRef::from_json(test_file)
                     && let Some(id) = self.inventory.id(&self.ledger, &file)
                 {
-                    self.scheduler.file_ended(f.tier.id, id);
+                    self.scheduler.file_ended(self.now, f.tier.id, id);
                 }
                 if matches!(&event, Event::Coverage(w) if !flight.is_some_and(|f| w["runId"] == f.run.as_str())) {
                     return;

@@ -36,7 +36,7 @@ fn an_edit_cuts_the_backlog_tier_once_and_starts_the_quiet_wait() {
     assert_eq!(s.backlog_cancellation(1, tier.id), None);
     assert_eq!(s.running().map(|t| t.id).collect::<Vec<_>>(), [tier.id]);
     // The tier stays running until its own report. One file ended whole.
-    s.file_ended(tier.id, work(0).id);
+    s.file_ended(0, tier.id, work(0).id);
     assert!(s.finish(tier.id, End::Cancelled, [(work(0).id, Report::Accepted)]));
     assert_eq!(s.state(work(0).id).unwrap().1, Phase::Settled);
     for n in 1..3 {
@@ -85,7 +85,7 @@ fn hold_deadline_and_ended_membership_keep_the_tier() {
     assert_eq!(s.backlog_cancellation(4, tier.id), None);
     s.hold_until(None);
     for n in 0..3 {
-        s.file_ended(tier.id, work(n).id);
+        s.file_ended(0, tier.id, work(n).id);
     }
     assert_eq!(s.backlog_cancellation(5, tier.id), None, "every file ended");
 

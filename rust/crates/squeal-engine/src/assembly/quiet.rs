@@ -138,11 +138,15 @@ impl WorktreeEngine {
                         denied |= offer.is_none();
                         offer
                     })
-            } else if let Some(tier) = self.scheduler.start_beside(self.now, f.tier.id) {
-                Step::Start(tier)
             } else {
-                self.planner_wake = Some(self.hold.filter(|t| *t > self.now).unwrap_or(u64::MAX));
-                return Ok(wake);
+                match self.scheduler.start_beside(self.now) {
+                    Step::Idle(next) => {
+                        let held = self.hold.filter(|t| *t > self.now);
+                        self.planner_wake = Some(held.or(next).unwrap_or(u64::MAX));
+                        return Ok(wake);
+                    }
+                    step => step,
+                }
             }
         } else {
             self.plan(grant)

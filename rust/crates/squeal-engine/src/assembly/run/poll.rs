@@ -25,7 +25,7 @@ impl WorktreeEngine {
                             && let Some(file) = TestFileRef::from_json(test_file)
                             && let Some(id) = inventory.id(ledger, &file)
                         {
-                            scheduler.file_ended(tier, id);
+                            scheduler.file_ended(self.now, tier, id);
                         }
                         if !matches!(&ev, squeal_wire::Event::Coverage(w) if w["runId"] != run.as_str()) {
                             event(ev)
