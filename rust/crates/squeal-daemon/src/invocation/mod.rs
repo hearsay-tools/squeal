@@ -89,9 +89,10 @@ pub trait Provider {
     /// Return Ok(None) only for intentional silence, never on a refusal or uncertain outcome.
     fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault>;
 
-    /// An idle waiter lost a Poll, by refusal or transport, before any Answer.
-    /// It has printed and voted nothing, so a fresh admission of this original
-    /// request is safe. Never called once an Answer arrived (032-398).
+    /// An idle waiter lost a Poll, by refusal or transport, before any Answer
+    /// (032-398), or refused a wake because the session went on (032-510). It
+    /// has printed and accepted nothing, so a fresh admission of this original
+    /// request is safe. Never called once an answer went to the output.
     fn resume(&mut self, _request: Admission<'_>) -> Result<Option<Prepared>, Fault> {
         Err(Fault("hook unavailable"))
     }
@@ -101,7 +102,7 @@ pub trait Provider {
     fn speaking(&mut self, _call: &Call<'_>) {}
 
     /// The session worked on after its end was recorded late, so an idle wait
-    /// must neither ask for a wake nor tell one (032-510).
+    /// must neither ask for a wake nor tell one, but keeps waiting (032-510).
     fn went_on(&self, _call: &Call<'_>) -> bool {
         false
     }

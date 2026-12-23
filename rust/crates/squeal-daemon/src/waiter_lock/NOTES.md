@@ -113,10 +113,19 @@ It is compared with the moment of the Stop three times:
 - by whichever waiter holds the lock, before each admission and Poll and
   again on the answer before it prints. The thread writes `.late` (that
   moment and the turn) before it asks, so the check applies only to that very
-  turn. A session that went on gets no wake: the wait ends quietly, a wake
-  already on its way is voted down, and the news stays owed to the next
-  batch, prompt or Stop. The waiter of a later Stop in the same turn moves
-  `.late` to its own moment first and may wake again.
+  turn. A session that went on gets no wake: a wake already on its way is
+  voted down, and the news stays owed to the next batch, prompt or Stop.
+
+A waiter that printed nothing only because the session went on keeps its lock
+and its place. It asks for nothing, looks again at the usual pause, and still
+leaves for a changed turn. The waiter of a later Stop in the same turn first
+moves `.late` to its own moment, then loses the lock and leaves. That move lets
+the first one ask again, until its own deadline. If it left instead, the later
+waiter could give up on the lock just before, and nobody would wait.
+
+`.late` moves under a file lock and never back to an older Stop, whose recorder
+may be slow. A waiter that leaves for another reason frees the waiter lock
+before it waits for its recorder.
 
 Both files hold milliseconds since boot in their content, and the Stop's
 moment is the waiter's own process start on that same clock. Wall clock steps

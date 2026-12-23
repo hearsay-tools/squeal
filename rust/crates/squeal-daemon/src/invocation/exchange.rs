@@ -131,6 +131,19 @@ fn prepare(
                 .ok_or(MISS);
         };
         if !matches!(exchange.reply(), Reply::Pending { .. }) {
+            if let Reply::Answer {
+                answer: Answer::Wake(_),
+                ..
+            } = exchange.reply()
+                && let Some(request) = &again
+                && provider.went_on(call)
+            {
+                // Refused unprinted, so the news stays owed. A lost vote only
+                // delays the next wake until the offer expires.
+                let _ = exchange.verdict(false, entry.cancelled);
+                next = provider.resume(request.clone())?;
+                continue;
+            }
             break (exchange, pin);
         }
         let polled = if provider.went_on(call) {
@@ -158,9 +171,7 @@ fn prepare(
     if pin.is_some() && pin != generation {
         return Err(MISS);
     }
-    let ok = entry.active(by)
-        && valid(call, &answer, report.is_some(), pin.is_some())
-        && !provider.went_on(call);
+    let ok = entry.active(by) && valid(call, &answer, report.is_some(), pin.is_some());
     let vote = if report.is_some() {
         Some(Report(Box::new(exchange)))
     } else {

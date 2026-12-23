@@ -38,8 +38,7 @@ impl Slot {
         Ok(())
     }
 
-    /// One small write in place. A reader sees the old or the new value.
-    fn write(&self, name: &str, at: i64, turn: u64) -> io::Result<()> {
+    fn open(&self, name: &str) -> io::Result<File> {
         let path = self.mark(name)?;
         let file = OpenOptions::new()
             .write(true)
@@ -51,8 +50,19 @@ impl Slot {
         if !names(&path, &file, LEN)? {
             return Err(io::Error::other("waiter mark replaced"));
         }
-        let value = (u128::from(at as u64) << 64) | u128::from(turn);
-        file.write_all_at(&value.to_be_bytes(), 0)
+        Ok(file)
+    }
+
+    /// Never back to an older Stop, whose recorder may be slow. A value from
+    /// the future is from before a reboot.
+    fn late(&self, stop: i64, turn: Option<u64>) -> io::Result<()> {
+        let file = self.open(LATE)?;
+        file.lock()?;
+        match (self.read(LATE).ok().flatten(), turn) {
+            (Some((at, _)), _) if at > stop && at <= now_ms() => Ok(()),
+            (_, Some(turn)) | (Some((_, turn)), None) => write(&file, stop, turn),
+            (None, None) => Ok(()),
+        }
     }
 
     fn read(&self, name: &str) -> io::Result<Option<(i64, u64)>> {
@@ -67,8 +77,14 @@ impl Slot {
     }
 }
 
+/// One small write in place. A reader sees the old or the new value.
+fn write(file: &File, at: i64, turn: u64) -> io::Result<()> {
+    let value = (u128::from(at as u64) << 64) | u128::from(turn);
+    file.write_all_at(&value.to_be_bytes(), 0)
+}
+
 pub fn keep_going(scratch: &Scratch, key: &Key) -> io::Result<()> {
-    Slot::new(scratch, key).write(GOING, now_ms(), 0)
+    write(&Slot::new(scratch, key).open(GOING)?, now_ms(), 0)
 }
 
 /// An error is not a proof either way. Never read it as "stopped".
@@ -79,15 +95,15 @@ pub fn went_on(scratch: &Scratch, key: &Key, stop: i64) -> io::Result<bool> {
 
 /// Before the end of `turn` is asked for on behalf of the Stop at `stop`.
 pub fn stopped_late(scratch: &Scratch, key: &Key, stop: i64, turn: u64) -> io::Result<()> {
-    Slot::new(scratch, key).write(LATE, stop, turn)
+    Slot::new(scratch, key).late(stop, Some(turn))
 }
 
 /// Every Stop's waiter first: the session stopped again after a late end.
 pub fn stopped(scratch: &Scratch, key: &Key, stop: i64) -> io::Result<()> {
     let slot = Slot::new(scratch, key);
     match slot.read(LATE)? {
-        Some((at, turn)) if at < stop => slot.write(LATE, stop, turn),
-        _ => Ok(()),
+        Some(_) => slot.late(stop, None),
+        None => Ok(()),
     }
 }
 
