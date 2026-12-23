@@ -49,6 +49,8 @@ fn pending_regression_survives_rejection_and_only_the_displayed_patch_lands() {
         });
         if let Some(done) = vote {
             let next = r.end_on(&done.pin, owed(Saved::Key(Some("L".into()))));
+            r.quiet(&next); // Not verified without the proof of a run.
+            r.prove();
             r.accept(&next, "FAIL -> PASS");
         }
     }
@@ -69,6 +71,8 @@ fn changed_fingerprint_and_recovery_at_same_key_are_historical_even_if_stored_cu
     let p = r.accept(&p, "FAIL -> FAIL");
     let p = r.end_on(&p, at_k());
     r.sql("UPDATE known_states SET outcome='pass',fingerprint=NULL,summary=NULL");
+    r.quiet(&p); // Not verified without the proof of a run.
+    r.prove();
     r.accept(&p, "FAIL -> PASS");
     r.close();
 }

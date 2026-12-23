@@ -4,6 +4,7 @@
 
 mod git;
 mod live;
+mod log;
 use live::Namespace;
 mod socket;
 

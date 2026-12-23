@@ -21,6 +21,8 @@ mod peer_stop;
 mod registration;
 #[path = "history/stop.rs"]
 mod stop;
+#[path = "history/unproved.rs"]
+mod unproved;
 #[path = "history/waiting.rs"]
 mod waiting;
 

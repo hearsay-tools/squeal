@@ -237,6 +237,8 @@ fn a_missed_prior_pays_nothing_and_a_recovery_during_output_is_still_owed() {
         Main,
         "UPDATE known_states SET outcome='pass',fingerprint=NULL,summary=NULL",
     );
+    let wt = c.key().identity().worktree_id.clone();
+    r.write(move |tx| crate::results_fixture::prove(tx, &wt));
     let paid = r.book.verdict(&p, &id, true, 62, end()).unwrap().unwrap();
     assert_eq!((paid.code, paid.lint), (Some(Ok(true)), Some(Ok(true))));
     let (next, id) = offer(&r, &paid.pin, &c);

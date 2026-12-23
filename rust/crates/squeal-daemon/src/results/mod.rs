@@ -8,7 +8,7 @@ mod remote;
 mod write;
 
 pub use history::load;
-pub(crate) use history::load_selected;
+pub(crate) use history::{load_selected, load_with};
 pub use inventory::reclassify;
 pub(crate) use inventory::{Invalidation, invalidate, invalidate_files, reclassify_files};
 pub(crate) use legacy::adopt_legacy;

@@ -91,6 +91,7 @@ pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>)
     let mut told: HashMap<_, _> = view.iter().map(|v| (identity(&v.check), &v.seen)).collect();
     let mut patch = Patch::default();
     let mut entries = Vec::new();
+    let mut still_failing = Vec::new();
     let pass = Observation::new(Outcome::Pass);
     for state in states {
         let check = &state.check;
@@ -99,6 +100,24 @@ pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>)
             high_mark.is_some() && state.born.zip(mark).is_some_and(|(b, m)| b <= m.mark);
         let before = explicit.or(implicit.then_some(&pass));
         let seen = &state.seen;
+        let unproved = state.evidence.unproved;
+        if seen.outcome == Outcome::Fail
+            || (unproved && before.is_some_and(|b| b.outcome == Outcome::Fail))
+        {
+            still_failing.push(check);
+        }
+        if unproved {
+            // What was told stays told. An untold check must not become a
+            // told pass under an advanced mark.
+            if before.is_none() && keep.is_none() {
+                patch.writes.push(View {
+                    check: check.clone(),
+                    seen: Observation::new(Outcome::Unknown),
+                    told_at: at,
+                });
+            }
+            continue;
+        }
         let prior = if seen.outcome == Outcome::Fail
             && before.is_none_or(|b| b.outcome == Outcome::Unknown)
         {
@@ -185,11 +204,6 @@ pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>)
         patch.removals.push(v.check.clone());
     }
     entries.sort_by_key(rank);
-    let still_failing = states
-        .iter()
-        .filter(|s| s.seen.outcome == Outcome::Fail)
-        .map(|s| &s.check)
-        .collect();
     Plan {
         still_failing,
         revision,

@@ -50,7 +50,10 @@ SQLite TEXT cannot carry losslessly. The SHA-256 binds that evidence to the
 file, the original run row and the complete ordered projection of local
 state rows and check identities, excluding only derived classification.
 A changed run, missing failing sibling, extra check, or damaged witness
-withholds the whole file. SQL or decoding errors can fail the snapshot.
+withholds the whole file, and so does a row that cannot be decoded. The other
+files are not affected. `Journal::start` logs how many files that was. A
+withheld file has no known result, so the engine runs it again. SQL errors
+can fail the snapshot.
 Reclassification verifies the same evidence without building a state tree.
 The digest guards consistency, not a hostile writer. It is not a TS key.
 A verified historical key stays historical until the engine independently

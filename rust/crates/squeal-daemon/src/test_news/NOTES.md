@@ -46,10 +46,15 @@ receipt, side-store read or writes here. No consumer means no plan.
 ## Evidence and bounds
 
 - Exact D5 scratch schema with armed birth triggers. Ordered identities come
-  from the union of known and explicitly told checks. A missing check, birth,
-  damaged recorded witness or ambiguous TEXT identity/fingerprint refuses the
-  read. Display summaries and location paths can use the original JS units
+  from the union of known and explicitly told checks. A missing check, birth
+  or ambiguous TEXT identity/fingerprint refuses the read. Display summaries and location paths can use the original JS units
   restored by `results::load`. This reads all admitted files, not a selection.
+- A recorded witness that does not match its rows marks that file's states
+  `unproved` (032-545). The stable release leaves one behind when it records a
+  newer result. An unproved state is neither news nor an answer to earlier
+  news: what was told stays told until a run writes a new witness. A file with
+  no witness at all is the same, except that without an engine its recorded
+  failure is still told as history. Its pass is not.
 - 32,768 inventory members, 262,144 current rows and as many stored view entries,
   1,048,576 charged rows and 128 MiB cumulative charged text including repeated
   lookups and key copies (`sql_budget.rs`, shared by every reader of a whole

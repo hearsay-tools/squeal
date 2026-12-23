@@ -94,19 +94,31 @@ impl Journal {
             Ok(id)
         });
         let id = Request::new(register).wait(writer)?;
-        let (mut seed, cursor, stamp, owed) = main_snapshot(scratch, |tx| {
+        let (mut seed, unproved, cursor, stamp, owed) = main_snapshot(scratch, |tx| {
             let ledger = ledger::load(tx, &id)?;
             let shared = inventory::load(tx)?;
+            let (known, unproved) = results::load_with(tx, &id)?;
             let seed = Seed {
                 revision: ledger.revision,
                 rows: ledger.rows,
                 exact: ledger.exact,
-                known: results::load(tx, &id)?,
+                known,
                 observed: shared.observed,
                 globs: shared.globs,
             };
-            Ok((seed, ledger.cursor, shared.stamp, owed::load(tx, &id)?))
+            Ok((
+                seed,
+                unproved,
+                ledger.cursor,
+                shared.stamp,
+                owed::load(tx, &id)?,
+            ))
         })?;
+        if let Some(f) = unproved.first() {
+            let (n, f) = (unproved.len(), f.id());
+            let text = "stored results without a matching proof; unverified until their next run";
+            scratch.log(&id, &format!("{n} {text}; first: {f}"));
+        }
         // results::load verified the witness against this root's own state
         // rows. Keep its original producer, not a second local attribution.
         let inherited = seed

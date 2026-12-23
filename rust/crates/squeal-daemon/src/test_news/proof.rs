@@ -24,11 +24,13 @@ struct File {
     pending: bool,
     states: HashMap<Check, usize>,
     known: Option<Arc<Known>>,
+    rejected: bool,
 }
 
 fn inventory(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Result<HashMap<TestFileRef, File>> {
     let mut files = HashMap::new();
-    b.inventory(tx, wt, |r, file, known| {
+    b.inventory_witnesses(tx, wt, None, |r, file, known, witness| {
+        let rejected = known.is_none() && witness.is_some();
         files.insert(
             file,
             File {
@@ -36,6 +38,7 @@ fn inventory(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Result<HashMap<T
                 pending: r.get_ref(3)?.as_str_or_null()?.is_some(),
                 states: HashMap::new(),
                 known: known.map(Arc::new),
+                rejected,
             },
         );
         Ok(())
@@ -73,6 +76,7 @@ pub(super) fn verify(
                     pending: row.pending,
                     states: HashMap::new(),
                     known: row.known.clone(),
+                    rejected: row.known.is_none() && row.witness.is_some(),
                 },
             );
         }
@@ -116,6 +120,15 @@ pub(super) fn verify(
         }
     }
     for f in files.values() {
+        // Without an engine or any proof, a failure is still told as recorded.
+        // A pass is not: it would pay off a failure nobody verified.
+        if f.known.is_none() {
+            for &i in f.states.values() {
+                let s = &mut read.states[i];
+                let pass = s.seen.outcome == news::Outcome::Pass;
+                s.evidence.unproved = f.rejected || proof.is_some() || pass;
+            }
+        }
         if let Some(k) = &f.known {
             let mut producer = None;
             for saved in &k.states {
@@ -204,7 +217,7 @@ impl File {
             return Err(Error::InvalidQuery);
         }
         let Some(run) = &live.known else {
-            if live.current || self.known.is_some() || !self.states.is_empty() {
+            if live.current || self.known.is_some() {
                 return Err(Error::InvalidQuery);
             }
             return Ok(());

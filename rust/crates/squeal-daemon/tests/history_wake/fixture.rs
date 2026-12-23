@@ -122,6 +122,15 @@ impl Rig {
             Job::new(wt.clone(), Priority::Edit, move |tx| tx.execute_batch(&sql)),
         )
     }
+    pub fn prove(&self) {
+        let wt = self.consumer.key().identity().worktree_id.clone();
+        write(
+            &self.writers,
+            Job::new(wt.clone(), Priority::Edit, move |tx| {
+                crate::results_fixture::prove(tx, &wt)
+            }),
+        )
+    }
     pub fn inspect<T>(&self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> T {
         snapshot(&self.scratch, Main, f).unwrap()
     }

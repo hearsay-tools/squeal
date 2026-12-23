@@ -175,7 +175,11 @@ impl Read {
         self.rows
             .stored
             .iter()
-            .copied()
+            .zip(&self.rows.states)
+            .map(|(c, s)| match c {
+                None if s.evidence.unproved => Some(RecordedClass::Unknown),
+                c => *c,
+            })
             .collect::<Option<_>>()
             .ok_or(Error::InvalidQuery)
     }
@@ -216,7 +220,8 @@ impl Read {
                 .ok_or(Error::InvalidQuery)?;
             let state = &self.rows.states[member.state.ok_or(Error::InvalidQuery)?];
             let id = member.id;
-            if v.told_at != self.at || state.seen != v.seen || !used.insert(id) {
+            let unknown = state.evidence.unproved && v.seen.outcome == news::Outcome::Unknown;
+            if v.told_at != self.at || (state.seen != v.seen && !unknown) || !used.insert(id) {
                 return Err(Error::InvalidQuery);
             }
             let fingerprint = v
