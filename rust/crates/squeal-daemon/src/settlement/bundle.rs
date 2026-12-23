@@ -163,7 +163,7 @@ impl Bundle {
         if self.unmarked_end && (silent || key.agent_id == "main" || self.child.is_some()) {
             return Err(Error::Stale);
         }
-        let mut budget = Budget(2 * 1024 * 1024);
+        let mut budget = Budget(32 << 20);
         if self.child.is_some() {
             if silent || self.contact != Contact::Delivered || key.agent_id == "main" {
                 return Err(Error::Stale);

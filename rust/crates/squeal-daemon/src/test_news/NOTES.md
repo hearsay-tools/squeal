@@ -50,9 +50,11 @@ receipt, side-store read or writes here. No consumer means no plan.
   damaged recorded witness or ambiguous TEXT identity/fingerprint refuses the
   read. Display summaries and location paths can use the original JS units
   restored by `results::load`. This reads all admitted files, not a selection.
-- 8,192 inventory members, 16,384 current rows and 16,384 stored view entries,
-  131,072 charged rows and 8 MiB cumulative charged text including repeated
-  lookups and key copies. These are admission limits, not a bound on SQLite's
+- 32,768 inventory members, 262,144 current rows and as many stored view entries,
+  1,048,576 charged rows and 128 MiB cumulative charged text including repeated
+  lookups and key copies (`sql_budget.rs`, shared by every reader of a whole
+  worktree; about five times the largest one measured, 032-545). Over a limit
+  every hook of the worktree is refused. These are admission limits, not a bound on SQLite's
   own work or an exchange cap. The newest 50 results per failing check are
   the attribution window, not a limit on the check set. Use a separate
   bounded reservation and deadline in the caller.

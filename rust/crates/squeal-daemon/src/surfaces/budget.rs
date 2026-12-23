@@ -1,6 +1,6 @@
 //! Bound the missing-main Stop reads at the cells we copy. Ordinary delivery
 //! and registration keep their existing behavior and use the same queries.
-use crate::sql_budget::SqlBudget;
+use crate::sql_budget::{CHECKS, SqlBudget};
 use rusqlite::{Connection, OptionalExtension, Result, Row};
 use sha2::{Digest, Sha256};
 use squeal_json::{Value, parse};
@@ -9,7 +9,7 @@ pub(super) struct Budget(Option<(SqlBudget, Sha256)>);
 
 impl Budget {
     pub fn stop() -> Self {
-        Self(Some((SqlBudget::guard(16_384), Sha256::new())))
+        Self(Some((SqlBudget::guard(CHECKS), Sha256::new())))
     }
 
     pub fn ordinary() -> Self {

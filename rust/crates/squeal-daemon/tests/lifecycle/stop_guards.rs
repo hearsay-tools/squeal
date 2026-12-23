@@ -231,7 +231,7 @@ fn reject_over_budget_line_or_prior_before_main() {
         let wt = wt.clone();
         write(writers, Code, move |tx| {
             tx.execute(
-                "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 16385)
+                "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 262145)
                 INSERT INTO views SELECT ?,'s','main',i,'complexity','pass',20,'full',77 FROM n",
                 [&wt],
             )?;

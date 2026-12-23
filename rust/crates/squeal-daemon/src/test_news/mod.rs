@@ -254,7 +254,8 @@ impl Read {
                 return Err(Error::InvalidQuery);
             }
             // H elides new passes under the mark. View::commit_complete needs
-            // them as input and compresses against the captured high mark.
+            // one as input and compresses against the captured high mark. The
+            // rest would only be held with the answer: 46,000 on a first read.
             let before = updates.len();
             for s in &self.rows.states {
                 let id = self.rows.ids[&identity(&s.check)].id;
@@ -262,14 +263,17 @@ impl Read {
                     if s.seen.outcome != news::Outcome::Pass {
                         return Err(Error::InvalidQuery);
                     }
-                    updates.push((
-                        id,
-                        Some(Entry {
-                            outcome: Outcome::Pass,
-                            fingerprint: None,
-                            told_at: self.at,
-                        }),
-                    ));
+                    if updates.len() == before {
+                        let told_at = self.at;
+                        updates.push((
+                            id,
+                            Some(Entry {
+                                outcome: Outcome::Pass,
+                                fingerprint: None,
+                                told_at,
+                            }),
+                        ));
+                    }
                 }
             }
             if updates.len() == before {

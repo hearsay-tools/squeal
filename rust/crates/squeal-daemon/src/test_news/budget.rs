@@ -1,14 +1,11 @@
 //! Charge borrowed SQLite cells before copying them. Hash row boundaries,
 //! types and lengths as well as payloads for immediate transaction checks.
-use crate::sql_budget::SqlBudget;
+pub(super) use crate::sql_budget::CHECKS;
+pub(crate) use crate::sql_budget::FILES;
+use crate::sql_budget::{ROWS, SqlBudget};
 use rusqlite::{Error, Result, Row, Transaction};
 use sha2::{Digest, Sha256};
 use squeal_json::{Value, parse};
-
-pub(super) const CHECKS: usize = 16384;
-// Hook proofs cover the whole inventory, not one socket detail response.
-// Keep the owner, SQL witnesses and delivery on the same admission bound.
-pub(crate) const FILES: usize = 8192;
 
 pub(crate) struct Budget {
     hash: Sha256,
@@ -20,7 +17,7 @@ impl Default for Budget {
     fn default() -> Self {
         Self {
             hash: Sha256::new(),
-            budget: SqlBudget::guard(131_072),
+            budget: SqlBudget::guard(ROWS),
             recording: None,
         }
     }

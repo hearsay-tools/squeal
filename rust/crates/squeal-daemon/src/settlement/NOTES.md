@@ -157,7 +157,8 @@ not the service, process, suspension or full event sequence.
 ## Limits and failure handling
 
 - One held bundle per consumer, 256 consumers per registration. Reject over
-  2 MiB of admission units or slot JSON nesting over 32. Charge by reference
+  32 MiB of admission units or slot JSON nesting over 32. A complete first
+  read holds one new pass, not all of them. Charge by reference
   for retained identities, views including implied passes, update and patch
   vectors, fingerprints, slot values and both side records. This is not an
   RSS cap or a bound on upstream reads. Bound inputs and reply bytes there.

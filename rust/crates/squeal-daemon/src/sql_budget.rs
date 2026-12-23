@@ -4,9 +4,17 @@
 use rusqlite::{Error, Result, Row, types::ValueRef};
 use sha2::{Digest, Sha256};
 
-// Closure JSON repeats the same source paths across thousands of tests.
-// This larger budget is only for hashing borrowed cells, never for decoding.
-pub(crate) const WALK_HASH_BYTES: usize = 64 << 20;
+// One worktree's inventory, not a page of it: a hook needs every row or none.
+// Measured 2026-12-23 (032-545): 45,739 checks of 285 bytes, 2,913 test files,
+// 39,317 hashed files. These stop a damaged store, not a large repository.
+pub(crate) const CHECKS: usize = 1 << 18;
+pub(crate) const FILES: usize = 1 << 15;
+pub(crate) const ROWS: usize = 4 * CHECKS;
+pub(crate) const BYTES: usize = 128 << 20;
+
+// Closure JSON repeats the same source paths across thousands of tests: 74 MB
+// for 2,460 files. Only for hashing borrowed cells, never for decoding.
+pub(crate) const WALK_HASH_BYTES: usize = 512 << 20;
 
 pub(crate) fn hash_text(hash: &mut Sha256, left: &mut usize, text: Option<&str>) -> Result<()> {
     if let Some(text) = text {
@@ -32,7 +40,7 @@ enum Format {
 impl SqlBudget {
     pub(crate) fn guard(rows: usize) -> Self {
         Self {
-            bytes: 8 << 20,
+            bytes: BYTES,
             format: Format::Guard { rows },
         }
     }

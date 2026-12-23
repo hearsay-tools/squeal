@@ -1,5 +1,8 @@
 use super::{Check, Known};
-use crate::registration::projection;
+use crate::{
+    registration::projection,
+    sql_budget::{BYTES, CHECKS},
+};
 use squeal_engine::assembly::FileDetailView;
 use std::io::{self, ErrorKind::FileTooLarge};
 
@@ -11,8 +14,8 @@ impl Budget {
     pub(super) fn new(files: usize, hosts: usize, registration: &str) -> io::Result<Self> {
         projection::hook_inventory(files, hosts)?;
         let mut budget = Self {
-            bytes: 8 << 20,
-            checks: 65_536,
+            bytes: BYTES,
+            checks: CHECKS,
         };
         budget.charge(registration.len())?;
         Ok(budget)
@@ -114,7 +117,7 @@ fn checks_and_all_projected_run_fields_share_the_admission_budget() {
 fn a_whole_hook_inventory_is_not_a_socket_detail_page() {
     assert!(Budget::new(2789, 1, "id").is_ok());
     let mut budget = Budget::new(crate::test_news::FILES, 2048, "id").unwrap();
-    budget.charge((8 << 20) - 2).unwrap();
+    budget.charge(BYTES - 2).unwrap();
     assert_eq!(budget.charge(1).unwrap_err().kind(), FileTooLarge);
     assert!(Budget::new(crate::test_news::FILES + 1, 0, "id").is_err());
     assert!(Budget::new(1, 2049, "id").is_err());

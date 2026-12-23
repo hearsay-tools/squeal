@@ -27,6 +27,8 @@ mod endings;
 mod history;
 #[path = "hook_process/inputs.rs"]
 mod inputs;
+#[path = "hook_process/large.rs"]
+mod large;
 #[path = "hook_process/native.rs"]
 mod native;
 #[path = "hook_process/opencode.rs"]

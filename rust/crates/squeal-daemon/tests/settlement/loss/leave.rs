@@ -181,7 +181,7 @@ fn marked_offer_requires_a_single_delivered_stop_and_its_original_priors() {
     }
     let mut huge = r.read(build);
     huge.patches
-        .reserve(2 * 1024 * 1024 / size_of::<consumers::Patch>() + 1);
+        .reserve((32 << 20) / size_of::<consumers::Patch>() + 1);
     let lease = r.book.reserve(&p, end()).unwrap();
     assert!(matches!(r.book.offer(lease, huge), Err(Error::TooLarge)));
     let lease = r.book.reserve(&p, end()).unwrap();

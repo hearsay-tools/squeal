@@ -2,7 +2,7 @@
 //! the latest states, no scheduling, no transfer of the live header or views.
 use super::*;
 use crate::hook_read::Inputs;
-use crate::sql_budget::{WALK_HASH_BYTES, hash_text};
+use crate::sql_budget::{BYTES, WALK_HASH_BYTES, hash_text};
 use sha2::{Digest, Sha256};
 use squeal_json::{array, to_string};
 use squeal_keys::digest::{hex, sha256, sha256_text};
@@ -38,7 +38,7 @@ pub(super) fn witness(
     hash.update(tests);
     hash.update(policy);
     let wt = &pin.key().identity().worktree_id;
-    let mut left = 4 * 1024 * 1024usize;
+    let mut left = BYTES;
     let mut charge = |s: Option<&str>| hash_text(&mut hash, &mut left, s);
     for k in [
         Slot::RegistrationOwed,

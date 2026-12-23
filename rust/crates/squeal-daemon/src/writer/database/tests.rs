@@ -275,7 +275,7 @@ fn revalidation_matches_history() -> Result<()> {
         r#"INSERT INTO meta VALUES('dev.results.["root","app","extra"]','bad')"#,
         r#"INSERT INTO meta VALUES('dev.results.["root",not-json','bad')"#,
         "DELETE FROM test_file_keys",
-        "UPDATE failure_texts SET errors=printf('%*s', 4300000, '[]')",
+        "UPDATE failure_texts SET errors=printf('%*s', 70000000, '[]')",
     ] {
         tx.execute_batch("SAVEPOINT damage")?;
         assert!(tx.execute(sql, [])? > 0);

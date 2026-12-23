@@ -33,7 +33,6 @@ pub(super) fn check(
     // Take each match once without copying either engine or SQLite strings.
     // SQLite lends its keys only until the next row.
     let mut expected = HashMap::new();
-    let mut left = 1024 * 1024usize;
     for (f, k) in e.files.iter().zip(keys) {
         let pending = match f.phase {
             Some(Phase::Queued) => Some(Pending::Queued),
@@ -58,9 +57,6 @@ pub(super) fn check(
             return Err(Error::InvalidQuery);
         }
         for c in &known.checks {
-            left = left
-                .checked_sub(f.project.len() + f.path.len())
-                .ok_or(Error::InvalidQuery)?;
             let name = match &c.check {
                 Check::File => None,
                 Check::Test(n) => Some(n.as_str().ok_or(Error::InvalidQuery)?),

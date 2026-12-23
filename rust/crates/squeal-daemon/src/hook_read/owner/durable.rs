@@ -1,6 +1,6 @@
 //! Additional SQL facts not covered by the test-news guard.
 use super::{Evidence, Moved, Walks};
-use crate::sql_budget::{WALK_HASH_BYTES, hash_text};
+use crate::sql_budget::{BYTES, WALK_HASH_BYTES, hash_text};
 use rusqlite::{Error, Result, Transaction};
 use sha2::{Digest, Sha256};
 use squeal_json::{JsString, Value, parse};
@@ -37,7 +37,7 @@ fn scan(
 ) -> Result<Mark> {
     let changed = || Moved::sql("inventory changed");
     let mut digest = Sha256::new();
-    let mut left = 4 * 1024 * 1024usize;
+    let mut left = BYTES;
     let mut charge = |text: &str| hash_text(&mut digest, &mut left, Some(text));
     tx.query_row("SELECT root FROM worktrees WHERE id=?", [wt], |r| {
         charge(r.get_ref(0)?.as_str()?)
