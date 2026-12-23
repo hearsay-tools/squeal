@@ -258,3 +258,61 @@ The reviewer rebuilt the prior two-worktree, 17-case, default-profile fixture fr
 | Truncate only TS `cell.json`, leaving both sessions intact | Failed report and scores are still produced; TS retains the decode reason and session edit facts, with `sampleMs: null`; Rust retains its 500 ms metadata and no own error; both scores null. No invented 100/500 ms mismatch appears. TREND prints `unknown sampling: unknown` separately from `500 ms samples: unknown`. |
 
 The delta records effective intervals before the remaining leg checks, applies interval mismatches before copying each leg's errors for the used section, and independently suppresses mixed-interval comparison rows. TREND partitions by interval before averaging, with separate historical and unreadable cases. README matches the chosen failure behavior. Entire ordinary passing and independently failing paired summary objects, scorecards, JSON results and TREND output were compared with modules extracted from `92431bf61a`: exactly equal. No new blocker or note is raised; actual sandbox performance remains outside this verdict.
+
+## Fourth review: e39cd120e0
+
+FAIL `e39cd120e079582449d14c66ebfb39bb71b01107`: **2 proven blockers, B5 and B6; 1 new nonblocking note, N2**. Scope is the decided deadline policy and delta `93d4b7681d..e39cd120e0`. The policy itself is accepted. B1 to B4 remain settled; N1 is unchanged.
+
+Checks and probes ran detached at the exact candidate; the tracked tree stayed clean. The reviewer returned to `cez/ceff509c` at `5b9c3cbce996184b268cc2cef692a34af8777722` solely to append this section.
+
+| Command | Actual result |
+| --- | --- |
+| `pnpm install --frozen-lockfile` | Exit 0; pnpm 12.15.0; lockfile current; 31 ms. |
+| The complete explicit benchmark test command above, including `sampling.test.ts` and `edit-limit.test.ts`, Node 26.13.0 | Exit 0; 17 files passed, 1 skipped; 150 tests passed, 1 skipped. |
+| Same command with `PATH=$HOME/.nvm/versions/node/v22.19.0/bin:$PATH` | Exit 0; Node printed `v22.19.0`; 150 tests passed, 1 skipped. |
+| `pnpm run lint`, on each Node | Both exit 0; 5,571 files checked; no fixes; the same three warnings and two infos in unchanged tests. |
+| `pnpm run typecheck`; `pnpm run build`, on each Node | All exit 0; all five plugin builds completed each time; no tracked drift. |
+| `gh run list --commit e39cd120e079582449d14c66ebfb39bb71b01107 --json databaseId,name,status,conclusion,headSha --limit 20` | `[]`; no exact-candidate CI result available. |
+
+The shipping-binary smoke test remains skipped. Squeal affected checks remain unverified under the prohibition on opening live stores. No full suite, benchmark cell, sandbox, live store or push was used. The runtime probe below used only temporary stub hooks/CLI and files, following the session fixture approach; it did not start a daemon.
+
+### B5, proven blocker: the absolute edit deadline is not enforced
+
+`bench/session.mjs:413-433` records elapsed time and the limit but sets `correct` and `late` solely from the CLI's outcome/result. `edit-limit.mjs:29-30` grants at least another second even when the shared deadline has expired. `awaitPush()` at `session.mjs:169,189` also accepts matching text without checking the time after the hook returns. Reporting at `paired-sessions.mjs:67-69` checks that an alert time is finite and the result is settled/current, but never checks either against the recorded deadline. Thus the counter comparison can tie while both legs violate the required absolute limit. README's promise that no result within 180 s fails the leg is not implemented.
+
+Independent reproduction: rebuild the prior valid two-worktree, 17-case default-profile fixture directly from `paired-fixture.ts`. Set each small edit in both legs to `limitMs: 180000`, `verdictMs: 180001`, leaving settled/current results and matching proofs intact. `summarize()` returns `pass`, empty gate lists and two slow edits per leg. Repeating with 240,000 ms also passes. At exactly 180,000 ms the fixture passes, which is the intended boundary; 60,000 ms is not counted as slow, and 60,001 ms is counted.
+
+A runtime reproduction launches the real `session.mjs` against temporary stub hooks and a CLI, with a preloaded fake monotonic clock. The CLI advances that clock by 180,001 ms before returning `settled/pass`. The benign row is emitted as:
+
+```json
+{"limitMs":180000,"verdictMs":180001,"outcome":"settled","correct":true,"late":false}
+```
+
+A separate valid seven-step fixture includes actual named break/recovery deliveries. Setting both break alerts to `pushMs: 180001` and their results to `verdictMs: 180002` still yields `pass`, empty gate lists and equal slow counts. This proves that late alerts also escape the shared deadline gate, rather than merely being unnamed or absent notices.
+
+Bounded fix: enforce the elapsed deadline for both alert and result in the used-session producer and independently in the report, including the 60 s fallback. Do not turn a settled result after the deadline into success; preserve its measured time and reason. Verify exactly-at and just-after boundaries, an alert that consumes the entire budget, and late CLI/hook returns. Preserve the existing cells' independent 60 s waits and historical artifact handling. Sent immediately as message `d1131419-ae55-4054-b880-c7d89bc979dc`.
+
+### B6, proven blocker: the 60 s percentage now reports a false number
+
+The longer deadline changes the meaning of `late`, but `bench/summarize.mjs:636-637` still calculates `session.verdict.within60s` from `!late`. Its definition at `:196` is "Edits with a verdict within the 60 s agents wait". `pairedValues()` retains that metric, and `pairedScore()` grades it. This seam is reopened by the new deadline even though the metric implementation is outside the diff.
+
+Independent mutation of the same passing fixture: every small edit of both legs takes 90,000 ms, with a settled result and `late: false`, exactly as the new session producer records. Both slow counts are two and the pair passes, but both values are 100, and the scorecard prints:
+
+```text
+| used-store-small | session.verdict.within60s | 100 | 100 | +0% |
+```
+
+The actual within-60-second percentage is zero. The numeric result is wrong and its healthy grade inflates the score. B5's deadline repair alone does not close this, because 90 s remains valid under the chosen policy.
+
+Bounded fix: keep a truthful 60 s measurement for used-store rows from actual elapsed times, or introduce a distinctly named metric with matching scoring and historical handling. Preserve all existing-cell measures. Add a valid 90 s pair and exactly-60-second regression. Sent immediately as message `ce49b045-87ac-48e1-9ae3-dc0d0a898a35`.
+
+### Other cases and notes
+
+- Independent seven-step fixture mutations reject a missing Rust alert, wrong result, silent SessionStart and no result. A 70 s alert followed by a 90 s result is counted as slow and may pass only with the same TS count. Missing, truncated or explicitly failed TS cell data with slow Rust edits keeps the pair failed and both scores null. Rust-only output marks its slow count `not compared`.
+- Two repetitions with opposite slow counts, equal in aggregate, fail only the repetition where Rust has more slow edits. The other repetition's gate lists remain empty. Counts are not pooled across repetitions.
+- Three unanswered edits shorten only that worktree's subsequent limit to 60 s and its broad wait to 300 s. An independent limit-state probe records the switch from step 3 and leaves a second worktree at 180 s. Earlier settled answers reset the streak; the source keeps the shortened limit after later answers.
+- Historical session rows without `limitMs` still summarize without throwing and retain their slow counts. An injected 120 s final-proof expiry with unexplained missing coverage throws `coverage records not settled in 120 s`, leaving no lost-coverage exception. The source now selects final-proof duration from startup limits rather than later session errors. The report explicitly renders unsettled coverage as `not settled`.
+- Entire ordinary passing and failing paired summaries, JSON results and TREND output match modules extracted from `93d4b7681d` exactly. An independent default-limit probe keeps 60 s for alerts plus 60 s for results after five unanswered edits. No existing-cell behavior change was proved.
+- **N2, source-proven note:** `used-cell.mjs:309` selects failed-start limits before the `idle` step. If `bridge.stats()` fails at `:316`, the step records an error, but sessions at `:318` still get 180 s and the final proof still gets 15 min. The brief includes any failed step before sessions in its failed-start definition. Move or repeat that selection after idle to give this path the chosen short limits. This does not let the already-failed leg pass, so it is a note, not a blocker. No daemon failure was induced to test it.
+
+The README otherwise describes the new policy, per-worktree fallback, lock attribution, comparison counts and coverage outcome. Its wall-time/cost observations were not remeasured. Fix B5 and B6 together with focused boundary and truthful-number regressions; the decided policy need not change. Actual sandbox measurements remain outside this verdict.
