@@ -317,13 +317,19 @@ impl Service {
 /// (032-546). Only for calls whose Busy means that nothing was reserved or
 /// written, or whose own prior check refuses a second write. Within the
 /// caller's deadline; a stopping clone answers Unavailable at the next try.
+/// Past the deadline, that is a sleep that took too long: still Busy.
 fn in_turn<T>(end: Instant, mut op: impl FnMut() -> Result<T, Refusal>) -> Result<T, Refusal> {
     const AGAIN: Duration = Duration::from_millis(5);
+    let mut waited = false;
     loop {
         match op() {
             Err(Refusal::Busy) if Instant::now() + AGAIN < end => thread::sleep(AGAIN),
+            Err(Refusal::Unavailable) if waited && Instant::now() >= end => {
+                return Err(Refusal::Busy);
+            }
             reply => return reply,
         }
+        waited = true;
     }
 }
 fn unavailable(e: io::Error) -> Refusal {

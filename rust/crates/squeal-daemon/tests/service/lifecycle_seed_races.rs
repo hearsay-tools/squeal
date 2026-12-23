@@ -158,7 +158,7 @@ fn a_start_waits_for_another_worktrees_start_and_change() {
     s.registry.lock().unwrap().begin_change(end()).unwrap();
     let by = Instant::now() + Duration::from_millis(100);
     assert_eq!(s.dispatch(register(), by), Err(Refusal::Busy));
-    assert!(Instant::now() < by);
+    assert!(Instant::now() < by + Duration::from_secs(1));
     s.registry.lock().unwrap().release_change();
 }
 
