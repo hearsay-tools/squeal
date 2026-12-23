@@ -153,3 +153,27 @@ fn cold_remote_install_does_not_spend_the_closure_budget() {
     assert_eq!(walks(&t), 1);
     e.shutdown().unwrap();
 }
+
+/// 032-553. After a pause the first question can be about an edit.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn cold_remote_install_does_not_spend_the_budget_of_an_edit() {
+    let t = Scratch::new("cold-edit");
+    let mut e = with_delay(&t, "install", "2.5");
+    e.hold_until(Some(u64::MAX));
+    ready(&mut e);
+    until(|| {
+        pump(&mut e, 0);
+        e.quiet().unwrap()
+    });
+    let revision = e.control().revision;
+    t.write("0.test.mjs", "export default 2;");
+    e.reconcile();
+    until(|| {
+        pump(&mut e, 0);
+        assert!(e.control().problem.is_none(), "{:?}", e.status());
+        e.control().revision > revision && e.control().ready
+    });
+    assert_eq!(walks(&t), 2);
+    e.shutdown().unwrap();
+}

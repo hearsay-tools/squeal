@@ -54,10 +54,12 @@ impl Walks {
 
 impl Progress {
     fn limit(&self, budget: Duration) -> Duration {
-        // testFiles can be the first call on a cold lane. It waits for the
-        // remote tree, install and runner startup before listing. Respect the
-        // transport's start window; later closures still use the call budget.
-        if self.method == Method::TestFiles {
+        // testFiles can be the first call on a cold lane, or affected when
+        // walks were kept. It waits for the remote tree, install and runner
+        // startup first. Respect the transport's start window; calls after
+        // the listing still use the call budget.
+        let unlisted = self.walks.projects.is_empty();
+        if self.method == Method::TestFiles || (self.method == Method::Affected && unlisted) {
             let start = squeal_remote::connect::Deadlines::default().start_ms;
             return budget.max(Duration::from_millis(start));
         }
