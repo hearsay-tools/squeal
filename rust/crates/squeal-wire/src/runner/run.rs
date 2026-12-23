@@ -14,6 +14,7 @@ pub enum CancelCause {
     StepDown,
     Backlog,
     Supersession,
+    Yield,
 }
 
 /// The host can finish between requests. A negative acknowledgement leaves
@@ -63,6 +64,7 @@ impl Client {
             CancelCause::StepDown => (None, "step-down"),
             CancelCause::Backlog => (None, "backlog"),
             CancelCause::Supersession => (None, "supersession"),
+            CancelCause::Yield => (None, "yield"),
         };
         let signal = self.cancel(run, Cancel::Signal, Some(reason.into()), timeout)?;
         Ok(CancelDelivery {

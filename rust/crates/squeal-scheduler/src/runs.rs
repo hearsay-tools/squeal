@@ -73,26 +73,6 @@ impl Scheduler {
         None
     }
 
-    /// For an owner that cannot `step` while this tier runs (032-354): the
-    /// backlog rules of `preempt`, for this one running backlog tier only.
-    /// Never starts a tier. A due deadline (the owner's timeout) and a hold
-    /// win, as in `cancellations`; it decides once, then the run is cut.
-    pub fn backlog_cancellation(&mut self, now: u64, run: RunId) -> Option<Cancel> {
-        let f = self.flights.get(&run)?;
-        if f.tier.kind != Kind::Backlog
-            || f.cancelled.is_some()
-            || f.tier.deadline.is_some_and(|d| d <= now)
-            || self.hold.is_some_and(|end| end > now)
-        {
-            return None;
-        }
-        let reason = self
-            .preempt(f, now, &mut Wake::default())
-            .filter(|r| matches!(r, Cancel::Backlog | Cancel::Superseded))?;
-        self.record_cancel(now, run, reason);
-        Some(reason)
-    }
-
     fn record_cancel(&mut self, now: u64, run: RunId, reason: Cancel) {
         let f = self.flights.get_mut(&run).unwrap();
         if f.tier.kind == Kind::Backlog && matches!(reason, Cancel::Backlog | Cancel::Superseded) {
@@ -116,7 +96,8 @@ impl Scheduler {
                 .get(id)
                 .is_none_or(|e| e.phase != Phase::Running(tier.id))
         };
-        if left.clone().all(replaced) {
+        // A named batch runs on: its edited member runs beside it.
+        if tier.kind != Kind::Batch && left.clone().all(replaced) {
             return Some(Cancel::Superseded);
         }
         let edits = || {

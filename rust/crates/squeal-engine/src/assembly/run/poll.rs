@@ -6,6 +6,8 @@ impl WorktreeEngine {
         event: &mut impl FnMut(squeal_wire::Event),
     ) -> io::Result<bool> {
         let mut ended = false;
+        let mut lost = None;
+        let several = self.flights.len() > 1;
         for f in self
             .flights
             .iter_mut()
@@ -66,18 +68,26 @@ impl WorktreeEngine {
                         self.outcomes.proven_placement(f.sequence, &f.machines);
                     }
                     Ok(true) => (),
-                    Err(e) if f.owned.is_some() => {
+                    // A guest's lane goes on after a run that failed there.
+                    Err(e)
+                        if f.owned.is_some()
+                            || several && f.routed && self.hosts[f.part].healthy() =>
+                    {
                         self.last_loss = Some(format!("{}: {e}", f.run));
                         f.lost(&self.hosts);
                     }
-                    Err(e) => return Err(e),
+                    Err(e) => {
+                        lost = Some((f.part, e));
+                        break;
+                    }
                 }
             }
             // A proof RPC is still part of the producing session. Do not
             // route a private pass failure through global host loss.
             if let Err(e) = f.poll_proof(&mut self.hosts, self.reg.call_timeout) {
                 if f.owned.is_none() {
-                    return Err(io::Error::other(e));
+                    lost = Some((f.part, io::Error::other(e)));
+                    break;
                 }
                 self.last_loss = Some(format!("{}: {e}", f.run));
                 // No observed_env: finish withholds the completed files and
@@ -90,6 +100,11 @@ impl WorktreeEngine {
                 self.cache.remove(&f.part);
             }
             ended = true;
+        }
+        if let Some((part, e)) = lost
+            && !self.lose_part(part, &e.to_string())
+        {
+            return Err(e);
         }
         // Only a terminal flight can own a staged write. Never rotate one
         // out when the other worker answers during discovery or writer retry.

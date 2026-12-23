@@ -224,7 +224,10 @@ fn beside_loss_during_close() {
 fn beside(expected: End) {
     use squeal_engine::assembly::CancelCause::Stop;
     let t = Scratch::new("beside");
-    project(&t, "slow", false);
+    t.write(
+        "squeal.config.json",
+        r#"{"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#,
+    );
     t.write("b.test.mjs", "export default 1;");
     let Value::Object(mut entry) = lane("box", "not-run") else {
         unreachable!()
@@ -238,7 +241,7 @@ fn beside(expected: End) {
     // Gate only peer replies, never supply a lane or a scheduler selection.
     let peer = include_str!("../peer.cjs")
         .replace("function run(a, reply, log, id)", "async function run(a, reply, log, id)")
-        .replace("if (config.error)", r#"if (opts.lane?.startsWith('slow:')) {
+        .replace("if (config.error)", r#"if (fs.existsSync('batch') && !opts.lane && files.every((f) => f.path === 'a.test.mjs')) {
             for(let n=0;n<3000 && !fs.existsSync('release');n++) await new Promise(r => setTimeout(r, 5));
         }
         if (!opts.lane?.startsWith('beside:')) config.cancel = config.error = config.stall = false;
@@ -253,15 +256,34 @@ fn beside(expected: End) {
     e.enable_kit();
     e.wake_remote(true).unwrap();
     let calls = || fs::read_to_string(t.0.join("calls")).unwrap_or_default();
-    until(|| {
-        step(&mut e, 0);
-        if let Some((token, _)) = e.pending() {
-            e.ack(token).unwrap();
-        }
-        calls().contains(" run slow:vitest")
+    // Both files pass once. Then a named batch holds an instance of its own.
+    let settle = |e: &mut WorktreeEngine, done: &dyn Fn(&WorktreeEngine) -> bool| {
+        until(|| {
+            step(e, 0);
+            if let Some((token, _)) = e.pending() {
+                e.ack(token).unwrap();
+            }
+            done(e)
+        })
+    };
+    settle(&mut e, &|e| {
+        let files = e.status().files;
+        files.len() == 2 && files.iter().all(|f| f.current)
     });
+    e.hold_until(Some(1));
+    let before = e.status().revision;
+    fs::write(t.0.join("batch"), "").unwrap();
+    t.write("a.test.mjs", "export default 2;");
+    e.reconcile();
+    settle(&mut e, &|e| {
+        e.control().ready && e.status().revision > before
+    });
+    let a = squeal_store::repos::TestFileRef::new("", "a.test.mjs");
+    e.request(&[a], 10_000).unwrap();
+    e.hold_until(None);
+    settle(&mut e, &|_| calls().matches(" run fast").count() == 2);
     let held = e.active_tier().unwrap().clone();
-    assert_eq!(held.kind, Kind::Slow);
+    assert_eq!(held.kind, Kind::Batch);
     t.write("b.test.mjs", "export default 2;");
     e.reconcile();
     until(|| {
@@ -278,7 +300,7 @@ fn beside(expected: End) {
         ids.next().unwrap(),
     );
     assert!(edit != fast && edit != slow && fast != slow, "{log}");
-    assert!(log.contains(&format!("{slow} run slow:vitest")));
+    assert!(log.contains(&format!("{slow} run fast")));
     assert!(log.contains(&format!("{edit} run beside:vitest")));
     let mut now = 1;
     if expected == End::Lost {

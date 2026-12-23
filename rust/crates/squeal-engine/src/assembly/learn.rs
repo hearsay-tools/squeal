@@ -124,10 +124,17 @@ impl WorktreeEngine {
         Ok(())
     }
 
+    /// Every run that has ended, so that one listing can answer for all.
     pub(super) fn learn(&mut self) -> io::Result<()> {
-        let Some((f, others)) = self.flights.split_first_mut() else {
-            return Ok(());
-        };
+        for n in 0..self.flights.len() {
+            self.learn_from(n)?;
+        }
+        Ok(())
+    }
+
+    fn learn_from(&mut self, n: usize) -> io::Result<()> {
+        let (before, rest) = self.flights.split_at_mut(n);
+        let (f, after) = rest.split_first_mut().unwrap();
         if f.active() {
             return Ok(());
         }
@@ -164,7 +171,8 @@ impl WorktreeEngine {
                 .unwrap_or_default(),
             _ => Scratch::default(),
         };
-        for launch in others.iter_mut().filter_map(|f| f.launch.as_mut()) {
+        let others = before.iter_mut().chain(after);
+        for launch in others.filter_map(|f| f.launch.as_mut()) {
             launch.share(&scratch);
         }
         let mut evidence = squeal_json::Object::new();

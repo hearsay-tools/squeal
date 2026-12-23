@@ -13,6 +13,11 @@ pub(in crate::assembly) struct Flight {
     /// The listing replaced this pass's session mid-run (drive). Its own
     /// session must still prove its environment before any completion counts.
     pub detached: bool,
+    /// The scan under way began after this run ended.
+    pub covered: bool,
+    /// Such a scan has been compared with the publication, at this epoch and
+    /// withdrawal: it answers for every run it covers, not only for one.
+    pub proven: Option<(u64, u64)>,
     pub files: Vec<TestFileRef>,
     pub run: String,
     pub coverage: Vec<Value>,

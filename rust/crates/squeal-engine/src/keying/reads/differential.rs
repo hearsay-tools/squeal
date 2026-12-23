@@ -114,12 +114,9 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
                     1000,
                 )?;
                 listing.accept(&mut ledger, pass)?;
-                if let Some(mut index) = keys.refresh_for(
-                    &mut ledger,
-                    &mut listing,
-                    &read,
-                    version.map(|_| &mut other),
-                )? {
+                if let Some(mut index) =
+                    keys.refresh_for(&mut ledger, &mut listing, &read, &mut [&mut other])?
+                {
                     let key = index.get(&ledger, &file).unwrap().clone();
                     let walk = index.projects["app"].walk_files(&ledger)?;
                     assert_eq!(key.closure_paths(&ledger)?, ["t"]);

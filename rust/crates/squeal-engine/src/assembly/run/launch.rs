@@ -63,14 +63,19 @@ impl WorktreeEngine {
             _ => files.len(),
         };
         let workers = i64::try_from(workers).map_err(io::Error::other)?;
-        // Slot order follows pending writes, not adapter ownership. A resumed
-        // batch occupies the second slot but uses the warm listing session.
-        let beside = self.flights.first().is_some_and(|f| !f.beside);
-        let paired_batch = !routed
-            && self
-                .flights
-                .first()
-                .is_some_and(|f| f.tier.kind == Kind::Batch || f.beside_batch());
+        // Only a Vitest lane holds two fast tiers: one beside another. A
+        // resumed batch is the second, but uses the warm listing session.
+        let beside = self.scheduler.is_beside(tier.id);
+        let pair = self.flights.iter().position(|f| {
+            f.part == part
+                && f.tier.kind != Kind::Slow
+                && tier.kind != Kind::Slow
+                && matches!(
+                    self.config.hosts[part],
+                    Spec::Js(squeal_wire::HostRunner::Vitest, _)
+                )
+        });
+        let paired_batch = !routed && pair.is_some();
         let lane = if beside {
             Some("beside:vitest".to_owned())
         } else if tier.kind == Kind::Slow {
@@ -178,12 +183,14 @@ impl WorktreeEngine {
         if let Some(kit) = &mut self.kit {
             kit.run = None;
         }
-        if let Some(other) = self.flights.first_mut() {
-            other.paired_batch = paired_batch;
+        if let Some(other) = pair {
+            self.flights[other].paired_batch = paired_batch;
         }
         self.flights.push(Flight {
             owned,
             detached: false,
+            covered: false,
+            proven: None,
             unsent: Some((options, budget)),
             coverage: vec![],
             draining: false,

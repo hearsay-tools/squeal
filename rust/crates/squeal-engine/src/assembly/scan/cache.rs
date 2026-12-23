@@ -108,7 +108,8 @@ impl WorktreeEngine {
     }
 
     fn keep_other_walks(&mut self) {
-        for f in self.flights.iter() {
+        let ended = |f: &&Flight| !f.active() && !f.covered;
+        for f in self.flights.iter().filter(ended) {
             if let Some(part) = self.cache.get_mut(&f.part) {
                 for file in &f.files {
                     part.closures.remove(file);
@@ -143,6 +144,9 @@ impl WorktreeEngine {
     pub(in crate::assembly) fn begin_scan(&mut self) {
         // A reconcile can also end a scan.
         self.interrupt_scan();
+        for f in self.flights.iter_mut() {
+            f.covered = !f.active();
+        }
         let regrown = std::mem::take(&mut self.regrown);
         let changes = &self.invalidations;
         let mut cache = std::mem::take(&mut self.cache);

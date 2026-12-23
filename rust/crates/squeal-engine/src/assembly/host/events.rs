@@ -6,20 +6,26 @@ impl WorktreeEngine {
     pub(in crate::assembly) fn drain(&mut self, sink: &mut impl FnMut(Event)) -> io::Result<bool> {
         let mut lost = None;
         for (part, host) in self.hosts.iter_mut().enumerate() {
-            let flight = self
-                .flights
-                .iter()
-                .find(|f| f.part == part && f.owned.is_none());
+            let own = |f: &&Flight| f.part == part && f.owned.is_none();
             let drained = host.drain(&mut self.events, &mut |event| {
+                // Several runs can share a session. A guest's lane numbers its
+                // runs itself, but no file is in two of them at once.
                 if let Event::FileEnded { run, test_file } = &event
-                    && let Some(f) = flight
-                    && f.call.as_ref().is_some_and(|p| p.id() == Some(*run))
                     && let Some(file) = TestFileRef::from_json(test_file)
+                    && let Some(f) = self.flights.iter().filter(own).find(|f| {
+                        match f.call.as_ref().map(Run::id) {
+                            Some(Some(id)) => id == *run,
+                            Some(None) => f.files.contains(&file),
+                            None => false,
+                        }
+                    })
                     && let Some(id) = self.inventory.id(&self.ledger, &file)
                 {
                     self.scheduler.file_ended(self.now, f.tier.id, id);
                 }
-                if matches!(&event, Event::Coverage(w) if !flight.is_some_and(|f| w["runId"] == f.run.as_str())) {
+                if matches!(&event, Event::Coverage(w)
+                    if !self.flights.iter().filter(own).any(|f| w["runId"] == f.run.as_str()))
+                {
                     return;
                 }
                 sink(event);
@@ -38,7 +44,9 @@ impl WorktreeEngine {
         };
         // A session that ends while it lists is a failed runner, not a loss
         // for the others (003-52).
-        if self.state == State::Discover && self.fail_part(part, &e.to_string()) {
+        if self.state == State::Discover && self.fail_part(part, &e.to_string())
+            || self.lose_part(part, &e.to_string())
+        {
             return Ok(true);
         }
         Err(e)
