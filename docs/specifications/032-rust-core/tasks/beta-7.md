@@ -4793,6 +4793,32 @@ As of 2026-12-22, 23:55 Warsaw. Numbers are final only at publishing.
 Then the human's list: lost-reply silent sessions, late short waits, the idle
 session after a restart, the missed startup message.
 
+## 534. Warm-up waits for a test that will get no result
+
+Found by the review of 003-52 (spec 003, wave 6, N2) and reproduced on the
+published beta.9 and on the beta.10 candidate: one Vitest test lists a tree that
+contains `node_modules`, so it ends without a result (530). `squeal warmup` was
+still waiting when the probe stopped it at 40 s; by the source it waits up to 600 s.
+`registration/analysis/checkpoint.rs:244` counts every file without a current
+result as pending, also after the scheduler has given up. No wrong result.
+
+## 535. A node:test test keeps its pass when a file it opens changes
+
+Measured 2026-12-23 on stable 0.1.812 and beta.9, Node 22, 24 and 26: a
+node:test test that opens `data/f` with `readFileSync`, or lists a directory,
+keeps its pass after the file changes so that `node --test` fails. The same
+listing under Vitest is seen. This is stable's design (`src/runners/node-test/run/reads.ts`:
+"Only module loads key a node:test file; these reads key nothing").
+
+Two things are wrong beside the design:
+
+- Stable adds a note to `squeal status --full` that tells the user to declare such files
+  in `inputs`. The Rust daemon prints no such note.
+- The skill's `references/policy.md`, `observe.runtimeInputs`, says that reads are
+  recorded for node:test too.
+
+Not a blocker for a beta: stable gives the same result (fixed later, in Rust).
+
 ## Publications after beta.7
 
 - beta.8, 2026-12-23 00:33Z, `9ef5d169c7`: row 530, see there.
