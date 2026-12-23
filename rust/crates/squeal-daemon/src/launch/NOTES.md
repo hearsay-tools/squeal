@@ -85,6 +85,29 @@ So a stop typed a moment after a start can lose, if it reaches the old owner
 before the start is served. That is the rule, not a fault. Stable decides at
 its first ping: Stopping means the start wins, serving means it is done.
 
+### The stop mark after an overlap
+
+The mark must agree with who won at the daemon. Nothing compares clocks. Both
+sides compare the daemon's own registration id, under the lock of the mark
+file (`<id>.sqlite.stopped.lock`):
+
+- Start, once served, asks which registration is active. Its own: it clears
+  the mark and records the id in that lock's database (`served`). Another or
+  none: a later stop ended its registration, so the mark stays.
+- Stop writes only after its target is gone. An active registration is then a
+  later one. A plain mark is not written. `--until-start` is not written when
+  the id is the recorded one. Otherwise it is written: a start that is not yet
+  recorded clears it, and a hook's daemon never voids it, as in stable.
+- The registration itself is not under the lock. That is harmless. One that
+  comes after the stop's look belongs to a start that still has to take the
+  lock, and a stop unregisters before it takes the lock.
+- A hook records and clears nothing. If its registration becomes active only
+  after the stop's look, a plain mark stays beside a serving daemon until the
+  next edit clears it.
+
+A stop that finds the root served by a later daemon, here or while it waits
+for the root lock, says so and exits 1. It never waits for a successor's lock.
+
 ## Evidence and limits
 
 From `rust/`: `~/.cargo/bin/cargo test --locked -j 2 -p squeal-daemon

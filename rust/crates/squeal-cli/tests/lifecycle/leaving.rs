@@ -10,19 +10,24 @@ use std::{
     thread,
 };
 
-const REGISTER: u8 = 1;
-const STATS: u8 = 7;
+pub(super) const REGISTER: u8 = 1;
+pub(super) const STATS: u8 = 7;
 
-struct Owner {
+pub(super) struct Owner {
     layout: Scratch,
-    listener: Option<UnixListener>,
+    pub(super) listener: Option<UnixListener>,
     lock: Option<fs::File>,
-    token: String,
+    pub(super) token: String,
 }
 
 impl Owner {
-    fn new(r: &Repo) -> Self {
+    pub(super) fn new(r: &Repo) -> Self {
         r.run(&["stop", "--until-start"], 0);
+        Self::bound(r, 'a')
+    }
+
+    /// Every id it hands out repeats `letter`.
+    pub(super) fn bound(r: &Repo, letter: char) -> Self {
         let layout = r.layout().unwrap();
         let lock = fs::File::open(layout.lifetime_lock().unwrap()).unwrap();
         lock.try_lock().unwrap();
@@ -34,11 +39,11 @@ impl Owner {
             layout,
             listener: Some(listener),
             lock: Some(lock),
-            token: "a".repeat(32),
+            token: letter.to_string().repeat(32),
         }
     }
 
-    fn next(&self) -> UnixStream {
+    pub(super) fn next(&self) -> UnixStream {
         let end = Instant::now() + Duration::from_secs(10);
         loop {
             if let Ok((stream, _)) = self.listener.as_ref().unwrap().accept() {
@@ -50,7 +55,7 @@ impl Owner {
         }
     }
 
-    fn greet(&self, stream: &mut UnixStream, phase: &str) {
+    pub(super) fn greet(&self, stream: &mut UnixStream, phase: &str) {
         let version = env!("SQUEAL_VERSION");
         let (id, token) = (self.layout.clone_id(), &self.token);
         send(
@@ -60,12 +65,12 @@ impl Owner {
     }
 
     /// The start's own look, before the launcher's.
-    fn seen(&self) {
+    pub(super) fn seen(&self) {
         self.greet(&mut self.next(), "ready");
     }
 
     /// The next request. Pings only read the greeting and hang up.
-    fn asked(&self) -> (UnixStream, u8) {
+    pub(super) fn asked(&self) -> (UnixStream, u8) {
         loop {
             let mut stream = self.next();
             self.greet(&mut stream, "ready");
@@ -78,7 +83,7 @@ impl Owner {
         }
     }
 
-    fn answers(&self, tag: u8, value: &str) {
+    pub(super) fn answers(&self, tag: u8, value: &str) {
         let (mut stream, asked) = self.asked();
         assert_eq!(asked, tag);
         send(
@@ -87,12 +92,12 @@ impl Owner {
         );
     }
 
-    fn inventory(&self) -> String {
+    pub(super) fn inventory(&self) -> String {
         format!(r#"{{"server":"{}","roots":[]}}"#, self.token)
     }
 
     /// As a real owner: the name first, then the listener, then the lock.
-    fn leaves(&mut self) {
+    pub(super) fn leaves(&mut self) {
         if self.listener.is_some() {
             fs::remove_file(self.layout.socket().unwrap()).unwrap();
         }
@@ -101,7 +106,7 @@ impl Owner {
     }
 }
 
-fn send(stream: &mut UnixStream, text: &str) {
+pub(super) fn send(stream: &mut UnixStream, text: &str) {
     stream
         .write_all(&(text.len() as u32).to_be_bytes())
         .unwrap();
@@ -109,7 +114,7 @@ fn send(stream: &mut UnixStream, text: &str) {
 }
 
 /// `start` beside `owner`, which plays its part and then leaves.
-fn beside(r: &Repo, part: impl FnOnce(&mut Owner) + Send) -> Output {
+pub(super) fn beside(r: &Repo, part: impl FnOnce(&mut Owner) + Send) -> Output {
     let mut owner = Owner::new(r);
     thread::scope(|scope| {
         let played = scope.spawn(move || {

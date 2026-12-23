@@ -1,4 +1,4 @@
-use super::{Io, Repo, Result, SOCKET, command, now, stat, store};
+use super::{Io, Repo, Result, SOCKET, command, native, now, stat, store};
 use squeal_daemon::{hook_presence, launch::ServerGuard, scratch::Scratch, writer::Writers};
 use squeal_json::{Value, object};
 use squeal_presence::host::{HarnessProcess, harness_gone, pid_namespace};
@@ -26,13 +26,18 @@ pub(super) fn print(repo: &Repo) -> Option<String> {
 fn mark_path(repo: &Repo) -> std::path::PathBuf {
     repo.lock().with_extension("sqlite.stopped")
 }
-fn edit(repo: &Repo, new: Option<Value>) -> Result<bool> {
+/// `wins` decides under the mark lock whether this edit still applies.
+fn edit(
+    repo: &Repo,
+    new: Option<Value>,
+    wins: impl FnOnce(&rusqlite::Connection) -> Result<bool>,
+) -> Result<bool> {
     let path = mark_path(repo);
-    if new.is_none() && stat(&path)?.is_none() {
+    fs::create_dir_all(path.parent().unwrap())?;
+    let guard = store::lock(&path.with_extension("stopped.lock"), true, SOCKET)?;
+    if !wins(&guard)? {
         return Ok(false);
     }
-    fs::create_dir_all(path.parent().unwrap())?;
-    let _guard = store::lock(&path.with_extension("stopped.lock"), true, SOCKET)?;
     // SQLite serializes with the TS CLI. A live hook compares the same
     // inode under flock, so an edit cannot clear a concurrent replacement.
     let current = if stat(&path)?.is_some() {
@@ -83,10 +88,34 @@ fn legacy_until(repo: &Repo) -> bool {
         .and_then(|db| store::json(&db, &repo.key("daemon-stopped")).ok())
         .is_some_and(|v| v["untilStart"].as_bool() == Some(true))
 }
-pub(super) fn leave(repo: &Repo, tree: Option<String>, until: bool, at: i64) -> Result<bool> {
+/// 032-542: a start was served by `registration`. It clears the mark of the
+/// stop it beat, and records who won for a stop that has yet to write. A mark
+/// whose stop ended this very registration came later, and stays.
+pub(super) fn served(repo: &Repo, registration: &str) -> Result<()> {
+    edit(repo, None, |db| {
+        let ours = native::registered(repo)?.as_deref() == Some(registration);
+        if ours {
+            // The exclusive locking mode keeps the lock past this commit.
+            db.execute_batch("CREATE TABLE IF NOT EXISTS served(id INTEGER PRIMARY KEY, v TEXT)")?;
+            db.execute("INSERT OR REPLACE INTO served VALUES (1,?)", [registration])?;
+            db.execute_batch("COMMIT")?;
+        }
+        Ok(ours)
+    })?;
+    Ok(())
+}
+/// Whether the stop holds until a start. `None`: a daemon that came after its
+/// target serves this root. A plain mark is void then. `--until-start` gives
+/// way only to a start (`served`), never to a hook.
+pub(super) fn leave(
+    repo: &Repo,
+    tree: Option<String>,
+    until: bool,
+    at: i64,
+) -> Result<Option<bool>> {
     if !repo.dir.join("store.sqlite").try_exists()? {
         if !until || !repo.root.join("squeal.config.json").is_file() {
-            return Ok(until);
+            return Ok(Some(until));
         }
         let scratch = Scratch::ensure_live(&repo.root)?;
         let _owner = ServerGuard::acquire(&scratch)?;
@@ -96,13 +125,24 @@ pub(super) fn leave(repo: &Repo, tree: Option<String>, until: bool, at: i64) -> 
     if until && let Value::Object(o) = &mut mark {
         o.insert("untilStart", true);
     }
-    edit(repo, Some(mark))
+    let mut lost = false;
+    let held = edit(repo, Some(mark), |db| {
+        let Some(id) = native::registered(repo).ok().flatten() else {
+            return Ok(true);
+        };
+        lost = true;
+        let start = db.query_row("SELECT v FROM served", [], |r| r.get::<_, String>(0));
+        Ok(until && start.ok() != Some(id))
+    })?;
+    Ok((!lost).then_some(held))
 }
 
 pub(super) fn clear(repo: &Repo, io: &mut Io<'_>) -> Result<()> {
     let again = format!("nothing started: run `{} start` again", command(io));
     let clear = || -> Result<()> {
-        edit(repo, None)?;
+        if stat(&mark_path(repo))?.is_some() {
+            edit(repo, None, |_| Ok(true))?;
+        }
         let key = repo.key("daemon-stopped");
         if let Some(db) = repo.db()?
             && store::meta(&db, &key)?.is_some()
