@@ -36,6 +36,8 @@ mod recovery;
 
 mod peers;
 
+mod cost;
+
 mod faults;
 
 mod handover;
