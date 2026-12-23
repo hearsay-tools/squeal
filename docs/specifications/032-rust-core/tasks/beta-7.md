@@ -4934,6 +4934,14 @@ before being served looks again and may launch. A start that launched or registe
 ends: the stop came later. Also open: a stop beside a start sometimes reports after 30 s that the
 daemon "still holds its lock".
 
+## 543. A commit order test runs out of its own barrier
+
+`registration::commit::ordering::stalled_initial_and_obsolete_update_keep_observation_order` failed at
+`ordering.rs:50` with "fixture barrier timed out" on main `bcc1459b04` (parity 51286295022, attempt 1),
+and at the same line in parity 50506083995 (see `reviews/wave-11a-3-r4.md`). It passed in the six runs
+of the three parity workflows before. The test waits for the fake Git to report `ls-tree`. Print which
+step it reached, then lengthen the barrier or name what is slow.
+
 ## Publications after beta.7
 
 - beta.8, 2026-12-23 00:33Z, `9ef5d169c7`: row 530, see there.
@@ -5020,6 +5028,15 @@ daemon "still holds its lock".
   (`test/daemon/serve-before-lookup.test.ts:243`, also beta.8); rerun started. Cezar check: 59 steps,
   alerts 6.2, 6.0, 5.6 and 5.3 s after the saved result, stable 1.6 to 2.0 s. The public download
   installs over stable.
+
+- beta.20, 2026-12-23 08:45Z, `844e6ef79d` (second candidate): the rest of row 510 (`2d216a00df`,
+  `b79ae49f2f`). Review [PASS](../reviews/beta-20.md) in round 2, for beta.19 and beta.20 together; the
+  first candidate `600560186c` failed it and was not published. CI 51284221423, parity 51284221621,
+  packages 51284221458 passed. Rust 51284221505 stopped early on both Linux runners at row 542; the
+  complete suite passed on both in 51286848979, on `9db9c1ef01`, whose `rust/` and workflows are
+  identical. Cezar check: 59 steps, alerts 6.0, 5.9, 6.1 and 6.3 s after the recorded result, stable
+  1.4 to 1.9 s; a fix told 38.4 and 36.5 s after the edit, stable 11.6 and 16.6 s. The public
+  download installs over stable.
 
 ## Landing beta.5 to beta.8 on main
 
