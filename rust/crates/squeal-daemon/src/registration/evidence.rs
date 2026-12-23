@@ -190,7 +190,13 @@ impl Handle {
     }
     /// Choose at dispatch, not from an earlier inspection that can race a launch.
     pub(crate) fn fresh(&self, deadline: Instant) -> io::Result<Evidence> {
-        self.read_evidence(Command::Fresh, deadline)
+        self.read_evidence(Command::Fresh { compare: true }, deadline)
+    }
+    /// The same publication under the same fences, not yet compared with the
+    /// disk. Only for a caller whose guard ends with `confirm`.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn uncompared(&self, deadline: Instant) -> io::Result<Evidence> {
+        self.read_evidence(Command::Fresh { compare: false }, deadline)
     }
     /// Reject on the last observation to avoid queueing behind bootstrap or
     /// discovery. Only the owner can prove a publication, never this hint.

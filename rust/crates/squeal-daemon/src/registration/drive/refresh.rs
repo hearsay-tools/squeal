@@ -79,8 +79,20 @@ impl Driver {
         let running = c.running;
         let pin_idle = refresh.flight_withdrawals.is_some()
             || matches!(call.command, Command::Confirm { pin_idle: true });
-        if refresh.compares() || refresh.try_confirm {
-            match j.engine_mut().poll_confirm_inputs(epoch()?, call.deadline) {
+        // The caller confirms after its read. Anything but a settled
+        // publication takes the full way.
+        let as_published = matches!(call.command, Command::Fresh { compare: false })
+            && (c.ready || c.standing == Standing::Yes)
+            && !c.quiet;
+        if (refresh.compares() || refresh.try_confirm) && !as_published {
+            let began = Instant::now();
+            let result = j.engine_mut().poll_confirm_inputs(epoch()?, call.deadline);
+            match &result {
+                Ok(None) => (),
+                Ok(Some(_)) => mail.compared(began.elapsed(), true),
+                Err(_) => mail.compared(began.elapsed(), false),
+            }
+            match result {
                 Ok(None) => return Ok(false),
                 Ok(Some(true)) => (),
                 Ok(Some(false)) => {
@@ -104,7 +116,10 @@ impl Driver {
         }
         // A watch may already have published this HEAD. A successful explicit
         // comparison is a non-watch pass too, even without another journal job.
-        if matches!(call.command, Command::Refresh(_) | Command::Fresh) {
+        if matches!(
+            call.command,
+            Command::Refresh(_) | Command::Fresh { compare: true }
+        ) {
             analysis.report(pool, j.engine_mut(), true)?;
         }
         if let Command::Checkpoint(q) = &call.command {

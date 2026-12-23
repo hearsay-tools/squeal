@@ -9,7 +9,7 @@ use squeal_store::repos::TestFileRef;
 use std::{
     path::Path,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, SyncSender, TrySendError},
     },
 };
@@ -43,8 +43,14 @@ pub(super) enum Command {
     Groups(groups::Groups),
     Nudge,
     Evidence,
-    Fresh,
-    Confirm { pin_idle: bool },
+    /// Without `compare` the caller takes the publication as it is and ends
+    /// with a full `Confirm` (032-549).
+    Fresh {
+        compare: bool,
+    },
+    Confirm {
+        pin_idle: bool,
+    },
     Refresh(bool),
     Run(Vec<TestFileRef>, u32),
     Explicit(crate::socket::Explicit),
@@ -52,7 +58,7 @@ pub(super) enum Command {
 impl Command {
     /// A hook's bounded read, and its comparison before the answer leaves.
     pub fn hook(&self) -> bool {
-        matches!(self, Self::Fresh | Self::Confirm { .. })
+        matches!(self, Self::Fresh { .. } | Self::Confirm { .. })
     }
 }
 pub(super) struct Call {
@@ -78,6 +84,10 @@ struct Shared {
     seen: Arc<Published>,
     stopped: AtomicBool,
     last: Mutex<Option<Observation>>,
+    /// How long the last comparison with the disk took, in ms.
+    compared: AtomicU64,
+    /// The last tool or prompt hook ended in its final comparison.
+    late: AtomicBool,
 }
 pub(super) struct Mailbox {
     pub trace: Arc<trace::Trace>,
@@ -87,6 +97,15 @@ pub(super) struct Mailbox {
 impl Mailbox {
     pub(super) fn seen(&self) -> Arc<Published> {
         self.shared.seen.clone()
+    }
+    /// One that ended at its deadline took at least this long.
+    pub(super) fn compared(&self, took: Duration, whole: bool) {
+        let ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
+        if whole {
+            self.shared.compared.store(ms, Ordering::Relaxed);
+        } else {
+            self.shared.compared.fetch_max(ms, Ordering::Relaxed);
+        }
     }
     pub fn stopped(&self) -> bool {
         self.shared.stopped.load(Ordering::Acquire)
@@ -159,6 +178,14 @@ impl Handle {
         } else {
             Ok(())
         }
+    }
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn comparison(&self) -> Duration {
+        Duration::from_millis(self.0.shared.compared.load(Ordering::Relaxed))
+    }
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn late(&self, late: bool) -> bool {
+        self.0.shared.late.swap(late, Ordering::Relaxed)
     }
     pub fn last(&self) -> io::Result<Observation> {
         let last = *self.0.shared.last.lock().unwrap();
@@ -278,7 +305,7 @@ impl Handle {
         remaining(deadline)?;
         let (reply, rx) = mpsc::sync_channel(1);
         #[cfg(test)]
-        let fresh = matches!(command, Command::Fresh);
+        let fresh = matches!(command, Command::Fresh { .. });
         #[cfg(test)]
         let groups = matches!(command, Command::Groups(_));
         #[cfg(test)]

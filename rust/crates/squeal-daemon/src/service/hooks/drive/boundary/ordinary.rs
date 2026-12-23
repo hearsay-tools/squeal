@@ -164,7 +164,10 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
     let (mut owner, mut mode) = (None, hook_read::Mode::History(ctx.env));
     if ctx.history.is_none() {
         let mut live = ctx.bind_owner(unavailable)?;
-        if live.answers(ctx.deadline, RECORDED).map_err(unavailable)? {
+        if live
+            .answers(ctx.deadline, RECORDED, !edited)
+            .map_err(unavailable)?
+        {
             mode = hook_read::Mode::Fresh(owner.insert(live));
         } else {
             mode = hook_read::Mode::Unanswered(ctx.env);
