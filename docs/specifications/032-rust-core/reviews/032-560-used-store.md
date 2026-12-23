@@ -187,3 +187,45 @@ No false failure of a valid leg was found. `unmeasured()` is called only for `pl
 A focused parallel delta review independently exercised default-profile fixtures for `used-store`, `used-store-small` and `used-store-plain`, including zero TS holds from the real empty-log parser and the TS coverage exception. It also compared the entire passing and independently failing legacy paired summaries against `1038a97a0f`: scorecards, gates, scores, values and diagnostics were equal. The reporting split adds no cell/template/options/budget/scoring changes. No existing-cell regression was found.
 
 No new finding is raised. N1 is unchanged by this delta and remains plausible, not a proven safety fault. The three original blocker repair requirements are satisfied; the actual sandbox performance runs remain separate evidence.
+
+## Second re-review: 92431bf61a
+
+FAIL `92431bf61ac3509b1e1b38b3616cfa5e4c14944b`: **1 proven blocker, B4**. B1 to B3 remain resolved; N1 is unchanged. Scope is only the sampling delta from `475d1e7b3a` and the four checks in the second re-review brief.
+
+### Verification
+
+Checks and probes ran detached at the exact candidate, with a clean tracked tree before and after. The reviewer returned to `cez/ceff509c` at `854bee0194d22f57d3354acc683d94376f07e7a2` only to append this section.
+
+| Command | Actual result |
+| --- | --- |
+| `pnpm install --frozen-lockfile` | Exit 0; pnpm 12.15.0; lockfile current; 63 ms. |
+| The explicit benchmark test command above, adding `test/bench/sampling.test.ts`, Node 26.13.0 | Exit 0; 16 files passed, 1 skipped; 143 tests passed, 1 skipped. |
+| Same command with `PATH=$HOME/.nvm/versions/node/v22.19.0/bin:$PATH` | Exit 0; Node printed `v22.19.0`; 143 tests passed, 1 skipped. |
+| `pnpm run lint` | Exit 0; 5,571 files checked; no fixes; the same three warnings and two infos in unchanged tests. |
+| `pnpm run typecheck`; `pnpm run build` | Both exit 0; all five plugin builds completed; no tracked drift. |
+| `gh run list --commit 92431bf61ac3509b1e1b38b3616cfa5e4c14944b --json databaseId,name,status,conclusion,headSha --limit 20` | `[]`; no exact-candidate CI result available. |
+
+The shipping-binary smoke test remains skipped. Squeal affected checks remain unverified under the prohibition on opening live stores. No full suite, benchmark cell, sandbox, live store or push was used.
+
+### B4, proven blocker: unlike sampling intervals still compare and pool
+
+`bench/trend.mjs:65-71` averages all repetitions of a cell, then labels that mean with the first recorded interval. `bench/paired-report.mjs:168-172` omits sampling from the match tuple, and `bench/compare.mjs:186-197` therefore still computes percentage deltas for unlike intervals. Adding display metadata in `used-facts.mjs:165` does not enforce the brief's rule that 100 ms and 500 ms runs cannot be presented as comparable. README's "Never compare runs with different intervals" is not implemented by these reports.
+
+Independent mutation of the same valid two-worktree, 17-case, default-profile fixture described above, rebuilt from `paired-fixture.ts`: set only the sampling metadata to TS `sampleMs: 100` and Rust `sampleMs: 500`; set their peak PSS to 4 and 2 MiB respectively, with per-root fields adjusted. The fixture retains complete used-store measurements and matching proofs. `summarize()` returns `correctness: pass` and both gate lists empty, then prints:
+
+```text
+| Harness samples each process's memory | every 100 ms | every 500 ms |
+| used-store-small | peak.pss MiB | 4 | 2 | -50% |
+```
+
+A separate mutation gives each backend two repetitions: 100 ms with score 40, and 500 ms with score 80. `trend()` prints `used-store-small (100 ms samples): 60` for each backend. This is a wrong labelled number: it pools incompatible measurements and describes the whole mean as 100 ms. Historical `scores.json` inputs lacking the new interval also receive no interval label in TREND; the 100 ms fallback exists only when regenerating their summaries from cell files. Scratch fixtures were deleted. The reviewer replayed the parallel reviewer's saved mutation script and observed these outputs directly.
+
+Bounded fix: treat the effective interval as comparison metadata for used cells; withhold cross-interval deltas and pooled summaries, or partition them by interval. Apply the documented historical 100 ms rule consistently, and distinguish genuinely unknown intervals. Keep each leg's correctness evidence and numbers; incompatible sampling is a comparison restriction. Add regressions for a mixed pair, mixed repetitions, and historical scores. Sent immediately to the parent as message `6e67ce78-50d5-4db4-bf63-75fba6ef1c96`.
+
+### Remaining sampling checks
+
+No other blocker was proved. Ordinary paired cells still start their 100 ms timer and omit `cell.sampleMs`; the `samples.json` fallback writes the same `intervalMs: 100` and object fields. Legacy sampling and reporting paths are unchanged. Only the used-cell branch assigns 500 ms. The used-store maker already sampled at 500 ms before this delta.
+
+Startup proof, post-Stop boundaries and final exit checks explicitly call `meter.sample()`; their ownership and exit decisions do not wait for a particular periodic sample count. Post-Stop deadlines use elapsed time. The TS daemon-exit grace period remains 20 seconds, longer than either interval. Session results, store proofs, child exits and Rust writer checks remain independent of process sampling. The separate kernel lock watcher still samples every 20 ms. No fixed count of process samples gates a leg. Memory peaks and memory scores use observed samples; the README correctly calls peaks lower bounds and describes potentially missed short-lived CPU. Its measurement-cost figures were not remeasured here.
+
+An independent fake `/proc` probe ran at both 100 ms and 500 ms: mutate a pinned child's stat to unreadable, restore it, then remove both daemon and child before an explicit exit sample. Both retained the unknown process during the gap, recovered its memory, and detected both exits; each produced four samples, two unknown memory ticks and a 2,048-byte peak PSS. No live process was signalled. The interval is recorded in cell/sample artifacts, the used scorecard section and scores; TREND's aggregation is the B4 exception.
