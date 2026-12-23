@@ -266,7 +266,6 @@ export async function measureUsed(ctx) {
       cell.before = await ctx.bridge.stats();
     });
     revisions = await step.run("sessions", () => sessions(ctx));
-    cell.used.lastStats = await ctx.bridge.stats().catch(() => null);
     // As in the other paired cells: a named wait need not wait for the coverage mapper.
     if (revisions)
       await step.run("final proof", async () => {
@@ -288,6 +287,8 @@ export async function measureUsed(ctx) {
     );
   } finally {
     clearInterval(poll);
+    // For the report only: a daemon that failed inside still says how long it held the locks.
+    cell.used.lastStats = await ctx.bridge.telemetry().catch((error) => ({ error: String(error) }));
     // The stop is watched too: a long hold there still blocks another process.
     await step.run("stop", () => ctx.close(ctx));
     if (!cell.closed) await step.run("kill", () => killOwned(ctx));

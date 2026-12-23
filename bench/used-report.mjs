@@ -114,6 +114,9 @@ function facts({ backend, errors, cell, rows }) {
     before: used.before ?? null,
     firstMessage: used.firstMessage ?? [],
     own: cell ? ownHolds(cell) : null,
+    failures: used.lastStats?.writers
+      ? { owner: used.lastStats.ownerFailures, cleanup: used.lastStats.cleanupFailures }
+      : null,
     kernel: used.locks && !used.locks.error ? used.locks : null,
     reruns: used.reruns ?? null,
     steps: used.steps ?? [],
@@ -156,6 +159,9 @@ function table(legs) {
     row("First session message, wt1 (new)", (f) => first(f, 1)),
     row("Longest store lock (own count; seen in the kernel)", (f) => both(f, "maxMs", s)),
     row("Locks over 250 ms (own count; seen in the kernel)", (f) => both(f, "over250ms", count)),
+    row("Failures the daemon counts itself (owner; cleanup)", (f) =>
+      f.failures ? `${count(f.failures.owner)}; ${count(f.failures.cleanup)}` : NOT,
+    ),
     row("Hooks silent where text is expected", (f) =>
       f.sessions.expected ? `${f.sessions.silent} of ${f.sessions.expected}` : NOT,
     ),

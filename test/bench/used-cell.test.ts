@@ -214,6 +214,11 @@ it("shows a failed leg's numbers and reason beside a correct one's", () => {
   const legs = {
     ts: { firstMessage: [{ ms: 800, attempts: [{}] }], locks: { maxMs: 900, over250ms: 2 } },
     rust: {
+      lastStats: {
+        ownerFailures: 1,
+        cleanupFailures: 0,
+        writers: { main: { writeMaxHoldUs: 5_611_000, writeHoldsOver250ms: 2 } },
+      },
       firstMessage: [{ ms: null, attempts: [{ text: null, stderr: "hook | unavailable" }] }],
       locks: { maxMs: 20_400, over250ms: 9 },
       steps: [
@@ -242,7 +247,8 @@ it("shows a failed leg's numbers and reason beside a correct one's", () => {
   expect(text).toContain("| Leg | correct | **failed** at full run wt0 |");
   expect(text).toContain("| store.results rows | 3,700,000 | 3,700,000 |");
   expect(text).toContain("| **none** in 1 asks; last: hook \\| unavailable |");
-  expect(text).toMatch(/Longest store lock.*not measured; 0\.90 s \| not measured; 20 s \|/);
+  expect(text).toMatch(/Longest store lock.*not measured; 0\.90 s \| 5\.61 s; 20 s \|/);
+  expect(text).toMatch(/Failures the daemon counts itself.*\| not measured \| 1; 0 \|/);
   expect(text).toContain(`- used-store@rust: ${reason}`);
   expect(data["used-store@none"]).toMatchObject({ before: null, errors: ["missing cell"] });
   expect(usedReport(dir, { cells: [{ name: "ref" }] }, {})).toEqual({ lines: [], legs: null });

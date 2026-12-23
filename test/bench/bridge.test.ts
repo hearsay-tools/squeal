@@ -138,6 +138,14 @@ it.each(["ts", "rust"])(
   },
 );
 
+it("reads a failed daemon's counters for the report, though they prove nothing", async () => {
+  const failed = { server: "a".repeat(32), ownerFailures: 1, roots: [], writers: { main: {} } };
+  const bridge = driver(o, root, env, undefined, async () => failed);
+  await expect(bridge.stats()).rejects.toThrow("daemon owner/cleanup failure");
+  expect(await bridge.telemetry()).toBe(failed);
+  expect(await driver({ ...o, backend: "ts" }, root, env).telemetry()).toBeNull();
+});
+
 it("starts a probe session with one hook and never ends it, which would stop a TS daemon", async () => {
   const calls: { argv: string[]; input: Record<string, string> }[] = [];
   const invoke = async (cmd: string, argv: string[], options: { input: string }) => {

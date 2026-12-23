@@ -124,6 +124,8 @@ export function driver(o, anchor, env, invoke = timed, observe = liveStats) {
       });
       return { ms: r.ms, code: r.code, stderr: r.stderr, text: hookText(r.stdout) };
     },
+    /** The Rust daemon's counters as it gives them, also when `stats` would refuse them; no proof. */
+    telemetry: async () => (rust ? observe(pins) : null),
     async status(root, poll) {
       const [cmd, ...args] = statusCommand(o, ["--json"]);
       const r = await invoke(cmd, args, { cwd: root, env, timeoutMs: 60000 });
