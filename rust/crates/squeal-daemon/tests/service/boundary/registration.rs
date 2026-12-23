@@ -245,19 +245,24 @@ fn unpinned_shim_repeats_with_an_initial_pin_not_a_claim_about_the_prior() {
         },
     );
     let hook = event(h, "main", None, Event::Run);
-    let Reply::PiAnswer {
-        generation,
-        registration: PiRegistration::Included,
-        report: Some(r),
-        answer: Answer::Run {
-            primer: Some(_),
-            news: Some(text),
-        },
-    } = call(&f, &id, hook.clone()).unwrap()
-    else {
-        panic!("initial pin with a header")
-    };
-    assert!(generation != old && !text.as_str().unwrap().contains(header::OPENING));
-    vote(&f, &id, &hook, r, true);
+    // What no hook has shown is told on its own pin, a lost offer on a new one.
+    for shown in [false, true] {
+        let Reply::PiAnswer {
+            generation,
+            registration: PiRegistration::Included,
+            report: Some(r),
+            answer:
+                Answer::Run {
+                    primer: Some(_),
+                    news: Some(text),
+                },
+        } = call(&f, &id, hook.clone()).unwrap()
+        else {
+            panic!("initial pin with a header")
+        };
+        assert_eq!(generation != old, shown);
+        assert!(!text.as_str().unwrap().contains(header::OPENING));
+        vote(&f, &id, &hook, r, shown);
+    }
     assert_eq!(owed(&f, "main"), None);
 }

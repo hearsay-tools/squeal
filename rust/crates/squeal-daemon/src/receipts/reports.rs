@@ -50,8 +50,16 @@ impl<E, P> Authority<E, P> {
                 return Err(Error::Stale);
             }
             report.phase = Phase::Held(effects);
+            slot.offered = true;
             Ok(lease.id)
         })
+    }
+
+    /// Whether a hook may have shown a report of this enrollment. A slot that
+    /// another daemon left behind counts as never offered.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn offered(&self, pin: &Pin) -> Result<bool, Error> {
+        self.access(pin, |slot| Ok(slot.offered))
     }
 
     /// Negative consumes the token without returning effects. Ordinary EOF doesn't vote.

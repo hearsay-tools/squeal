@@ -69,7 +69,8 @@ The clone has **one** lifecycle owner, not one per root or per request.
    After a successful guarded debt clear in 103's transaction, call both
    `context::forget(tx, &pin)?` and `lifecycle::forget_lines(tx, &pin)?`.
    Retirement/replacement already does both. No schema or wire change.
-4. **Later** owed prompt/tool: `owner.open` with `Open::Repeat(&pin)`.
+4. **Later** owed prompt/tool after an offer: `owner.open` with
+   `Open::Repeat(&pin)`.
    `None` means no debt. A stale input conflicts. Success gives a **new**
    generation, same primer bit and fresh seed. Never redirect the earlier
    token or silently substitute the new generation in a guarded reply.

@@ -69,6 +69,8 @@ struct Slot<E, P> {
     write: Write,
     report: Option<reports::Report<E>>,
     waits: Vec<waits::Wait<P>>,
+    /// A report of this enrollment was handed out, in any turn.
+    offered: bool,
 }
 
 impl<E, P> Slot<E, P> {
@@ -86,6 +88,7 @@ impl<E, P> Slot<E, P> {
             write: Write::Free,
             report: None,
             waits: vec![],
+            offered: false,
         }
     }
 }
@@ -196,9 +199,13 @@ impl<E, P> Authority<E, P> {
             write: Write::Free,
             report: None,
             waits: vec![],
+            offered: false,
         };
         let next = fresh.pin.clone();
-        let _old = self.with_slot(pin, |slot| Ok(std::mem::replace(slot, fresh)))?;
+        let _old = self.with_slot(pin, |slot| {
+            let offered = slot.offered;
+            Ok(std::mem::replace(slot, Slot { offered, ..fresh }))
+        })?;
         Ok(next)
     }
 

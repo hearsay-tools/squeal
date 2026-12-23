@@ -5,6 +5,8 @@ mod render;
 mod scope;
 mod sides;
 
+#[cfg(feature = "daemon-allocator")]
+pub(crate) use registration::saved;
 pub use registration::{Admission, Budget, Debt, debt};
 pub use render::status;
 
@@ -269,7 +271,9 @@ impl Draft<'_> {
             recorded,
         )
         .map_err(io::Error::other)?;
-        if text.is_none() && !missing.is_empty() {
+        // Beside an engine that did not answer nothing is claimed anyway.
+        let partial = matches!(self.scope, Scope::Failures);
+        if text.is_none() && !missing.is_empty() && !partial {
             return Err(io::Error::other("incomplete silent delivery"));
         }
         let patch = plan.patch;

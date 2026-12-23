@@ -172,7 +172,12 @@ impl Step<'_> {
             }
         }
         let valid = writer::snapshot(self.scratch, StoreKind::Main, |tx| {
-            let valid = g.revalidate(tx)?;
+            // The engine goes on publishing beside this read, which claims no
+            // more than what was recorded at its revision (032-545).
+            let valid = match self.mode {
+                Mode::Unanswered(_) => g.pin.current(tx)?,
+                _ => g.revalidate(tx)?,
+            };
             if !valid && !g.pin.current(tx)? {
                 return Err(rusqlite::Error::QueryReturnedNoRows);
             }

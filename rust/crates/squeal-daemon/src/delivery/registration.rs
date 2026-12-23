@@ -39,6 +39,15 @@ pub fn debt(
     }
 }
 
+/// Whether the unpaid registration of this pin left all that its text needs.
+#[cfg(feature = "daemon-allocator")]
+pub(crate) fn saved(tx: &Transaction<'_>, pin: &Pin, command: &J) -> bool {
+    matches!(context::owed(tx, pin), Ok(Some(_)))
+        && command
+            .as_str()
+            .is_some_and(|command| lifecycle::lines(tx, pin, command).is_ok())
+}
+
 fn lines(tx: &Transaction<'_>, pin: &Pin, display: &Display<'_>) -> Result<lifecycle::Lines> {
     lifecycle::lines(
         tx,

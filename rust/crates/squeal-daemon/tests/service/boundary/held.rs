@@ -34,29 +34,51 @@ fn serving(f: &Fixture, peer: &(Settings, String)) {
     r.active(&peer.0.root, &peer.1, end()).unwrap();
 }
 
-/// The next hook of the session tells the start message, once.
-fn told_once(f: &Fixture, id: &str) {
-    let hook = event(
-        Harness::ClaudeCode,
-        "main",
-        None,
-        Event::Prompt { interactive: true },
-    );
+fn prompt() -> Hook {
+    let interactive = Event::Prompt { interactive: true };
+    event(Harness::ClaudeCode, "main", None, interactive)
+}
+
+fn batch() -> Hook {
+    let batch = Event::PostToolBatch { edited: false };
+    event(Harness::ClaudeCode, "main", None, batch)
+}
+
+/// The registration now stored, before any hook has told it.
+fn registered(f: &Fixture) -> Generation {
+    let root = f.settings.root.to_str().unwrap();
+    let wt = squeal_store::layout::worktree_id_of_real_path(root);
+    let key = Key::new(&wt, "s", "main").unwrap();
+    writer::snapshot(&f.service.scratch, StoreKind::Main, |tx| key.resolve(tx))
+        .unwrap()
+        .unwrap()
+        .generation()
+        .clone()
+}
+
+/// The start message as the answer to this hook, not yet voted on.
+fn tells(f: &Fixture, id: &str, hook: &Hook) -> (Generation, ReportId) {
     let Reply::Answer {
+        generation: Some(g),
         report: Some(report),
         answer: Answer::Context(text),
-        ..
     } = call(f, id, hook.clone()).unwrap()
     else {
         panic!("expected the owed start message")
     };
-    assert!(
-        text.as_str().unwrap().contains("registered at revision"),
-        "{text:?}"
-    );
+    let text = text.as_str().unwrap();
+    assert!(text.contains("registered at revision"), "{text:?}");
+    (g, report)
+}
+
+/// The next hook of the session tells the start message, once.
+fn told_once(f: &Fixture, id: &str) -> Generation {
+    let hook = prompt();
+    let (g, report) = tells(f, id, &hook);
     vote(f, id, &hook, report, true);
     assert_eq!(owed(f, "main"), None);
     assert_eq!(registrations(f), 1);
+    g
 }
 
 /// Another write of this daemon holds the store while a session starts.
@@ -136,10 +158,85 @@ fn late(f: &Fixture, id: &str, peer: &(Settings, String), commits: bool) {
     assert_eq!(result, Err(Refusal::Unavailable));
     serving(f, peer);
     assert_eq!(registrations(f), i64::from(commits));
-    if !commits {
+    if commits {
+        // The one that was saved, not a second one that can be late as well.
+        let saved = registered(f);
+        assert!(told_once(f, id) == saved);
+    } else {
         session_start(f, end() - Instant::now()).unwrap();
+        told_once(f, id);
     }
-    told_once(f, id);
+}
+
+/// A session whose registration committed after its hook had gone.
+fn untold() -> (Fixture, String, Generation) {
+    let f = Fixture::new();
+    let id = f.register();
+    let (answer, hold) = mpsc::channel();
+    *f.service.lifecycle.hold.lock().unwrap() = Some(hold);
+    thread::scope(|scope| {
+        let first = scope.spawn(|| session_start(&f, Duration::from_millis(300)));
+        thread::sleep(Duration::from_millis(400));
+        answer.send(true).unwrap();
+        assert_eq!(first.join().unwrap(), Err(Refusal::Unavailable));
+    });
+    let saved = registered(&f);
+    (f, id, saved)
+}
+
+#[test]
+fn a_tool_batch_tells_and_pays_a_late_registration() {
+    let (f, id, saved) = untold();
+    let hook = batch();
+    let (told, report) = tells(&f, &id, &hook);
+    assert!(told == saved);
+    vote(&f, &id, &hook, report, true);
+    assert_eq!(owed(&f, "main"), None);
+    assert_eq!(registrations(&f), 1);
+    assert!(registered(&f) == saved);
+}
+
+/// A hook may have shown it: then its text can be old, so open again.
+#[test]
+fn a_late_registration_that_was_offered_is_opened_again() {
+    for prompts in [false, true] {
+        let (f, id, saved) = untold();
+        let hook = if prompts { prompt() } else { batch() };
+        let (told, report) = tells(&f, &id, &hook);
+        assert!(told == saved);
+        vote(&f, &id, &hook, report, false);
+        assert!(told_once(&f, &id) != saved);
+    }
+}
+
+/// Two hooks at once: one of them tells it, the session hears it once.
+#[test]
+fn two_hooks_at_once_tell_a_late_registration_once() {
+    let (f, id, _) = untold();
+    let told = thread::scope(|scope| {
+        let calls = [batch(), batch()].map(|hook| {
+            let (f, id) = (&f, &id);
+            scope.spawn(move || (call(f, id, hook.clone()), hook))
+        });
+        calls.map(|c| c.join().unwrap())
+    });
+    let mut paid = 0;
+    for (answer, hook) in told {
+        if let Ok(Reply::Answer {
+            report: Some(report),
+            ..
+        }) = answer
+        {
+            let accepted = true;
+            let action = Action::Verdict { report, accepted };
+            paid += i32::from(call(&f, &id, Hook { action, ..hook }).is_ok());
+        }
+    }
+    assert!(paid <= 1, "{paid}");
+    if paid == 0 {
+        told_once(&f, &id);
+    }
+    assert_eq!((owed(&f, "main"), registrations(&f)), (None, 1));
 }
 
 fn late_alone(commits: bool) {

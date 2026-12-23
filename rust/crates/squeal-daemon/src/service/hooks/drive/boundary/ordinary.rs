@@ -62,7 +62,7 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
             },
         };
         open(ctx, &step, Open::Request(&hook))?;
-        return step.collect(ctx, None);
+        return step.collect(ctx, None, false);
     };
     let c = c.clone();
     let handed = step.entry().handed.then(|| c.generation().clone());
@@ -72,7 +72,8 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
         delivery::debt(tx, &c, harness, handed.as_ref())
     })
     .map_err(unavailable)?;
-    if debt == Debt::Repeat {
+    let saved = debt == Debt::Repeat && untold(ctx, &step, &c)?;
+    if debt == Debt::Repeat && !saved {
         let renewable = matches!(
             (harness, &p.event),
             (Harness::Pi, Event::Run | Event::Boundary { .. })
@@ -87,7 +88,7 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
         // Repeat rechecks this exact generation and still-owed bit under
         // lifecycle exclusion. A paid or replaced pin is a lost decision.
         open(ctx, &step, Open::Repeat(&c))?;
-        return step.collect(ctx, p.generation.clone());
+        return step.collect(ctx, p.generation.clone(), false);
     }
     if event == context::Event::Prompt {
         let applied = immediate(ctx, settlement::Action::ResetPrompt, move |tx| {
@@ -97,7 +98,33 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
             return Err(Refusal::Conflict);
         }
     }
+    if saved {
+        return step.collect(ctx, None, true);
+    }
     news(ctx, step, event, edited)
+}
+
+/// How old a saved registration may be when a later hook tells it.
+const UNTOLD_MS: i64 = 5 * 60 * 1000;
+
+/// A registration that committed after its own hook had gone. No hook showed
+/// it, so tell what it saved. Opening again costs the same time again, and a
+/// large store then never tells it (032-545). What changed since is news.
+/// A shim that names a generation expects a renewal, never this answer.
+fn untold(ctx: &Live<'_>, step: &Step<'_>, c: &crate::consumers::Pin) -> Result<bool> {
+    let p = step.prepare();
+    if ctx.history.is_some()
+        || p.generation.is_some()
+        || !(0..UNTOLD_MS).contains(&(now()? - c.registered_at()))
+        || ctx.book.offered(pin(ctx)?).map_err(refusal)?
+    {
+        return Ok(false);
+    }
+    // Without its complete record it is opened again.
+    writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+        Ok(delivery::saved(tx, c, &p.command))
+    })
+    .map_err(unavailable)
 }
 
 fn open(ctx: &mut Live<'_>, step: &Step<'_>, op: Open<'_>) -> Result<()> {
@@ -161,7 +188,7 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
     )?;
     // A heartbeat may advance, but the same scanned engine must remain
     // live. Live has no rest marker. Missing sides carry no patch and
-    // can only accompany independent spoken news.
+    // can only accompany independent spoken news, or an unanswered read.
     if owner.is_some() {
         let current = ctx.presence()?;
         if current.started != started || !current.scanned {
@@ -170,7 +197,10 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
     } else {
         ctx.recheck()?;
     }
-    if delta.forget_rest || (!delta.missing.is_empty() && delta.prepared.text.is_none()) {
+    let unanswered = owner.is_none() && ctx.history.is_none();
+    if delta.forget_rest
+        || (!delta.missing.is_empty() && delta.prepared.text.is_none() && !unanswered)
+    {
         return Err(Refusal::Unavailable);
     }
     let wait = step
@@ -185,11 +215,17 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
             response(generation, Some(report), answer, prepared.pi)
         })
     } else {
-        lease.ordinary().silent(
-            ctx,
-            prepared.bundle,
-            move |tx| guard.revalidate(tx),
-            response(generation, None, answer, prepared.pi),
-        )
+        let reply = || response(generation.clone(), None, answer.clone(), prepared.pi);
+        let check = move |tx: &rusqlite::Transaction<'_>| guard.revalidate(tx);
+        let settled = lease
+            .ordinary()
+            .silent(ctx, prepared.bundle, check, reply());
+        if unanswered && matches!(settled, Err(Refusal::Conflict)) {
+            // The engine published since this read. Nothing was to be told and
+            // nothing counts as told: the next hook reads again.
+            ctx.recheck()?;
+            return Ok(reply());
+        }
+        settled
     }
 }

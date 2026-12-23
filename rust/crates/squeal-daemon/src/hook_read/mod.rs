@@ -135,6 +135,8 @@ struct Setup {
 #[cfg(test)]
 thread_local! {
     pub(crate) static BEFORE_FRESH: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// After the read of a hook whose engine did not answer.
+    pub(crate) static AFTER_UNANSWERED: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
 
 impl Request<'_> {
@@ -322,6 +324,12 @@ impl Request<'_> {
                     };
                     p.read(tx, &ext, tests, status, pending.as_ref(), None)
                 })?;
+                #[cfg(test)]
+                if matches!(mode, Mode::Unanswered(_))
+                    && let Some(run) = AFTER_UNANSWERED.take()
+                {
+                    run();
+                }
                 (main, None, ext)
             }
         };
