@@ -1,4 +1,6 @@
 //! Pin all reads and mutations to one clone incarnation and registration.
+#[cfg(test)]
+mod cap;
 mod checkpoint;
 use super::*;
 use squeal_daemon::{
@@ -15,8 +17,13 @@ pub(crate) struct Live {
     root: PathBuf,
     registration: String,
     pub end: Instant,
+    /// How long one request may take; `end` bounds them all.
+    cap: Duration,
 }
 const SOCKET: Duration = Duration::from_secs(30);
+/// A request carries its deadline in whole milliseconds, so the daemon can hang up
+/// this much before the caller's own deadline.
+const EARLY: Duration = Duration::from_millis(5);
 /// A revision or a re-key landed between two pages of one inventory.
 pub(crate) fn moved(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::Interrupted
@@ -33,11 +40,19 @@ fn whole(
         }
     }
 }
-fn budget(end: Instant) -> Instant {
-    end.min(Instant::now() + SOCKET)
+fn budget(end: Instant, cap: Duration) -> Instant {
+    end.min(Instant::now() + cap)
 }
-fn call(layout: &Scratch, owner: &Pong, request: &Request, end: Instant) -> io::Result<Value> {
-    socket::call(layout, owner, request, budget(end))?.map_err(|why| match why {
+fn call(layout: &Scratch, owner: &Pong, request: &Request, by: Instant) -> io::Result<Value> {
+    let reply = socket::call(layout, owner, request, by).map_err(|e| {
+        // At the deadline the daemon closes the connection without an answer.
+        if e.kind() == io::ErrorKind::UnexpectedEof && Instant::now() + EARLY >= by {
+            io::ErrorKind::TimedOut.into()
+        } else {
+            e
+        }
+    })?;
+    reply.map_err(|why| match why {
         Refusal::Busy => io::ErrorKind::WouldBlock.into(),
         _ => io::Error::other(format!("daemon refused the request ({why:?})")),
     })
@@ -50,11 +65,11 @@ impl Live {
             (layout, owner)
         } else {
             let layout = Scratch::open_live(root)?;
-            let owner = socket::ping(&layout, budget(end))?;
+            let owner = socket::ping(&layout, budget(end, SOCKET))?;
             (layout, owner)
         };
         let id = worktree_id_for(root)?;
-        let stats = call(&layout, &owner, &Request::Stats, end)?;
+        let stats = call(&layout, &owner, &Request::Stats, budget(end, SOCKET))?;
         let registration = match launch::registration(&stats, &owner.incarnation, &id)? {
             Some(id) => id,
             None if start => {
@@ -66,7 +81,7 @@ impl Live {
                         settings,
                         replace: None,
                     },
-                    end,
+                    budget(end, SOCKET),
                 )?;
                 reply["registration"]
                     .as_str()
@@ -81,6 +96,7 @@ impl Live {
             root: root.into(),
             registration,
             end,
+            cap: SOCKET,
         })
     }
     pub fn pause(&self) -> io::Result<()> {
@@ -94,7 +110,7 @@ impl Live {
     fn send(&self, make: impl FnOnce(PathBuf, String) -> Request) -> io::Result<Value> {
         let req = make(self.root.clone(), self.registration.clone());
         loop {
-            match call(&self.layout, &self.owner, &req, self.end) {
+            match call(&self.layout, &self.owner, &req, budget(self.end, self.cap)) {
                 // Only an explicit refusal before admission can be replayed.
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock && e.raw_os_error().is_none() => {
                     self.pause()?
@@ -233,22 +249,32 @@ impl Live {
             .as_i64()
             .ok_or(io::ErrorKind::InvalidData.into())
     }
+    /// A listing can take longer than the cap of one request. This only reads, so it
+    /// asks again until `end`. A request that starts or queues work never does (032-547).
     pub fn snapshot(&self, refresh: bool, files: bool) -> io::Result<Value> {
-        self.send(|root, registration| {
-            if refresh {
-                Request::Refresh {
-                    root,
-                    registration,
-                    files,
+        loop {
+            let reply = self.send(|root, registration| {
+                if refresh {
+                    Request::Refresh {
+                        root,
+                        registration,
+                        files,
+                    }
+                } else {
+                    Request::Status {
+                        root,
+                        registration,
+                        files,
+                    }
                 }
-            } else {
-                Request::Status {
-                    root,
-                    registration,
-                    files,
+            });
+            match reply {
+                Err(e)
+                    if e.kind() == io::ErrorKind::TimedOut && Instant::now() + EARLY < self.end => {
                 }
+                reply => return reply,
             }
-        })
+        }
     }
     pub fn checkpoint(&self, path: Option<&str>, wait: bool) -> io::Result<Value> {
         self.send(|root, registration| Request::Checkpoint {
