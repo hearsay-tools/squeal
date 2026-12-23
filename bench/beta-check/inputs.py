@@ -36,6 +36,25 @@ if fresh:
         ap.error('the tag must be squeal--v<x.y.z>-beta.<N>')
 elif opt.tag or not opt.work:
     ap.error(f'{opt.command} needs --work and no tag')
+def seal():
+    """With a real store: start again in a mount namespace where the real repository, that the store came from, is read-only.
+    Its own process space too: the installer reads the environment of every process it can see, and may not read the ones outside."""
+    import sqlite3
+    with sqlite3.connect(f"file:{P(opt.store).resolve() / 'store.sqlite'}?mode=ro", uri=True) as c:
+        (common,), = c.execute('select distinct common_dir from worktrees').fetchall()
+        roots = [x for x, in c.execute('select root from worktrees')]
+    live = {str(P(common).parent)} | {x for x in roots if P(x).is_dir()}
+    if os.environ.get('BETA_CHECK_SEALED') != '1':
+        os.environ['BETA_CHECK_SEALED'] = '1'
+        binds = [y for x in sorted(live) for y in ('--ro-bind', x, x)]
+        os.execvp('bwrap', ['bwrap', '--dev-bind', '/', '/', '--unshare-pid', '--proc', '/proc', *binds, '--', sys.executable, '-u', *sys.argv])
+    for x in live:
+        if os.access(x, os.W_OK):
+            die(f'the real repository can be written: {x}', NOT_STARTED)
+if opt.store:
+    if not fresh:
+        ap.error('--store belongs to run')
+    seal()
 W = P(opt.work or P(tempfile.gettempdir()) / f'bc-{uuid.uuid4().hex[:6]}').resolve()
 R = W / 'p'; STATE = W / 'state.json'
 if fresh:
