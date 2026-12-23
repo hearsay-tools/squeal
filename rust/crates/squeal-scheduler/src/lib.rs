@@ -79,6 +79,10 @@ pub struct Work {
 }
 
 impl Work {
+    /// Its background run goes to a remote machine.
+    fn remote(&self) -> bool {
+        matches!(self.placement, Placement::Remote(_))
+    }
     pub fn new(id: FileId, key: String, revision: u64, lane: Lane) -> Self {
         Self {
             id,

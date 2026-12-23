@@ -58,7 +58,8 @@ pub(super) fn pick<'a>(queue: &[&'a Entry], kind: Kind, mut size: usize) -> Vec<
         }
         let time = entry.work.duration_ms.unwrap_or(0);
         if slot.is_some() {
-            if !files.is_empty() && (time > 1_000 || max > 1_000 || first.part != entry.work.part) {
+            let apart = first.part != entry.work.part || first.remote() != entry.work.remote();
+            if !files.is_empty() && (time > 1_000 || max > 1_000 || apart) {
                 break;
             }
         } else if matches!(kind, Kind::Edit | Kind::Turn) {
@@ -111,8 +112,9 @@ impl Candidate {
 /// What stands in one lane's way (TS `busyLanes`).
 #[derive(Default)]
 struct Held {
-    /// Backlog slots in flight.
+    /// Backlog slots in flight, and those of them on this machine.
     slots: usize,
+    local: usize,
     /// Another fast tier is in flight.
     tier: bool,
     /// First-group work of a slot runner is due.
@@ -132,6 +134,7 @@ impl<'a> Busy<'a> {
             let held = lanes.entry(f.tier.lane).or_default();
             if f.slot {
                 held.slots += 1;
+                held.local += usize::from(!matches!(f.tier.allocation, Allocation::Remote(_)));
             } else {
                 held.tier = true;
             }
@@ -163,7 +166,10 @@ impl<'a> Busy<'a> {
             // An old run of this file still owns it.
             held.tier || self.scheduler.runs(e.work.id)
         } else {
+            // This machine takes one, unlike the stable: see NOTES, "Lanes and
+            // slots" (032-551).
             held.edits
+                || (!e.work.remote() && (held.local > 0 || held.tier))
                 || held.slots >= self.scheduler.policy.tier_size
                 || self.scheduler.runs(e.work.id)
         }

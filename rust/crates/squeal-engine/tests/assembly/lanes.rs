@@ -1,4 +1,4 @@
-//! 032-551: tiers of different lanes, and slots of one lane, run at once.
+//! 032-551: tiers of different lanes, and an edit beside a slot, run at once.
 //! Every run settles exactly once, whatever happens meanwhile.
 use super::discovery::busy::{alive, now};
 use super::*;
@@ -305,11 +305,12 @@ fn a_reload_while_two_run_settles_both() {
     w.e.shutdown().unwrap();
 }
 
-/// Outcomes 2 and 3. As many slots as `tierSize` run at once, each with a
-/// permit of its own, and an edit in the same lane runs beside them.
+/// Outcome 2. This machine runs one backlog slot of a lane at a time, whatever
+/// `tierSize` says, and an edit in the same lane runs beside it. The remote
+/// counterpart is `remote/routing/lanes.rs`, with several slots.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn slots_run_at_once_and_an_edit_meanwhile_beside_them() {
+fn a_local_lane_runs_one_slot_and_an_edit_meanwhile_beside_it() {
     let t = both("lanes-slots", r#","runner":{"tierSize":2}"#);
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
     for path in ["b.test.mjs", "c.test.mjs", "d.test.mjs", "e.test.mjs"] {
@@ -317,19 +318,19 @@ fn slots_run_at_once_and_an_edit_meanwhile_beside_them() {
     }
     hold(&t, &["b", "c", "d"]);
     let mut w = Watched::start(&t);
-    w.until("two slots", |_| ran(&t).len() == 2);
+    w.until("a slot", |_| ran(&t).len() == 1);
     let end = Instant::now() + Duration::from_millis(300);
-    w.until("no third", |_| Instant::now() > end);
-    assert_eq!(open(&w.e), 2, "{:?}", ran(&t));
+    w.until("no second", |_| Instant::now() > end);
+    assert_eq!(open(&w.e), 1, "{:?}", ran(&t));
     let first = ran(&t);
     let held: Vec<_> = w.e.active_tiers().map(|t| t.id).collect();
-    // `e` is the last in the queue. As an edit it starts beside both slots.
+    // `e` is the last in the queue. As an edit it starts beside the slot.
     assert!(!first.contains(&"e".into()));
     t.write("e.mjs", "export default 2;");
     w.until("the edit", |w| !w.said("e.test.mjs").is_empty());
     assert_eq!(w.said("e.test.mjs"), [FAIL]);
     let open: Vec<_> = w.e.active_tiers().map(|t| t.id).collect();
-    assert_eq!(open, held, "both slots go on");
+    assert_eq!(open, held, "the slot goes on");
     assert_eq!(w.batches.len(), 1);
     for name in ["b", "c", "d"] {
         release(&t, name);
