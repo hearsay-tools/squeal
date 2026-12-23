@@ -255,7 +255,7 @@ impl WorktreeEngine {
         if !self.remote.resume.load(Ordering::Acquire) && self.remote.owed.is_empty() {
             return Ok(());
         }
-        if !self.control().ready || self.flight.is_some() {
+        if !self.control().ready || !self.flights.is_empty() {
             return Ok(());
         }
         if self.remote.resume.swap(false, Ordering::AcqRel) {

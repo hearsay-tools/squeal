@@ -148,7 +148,7 @@ impl WorktreeEngine {
             .map(|(_, f)| f)
     }
     pub fn learned(&self) -> Option<&Value> {
-        self.flight.as_ref()?.learned.as_ref()
+        self.flights.first()?.learned.as_ref()
     }
     /// Only for independently verified inherited history of this root, before
     /// the first step. Like own restart seeds, these still need a fresh key.
@@ -401,7 +401,7 @@ impl WorktreeEngine {
             self.remote.listing = None;
         }
         if self.held() {
-            for f in self.flight.iter_mut().chain(&mut self.sibling) {
+            for f in self.flights.iter_mut() {
                 f.bar_all = true;
             }
             self.state = State::Dirty;
@@ -413,7 +413,7 @@ impl WorktreeEngine {
                     self.affected.insert(id);
                 }
             }
-            for f in self.flight.iter_mut().chain(&mut self.sibling) {
+            for f in self.flights.iter_mut() {
                 // Publication clears affected. Keep this tier's impacts even if a
                 // revert restores the selected key and the run was never cancelled.
                 f.barred

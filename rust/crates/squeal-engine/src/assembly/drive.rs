@@ -41,7 +41,7 @@ impl WorktreeEngine {
                 self.count_listing_failure();
                 self.loss(message.clone());
                 self.problem = Some(message);
-                for f in self.flight.iter_mut().chain(&mut self.sibling) {
+                for f in self.flights.iter_mut() {
                     if self
                         .outcomes
                         .pending()
@@ -75,7 +75,7 @@ impl WorktreeEngine {
         self.last_loss = Some(message);
         self.restart = true;
         self.stands = None;
-        for f in self.flight.iter_mut().chain(&mut self.sibling) {
+        for f in self.flights.iter_mut() {
             f.bar_all = true;
         }
     }
@@ -91,8 +91,8 @@ impl WorktreeEngine {
         // even if the user's next edit prevents recovery indefinitely.
         if self.pending().is_none()
             && self
-                .flight
-                .as_ref()
+                .flights
+                .first()
                 .is_some_and(Flight::lost_or_not_started)
         {
             self.finish(at)?;
@@ -138,8 +138,8 @@ impl WorktreeEngine {
         // validated reads, but don't wait for a clean tree to reject its results.
         if self.held()
             && self
-                .flight
-                .as_ref()
+                .flights
+                .first()
                 .is_some_and(|f| f.bar_all && !f.active())
         {
             self.learn()?;
@@ -161,13 +161,8 @@ impl WorktreeEngine {
             return Ok(now);
         }
         let mut wake = wake;
-        let paired = self.sibling.is_some();
-        for f in self
-            .flight
-            .iter_mut()
-            .chain(&mut self.sibling)
-            .filter(|f| f.active())
-        {
+        let paired = self.flights.len() > 1;
+        for f in self.flights.iter_mut().filter(|f| f.active()) {
             let vitest = matches!(
                 self.config.hosts[f.part],
                 Spec::Js(squeal_wire::HostRunner::Vitest, _)
@@ -242,7 +237,7 @@ impl WorktreeEngine {
         if self.held() {
             return Ok(wake);
         }
-        if self.flight.is_none() {
+        if self.flights.is_empty() {
             if (self.state == State::Dirty || self.tentative_inventory()) && self.remote_gate()? {
                 if self.state == State::Dirty {
                     self.poll_dormant();
@@ -306,7 +301,7 @@ impl WorktreeEngine {
                             // The adapter answered. Retiring it would discard the lane's
                             // reconnect deadline and wake the same guest on every poll.
                             // A flight still needs the ordinary loss and retirement fences.
-                            if self.flight.is_some() || self.sibling.is_some() || self.restart {
+                            if !self.flights.is_empty() || self.restart {
                                 return Err(io::Error::other(error));
                             }
                             self.last_loss = Some(error.to_string());
@@ -346,7 +341,7 @@ impl WorktreeEngine {
             }
             State::Key => self.key()?,
             State::Publish => unreachable!("waiting for inventory ack"),
-            State::Ready if self.flight.as_ref().is_some_and(|f| !f.active()) => {
+            State::Ready if self.flights.first().is_some_and(|f| !f.active()) => {
                 // A full discovery leaves its scan for complete(). An unchanged
                 // local run has only the published index, never a new scan.
                 if self.scan.parts.is_empty() {
@@ -370,7 +365,7 @@ impl WorktreeEngine {
         let next = Config::read(&self.reg).map_err(|e| self.no_runner(e))?;
         let (nodes, bad) = next.project_nodes();
         let reload = !self.config.same_settings(&next);
-        if reload && self.flight.iter().chain(&self.sibling).any(Flight::active) {
+        if reload && self.flights.iter().any(Flight::active) {
             self.invalidate_hosts();
             return Ok(());
         }
@@ -385,7 +380,7 @@ impl WorktreeEngine {
             }
             self.reschedule
                 .extend(self.scheduler.queued().map(|w| w.id));
-            for f in self.flight.iter().chain(&self.sibling) {
+            for f in self.flights.iter() {
                 self.reschedule.extend(&f.tier.files);
             }
             self.scheduler = next.scheduler().map_err(|e| self.no_runner(e))?;

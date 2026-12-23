@@ -178,10 +178,9 @@ pub struct WorktreeEngine {
     invalidations: Vec<InvalidatedPath>,
     changed: HashSet<PathId>,
     affected: HashSet<FileId>,
-    // The front flight owns any pending result write. The other may finish
+    // The front flight owns any pending result write. Another may finish
     // while it waits, but can move to the front only after that exact ack.
-    flight: Option<Flight>,
-    sibling: Option<Flight>,
+    flights: Vec<Flight>,
     // Only the local Vitest lane has a reusable second session. It never
     // participates in discovery, and expires before any new scan.
     parked_beside: Option<(squeal_scheduler::Lane, Host)>,
@@ -295,8 +294,7 @@ impl WorktreeEngine {
             invalidations: vec![],
             changed: HashSet::new(),
             affected: HashSet::new(),
-            flight: None,
-            sibling: None,
+            flights: vec![],
             parked_beside: None,
             pass: None,
             publishing: None,

@@ -125,9 +125,12 @@ impl WorktreeEngine {
     }
 
     pub(super) fn learn(&mut self) -> io::Result<()> {
-        let Some(f) = self.flight.as_mut().filter(|f| !f.active()) else {
+        let Some((f, others)) = self.flights.split_first_mut() else {
             return Ok(());
         };
+        if f.active() {
+            return Ok(());
+        }
         let Some(v) = &f.report else { return Ok(()) };
         if f.learned.is_some()
             || v.get("observed").is_none() && v.get("environmentObserved").is_none()
@@ -161,7 +164,7 @@ impl WorktreeEngine {
                 .unwrap_or_default(),
             _ => Scratch::default(),
         };
-        if let Some(launch) = self.sibling.as_mut().and_then(|f| f.launch.as_mut()) {
+        for launch in others.iter_mut().filter_map(|f| f.launch.as_mut()) {
             launch.share(&scratch);
         }
         let mut evidence = squeal_json::Object::new();

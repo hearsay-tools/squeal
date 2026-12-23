@@ -207,11 +207,7 @@ impl WorktreeEngine {
     /// fences, and a routed listing keeps the remote lane's own recovery.
     pub(super) fn fail_part(&mut self, part: usize, error: &str) -> bool {
         self.record_gap(part, error);
-        let busy = self
-            .flight
-            .iter()
-            .chain(&self.sibling)
-            .any(|f| f.part == part);
+        let busy = self.flights.iter().any(|f| f.part == part);
         if busy
             || self.config.hosts.len() < 2
             || matches!(self.hosts.get(part), Some(Host::Routed(_)))

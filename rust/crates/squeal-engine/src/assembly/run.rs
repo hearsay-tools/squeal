@@ -29,7 +29,7 @@ impl WorktreeEngine {
     /// the transaction. Retry unchanged on rollback. Commit before exact ack.
     pub fn pending_run(&self) -> Option<PendingRun<'_>> {
         let batch = self.outcomes.pending()?;
-        let flight = self.flight.as_ref()?;
+        let flight = self.flights.first()?;
         Some(PendingRun {
             batch,
             started_at: flight.started_at?,
@@ -40,13 +40,13 @@ impl WorktreeEngine {
     /// The pending run's one-minute load per CPU at launch, if observed.
     pub fn pending_tier_load(&self) -> Option<f64> {
         self.outcomes.pending()?;
-        self.flight.as_ref()?.tier_load
+        self.flights.first()?.tier_load
     }
 
     /// The reason belongs to the pending run, not to the subsequent discovery.
     pub fn pending_not_run(&self) -> Option<&Value> {
         self.outcomes.pending()?;
-        let f = self.flight.as_ref()?;
+        let f = self.flights.first()?;
         if !f.routed {
             return None;
         }
@@ -58,7 +58,7 @@ impl WorktreeEngine {
 
     /// `unmoved`: a full pass since the run found nothing to accept.
     pub(super) fn finish_after(&mut self, at: i64, unmoved: bool) -> io::Result<()> {
-        let f = self.flight.as_ref().unwrap();
+        let f = self.flights.first().unwrap();
         // Even a cancelled tier can carry whole files. Discovery can
         // replace the listing host, but cannot attest a different producer.
         let unproven: HashSet<_> = if f.needs_proof() && !self.environment_matches(f) {
@@ -122,8 +122,7 @@ impl WorktreeEngine {
         if let Err(e) = self.reap_finished() {
             self.last_loss = Some(format!("retirement: {e}"));
         }
-        let mut f = self.flight.take().unwrap();
-        self.flight = self.sibling.take();
+        let mut f = self.flights.remove(0);
         self.planner_wake = None;
         let keep = f.beside_batch()
             && self.state == State::Ready
@@ -182,7 +181,7 @@ impl WorktreeEngine {
             });
         self.scheduler.finish(f.tier.id, end, reports);
         self.outcomes.ack(batch.seq)?;
-        if self.flight.as_ref().is_some_and(|other| !other.active()) && !self.can_verify_tier() {
+        if self.flights.first().is_some_and(|other| !other.active()) && !self.can_verify_tier() {
             self.reconcile();
             self.relist_run();
         }

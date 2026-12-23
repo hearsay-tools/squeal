@@ -108,7 +108,7 @@ impl WorktreeEngine {
     }
 
     fn keep_other_walks(&mut self) {
-        for f in self.flight.iter().chain(&self.sibling) {
+        for f in self.flights.iter() {
             if let Some(part) = self.cache.get_mut(&f.part) {
                 for file in &f.files {
                     part.closures.remove(file);

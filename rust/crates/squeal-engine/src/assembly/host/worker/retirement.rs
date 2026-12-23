@@ -11,9 +11,8 @@ impl WorktreeEngine {
                 continue;
             }
             let dispatch = self
-                .flight
+                .flights
                 .iter()
-                .chain(&self.sibling)
                 .find(|f| f.part == part && f.owned.is_none());
             // A stalled closure still owns the adapter gate. Drop the
             // channel like a wire timeout instead of queueing Close behind it.
@@ -106,13 +105,13 @@ impl WorktreeEngine {
             remote.begin_exit();
         }
         let mut cancel = Ok(());
-        for f in self.flight.iter_mut().chain(&mut self.sibling) {
+        for f in self.flights.iter_mut() {
             cancel =
                 cancel.and(f.cancel(&mut self.hosts, self.now, self.reg.cancel_timeout(), false));
         }
         cancel = cancel.and(self.retire_hosts());
         let mut logs = Vec::new();
-        for mut f in self.flight.take().into_iter().chain(self.sibling.take()) {
+        for mut f in std::mem::take(&mut self.flights) {
             if let Some(host) = f.owned.take() {
                 cancel = cancel.and(self.retire_pass(host, Some(&f.logs)));
             }

@@ -66,7 +66,7 @@ impl WorktreeEngine {
     /// until both flights drain, so submit both even if the first fails.
     pub fn cancel(&mut self) -> io::Result<()> {
         let mut result = Ok(());
-        for f in self.flight.iter_mut().chain(&mut self.sibling) {
+        for f in self.flights.iter_mut() {
             result =
                 result.and(f.cancel(&mut self.hosts, self.now, self.reg.cancel_timeout(), false));
         }
@@ -78,9 +78,8 @@ impl WorktreeEngine {
     /// the foreground edit when both slots are occupied.
     pub fn cancel_with(&mut self, cause: CancelCause) -> io::Result<bool> {
         let Some(id) = self
-            .flight
+            .flights
             .iter()
-            .chain(&self.sibling)
             .max_by_key(|f| f.beside)
             .map(|f| f.tier.id)
         else {
@@ -95,12 +94,7 @@ impl WorktreeEngine {
         id: squeal_scheduler::RunId,
         cause: CancelCause,
     ) -> io::Result<bool> {
-        let Some(f) = self
-            .flight
-            .iter_mut()
-            .chain(&mut self.sibling)
-            .find(|f| f.tier.id == id)
-        else {
+        let Some(f) = self.flights.iter_mut().find(|f| f.tier.id == id) else {
             return Ok(false);
         };
         f.request(&mut self.hosts, self.now, self.reg.cancel_timeout(), cause)

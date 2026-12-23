@@ -65,11 +65,11 @@ impl WorktreeEngine {
         let workers = i64::try_from(workers).map_err(io::Error::other)?;
         // Slot order follows pending writes, not adapter ownership. A resumed
         // batch occupies the second slot but uses the warm listing session.
-        let beside = self.flight.as_ref().is_some_and(|f| !f.beside);
+        let beside = self.flights.first().is_some_and(|f| !f.beside);
         let paired_batch = !routed
             && self
-                .flight
-                .as_ref()
+                .flights
+                .first()
                 .is_some_and(|f| f.tier.kind == Kind::Batch || f.beside_batch());
         let lane = if beside {
             Some("beside:vitest".to_owned())
@@ -178,13 +178,10 @@ impl WorktreeEngine {
         if let Some(kit) = &mut self.kit {
             kit.run = None;
         }
-        let slot = if let Some(other) = &mut self.flight {
+        if let Some(other) = self.flights.first_mut() {
             other.paired_batch = paired_batch;
-            &mut self.sibling
-        } else {
-            &mut self.flight
-        };
-        *slot = Some(Flight {
+        }
+        self.flights.push(Flight {
             owned,
             detached: false,
             unsent: Some((options, budget)),

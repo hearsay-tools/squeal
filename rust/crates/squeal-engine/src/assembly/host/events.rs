@@ -7,9 +7,8 @@ impl WorktreeEngine {
         let mut lost = None;
         for (part, host) in self.hosts.iter_mut().enumerate() {
             let flight = self
-                .flight
+                .flights
                 .iter()
-                .chain(&self.sibling)
                 .find(|f| f.part == part && f.owned.is_none());
             let drained = host.drain(&mut self.events, &mut |event| {
                 if let Event::FileEnded { run, test_file } = &event
@@ -127,9 +126,8 @@ impl WorktreeEngine {
             return;
         }
         if let Some(f) = self
-            .flight
+            .flights
             .iter_mut()
-            .chain(&mut self.sibling)
             .find(|f| wire["runId"] == f.run.as_str())
             && matches!(
                 self.config.hosts.get(f.part),
@@ -145,7 +143,7 @@ impl WorktreeEngine {
     pub fn take_local_coverage(&mut self) -> Option<LocalCoverage> {
         use crate::outcomes::{Decision, End};
         let batch = self.outcomes.pending()?;
-        let flight = self.flight.as_mut()?;
+        let flight = self.flights.first_mut()?;
         if flight.coverage.is_empty() || batch.run.run_id != flight.run {
             return None;
         }
