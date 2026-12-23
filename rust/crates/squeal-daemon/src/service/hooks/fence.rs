@@ -149,16 +149,21 @@ impl Fence for LiveFence<'_> {
                 drain.push(binding);
             }
         }
-        // A deadline can abandon the operation, never the fence: the book
-        // keeps it and admits nobody before it is reached.
+        // A deadline can abandon the operation, never the fence: each book
+        // keeps its own and admits nobody before it is reached. So visit every
+        // book, also after one missed the deadline.
+        let mut missed = None;
         for e in drain {
             if e.book.drain_until(end).is_err() {
-                if self.service.writers.iter().any(writer::Writer::stuck) {
-                    self.service.scratch.log(e.book.worktree(), UNANSWERED);
-                    self.service.registry.lock().unwrap().fail();
-                }
-                return Err(Refusal::Unavailable);
+                missed.get_or_insert(e);
             }
+        }
+        if let Some(e) = missed {
+            if self.service.writers.iter().any(writer::Writer::stuck) {
+                self.service.scratch.log(e.book.worktree(), UNANSWERED);
+                self.service.registry.lock().unwrap().fail();
+            }
+            return Err(Refusal::Unavailable);
         }
         self.check(end)?;
         self.revoked = true;
