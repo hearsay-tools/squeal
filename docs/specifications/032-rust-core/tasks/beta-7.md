@@ -4868,6 +4868,18 @@ raised an unhandled `ECONNRESET`. Attempt 2 passed. Test only: the refusal is ri
   printed nothing; starts do not enter the path 518 changed. The dev-first job
   passed, and the three tests passed 25 of 25 local runs. Runner stall. GitHub left
   the job's rerun queued; the whole workflow passed on the same commit (51229533837).
+- beta.14, 2026-12-23 02:58Z, `8008a0139d`: row 512 (`9b8291b7e9`, `75aaddd480`,
+  `d19fdd1244`, `f47aa38f3e`; one conflict with 003-52 resolved by hand),
+  [review](../reviews/beta-14.md) PASS. CI 51225124039, parity 51225123810, packages
+  51225123862 passed; Rust 51225123920 passed on Linux, three timing tests failed on
+  macOS. Cezar check: 59 steps, alerts 5.6, 6.7, 43.0 and 38.6 s after the saved
+  result, stable 1.3 to 2.2 s. The public download installs over stable.
+- beta.15 candidate `96b9fce9f4`: row 398, second attempt (`49223d3ed4`, a new design,
+  not r1). Until an Answer the waiter keeps its lock, deadline and turn and admits
+  again at whichever engine serves the root; it never launches one. Restart cases
+  120 of 120 (20 each, both Node orders); 7 of 8 new cases fail on beta.14. One waiter
+  after `squeal stop` costs about 0.4% of a core (debug build). Not covered: a daemon of
+  another version after an upgrade; SessionEnd without a daemon.
 
 ## Landing beta.5 to beta.8 on main
 
