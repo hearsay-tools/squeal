@@ -55,8 +55,8 @@ describe("the Antigravity plugin manifest (spec 024 D1)", () => {
       $schema: "https://antigravity.google/schemas/v1/plugin.json",
       name: "squeal",
       displayName: "Squeal",
-      // 032-447: the native 0.2.0-beta.9 root keeps the stable plugin, anchored to this literal.
-      version: rootVersion() === "0.2.0-beta.9" ? "0.1.812" : rootVersion(),
+      // 032-447: the native 0.2.0-beta.10 root keeps the stable plugin, anchored to this literal.
+      version: rootVersion() === "0.2.0-beta.10" ? "0.1.812" : rootVersion(),
     });
     for (const key of ["description", "repository", "license"]) {
       expect(typeof manifest[key], key).toBe("string");
