@@ -60,7 +60,9 @@ impl External {
         command: &J,
         showing: bool,
     ) -> Result<(header::Warning, Option<Patch>)> {
-        let unavailable = self.live.edit_down.as_ref().map(down).transpose()?;
+        // An engine that has not reported yet looks down, but it runs (032-545).
+        let missing = self.live.edit_down.as_ref().filter(|_| !self.unanswered);
+        let unavailable = missing.map(down).transpose()?;
         let mut told: Vec<J> = slot(tx, pin, Slot::Uncovered)?
             .as_array()
             .into_iter()

@@ -10,11 +10,15 @@ exec /usr/bin/git "$@"
 "#;
 
 fn batch(f: &Fixture, id: &str) -> (Option<String>, Duration) {
+    batch_of(f, id, false)
+}
+
+fn batch_of(f: &Fixture, id: &str, edited: bool) -> (Option<String>, Duration) {
     let hook = event(
         Harness::ClaudeCode,
         "main",
         None,
-        Event::PostToolBatch { edited: false },
+        Event::PostToolBatch { edited },
     );
     let request = Request::Hook {
         registration: id.into(),
@@ -88,4 +92,35 @@ fn a_busy_engine_costs_no_failure_and_tells_no_old_pass() {
     let text = batch(&f, &id).0.expect("the fix");
     assert!(text.contains("FAIL -> PASS"), "{text}");
     assert_eq!(batch(&f, &id).0, None);
+}
+
+/// Before its first report an engine looks like a daemon that starts. The
+/// daemon runs, so an edit is not told that none does.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_engine_without_a_first_report_is_not_told_as_a_missing_daemon() {
+    let (f, id) = live_with(|s| {
+        s.git = s.root.parent().unwrap().join("git");
+        fs::write(&s.git, GIT).unwrap();
+        fs::set_permissions(&s.git, fs::Permissions::from_mode(0o700)).unwrap();
+    });
+    let busy = format!("{}.busy", f.settings.git.display());
+    let unregister = Request::Unregister {
+        root: f.settings.root.clone(),
+        registration: id,
+    };
+    f.service.dispatch(unregister, end()).unwrap();
+    fs::write(&busy, "").unwrap();
+    let id = f.register();
+    let start = Origin::Start {
+        source: Some("startup".into()),
+    };
+    lifecycle(&f, Harness::ClaudeCode, "main", start);
+    let mut told = String::new();
+    for _ in 0..3 {
+        told += &batch_of(&f, &id, true).0.unwrap_or_default();
+    }
+    fs::remove_file(&busy).unwrap();
+    assert!(told.contains("registered at revision"), "{told}");
+    assert!(!told.contains("no daemon is running"), "{told}");
 }
