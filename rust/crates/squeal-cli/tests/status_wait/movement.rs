@@ -103,8 +103,13 @@ fn a_cut_moving_on_every_read_to_the_deadline_is_no_verdict() {
     let waited = sel["waitedMs"].as_i64().unwrap();
     assert!((2500..2750).contains(&waited), "{why}");
     let calls = relay.calls();
-    let last = calls.iter().rev().find(|c| c.checkpoint_proof()).unwrap();
-    assert!(last.moved, "the last read's proof moved: {why}");
+    // The deadline can expire the last proof before the daemon answers it.
+    let last = calls
+        .iter()
+        .rev()
+        .find(|c| c.checkpoint_proof() && c.success())
+        .unwrap();
+    assert!(last.moved, "the last answered proof moved: {why}");
     assert!(
         passes(&relay) <= 2 * 3 + 2,
         "{} passes: {why}",

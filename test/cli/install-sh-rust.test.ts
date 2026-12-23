@@ -911,7 +911,7 @@ function tsLaunch(tree: string) {
 it("refuses a linked store arriving between the two installer scans", {
   timeout: 30000,
 }, async () => {
-  await lateStore(tsLaunch("linked"), version);
+  await lateStore(tsLaunch("linked"));
 });
 
 // Register before daemon startup so this check runs *after* writer cleanup.
