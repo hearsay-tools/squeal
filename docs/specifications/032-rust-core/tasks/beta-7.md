@@ -4819,6 +4819,14 @@ Two things are wrong beside the design:
 
 Not a blocker for a beta: stable gives the same result (fixed later, in Rust).
 
+### 512 seen again on beta.12
+
+CI 51221147771 on `18f0577d45`, Linux arm64: `status_wait/movement.rs:128`
+`a_cut_that_stops_moving_in_time_settles_on_a_fresh_read` got exit 3 instead of 0. The
+cut stopped moving at 1500 ms; the last pass began at 2385 ms and its proof expired at
+2501 ms. Same exhaustion as run 51211985890 on beta.8's Rust (last pass at 2392 ms, both
+Linux targets), so not caused by 003-52. Not rerun. The 512 repair reserves an earlier read.
+
 ## 536. An installer stop test fails when its own process is slow
 
 CI 51215074968 attempt 1, Node 22 shard 2/6: `install-sh-native-stop.test.ts:251`
