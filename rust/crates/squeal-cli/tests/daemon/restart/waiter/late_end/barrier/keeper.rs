@@ -33,7 +33,7 @@ fn a_silenced_waiter_keeps_its_place_for_the_next_stop() {
     s.wakes();
 }
 
-/// The refusal can outlast the second that the next Stop's waiter has.
+/// The refusal reaches the daemon only after the next Stop's waiter left.
 #[test]
 fn a_waiter_that_refused_a_wake_waits_again() {
     let mut s = open();
@@ -46,6 +46,47 @@ fn a_waiter_that_refused_a_wake_waits_again() {
     barrier.reached();
     s.stops_again();
     barrier.go();
+    s.wakes();
+}
+
+/// 032-510, beta.20: a refusal whose reply hangs must not hold the lock for the
+/// second that the next turn's waiter has. A second test runs after the first.
+#[test]
+fn a_waiter_whose_refusal_gets_no_reply_hands_over_to_the_next_turn() {
+    let (repo, layout, key) = session();
+    let (listener, gate, _) = gated(&repo, &key);
+    let file = |name| repo.root.join(name);
+    fs::copy(file("x.test.mjs"), file("y.test.mjs")).unwrap();
+    let waiter = Waiter::parked_for(&repo, "Stop", LONG);
+    let gate = Some(gate);
+    let mut s = Idle {
+        repo,
+        layout,
+        key,
+        listener,
+        gate,
+        waiter,
+    };
+    s.ends_late();
+    let barrier = Barrier::new(&s.layout, At::RefusalReply);
+    s.gate = None;
+    barrier.reached();
+    tool(&s.repo);
+    barrier.go();
+    barrier.reached();
+    let before = turn(&s.repo, &s.key).0.turn;
+    assert!(text(&batch(&s.repo)).contains(NEWS));
+    assert_eq!(turn(&s.repo, &s.key).0.turn, before + 1);
+    end_turn(&s.repo);
+    assert!(s.ended());
+    let next = Waiter::parked_for(&s.repo, "Stop", LONG);
+    quiet(finish(&mut s.waiter));
+    barrier.go();
+    s.waiter = next;
+    until("the second test", &s.repo, || {
+        s.gate = s.listener.accept().ok().map(|(gate, _)| gate);
+        s.gate.is_some()
+    });
     s.wakes();
 }
 

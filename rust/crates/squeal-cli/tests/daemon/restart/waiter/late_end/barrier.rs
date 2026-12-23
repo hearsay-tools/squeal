@@ -25,6 +25,8 @@ enum At {
     Wake,
     /// The same, and then the waiter's refusal of it, not yet at the daemon.
     Refusal,
+    /// The same, but the refusal is committed and only its reply is held.
+    RefusalReply,
 }
 
 struct Hold {
@@ -58,7 +60,10 @@ impl Hold {
         }
         up.write_all(&request)?;
         let reply = frame(&mut up)?;
-        if matches!(self.at, At::Wake | At::Refusal) {
+        if matches!(self.at, At::RefusalReply) {
+            self.once(&self.refused, &request, r#"["verdict","#);
+        }
+        if !matches!(self.at, At::Admission) {
             self.once(&self.used, &reply, r#"["wake","#);
         }
         client.write_all(&reply)

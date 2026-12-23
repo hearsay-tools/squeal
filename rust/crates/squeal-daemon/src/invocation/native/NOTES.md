@@ -39,7 +39,8 @@ not before it. The tag 12 desk and `squeal-dev private-pair` now serve
    handoff. Preserve `valid`, deadline, cancellation, stream and watchdog
    checks. `verdict(accepted, cancelled)` consumes a held exchange and returns
    **only** the confirmed vote, possibly false. Do not equate an error or EOF
-   with a negative vote. `finish()` explicitly abandons without a vote and
+   with a negative vote. `refuse()` is a negative vote before any output, for
+   at most 100 ms. `finish()` explicitly abandons without a vote and
    requires successful private exit. Unheld private answers already checked
    EOF and exit before return. No private polling or second pair.
 

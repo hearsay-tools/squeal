@@ -115,6 +115,8 @@ It is compared with the moment of the Stop three times:
   moment and the turn) before it asks, so the check applies only to that very
   turn. A session that went on gets no wake: a wake already on its way is
   voted down, and the news stays owed to the next batch, prompt or Stop.
+  That vote waits at most 100 ms for its reply, since the waiter still holds
+  the lock and the next turn's waiter has only a second to take it over.
 
 A waiter that printed nothing only because the session went on keeps its lock
 and its place. It asks for nothing, looks again at the usual pause, and still

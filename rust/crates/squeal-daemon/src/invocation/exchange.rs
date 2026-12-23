@@ -140,7 +140,7 @@ fn prepare(
             {
                 // Refused unprinted, so the news stays owed. A lost vote only
                 // delays the next wake until the offer expires.
-                let _ = exchange.verdict(false, entry.cancelled);
+                let _ = exchange.refuse();
                 next = provider.resume(request.clone())?;
                 continue;
             }

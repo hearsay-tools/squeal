@@ -133,7 +133,8 @@ Lone surrogates stay unconverted. Both spellings must fit the hook codec.
   separate grammar and frame limits apply. No general parity claim outside
   these private bounds. Each socket call has at most 2 s. Cancellation is
   cooperative between calls, checked in poll sleeps and pipe waits. Best
-  effort cancel of the latest known wait takes at most 100 ms within budget.
+  effort cancel of the latest known wait takes at most 100 ms within budget,
+  and so does the refusal of a wake that was not printed (032-510).
   A lost reply can leave an unknown token. Expiry is authoritative.
 - TS waits for stream callbacks on held text. Native writes unbuffered pipe
   chunks and votes true only on timely complete acceptance by the OS, not
