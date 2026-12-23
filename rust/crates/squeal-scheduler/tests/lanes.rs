@@ -16,6 +16,10 @@ fn slot(n: u32, part: u32) -> Work {
     (w.lane, w.part, w.slot) = (LANE, part, Some(1));
     w
 }
+fn remote(mut w: Work) -> Work {
+    w.placement = Placement::Remote(None);
+    w
+}
 fn scheduler() -> Scheduler {
     Scheduler::new(Policy::new(2, 4, None))
 }
@@ -59,12 +63,17 @@ fn one_tier_holds_files_of_one_part() {
 }
 
 #[test]
-fn slots_fill_up_and_make_way_for_an_edit() {
+fn remote_slots_fill_up_and_make_way_for_an_edit() {
     let mut s = scheduler();
     for n in 0..5 {
-        s.enqueue(0, slot(n, n % 2 + 1), Origin::Backlog);
+        s.enqueue(0, remote(slot(n, n % 2 + 1)), Origin::Backlog);
     }
     let slots = [start(&mut s, 0), start(&mut s, 0)];
+    assert!(
+        slots
+            .iter()
+            .all(|t| t.allocation == Allocation::Remote(None))
+    );
     idle(&mut s, 0);
     for n in 5..8 {
         s.enqueue(1, slot(n, 1), Origin::Edit);
@@ -82,20 +91,62 @@ fn slots_fill_up_and_make_way_for_an_edit() {
     idle(&mut s, 3);
 }
 
+/// This machine runs one backlog slot of a lane at a time, and none beside an
+/// edit's tier. An edit does not wait for the slot.
+#[test]
+fn a_local_lane_has_one_slot() {
+    let mut s = scheduler();
+    for n in 0..4 {
+        s.enqueue(0, slot(n, n % 2 + 1), Origin::Backlog);
+    }
+    let first = start(&mut s, 0);
+    assert_eq!(first.allocation, Allocation::Local(1));
+    idle(&mut s, 0);
+    s.enqueue(1, slot(9, 1), Origin::Edit);
+    let edit = start(&mut s, 1);
+    assert_eq!((edit.kind, edit.files), (Kind::Edit, vec![work(9).id]));
+    s.finish(first.id, End::Lost, []);
+    idle(&mut s, 2);
+    s.finish(edit.id, End::Lost, []);
+    assert_eq!(start(&mut s, 3).kind, Kind::Backlog);
+    idle(&mut s, 3);
+    // Another local lane has a slot of its own.
+    let mut other = slot(10, 3);
+    other.lane = Lane(2);
+    s.enqueue(4, other, Origin::Backlog);
+    assert_eq!(start(&mut s, 4).files, [work(10).id]);
+}
+
+/// One lane with a project on each side: the local one still has one slot.
+#[test]
+fn remote_slots_do_not_open_a_second_local_one() {
+    let mut s = Scheduler::new(Policy::new(4, 4, None));
+    for n in 0..4 {
+        let w = slot(n, n % 2 + 1);
+        let w = if n % 2 == 0 { remote(w) } else { w };
+        s.enqueue(0, w, Origin::Backlog);
+    }
+    let mut open = [start(&mut s, 0), start(&mut s, 0), start(&mut s, 0)];
+    idle(&mut s, 0);
+    open.sort_by_key(|t| t.files[0]);
+    let local = open.map(|t| matches!(t.allocation, Allocation::Local(_)));
+    assert_eq!(local, [false, true, false]);
+}
+
 #[test]
 fn a_host_that_runs_alone_holds_back_its_part_only() {
     let mut s = scheduler();
-    for n in 0..4 {
-        let mut w = slot(n, n % 2);
+    let alone = |n, part| {
+        let mut w = slot(n, part);
         w.alone = true;
-        s.enqueue(0, w, Origin::Backlog);
-    }
+        w
+    };
+    s.enqueue(0, alone(0, 0), Origin::Backlog);
     assert_eq!(start(&mut s, 0).files, [work(0).id]);
-    assert_eq!(start(&mut s, 0).files, [work(1).id]);
-    let mut w = slot(9, 0);
-    w.alone = true;
-    s.enqueue(1, w, Origin::Edit);
+    s.enqueue(1, alone(1, 0), Origin::Edit);
     idle(&mut s, 1);
+    s.enqueue(1, alone(2, 1), Origin::Edit);
+    assert_eq!(start(&mut s, 1).files, [work(2).id]);
 }
 
 #[test]

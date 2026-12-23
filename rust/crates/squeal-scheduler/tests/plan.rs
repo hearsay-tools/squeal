@@ -135,6 +135,7 @@ fn busy_non_cancelling_runner_refills_slots_beside_one_edit() {
             0,
             Work {
                 slot: Some(1),
+                placement: Placement::Remote(None),
                 ..work(i)
             },
             Origin::Backlog,
@@ -148,6 +149,7 @@ fn busy_non_cancelling_runner_refills_slots_beside_one_edit() {
         1,
         Work {
             slot: Some(1),
+            placement: Placement::Remote(None),
             ..work(5)
         },
         Origin::Edit,

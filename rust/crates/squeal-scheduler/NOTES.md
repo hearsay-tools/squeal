@@ -86,9 +86,16 @@ and `finish`, in any order of ending.
   far longer than its files take, at least 60 s (`hung_at`). `Idle` names
   that moment. Never beside a slot runner, a group, a cut run or a second one.
 - A slot runner (node:test one file, Jest and pytest a few) has up to
-  `tier_size` backlog slots open, one lease of one worker each. No slot opens
-  while edit work of that lane is due; an edit tier starts beside the open
-  slots and does not wait for one. A file that still runs waits for its run.
+  `tier_size` backlog slots open **on a remote machine**. No slot opens while
+  edit work of that lane is due; an edit tier starts beside the open slots and
+  does not wait for one. A file that still runs waits for its run.
+- Difference: with local placement a lane has **one** backlog slot, and none
+  beside an edit's tier. The stable opens `tier_size` there too, but under its
+  host-wide pool and the 75 % CPU ceiling. The production Rust daemon has only
+  the clone's pool (`Capacity::new`), so more slots would add machine load
+  that nothing bounds across clones. Lift this together with that wiring.
+  Runs that come back from a lost machine are not counted here: each asks the
+  clone's pool for its own permit (`capacity/NOTES.md`, "Remote dispatch").
 - Difference: the stable cuts any cancellable tier an edit supersedes. Here a
   named batch goes on when one of its members is edited, and the edit runs
   beside it. The batch's report of that member is not accepted (its key

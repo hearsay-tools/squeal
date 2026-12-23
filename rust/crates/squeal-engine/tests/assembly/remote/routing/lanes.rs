@@ -54,7 +54,7 @@ fn an_edit_meanwhile_runs_beside_two_slots_and_another_lane() {
     let (t, mut w) = remote("remote-lanes", &["a.test.mjs", "b.test.mjs", "v.spec.mjs"]);
     w.until("three runs", |_| held(&t).len() == 3);
     let before: Vec<_> = w.e.active_tiers().map(|t| t.id).collect();
-    assert_eq!(before.len(), 3);
+    assert_eq!(before.len(), 3, "`tierSize` slots of node:test, and Vitest");
     assert!(w.batches.is_empty());
     edit(&t, "c.test.mjs");
     w.until("the edit", |w| !w.said("c.test.mjs").is_empty());
