@@ -13,6 +13,8 @@ pub(in crate::assembly) struct Discovery {
     budget: Duration,
 }
 
+type Failure = (ClientError, Option<Value>);
+
 struct Progress {
     method: Method,
     since: Instant,
@@ -53,9 +55,11 @@ impl Discovery {
     pub(in crate::assembly) fn submit(
         h: &host::Routed,
         changes: &[InvalidatedPath],
+        mut known: Option<scan::Part>,
         remote: &Remote,
         budget: Duration,
     ) -> Result<Self, ClientError> {
+        let edits = changes.to_vec();
         let changes = changes
             .iter()
             .map(InvalidatedPath::json)
@@ -97,8 +101,23 @@ impl Discovery {
             };
             advance(None)?;
             if !changes.is_empty() {
-                runner::invalidation(r.invalidate(&changes).map_err(io::Error::other)?)
+                let reply = runner::invalidation(r.invalidate(&changes).map_err(io::Error::other)?)
                     .map_err(io::Error::other)?;
+                known = known
+                    .filter(|_| reply.relist != Some(true) && reply.recreated_projects.is_empty());
+                if let Some(mut walks) = known.take() {
+                    advance(Some(Method::Affected))?;
+                    let paths: Vec<Value> = edits.iter().map(|e| e.path.as_str().into()).collect();
+                    // Without an answer every walk is asked for again.
+                    known = r
+                        .plan(Method::Affected, vec![paths.into()])
+                        .ok()
+                        .and_then(|v| runner::affected(v).ok())
+                        .map(|reached| {
+                            walks.invalidate(&edits, &reached);
+                            walks
+                        });
+                }
                 advance(Some(Method::TestFiles))?;
             }
             let list = r
@@ -152,8 +171,14 @@ impl Discovery {
                 };
                 projects.push((env, producer));
             }
+            // The lane just named its files, environment and machine again.
+            let mut known = known.filter(|k| k.matches_routed(&projects));
             let mut closures = Vec::with_capacity(files.len());
             for f in files {
+                if let Some(walk) = known.as_mut().and_then(|k| k.take(&f)) {
+                    closures.push(walk);
+                    continue;
+                }
                 advance(Some(Method::Closure))?;
                 let v = r
                     .plan(Method::Closure, vec![f.json()])
@@ -177,10 +202,7 @@ impl Discovery {
 
     // Only the owner of the current scan can publish a listing failure. A
     // late worker reply cannot replace a timeout or a newer revision's note.
-    pub(in crate::assembly) fn try_take(
-        &self,
-        remote: &mut Remote,
-    ) -> Option<Result<Discovered, ClientError>> {
+    pub(in crate::assembly) fn try_take(&self) -> Option<Result<Discovered, Failure>> {
         let progress = self.progress.lock().unwrap();
         let (error, reason) = match self.rx.try_recv() {
             Ok(Ok(reply)) => return Some(Ok(reply)),
@@ -205,8 +227,7 @@ impl Discovery {
             }
             Err(_) => (progress.timeout(self.budget), None),
         };
-        remote.listing = Some((error.to_string(), reason));
-        Some(Err(error))
+        Some(Err((error, reason)))
     }
 }
 impl Discovered {

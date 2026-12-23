@@ -125,7 +125,7 @@ fn next(engine: &mut WorktreeEngine, start: Instant) -> ResultBatch {
     batch.unwrap()
 }
 
-fn link(t: &Scratch, module: &str, path: PathBuf) {
+pub(super) fn link(t: &Scratch, module: &str, path: PathBuf) {
     let modules = t.0.join("repo/node_modules");
     fs::create_dir(&modules).unwrap();
     symlink(path.canonicalize().unwrap(), modules.join(module)).unwrap();
@@ -227,7 +227,7 @@ test('holds', async () => {
 }
 
 // Reuse the kit's pinned installs, rooted in scratch and removed with it.
-fn fixture(t: &Scratch, script: &str) -> String {
+pub(super) fn fixture(t: &Scratch, script: &str) -> String {
     let out = Command::new(std::env::var_os("SQUEAL_NODE").unwrap())
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."))
         .env("TMPDIR", t.0.join("tmp"))

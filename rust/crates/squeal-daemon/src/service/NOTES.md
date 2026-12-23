@@ -233,13 +233,22 @@ repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
   current `ready` (conservative during reconciliation). No separate feed,
   rest or shortfall evidence here. Neither this nor a last snapshot proves
   validation. See [105 limits](../context/NOTES.md).
-* Clone-wide lifecycle admission is fail-fast. A logical transition excludes
+* Foreground lifecycle admission is fail-fast. A logical transition excludes
   register, replacement, unregister and supervisor retirement even for other
   roots, so linked-session revocation cannot miss a draining writer. No map
   lock spans SQL, OS probes, waits or joins. Revoke before draining and
   reseeding. Before reuse, close the receipt gate and fence all three shared
   FIFOs in addition to the owner's retirement. A failed drain or ambiguous
   lifecycle ticket stops the service. No replay. No cross-store atomicity.
+* Unregister alone may wait up to one second within its original deadline
+  for the current supervisor consumer expiry, before stopping anything.
+  Its condition variable releases the registry lock. The fence covers the
+  side writes too. Release or shutdown wakes waiters. Under the lock require
+  the same literal root, registration and engine in this service, open
+  admission and no new reservation. Pinning does not refresh activity.
+  Never replay the RPC. Keep `<common-dir>/squeal/checkouts` fail-fast:
+  the dead-lease sweep holds `checkouts.lock` during that same RPC, and
+  `stop --at` is indistinguishable there. No marker read (032-474).
 * Supervisor scans active roots roughly every 3 s, with a 5 s pass budget
   (not a hard bound on filesystem calls or fencing). Pre-engine and retired
   roots wait until registered again or explicit end/sweep. Probe process

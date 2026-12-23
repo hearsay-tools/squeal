@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -138,6 +139,31 @@ impl Layouts {
     pub fn submodule_linked(&self) -> Tree {
         self.tree("sub-linked", "super/.git/modules/m")
     }
+}
+
+/// Makes a FIFO at `path` with mode 0600 and no writer. It runs `mkfifo(1)` because rustix has no
+/// `mknodat` on macOS.
+pub fn fifo(path: &Path) {
+    let out = Command::new("mkfifo")
+        .args(["-m", "600"])
+        .arg(path)
+        .output()
+        .expect("could not run mkfifo");
+    assert!(
+        out.status.success(),
+        "mkfifo {} failed ({}): {}",
+        path.display(),
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let meta = fs::symlink_metadata(path).unwrap();
+    assert!(meta.file_type().is_fifo(), "{} is a FIFO", path.display());
+    assert_eq!(
+        meta.permissions().mode() & 0o7777,
+        0o600,
+        "{}",
+        path.display()
+    );
 }
 
 /// A worktree environment: its variables and the home that stands in for an unset HOME.

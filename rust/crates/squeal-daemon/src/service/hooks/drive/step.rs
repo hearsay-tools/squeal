@@ -3,6 +3,13 @@ use crate::consumers::HandoffStamp;
 use receipts::{Pin, Poll, WaitKind};
 use squeal_hooks::{MAX_POLL_MS, WaitId};
 
+/// Only for stamped live Claude Wait. The generation stays in Prepare.
+#[derive(Clone, Copy)]
+pub(in crate::service::hooks) enum DirectIdle {
+    Tentative { epoch: u64 },
+    Confirmed,
+}
+
 pub(in crate::service) struct Entry {
     pub harness: Harness,
     prepare: Box<Prepare>,
@@ -11,6 +18,7 @@ pub(in crate::service) struct Entry {
     pub clock: Clock,
     deadline: Instant,
     clean_head: Option<Option<String>>,
+    pub(in crate::service::hooks) direct_idle: Option<DirectIdle>,
     pub policy_digest: Option<[u8; 32]>,
 }
 
@@ -89,6 +97,7 @@ impl<'a> Step<'a> {
             deadline,
             clean_head: None,
             policy_digest: None,
+            direct_idle: None,
         };
         Self::new(ctx, entry, None)
     }
@@ -131,6 +140,9 @@ impl<'a> Step<'a> {
 
     pub(in crate::service) fn entry(&self) -> &Entry {
         &self.entry
+    }
+    pub(in crate::service::hooks) fn set_direct_idle(&mut self, state: DirectIdle) {
+        self.entry.direct_idle = Some(state);
     }
     pub(in crate::service) fn bind_policy(&mut self, digest: [u8; 32]) {
         self.entry.policy_digest = Some(digest);
@@ -201,9 +213,8 @@ impl<'a> Step<'a> {
         self.recheck(ctx)?;
         // The extra Claude timeout interval is for TouchSeen, never news.
         let mut by = report_by(ctx);
-        if let Event::Wait { timeout_ms } = self.prepare().event {
-            let clock = self.entry.clock;
-            by = by.min(clock.by(clock.started() + u64::from(timeout_ms)));
+        if let Some(news_by) = self.news_by() {
+            by = by.min(news_by);
         }
         let lease = if self.won {
             ctx.book.reserve(pin(ctx)?, by)
@@ -214,6 +225,14 @@ impl<'a> Step<'a> {
         .map_err(refusal)?;
         self.won = true;
         Ok(Lease::new(ctx.book, lease))
+    }
+
+    fn news_by(&self) -> Option<Instant> {
+        let Event::Wait { timeout_ms } = self.prepare().event else {
+            return None;
+        };
+        let clock = self.entry.clock;
+        Some(clock.by(clock.started() + u64::from(timeout_ms)))
     }
 
     pub(in crate::service) fn pending(
@@ -236,13 +255,21 @@ impl<'a> Step<'a> {
         self.recheck(ctx)?;
         let p = pin(ctx)?;
         let deadline = self.entry.deadline;
+        let news_by = self.news_by().filter(|_| self.entry.direct_idle.is_some());
+        let retry_ms = if news_by.is_some() {
+            retry_ms.min(parked_delay(news_by))
+        } else {
+            retry_ms
+        };
         let parked = Parked {
             entry: self.entry,
             state: self.state.ok_or(Refusal::Invalid)?,
         };
         let kind = parked.state.kind(&parked.entry.prepare.event)?;
         let wait = if self.won {
-            if kind == WaitKind::Slow
+            if let Some(by) = news_by {
+                ctx.book.wait_stamped_idle(p, deadline, by, Some(parked))
+            } else if kind == WaitKind::Slow
                 || (kind == WaitKind::Idle && parked.entry.harness == Harness::ClaudeCode)
             {
                 ctx.book.wait_until(p, kind, deadline, Some(parked))

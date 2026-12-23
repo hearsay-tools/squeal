@@ -177,14 +177,26 @@ fn retirement_drops_certain_rollback_before_retry() {
     assert_eq!(capacity.usage().local, 1);
     assert_eq!(a.last().unwrap().notifications, 0);
     assert!(pool.start(settings(&repo.root)).is_err());
+    let id = layout::worktree_id_for(&repo.root).unwrap();
+    let (key, _) = row(&repo, &id);
+    assert!(key.is_some());
     a.stop();
     stop.send(()).unwrap();
     assert!(!a.retire(end()).unwrap().failed);
+    // 032-394: the rolled-back flight is handed over before the fence (a
+    // Ledger job, journal::owed). No retired retry, no publication.
+    let retired = repo.writer.stats();
     assert_eq!(
-        repo.writer.stats().submitted,
-        stats.submitted + 1,
-        "only the fence"
+        (retired.submitted, retired.fences, retired.commits),
+        (stats.submitted + 2, stats.fences + 1, stats.commits + 1),
+        "only the handover and the fence"
     );
+    assert_eq!(
+        (retired.failures, retired.ambiguous, retired.busy_attempts),
+        (stats.failures, stats.ambiguous, stats.busy_attempts)
+    );
+    assert_eq!(runs(&repo), 0);
+    assert_eq!(row(&repo, &id), (key.clone(), Some("queued".into())));
     assert_eq!(capacity.usage(), Default::default());
     let b = pool.start(settings(&repo.root)).unwrap();
     wait(|| b.temp().join("starts").exists());
@@ -195,9 +207,39 @@ fn retirement_drops_certain_rollback_before_retry() {
     );
     fs::write(b.temp().join("go"), "").unwrap();
     wait(|| b.last().unwrap().notifications == 1);
-    let n: i64 = repo.read(|tx| tx.query_row("SELECT count(*) FROM runs", [], |r| r.get(0)));
-    assert_eq!(n, 1);
+    // Settled with nothing queued: the owed debt and the baseline miss ran once.
+    let run = format!("{}-1", b.incarnation());
+    wait(|| {
+        let file = b
+            .status(true, end())
+            .unwrap()
+            .detail
+            .unwrap()
+            .files
+            .remove(0);
+        !b.last().unwrap().running
+            && matches!(file.phase, None | Some(squeal_scheduler::Phase::Settled))
+            && file.known.is_some_and(|k| k.run.run_id == run)
+    });
+    assert_eq!(fs::read_to_string(b.temp().join("starts")).unwrap(), "x");
+    assert_eq!(runs(&repo), 1);
+    // Even without live claims, this accepted run settles the inherited debt.
+    assert_eq!(row(&repo, &id), (key, None));
     b.retire(end()).unwrap();
+}
+
+fn row(repo: &Repo, id: &str) -> (Option<String>, Option<String>) {
+    repo.read(|tx| {
+        tx.query_row(
+            "SELECT key,pending FROM test_file_keys WHERE worktree_id=? AND path='x.test.mjs'",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    })
+}
+
+fn runs(repo: &Repo) -> i64 {
+    repo.read(|tx| tx.query_row("SELECT count(*) FROM runs", [], |r| r.get(0)))
 }
 
 #[test]

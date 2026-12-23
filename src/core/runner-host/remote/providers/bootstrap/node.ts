@@ -9,12 +9,14 @@ import { MISSING_EXIT, missingTool, NEED } from "./tools.js";
  * `setup-node.sh` did.
  */
 
+declare const __SQUEAL_VERSION__: string | undefined;
+
 /**
  * Prints the Node to use: `$1` when it is version `$2`, else the one it
  * installs under `~/.local/node-v$2` (`.tar.xz`, or `.tar.gz` where the
  * image has no `xz`, row 026-29), linked first on the login's `PATH`
  * so the lockfile install runs under it too. Node 25 and later ship no
- * corepack: it is linked and enabled only when present (an earlier
+ * corepack: when present it is linked and enables only Yarn (an earlier
  * bootstrap's dangling link is removed), and the tree host
  * installs a missing pnpm or yarn itself (row 026-22).
  *
@@ -23,7 +25,7 @@ import { MISSING_EXIT, missingTool, NEED } from "./tools.js";
  * D2.4: a missing download tool, or the `libatomic.so.1` Node 25 and later
  * load, exits `MISSING_EXIT` naming it.
  */
-export const NODE_SCRIPT = `set -eu
+export let NODE_SCRIPT = `set -eu
 ${NEED}
 N=$1; V=$2
 if [ "$("$N" -v 2>/dev/null || true)" = "v$V" ]; then printf '%s\\n' "$N"; exit 0; fi
@@ -56,6 +58,15 @@ for f in .bashrc .profile; do
 done
 if [ -x "$D/bin/corepack" ]; then "$D/bin/corepack" enable --install-directory "$HOME/.local/bin" >&2 || true; fi
 printf '%s\\n' "$D/bin/node"`;
+
+// 032-440: esbuild drops this call and helper only for the frozen 0.1.812
+// bundles. A conditional inside the template would change their bytes.
+// Once those builds retire, put `yarn` directly in the script as in Rust.
+(typeof __SQUEAL_VERSION__ !== "string" || __SQUEAL_VERSION__ !== "0.1.812") && enableOnlyYarn();
+function enableOnlyYarn(): void {
+  // 032-471: Corepack on Node 22 would shadow a working pnpm with a broken shim.
+  NODE_SCRIPT = NODE_SCRIPT.replace('--install-directory "$HOME/.local/bin"', "$& yarn");
+}
 
 /** A one-off script on the remote: `sh -c <script> sh <args>`. */
 export function scriptCommand(script: string, args: readonly string[]): string {

@@ -1,11 +1,13 @@
 //! A wait the agent asked for polls once a second (011 C6, row 011-42),
 //! and still looks once more just before its deadline (beta.5 R5 W1, W2).
+mod publication;
 use super::Repo;
 use squeal_json::{Value, parse};
 use std::{
     fs,
     process::{Child, Stdio},
-    thread::sleep,
+    sync::atomic::{AtomicBool, Ordering},
+    thread::{self, sleep},
     time::{Duration, Instant},
 };
 
@@ -17,7 +19,14 @@ pub(super) fn blocked(r: &Repo, name: &str, verdict: &str) {
 
 /// As [`blocked`], released by its own `../<gate>` file.
 pub(super) fn blocked_on(r: &Repo, name: &str, verdict: &str, gate: &str) {
-    let _ = fs::remove_file(r.home.join(gate));
+    gated(r, name, gate, "", verdict);
+}
+
+fn gated(r: &Repo, name: &str, gate: &str, entry: &str, verdict: &str) {
+    let path = r.home.join(gate);
+    if path.try_exists().unwrap() {
+        fs::remove_file(path).unwrap();
+    }
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -25,13 +34,38 @@ pub(super) fn blocked_on(r: &Repo, name: &str, verdict: &str, gate: &str) {
     fs::write(
         r.root.join(name),
         format!(
-            "import test from 'node:test';import {{existsSync}} from 'node:fs';\
-             test('t',async()=>{{const l=Date.now()+30000;\
+            "import test from 'node:test';import {{existsSync,writeFileSync}} from 'node:fs';\
+             test('t',async()=>{{{entry}const l=Date.now()+30000;\
              while(!existsSync('../{gate}')&&Date.now()<l){{await new Promise(r=>setTimeout(r,20));}}\
              {verdict}}});// {nonce}\n"
         ),
     )
     .unwrap();
+}
+
+/// The primer asks for this edit. Only the new body can prove it is
+/// waiting on our gate. Keep all signals outside the watched root.
+pub(super) fn armed(r: &Repo) -> Instant {
+    let entered = r.home.join("entered");
+    for path in [&entered, &r.home.join("consumed")] {
+        if path.try_exists().unwrap() {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    gated(
+        r,
+        "x.test.mjs",
+        "release",
+        "writeFileSync('../entered','');",
+        "if(!existsSync('../release')) throw Error('gate expired');writeFileSync('../consumed','');",
+    );
+    r.status(&["--wait=100", "x.test.mjs"], 3);
+    let by = Instant::now() + Duration::from_secs(10);
+    while !entered.try_exists().unwrap() {
+        assert!(Instant::now() < by, "no body entry after primer");
+        sleep(Duration::from_millis(5));
+    }
+    Instant::now()
 }
 
 pub(super) fn release(r: &Repo) {
@@ -98,16 +132,50 @@ fn a_long_pending_wait_polls_about_once_a_second_and_waits_out_its_deadline() {
 #[test]
 fn a_result_in_the_last_second_settles_the_wait() {
     let r = ready();
-    blocked(&r, "x.test.mjs", "");
-    r.status(&["--wait=100", "x.test.mjs"], 3);
-    let (child, started) = spawn(&r, &["--wait=2500", "x.test.mjs"]);
-    after(started, 1950);
-    release(&r);
-    let (code, v, _) = finish(child);
-    assert_eq!(code, Some(0), "{v}");
-    assert_eq!(v["selection"]["outcome"], "settled");
-    assert_eq!(v["selection"]["result"], "pass");
-    assert!(started.elapsed() < Duration::from_millis(3000));
+    let db = publication::store(&r);
+    let old = publication::key(&db, None);
+    assert!(publication::passed(&db, &old));
+    let entered = armed(&r);
+    let key = publication::key(&db, Some("running"));
+    assert_ne!(key, old);
+    let absent_at = entered.elapsed();
+    assert!(!publication::passed(&db, &key));
+    let consumed = r.home.join("consumed");
+    let exited = AtomicBool::new(false);
+    thread::scope(|scope| {
+        let observer =
+            scope.spawn(|| publication::observe(db, &key, &consumed, entered, absent_at, &exited));
+        let before_spawn = entered.elapsed();
+        let (child, started) = spawn(&r, &["--wait=2500", "x.test.mjs"]);
+        after(started, 1950);
+        release(&r);
+        let released = entered.elapsed();
+        let (code, v, stderr) = finish(child);
+        let took = started.elapsed();
+        let reaped = entered.elapsed();
+        exited.store(true, Ordering::Release);
+        let evidence = observer.join().unwrap();
+        let sel = &v["selection"];
+        let waited = Duration::from_millis(sel["waitedMs"].as_i64().unwrap() as u64);
+        let kind = evidence.classify(before_spawn, reaped, waited);
+        let why = format!(
+            "from body entry: spawn {before_spawn:?}, released {released:?}, {evidence:?}, reaped {reaped:?}, took {took:?}, waited {waited:?}, key {key}: {kind}"
+        );
+        eprintln!("{why}");
+        assert_eq!(code, Some(0), "{why}\n{stderr}\n{v}");
+        assert_eq!(sel["outcome"], "settled", "{why}");
+        assert_eq!(sel["result"], "pass", "{why}");
+        assert!(took < Duration::from_millis(3000), "{why}");
+        assert!(
+            evidence.consumed_by.is_some() && evidence.present_by.is_some(),
+            "{why}"
+        );
+        assert_eq!(
+            publication::key(&publication::store(&r), None),
+            key,
+            "{why}"
+        );
+    });
 }
 
 // The pair: a result after the deadline is no verdict for this wait, and

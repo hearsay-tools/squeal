@@ -64,7 +64,7 @@ impl Service {
                 .map_err(|_| Refusal::Failed)?;
                 let Some(harness) = harness else { continue };
                 let mut fence = LiveFence::active(self, &binding, harness);
-                fence.reserve(end)?;
+                fence.reserve_expiry(end)?;
                 fence.check(end)?;
                 self.lifecycle.expire(
                     &binding.settings.root,

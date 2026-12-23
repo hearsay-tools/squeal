@@ -1,5 +1,17 @@
 use super::*;
 
+#[cfg(test)]
+thread_local! {
+    static BEFORE_CHECK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+impl Step<'_> {
+    pub(in crate::service) fn before_idle_check(run: impl FnOnce() + 'static) {
+        assert!(BEFORE_CHECK.replace(Some(Box::new(run))).is_none());
+    }
+}
+
 pub(super) fn claim(ctx: &mut Live<'_>, mut step: Step<'_>, owner: &Owner<'_>) -> Result<Reply> {
     let lease = step.claim(ctx)?;
     let clock = step.entry().clock;
@@ -39,31 +51,51 @@ pub(super) fn read(
     machine: &mut IdleWait,
     mode: Mode<'_>,
 ) -> Result<(Observation, delivery::Prepared)> {
+    let receipt = pin(ctx)?;
     let news = News {
         event: context::Event::Idle,
         edited: false,
         at_revision: None,
         handed: if handed {
-            Some(&pin(ctx)?.identity().action)
+            Some(&receipt.identity().action)
         } else {
             None
         },
     };
     observe(
         ctx,
-        pin(ctx)?.identity().harness,
+        receipt.identity().harness,
         prepare,
         mode,
         Plan::Both(news),
         |read| {
-            read.recheck()?;
+            #[cfg(test)]
+            if let Some(run) = BEFORE_CHECK.take() {
+                run();
+            }
+            // Fresh can only report Main movement after confirming the engine,
+            // policy and consumer. A failed comparison is still a refusal.
+            let moved = if receipt.identity().harness == Harness::ClaudeCode
+                && matches!(mode, Mode::Fresh(_))
+            {
+                read.movement()?.is_some()
+            } else {
+                read.recheck()?;
+                false
+            };
             let facts = read.facts.expect("Both plan");
             let delta = read.delta.expect("Both plan");
             if !delta.missing.is_empty() || delta.forget_rest {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             let observation = Observation {
-                action: poll(machine, clock, &facts),
+                // Never feed a torn draft to the retained machine: Wake is
+                // terminal. Poll only its original turn and clock instead.
+                action: if moved {
+                    empty(machine, clock, receipt.turn())
+                } else {
+                    poll(machine, clock, &facts)
+                },
                 prior: facts.idle,
                 guard: read.guard,
             };

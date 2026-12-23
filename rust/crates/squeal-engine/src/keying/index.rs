@@ -54,6 +54,8 @@ pub struct FileKey {
     pub runtime: String,
     pub inputs: Vec<PathId>,
     pub listings: Vec<(Option<PathId>, String)>,
+    /// Recursive roots with every directory they reach in `listings`.
+    pub(crate) trees: Vec<Option<PathId>>,
     pub imports: Option<Vec<Imports>>,
     pub view: Option<String>,
     pub(crate) globs: bool,
@@ -166,7 +168,7 @@ impl Index {
         let key = self.get(ledger, file)?;
         (self.live.upgrade().is_some() && ledger.epoch() == self.epoch).then(|| {
             Selection::new(file.clone(), &key.key, key.inputs.clone())
-                .with_listings(self.epoch, &key.listings)
+                .with_listings(self.epoch, key)
         })
     }
     pub(crate) fn rows(&self) -> &[(Id, FileKey)] {
@@ -186,15 +188,14 @@ impl Index {
         machine: &str,
     ) -> Option<Current> {
         let key = self.get(ledger, file)?;
-        (self.live.upgrade().is_some() && ledger.epoch() == self.epoch).then(|| {
-            Current::verified_remote(&key.key, machine).with_listings(self.epoch, &key.listings)
-        })
+        (self.live.upgrade().is_some() && ledger.epoch() == self.epoch)
+            .then(|| Current::verified_remote(&key.key, machine).with_listings(self.epoch, key))
     }
     /// Only call on a newly revalidated index with no intervening listing barrier.
     pub fn current(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Current> {
         let key = self.get(ledger, file)?;
         self.is_current(ledger, key)
-            .then(|| Current::local(&key.key).with_listings(self.epoch, &key.listings))
+            .then(|| Current::local(&key.key).with_listings(self.epoch, key))
     }
     fn refs(&self, ledger: &Ledger, slots: BTreeSet<u32>) -> io::Result<Vec<TestFileRef>> {
         let mut refs = vec![];

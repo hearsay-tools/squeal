@@ -70,20 +70,33 @@ fn retirement_before_code_submission_leaves_only_main() {
 #[ignore = "requires paired Node executables"]
 fn retirement_after_code_submission_fences_the_record() {
     let (repo, settings) = remote_fixture::fixture("not-run", false, "remote");
+    // The Edit gate can overtake a complexity write on the shared Code writer.
+    // Retirement joins that lane before fencing, so keep only remote coverage here.
+    let config = repo.root.join("squeal.config.json");
+    let mut policy = squeal_json::parse(&fs::read_to_string(&config).unwrap()).unwrap();
+    let squeal_json::Value::Object(ref mut fields) = policy else {
+        unreachable!()
+    };
+    fields.insert("complexity", squeal_json::object! {"enabled"=>false});
+    fs::write(config, squeal_json::to_string(&policy)).unwrap();
+
     let (h, key, release) = held_main(&repo, settings);
     let code = repo.writer.code().unwrap();
     let (block, unblock) = gate();
+    let (entered, entry) = mpsc::channel();
     drop(
         code.submit(Job::new("gate", Priority::Edit, move |_| {
+            entered.send(()).unwrap();
             block();
             Ok(())
         }))
         .unwrap(),
     );
-    wait(|| {
-        let stats = code.stats();
-        stats.active && stats.depth == 0
-    });
+    wait(|| entry.try_recv().is_ok());
+    let stats = code.stats();
+    assert!(stats.active);
+    assert_eq!(stats.depth, 0);
+    assert_eq!(stats.submitted, 1);
     release.send(()).unwrap();
     wait(|| code.stats().depth == 1); // The sidecar is queued but cannot commit.
     h.stop();

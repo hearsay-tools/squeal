@@ -128,7 +128,17 @@ fn prepare(
             .ok_or(MISS);
     };
     while matches!(exchange.reply(), Reply::Pending { .. }) {
-        exchange = exchange.poll(entry.cancelled).map_err(|_| MISS)?;
+        let waiter = matches!(call.event, Event::Wait { .. })
+            && matches!(exchange.route(), crate::socket::native::Route::Engine(_));
+        exchange = exchange.poll(entry.cancelled).map_err(|error| {
+            if waiter
+                && error == native::Error::Refused(crate::socket::Refusal::Conflict)
+                && entry.active(by)
+            {
+                provider.waiter_conflict(call, entry);
+            }
+            MISS
+        })?;
     }
     let Reply::Answer {
         generation,

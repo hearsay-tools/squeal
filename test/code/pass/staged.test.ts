@@ -46,10 +46,11 @@ const states = (store: CodeStore) =>
     .sort();
 
 /** Every file counted at version 1: `f` at CC 3 and `g` at CC 25. */
-async function counted() {
+async function counted(blobs = FILES) {
   const dir = commonDir();
   const tree = worktree("w1", dir);
-  for (const [f, path] of paths.entries()) tree.write(path, `f 3 b${f}\ng 25 c${f}\n`);
+  for (const [f, path] of paths.entries())
+    tree.write(path, `f 3 b${f % blobs}\ng 25 c${f % blobs}\n`);
   tree.revise();
   const store = open(dir);
   await pass(tree, store, fakeCounter());
@@ -155,7 +156,8 @@ describe("a recount stages its states in parts (row 015-48)", () => {
 
   // Row 021-38: they go in a turn of their own, so the switch deletes the complexity states only.
   it("removes a renamed function's crap and uncovered states before the switch, never after it", async () => {
-    const { tree, store, hook } = await counted();
+    // Staging visits all 128 paths. Share blobs so the two readers spend fewer turns waiting for counts.
+    const { tree, store, hook } = await counted(4);
     store.states.upsertMany(
       store.states.list("w1", { measure: "complexity" }).flatMap((s) =>
         (["crap", "uncovered"] as const).map((measure) => ({

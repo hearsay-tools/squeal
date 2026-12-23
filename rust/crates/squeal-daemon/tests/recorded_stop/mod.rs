@@ -22,6 +22,13 @@ const GREEN: &str = "import test from 'node:test';test('green',()=>{});";
 const FILE: &str = "app\0x.test.mjs";
 
 fn recorded(test: &str) -> (Rig, Pin, consumers::Pin) {
+    recorded_listed(test, true)
+}
+
+/// `listed`: whether the synthetic decision revision counts as listed (row 032-448). Its change
+/// set is empty (`'[]'`), so the inventory the owner committed for the revision before it lists
+/// it exactly; the owner's inventory commit recorded that revision as `refined`.
+fn recorded_listed(test: &str, listed: bool) -> (Rig, Pin, consumers::Pin) {
     let r = Rig::new();
     let root = r.env.root();
     let node = std::path::PathBuf::from(std::env::var_os("SQUEAL_NODE").unwrap());
@@ -86,6 +93,30 @@ fn recorded(test: &str) -> (Rig, Pin, consumers::Pin) {
         StoreKind::Main,
         "INSERT INTO revisions SELECT '@wt',coalesce(max(number),0)+1,55,NULL,0,'watch','[]' FROM revisions;",
     );
+    let id = r.root.clone();
+    let (refined, latest): (String, i64) = r.read(|tx| {
+        tx.query_row(
+            "SELECT value,(SELECT max(number) FROM revisions WHERE worktree_id=?1)
+             FROM meta WHERE key='refined.'||?1",
+            [&id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    });
+    assert_eq!(
+        refined,
+        (latest - 1).to_string(),
+        "the owner listed the revision before"
+    );
+    if listed {
+        let marked = r.write(move |tx| {
+            tx.execute(
+                "UPDATE meta SET value=(SELECT max(number) FROM revisions WHERE worktree_id=?1)
+                 WHERE key='refined.'||?1",
+                [&id],
+            )
+        });
+        assert_eq!(marked, 1);
+    }
     (r, p, c)
 }
 

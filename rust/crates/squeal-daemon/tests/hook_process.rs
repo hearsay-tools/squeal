@@ -101,7 +101,7 @@ fn empty_start(pair: &mut Pair<'_>) -> Live {
     let out = call.finish();
     assert_eq!(out.code, 0);
     assert!(out.out.unwrap().is_empty() && out.err.is_empty());
-    let d = pair.connect(1, 0);
+    let d = pair.connect_started(1, 0);
     pair.produced(&d, 0, 0, 0);
     remaining(pair, 0);
     d

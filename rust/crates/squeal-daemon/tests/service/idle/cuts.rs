@@ -279,3 +279,6 @@ fn completion_between_trim_read_and_write_invalidates_the_guard_and_wakes_next_p
     s.vote(id, true);
     assert!(s.idle().is_none());
 }
+
+#[path = "movement.rs"]
+mod movement;

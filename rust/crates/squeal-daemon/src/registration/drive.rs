@@ -45,7 +45,11 @@ struct Refresh {
     // finishes during the next step. A Confirm never waits for settlement.
     flight_withdrawals: Option<u64>,
     // Unlike Confirm, a refresh follows a failed comparison through publication.
+    // It can also wait for a listing that was already under way, then compare.
     try_confirm: bool,
+    // A hook on a routed lane found a listing under way. It waits for that
+    // publication, then compares it like any other, and never starts a walk.
+    joined: bool,
 }
 
 impl Refresh {
@@ -301,7 +305,13 @@ impl Driver {
                     && !c.conflict
                     && c.problem.is_none()
                     && e.can_compare_routed_status();
+                let listing = matches!(call.command, Command::Fresh | Command::Refresh(_))
+                    && e.can_join_discovery();
+                // Beside a flight a hook still refuses at once.
+                let joined = listing && flight_withdrawals.is_some() && !c.running;
+                let join_listing = listing && flight_withdrawals.is_none();
                 let try_confirm = routed_status
+                    || join_listing
                     || c.ready
                         && !c.quiet
                         && (!c.running || (join && e.can_join_checkpoint()))
@@ -311,6 +321,7 @@ impl Driver {
                             || matches!(&call.command, Command::Checkpoint(q) if q.refresh));
                 let refresh = Refresh {
                     try_confirm,
+                    joined,
                     call,
                     flight_withdrawals,
                 };
@@ -334,6 +345,7 @@ impl Driver {
                         call,
                         flight_withdrawals: Some(e.status_view().withdrawals()),
                         try_confirm: false,
+                        joined: false,
                     });
                     return;
                 }

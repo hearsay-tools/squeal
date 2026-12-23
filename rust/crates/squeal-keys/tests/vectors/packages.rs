@@ -1,7 +1,10 @@
 mod repair;
 
 use super::tree::Tree;
-use squeal_keys::packages::{PackageImport, RunnerPackages, installed_dependencies};
+use squeal_keys::packages::{
+    EntryKind, Fingerprints, InstallSource, PackageImport, RunnerPackages, installed_dependencies,
+};
+use std::{cell::Cell, io};
 
 fn packages(names: &[&str]) -> RunnerPackages {
     RunnerPackages {
@@ -266,4 +269,53 @@ snapshots:
         let mut keys = read.dependency_keys(Some(&RunnerPackages::default()));
         assert_eq!(keys.of(Some(&test)), expected);
     }
+}
+
+struct Counted<'a>(&'a Tree, Cell<usize>);
+impl InstallSource for Counted<'_> {
+    fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
+        self.0.read(path)
+    }
+    fn entries(&self, dir: &str) -> io::Result<Vec<(String, EntryKind)>> {
+        self.1.set(self.1.get() + 1);
+        self.0.entries(dir)
+    }
+    fn patch_directory_id(&self, path: &str) -> io::Result<Option<String>> {
+        self.0.patch_directory_id(path)
+    }
+    fn modified(&self, path: &str) -> io::Result<Option<f64>> {
+        self.0.modified(path)
+    }
+    fn read_link(&self, path: &str) -> io::Result<String> {
+        self.0.read_link(path)
+    }
+}
+
+/// 032-525: every hook compares the install of every project, twice.
+#[test]
+fn projects_that_share_an_install_walk_it_once() {
+    let lock = |v: &str| format!(r#"{{"packages":{{"node_modules/a":{{"version":"{v}"}}}}}}"#);
+    let mut tree = Tree::default();
+    tree.file("node_modules/a/index.js", "");
+    tree.file("node_modules/.package-lock.json", lock("1"));
+    // The same lockfile text describes another folder here.
+    tree.file("own/node_modules/a/index.js", "");
+    tree.file("own/node_modules/b/index.js", "");
+    tree.file("own/node_modules/.package-lock.json", lock("1"));
+    let projects = ["", "one", "two/deep", "own", "own/test"];
+    let expected = projects.map(|p| installed_dependencies(&tree, p).unwrap().fingerprint);
+    assert_ne!(expected[0], expected[3]);
+
+    let source = Counted(&tree, Cell::new(0));
+    installed_dependencies(&source, "").unwrap();
+    installed_dependencies(&source, "own").unwrap();
+    let once = source.1.replace(0);
+    let mut fingerprints = Fingerprints::default();
+    let shared = projects.map(|p| fingerprints.of(&source, p).unwrap());
+    assert_eq!(shared, expected);
+    assert_eq!(source.1.get(), once);
+    assert_eq!(
+        Fingerprints::default().of(&Tree::default(), "x").unwrap(),
+        "none"
+    );
 }

@@ -63,4 +63,49 @@ jobs:
             exit 1
           fi
       - run: cargo clippy --locked --features squeal-daemon/dev-harness --all-targets -- -D warnings
-      - run: cargo test --locked --features squeal-daemon/dev-harness
+      # The restored checkout CLI needs the native Darwin watcher. Keep the
+      # root toolchain absent: node_modules/.bin/tsx enables packer tests.
+      - uses: actions/setup-node@v4
+        if: runner.os == 'macOS'
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v6.1.0
+        if: runner.os == 'macOS'
+      - name: Supply and exercise the rollback watcher's native binding
+        if: runner.os == 'macOS'
+        working-directory: .
+        shell: bash
+        run: |
+          env -i PATH="$PATH" python3 -c 'import os, pty; master, slave = pty.openpty(); os.ttyname(slave)'
+          deps=$(mktemp -d "$RUNNER_TEMP/rollback.XXXXXX")
+          mkdir -p "$deps/test/fixtures/lint/toolchain" "$deps/probe"
+          cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$deps/"
+          cp test/fixtures/lint/toolchain/package.json "$deps/test/fixtures/lint/toolchain/"
+          (cd "$deps" && pnpm --filter squeal install --prod --frozen-lockfile --ignore-scripts)
+          test ! -e node_modules
+          test ! -e "$deps/node_modules/.bin/tsx"
+          mkdir -p plugins/claude-code/node_modules/@parcel
+          ln -s "$deps/node_modules/@parcel/watcher" plugins/claude-code/node_modules/@parcel/watcher
+          cd plugins/claude-code/dist/cli
+          test -f squeal.mjs
+          env -i PATH="$PATH" node --input-type=module - "$deps" <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync, realpathSync } from 'node:fs';
+          import watcher from '@parcel/watcher';
+          const deps = process.argv[2];
+          const pkg = realpathSync(`${deps}/node_modules/@parcel/watcher`);
+          assert(realpathSync(new URL(import.meta.resolve('@parcel/watcher'))).startsWith(`${pkg}/`));
+          assert.equal(JSON.parse(readFileSync(`${pkg}/package.json`)).version, '2.6.0');
+          const sub = await watcher.subscribe(realpathSync(`${deps}/probe`), err => { if (err) throw err; });
+          await sub.unsubscribe();
+          JS
+      - name: Test the Rust workspace
+        shell: bash
+        run: |
+          # Keep unrelated tests out of the short deadline cases on macOS.
+          # Concurrency inside each test and both Linux runs stays unchanged.
+          args=()
+          if [ "$RUNNER_OS" = macOS ]; then
+            args=(-- --test-threads=1)
+          fi
+          cargo test --locked --features squeal-daemon/dev-harness "${args[@]}"

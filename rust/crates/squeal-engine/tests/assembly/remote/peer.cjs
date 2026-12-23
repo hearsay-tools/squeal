@@ -60,14 +60,35 @@ function handle({ id, m, a }) {
   if (m === "admit") return admit(a[0], reply, log);
   if (m === "coreEnvironment") return reply(core);
   if (m === "environment" || m === "recheck") return environment(m, reply);
-  if (m === "blobs") return reply({});
-  if (m === "closure")
-    return reply({ testFile: a[0], paths: [a[0].path, ...(config.closure ?? [])] });
-  if (m === "invalidate") return reply({ recreatedProjects: [] });
+  if (m === "blobs") return reply(blobs(a[0]));
+  if (m === "closure") return closure(a[0], reply);
+  if (m === "invalidate") return reply({ recreatedProjects: [], relist: config.relist });
+  if (m === "affected") return reply(affected());
   if (m === "testFiles") return reply(config.files.map((path) => ({ project, path })));
   if (m === "cancel") return cancel(a, reply, log);
   if (m === "run") return run(a, reply, log, id);
   reply(null);
+}
+// 032-525: a static walk names its imports. `slowMs` holds each walk.
+function closure(testFile, reply) {
+  const walk = { testFile, paths: [testFile.path, ...(config.closure ?? [])] };
+  if (config.imports) walk.imports = [];
+  if (config.slowMs) setTimeout(reply, config.slowMs, walk);
+  else reply(walk);
+}
+// 032-525: this lane holds the configuration files the worktree has.
+function blobs(paths) {
+  const held = paths.filter((path) => (config.configFiles ?? []).includes(path));
+  return Object.fromEntries(held.map((path) => [path, blob(fs.readFileSync(`repo/${path}`))]));
+}
+function blob(bytes) {
+  const { createHash } = require("node:crypto");
+  return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+}
+// 032-525: null is no answer, as from a lane that cannot place an edit.
+function affected() {
+  const transitive = config.affected?.map((path) => ({ project, path }));
+  return transitive ? { direct: [], transitive } : null;
 }
 function admit(ask, reply, log) {
   log(`admit ${ask.kind ?? "background"} want=${ask.want} least=${ask.least}`);
@@ -102,6 +123,9 @@ function cancel(args, reply, log) {
 }
 function run(a, reply, log, id) {
   const [files, opts] = a;
+  // 032-523: a listing run has read its directories, and ends without the gate.
+  if (config.list) fs.writeFileSync("entered", "");
+  if (config.list && fs.existsSync("gate")) return setTimeout(run, 5, a, reply, log, id);
   log(`run ${opts.lane ?? "fast"} workers=${opts.workers ?? "-"}`);
   // 032-386: which side ran which files at which `workers` option.
   if (config.trace) {
@@ -144,6 +168,9 @@ function run(a, reply, log, id) {
       unsynced.push(config.read);
     }
   }
+  // 032-523: every file lists these directories.
+  for (const testFile of config.list ? files : [])
+    observed.push({ testFile, paths: [], ...config.list });
   const record = require("node:zlib")
     .deflateRawSync(
       JSON.stringify({
@@ -202,12 +229,18 @@ function environment(m, reply) {
       runnerName: runner,
       runnerVersion: "1",
       adapterVersion: "1",
-      resolvedConfig: runner === "pytest" ? JSON.stringify({ hash: installedDependencies }) : "{}",
-      files: [],
+      resolvedConfig:
+        runner === "pytest" ? JSON.stringify({ hash: installedDependencies }) : resolved(),
+      files: config.configFiles ?? [],
     },
   ]);
 }
 
 function pythonHash() {
   return fs.existsSync("py-hash") ? fs.readFileSync("py-hash", "utf8") : "py-install";
+}
+
+// 032-525: another runner configuration on the lane, without an edit here.
+function resolved() {
+  return fs.existsSync("resolved") ? fs.readFileSync("resolved", "utf8") : "{}";
 }

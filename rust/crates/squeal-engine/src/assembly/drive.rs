@@ -40,7 +40,6 @@ impl WorktreeEngine {
                 let message = e.to_string();
                 self.loss(message.clone());
                 self.problem = Some(message);
-                self.keying.invalidate();
                 for f in self.flight.iter_mut().chain(&mut self.sibling) {
                     if self
                         .outcomes
@@ -53,17 +52,21 @@ impl WorktreeEngine {
                 if let Err(e) = self.retire_hosts() {
                     self.loss(format!("retirement: {e}"));
                 }
-                self.scan = Scan::default();
-                self.state = State::Dirty;
-                self.watch.request_reconcile();
-                self.retry_at = now.saturating_add(1000);
-                self.retry_at
+                self.retry_discovery()
             }
         };
         Ok(self
             .idle_deadline()
             .filter(|d| *d > now)
             .map_or(wake, |d| wake.min(d)))
+    }
+    fn retry_discovery(&mut self) -> u64 {
+        self.keying.invalidate();
+        self.scan = Scan::default();
+        self.state = State::Dirty;
+        self.watch.request_reconcile();
+        self.retry_at = self.now.saturating_add(1000);
+        self.retry_at
     }
     pub(super) fn loss(&mut self, message: String) {
         self.last_loss = Some(message);
@@ -111,8 +114,12 @@ impl WorktreeEngine {
         // Its own verification starts only after the front result's exact ack.
         if ended && self.outcomes.pending().is_none() && !self.can_verify_tier() {
             let empty_crash = self.can_record_empty_crash();
-            self.state = State::Dirty;
-            self.watch.request_reconcile();
+            if self.can_regrow_routed() {
+                self.regrow();
+            } else {
+                self.state = State::Dirty;
+                self.watch.request_reconcile();
+            }
             if empty_crash {
                 self.learn()?;
                 self.finish(at)?;
@@ -271,6 +278,17 @@ impl WorktreeEngine {
                         )
                         .map_err(io::Error::other)?
                     {
+                        scan::Poll::NotPlanned(error) => {
+                            // The adapter answered. Retiring it would discard the lane's
+                            // reconnect deadline and wake the same guest on every poll.
+                            // A flight still needs the ordinary loss and retirement fences.
+                            if self.flight.is_some() || self.sibling.is_some() || self.restart {
+                                return Err(io::Error::other(error));
+                            }
+                            self.last_loss = Some(error.to_string());
+                            self.problem = Some(error.to_string());
+                            return Ok(self.retry_discovery());
+                        }
                         scan::Poll::Progressed => return Ok(now),
                         scan::Poll::Waiting => return Ok(wake.min(soon)),
                         scan::Poll::Done => {

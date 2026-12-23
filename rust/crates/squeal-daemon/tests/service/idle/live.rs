@@ -240,3 +240,6 @@ fn lost_wake_expires_without_contact_or_telling_and_the_retry_tells_once() {
     let wait = s.park();
     s.call(Action::Cancel(wait)).unwrap();
 }
+
+#[path = "admission.rs"]
+mod admission;

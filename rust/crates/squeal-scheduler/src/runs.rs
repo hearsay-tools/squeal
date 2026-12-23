@@ -1,5 +1,5 @@
 use super::*;
-use queue::Wake;
+use queue::{REFUSED, Wake};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Cancel {
@@ -195,7 +195,8 @@ impl Scheduler {
                 Some(Report::Accepted) => Phase::Settled,
                 Some(Report::Unstable) => {
                     entry.discards += 1;
-                    if entry.discards < 3 {
+                    entry.refused += 1;
+                    if entry.discards < 3 && entry.refused < REFUSED {
                         Phase::Queued
                     } else {
                         Phase::Unknown

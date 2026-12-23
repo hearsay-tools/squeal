@@ -7,6 +7,9 @@ use squeal_wire::{HostRunner, Method};
 use squeal_worktree::WorktreeEnv;
 use std::{fs, sync::Mutex};
 pub(super) fn peer(env: &Arc<WorktreeEnv>, body: &str) -> LaneOptions {
+    peer_logged(env, body, Arc::new(|_| {}))
+}
+pub(super) fn peer_logged(env: &Arc<WorktreeEnv>, body: &str, log: Logger) -> LaneOptions {
     let source = r#"
 const marker='\x01squeal-runner-host ';
 const emit=v=>process.stdout.write(marker+JSON.stringify(v)+'\n');
@@ -22,8 +25,8 @@ require('readline').createInterface({input:process.stdin}).on('line',line=>{
  if(m==='write'||m==='affected')return reply([]);
  if(m==='install')return reply({ran:false,command:null});
  if(m==='start')return reply({protocol:1,version:a[0].version,host:{pid:1,nodeVersion:process.version,platform:'linux',arch:'arm64'},adapter:{name:a[0].runner,adapterVersion:'1',focuses:false,members:[]},values:{omittedTestFiles:0,widths:null}});
- if(m==='close'){fs.appendFileSync('closed','x');reply(null);process.exit(0)}
  BODY
+ if(m==='close'){fs.appendFileSync('closed','x');reply(null);process.exit(0)}
  if(m==='admit'){token=a[0].token;return reply({grant:a[0].want})}
  if(m==='coreEnvironment')return reply(core);
  if(m==='environment')return reply([]);
@@ -60,6 +63,7 @@ esac"#,
         cli(),
         HostRunner::Vitest,
     );
+    l.log = log;
     l.deadlines.call_ms = 3000;
     l.deadlines.run_margin_ms = 50;
     l.deadlines.start_ms = 3000;

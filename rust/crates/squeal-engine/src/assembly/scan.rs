@@ -2,7 +2,7 @@
 mod cache;
 mod proof;
 mod window;
-pub(super) use cache::{Cache, incremental};
+pub(super) use cache::{Cache, Part, incremental};
 
 use super::*;
 use crate::keying::{Identity, Producer};
@@ -13,6 +13,7 @@ use squeal_wire::{
 use std::collections::VecDeque;
 
 pub(super) enum Poll {
+    NotPlanned(ClientError),
     Done,
     Progressed,
     Waiting,
@@ -90,16 +91,28 @@ impl Scan {
                 match &self.call {
                     Call::Begin => {
                         remote.listing = None;
+                        let known = self.cache.remove(&self.part);
                         self.call = Call::Routed(
-                            remote::Discovery::submit(h, changes, remote, budget)
+                            remote::Discovery::submit(h, changes, known, remote, budget)
                                 .inspect_err(|e| remote.listing = Some((e.to_string(), None)))?,
                         )
                     }
                     Call::Routed(reply) => {
-                        let Some(result) = reply.try_take(remote) else {
-                            return Ok(progress);
+                        let result = match reply.try_take() {
+                            None => return Ok(progress),
+                            Some(Ok(result)) => result,
+                            Some(Err((error, reason))) => {
+                                let outage =
+                                    reason.as_ref().is_some_and(|r| r["kind"] == "not-planned");
+                                remote.listing = Some((error.to_string(), reason));
+                                return if outage {
+                                    Ok(Poll::NotPlanned(error))
+                                } else {
+                                    Err(error)
+                                };
+                            }
                         };
-                        result?
+                        result
                             .accept(self, config, self.part)
                             .inspect_err(|e| remote.listing = Some((e.to_string(), None)))?;
                         self.part += 1;
@@ -156,6 +169,11 @@ impl Scan {
                         Some(p) => Call::Recheck(p),
                         None => Call::List(host.test_files(budget)?),
                     }
+                }
+                // Only new runtime inputs. The environment decides whether the
+                // published list and walks still hold.
+                Call::Begin if self.cache.contains_key(&self.part) => {
+                    Call::Environment(host.environment(budget)?)
                 }
                 Call::Begin => Call::List(host.test_files(budget)?),
                 Call::Invalidate(p) => {
@@ -271,6 +289,7 @@ impl Scan {
                     Call::Closures
                 }
                 Call::Closures => match self.closures(host, budget)? {
+                    Poll::NotPlanned(error) => return Err(error),
                     Poll::Waiting => return Ok(progress),
                     Poll::Progressed => return Ok(Poll::Progressed),
                     Poll::Done => {

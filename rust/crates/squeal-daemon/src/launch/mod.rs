@@ -354,6 +354,31 @@ fn live(scratch: &Scratch, deadline: Instant, handoff: Option<Instant>) -> io::R
     })
 }
 
+/// Development fixture only (feature `dev-harness`, never the shipping CLI,
+/// 032-455): `ensure` for an explicit launch with the 032 D16 handoff of
+/// `ensure_live_or_starting`. `Err` is a bound endpoint still Starting at or
+/// after `handoff`. Before that, and for any healthy launch, `ensure`.
+#[cfg(feature = "dev-harness")]
+pub fn ensure_or_starting(
+    scratch: &Scratch,
+    launch: &Launch,
+    deadline: Instant,
+    handoff: Instant,
+    mut probe: impl FnMut(&Scratch, Instant) -> io::Result<Ping>,
+) -> io::Result<Result<Ready, Ping>> {
+    match ensure_inner(
+        scratch,
+        launch,
+        deadline,
+        Some(handoff),
+        &mut probe,
+        &mut None,
+    )? {
+        Observed::Ready(ready) => Ok(Ok(ready)),
+        Observed::Starting(owner) => Ok(Err(owner)),
+    }
+}
+
 #[cfg(test)]
 mod inventory_tests {
     use super::*;

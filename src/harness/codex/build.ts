@@ -13,6 +13,7 @@ import {
   REPO_ROOT,
   rootVersion,
 } from "../build.js";
+import { VERSION as PLAIN_VERSION } from "./adapter/layout.js";
 import {
   RUNTIME_MANIFEST,
   type RuntimeManifest,
@@ -26,8 +27,9 @@ import { createRuntimeManifest } from "./runtime-release/tree.js";
  * tree in plugins/codex-runtime/, the artifact a release packs. Its bundles
  * and `dist/runtime.mjs`, the skills copied from the Claude Code plugin, where
  * their source stays, with one line for Codex (`CODEX_SKILL_NOTE`), the
- * launcher (005-76), the manifest at the root version and `runtime.json` over
- * every other file. The fixed plugin in plugins/codex/ is never written here:
+ * launcher (005-76), the manifest at the root version (the stable one on a
+ * native prerelease, `codexRuntimeVersion`) and `runtime.json` over every
+ * other file. The fixed plugin in plugins/codex/ is never written here:
  * `build-adapter.ts` builds it, only when asked. Run by `pnpm run build:plugin`.
  */
 
@@ -95,6 +97,45 @@ export function runtimeNodeFloor(): string {
   return `${nodeFloor()}.0`;
 }
 
+/** The native prerelease line (spec 032), whose Codex runtime stays the stable one (032-440). */
+const NATIVE_PRERELEASE = /^0\.2\.0-beta\.(?:0|[1-9]\d*)$/;
+
+/**
+ * The version a routine build gives the Codex runtime (row 032-440, spec 002
+ * D7 and D8). On a plain root release it is the root version. The fixed
+ * adapter runs plain runtime versions only, so on a native `0.2.0-beta.N`
+ * root it is the stable version the committed tree in `dir` names, read
+ * before the build replaces it: the runtime is rebuilt from source at that
+ * version, and its drift and digests are checked as on any build. Any other
+ * root, and a native root whose committed tree names no plain version, throw.
+ */
+export function codexRuntimeVersion(
+  root: string = rootVersion(),
+  dir: string = CODEX_RUNTIME_DIR,
+): string {
+  if (PLAIN_VERSION.test(root)) return root;
+  if (!NATIVE_PRERELEASE.test(root)) {
+    throw new Error(
+      `squeal build: root version ${JSON.stringify(root)} is neither a plain release nor a native 0.2.0-beta.N prerelease`,
+    );
+  }
+  const path = join(dir, RUNTIME_MANIFEST);
+  const keep = (reason: string) =>
+    new Error(
+      `squeal build: on the native prerelease ${root} the Codex runtime stays the stable one committed in ${dir}, but ${path} ${reason}; restore it with git checkout -- plugins/codex-runtime`,
+    );
+  let version: unknown;
+  try {
+    version = (JSON.parse(readFileSync(path, "utf8")) as { version?: unknown }).version;
+  } catch (error) {
+    throw keep(`cannot be read (${(error as Error).message})`);
+  }
+  if (typeof version !== "string" || !PLAIN_VERSION.test(version)) {
+    throw keep(`names no plain version (${JSON.stringify(version)})`);
+  }
+  return version;
+}
+
 /** What only the fixed plugin holds: a runtime build refuses a directory with either. */
 const FIXED_MARKS = ["seed", "hooks"] as const;
 /** What a runtime build writes; each is replaced as a whole. */
@@ -145,5 +186,5 @@ export async function buildCodexRuntime(
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await buildCodexRuntime();
+  await buildCodexRuntime(CODEX_RUNTIME, codexRuntimeVersion());
 }

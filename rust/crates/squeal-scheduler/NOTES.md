@@ -61,7 +61,10 @@ poll for jumps of the calendar. No sleep is needed in a test.
 7. `finish(run, end, [(file, Report::Accepted), ...])` consumes the **filtered**
    032-53 decisions, never raw runner events. Accepted includes failure and
    is not a claim of passing. Omit unfinished files. `Report::Unstable` retries
-   up to three observations; `Unknown` stops. Missing reports become unknown
+   up to three observations; `Unknown` stops. At one revision it also stops
+   after four with a moving key: no edit moved it, but the run's own
+   directories or ignored files can (032-530). An edit, an accepted run, a
+   request or a move with nothing running starts a new count. Missing reports become unknown
    except for cancellation, failed submission or multi-file fast timeout
    (retry with half the incomplete count, at least one). A duplicate or
    replaced run cannot settle a new selection. Read `queued`, `running` and

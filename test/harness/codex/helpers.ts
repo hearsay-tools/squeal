@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { buildDist, REPO_ROOT } from "../../../src/harness/build.js";
-import { CODEX_RUNTIME } from "../../../src/harness/codex/build.js";
+import { CODEX_RUNTIME, codexRuntimeVersion } from "../../../src/harness/codex/build.js";
 import type { CodexHookName } from "../../../src/harness/codex/hooks.js";
 import { observeMetafile } from "../../helpers/build-inputs.js";
 
@@ -81,10 +81,11 @@ export function allFixtures(): (readonly [Mode, string, string])[] {
 /**
  * Builds the Codex bundles into a directory of their own under /tmp, as
  * `SQUEAL_TEST_DIST` does for Claude Code: `plugins/codex/dist` is built and
- * committed only at integration. Call from `beforeAll`; `cleanup` in `afterAll`.
+ * committed only at integration, at the version the routine build gives the
+ * runtime (032-440). Call from `beforeAll`; `cleanup` in `afterAll`.
  */
 export async function buildCodexBundles(): Promise<{ dir: string; cleanup: () => void }> {
   const dir = mkdtempSync("/tmp/sq-codex-");
-  observeMetafile(await buildDist(CODEX_RUNTIME, dir));
+  observeMetafile(await buildDist(CODEX_RUNTIME, dir, codexRuntimeVersion()));
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }

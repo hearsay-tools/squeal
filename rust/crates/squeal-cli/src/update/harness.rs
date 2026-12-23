@@ -31,7 +31,7 @@ fn config(io: &Io<'_>, key: &str, home: &Path, default: &str) -> Result<PathBuf>
     Ok(path)
 }
 
-fn children(parent: &Path) -> Result<Vec<PathBuf>> {
+pub(super) fn children(parent: &Path) -> Result<Vec<PathBuf>> {
     let mut dirs = vec![];
     if parent.try_exists()? {
         for child in fs::read_dir(parent)? {
@@ -44,8 +44,10 @@ fn children(parent: &Path) -> Result<Vec<PathBuf>> {
     Ok(dirs)
 }
 impl Paths {
-    pub fn harnesses(&self, io: &Io<'_>, bundle: &Bundle) -> Result<Plan> {
-        let mut plan = Plan::new();
+    /// Every plugin directory whose hooks and launchers the switch replaces,
+    /// with its harness. The loaded-writer scan (032-446) reads the same list.
+    pub(super) fn plugin_dirs(&self, io: &Io<'_>) -> Result<Vec<(PathBuf, &'static str)>> {
+        let mut all = vec![];
         for (harness, key, default) in [
             ("claude-code", "CLAUDE_CONFIG_DIR", ".claude"),
             ("codex", "CODEX_HOME", ".codex"),
@@ -75,16 +77,20 @@ impl Paths {
                     }
                 }
             }
-            for dir in dirs {
-                self.wrappers(&mut plan, &dir, harness)?;
-            }
+            all.extend(dirs.into_iter().map(|dir| (dir, harness)));
         }
         let agy_data = self.home.join(".gemini/antigravity-cli/plugin_data/squeal");
         let mut dirs = children(&agy_data.join("versions"))?;
         dirs.push(agy_data);
         dirs.push(self.home.join(".gemini/config/plugins/squeal"));
-        for dir in dirs {
-            self.wrappers(&mut plan, &dir, "antigravity")?;
+        all.extend(dirs.into_iter().map(|dir| (dir, "antigravity")));
+        Ok(all)
+    }
+
+    pub fn harnesses(&self, io: &Io<'_>, bundle: &Bundle) -> Result<Plan> {
+        let mut plan = Plan::new();
+        for (dir, harness) in self.plugin_dirs(io)? {
+            self.wrappers(&mut plan, &dir, harness)?;
         }
         for name in ["pi", "opencode"] {
             let base = self.data.join(name);
@@ -128,7 +134,7 @@ impl Paths {
         Ok(plan)
     }
 
-    fn wrappers(&self, plan: &mut Plan, dir: &Path, harness: &str) -> Result<()> {
+    pub(super) fn wrappers(&self, plan: &mut Plan, dir: &Path, harness: &str) -> Result<()> {
         for name in ["bin/squeal", "bin/squeal-launcher"] {
             let file = dir.join(name);
             if file.try_exists()? {

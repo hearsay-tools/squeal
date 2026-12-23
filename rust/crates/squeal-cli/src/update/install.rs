@@ -43,7 +43,7 @@ fn parents(path: &Path) -> Result<()> {
     Ok(())
 }
 impl Node {
-    fn read(path: &Path) -> Result<Self> {
+    pub(super) fn read(path: &Path) -> Result<Self> {
         Self::read_with(path, |path| fs::read(path))
     }
     fn read_with(
@@ -125,10 +125,23 @@ impl Change {
         self.after.replace(&self.path)
     }
 }
-fn commit(changes: &[Change]) -> Result<()> {
-    for (i, c) in changes.iter().enumerate() {
-        if let Err(e) = c.apply() {
-            let mut errors = format!("{}: {e}", c.path.display());
+// The gate runs before the change at `at`: after the switched files are
+// sealed, before native becomes usable (032-446). Its refusal undoes all.
+fn commit(changes: &[Change], at: usize, gate: impl FnOnce() -> Result<()>) -> Result<()> {
+    let mut gate = Some(gate);
+    for i in 0..=changes.len() {
+        let step = match gate.take_if(|_| i == at.min(changes.len())) {
+            Some(gate) => gate(),
+            None => Ok(()),
+        }
+        .and_then(|()| {
+            changes.get(i).map_or(Ok(()), |c| {
+                c.apply()
+                    .map_err(|e| format!("{}: {e}", c.path.display()).into())
+            })
+        });
+        if let Err(e) = step {
+            let mut errors = e.to_string();
             for undo in changes[..i].iter().rev() {
                 if let Err(e) = undo.before.replace(&undo.path) {
                     errors.push_str(&format!("; restoring {}: {e}", undo.path.display()));
@@ -151,7 +164,7 @@ pub(super) fn launcher_status(path: &Path) -> Result<&'static str> {
     }
 }
 impl Paths {
-    fn launcher_script(&self) -> Node {
+    pub(super) fn launcher_script(&self) -> Node {
         let bin = quote(&self.native.join("current/bin/squeal"));
         File(
             format!("#!/bin/sh\n# squeal-launcher format 11\nexec {bin} \"$@\"\n").into_bytes(),
@@ -163,6 +176,7 @@ impl Paths {
         bundle: Option<&Bundle>,
         mut plan: Plan,
         stop: impl FnOnce() -> Result<super::stop::Guards>,
+        gate: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
         let current = self.native.join("current");
         parents(&current)?;
@@ -252,7 +266,7 @@ impl Paths {
             after,
         });
         changes.push(Change {
-            path: current,
+            path: current.clone(),
             before: active,
             after: target,
         });
@@ -265,11 +279,15 @@ impl Paths {
         }
         // A legacy rollback can have no previous.json to remove.
         changes.retain(|c| c.before != c.after);
+        let usable = changes
+            .iter()
+            .position(|c| c.path == current)
+            .unwrap_or(changes.len());
         let _guards = stop()?;
         if let Some((stage, dir)) = &publish {
             fs::rename(stage.path(), dir)?;
         }
-        if let Err(e) = commit(&changes) {
+        if let Err(e) = commit(&changes, usable, gate) {
             if let Some((stage, dir)) = publish {
                 fs::rename(dir, stage.path())?;
             }
@@ -294,4 +312,35 @@ fn identical(stage: &Path, dir: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn gate_runs_before_usable_and_its_refusal_undoes_every_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let change = |name: &str| Change {
+            path: dir.join(name),
+            before: Missing,
+            after: File(name.as_bytes().to_vec(), 0o644),
+        };
+        let changes = [change("seal"), change("current"), change("owned")];
+        let refused = commit(&changes, 1, || {
+            assert!(dir.join("seal").exists() && !dir.join("current").exists());
+            Err("held".into())
+        });
+        assert_eq!(refused.unwrap_err().to_string(), "held");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        commit(&changes, 1, || Ok(())).unwrap();
+        assert!(dir.join("current").exists() && dir.join("owned").exists());
+        let mut ran = false;
+        commit(&[], 3, || {
+            ran = true;
+            Ok(())
+        })
+        .unwrap();
+        assert!(ran);
+    }
 }

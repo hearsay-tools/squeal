@@ -1,7 +1,7 @@
 //! Listing paths are not file paths. Keep only the directory id (None for
 //! root) and the two different digests: key names and raw name/kind proof.
 use super::{
-    Listing, Pass,
+    Listing,
     inspect::{Entry, Root},
     path,
 };
@@ -24,7 +24,7 @@ use std::{
     path::Path,
 };
 
-type Directory = Option<PathId>;
+pub(super) type Directory = Option<PathId>;
 pub(super) type Views = BTreeMap<Directory, Option<Read>>;
 
 #[derive(Eq, PartialEq)]
@@ -34,7 +34,25 @@ pub(super) struct Read {
     identity: Option<Identity>,
 }
 
-fn directory(listing: &str) -> io::Result<&str> {
+impl Read {
+    /// False for a link, a nested checkout, an unreadable directory and a
+    /// directory holding a name JS cannot represent.
+    pub fn listed(&self) -> bool {
+        self.names.is_some()
+    }
+    pub fn absent(&self) -> bool {
+        self.names.as_deref() == Some(ABSENT_LISTING)
+    }
+    fn unlisted() -> Self {
+        Self {
+            names: None,
+            view: ViewRead::Unknown,
+            identity: None,
+        }
+    }
+}
+
+pub(super) fn directory(listing: &str) -> io::Result<&str> {
     if listing == "./" {
         return Ok("");
     }
@@ -45,7 +63,7 @@ fn directory(listing: &str) -> io::Result<&str> {
     Ok(name)
 }
 
-fn listing(name: &str) -> String {
+pub(super) fn listing(name: &str) -> String {
     if name.is_empty() {
         "./".into()
     } else {
@@ -53,53 +71,74 @@ fn listing(name: &str) -> String {
     }
 }
 
-impl Pass {
-    /// Registered listing paths to invalidate, even on a view-only pass.
-    pub fn moved(&self) -> &[String] {
-        &self.moved
+pub(super) fn bare(ledger: &Ledger, dir: Directory) -> io::Result<&str> {
+    dir.map_or(Ok(""), |id| {
+        str::from_utf8(ledger.paths().require(id)?).map_err(io::Error::other)
+    })
+}
+
+/// Directories above an added or removed file. A recursive glob can gain
+/// files under an existing empty directory the previous walk did not name.
+pub(super) struct Affected(BTreeSet<Directory>);
+impl Affected {
+    pub fn by(ledger: &Ledger, revision: &Staged) -> io::Result<Self> {
+        let mut dirs = BTreeSet::new();
+        for change in revision.changes() {
+            if change.old_hash.is_none() || change.new_hash.is_none() {
+                dirs.insert(None);
+                for ancestor in path(ledger.paths().require(change.path)?)
+                    .ancestors()
+                    .skip(1)
+                {
+                    if let Some(id) = ledger
+                        .paths()
+                        .lookup(ancestor.as_os_str().as_encoded_bytes())
+                    {
+                        dirs.insert(Some(id));
+                    }
+                }
+            }
+        }
+        Ok(Self(dirs))
+    }
+    pub fn contains(&self, dir: Directory) -> bool {
+        self.0.contains(&dir)
     }
 }
 
 impl Listing {
-    /// Register the listing path before observing it. No disk reads at key time.
-    pub fn name(&mut self, ledger: &mut Ledger, listing: &str) -> io::Result<()> {
+    /// Register the listing path before observing it. No disk reads at key
+    /// time. True until a pass has observed it.
+    pub fn name(&mut self, ledger: &mut Ledger, listing: &str) -> io::Result<bool> {
         let name = directory(listing)?;
         let id = if name.is_empty() {
             None
         } else {
             Some(ledger.intern(name.as_bytes())?)
         };
+        self.named.insert(id);
         if let std::collections::btree_map::Entry::Vacant(slot) = self.views.entry(id) {
             slot.insert(None);
             self.registration = std::sync::Arc::new(());
         }
-        Ok(())
-    }
-
-    fn read(&self, ledger: &Ledger, listing: &str) -> Option<&Read> {
-        let name = directory(listing).ok()?;
-        let id = if name.is_empty() {
-            None
-        } else {
-            Some(ledger.paths().lookup(name.as_bytes())?)
-        };
-        self.views.get(&id)?.as_ref()
+        Ok(self.views[&id].is_none())
     }
 
     /// Check-key input. Unknown (including a raw name JS cannot represent)
     /// differs from the explicit absent and empty markers.
     pub fn hash(&self, ledger: &Ledger, listing: &str) -> Option<&str> {
-        self.read(ledger, listing)?.names.as_deref()
+        self.view_of(ledger, listing)?.names.as_deref()
     }
 
     /// `squeal_keys::walk::walk_view` input, never a live read.
     pub fn view(&self, ledger: &Ledger, listing: &str) -> ViewRead {
-        self.read(ledger, listing)
+        self.view_of(ledger, listing)
             .map_or(ViewRead::Unknown, |r| r.view.clone())
     }
 
     /// Recursive glob: self plus every directory holding a ledger file.
-    /// The argument is the bare directory, "" for the worktree root.
+    /// The argument is the bare directory, "" for the worktree root. A read
+    /// at run time also reaches the others (`reached`).
     pub fn below(&self, ledger: &Ledger, dir: &str) -> io::Result<Vec<String>> {
         if ledger.head().is_none() {
             return Err(io::Error::new(
@@ -110,7 +149,7 @@ impl Listing {
         if !dir.is_empty() {
             validate(dir.as_bytes())?;
         }
-        let mut paths = BTreeSet::from([listing(dir)]);
+        let mut dirs = BTreeSet::from([dir]);
         for id in ledger.present() {
             // Restored ignored rows may still be awaiting exact membership.
             if ledger.hash(id) == Content::Unknown {
@@ -121,57 +160,15 @@ impl Listing {
                 let name = ancestor
                     .to_str()
                     .ok_or_else(|| io::Error::other("non-UTF-8 recursive listing path"))?;
-                paths.insert(listing(name));
+                // A known directory was added with every directory above it.
+                if !dirs.insert(name) {
+                    break;
+                }
             }
         }
-        let mut paths: Vec<_> = paths.into_iter().collect();
+        let mut paths: Vec<_> = dirs.into_iter().map(listing).collect();
         sort_utf16(&mut paths);
         Ok(paths)
-    }
-
-    pub(super) fn observe_views(
-        &self,
-        root: &Root,
-        ledger: &Ledger,
-        revision: &Staged,
-    ) -> io::Result<(Views, Vec<String>)> {
-        let mut affected = BTreeSet::new();
-        // A recursive glob can gain files under an existing empty directory
-        // that was not itself named by the previous walk.
-        for change in revision.changes() {
-            if change.old_hash.is_none() || change.new_hash.is_none() {
-                affected.insert(None);
-                for ancestor in path(ledger.paths().require(change.path)?)
-                    .ancestors()
-                    .skip(1)
-                {
-                    if let Some(id) = ledger
-                        .paths()
-                        .lookup(ancestor.as_os_str().as_encoded_bytes())
-                    {
-                        affected.insert(Some(id));
-                    }
-                }
-            }
-        }
-        let mut moved = Vec::new();
-        let mut views = Views::new();
-        for (&id, old) in &self.views {
-            let name = match id {
-                Some(id) => {
-                    str::from_utf8(ledger.paths().require(id)?).map_err(io::Error::other)?
-                }
-                None => "",
-            };
-            let next = observe(root, Path::new(name))
-                .map_err(|e| io::Error::new(e.kind(), format!("list {name:?}: {e}")))?;
-            if old.as_ref() != Some(&next) || affected.contains(&id) {
-                moved.push(listing(name));
-            }
-            views.insert(id, Some(next));
-        }
-        sort_utf16(&mut moved);
-        Ok((views, moved))
     }
 }
 
@@ -192,27 +189,33 @@ fn identity(dir: &File) -> io::Result<Identity> {
     })
 }
 
-fn observe(root: &Root, rel: &Path) -> io::Result<Read> {
+type Entries = Vec<(Vec<u8>, FileType)>;
+
+/// The view and the sorted entries behind it. An unreadable directory is one
+/// that cannot be listed, not a reason to stop observing the worktree.
+pub(super) fn look(root: &Root, name: &str) -> io::Result<(Read, Entries)> {
+    match observe(root, Path::new(name)) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok((Read::unlisted(), vec![])),
+        read => read.map_err(|e| io::Error::new(e.kind(), format!("list {name:?}: {e}"))),
+    }
+}
+
+fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
     let dir = match root.inspect(rel)? {
         Entry::Directory(fd) => File::from(fd),
-        Entry::Link(_) | Entry::Outside => {
-            return Ok(Read {
-                names: None,
-                view: ViewRead::Unknown,
-                identity: None,
-            });
-        }
+        Entry::Link(_) | Entry::Outside => return Ok((Read::unlisted(), vec![])),
         entry => {
             let kind = match entry {
                 Entry::Missing => "-",
                 Entry::File(..) => "f",
                 _ => "o",
             };
-            return Ok(Read {
+            let read = Read {
                 names: Some(ABSENT_LISTING.into()),
                 view: ViewRead::Hash(walk_hash(format!(r#"["{kind}"]"#).as_bytes())),
                 identity: None,
-            });
+            };
+            return Ok((read, vec![]));
         }
     };
     let before = identity(&dir)?;
@@ -258,11 +261,12 @@ fn observe(root: &Root, rel: &Path) -> io::Result<Read> {
                 names_hash(&names)
             }
         });
-    Ok(Read {
+    let read = Read {
         names,
         view: proof(&entries),
         identity: Some(before),
-    })
+    };
+    Ok((read, entries))
 }
 
 /// The `listing-read.ts` JSON framing makes even delimiter bytes unambiguous.

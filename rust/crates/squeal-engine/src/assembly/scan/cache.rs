@@ -1,6 +1,7 @@
 //! A completed local scan can supply walks to the very next invalidation
 //! of those same sessions. Move the walks, never copy or share a live graph.
 use super::*;
+use crate::keying::Identity;
 use squeal_keys::packages::{PackageImport, RunnerPackages};
 use squeal_wire::runner::{Affected, Change, FileImports};
 
@@ -10,6 +11,8 @@ pub(in crate::assembly) type Cache = HashMap<usize, Part>;
 pub(in crate::assembly) struct Part {
     pub(super) files: Vec<TestFileRef>,
     environments: Vec<Environment>,
+    /// A routed lane can change machines between two listings.
+    identities: Vec<Identity>,
     closures: HashMap<TestFileRef, Closure>,
 }
 
@@ -19,8 +22,15 @@ impl WorktreeEngine {
         self.cache.clear();
         for env in scan.environments {
             let part = scan.parts[&env.runner.project] as usize;
-            if matches!(self.hosts.get(part), Some(Host::Js(_))) {
+            if matches!(self.hosts.get(part), Some(Host::Js(_)))
+                || matches!(self.hosts.get(part), Some(Host::Routed(r)) if r.native.is_none())
+            {
                 self.cache.entry(part).or_default().environments.push(env);
+            }
+        }
+        for (project, producer) in scan.producers {
+            if let Some(cache) = self.cache.get_mut(&(scan.parts[&project] as usize)) {
+                cache.identities.push(producer.identity);
             }
         }
         for c in scan.closures {
@@ -37,11 +47,46 @@ impl WorktreeEngine {
         }
     }
 
+    /// The finished tier read inputs its key did not hold. Its files need new
+    /// keys, and this run may have extended their walks. Every other walk is
+    /// as true as it was for the index published a moment ago, so keep those
+    /// instead of listing the whole worktree again (032-525). Any reconcile,
+    /// withdrawal or restart before the scan starts takes that back.
+    pub(in crate::assembly) fn regrow(&mut self) {
+        self.reconcile();
+        for f in self.flight.iter().chain(&self.sibling) {
+            if let Some(part) = self.cache.get_mut(&f.part) {
+                for file in &f.files {
+                    part.closures.remove(file);
+                }
+            }
+        }
+        self.regrown = true;
+    }
+
+    /// A routed tier cannot be verified by comparison alone: its lane answers
+    /// for the files and environment again. The end of a run is still no
+    /// reason to doubt the walks published before it.
+    pub(in crate::assembly) fn can_regrow_routed(&self) -> bool {
+        self.state == State::Ready
+            && self.control().ready
+            && self.changed.is_empty()
+            && self.invalidations.is_empty()
+            && !self.withdraw_next
+            && self.can_compare_routed_status()
+            && self
+                .inventory
+                .index
+                .as_ref()
+                .is_some_and(|i| i.fresh(&self.ledger))
+    }
+
     pub(in crate::assembly) fn begin_scan(&mut self) {
+        let regrown = std::mem::take(&mut self.regrown);
         let changes = &self.invalidations;
         let mut cache = std::mem::take(&mut self.cache);
         let edit = self.kit.as_deref_mut().and_then(kit::KitTrace::pending);
-        if changes.is_empty()
+        if (changes.is_empty() && !regrown)
             || !changes.iter().all(incremental)
             || edit.is_some_and(|e| e.external() || changes.iter().any(|c| c.path != e.path))
         {
@@ -82,7 +127,11 @@ pub(in crate::assembly) fn incremental(change: &InvalidatedPath) -> bool {
 }
 
 impl Part {
-    pub(super) fn invalidate(&mut self, changes: &[InvalidatedPath], affected: &Affected) {
+    pub(in crate::assembly) fn invalidate(
+        &mut self,
+        changes: &[InvalidatedPath],
+        affected: &Affected,
+    ) {
         let paths: HashSet<_> = changes.iter().map(|c| c.path.as_str()).collect();
         let files: HashSet<_> = affected.direct.iter().chain(&affected.transitive).collect();
         self.closures.retain(|file, c| {
@@ -108,7 +157,18 @@ impl Part {
                 .all(|(a, b)| same_environment(a, b))
     }
 
-    pub(super) fn take(&mut self, file: &TestFileRef) -> Option<Closure> {
+    pub(in crate::assembly) fn matches_routed(&self, now: &[(Environment, Identity)]) -> bool {
+        self.environments.len() == now.len()
+            && self.identities.len() == now.len()
+            && self
+                .environments
+                .iter()
+                .zip(&self.identities)
+                .zip(now)
+                .all(|((env, id), (e, i))| id == i && same_environment(env, e))
+    }
+
+    pub(in crate::assembly) fn take(&mut self, file: &TestFileRef) -> Option<Closure> {
         self.closures.remove(file)
     }
 }

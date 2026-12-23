@@ -70,6 +70,11 @@ impl<'a> LiveFence<'a> {
         }
         Ok(())
     }
+    pub(super) fn reserve_expiry(&mut self, end: Instant) -> Result<()> {
+        self.service.registry.lock().unwrap().begin_expiry(end)?;
+        self.reserved = true;
+        Ok(())
+    }
     fn release(&mut self) {
         if self.reserved {
             let mut r = self.service.registry.lock().unwrap();
@@ -78,7 +83,7 @@ impl<'a> LiveFence<'a> {
             if self.service.lifecycle.closed() {
                 r.fail();
             }
-            r.changing = false;
+            r.release_change();
             self.reserved = false;
             self.revoked = false;
         }

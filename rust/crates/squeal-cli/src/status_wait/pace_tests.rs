@@ -36,7 +36,7 @@ fn the_tail_gets_a_pass_with_budget_then_ends() {
     let mut p = Pace::new(true);
     assert_eq!(p.next(MS(900), BASE, plain(MS(40))), Next::Pass(MS(830)));
     assert_eq!(p.next(MS(30), BASE, plain(MS(40))), Next::End(MS(30)));
-    assert_eq!(p.next(MS(59), BASE, plain(MS(1))), Next::End(MS(59)));
+    assert_eq!(p.next(MS(59), BASE, plain(MS(1))), Next::Pass(TAIL));
     assert_eq!(p.next(MS(60), BASE, plain(MS(1))), Next::Pass(MS(30)));
 }
 
@@ -179,14 +179,22 @@ fn simulate(left: Duration, base: Duration, mut cost: impl FnMut(usize) -> Spent
     let mut p = Pace::new(true);
     let mut left = left;
     let mut starts = vec![];
+    let mut immediate = false;
     loop {
         starts.push(left);
         assert!(starts.len() <= 200, "spins: {starts:?}");
         let spent = cost(starts.len() - 1);
         left = left.saturating_sub(spent.pass);
+        let rechecking = p.rechecking;
         match p.next(left, base, spent) {
             Next::Pass(pause) => {
-                assert!(pause >= TAIL, "{pause:?} {starts:?}");
+                if pause.is_zero() {
+                    assert!(spent.moved && !rechecking && !immediate, "{starts:?}");
+                    assert!(may_start(left) && left <= PERIOD.max(base), "{starts:?}");
+                    immediate = true;
+                } else {
+                    assert!(pause >= TAIL, "{pause:?} {starts:?}");
+                }
                 left = left.saturating_sub(pause);
                 if !may_start(left) {
                     return starts;
@@ -274,3 +282,6 @@ fn the_last_pass_counts_a_whole_plain_pass_after_a_refresh() {
         }
     }
 }
+
+#[path = "pace_final_tests.rs"]
+mod final_read;

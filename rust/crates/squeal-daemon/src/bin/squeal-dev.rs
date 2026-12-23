@@ -84,6 +84,10 @@ fn command() -> Reply {
                 let ms = ms.parse().map_err(|_| Refusal::Invalid)?;
                 service::serve_with_quiet_after(root, inherited, Duration::from_millis(ms))
             }
+            [flag, fifo] if flag == "--held" && inherited => {
+                let fifo = Path::new(fifo);
+                service::serve_inherited_held(root, &|| held::after_bind(fifo))
+            }
             _ => return Err(Refusal::Invalid),
         }
         .map_err(|_| Refusal::Failed)?;
@@ -216,4 +220,71 @@ fn environment() -> Result<BTreeMap<OsString, OsString>, Refusal> {
         }
     }
     Ok(vars)
+}
+
+/// 032-455 process fixture barrier, after bind and before the writers: one
+/// byte from the test's private FIFO. Bounded: a test that never releases it
+/// makes this daemon exit, never wait or linger.
+mod held {
+    use std::{
+        fs::OpenOptions,
+        io::Read,
+        os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
+        os::{fd::AsRawFd, unix::fs::PermissionsExt},
+        path::Path,
+        time::{Duration, Instant},
+    };
+
+    const LIMIT: Duration = Duration::from_secs(30);
+
+    pub fn after_bind(fifo: &Path) {
+        if !released(fifo) {
+            std::process::exit(3);
+        }
+    }
+
+    fn released(fifo: &Path) -> bool {
+        // Read-write: the open never blocks and no writer close reads as EOF.
+        let Ok(mut f) = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(fifo)
+        else {
+            return false;
+        };
+        let Ok(m) = f.metadata() else { return false };
+        if !m.file_type().is_fifo()
+            || m.uid() != rustix::process::geteuid().as_raw()
+            || m.permissions().mode() & 0o077 != 0
+        {
+            return false;
+        }
+        let mut byte = [0];
+        readable(&f, Instant::now() + LIMIT) && matches!(f.read(&mut byte), Ok(1)) && byte == *b"r"
+    }
+
+    /// Wait for input up to `end`, retrying only an interrupted poll.
+    #[allow(unsafe_code)]
+    fn readable(f: &std::fs::File, end: Instant) -> bool {
+        loop {
+            let ms = end.saturating_duration_since(Instant::now()).as_millis();
+            if ms == 0 {
+                return false;
+            }
+            let mut p = libc::pollfd {
+                fd: f.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // SAFETY: one valid pollfd for a descriptor `f` keeps open.
+            let n = unsafe { libc::poll(&mut p, 1, ms.min(i32::MAX as u128) as i32) };
+            match n {
+                1 => return p.revents & libc::POLLIN != 0,
+                0 => return false,
+                _ if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => {}
+                _ => return false,
+            }
+        }
+    }
 }

@@ -59,7 +59,7 @@ exec)
 *) exit 95;;
 esac
 "#;
-fn docker(t: &Scratch) -> Registration {
+pub(super) fn docker(t: &Scratch) -> Registration {
     let reg = registration(t);
     let script = t.0.join("bin/docker");
     fs::write(&script, DOCKER).unwrap();
@@ -67,7 +67,7 @@ fn docker(t: &Scratch) -> Registration {
     fs::create_dir_all(t.0.join(".config/squeal")).unwrap();
     reg
 }
-fn allow(t: &Scratch, enabled: bool) {
+pub(super) fn allow(t: &Scratch, enabled: bool) {
     let root = t.0.join("repo");
     let policy = object! {"allow"=>object!{root.to_str().unwrap()=>object!{"enabled"=>enabled,"targets"=>array!["backend"]}}};
     let file = t.0.join(".config/squeal/containers.json");

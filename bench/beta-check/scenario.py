@@ -1,0 +1,178 @@
+"""Edits, the automatic result, its delivery and the checks on both."""
+from observe import *
+
+def measure(tag, w, mark, saved_at, index):
+    """Recorded, never judged: how long each batch hook took, and what the daemon was doing meanwhile."""
+    runs = store('select id,started_at,ended_at,test_files from runs where worktree_id=? order by started_at', ids[w])
+    activity = EV / 'activity.jsonl'; seen = []
+    if activity.exists():
+        seen = [x for x in map(json.loads, activity.read_text().splitlines()) if x['worktree'] == ids[w]]
+    rows = []
+    for (at, kind, text), (start, took) in zip(heard[w][mark:], spent[w][mark:]):
+        if not kind.startswith('PostToolBatch'):
+            continue
+        end = start + took * 1000
+        on = [(x[0].split('-')[-1], len(json.loads(x[3])), CLI_REF in x[3]) for x in runs if x[1] < end and (x[2] or end + 1) > start]
+        before = [x for x in seen if x['at'] <= start][-1:]; during = [x for x in seen if start < x['at'] <= end + 500]
+        moved = [k for k in ('files', 'keys', 'observed') if len({x[k] for x in before + during}) > 1]
+        rows.append(dict(start=round(start), took=round(took, 3), cut=took >= LIMIT - .01, said=bool(text), told=bool(heads(text, w)[index]),
+                         runs=on, cli_ref=any(x[2] for x in on), pending=(before or [{}])[0].get('pending'), unkeyed=(before or [{}])[0].get('unkeyed'), moved=moved))
+    with open(EV / 'measured.jsonl', 'a') as f:
+        for x in rows:
+            f.write(json.dumps(dict(tag=tag, worktree=w.name, **x)) + '\n')
+    told = next((x for x in rows if x['told']), None); times = sorted(x['took'] for x in rows)
+    split = {name: (len(g), sum(x['cut'] for x in g)) for name, g in
+             {'cli-references running': [x for x in rows if x['cli_ref']], 'another run active': [x for x in rows if x['runs'] and not x['cli_ref']],
+              'no run active': [x for x in rows if not x['runs']], 'keys or inputs changed': [x for x in rows if x['moved']]}.items()}
+    late = f"{(told['start'] / 1000 + told['took'] - saved_at / 1000):.1f}s after the saved result, batch {rows.index(told) + 1}" if told and saved_at else 'not told by a batch'
+    record(f'{tag} batch hooks', 'MEASURED', 0, f'told {late}; {len(rows)} batches {times[0]:.2f}/{times[len(times) // 2]:.2f}/{times[-1]:.2f}s min/median/max; '
+           f'(batches, cut at {LIMIT}s) {split}; listed {sum(listing(w).values())}')
+
+class Watch:
+    """Samples one worktree's store and logs each change."""
+    def __init__(s, w, since, t):
+        s.w, s.since, s.t, s.last, s.shown, s.listed, s.awake, s.still = w, since, t, None, 0, None, None, now()
+    def look(s):
+        x = sample(s.w, s.since); at = now() - s.t
+        if x['files'] and s.listed is None:
+            s.listed = at; log(s.w.name, f'+{at:.1f} listed', listing(s.w))
+        if 'awake' in x['remote'] and s.awake is None:
+            s.awake = at
+        if x != s.last:
+            s.still = now()
+        if x != s.last or now() - s.shown > 30:
+            log(s.w.name, f'+{at:.1f}', x); s.last, s.shown = x, now()
+        return x
+    def result(s, limit):
+        """Wait for a run's result of the edited test. No manual run, no wait command."""
+        while True:
+            x = s.look(); r = target(s.w, s.since)
+            if r:
+                log(s.w.name, f'+{now() - s.t:.1f} result {r[-1][0]} key {r[-1][1][:12]} run {r[-1][2][-8:]}')
+                return r
+            if now() - s.t > limit:
+                raise Product(f'no result of the edited test after {limit}s, last sample {x}')
+            idle = x['files'] and not x['pending'] and not x['open'] and 'awake' in x['remote']
+            if idle and now() - s.still > 180:
+                raise Product(f'nothing pending for 180s and no result of the edited test, last sample {x}')
+            sleep(.5)
+    def settle(s, limit=900, quiet=15, work=lambda: None):
+        """Wait until nothing is pending or running for `quiet` seconds."""
+        end = now() + limit; since = None
+        while True:
+            work(); x = s.look()
+            if x['pending'] or x['open']:
+                since = None
+            else:
+                since = since or now()
+                if now() - since >= quiet:
+                    return True
+            if now() > end:
+                log(s.w.name, 'not settled after', limit, 's'); return False
+            sleep(.5)
+
+def change(w, broken, stable):
+    good, bad = edits[w.name, stable]; old, new = (good, bad) if broken else (bad, good)
+    p = w / files[w]; before = p.read_text()
+    if before.count(old) != 1:
+        raise RuntimeError(f'{old} occurs {before.count(old)} times in {files[w]}')
+    after = before.replace(old, new)
+    if stable and not broken:       # new bytes, so that the stable must run it and cannot reuse a saved pass
+        after = after + '// stable fix\n' if w == A else after.replace("'Fix And Review'", "'Fix and Review'")
+        if after == original[w]:
+            raise RuntimeError('the stable fix would have a known key')
+    elif not broken and after != original[w]:
+        raise RuntimeError('the fix does not restore the file')
+    event(w, 'PreToolUse', old=old, new=new)
+    since = int(time.time() * 1000); t = now(); p.write_text(after)
+    log(w.name, 'EDIT', files[w], old, '=>', new)
+    event(w, 'PostToolBatch', 'Edit', old=old, new=new)
+    return since, t
+
+def scenario(tag, w, broken, stable=False, handoff=None, limit=900, batches=1):
+    """One edit: automatic result, delivery exactly once to the right session, no repeats."""
+    other = B if w == A else A; word = 'fail' if broken else 'pass'; mark = {x: len(heard[x]) for x in (A, B)}
+    names = {k: f'{tag} {v}' for k, v in dict(edit='edit accepted', run=f'automatic run: {word}', guest='ran on the private guest',
+                                              once=f'{word} reported once', other='other session silent', clean='no other failure').items()}
+    with step(names['edit']):
+        since, t = change(w, broken, stable)
+    if not passed(names['edit']):
+        for k in ('run', 'guest', 'once', 'other', 'clean'):
+            skip(names[k], 'the edit did not happen')
+        return None
+    if handoff:
+        handoff(t)
+    watch = Watch(w, since, t); r = None
+    with step(names['run']) as note:
+        r = watch.result(limit); outcome, key, rid, at, errors = r[-1]
+        note.append(f'result {(at - since) / 1000:.1f}s after the edit, listed {watch.listed and round(watch.listed, 1)}, awake {watch.awake and round(watch.awake, 1)}')
+        check(outcome == word, f'result is {outcome}, expected {word}')
+        if broken:
+            want = [x.strip("'()").split("'")[-1] for x in edits[w.name, stable]]
+            check(all(x in (errors or '') for x in want), f'the failure text does not name {want}')
+        check(any(rid[-8:] == q[0] for q in selected(w, since).get((projects[w], files[w]), [])), 'the run journal does not name the file for this run')
+    if r:
+        with step(names['guest']) as note:
+            mid = lease(w)
+            if broken:
+                made = json.loads(meta('failed-run-remotes') or '{}').get(r[-1][2], {})
+                check(any(k.endswith(files[w]) and v == mid for k, v in made.items()), 'the failing run is not recorded as run on that guest')
+            text = sq(w, 'status', '--full')
+            note.append('status --full names ' + str([x for x in ('awake', 'planning remote', 'remote-key', 'v' + NODE) if x in text]))
+    else:
+        skip(names['guest'], 'no result')
+    index = 0 if broken else 1
+    def told(x=w):
+        return sum(heads(text, w)[index] for _, _, text in heard[x][mark[x]:])
+    if not r:
+        skip(names['once'], 'no result to report')
+    else:
+        with step(names['once']) as note:
+            polls = 0
+            while polls < batches or not told() and polls < 12:       # an agent keeps working: later batches count
+                event(w, 'PostToolBatch'); polls += 1
+                if not told() or polls < batches:
+                    sleep(3)
+            for _ in range(3):
+                event(w, 'PostToolBatch'); sleep(1)
+            event(other, 'PostToolBatch')
+            last = [now()]
+            def work():                                # still untold: keep sending a batch every 5s, so the delay is measured
+                if not told() and now() - last[0] > 5:
+                    event(w, 'PostToolBatch'); last[0] = now()
+            settled = watch.settle(work=work); end = now() - t
+            for _ in range(2):
+                event(w, 'PostToolBatch'); sleep(1)
+            event(other, 'PostToolBatch')
+            new = heard[w][mark[w]:]
+            when = [(n, round(at - t, 1), kind) for n, (at, kind, text) in enumerate(new) if heads(text, w)[index]]
+            wrong = sum(heads(text, w)[1 - index] for _, _, text in new)
+            note.append(f'told {told()} times {when} of {len(new)} hooks, result saved at {(r[-1][3] - since) / 1000:.1f}s; settled {settled} at {end:.1f}s')
+            check(told() == 1, f'{word} reported {told()} times'); check(not wrong, 'the opposite outcome was reported too')
+            if not broken:
+                check(sum(x.count('FAIL -> PASS') for _, _, x in new) == 1, 'FAIL -> PASS is not reported once')
+    measure(tag, w, mark[w], r[-1][3] if r else None, index)
+    with step(names['other']):
+        said = [text for _, _, text in heard[other][mark[other]:] if titles[w] in text or files[w] in text]
+        check(not said, f'{other.name} got {len(said)} messages that name the edit in {w.name}')
+    with step(names['clean']):
+        bad = store("select c.test_path,c.full_name,k.outcome from known_states k join checks c on c.id=k.check_id where k.worktree_id=? and k.validity='current' and k.outcome='fail' and c.kind='test' and not (c.test_path=? and instr(c.full_name,?)>0)", ids[w], files[w], titles[w])
+        check(not bad, f'{len(bad)} other current failures: {bad[:8]}')
+    p = sq(w, 'status', '--json', files[w], expect=None)       # no wait: 3 (no answer yet) is allowed
+    with step(f'{tag} status without a wait'):
+        check(p.returncode in (int(broken), 3), f'exit {p.returncode}')
+    log(w.name, 'status without a wait rc', p.returncode)
+    log(w.name, 'transitions', store("select t.kind,t.revision from transitions t join checks c on c.id=t.check_id where t.worktree_id=? and c.test_path=? and t.at>=?", ids[w], files[w], since))
+    return since
+
+def cli_reference(tag, w):
+    with step(f'{tag} cli-references.test.ts has a saved current result') as note:
+        runs = selected(w).get(('server', CLI_REF), []); key, pending = key_of(w, 'server', CLI_REF); mine, older = saved(w, 'server', CLI_REF)
+        valid = store("select k.validity,k.outcome,count(*) from known_states k join checks c on c.id=k.check_id where k.worktree_id=? and c.test_path=? group by 1,2", ids[w], CLI_REF)
+        note.append(f'key {(key or "none")[:12]} pending {pending} saved {mine} older {older} states {valid} runs {runs}')
+        check(runs, 'no run selected it'); check(mine, 'selected but no result saved')
+        check(set(mine) <= {'pass', 'skip'} and any(v == 'current' for v, _, _ in valid), 'the saved result is not a current pass')
+def no_unsaved(tag, w, since=0, required=True):
+    with step(f'{tag} every file a run selected has a saved result', required):
+        bad = unsaved(w, since)
+        check(not bad, f'{len(bad)} without a result: ' + ', '.join(x.split(' key ')[0] for x in bad))

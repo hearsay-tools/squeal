@@ -12,17 +12,40 @@ use crate::{
 };
 use rusqlite::{Transaction, params};
 use squeal_engine::assembly::{Claimed, Handover};
-use squeal_store::repos::TestFileRef;
-use std::io;
+use squeal_store::repos::{HEARTBEAT_GRACE_INTERVALS, TestFileRef};
+use std::{
+    io,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
-/// This worktree's rows left `queued`, at any key or none. A NULL key
-/// proves no identity, freshness or claim; the engine resolves each file.
+/// This worktree's rows left `queued`, at any key or none, and its dead
+/// `running` claims (011 C4: "queued or running"; 032-397 S2, 453). A NULL
+/// key proves no identity, freshness or claim; the engine resolves each file.
+///
+/// Only this root's clone claims its rows, and registration fenced its
+/// writer before this snapshot: a `running` row here is a kill's leftover.
+/// A legacy daemon of this worktree may still own its claims unless its
+/// recorded heartbeat proves it gone: older than its positive interval's
+/// grace by a readable clock (the STRICT columns hold only integers or
+/// NULL). A fresh, missing or future heartbeat, a missing or non-positive
+/// interval, or no clock keeps the claim: never a duplicate run. That check is defensive only (ADR 0006 decision 6 rejects
+/// live TS and Rust writers on one store): this start's Revision withdrawal
+/// (404) and inventory can still rewrite such a row. Other worktrees' rows
+/// are never read.
 pub(super) fn load(tx: &Transaction<'_>, root: &str) -> rusqlite::Result<Vec<TestFileRef>> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok());
     let mut stmt = tx.prepare(
-        "SELECT project,path FROM test_file_keys
-         WHERE worktree_id=? AND pending='queued' ORDER BY project,path",
+        "SELECT project,path FROM test_file_keys WHERE worktree_id=?1
+         AND (pending='queued' OR (pending='running' AND NOT EXISTS (
+            SELECT 1 FROM worktrees w WHERE w.id=?1 AND w.daemon_socket IS NOT NULL
+            AND NOT coalesce(w.daemon_heartbeat_interval_ms>0
+                AND ?2-w.daemon_heartbeat_at>w.daemon_heartbeat_interval_ms*?3, 0))))
+         ORDER BY project,path",
     )?;
-    stmt.query_map([root], |r| {
+    stmt.query_map(params![root, now, HEARTBEAT_GRACE_INTERVALS], |r| {
         Ok(TestFileRef::new(
             r.get_ref(0)?.as_str()?,
             r.get_ref(1)?.as_str()?,

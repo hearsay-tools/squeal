@@ -71,19 +71,47 @@ fn each_observed_directory_needs_both_ends_of_the_listing_barrier() {
     let mut t = Fixture::new();
     t.add("a", &[]);
     t.write("dir/existing", "x");
-    let seen = report(array!["dir", ""], array![], array![]);
+    std::fs::create_dir(t.env.root().join("dir/sub")).unwrap();
+    t.write("dir/sub/below", "x");
+    // The key learns three flat reads. Whoever reported them is not asked.
+    let seen = report(array!["dir", "dir/sub", ""], array![], array![]);
     t.keying.learn(&mut t.ledger, &seen).unwrap();
     t.pass();
     assert_eq!(run(&mut t, &seen, "both"), Decision::Accepted);
     for proof in ["not selected", "not rechecked", "no pass"] {
         assert_eq!(run(&mut t, &seen, proof), Decision::Unstable, "{proof}");
     }
+    let recursive = report(array!["dir"], array!["dir"], array![]);
+    t.keying.learn(&mut t.ledger, &recursive).unwrap();
+    t.index();
+    assert_eq!(run(&mut t, &recursive, "both"), Decision::Accepted);
+    for proof in ["not selected", "not rechecked", "no pass"] {
+        assert_eq!(run(&mut t, &recursive, proof), Decision::Unstable);
+    }
     for unsupported in [
         report(array!["dir", "other"], array![], array![]),
-        report(array!["dir"], array!["dir"], array![]),
         report(array!["dir"], array![], array!["a"]),
     ] {
         assert_eq!(run(&mut t, &unsupported, "both"), Decision::Unstable);
     }
-    assert_eq!(run(&mut t, &seen, "reverted"), Decision::Stale);
+    for moved in [&seen, &recursive] {
+        assert_eq!(run(&mut t, moved, "reverted"), Decision::Stale);
+    }
+}
+
+#[test]
+fn a_recursive_read_needs_each_directory_below_it_in_the_key() {
+    let mut t = Fixture::new();
+    t.add("a", &[]);
+    std::fs::create_dir_all(t.env.root().join("dir/sub")).unwrap();
+    t.write("dir/sub/below", "x");
+    let flat = report(array!["dir"], array![], array![]);
+    t.keying.learn(&mut t.ledger, &flat).unwrap();
+    t.pass();
+    assert_eq!(run(&mut t, &flat, "both"), Decision::Accepted);
+    let recursive = report(array!["dir"], array!["dir"], array![]);
+    assert_eq!(run(&mut t, &recursive, "both"), Decision::Unstable);
+    t.keying.learn(&mut t.ledger, &recursive).unwrap();
+    t.pass();
+    assert_eq!(run(&mut t, &recursive, "both"), Decision::Accepted);
 }

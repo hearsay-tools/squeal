@@ -337,11 +337,13 @@ impl WorktreeEngine {
         let rev = batch.pass.revision();
         let changed = batch.changed();
         if batch.withdraws(&self.ledger) {
+            self.regrown = false;
             self.note_withdrawal()?;
         }
         let numbered = rev.number().is_some();
         if numbered {
             self.scheduler.note_revision(self.now);
+            self.note_remote_edit(rev);
             self.changed.extend(rev.changes().iter().map(|c| c.path));
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;

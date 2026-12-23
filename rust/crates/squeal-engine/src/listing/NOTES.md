@@ -75,7 +75,8 @@
   stat for files and links only. Hash and re-stat unsettled, changed and
   unverified inputs; never publish an unstable read.
 - Every named directory is re-read on every pass, including ignored entries
-  on disk. A recursive expansion uses accepted membership. Per-directory
+  on disk. A module glob's expansion (`below`) uses accepted membership: it
+  can only match files. Per-directory
   limit: 2,000,000 entries. The view keeps only identity and digests, not
   names or serialized trees. Ordinary local filesystem calls do not have a
   wall-clock guarantee. There is no atomic git/filesystem snapshot: observe
@@ -90,3 +91,30 @@
   and ledger staging, close all cached parents. Verify their stamps through
   fresh no-follow descent after staging. Listed reads need only the current
   and next parent; only ordinary link resolution needs a stack for `..`.
+
+## Recursive reads (032-530)
+
+A runtime recursive read lists empty directories and ones with ignored files
+only. No ledger file names them, so `below` is not a proof for it.
+`listing.follow(dir)` registers its root. Each full pass follows it on disk
+in the walk that reads the views (`trees.rs`), one read per directory however
+many roots and names reach it. `reached` gives the directories the last pass
+found, `whole` whether that is all of them.
+
+- They belong to that pass only. A scratch directory that is gone leaves no
+  name, extra or shared observation behind.
+- A child made after its parent was read is not in the pass. The parent's
+  identity then differs at the next read, so a run selected on it is barred.
+- A tree is not whole, and its results are refused, with a link to a
+  directory (Node lists through it), a nested checkout, a directory that
+  cannot be read, a raw name, a `node_modules` or `.git` directory, or more
+  than `LIMIT` directories. The test is then keyed as partial, which no saved
+  result has: the same names can stand for a file or a nested checkout, and
+  another version may have saved a pass for them. A link to a file or to
+  nothing is a plain entry.
+- `node_modules` and `.git` are not followed: the recorder does not report
+  them, and they are large or change with every git command. The install keys
+  neither a directory made in them by hand nor one in a fixture's own.
+- Cost, 2,471 test files on 8 vCPUs, a recursive read of the root: none for
+  2,500 directories with tracked files, 60 ms a pass for 2,500 ignored ones,
+  0.35 s for 17,000. `full_pass_cost_with_a_recursive_read_of_the_root`.

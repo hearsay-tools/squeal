@@ -2,7 +2,7 @@ use super::{env, executable, fake_ssh};
 use squeal_remote::{provider::SshTarget, providers::agent37::bootstrap::ensure_node};
 use std::{fs, os::unix::fs::symlink};
 #[test]
-fn node_profile_links_only_present_binaries_and_enables_corepack_if_installed() {
+fn node_profile_links_only_present_binaries_and_enables_only_yarn() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     fake_ssh(root);
@@ -26,16 +26,33 @@ fn node_profile_links_only_present_binaries_and_enables_corepack_if_installed() 
         assert_eq!(fs::read_link(links.join(tool)).unwrap(), bin.join(tool));
     }
     assert!(!links.join("corepack").is_symlink());
-    executable(&bin.join("corepack"), r#"echo "$*" > "$HOME/enabled""#);
+    executable(
+        &bin.join("corepack"),
+        include_str!("../../../../../../test/contracts/remote-bootstrap/corepack.sh"),
+    );
     provision();
     assert_eq!(
         fs::read_link(links.join("corepack")).unwrap(),
         bin.join("corepack")
     );
     assert_eq!(
-        fs::read_to_string(home.join("enabled")).unwrap().trim(),
-        format!("enable --install-directory {}", links.display())
+        fs::read_to_string(home.join("enabled")).unwrap(),
+        format!("enable\n--install-directory\n{}\nyarn\n", links.display())
     );
+    for name in ["yarn", "yarnpkg"] {
+        assert_eq!(
+            fs::read_link(links.join(name)).unwrap(),
+            std::path::Path::new("/usr/bin/true")
+        );
+    }
+    for name in ["pnpm", "pnpx"] {
+        assert!(!links.join(name).exists() && !links.join(name).is_symlink());
+    }
+    let pnpm = home.join("my-pnpm");
+    executable(&pnpm, "echo custom");
+    symlink(&pnpm, links.join("pnpm")).unwrap();
+    provision();
+    assert_eq!(fs::read_link(links.join("pnpm")).unwrap(), pnpm);
     assert_eq!(
         fs::read_to_string(home.join(".profile"))
             .unwrap()

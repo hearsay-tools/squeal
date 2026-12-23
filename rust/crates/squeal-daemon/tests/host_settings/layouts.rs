@@ -54,14 +54,7 @@ fn an_unusable_layout_names_the_common_dir_without_blocking() {
     let s = l.submodule_linked();
     let config = s.common.join("config");
     std::fs::remove_file(&config).unwrap();
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        &config,
-        rustix::fs::FileType::Fifo,
-        rustix::fs::Mode::from_raw_mode(0o600),
-        0,
-    )
-    .unwrap();
+    fifo(&config);
     assert_eq!(
         repository_root(&s.root, &s.common),
         s.common,

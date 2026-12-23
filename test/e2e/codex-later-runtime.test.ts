@@ -40,7 +40,12 @@ describe.skipIf(!CODEX_AVAILABLE)("ordinary later Codex runtime release (002-39)
       const before = tree(fixed);
       const pkgPath = join(scratch, "package.json");
       const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { version: string };
-      const later = pkg.version.replace(/\d+$/, (patch) => String(Number(patch) + 1));
+      // The next plain release after the committed Codex runtime: on a native prerelease root
+      // the runtime stays stable (032-440), and a later runtime is a plain release.
+      const runtimeNow = JSON.parse(
+        readFileSync(join(scratch, "plugins/codex-runtime/runtime.json"), "utf8"),
+      ) as { version: string };
+      const later = runtimeNow.version.replace(/\d+$/, (patch) => String(Number(patch) + 1));
       const installer = join(scratch, "install.sh");
       const script = readFileSync(installer, "utf8");
       expect(script).toContain(`SQUEAL_VERSION=${pkg.version}\n`);

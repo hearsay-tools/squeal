@@ -154,6 +154,8 @@ pub struct WorktreeEngine {
     watch: Watch,
     deferred: Option<squeal_watch::Batch>,
     reconciling: bool,
+    /// The next scan follows only new runtime inputs, not doubt about the graph.
+    regrown: bool,
     listing: Listing,
     ledger: Ledger,
     keying: Keying,
@@ -259,6 +261,7 @@ impl WorktreeEngine {
             watch,
             deferred: None,
             reconciling: true,
+            regrown: false,
             listing,
             ledger,
             keying,
@@ -309,6 +312,7 @@ impl WorktreeEngine {
             self.state = State::Dirty;
         }
         self.reconciling = true;
+        self.regrown = false;
         self.watch.request_reconcile();
     }
     fn held(&self) -> bool {

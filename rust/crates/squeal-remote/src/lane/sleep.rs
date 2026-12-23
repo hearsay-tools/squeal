@@ -18,14 +18,27 @@ impl Lane {
         self.shutdown(true)
     }
     pub(crate) fn shutdown(&self, local: bool) -> Result<()> {
+        let before = std::time::Instant::now();
         if self.closed.swap(true, Release) {
             return Ok(());
         }
         let mut s = self.state.lock().unwrap();
+        let idle = local && s.session.is_some() && self.occupied(&s).is_none();
         let host = s.session.take().or_else(|| s.comparing.take());
         s.report = LaneReport::new(LaneState::NotConnected);
         drop(s);
-        let result = host.map_or(Ok(()), |h| h.close());
+        let result = host.map_or(Ok(()), |mut h| {
+            // Only the last owner of an idle, published session can retire
+            // an earlier exit. Never reinterpret a shared or cached close.
+            if idle
+                && let Some(session) = Arc::get_mut(&mut h)
+                && session.closed.get().is_none()
+            {
+                session.host.retire(before)
+            } else {
+                h.close()
+            }
+        });
         let s = self.state.lock().unwrap();
         drop(
             self.changed

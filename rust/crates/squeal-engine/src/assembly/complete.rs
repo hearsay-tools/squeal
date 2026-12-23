@@ -206,7 +206,7 @@ impl WorktreeEngine {
             self.pass = Some(check);
             return self.submit();
         }
-        self.finish(at)
+        self.finish_after(at, true)
     }
 
     /// A writer ack may have taken arbitrarily long. Do not spend the discovery

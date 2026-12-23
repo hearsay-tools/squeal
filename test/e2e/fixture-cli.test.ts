@@ -18,9 +18,19 @@ const versionIn = (path: string) =>
 const RELEASE = versionIn("package.json");
 const SEED = versionIn("plugins/codex/seed/runtime.json");
 
+/** The stable Codex runtime the native 0.2.0-beta.N line keeps, as shipped in squeal--v0.1.812 (032-440). */
+const STABLE_CODEX_RUNTIME = "0.1.812";
+const NATIVE_PRERELEASE = /^0\.2\.0-beta\.(?:0|[1-9]\d*)$/;
+/**
+ * The Codex runtime of the release under test (032-447): the root version on a
+ * plain release, and on a native prerelease the stable one, anchored to this
+ * literal rather than read back from the generated runtime tree.
+ */
+const CODEX_RELEASE = NATIVE_PRERELEASE.test(RELEASE) ? STABLE_CODEX_RUNTIME : RELEASE;
+
 /** The runtimes a fixture of `plugin` runs: the release under test, and on request Codex's seed. */
 const runtimes = (plugin: Plugin) => [
-  { seed: false, version: RELEASE },
+  { seed: false, version: plugin.name === "codex" ? CODEX_RELEASE : RELEASE },
   ...(plugin.name === "codex" ? [{ seed: true, version: SEED }] : []),
 ];
 

@@ -60,7 +60,7 @@ fn idle_loss_notifies_without_polling_or_submitting() {
     let (host, notes) = launch(&mut r, "", true);
     assert_note(&notes, EXIT);
     assert_crash(run(&host, &r), EXIT);
-    drop(host);
+    assert_eq!(host.close().unwrap_err().to_string(), EXIT);
     assert_eq!(notes.try_iter().count(), 0);
 }
 

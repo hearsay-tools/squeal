@@ -104,14 +104,17 @@ pub(in crate::keying) fn build(
             .map(|p| inputs.id(p))
             .collect::<io::Result<Vec<_>>>()?;
         let mut attempt = next.project(memo, &project, &shared, &inputs)?;
-        for file in files {
+        for mut file in files {
+            let mut trees = std::mem::take(&mut file.trees);
+            trees.retain(|&dir| listing.whole(dir));
+            let unproven = file.partial.then(partial);
             let id = inputs.id(&file.closure.test_file.path)?;
             let dependencies = keys
                 .as_mut()
                 .map(|k| k.of(file.closure.packages.as_ref()))
                 .unwrap_or_default();
             let test = &file.closure.test_file;
-            let entry = inputs.cached_file(
+            let mut entry = inputs.cached_file(
                 &source,
                 file,
                 (&project, &shared),
@@ -119,6 +122,7 @@ pub(in crate::keying) fn build(
                 &mut hashes,
                 others.is_none().then_some(&mut attempt),
             )?;
+            entry.trees = trees;
             if let Some(other) = others.as_deref_mut().and_then(|m| m.get_mut(test))
                 && super::super::Identity::container(
                     &other.actual.node_version,
@@ -138,7 +142,8 @@ pub(in crate::keying) fn build(
                 let segments = entry
                     .closure_paths(ledger)?
                     .iter()
-                    .map(|p| Ok(encode_segment(p, inputs.hash(p)?.as_deref())))
+                    .map(|p| Ok(encode_segment(p, inputs.segment(p)?.as_deref())))
+                    .chain(unproven.map(Ok))
                     .collect::<io::Result<Vec<_>>>()?;
                 other.key = Some(key_from_segments(
                     &env.hash,

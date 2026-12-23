@@ -49,8 +49,11 @@ function setup(corepack: boolean) {
   script(join(bin, "node"), [`echo v${VERSION}`]);
   script(join(bin, "npm"), ["exit 0"]);
   script(join(bin, "npx"), ["exit 0"]);
-  const enabled = join(dir, "corepack-calls");
-  if (corepack) script(join(bin, "corepack"), [`echo "$*" >> ${JSON.stringify(enabled)}`]);
+  const enabled = join(ssh.home, "enabled");
+  if (corepack) {
+    const fixture = new URL("../../../contracts/remote-bootstrap/corepack.sh", import.meta.url);
+    script(join(bin, "corepack"), [readFileSync(fixture, "utf8")]);
+  }
   const old = join(dir, "old-node");
   script(old, ["echo v1.0.0"]);
   const target: SshTarget = {
@@ -61,7 +64,7 @@ function setup(corepack: boolean) {
   return { ssh, bin, enabled, old, target, links };
 }
 
-describe("the Agent37 Node bootstrap without corepack (row 026-22)", { timeout: 30_000 }, () => {
+describe("the Agent37 Node bootstrap (row 026-22)", { timeout: 30_000 }, () => {
   it("links only the binaries Node has and leaves no dangling corepack link", async () => {
     const s = setup(false);
     // An earlier bootstrap linked corepack unconditionally: that link dangles now.
@@ -77,11 +80,27 @@ describe("the Agent37 Node bootstrap without corepack (row 026-22)", { timeout: 
     expect(readFileSync(join(s.ssh.home, ".profile"), "utf8")).toContain("# squeal-node");
   });
 
-  it("links corepack and enables it when Node has it", async () => {
+  it("enables only Yarn, leaving pnpm to the tree host or the existing PATH", async () => {
     const s = setup(true);
     await ensureNode(s.target, s.old, `v${VERSION}`, 20_000);
     expect(readlinkSync(join(s.links, "corepack"))).toBe(join(s.bin, "corepack"));
-    expect(readFileSync(s.enabled, "utf8").trim()).toBe(`enable --install-directory ${s.links}`);
+    expect(readFileSync(s.enabled, "utf8")).toBe(`enable\n--install-directory\n${s.links}\nyarn\n`);
+    for (const name of ["yarn", "yarnpkg"]) {
+      expect(readlinkSync(join(s.links, name))).toBe("/usr/bin/true");
+    }
+    for (const name of ["pnpm", "pnpx"]) {
+      expect(() => lstatSync(join(s.links, name))).toThrow(/ENOENT/);
+    }
+  });
+
+  it("keeps an existing pnpm link on the login PATH", async () => {
+    const s = setup(true);
+    mkdirSync(s.links, { recursive: true });
+    const pnpm = join(s.ssh.home, "my-pnpm");
+    script(pnpm, ["echo custom"]);
+    symlinkSync(pnpm, join(s.links, "pnpm"));
+    await ensureNode(s.target, s.old, `v${VERSION}`, 20_000);
+    expect(readlinkSync(join(s.links, "pnpm"))).toBe(pnpm);
   });
 });
 

@@ -6,27 +6,29 @@
 //! `pending` so the pass sees its cut change under it. Every call is
 //! logged with its timing and the reply the CLI saw, which the tests print
 //! when they fail (macOS CI has no other per-pass timing).
+mod transport;
 use super::Repo;
+use squeal_json::parse;
 use std::{
-    fs,
-    io::{Read, Write},
-    net::Shutdown,
+    fs, io,
     os::unix::{
         fs::{DirBuilderExt, PermissionsExt},
-        net::{UnixListener, UnixStream},
+        net::UnixListener,
     },
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
+        mpsc,
     },
-    thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// Request tags (`squeal_daemon::socket::message`).
 pub(super) const STATUS: u8 = 2;
 pub(super) const REFRESH: u8 = 4;
+const STATS: u8 = 7;
 pub(super) const CHECKPOINT: u8 = 14;
 
 /// One request as the relay saw it. `at` and `took` count from the relay's
@@ -43,13 +45,29 @@ pub(super) struct Call {
     /// The reply frame's JSON as the CLI saw it, logged before the CLI could
     /// read it; empty when no reply arrived.
     pub reply: String,
-    /// The rule marked this reply as moved.
+    pub forwarded: bool,
+    /// Only after the entire reply has been written to the CLI.
+    pub written: bool,
+    /// A changed proof was written, not merely requested.
     pub moved: bool,
     /// 1 for a pass's own before checkpoint, 2 for its proof, else 0.
     pub checkpoint: usize,
 }
 
 impl Call {
+    /// Absolute Unix deadline in the request envelope (socket/message.rs).
+    fn expired(&self) -> bool {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        parse(&self.body).is_ok_and(|v| {
+            v[4].as_i64()
+                .is_some_and(|end| now.as_millis() >= end as u128)
+        })
+    }
+
+    pub fn success(&self) -> bool {
+        self.written && parse(&self.reply).is_ok_and(|v| v[2].as_bool() == Some(true))
+    }
+
     /// A pass's own before or proof checkpoint (no files), not a reader query.
     pub fn plain_checkpoint(&self) -> bool {
         self.tag == CHECKPOINT && self.body.ends_with(",[]]]")
@@ -75,12 +93,63 @@ pub(super) type Rule = dyn Fn(&Seen) -> bool + Send + Sync;
 /// The pass the CLI is in: its call's arrival and plain checkpoints since.
 type Pass = Mutex<(Duration, usize)>;
 
+#[derive(Default)]
+struct Log {
+    calls: Mutex<Vec<Call>>,
+    error: OnceLock<String>,
+}
+
+impl Log {
+    fn record<T>(&self, stage: &str, result: io::Result<T>) -> io::Result<T> {
+        result.inspect_err(|e| {
+            self.error.get_or_init(|| format!("{stage}: {e}"));
+        })
+    }
+
+    fn request(&self, frame: &[u8], started: Instant, rule: &Rule, pass: &Pass) -> (usize, bool) {
+        let (tag, at) = (frame[4], started.elapsed());
+        let body = String::from_utf8_lossy(&frame[5..]).into_owned();
+        let (call, checkpoint) = {
+            let mut p = pass.lock().unwrap();
+            if tag == STATUS || tag == REFRESH {
+                *p = (at, 0);
+            }
+            let plain = tag == CHECKPOINT && body.ends_with(",[]]]");
+            if plain {
+                p.1 += 1;
+            }
+            (p.0, if plain && p.1 <= 2 { p.1 } else { 0 })
+        };
+        let index = {
+            let mut calls = self.calls.lock().unwrap();
+            calls.push(Call {
+                tag,
+                body,
+                at,
+                took: None,
+                reply: String::new(),
+                forwarded: false,
+                written: false,
+                moved: false,
+                checkpoint,
+            });
+            calls.len() - 1
+        };
+        let flip = rule(&Seen {
+            tag,
+            pass: call,
+            checkpoint,
+        });
+        (index, flip)
+    }
+}
+
 pub(super) struct Relay {
     runtime: tempfile::TempDir,
     started: Instant,
-    log: Arc<Mutex<Vec<Call>>>,
+    log: Arc<Log>,
     stop: Arc<AtomicBool>,
-    accept: Option<JoinHandle<()>>,
+    drained: mpsc::Receiver<()>,
 }
 
 impl Relay {
@@ -94,33 +163,45 @@ impl Relay {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         listener.set_nonblocking(true).unwrap();
         let started = Instant::now();
-        let log = Arc::new(Mutex::new(vec![]));
+        let log = Arc::new(Log::default());
         let stop = Arc::new(AtomicBool::new(false));
-        let rule: Arc<Rule> = Arc::new(rule);
-        let pass: Arc<Pass> = Arc::default();
-        let accept = {
+        let (done, drained) = mpsc::channel();
+        {
             let (log, stop) = (log.clone(), stop.clone());
             thread::spawn(move || {
-                while !stop.load(Ordering::Relaxed) {
-                    match listener.accept() {
-                        Ok((client, _)) => {
-                            let (real, log, rule) = (real.clone(), log.clone(), rule.clone());
-                            let pass = pass.clone();
-                            thread::spawn(move || {
-                                relay(client, &real, started, &*rule, &log, &pass)
-                            });
+                let pass = Pass::default();
+                thread::scope(|scope| {
+                    loop {
+                        match listener.accept() {
+                            Ok((client, _)) => {
+                                scope.spawn(|| {
+                                    let _ = transport::relay(
+                                        client, &real, started, &rule, &log, &pass,
+                                    );
+                                });
+                            }
+                            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                                if stop.load(Ordering::Acquire) {
+                                    break;
+                                }
+                                thread::sleep(Duration::from_millis(1));
+                            }
+                            Err(e) => {
+                                let _ = log.record::<()>("accept", Err(e));
+                                break;
+                            }
                         }
-                        Err(_) => thread::sleep(Duration::from_millis(1)),
                     }
-                }
-            })
-        };
+                });
+                let _ = done.send(());
+            });
+        }
         Self {
             runtime,
             started,
             log,
             stop,
-            accept: Some(accept),
+            drained,
         }
     }
 
@@ -132,15 +213,42 @@ impl Relay {
         self.started.elapsed()
     }
 
+    /// After reaping the CLI, drain queued accepts and both halves of
+    /// every connection before inspecting the final writes and errors.
+    pub fn drain(&self) {
+        self.stop.store(true, Ordering::Release);
+        self.drained
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap_or_else(|e| {
+                panic!("relay did not drain ({e}): {:?}", self.log.error.get());
+            });
+    }
+
     pub fn calls(&self) -> Vec<Call> {
-        let mut calls = self.log.lock().unwrap().clone();
+        let mut calls = self.log.calls.lock().unwrap().clone();
         calls.sort_by_key(|c| c.at);
         calls
     }
 
+    /// Full Refresh can wait behind a running local test until its packet
+    /// expires. A timeout still needs a real Stats reply and forwarded Refresh.
+    pub fn assert_exercised(&self, why: &str) {
+        let calls = self.calls();
+        assert!(self.log.error.get().is_none(), "relay failed: {why}");
+        assert!(
+            calls.iter().any(|c| c.tag == STATS && c.success()),
+            "no Stats reply: {why}"
+        );
+        let refresh = calls.iter().rev().find(|c| c.tag == REFRESH);
+        assert!(
+            refresh.is_some_and(|c| c.forwarded && (c.success() || (!c.written && c.expired()))),
+            "no Refresh reply or deadline: {why}"
+        );
+    }
+
     /// One line a call: start, duration, kind, and a short reply.
     pub fn timeline(&self) -> String {
-        let mut out = String::new();
+        let mut out = format!(" first relay error: {:?}", self.log.error.get());
         for c in self.calls() {
             let kind = match c.tag {
                 STATUS => "status",
@@ -148,14 +256,22 @@ impl Relay {
                 CHECKPOINT if c.plain_checkpoint() => "checkpoint",
                 CHECKPOINT => "readers",
                 15 => "explicit",
-                7 => "stats",
+                STATS => "stats",
                 _ => "other",
             };
             let reply: String = c.reply.chars().take(240).collect();
             let took = c
                 .took
                 .map_or("open".into(), |t| format!("{} ms", t.as_millis()));
-            let mark = if c.moved { " MOVED" } else { "" };
+            let mark = if c.moved {
+                " MOVED"
+            } else if c.written {
+                ""
+            } else if c.forwarded && c.expired() {
+                " EXPIRED"
+            } else {
+                " NOT WRITTEN"
+            };
             out.push_str(&format!(
                 "\n  {:>5} ms +{took:>7} {kind:<10}{mark} {reply}",
                 c.at.as_millis()
@@ -167,10 +283,7 @@ impl Relay {
 
 impl Drop for Relay {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(t) = self.accept.take() {
-            let _ = t.join();
-        }
+        self.stop.store(true, Ordering::Release);
     }
 }
 
@@ -190,108 +303,4 @@ fn real_socket(home: &Path) -> PathBuf {
         assert!(Instant::now() < by, "no daemon socket under {home:?}");
         thread::sleep(Duration::from_millis(20));
     }
-}
-
-/// One length-prefixed frame, header included; `None` at EOF.
-fn read_frame(stream: &mut UnixStream) -> Option<Vec<u8>> {
-    let mut frame = vec![0; 4];
-    stream.read_exact(&mut frame).ok()?;
-    let len = u32::from_be_bytes(frame[..4].try_into().ok()?) as usize;
-    frame.resize(4 + len, 0);
-    stream.read_exact(&mut frame[4..]).ok()?;
-    Some(frame)
-}
-
-/// The reply with its first `"pending":` flipped, re-framed.
-fn moved(reply: &[u8]) -> Vec<u8> {
-    let text = String::from_utf8_lossy(&reply[4..]);
-    let text = if text.contains("\"pending\":false") {
-        text.replacen("\"pending\":false", "\"pending\":true", 1)
-    } else {
-        text.replacen("\"pending\":true", "\"pending\":false", 1)
-    };
-    let mut out = (text.len() as u32).to_be_bytes().to_vec();
-    out.extend_from_slice(text.as_bytes());
-    out
-}
-
-/// One connection: the greeting flows back as it arrives, the request waits
-/// for the rule, and the reply is logged before it goes back to the CLI, as
-/// the rule marked it. So once the CLI has read a reply, the log holds it.
-fn relay(
-    mut client: UnixStream,
-    real: &Path,
-    started: Instant,
-    rule: &Rule,
-    log: &Mutex<Vec<Call>>,
-    pass: &Pass,
-) {
-    let Ok(mut up) = UnixStream::connect(real) else {
-        return;
-    };
-    let (mut up_read, mut client_write) = (up.try_clone().unwrap(), client.try_clone().unwrap());
-    // The logged call and its mark, sent before the request goes upstream,
-    // so before its reply.
-    let (mark, marked) = std::sync::mpsc::channel::<(usize, bool)>();
-    thread::scope(|scope| {
-        scope.spawn(move || {
-            let hello = read_frame(&mut up_read)?;
-            client_write.write_all(&hello).ok()?;
-            let (index, flip) = marked.recv().ok()?;
-            let reply = read_frame(&mut up_read)?;
-            let reply = if flip { moved(&reply) } else { reply };
-            {
-                let call = &mut log.lock().unwrap()[index];
-                call.reply = String::from_utf8_lossy(&reply[4..]).into_owned();
-                call.took = Some(started.elapsed() - call.at);
-            }
-            let _ = client_write.write_all(&reply);
-            let _ = client_write.shutdown(Shutdown::Write);
-            Some(())
-        });
-        if let Some(frame) = read_frame(&mut client)
-            && frame.len() > 4
-        {
-            let (tag, at) = (frame[4], started.elapsed());
-            let body = String::from_utf8_lossy(&frame[5..]).into_owned();
-            let (call, checkpoint) = {
-                let mut p = pass.lock().unwrap();
-                if tag == STATUS || tag == REFRESH {
-                    *p = (at, 0);
-                }
-                let plain = tag == CHECKPOINT && body.ends_with(",[]]]");
-                if plain {
-                    p.1 += 1;
-                }
-                (p.0, if plain && p.1 <= 2 { p.1 } else { 0 })
-            };
-            let index = {
-                let mut calls = log.lock().unwrap();
-                calls.push(Call {
-                    tag,
-                    body,
-                    at,
-                    took: None,
-                    reply: String::new(),
-                    moved: false,
-                    checkpoint,
-                });
-                calls.len() - 1
-            };
-            let flip = rule(&Seen {
-                tag,
-                pass: call,
-                checkpoint,
-            });
-            log.lock().unwrap()[index].moved = flip;
-            let _ = mark.send((index, flip));
-            let _ = up.write_all(&frame);
-        }
-        drop(mark);
-        // Keep the request side open until the client leaves: an early EOF
-        // could read as a cancelled call.
-        let mut rest = [0; 4096];
-        while matches!(client.read(&mut rest), Ok(n) if n > 0) {}
-        let _ = up.shutdown(Shutdown::Write);
-    });
 }

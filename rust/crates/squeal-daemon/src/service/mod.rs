@@ -468,6 +468,21 @@ fn serve_layout(
     fs::remove_dir(&service.temp)
 }
 
+/// Test fixture only (feature `dev-harness`, never the shipping CLI): the
+/// inherited scratch daemon of `squeal-dev`, holding after bind, before the
+/// writers, until `after_bind` returns (032-455).
+#[cfg(feature = "dev-harness")]
+pub fn serve_inherited_held(anchor: &Path, after_bind: &dyn Fn()) -> io::Result<()> {
+    serve_layout(
+        Scratch::open(anchor)?,
+        anchor,
+        true,
+        QUIET_AFTER,
+        None,
+        after_bind,
+    )
+}
+
 #[cfg(test)]
 #[path = "../../tests/service/faults.rs"]
 mod faults;

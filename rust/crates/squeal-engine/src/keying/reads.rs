@@ -15,7 +15,7 @@ use crate::{
 use squeal_keys::{
     check_key::{TestFile, encode_segment, key_from_segments, runtime_identity},
     environment::{KEY_FORMAT_VERSION, environment_record},
-    files::{GitEntry, git_entry_hash},
+    files::{ABSENT_LISTING, GitEntry, git_entry_hash},
     js::sort_utf16,
     packages::{EntryKind, InstallSource, RunnerPackages, installed_dependencies},
     walk::{ViewRead, walk_view},
@@ -33,6 +33,12 @@ struct Inputs<'a> {
     ledger: &'a Ledger,
     listing: &'a Listing,
 }
+/// A segment that no path encodes to. It keys a test apart from every saved
+/// result: their trees were listed whole.
+fn partial() -> String {
+    "//partial\0".into()
+}
+
 impl Inputs<'_> {
     fn id(&self, p: &str) -> io::Result<PathId> {
         self.ledger
@@ -70,6 +76,19 @@ impl Inputs<'_> {
             Content::Absent => Ok(None),
             Content::Unknown => Err(invalid(format!("unobserved input {p}"))),
         }
+    }
+    /// A directory that cannot be listed still keys in a followed tree, whose
+    /// results are refused. Elsewhere it stops the attempt, as in `hash`.
+    fn segment(&self, p: &str) -> io::Result<Option<String>> {
+        if self.unlisted(p) {
+            return Ok(Some(ABSENT_LISTING.into()));
+        }
+        self.hash(p)
+    }
+    fn unlisted(&self, p: &str) -> bool {
+        p.ends_with('/')
+            && self.listing.hash(self.ledger, p).is_none()
+            && self.listing.followed(self.ledger, p)
     }
     fn view(&self, name: &str) -> ViewRead {
         if name.ends_with('/') {
@@ -115,10 +134,11 @@ impl Inputs<'_> {
             }
         }
         for name in &file.paths {
-            let hash = self.hash(name)?;
+            let hash = self.segment(name)?;
             segments.push(encode_segment(name, hash.as_deref()));
             let entry = self.walk_path(name)?;
             match entry {
+                ClosurePath::Listing(_) if self.unlisted(name) => (),
                 ClosurePath::Listing(dir) => listings.push((dir, hash.unwrap())),
                 ClosurePath::File(id) => {
                     inputs.insert(id);
@@ -126,6 +146,9 @@ impl Inputs<'_> {
                 ClosurePath::Git => (),
             }
             closure.push(entry);
+        }
+        if file.partial {
+            segments.push(partial());
         }
         let mut paths = file.runtime.keys().cloned().collect::<Vec<_>>();
         sort_utf16(&mut paths);
@@ -155,7 +178,11 @@ impl Inputs<'_> {
             &dependencies,
             &runtime,
         );
-        let view = walk_view(env, &project.installed, &file.paths, |name| self.view(name));
+        let view = if file.partial {
+            None
+        } else {
+            walk_view(env, &project.installed, &file.paths, |name| self.view(name))
+        };
 
         Ok(FileKey {
             closure: closure.into_boxed_slice(),
@@ -164,6 +191,7 @@ impl Inputs<'_> {
             dependencies,
             runtime,
             listings,
+            trees: vec![],
             imports,
             view,
             globs: file.closure.globs.is_some(),

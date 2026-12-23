@@ -198,7 +198,7 @@ pub enum Change {
     NamedTouch,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct InvalidatedPath {
     pub path: String,
     pub kind: Change,

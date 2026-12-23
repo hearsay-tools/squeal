@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { idOf } from "./evidence.mjs";
 import { assertSupported, dependencies, squealCommand, timed } from "./lib.mjs";
+import { checkSettlement, settleStats } from "./settle-stats.mjs";
 export const backendOptions = {
   backend: { type: "string" },
   "squeal-bin": { type: "string" },
@@ -27,11 +28,11 @@ export function statusCommand(o, args) {
   const cli = o.backend === "rust" ? [o["squeal-bin"]] : squealCommand(o.plugin, process.execPath);
   return [...cli, "status", ...args];
 }
-async function liveStats(pins) {
+async function liveStats(pins, poll) {
   // boat-run stages the harness alone, without a checkout beside it.
   const staged = new URL("./clone-socket.mjs", import.meta.url);
   const client = await import(existsSync(staged) ? staged : "../rust/shims/client/socket.mjs");
-  return client.stats(pins);
+  return poll ? settleStats(client, pins, poll) : client.stats(pins);
 }
 export function driver(o, anchor, env, invoke = timed, observe = liveStats) {
   const rust = o.backend === "rust";
@@ -41,9 +42,16 @@ export function driver(o, anchor, env, invoke = timed, observe = liveStats) {
   const pins = { clone: idOf(common), common, runtime: env.XDG_RUNTIME_DIR, version };
   const registrations = new Map();
   const run = (root, args) => invoke(bin, args, { cwd: root, env, timeoutMs: 720000 });
-  async function stats() {
+  let settlePid;
+  async function stats(poll) {
     if (!rust) return null;
-    const result = await observe(pins);
+    const result = await observe(pins, poll);
+    if (poll) {
+      poll.signal?.throwIfAborted();
+      // A sibling may have learned a registration while this read was in flight.
+      checkSettlement(result, pins.server, settlePid, registrations);
+      settlePid = result.pid;
+    }
     pins.server ??= result.server;
     if (result.ownerFailures || result.cleanupFailures) throw Error("daemon owner/cleanup failure");
     for (const [id, pin] of registrations) {
@@ -70,12 +78,12 @@ export function driver(o, anchor, env, invoke = timed, observe = liveStats) {
       return result;
     },
     full: () => run(anchor, ["run", "--all", "--wait", "600000"]),
-    async status(root) {
+    async status(root, poll) {
       const [cmd, ...args] = statusCommand(o, ["--json"]);
       const r = await invoke(cmd, args, { cwd: root, env, timeoutMs: 60000 });
       // Pathless status reads the legacy daemon row. Check live registrations
       // separately rather than presenting a synthetic status snapshot.
-      if (rust) await stats();
+      if (rust) await stats(poll);
       return { code: r.code, status: JSON.parse(r.stdout) };
     },
     sessionArgs() {
@@ -89,7 +97,7 @@ export function driver(o, anchor, env, invoke = timed, observe = liveStats) {
         ...(o["post-stop-idle"] ? ["--post-stop-idle"] : []),
       ];
     },
-    stats,
+    stats: () => stats(),
     async stop(roots) {
       if (!rust) return Promise.all(roots.map((root) => run(root, ["stop"])));
       // Serialize unregisters: the last root retires the clone.

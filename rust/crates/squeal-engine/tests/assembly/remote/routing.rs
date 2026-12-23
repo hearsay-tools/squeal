@@ -25,7 +25,7 @@ fn configured(
     entry: Value,
     peer: Value,
     seat: Option<&squeal_scheduler::capacity::Admission>,
-    mut reg: Registration,
+    reg: Registration,
 ) -> WorktreeEngine {
     let home = &t.0;
     let config = home.join(".config/squeal");
@@ -44,6 +44,26 @@ fn configured(
     };
     let pools = object! {"repositories"=>object!{home.join("repo").to_str().unwrap()=>entry},"pools"=>object!{"a"=>named("down"),"b"=>named("box"),"c"=>named("refused")}};
     fs::write(config.join("pools.json"), to_string(&pools)).unwrap();
+    with_peer(t, peer, seat, reg, |_| {})
+}
+fn with_peer(
+    t: &Scratch,
+    peer: Value,
+    seat: Option<&squeal_scheduler::capacity::Admission>,
+    reg: Registration,
+    configure: impl FnOnce(&mut squeal_remote::daemon_lane::DaemonOptions),
+) -> WorktreeEngine {
+    seeded_peer(t, peer, seat, reg, Seed::default(), configure)
+}
+fn seeded_peer(
+    t: &Scratch,
+    peer: Value,
+    seat: Option<&squeal_scheduler::capacity::Admission>,
+    mut reg: Registration,
+    seed: Seed,
+    configure: impl FnOnce(&mut squeal_remote::daemon_lane::DaemonOptions),
+) -> WorktreeEngine {
+    let home = &t.0;
     fs::write(home.join("peer.cjs"), include_str!("peer.cjs")).unwrap();
     fs::write(home.join("peer.json"), to_string(&peer)).unwrap();
     let ssh = home.join("ssh");
@@ -82,7 +102,7 @@ exec '{}' "$@""#,
         vars,
     )
     .unwrap();
-    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    let mut e = WorktreeEngine::start(reg, seed, 0).unwrap();
     if let Some(seat) = seat {
         e.remote_capacity(seat.handoff());
     }
@@ -102,6 +122,7 @@ exec '{}' "$@""#,
             opts.launch.target.ssh = Some(ssh.clone());
             squeal_remote::connect::start_remote_host(opts)
         });
+        configure(o);
     })
     .unwrap();
     e
@@ -255,12 +276,18 @@ fn jest_remote_needs_no_local_install() {
     assert!(!t.0.join("local").exists());
     e.shutdown().unwrap();
 }
+#[path = "routing/backoff.rs"]
+mod backoff;
 #[path = "routing/discovery.rs"]
 mod discovery;
+#[path = "routing/listings.rs"]
+mod listings;
 #[path = "routing/proof.rs"]
 mod proof;
 #[path = "routing/pytest.rs"]
 mod pytest;
+#[path = "routing/regrow.rs"]
+mod regrow;
 
 #[path = "routing/abort.rs"]
 mod abort;
@@ -270,6 +297,8 @@ mod capacity;
 mod hosted;
 #[path = "routing/passes.rs"]
 mod passes;
+#[path = "routing/provisional.rs"]
+mod provisional;
 #[path = "routing/width.rs"]
 mod width;
 

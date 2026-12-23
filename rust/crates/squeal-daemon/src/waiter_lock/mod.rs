@@ -1,6 +1,8 @@
 //! One native waiter per clone and consumer, including before registration.
 //! No database access. A file left behind on process death is liveness evidence.
 mod cleanup;
+mod notice;
+pub use notice::{Contender, attempt};
 
 pub use cleanup::{Offline, departed};
 
@@ -36,6 +38,10 @@ impl WaiterLock {
             if !current(&self.file, &path)? {
                 return Err(io::Error::other("waiter lock replaced"));
             }
+            self.take_notice(None)?;
+            if !current(&self.file, &path)? {
+                return Err(io::Error::other("waiter lock replaced"));
+            }
             // Last operation under exclusion. Openers must verify the inode
             // *after* taking the lock before they can become waiters.
             fs::remove_file(path)?;
@@ -46,18 +52,14 @@ impl WaiterLock {
 
 /// None means another process holds the lock. Never mistake an error for absence.
 pub fn acquire(scratch: &Scratch, key: &Key) -> io::Result<Option<WaiterLock>> {
-    match Slot::new(scratch, key).probe(true)? {
-        Probe::Locked(lock) => Ok(Some(lock)),
-        Probe::Held => Ok(None),
-        Probe::Absent => Err(io::ErrorKind::NotFound.into()),
-    }
+    Ok(attempt(scratch, key)?.break_value())
 }
 
 /// Only Free is evidence for Cleanup.free_lock. Never creates a waiter file.
 pub fn state(scratch: &Scratch, key: &Key) -> io::Result<State> {
     Ok(match Slot::new(scratch, key).probe(false)? {
         Probe::Absent => State::Absent,
-        Probe::Held => State::Held,
+        Probe::Held(_) => State::Held,
         Probe::Locked(_) => State::Free,
     })
 }
@@ -72,7 +74,7 @@ pub fn remove(scratch: &Scratch, key: &Key) -> io::Result<()> {
 
 enum Probe {
     Absent,
-    Held,
+    Held(Contender),
     Locked(WaiterLock),
 }
 
@@ -109,7 +111,7 @@ impl Slot {
         // never wait for the holder or spin on repeated cleanup.
         for _ in 0..4 {
             let path = self.path()?;
-            if inspect(&path)?.is_none() && !create {
+            if inspect(&path, 0)?.is_none() && !create {
                 return Ok(Probe::Absent);
             }
             let file = match OpenOptions::new()
@@ -128,7 +130,7 @@ impl Slot {
             };
             match claim(&file, &path)? {
                 None => continue,
-                Some(false) => return Ok(Probe::Held),
+                Some(false) => return Ok(Probe::Held(Contender { slot: self, file })),
                 Some(true) => return Ok(Probe::Locked(WaiterLock { slot: self, file })),
             }
         }
@@ -136,7 +138,7 @@ impl Slot {
     }
 }
 
-fn inspect(path: &Path) -> io::Result<Option<Metadata>> {
+fn inspect(path: &Path, max_len: u64) -> io::Result<Option<Metadata>> {
     let stat = match fs::symlink_metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         result => result?,
@@ -145,7 +147,7 @@ fn inspect(path: &Path) -> io::Result<Option<Metadata>> {
         || stat.uid() != geteuid().as_raw()
         || stat.mode() & 0o7777 != 0o600
         || stat.nlink() != 1
-        || stat.len() != 0
+        || stat.len() > max_len
     {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -157,17 +159,21 @@ fn inspect(path: &Path) -> io::Result<Option<Metadata>> {
 
 fn current(file: &File, path: &Path) -> io::Result<bool> {
     let actual = file.metadata()?;
-    Ok(inspect(path)?
+    Ok(inspect(path, 0)?
         .is_some_and(|named| named.dev() == actual.dev() && named.ino() == actual.ino()))
 }
 
 fn claim(file: &File, path: &Path) -> io::Result<Option<bool>> {
-    let won = match file.try_lock() {
+    let won = try_lock(file)?;
+    Ok(current(file, path)?.then_some(won))
+}
+
+fn try_lock(file: &File) -> io::Result<bool> {
+    Ok(match file.try_lock() {
         Ok(()) => true,
         Err(TryLockError::WouldBlock) => false,
         Err(TryLockError::Error(e)) => return Err(e),
-    };
-    Ok(current(file, path)?.then_some(won))
+    })
 }
 
 #[cfg(test)]

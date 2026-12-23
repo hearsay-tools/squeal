@@ -1,0 +1,120 @@
+# Beta check on a real repository
+
+Checks one built Squeal beta (Linux x64) the way a user gets it: `docs/process.md`, step 6d. The driver clones the public Cezar repository twice, installs stable Squeal, upgrades it to the beta, breaks and repairs one test in each worktree, and rolls back. The tests are Vitest and node:test and run on one private Proxmox guest. No model runs.
+
+A full check takes 25 to 30 minutes, nearly all of it guest time. `--setup-only` takes about 40 seconds and creates no guest.
+
+## Rules
+
+- Run only the commands on this page. Do not edit the driver, and do not write anything into a checkout.
+- Never repeat a `FAIL` until it passes. Repeat a run only after `NO VERDICT`, once, and say so in the report.
+- One run at a time on this host. The driver holds a lock. If it exits 3, do not work around it.
+- Never delete a guest, a lease, the lock file or a process by hand. If the cleanup is not proven, stop and report.
+- Do not print, copy or commit `~/.config/squeal/remote.json`, the environment, `state.json` or the trial tree `p/`.
+
+## Before a run
+
+- Linux x64, Python 3.12 or later, `git`, `curl`, and `gh` signed in.
+- The Node version named in `inputs.py` under `~/.nvm` (or `--node-bin <dir>`), with `pnpm` beside it.
+- `SQUEAL_PROXY` and `SSL_CERT_FILE` set, as in a normal agent session on this host.
+- `~/.config/squeal/remote.json` with exactly one Proxmox LXC profile. The driver reads it and never prints it.
+- The one-minute load is not above the CPU count. This must print `ok`; if not, wait and try again:
+
+```sh
+awk -v n="$(nproc)" '{ print ($1 <= n ? "ok" : "too busy") }' /proc/loadavg
+```
+
+## Run
+
+From the root of a Squeal checkout, with the beta's release tag:
+
+```sh
+python3 bench/beta-check/check.py run squeal--v<x.y.z>-beta.<N> --setup-only   # first use on a host
+python3 bench/beta-check/check.py run squeal--v<x.y.z>-beta.<N>                # the full check
+```
+
+The full check is longer than one shell call. In a task, start it as a job and wait for its process:
+
+```sh
+hsq job start beta-check -- python3 -u "$PWD/bench/beta-check/check.py" run squeal--v<x.y.z>-beta.<N>
+```
+
+It prints the new work directory near the start (in a job, in the job's log). The commands below call it `<work>`. It is under `$TMPDIR`, which must be a short path outside every checkout; `--work <new directory>` picks another.
+
+The driver takes the release's files from GitHub and compares their digests with those GitHub publishes. The commit comes from the tag. The descriptor, the bundle manifest, every file in the archive, and `install.sh` at that commit must agree with it. The stable version is the latest stable release, or `--stable <x.y.z>`.
+
+Before a beta is published, check the workflow's package instead. Take the digest from the reviewed package report, not from the download:
+
+```sh
+python3 bench/beta-check/check.py run --package <dir> --commit <full SHA> --archive-sha256 <digest of squeal-linux-x64.tar.gz>
+```
+
+## Read the result
+
+| Exit | Meaning | What to do |
+|---|---|---|
+| 0 | Every required step passed. With `--setup-only`, only the setup was checked. | Report it. |
+| 1 | `FAIL`: the product did something wrong. | Report the steps in `not_passed`. Do not repeat. |
+| 2 | `NO VERDICT`: the driver, the network or the host failed, or a signal stopped the run. | Report it. It says nothing about the beta. |
+| 3 | Not started: another run, an unproven cleanup, a wrong argument or tag, GitHub not reachable, or a missing prerequisite. Nothing was changed. | Read the message. |
+| 4 | The cleanup is not proven, whatever the verdict was. | See "After a crash". |
+
+`<work>/result.json` is the short result: `verdict`, `exit`, `cleanup`, the exact version, commit and archive digest, `not_passed` with details, and `recorded`. Names, addresses and guest numbers are replaced in it, so it may be quoted. If the file is missing, there is no result.
+
+`recorded` never decides the verdict. It holds alert delays and hook times (`MEASURED`) and steps that are only compared, such as the stable's. `<work>/evidence/` has every step (`results.json`), each hook's output (`hooks.txt`), files without a saved result (`unsaved.txt`), unexpected exits (`commands.txt`) and the timing samples (`measured.jsonl`, `activity.jsonl`).
+
+## Clean up
+
+Every run stops its daemons and removes its guest itself, also after a signal. It prunes a guest only when the guest is new since the start and its name, marker, repository, worktree, registry entry and known-hosts file all belong to this trial. After exit 0, 1 or 2, delete the files:
+
+```sh
+python3 bench/beta-check/check.py remove --work <work>              # clones and installs; keeps result.json and evidence/
+python3 bench/beta-check/check.py remove --work <work> --evidence   # everything
+```
+
+## After a crash
+
+A killed run, or exit 4, leaves its directory named in the lock file, and every later run exits 3 and prints it. Run the cleanup again. It repeats the same proofs:
+
+```sh
+python3 bench/beta-check/check.py cleanup --work <work>
+```
+
+- Exit 0: the host is free. `remove` may run.
+- Any other exit: keep `<work>`, start nothing else, and tell the coordinator. A guest may still exist.
+- If `<work>` was already deleted, the same command only looks. It frees the host if no process and no guest of that trial is left, and otherwise exits 4.
+
+To stop a running check, use `hsq job stop beta-check`, then run `cleanup`.
+
+## What it covers
+
+- The package's files, the upgrade from stable, and the installed binary.
+- Nothing runs before an edit. Both runners' files get listed.
+- In each worktree, a failing edit and its fix run without a manual test run, on the private guest. Each is reported once, to the right session, on the edit's batch or a later one. The other session stays silent.
+- The second worktree waits while the first holds the only guest, then gets it.
+- Every file a run selected has a saved result.
+- Rollback with a session running restores the launcher, hooks and stores. The stable then reports a failure and its fix.
+- Measured only: alert delays, and the same edits in the first worktree on the stable. `check.py measure-stable --work <work>` repeats that part on a finished run before `remove`; it creates a new guest and removes it.
+
+`status` without a wait may exit 3 here, which means no answer yet.
+
+## What it does not cover
+
+The longer installed scenarios. Their last drivers were not saved in full, and what was saved needs a disposable sandbox with root and records events without judging them. Do not report them as checked:
+
+| Scenario | What is missing |
+|---|---|
+| Restarting only the worktree with a pending test | a verdict; the check that the other worktree is untouched |
+| A delayed Stop with a prior pass | the scenario |
+| An edit after an ordinary stop, inputs seen before | a verdict |
+| An edit after an ordinary stop, new inputs | the scenario |
+| Losing the remote runner before an edit, for good | a verdict |
+| Losing it after an edit | the scenario |
+| Losing it on first connection | a verdict; the check of the replacement's timing |
+| Losing it for a short time | a verdict; the check that work is not duplicated |
+
+Also not covered: the idle wake and its waiter, a real model session, lint verdicts, browser tests, more than two worktrees, macOS, arm64, and Codex, Pi, OpenCode or Antigravity.
+
+## Maintenance
+
+The Cezar commit, its lock and config digests, its Node and its pnpm are one fixture, pinned in `common.py` and `inputs.py`. Change them together. The edits and test titles are at the top of `observe.py`.

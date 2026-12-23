@@ -7,6 +7,7 @@ use crate::ssh::SshChild;
 use squeal_json::{JsString, Value};
 use squeal_wire::{Event, HostRunner, HostValues, Message, Method, Notice, encode_line};
 use std::{
+    process::ExitStatus,
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicI64, Ordering},
@@ -53,10 +54,17 @@ pub(super) struct Outgoing {
     pub line: String,
     pub pending: Option<(i64, Pending)>,
 }
+// Keep the evidence with the first error. A later exit must not upgrade a
+// timeout, terminal reply or pipe loss to a confirmed child exit.
+struct Loss {
+    error: Error,
+    exited_at: Option<Instant>,
+}
+
 pub(super) struct State {
     pub runner: HostRunner,
     on_loss: Mutex<Option<Logger>>,
-    pub lost: OnceLock<Error>,
+    lost: OnceLock<Loss>,
     pub values: Mutex<Option<HostValues>>,
 }
 
@@ -103,7 +111,7 @@ impl State {
     // happens second (verified start or loss) takes the one notification.
     pub(super) fn started(&self, log: Logger) {
         let mut callback = self.on_loss.lock().unwrap();
-        if let Some(error) = self.lost.get() {
+        if let Some(error) = self.lost() {
             drop(callback);
             Self::notify(log, error);
         } else {
@@ -111,11 +119,17 @@ impl State {
         }
     }
     pub(super) fn lose(&self, error: Error) {
+        self.record_loss(error, None);
+    }
+    pub(super) fn record_loss(&self, error: Error, status: Option<ExitStatus>) {
         let mut callback = self.on_loss.lock().unwrap();
-        let first = self.lost.get_or_init(|| error);
+        let first = self.lost.get_or_init(|| Loss {
+            error,
+            exited_at: status.map(|_| Instant::now()),
+        });
         if let Some(log) = callback.take() {
             drop(callback);
-            Self::notify(log, first);
+            Self::notify(log, &first.error);
         }
     }
     fn notify(log: Logger, error: &Error) {
@@ -125,9 +139,17 @@ impl State {
             log(&note);
         }
     }
+    pub(super) fn lost(&self) -> Option<&Error> {
+        self.lost.get().map(|loss| &loss.error)
+    }
+    fn stopped(&self) {
+        self.lost.get_or_init(|| Loss {
+            error: Error::lost("runner host stopped"),
+            exited_at: None,
+        });
+    }
     fn error(&self) -> Error {
-        self.lost
-            .get()
+        self.lost()
             .cloned()
             .unwrap_or_else(|| Error::lost("runner host stopped"))
     }
@@ -168,7 +190,7 @@ impl Channel {
         })
     }
     fn send(&self, item: Outgoing) -> Result<()> {
-        if let Some(e) = self.state.lost.get() {
+        if let Some(e) = self.state.lost() {
             return Err(e.clone());
         }
         self.send
@@ -227,33 +249,43 @@ impl Channel {
     }
     pub(crate) fn close(&self) -> Result<()> {
         self.state.on_loss.lock().unwrap().take();
-        let ms = self.deadlines.close_ms;
-        let answer = self.request(Method::Close, vec![], ms);
-        if self
-            .done
-            .lock()
-            .unwrap()
-            .recv_timeout(Duration::from_millis(ms))
-            .is_err()
-        {
-            self.state.lose(Error::Lost {
-                reason: JsString::from("runner host did not exit after close"),
-                timed_out: true,
-            });
+        let answer = self.request(Method::Close, vec![], self.deadlines.close_ms);
+        if let Err(error) = self.wait_for_pump() {
+            self.state.lose(error);
             return Err(self.state.error());
         }
-        self.state
-            .lost
-            .get_or_init(|| Error::lost("runner host stopped"));
+        self.state.stopped();
         answer.map(|_| ())
+    }
+    pub(super) fn retire(&mut self, before: Instant) -> Result<()> {
+        if self
+            .state
+            .lost
+            .get()
+            .and_then(|loss| loss.exited_at)
+            .is_some_and(|at| at < before)
+        {
+            // No child to ask. Completion still requires this pump's acknowledgment.
+            self.wait_for_pump()
+        } else {
+            self.close()
+        }
+    }
+    fn wait_for_pump(&self) -> Result<()> {
+        self.done
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_millis(self.deadlines.close_ms))
+            .map_err(|_| Error::Lost {
+                reason: JsString::from("runner host did not exit after close"),
+                timed_out: true,
+            })
     }
 }
 impl Drop for Channel {
     fn drop(&mut self) {
         self.state.on_loss.lock().unwrap().take();
-        self.state
-            .lost
-            .get_or_init(|| Error::lost("runner host stopped"));
+        self.state.stopped();
         self.send.take();
         // SshChild's own escalation is bounded to 300 ms. Never wait for
         // inherited pipes (or for the lifetime of a shared master).
@@ -264,3 +296,6 @@ impl Drop for Channel {
             .recv_timeout(Duration::from_millis(400));
     }
 }
+
+#[cfg(test)]
+mod tests;

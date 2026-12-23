@@ -40,7 +40,7 @@ for f in .bashrc .profile; do
     legacy_path_marker!(),
     r##")' "$HOME/$f" || { printf '%s\n' "$L" | cat - "$HOME/$f" > "$HOME/$f.new"; mv "$HOME/$f.new" "$HOME/$f"; }
 done
-if [ -x "$D/bin/corepack" ]; then "$D/bin/corepack" enable --install-directory "$HOME/.local/bin" >&2 || true; fi
+if [ -x "$D/bin/corepack" ]; then "$D/bin/corepack" enable --install-directory "$HOME/.local/bin" yarn >&2 || true; fi
 printf '%s\n' "$D/bin/node""##
 );
 
