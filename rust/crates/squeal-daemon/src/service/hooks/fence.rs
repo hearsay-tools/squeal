@@ -149,11 +149,13 @@ impl Fence for LiveFence<'_> {
                 drain.push(binding);
             }
         }
-        // A deadline can abandon the operation, never the fence. Otherwise
-        // a future lookup might restore a slot ahead of its old side writes.
+        // A deadline can abandon the operation, never the fence: the book
+        // keeps it and admits nobody before it is reached.
         for e in drain {
-            if e.book.drain().is_err() {
-                self.service.registry.lock().unwrap().fail();
+            if e.book.drain_until(end).is_err() {
+                if self.service.writers.iter().any(writer::Writer::stuck) {
+                    self.service.registry.lock().unwrap().fail();
+                }
                 return Err(Refusal::Unavailable);
             }
         }

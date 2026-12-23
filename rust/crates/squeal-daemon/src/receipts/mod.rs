@@ -94,6 +94,8 @@ impl<E, P> Slot<E, P> {
 pub struct Authority<E, P> {
     route: Route,
     slots: Mutex<Option<Vec<Slot<E, P>>>>,
+    // Barriers behind the writes of revoked slots, by writer, not yet reached.
+    undrained: Mutex<Vec<(usize, Option<Ticket<()>>)>>,
     worktree: Arc<str>,
     writers: [Writer; 3],
 }
@@ -109,6 +111,7 @@ impl<E, P> Authority<E, P> {
             worktree: layout::worktree_id_of_real_path(&route.root).into(),
             route,
             slots: Mutex::new(Some(Vec::new())),
+            undrained: Mutex::default(),
             writers,
         }
     }
@@ -116,6 +119,9 @@ impl<E, P> Authority<E, P> {
     /// Lifecycle owner only, after reading the authoritative durable generation.
     /// A request cannot evict an existing consumer, even across harnesses.
     pub fn enroll(&self, consumer: Hook<Generation>) -> Result<Pin, Error> {
+        if !self.drained() {
+            return Err(Error::Busy);
+        }
         let mut guard = self.slots.lock().unwrap();
         let slots = guard.as_mut().ok_or(Error::Stale)?;
         if slots.len() == MAX_CONSUMERS
@@ -269,6 +275,32 @@ impl<E, P> Authority<E, P> {
             journal::fence(writer, &self.worktree)?;
         }
         Ok(())
+    }
+
+    /// `drain` for a hook: gives up at its deadline and keeps the barriers.
+    /// Until they are reached this worktree admits no slot, so no lookup can
+    /// restore one ahead of its old side writes. Other worktrees go on.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn drain_until(&self, end: Instant) -> Result<(), Error> {
+        let barriers = (0..self.writers.len()).map(|i| (i, None));
+        self.undrained.lock().unwrap().extend(barriers);
+        while !self.drained() {
+            timely(end)?;
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        Ok(())
+    }
+
+    fn drained(&self) -> bool {
+        let mut left = self.undrained.lock().unwrap();
+        left.retain_mut(|(writer, ticket)| match ticket {
+            Some(t) => !matches!(t.poll(), Some(crate::writer::Completion::Committed(()))),
+            None => {
+                *ticket = self.writers[*writer].fence(&self.worktree).ok();
+                true
+            }
+        });
+        left.is_empty()
     }
 
     /// Immediate turn/Stop records. Not for held news. A competing preparation

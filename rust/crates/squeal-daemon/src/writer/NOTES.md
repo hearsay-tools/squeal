@@ -66,6 +66,9 @@ and process abort are outside this bound.
   outside the transaction. Seventh busy returns `WouldBlock`. No internal
   replay of the closure. SQLite busy timeout is zero. Failed jobs discard
   the connection. The next job reopens and validates or fails before apply.
+- `ticket.settle(deadline)` returns `None` when the write had not begun by then:
+  it is withdrawn and never runs. A write that has begun is waited for up to
+  30 s more. Prefer it to `wait_until` where a hook's deadline ends the wait.
 - `Ambiguous(error)` means rollback was not proven or the reply was lost.
   Never replay. Dropping a ticket does not cancel the accepted write. On
   ambiguity, abandoned reply or failed ack, retire and reseed as below.

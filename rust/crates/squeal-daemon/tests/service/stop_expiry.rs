@@ -1,7 +1,7 @@
 //! Stop admission across supervisor revocation, cleanup and release.
 use super::*;
 
-fn sibling(f: &Fixture) -> (Settings, String) {
+pub(super) fn sibling(f: &Fixture) -> (Settings, String) {
     let mut peer = f.settings.clone();
     repo::git(
         &peer.root,
@@ -207,6 +207,7 @@ fn lost_lint_cleanup_after_main_removal_fails_closed_before_waking_stop() {
     let before = lint.stats().submitted;
     thread::scope(|scope| {
         let expiry = scope.spawn(|| {
+            writer::ANSWER_BY.set(Duration::from_millis(100));
             s.expire_consumers(
                 hooks::now()? + 43_200_001,
                 Instant::now() + Duration::from_millis(500),

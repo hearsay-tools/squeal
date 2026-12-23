@@ -2,7 +2,7 @@ use super::*;
 use squeal_hooks::PiRegistration;
 use squeal_store::repos::TestFileRef;
 
-fn live() -> (Fixture, String) {
+pub(super) fn live() -> (Fixture, String) {
     live_with(|_| {})
 }
 

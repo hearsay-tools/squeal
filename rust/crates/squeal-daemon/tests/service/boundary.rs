@@ -295,5 +295,7 @@ fn pi_reload_keeps_a_lost_registration_for_the_next_run() {
     assert_eq!(owed(&f, "main"), None);
 }
 
+#[path = "boundary/held.rs"]
+mod held;
 #[path = "boundary/history.rs"]
 mod history;

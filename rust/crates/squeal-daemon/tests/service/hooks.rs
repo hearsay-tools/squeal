@@ -192,6 +192,7 @@ fn unproven_lifecycle_write_closes_service_before_reuse() {
     let g = open(s, &f.settings);
     let release = f.stall();
     let before = s.writers[0].stats().submitted;
+    writer::ANSWER_BY.set(Duration::from_millis(100));
     let outcome = s.dispatch(
         Request::HookLifecycle {
             root: f.settings.root.clone(),

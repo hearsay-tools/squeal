@@ -238,8 +238,17 @@ repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
   roots, so linked-session revocation cannot miss a draining writer. No map
   lock spans SQL, OS probes, waits or joins. Revoke before draining and
   reseeding. Before reuse, close the receipt gate and fence all three shared
-  FIFOs in addition to the owner's retirement. A failed drain or ambiguous
-  lifecycle ticket stops the service. No replay. No cross-store atomicity.
+  FIFOs in addition to the owner's retirement. No replay. No cross-store
+  atomicity.
+* A hook's deadline never stops the service (032-545). A lifecycle write still
+  queued then is withdrawn: nothing is stored and the next hook registers.
+  One that has begun keeps its exclusion until it answers, and a committed
+  registration is finished for up to 10 s, so its start message stays owed to
+  the next hook. Meanwhile other lifecycle calls of the clone get `Busy`. A
+  drain that misses the deadline leaves its barriers with the book of that
+  worktree, which admits no consumer before they are reached. The service
+  stops only for a write without an answer for 30 s or a lost reply. The
+  reason is the last line of `logs/daemon-<worktree id>.log`.
 * Unregister alone may wait up to one second within its original deadline
   for the current supervisor consumer expiry, before stopping anything.
   Its condition variable releases the registry lock. The fence covers the

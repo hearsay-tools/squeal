@@ -118,7 +118,8 @@ cleanup still attempts the other side and other departures within budget.
 An incomplete seed can leave a main generation and debt, but no complete side
 record. Never infer success, retry an ambiguous submission, or admit a pin
 on that basis. Restore under exclusion from durable state or leave unavailable.
-A lost or still pending writer ticket at deadline closes lifecycle admission
+A write still queued at the deadline is withdrawn. A lost writer ticket, or one
+without an answer 30 s after its deadline, closes lifecycle admission
 until owner restart. Accepted writes may finish. No bound on a stalled disk,
 writer shutdown or uncooperative callback. Use the scratch trust assumptions,
 including no concurrent path changes and no unrelated forks holding locks.

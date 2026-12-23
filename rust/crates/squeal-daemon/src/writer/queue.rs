@@ -33,6 +33,8 @@ pub struct Stats {
     pub depth: usize,
     pub peak_depth: usize,
     pub active: bool,
+    /// When the active entry was taken.
+    pub since: Option<Instant>,
     pub idle: bool,
     pub closed: bool,
 }
@@ -73,6 +75,7 @@ impl State {
         self.stats.wait += entry.queued.elapsed();
         self.stats.depth = self.entries.len();
         self.stats.active = true;
+        self.stats.since = Some(Instant::now());
         Some(entry)
     }
 }

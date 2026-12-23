@@ -15,10 +15,13 @@ use rusqlite::{Transaction, TransactionBehavior};
 use squeal_store::StoreKind;
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc,
 };
-use std::{fmt, io, thread, time::Instant};
+use std::{
+    fmt, io, thread,
+    time::{Duration, Instant},
+};
 use transaction::Worker;
 
 /// Selection among worktree heads only. Equal priorities keep arrival order.
@@ -65,6 +68,10 @@ pub struct Job<T> {
 }
 
 impl<T> Job<T> {
+    pub(crate) fn worktree(&self) -> Arc<str> {
+        self.root.clone()
+    }
+
     pub fn new(
         root: impl Into<Arc<str>>,
         priority: Priority,
@@ -193,7 +200,24 @@ pub enum Rejected<T> {
 /// A one-shot reply. Dropping it does not cancel the accepted write.
 #[must_use]
 #[derive(Debug)]
-pub struct Ticket<T>(mpsc::Receiver<Completion<T>>);
+pub struct Ticket<T>(mpsc::Receiver<Completion<T>>, Arc<AtomicBool>);
+
+/// How long a write that has begun may still answer after its caller's
+/// deadline. The largest one measured holds the store for 5 s (032-546).
+const ANSWER: Duration = Duration::from_secs(30);
+
+#[cfg(not(test))]
+fn answer() -> Duration {
+    ANSWER
+}
+#[cfg(test)]
+thread_local! {
+    pub(crate) static ANSWER_BY: std::cell::Cell<Duration> = const { std::cell::Cell::new(ANSWER) };
+}
+#[cfg(test)]
+fn answer() -> Duration {
+    ANSWER_BY.get()
+}
 
 impl<T> Ticket<T> {
     /// Stop polling after the first `Some`.
@@ -218,6 +242,19 @@ impl<T> Ticket<T> {
         }
     }
 
+    /// None: the write had not begun by `deadline` and now never will, so
+    /// nothing is stored. One that has begun is waited for past the deadline:
+    /// only its answer says what is stored.
+    pub(crate) fn settle(self, deadline: Instant) -> Option<Completion<T>> {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match self.0.recv_timeout(left) {
+            Ok(value) => Some(value),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Some(Self::lost()),
+            Err(_) if !self.1.swap(true, Ordering::AcqRel) => None,
+            Err(_) => Some(self.wait_until(Instant::now() + answer())),
+        }
+    }
+
     fn lost() -> Completion<T> {
         Completion::Ambiguous(io::Error::other("writer reply lost"))
     }
@@ -237,11 +274,17 @@ impl Writer {
     pub fn submit<T: Send + 'static>(&self, job: Job<T>) -> Result<Ticket<T>, Rejected<Job<T>>> {
         self.0.enqueue(job, |job| {
             let (send, receive) = mpsc::sync_channel(1);
+            // Taken once, by the writer that begins or the caller that leaves.
+            let begun = Arc::new(AtomicBool::new(false));
+            let ticket = Ticket(receive, begun.clone());
             let entry = Entry {
                 root: job.root.clone(),
                 priority: job.priority,
                 queued: Instant::now(),
                 run: Box::new(move |worker| {
+                    if begun.swap(true, Ordering::AcqRel) {
+                        return worker.queue.cancelled();
+                    }
                     let signal = job.signal.clone();
                     let reply = worker.execute(job);
                     if let Some(generation) = signal
@@ -253,7 +296,7 @@ impl Writer {
                     let _ = send.send(reply);
                 }),
             };
-            (entry, Ticket(receive))
+            (entry, ticket)
         })
     }
 
@@ -271,12 +314,18 @@ impl Writer {
                     let _ = send.send(Completion::Committed(()));
                 }),
             };
-            (entry, Ticket(receive))
+            (entry, Ticket(receive, Arc::default()))
         })
     }
 
     pub fn stats(&self) -> Stats {
         self.0.stats()
+    }
+
+    /// One write has held this store past every answer worth waiting for.
+    pub(crate) fn stuck(&self) -> bool {
+        let stats = self.0.stats();
+        stats.active && stats.since.is_some_and(|t| t.elapsed() > answer())
     }
 }
 
