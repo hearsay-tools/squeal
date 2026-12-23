@@ -4902,6 +4902,17 @@ is unchanged between beta.17 and beta.18. Nothing is lost: an early end votes no
 report. Find what ends it at about half a second, turn on hook debug in the test, then
 repair the hook or the test. A failure here also stops every later test binary of the job.
 
+## 541. A slow Stop whose reader is gone sometimes ends before it takes its hold
+
+`history::waiting::private_lost_output` (`tests/hook_process`, dev harness, daemon absent) closes
+the output of a slow Stop, waits for its private step, runs the fast Stop and expects the hold to
+be counted. Run 51280400104 (dev-first, the landing of beta.18) got turn epoch 2 and no hold
+instead of 3 and 1, after 2.3 s, so no budget ran out: the slow Stop had left. An older failure of
+the same test, `hook already gone` (run 50476878063, before beta.8), is the same early end. Seven
+other CI jobs on the same code and 182 local repeats passed (86 with several copies on one CPU).
+Nobody reads that hook's output any more, so no news is lost; the hold is not charged. Print the
+hook's stderr and exit code in the test's failure, then name what ends it.
+
 ## Publications after beta.7
 
 - beta.8, 2026-12-23 00:33Z, `9ef5d169c7`: row 530, see there.
