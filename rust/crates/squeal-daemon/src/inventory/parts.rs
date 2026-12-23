@@ -1,7 +1,7 @@
 //! What a publication shares with other worktrees, in short transactions.
 //! A large repository has 80 MB of lists: one transaction held the main lock
 //! for 20 s, and every hook of the clone missed its time (032-546).
-use super::{File, Inventory, lists::Lists, walks};
+use super::{File, Inventory, mirror::Mirror, rows::Rows};
 use rusqlite::{Result, Transaction};
 use squeal_store::repos::TestFileRef;
 use std::time::{Duration, Instant};
@@ -35,19 +35,17 @@ impl Inventory {
         if self.tentative {
             return Ok(None);
         }
-        // The same length: a page that only holds paths stays as it is later.
-        let nobody = "-".repeat(self.worktree.len());
-        let mut lists = Lists::new(tx, self.at, &nobody, false)?;
-        let mut walks = walks::Writer::new(tx)?;
+        let mut mirror = Mirror::take(tx)?;
+        let mut rows = Rows::new(tx, self)?;
+        let mut next = None;
         for (i, (file, row)) in self.sorted().into_iter().enumerate().skip(from) {
             if i > from && Instant::now() >= end {
-                return Ok(Some(i));
+                next = Some(i);
+                break;
             }
-            lists.publish(file, row)?;
-            if let (Some(key), Some(walk)) = (&row.key, &row.walk) {
-                walks.store(self, file, key, walk)?;
-            }
+            rows.ahead(&mut mirror, file, row)?;
         }
-        Ok(None)
+        mirror.keep(tx)?;
+        Ok(next)
     }
 }

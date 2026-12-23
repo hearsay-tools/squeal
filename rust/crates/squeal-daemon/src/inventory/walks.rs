@@ -1,6 +1,6 @@
 //! The first graph at a digest wins. Only bind the list to that graph if
 //! the captured environment and compressed bytes actually agree.
-use super::{File, Inventory, Packed, TestFileRef};
+use super::{Inventory, Packed, TestFileRef, mirror::Walk};
 use rusqlite::{Result, Statement, Transaction, params};
 
 pub(super) struct Writer<'a> {
@@ -39,16 +39,14 @@ impl<'a> Writer<'a> {
         })
     }
 
-    pub fn publish(&mut self, inv: &Inventory, file: &TestFileRef, row: &File) -> Result<()> {
+    /// Bind the list just written to this stored walk, or to none.
+    pub fn bind(&mut self, inv: &Inventory, file: &TestFileRef, walk: Option<&Walk>) -> Result<()> {
         let id = [&file.project, &file.path];
-        if let (Some(key), Some(walk)) = (&row.key, &row.walk)
-            && self.store(inv, file, key, walk)?
-            && row.has_view
-        {
+        if let Some(walk) = walk {
             self.bind.execute(params![
                 file.project,
                 file.path,
-                key,
+                walk.key,
                 walk.hash,
                 inv.at,
                 inv.worktree
@@ -59,6 +57,7 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
+    /// Whether the store has exactly this walk at this key now.
     pub fn store(
         &mut self,
         inv: &Inventory,

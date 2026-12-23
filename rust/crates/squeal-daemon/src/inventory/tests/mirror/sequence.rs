@@ -55,11 +55,14 @@ fn rows(db: &Connection, sql: &str) -> Vec<Vec<Sql>> {
 }
 /// Every row that a reader can reach, of each table a publication writes. A
 /// full sweep drops the walks of a withdrawn key and the next publication
-/// writes them again, so the time of a walk's first write can differ.
+/// writes them again, so the time of a walk's first write can differ. A list
+/// and its binding keep the time of their own write, always the same one.
 const REACHED: [&str; 9] = [
     "SELECT * FROM test_file_keys ORDER BY 1,2,3",
-    "SELECT * FROM test_files ORDER BY 1,2",
-    "SELECT * FROM test_file_list_walks ORDER BY 1,2",
+    "SELECT project,path,closure_paths,complete,method,updated_by FROM test_files ORDER BY 1,2",
+    "SELECT w.project,w.path,key,walk_hash,list_updated_by,list_updated_by=updated_by,
+        list_updated_at=updated_at,recorded_at=updated_at
+        FROM test_file_list_walks w LEFT JOIN test_files USING(project,path) ORDER BY 1,2",
     "SELECT * FROM test_file_list_package_views ORDER BY 1,2",
     "SELECT * FROM test_file_own_walks ORDER BY 1,2,3",
     "SELECT * FROM environments ORDER BY 1",
@@ -97,7 +100,7 @@ fn run(seed: u64) {
     };
     let mut trees = [tree("a"), tree("b"), tree("c")];
     let mut old = trees.clone();
-    let mut skipped = 0;
+    let (mut skipped, mut silent) = (0, 0);
     for step in 0..160 {
         let who = dice.roll(3);
         let at = 1000 + step;
@@ -173,7 +176,9 @@ fn run(seed: u64) {
                 forget();
             }
             LOOKED.take();
+            TEXTS.take();
             store.publish(&inventory);
+            silent += usize::from(!whole && TEXTS.take() == 0);
             if whole {
                 forget();
             } else if LOOKED.take().0 == 0 {
@@ -182,6 +187,7 @@ fn run(seed: u64) {
         }
         compare(&full, &narrow, &label);
     }
+    assert!(silent > 20, "{silent} of 160 publications wrote no text");
     assert!(skipped > 40, "{skipped} of 160 sweeps were not whole");
     // A walk of a withdrawn key can outlast a narrow sweep, not a whole one.
     // Nobody keys the files of those that stay in both.

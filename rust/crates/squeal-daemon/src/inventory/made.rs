@@ -1,17 +1,25 @@
 //! What the captures of one engine made, for the next ones (032-554). It says
 //! how a list or a graph of this ledger reads, never what the store holds.
 //! Ids are never recycled within a ledger, so equal ids are equal names.
-use super::{Packed, capture::pack};
+use super::{Packed, TestFileRef, capture::pack};
 use squeal_engine::{
     keying::{ClosureList, Imports},
     revision::Ledger,
 };
 use squeal_json::quote;
+use squeal_keys::digest::sha256;
 use std::{collections::HashMap, io, sync::Arc};
+
+#[cfg(test)]
+thread_local! {
+    /// List texts that this thread built.
+    pub(super) static TEXTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[derive(Default)]
 pub(crate) struct Made {
     names: Arc<Names>,
+    lists: HashMap<TestFileRef, (ClosureList, [u8; 32])>,
     graphs: HashMap<String, (Vec<Imports>, Arc<Packed>)>,
     /// Names resolved and graphs packed, so far.
     pub counts: (usize, usize),
@@ -24,14 +32,26 @@ pub(crate) struct Names(Vec<Option<Arc<str>>>);
 /// The JSON text of a list. 2,500 lists of 570 names each are 50 MB, so the
 /// store writer makes one text at a time.
 pub(super) enum Paths {
-    List(ClosureList, Arc<Names>),
+    List(ClosureList, Arc<Names>, [u8; 32]),
     #[cfg(test)]
     Text(String),
 }
 
 impl Made {
-    /// Name every entry of this list.
-    pub(super) fn learn(&mut self, ledger: &Ledger, list: &ClosureList) -> io::Result<()> {
+    /// Name every entry of this list, and take the digest of its text.
+    pub(super) fn learn(
+        &mut self,
+        ledger: &Ledger,
+        file: &TestFileRef,
+        list: ClosureList,
+    ) -> io::Result<()> {
+        if let Some(known) = self.lists.get_mut(file)
+            && known.0 == list
+        {
+            // The engine keeps this copy, not the last one.
+            known.0 = list;
+            return Ok(());
+        }
         for (at, slot) in list.slots().enumerate() {
             if self.names.0.get(slot).is_some_and(Option::is_some) {
                 continue;
@@ -45,11 +65,19 @@ impl Made {
             names[slot] = Some(name);
             self.counts.0 += 1;
         }
+        let sum = sha256(&[self.names.text(&list).as_bytes()]);
+        self.lists.insert(file.clone(), (list, sum));
         Ok(())
     }
 
-    pub(super) fn names(&self) -> Arc<Names> {
-        self.names.clone()
+    /// Of a file that this capture did `learn`, once all are.
+    pub(super) fn paths(&self, file: &TestFileRef) -> Paths {
+        let (list, sum) = &self.lists[file];
+        Paths::List(list.clone(), self.names.clone(), *sum)
+    }
+
+    pub(super) fn keep(&mut self, files: &HashMap<TestFileRef, super::File>) {
+        self.lists.retain(|file, _| files.contains_key(file));
     }
 
     /// For a graph that keeps its own pack.
@@ -76,21 +104,35 @@ impl Made {
     }
 }
 
-impl Paths {
-    pub fn text(&self) -> String {
-        match self {
-            Self::List(list, names) => {
-                let mut text = String::from("[");
-                for slot in list.slots() {
-                    if text.len() > 1 {
-                        text.push(',');
-                    }
-                    // `learn` named every entry before.
-                    text.push_str(names.0[slot].as_deref().expect("a named entry"));
-                }
-                text.push(']');
-                text
+impl Names {
+    /// `learn` named every entry before.
+    fn text(&self, list: &ClosureList) -> String {
+        let mut text = String::from("[");
+        for slot in list.slots() {
+            if text.len() > 1 {
+                text.push(',');
             }
+            text.push_str(self.0[slot].as_deref().expect("a named entry"));
+        }
+        text.push(']');
+        text
+    }
+}
+
+impl Paths {
+    /// SHA-256 of the text.
+    pub fn sum(&self) -> [u8; 32] {
+        match self {
+            Self::List(.., sum) => *sum,
+            #[cfg(test)]
+            Self::Text(text) => sha256(&[text.as_bytes()]),
+        }
+    }
+    pub fn text(&self) -> String {
+        #[cfg(test)]
+        TEXTS.set(TEXTS.get() + 1);
+        match self {
+            Self::List(list, names, _) => names.text(list),
             #[cfg(test)]
             Self::Text(text) => text.clone(),
         }

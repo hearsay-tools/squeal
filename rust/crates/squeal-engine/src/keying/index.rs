@@ -97,7 +97,7 @@ pub struct FileKey {
 }
 
 /// The ordered list of a key, for a reader that names its paths later.
-#[derive(Clone)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct ClosureList(Arc<[ClosurePath]>);
 impl ClosureList {
     /// A dense number for each entry. Within one ledger, it has one name.

@@ -11,12 +11,13 @@
 //! (`tests/mirror.rs` checks the sources). Each such job takes the mirror
 //! first and keeps it at its end, so an error in between loses it. A failed
 //! commit or a rollback ends the connection, and a new one starts with
-//! `forget`. Without a mirror everything is looked at.
+//! `forget`. Without a mirror a publication and its sweep look at every row.
 use super::TestFileRef;
 use rusqlite::{OptionalExtension, Result, Transaction};
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -36,10 +37,32 @@ pub(crate) fn forget() {
 #[derive(Default)]
 pub(super) struct Mirror {
     seen: Option<(i64, Option<String>)>,
+    pub files: HashMap<TestFileRef, Shared>,
     /// Files that can have a walk without a key.
     pub loose: HashSet<TestFileRef>,
     /// When all walks of a project were last looked at.
     swept: HashMap<String, Instant>,
+}
+
+/// What the store holds for one test file, as it was last written here.
+#[derive(Eq, PartialEq)]
+pub(super) struct Shared {
+    /// Of the text in `test_files`.
+    pub list: [u8; 32],
+    /// The producer of that list, if this process knows it.
+    pub by: Option<Arc<str>>,
+    /// A row of `test_file_imports`.
+    pub walk: Option<Walk>,
+    /// Whether the list is bound to `walk`.
+    pub bound: bool,
+}
+
+/// One packer makes all walks, so equal hashes are equal bytes.
+#[derive(Eq, PartialEq)]
+pub(super) struct Walk {
+    pub key: String,
+    pub environment: String,
+    pub hash: String,
 }
 
 fn seen(tx: &Transaction<'_>) -> Result<(i64, Option<String>)> {
@@ -68,6 +91,13 @@ impl Mirror {
 
     pub fn loosen(&mut self, files: &[TestFileRef]) {
         self.loose.extend(files.iter().cloned());
+    }
+    pub fn pruned(&mut self, file: &TestFileRef, key: &str) {
+        if let Some(shared) = self.files.get_mut(file)
+            && shared.walk.as_ref().is_some_and(|w| w.key == key)
+        {
+            shared.walk = None;
+        }
     }
     pub fn sweep_whole(&mut self) {
         self.swept.clear();

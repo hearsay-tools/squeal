@@ -4,6 +4,7 @@ use squeal_engine::keying::GlobListings;
 use squeal_json::{array, object};
 
 fn database() -> Connection {
+    forget();
     let db = Connection::open_in_memory().unwrap();
     let sql = include_str!("../../../../../test/contracts/store/schema.sql");
     db.execute_batch(sql.split("-- database: code.sqlite").next().unwrap())

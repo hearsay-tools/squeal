@@ -1,8 +1,5 @@
 //! No path ids, Index, Scan, host or filesystem work cross the transaction boundary.
-use super::{
-    File, Inventory, Project,
-    made::{Made, Paths},
-};
+use super::{File, Inventory, Project, made::Made};
 use miniz_oxide::deflate::compress_to_vec;
 use squeal_engine::{
     assembly::{WorktreeEngine, Write},
@@ -93,10 +90,9 @@ impl Inventory {
         let mut files = HashMap::new();
         for file in engine.inventory_files() {
             if let Some(key) = index.get(ledger, &file) {
-                made.learn(ledger, &key.closure()?)?;
+                made.learn(ledger, &file, key.closure()?)?;
             }
         }
-        let names = made.names();
         for file in engine.inventory_files() {
             let key = index
                 .get(ledger, &file)
@@ -117,17 +113,19 @@ impl Inventory {
                 (Some(imports), true) => Some(key.pack.get(|| made.pack(ledger, imports))?),
                 _ => None,
             };
+            let paths = made.paths(&file);
             files.insert(
                 file,
                 File {
                     pending: None,
                     key: usable.then(|| key.key.clone()),
-                    paths: Paths::List(key.closure()?, names.clone()),
+                    paths,
                     walk,
                     has_view: key.view.is_some(),
                 },
             );
         }
+        made.keep(&files);
         // 032-394: owed work stays `queued` at the key written here, so no
         // capture opens a NULL window before its claim; never a new key.
         for (file, row) in &mut files {

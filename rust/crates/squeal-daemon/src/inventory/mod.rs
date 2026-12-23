@@ -4,6 +4,7 @@ mod lists;
 pub(crate) mod made;
 mod mirror;
 pub(crate) mod parts;
+mod rows;
 mod sets;
 mod shared;
 mod splice;
@@ -76,7 +77,7 @@ impl Inventory {
         mirror.loosen(&withheld);
         dirty.extend(withheld);
         if !self.tentative {
-            self.closures(tx, &files)?;
+            self.closures(tx, &files, &mut mirror)?;
         }
         mirror.keep(tx)?;
         Ok((removed, dirty))
@@ -201,17 +202,20 @@ impl Inventory {
         Ok(removed)
     }
 
-    fn closures(&self, tx: &Transaction<'_>, files: &[(&TestFileRef, &File)]) -> Result<()> {
+    fn closures(
+        &self,
+        tx: &Transaction<'_>,
+        files: &[(&TestFileRef, &File)],
+        mirror: &mut Mirror,
+    ) -> Result<()> {
         // A post-walk view alone cannot prove the before/after equality for an own walk.
         tx.execute(
             "DELETE FROM test_file_own_walks WHERE worktree_id=?",
             [&self.worktree],
         )?;
-        let mut lists = lists::Lists::new(tx, self.at, &self.worktree, true)?;
-        let mut walks = walks::Writer::new(tx)?;
+        let mut rows = rows::Rows::new(tx, self)?;
         for &(file, row) in files {
-            lists.publish(file, row)?;
-            walks.publish(self, file, row)?;
+            rows.last(mirror, file, row)?;
         }
         Ok(())
     }

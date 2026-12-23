@@ -1,6 +1,10 @@
 //! 032-554. What a publication leaves out is what a full one would have left
 //! as it was.
-use super::{super::mirror::Mirror, super::sweep::LOOKED, *};
+use super::{
+    super::mirror::{self, Mirror},
+    super::{made::TEXTS, sweep::LOOKED},
+    *,
+};
 use crate::results;
 use squeal_store::repos::TestFileRef;
 use std::{collections::BTreeMap, path::Path, time::Instant};
@@ -70,6 +74,76 @@ fn rekey(inv: &mut Inventory, i: usize, key: &str) {
     inv.at += 1;
 }
 const WALKS: &str = "SELECT count(*) FROM test_file_imports";
+
+/// Texts built and rows changed in the tables of lists and walks.
+fn cost(store: &mut Store, inv: &Inventory) -> (usize, i64) {
+    let tables = ["test_files", "test_file_list_walks", "test_file_imports"];
+    for table in tables {
+        for op in ["INSERT", "UPDATE", "DELETE"] {
+            let sql = format!(
+                "CREATE TEMP TRIGGER IF NOT EXISTS count_{table}_{op} AFTER {op} ON main.{table}
+                 BEGIN INSERT INTO changed VALUES (1); END"
+            );
+            let table = "CREATE TEMP TABLE IF NOT EXISTS changed(n);";
+            store.db.execute_batch(&format!("{table}{sql}")).unwrap();
+        }
+    }
+    store.db.execute("DELETE FROM changed", []).unwrap();
+    TEXTS.take();
+    store.publish(inv);
+    (TEXTS.take(), store.count("SELECT count(*) FROM changed"))
+}
+
+#[test]
+fn a_publication_writes_only_what_moved() {
+    let mut store = Store::new();
+    let (mut a, mut b) = (listing("a", 50), listing("b", 50));
+    assert_eq!(cost(&mut store, &a), (50, 150));
+    a.at += 1;
+    assert_eq!(cost(&mut store, &a), (0, 0), "nothing moved");
+    rekey(&mut a, 7, "new");
+    // The producer's stamp, the binding, the new walk and the old one.
+    assert_eq!(cost(&mut store, &a), (0, 4), "the same list at a new key");
+    rekey(&mut a, 7, "newer");
+    a.files.get_mut(&file(7)).unwrap().paths = r#"["b","t7"]"#.into();
+    assert_eq!(cost(&mut store, &a), (1, 4), "another list");
+    // The last worktree to publish wins each list, but writes no text for it.
+    b.files.get_mut(&file(7)).unwrap().paths = r#"["b","t7"]"#.into();
+    assert_eq!(cost(&mut store, &b), (0, 101));
+    assert_eq!(cost(&mut store, &b), (0, 0));
+    a.at += 1;
+    assert_eq!(cost(&mut store, &a), (0, 100));
+    // Nothing is proven after a commit of another process.
+    (store.other.execute("INSERT INTO meta VALUES ('x','y')", [])).unwrap();
+    a.at += 1;
+    assert_eq!(cost(&mut store, &a), (50, 100));
+}
+
+/// A sweep goes on in jobs of its own, also after a withdrawal of the keys.
+#[test]
+fn a_walk_that_a_late_sweep_dropped_is_stored_again() {
+    for whole in [true, false] {
+        let mut store = Store::new();
+        let mut a = listing("a", 5);
+        store.publish(&a);
+        rekey(&mut a, 3, "new");
+        if whole {
+            mirror::age();
+        }
+        let tx = store.db.transaction().unwrap();
+        a.replace_tracked(&tx).unwrap();
+        let sweep = a.sweep(&tx).unwrap().unwrap();
+        results::invalidate(&tx, "a", None).unwrap();
+        assert!(sweep.until(&tx, parts::far()).unwrap().is_none());
+        tx.commit().unwrap();
+        let kept = "SELECT count(*) FROM test_file_imports WHERE key='new'";
+        assert_eq!(store.count(kept), 0);
+        a.at += 1;
+        store.publish(&a);
+        assert_eq!(store.count(kept), 1);
+        assert_eq!(store.count(WALKS), 5);
+    }
+}
 
 #[test]
 fn a_sweep_looks_only_at_files_whose_keys_moved() {

@@ -137,6 +137,7 @@ impl Sweep {
                 .collect::<Result<Vec<(String, bool)>>>()?;
             for (key, used) in stale {
                 delete.execute([&file.project, &file.path, &key])?;
+                mirror.pruned(&file, &key);
                 deleted += 1;
                 if !used {
                     // It can be the last one of its environment.
@@ -199,6 +200,7 @@ impl Sweep {
         let mut delete = delete(tx)?;
         for (file, key) in &stale {
             delete.execute([project, &file.path, key])?;
+            mirror.pruned(file, key);
         }
         if done {
             // A publication under way writes its project walks again at its end.
