@@ -14,6 +14,7 @@ const { holdTracker, summarizeHolds, writersOf } = await import(
 );
 const { namedHolds, ownHolds, sessionFacts } = await import("../../bench/used-facts.mjs" as string);
 const { briefErrors, usedReport } = await import("../../bench/used-report.mjs" as string);
+const { trend } = await import("../../bench/trend.mjs" as string);
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -324,6 +325,9 @@ it("shows no leg of a pair that does not match as correct, and keeps a good leg 
   const good = usedPair(() => {});
   expect(good.correctness).toBe("pass");
   expect(good.scorecard).toContain("| Leg | correct | correct |");
+  expect(good.scorecard).toContain("samples each process's memory | every 500 ms | every 500 ms |");
+  expect(good.used["ref@ts-abc"].sampleMs).toBe(500);
+  expect(trend([{ ...good, dir: "pair" }])).toContain("ref (500 ms samples): ");
   const unmatched = usedPair((cell) => {
     if (cell.backend === "rust") Object.assign(cell.final[0], { keysHash: "other" });
   });

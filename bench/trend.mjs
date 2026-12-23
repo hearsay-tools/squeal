@@ -66,7 +66,9 @@ export function trend(runs) {
         const mean = xs.every(Number.isFinite)
           ? (xs.reduce((a, b) => a + b) / xs.length).toFixed(0)
           : "unknown";
-        return `${base}: ${mean}`;
+        // The harness's own load differs with its sampling, so such runs do not compare.
+        const every = cells.map((c) => c.base === base && r.used?.[c.name]?.sampleMs).find(Boolean);
+        return `${base}${every ? ` (${every} ms samples)` : ""}: ${mean}`;
       });
       lines.push(
         `| ${r.meta.startedAt.slice(0, 16).replace("T", " ")} | ${r.meta.cpuModel} | ${r.meta.profile} | ${p.label} | ${r.correctness === "pass" ? "✅" : r.correctness?.startsWith("pass") ? r.correctness : "❌"} | ${means.join(", ")} | [${r.dir}](${r.dir}/scorecard.md) |`,

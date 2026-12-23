@@ -224,7 +224,7 @@ export async function pairedCell(o, cell, roots, work, env) {
     writeFileSync(
       join(o.out, "samples.json"),
       JSON.stringify({
-        intervalMs: 100,
+        intervalMs: cell.sampleMs ?? 100,
         processes: [...meter.lifetime.values()],
         samples: meter.samples,
       }),

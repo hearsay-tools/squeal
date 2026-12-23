@@ -79,6 +79,9 @@ function table(legs) {
           ? `**pass, with ${lost(f)} coverage records lost by stable**`
           : "correct",
     ),
+    row("Harness samples each process's memory", (f) =>
+      f.sampleMs ? `every ${f.sampleMs} ms` : NOT,
+    ),
     ...Object.entries(TABLES).flatMap(([name, tables]) => [
       row(`${name}.sqlite before the start`, (f) => size(f.before?.[name])),
       ...tables.map((t) => row(`${name}.${t} rows`, (f) => count(f.before?.[name]?.rows?.[t]))),

@@ -161,6 +161,8 @@ function facts({ backend, errors, cell, rows, logs }) {
     errors,
     failedStep: used.steps?.find((s) => !s.ok)?.name ?? null,
     before: used.before ?? null,
+    // The first runs of these cells, on 2026-12-23, sampled every 100 ms and did not record it.
+    sampleMs: cell ? (cell.sampleMs ?? 100) : null,
     firstMessage: used.firstMessage ?? [],
     listed: used.listed ?? [],
     own: ownHolds(cell ?? { backend }, logs),

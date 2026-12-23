@@ -31,6 +31,13 @@ export const LIMITS = {
   sessionMs: 5_400_000,
 };
 
+/**
+ * How often the harness reads each process's memory. One pass reads the page tables of every
+ * process of the clone: 65 ms of CPU for a Rust leg and 95 ms for a TS leg at this size, so the
+ * other cells' 100 ms would take 0.4 to 0.9 of the 4 cores, and more from the larger backend.
+ */
+export const SAMPLE_MS = 500;
+
 /** After a start that already failed, later steps only look for a result; they do not wait it out. */
 const FAILED = { settleMs: 120_000, broadMs: 300_000, listedMs: 60_000 };
 
@@ -52,9 +59,10 @@ export function refused(text) {
 export async function makeUsed(ctx, made, scale, oddNames = true) {
   const { cell, bridge, roots, dir, scope, meter } = ctx;
   const begin = Date.now();
+  cell.sampleMs = SAMPLE_MS;
   cell.startup = [];
   ctx.limits = LIMITS;
-  const sampler = setInterval(meter.sample, 500);
+  const sampler = setInterval(meter.sample, SAMPLE_MS);
   try {
     await startRoot(ctx, 0);
     await checkpoint(ctx);
@@ -272,6 +280,7 @@ function keepLogs({ cell, dir, o }) {
 export async function measureUsed(ctx) {
   const { cell, meter, roots, dir, o } = ctx;
   ctx.limits = LIMITS;
+  cell.sampleMs = SAMPLE_MS;
   cell.used = { firstMessage: [], listed: [] };
   cell.startup = [];
   cell.postStop = [];
@@ -280,7 +289,7 @@ export async function measureUsed(ctx) {
   cell.used.steps = step.steps;
   await restore(ctx);
   const locks = watchLocks(dir);
-  const sampler = setInterval(meter.sample, 100);
+  const sampler = setInterval(meter.sample, SAMPLE_MS);
   const poll = setInterval(() => observe(ctx), LIMITS.pollMs);
   let revisions;
   try {

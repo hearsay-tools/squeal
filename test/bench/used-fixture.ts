@@ -15,6 +15,7 @@ const used = () => ({
 });
 
 export interface UsedCell {
+  sampleMs?: number;
   used: Partial<ReturnType<typeof used>>;
   backend: string;
   errors: string[];
@@ -34,7 +35,7 @@ export function usedPair(
     pair(dir);
     for (const c of meta.cells) {
       const file = join(dir, "cells", c.name, "cell.json");
-      const cell = { ...JSON.parse(readFileSync(file, "utf8")), used: used() };
+      const cell = { ...JSON.parse(readFileSync(file, "utf8")), sampleMs: 500, used: used() };
       if (cell.logs) cell.logs.store.longWriteHoldsMs = [300];
       change(cell);
       writeFileSync(file, JSON.stringify(cell));
