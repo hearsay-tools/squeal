@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { limitsOf, slowEdits, USUAL_MS } from "./edit-limit.mjs";
 import { quantile } from "./lib.mjs";
 import { UNSETTLED } from "./lost-coverage.mjs";
-import { refused } from "./used-cell.mjs";
+import { daemonsOf, refused } from "./used-cell.mjs";
 
 /** The Rust counters a leg left, last first: the daemon may be gone at the stop. */
 const rustStats = (cell) =>
@@ -142,8 +142,25 @@ export function slowerLegs(dir, meta) {
   return slower;
 }
 
+/** How long each daemon of a leg lived, of those seen for 1 s or longer; null when not known. */
+function daemonLives(path) {
+  try {
+    const { processes } = JSON.parse(readFileSync(join(path, "samples.json"), "utf8"));
+    // One still there at the end of the leg has no exit.
+    const lives = daemonsOf(processes).map((p) => (p.exit ?? p.last) - p.first);
+    const long = lives.filter((ms) => ms >= 1000);
+    return { count: long.length, minMs: Math.min(...long), maxMs: Math.max(...long) };
+  } catch {
+    // It says what happened and decides nothing, so a missing file is no error of the leg.
+    return null;
+  }
+}
+
 /** One leg's facts from its folder in the results `dir`, with the errors the gates gave it. */
-export const legFacts = (dir, plan, errors) => facts(readLeg(dir, plan, errors));
+export const legFacts = (dir, plan, errors) => ({
+  ...facts(readLeg(dir, plan, errors)),
+  daemons: daemonLives(join(dir, "cells", plan.name)),
+});
 
 function readLeg(dir, plan, errors) {
   const path = join(dir, "cells", plan.name);

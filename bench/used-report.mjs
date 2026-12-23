@@ -78,6 +78,12 @@ function limits(f) {
     .join("; ");
 }
 
+/** Beta.20 lost its daemon again and again, which no other row showed. */
+function daemons(d) {
+  if (!d) return NOT;
+  return d.count ? `${d.count}; lived ${s(d.minMs)} to ${s(d.maxMs)}` : "**none**";
+}
+
 const lost = (f) => Object.values(f.lostCoverage ?? {}).reduce((a, b) => a + b, 0);
 
 function table(legs) {
@@ -126,6 +132,7 @@ function table(legs) {
     row("Failures the daemon counts itself (owner; cleanup)", (f) =>
       f.failures ? `${count(f.failures.owner)}; ${count(f.failures.cleanup)}` : NOT,
     ),
+    row("Daemons started (TS: one for each worktree)", (f) => daemons(f.daemons)),
     row("Hooks silent where text is expected", (f) =>
       f.sessions.expected ? `${f.sessions.silent} of ${f.sessions.expected}` : NOT,
     ),

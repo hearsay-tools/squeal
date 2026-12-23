@@ -390,6 +390,33 @@ it("never compares or pools legs and repetitions sampled at different intervals"
   expect(trend([{ ...run, used: undefined }])).toContain("| ref: 60 |");
 });
 
+it("counts the daemons of each leg and how long they lived, and fails no leg for it", () => {
+  const daemon = (pid: number, first: number, exit: number | null, parent = 1) => ({
+    ...{ pid, parent, type: "daemon", first, exit, last: 90_000 },
+  });
+  const row = "| Daemons started (TS: one for each worktree) |";
+  const result = usedPair(
+    () => {},
+    (path, backend) => {
+      const processes = [
+        daemon(10, 0, 12_000),
+        // Gone in under a second, and a child of a daemon sampled before its exec.
+        daemon(11, 12_000, 12_999),
+        daemon(12, 13_000, null),
+        daemon(13, 20_000, 60_000, 12),
+        { ...daemon(14, 0, 80_000), type: "child" },
+      ];
+      const text = JSON.stringify({ processes });
+      writeFileSync(join(path, "samples.json"), backend === "ts" ? text.slice(0, 50) : text);
+    },
+  );
+  expect(result.correctness).toBe("pass");
+  expect(result.used["ref@rust-def"].daemons).toEqual({ count: 2, minMs: 12_000, maxMs: 77_000 });
+  expect(result.scorecard).toContain(`${row} not measured | 2; lived 12 s to 77 s |`);
+  // No samples.json at all.
+  expect(usedPair(() => {}).scorecard).toContain(`${row} not measured | not measured |`);
+});
+
 it("fails a leg whose lock watcher failed or that lacks a number, and says which", () => {
   const reason = "lock watch: EACCES opening /proc/locks";
   const watch = usedPair((cell) => {
