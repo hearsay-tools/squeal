@@ -21,6 +21,7 @@ process.stdout.write = (chunk, ...rest) => {
             }, 5);
             return true;
         }
+        if (path) appendFileSync('../answers', path + '\n');
     }
     return write(chunk, ...rest);
 };
@@ -104,8 +105,18 @@ fn a_second_edit_asks_only_for_the_walks_both_edits_reach() {
 fn an_edit_during_the_first_listing_goes_on_from_the_walks_it_has() {
     let t = Scratch::new("first-edit");
     let mut e = held(&t, "b9.test.mjs");
-    // The window of 32 is full behind the held walk or the list is at its end.
-    asked(&t, &mut e, 32);
+    // All 36 are asked for and all but the held one answered. The engine then
+    // reads what is still in the pipe.
+    asked(&t, &mut e, 36);
+    until(|| {
+        pump(&mut e, busy::now());
+        fs::read_to_string(t.0.join("answers")).is_ok_and(|s| s.lines().count() >= 35)
+    });
+    let read = std::time::Instant::now() + Duration::from_millis(300);
+    until(|| {
+        pump(&mut e, busy::now());
+        std::time::Instant::now() >= read
+    });
     let first = fs::read_to_string(t.0.join("calls")).unwrap();
     edit(&t, &mut e, "m.mjs");
     fs::write(t.0.join("hold"), "").unwrap();
