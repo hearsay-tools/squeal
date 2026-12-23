@@ -4913,6 +4913,27 @@ other CI jobs on the same code and 182 local repeats passed (86 with several cop
 Nobody reads that hook's output any more, so no news is lost; the hold is not charged. Print the
 hook's stderr and exit code in the test's failure, then name what ends it.
 
+## 542. A start beside a stop ends with an error
+
+`squeal start` while the old daemon is still leaving ends with "no daemon could be reached or
+started for …". A second start works. Found in Rust 51284221505 (beta.20), one test per Linux
+runner, both at `handover.rs:87`: "Connection reset by peer" in
+`resumed::hooks_of_the_same_turn_beside_the_restart_do_not_end_the_waiter`, "unsafe clone layout:
+….sock" in `late_end::the_daemon_restarts_between_the_cut_off_stop_and_the_failure`. `start`,
+`launch`, `scratch` and `socket` are byte-identical from beta.7 to beta.20.
+
+Published packages, `start` launched 0 to 180 ms after `stop` began: beta.19 failed 14 of 19 starts,
+beta.20 13 of 60 (and 4 of 5 in a first try), with "No such file or directory" or "daemon refused
+request: Unavailable". The shares are not comparable: other work ran on the host. After a returned
+stop: 0 of 60 on both. The two CI messages were not reproduced there. Read in the source:
+`launch::observe` takes a reset for fatal, `socket_path` refuses the just-unlinked socket (nlink 0),
+and `start` ends on any error after it saw a ready owner.
+
+Rule: the order at the daemon decides, as in stable. A start that only found a daemon and lost it
+before being served looks again and may launch. A start that launched or registered and then lost it
+ends: the stop came later. Also open: a stop beside a start sometimes reports after 30 s that the
+daemon "still holds its lock".
+
 ## Publications after beta.7
 
 - beta.8, 2026-12-23 00:33Z, `9ef5d169c7`: row 530, see there.
