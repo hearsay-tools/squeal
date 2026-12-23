@@ -1,0 +1,311 @@
+use super::*;
+use squeal_json::{array, object};
+use squeal_watch::{Batch, Watch};
+use squeal_worktree::WorktreeEnv;
+use std::{fs, process::Command, time::Duration};
+
+struct Tree {
+    dir: PathBuf,
+    ledger: Ledger,
+    listing: Listing,
+    watch: Watch,
+}
+impl Drop for Tree {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.dir).unwrap();
+    }
+}
+
+fn git(root: &Path, args: &[&str]) {
+    let out = Command::new("/usr/bin/git")
+        .current_dir(root)
+        .env_clear()
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.org"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?} {out:?}");
+}
+
+impl Tree {
+    /// After one accepted pass over `files`.
+    fn new(name: &str, ignore: &str, files: &[&str]) -> Self {
+        let dir = std::env::temp_dir().join(format!("squeal-{name}-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let root = dir.join("repo");
+        fs::create_dir(&root).unwrap();
+        git(&root, &["init", "-q"]);
+        fs::write(root.join(".gitignore"), ignore).unwrap();
+        for f in files {
+            put(&root, f);
+        }
+        let env = WorktreeEnv::new(
+            root.clone(),
+            dir.clone(),
+            dir.clone(),
+            "/usr/bin/git".into(),
+            None,
+            [("GIT_CONFIG_NOSYSTEM".into(), "1".into())].into(),
+        )
+        .unwrap();
+        let ledger = Ledger::default();
+        let listing = Listing::new(&env, Duration::from_secs(5)).unwrap();
+        let watch = Watch::start(&root, listing.watch_spec(&ledger).unwrap(), 0).unwrap();
+        let mut t = Self {
+            dir,
+            ledger,
+            listing,
+            watch,
+        };
+        assert!(t.listing.launch().is_none(), "no pass yet");
+        t.pass(0).unwrap();
+        t
+    }
+    fn root(&self) -> PathBuf {
+        self.dir.join("repo")
+    }
+    fn pass(&mut self, now: u64) -> io::Result<()> {
+        let batch = self.watch.drain(now).unwrap_or(Batch {
+            paths: vec![],
+            reconcile: true,
+            lost: None,
+        });
+        let pass =
+            self.listing
+                .stage_attached(&mut self.ledger, &mut self.watch, &batch, now, 0)?;
+        self.listing.accept(&mut self.ledger, pass)
+    }
+    fn launch(&self) -> Launch {
+        self.listing.launch().unwrap()
+    }
+    fn own(&self, launch: &Launch, rows: &[Value]) -> Vec<String> {
+        let own = self.listing.scratch(&self.ledger, launch, rows).unwrap();
+        let mut own: Vec<_> = own
+            .files
+            .into_iter()
+            .flat_map(|(f, paths)| paths.into_keys().map(move |p| format!("{} {p}", f.path)))
+            .collect();
+        own.sort();
+        own
+    }
+}
+
+fn put(root: &Path, name: &str) {
+    fs::create_dir_all(root.join(name).parent().unwrap()).unwrap();
+    fs::write(root.join(name), "x").unwrap();
+}
+
+fn row(file: &str, paths: &[&str], written: &[&str], rewritten: &[&str]) -> Value {
+    let list = |l: &[&str]| Value::from(l.iter().map(|s| Value::from(*s)).collect::<Vec<_>>());
+    object! {
+        "testFile"=>TestFileRef::new("", file).json(), "paths"=>list(paths),
+        "directories"=>array![], "written"=>list(written), "rewritten"=>list(rewritten)
+    }
+}
+
+#[test]
+fn a_name_two_runs_claim_is_no_runs_own() {
+    let t = Tree::new("claims", "tmp/\n", &["a", "b"]);
+    let mut launch = t.launch();
+    let a = row("a", &["tmp/x"], &["tmp"], &["new", "mine"]);
+    assert_eq!(
+        t.own(&launch, std::slice::from_ref(&a)),
+        ["a mine", "a new", "a tmp/x"]
+    );
+    // Both wrote it in one report: by the same rule or by one each.
+    for (b, left) in [
+        (row("b", &["tmp/x"], &["tmp"], &["new"]), &["a mine"][..]),
+        (row("b", &[], &[], &["tmp/x"]), &["a mine", "a new"]),
+        // Another file only read it. It is still an input there.
+        (
+            row("b", &["new", "tmp/x"], &[], &[]),
+            &["a mine", "a new", "a tmp/x"],
+        ),
+    ] {
+        assert_eq!(t.own(&launch, &[a.clone(), b]), left);
+    }
+    // A run that overlapped this one wrote it.
+    let other = row("b", &[], &[], &["new"]);
+    launch.share(&t.listing.scratch(&t.ledger, &launch, &[other]).unwrap());
+    assert_eq!(t.own(&launch, &[a]), ["a mine", "a tmp/x"]);
+}
+
+#[test]
+fn only_a_complete_view_of_the_launch_proves_absence() {
+    let mut t = Tree::new(
+        "launch",
+        "tmp/\n*.log\n",
+        &["a", "src/One", "tmp/old/f", "src/x.log"],
+    );
+    let root = t.root();
+    std::os::unix::fs::symlink("src", root.join("link")).unwrap();
+    // What git names nowhere, and what no pass has seen.
+    for silent in ["empty", "src/empty", "holds/a/b", "node_modules/x"] {
+        fs::create_dir_all(root.join(silent)).unwrap();
+    }
+    drop(std::os::unix::net::UnixListener::bind(root.join("socket")).unwrap());
+    t.pass(200).unwrap();
+    git(&root, &["init", "-q", "nested"]);
+    for late in ["nested/f", "late", "dir/late", "tmp/new"] {
+        put(&root, late);
+    }
+    let shut = |mode| {
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+        fs::set_permissions(root.join("src/shut"), mode).unwrap();
+    };
+    fs::create_dir(root.join("src/shut")).unwrap();
+    shut(0);
+    let launch = t.launch();
+    shut(0o755);
+    // Not entered: a checkout can hold as much as this one.
+    assert!(!launch.read.iter().any(|(dir, _)| dir.starts_with("nested")));
+    let stood = [
+        "a",
+        "src",
+        "src/One",
+        "src/one",
+        "SRC/ONE",
+        "tmp",
+        "tmp/old",
+        "tmp/old/f",
+        // Nobody read that directory.
+        "tmp/old/maybe",
+        "tmp/new",
+        "src/x.log",
+        "late",
+        "dir",
+        "dir/late",
+        "nested",
+        "nested/f",
+        "nested/maybe",
+        "link",
+        "link/f",
+        "../out",
+        "empty",
+        "EMPTY",
+        "src/empty",
+        "holds",
+        "holds/a",
+        "holds/a/b",
+        "socket",
+        "socket/x",
+        "src/shut",
+        "src/shut/maybe",
+        "node_modules",
+        "node_modules/maybe",
+        ".git/f",
+    ];
+    for p in stood {
+        assert!(
+            t.own(&launch, &[row("a", &[], &[], &[p])]).is_empty(),
+            "{p}"
+        );
+    }
+    for p in [
+        "new",
+        "src/new",
+        "src/deep/new",
+        "tmp/b",
+        "tmp/b/f",
+        "dir/other",
+        "empty/new",
+        "holds/a/new/f",
+        "b.log",
+    ] {
+        assert_eq!(
+            t.own(&launch, &[row("a", &[], &[], &[p])]),
+            [format!("a {p}")]
+        );
+    }
+}
+
+#[test]
+fn a_file_the_run_only_read_needs_git_to_ignore_it_below_a_written_directory() {
+    let t = Tree::new("ignored", "tmp/\n*.log\n", &["a", "tmp/old", "src/f"]);
+    let launch = t.launch();
+    let paths = [
+        "tmp/old",
+        "tmp/child",
+        "src/child",
+        "src/child.log",
+        "child.log",
+    ];
+    let a = |written: &[&str]| row("a", &paths, written, &[]);
+    assert!(t.own(&launch, &[a(&[])]).is_empty());
+    assert_eq!(t.own(&launch, &[a(&["tmp"])]), ["a tmp/child"]);
+    assert_eq!(t.own(&launch, &[a(&["src"])]), ["a src/child.log"]);
+}
+
+#[test]
+fn a_failed_pass_leaves_no_knowledge() {
+    let mut t = Tree::new("failed", "", &["a"]);
+    t.launch();
+    fs::rename(t.root().join(".git"), t.dir.join("git")).unwrap();
+    assert!(t.pass(200).is_err());
+    assert!(t.listing.launch().is_none());
+    fs::rename(t.dir.join("git"), t.root().join(".git")).unwrap();
+    t.pass(400).unwrap();
+    t.pass(800).unwrap();
+    t.launch();
+}
+
+#[test]
+fn a_directory_too_costly_to_read_at_launch_proves_nothing() {
+    let new = [row("a", &[], &[], &["d.x/new", "src/new", "new"])];
+    let files: Vec<_> = (0..ENTRIES).map(|i| format!("d.x/{i}")).collect();
+    let files: Vec<_> = files.iter().map(String::as_str).collect();
+    let t = Tree::new("wide", "*.x/\n", &files);
+    put(&t.root(), "src/f");
+    assert_eq!(
+        t.own(&t.launch(), &new),
+        ["a d.x/new", "a new", "a src/new"]
+    );
+    put(&t.root(), "d.x/one-more");
+    assert_eq!(t.own(&t.launch(), &new), ["a new", "a src/new"]);
+    // .gitignore, d.x and src, then nothing below them.
+    let launch = t.listing.read_launch(3).unwrap().unwrap();
+    assert_eq!(t.own(&launch, &new), ["a new"]);
+    assert!(
+        t.own(&t.listing.read_launch(2).unwrap().unwrap(), &new)
+            .is_empty()
+    );
+}
+
+#[test]
+fn only_a_name_proved_gone_is_gone() {
+    let t = Tree::new("gone", "", &["a", "src/f"]);
+    let new = row("a", &[], &[], &["made/deep/f", "src/deep/f", "f"]);
+    let own = t.listing.scratch(&t.ledger, &t.launch(), &[new]).unwrap();
+    let tops = &own.files[&TestFileRef::new("", "a")];
+    for (p, top) in [
+        ("made/deep/f", "made"),
+        ("src/deep/f", "src/deep"),
+        ("f", "f"),
+    ] {
+        assert_eq!(tops[p], Path::new(top));
+        assert!(gone(&own.root, &tops[p]));
+        // The directory alone, without the file.
+        fs::create_dir(own.root.join(top)).unwrap();
+        assert!(!gone(&own.root, &tops[p]));
+    }
+    assert!(!gone(&t.dir.join("no-such-root"), Path::new("f")));
+}
+
+/// Rule B is for untracked files only, and git still tracks a deleted one.
+#[test]
+fn a_tracked_file_that_is_deleted_at_launch_is_no_scratch() {
+    let mut t = Tree::new("deleted", "", &["a", "src/One", "gen/f"]);
+    git(&t.root(), &["add", "-A"]);
+    fs::remove_file(t.root().join("src/One")).unwrap();
+    fs::remove_dir_all(t.root().join("gen")).unwrap();
+    t.pass(200).unwrap();
+    let new = row(
+        "a",
+        &[],
+        &[],
+        &["src/One", "src/one", "gen", "gen/f", "src/new"],
+    );
+    assert_eq!(t.own(&t.launch(), &[new]), ["a src/new"]);
+}

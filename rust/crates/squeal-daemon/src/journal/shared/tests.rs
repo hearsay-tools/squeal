@@ -1,0 +1,177 @@
+//! 032-525: a growth takes the keys it can reach from the other worktrees, in
+//! its own transaction and with no daemon there, and no key besides.
+use super::*;
+use rusqlite::{Connection, params};
+use squeal_engine::keying::GlobListings;
+use squeal_json::{Value, array, object};
+
+/// (worktree, project, path). `a.js` is in two projects.
+const ROWS: [(&str, &str, &str); 7] = [
+    ("w", "app", "a.js"),
+    ("w", "app", "b.js"),
+    ("w", "app", "c.js"),
+    ("w", "lib", "a.js"),
+    ("peer", "app", "a.js"),
+    ("peer", "app", "b.js"),
+    ("peer", "lib", "a.js"),
+];
+
+fn database() -> Connection {
+    let db = Connection::open_in_memory().unwrap();
+    let sql = include_str!("../../../../../../test/contracts/store/schema.sql");
+    db.execute_batch(sql.split("-- database: code.sqlite").next().unwrap())
+        .unwrap();
+    for (wt, project, path) in ROWS {
+        db.execute(
+            "INSERT INTO test_file_keys VALUES (?,?,?,'k',1,NULL)",
+            [wt, project, path],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT OR IGNORE INTO worktree_environment_hashes VALUES (?,?,'h',0)",
+            [wt, project],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT OR IGNORE INTO checks VALUES (NULL,'test',?,?,'t',NULL,NULL,NULL,0,1)",
+            [project, path],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+             VALUES (?,(SELECT id FROM checks WHERE project=? AND test_path=?),'pass','current')",
+            [wt, project, path],
+        )
+        .unwrap();
+    }
+    db
+}
+
+fn reads(project: &str, path: &str, read: &str) -> Value {
+    object! {
+        "testFile" => object! { "project" => project, "path" => path },
+        "paths" => array![read], "directories" => array![]
+    }
+}
+
+fn publish(db: &mut Connection, by: &str, report: Value, inventory_at: Option<u64>) -> Growth {
+    let delta = Delta::new(Some(&report), vec![]).unwrap();
+    let tx = db.transaction().unwrap();
+    let growth = super::publish(&tx, by, &delta, inventory_at).unwrap();
+    tx.commit().unwrap();
+    growth
+}
+
+/// The rows of `wt` without a key. No other row may have lost its pass.
+fn withheld(db: &Connection, wt: &str) -> Vec<String> {
+    let rows = |sql: &str| -> Vec<String> {
+        let mut q = db.prepare(sql).unwrap();
+        let rows = q.query_map(params![wt], |r| r.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    };
+    let keys = rows(
+        "SELECT project||':'||path FROM test_file_keys
+         WHERE worktree_id=? AND key IS NULL ORDER BY 1",
+    );
+    let stale = rows(
+        "SELECT c.project||':'||c.test_path FROM known_states s JOIN checks c ON c.id=s.check_id
+         WHERE s.worktree_id=? AND s.validity<>'current' ORDER BY 1",
+    );
+    assert_eq!(keys, stale);
+    keys
+}
+
+fn told(db: &mut Connection, applied: u64) -> Option<Vec<TestFileRef>> {
+    withdrawn_since(&db.transaction().unwrap(), "w", applied).unwrap()
+}
+
+#[test]
+fn reads_of_a_file_take_only_its_key() {
+    let mut db = database();
+    let report = |read| object! {"observed" => array![reads("app", "a.js", read)]};
+    let growth = publish(&mut db, "peer", report("x"), None);
+    // The same path in another project is another file.
+    assert_eq!(withheld(&db, "w"), ["app:a.js"]);
+    assert!(withheld(&db, "peer").is_empty());
+    assert_eq!(
+        told(&mut db, growth.before),
+        Some(vec![TestFileRef::new("app", "a.js")])
+    );
+    assert_eq!(told(&mut db, growth.after), None);
+    // Nothing new, or a file that this worktree does not list.
+    for (path, read) in [("a.js", "x"), ("only-there.js", "y")] {
+        let applied = growth.after;
+        let row = reads("app", path, read);
+        publish(&mut db, "peer", object! {"observed" => array![row]}, None);
+        assert_eq!(withheld(&db, "w"), ["app:a.js"]);
+        assert_eq!(told(&mut db, applied), None);
+    }
+}
+
+#[test]
+fn a_directory_read_counts_like_a_file_read() {
+    for field in ["directories", "direct", "modules", "rewritten"] {
+        let mut db = database();
+        let row = object! {
+            "testFile" => object! { "project" => "app", "path" => "b.js" }, field => array!["d"]
+        };
+        publish(&mut db, "peer", object! {"observed" => array![row]}, None);
+        assert_eq!(withheld(&db, "w"), ["app:b.js"], "{field}");
+    }
+}
+
+#[test]
+fn a_shared_input_takes_the_whole_project_whatever_came_with_it() {
+    let glob = || GlobListings {
+        project: "app".into(),
+        module: "m.js".into(),
+        listings: vec!["./".into()],
+    };
+    let startup = array![object! {"project" => "app", "paths" => array!["setup.js"]}];
+    let file = array![reads("app", "a.js", "x")];
+    let with_startup = object! {"observed" => file.clone(), "environmentObserved" => startup};
+    let with_glob = object! {"observed" => file};
+    // The families of one delta have no fixed order. Repeat for both.
+    for _ in 0..16 {
+        for (report, globs) in [(&with_startup, vec![]), (&with_glob, vec![glob()])] {
+            let mut db = database();
+            let delta = Delta::new(Some(report), globs).unwrap();
+            let tx = db.transaction().unwrap();
+            super::publish(&tx, "peer", &delta, None).unwrap();
+            tx.commit().unwrap();
+            assert_eq!(withheld(&db, "w"), ["app:a.js", "app:b.js", "app:c.js"]);
+        }
+    }
+}
+
+#[test]
+fn a_late_inventory_is_withheld_after_every_growth_it_missed() {
+    let mut db = database();
+    for path in ["a.js", "b.js"] {
+        let row = reads("app", path, "x");
+        publish(&mut db, "peer", object! {"observed" => array![row]}, None);
+    }
+    assert_eq!(withheld(&db, "w"), ["app:a.js", "app:b.js"]);
+    // W publishes keys it made before both. The names are no longer known.
+    for table in [
+        "test_file_keys SET key='k'",
+        "known_states SET validity='current'",
+    ] {
+        db.execute(&format!("UPDATE {table} WHERE worktree_id='w'"), [])
+            .unwrap();
+    }
+    publish(&mut db, "w", object! {}, Some(0));
+    assert_eq!(withheld(&db, "w"), ["app:a.js", "app:b.js", "app:c.js"]);
+    assert_eq!(told(&mut db, 0).unwrap().len(), 3);
+    assert!(withheld(&db, "peer").is_empty());
+}
+
+#[test]
+fn two_worktrees_that_grow_together_each_take_the_other_s_file() {
+    let mut db = database();
+    let row = |path| object! {"observed" => array![reads("app", path, "x")]};
+    publish(&mut db, "peer", row("a.js"), None);
+    publish(&mut db, "w", row("b.js"), None);
+    assert_eq!(withheld(&db, "w"), ["app:a.js"]);
+    assert_eq!(withheld(&db, "peer"), ["app:b.js"]);
+}

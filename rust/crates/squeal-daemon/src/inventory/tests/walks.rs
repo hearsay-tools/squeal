@@ -48,6 +48,7 @@ fn view(worktree: &str, key: &str, target: &str) -> Inventory {
                 has_view: true,
             },
         )]),
+        failed: Default::default(),
     }
 }
 

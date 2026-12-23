@@ -103,7 +103,7 @@ impl<P> Authority<Held, P> {
             return Ok(None);
         }
         let (submission, Held(bundle)) = self.accepted(pin, report, by)?;
-        submission.settle(bundle, at, |_| Ok(true)).map(Some)
+        submission.settle(bundle, at, |_| Ok(true), false).map(Some)
     }
 
     /// Only standalone silence. Nested changes belong to the outer report.
@@ -115,12 +115,24 @@ impl<P> Authority<Held, P> {
         by: Instant,
         check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
     ) -> Result<Settled> {
+        self.settle_silent(lease, bundle, at, by, check, false)
+    }
+
+    pub(crate) fn settle_silent(
+        &self,
+        lease: Reservation,
+        bundle: Bundle,
+        at: i64,
+        by: Instant,
+        check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+        ordinary_live: bool,
+    ) -> Result<Settled> {
         if let Err(e) = bundle.validate(lease.pin(), self.worktree(), true) {
             self.release(lease)?;
             return Err(e);
         }
         self.writing(lease.pin(), Some(&lease), false, by)?
-            .settle(bundle, at, check)
+            .settle(bundle, at, check, ordinary_live)
     }
 }
 
@@ -130,6 +142,7 @@ impl<P> Submission<'_, Held, P> {
         mut bundle: Bundle,
         at: i64,
         check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+        ordinary_live: bool,
     ) -> Result<Settled> {
         let [code, lint] = std::mem::take(&mut bundle.sides);
         let leave = bundle.append_guards();
@@ -145,7 +158,12 @@ impl<P> Submission<'_, Held, P> {
             .map_err(Error::from)
             .and_then(|t| await_result(t, self.deadline()));
         match main {
-            Err(Error::Ambiguous) => return Err(Error::Ambiguous),
+            Err(Error::Ambiguous) => {
+                if ordinary_live && !advance {
+                    self.lost_silent();
+                }
+                return Err(Error::Ambiguous);
+            }
             Ok(true) => (),
             other => {
                 self.finish(false)?;

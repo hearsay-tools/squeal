@@ -6,7 +6,7 @@ use squeal_json::{JsString, Value};
 
 use crate::check::CheckId;
 use crate::daemon::Daemon;
-use crate::decode::{Decoded, Fields, boolean, number, one_of, text};
+use crate::decode::{Decoded, Fields, boolean, list, number, one_of, text};
 use crate::detail::remote::{DORMANT_REASON, DORMANT_UNLISTED, lease_wait_unlisted};
 use crate::js;
 use crate::js::num;
@@ -252,6 +252,7 @@ pub struct NotCurrentHeader {
     pub remote_lease_wait: Option<JsString>,
     pub runner_part_pending: Option<bool>,
     pub awaiting_install: Option<bool>,
+    pub failed_runners: Option<JsString>,
 }
 
 /// `remoteState?: "dormant"`: present is dormant, any other value fails.
@@ -260,6 +261,16 @@ pub(crate) fn dormant_state(f: &Fields<'_>) -> Decoded<bool> {
         f.opt("remoteState", |v, w| one_of(v, w, &[("dormant", ())]))?
             .is_some(),
     )
+}
+
+/// `failedRunners`: why a runner has no listing, as one clause (003-52). Absent when none failed.
+pub fn failed_runners(f: &Fields<'_>) -> Decoded<Option<JsString>> {
+    let messages = f.opt("failedRunners", |v, w| {
+        list(v, w, |v, w| Fields::of(v, w)?.req("message", text))
+    })?;
+    Ok(messages
+        .filter(|m| !m.is_empty())
+        .map(|m| js::join(&m, "; ")))
 }
 
 impl NotCurrentHeader {
@@ -278,6 +289,7 @@ impl NotCurrentHeader {
             remote_lease_wait: f.opt("remoteLeaseWait", text)?,
             runner_part_pending: f.opt("runnerPartPending", boolean)?,
             awaiting_install: f.opt("awaitingInstall", boolean)?,
+            failed_runners: failed_runners(&f)?,
         })
     }
 }
@@ -289,6 +301,9 @@ pub fn not_current_text(header: &NotCurrentHeader) -> JsString {
         return JsString::new();
     };
     if header.test_files_listed == Some(false) {
+        if let Some(why) = &header.failed_runners {
+            return js!["; ", why];
+        }
         if !header.remote_dormant {
             return "; the daemon has not listed this worktree's test files yet".into();
         }
@@ -309,6 +324,7 @@ pub fn not_current_text(header: &NotCurrentHeader) -> JsString {
             .into(),
         );
     }
+    parts.extend(header.failed_runners.clone());
     if header.remote_dormant {
         parts.push(match &header.remote_lease_wait {
             None => format!("remote {DORMANT_REASON}").into(),
@@ -335,7 +351,8 @@ fn files_text(header: &NotCurrentHeader, files: ValidityCounts, unlisted: bool) 
         return "the daemon listed no test files".to_owned();
     }
     let live = matches!(&header.daemon, Some(Daemon::Alive(a)) if a.late.is_none());
-    if unlisted || !live || header.awaiting_install == Some(true) {
+    if unlisted || !live || header.awaiting_install == Some(true) || header.failed_runners.is_some()
+    {
         return format!("{} current", plural(total, "test file"));
     }
     format!("all {} current", plural(total, "test file"))

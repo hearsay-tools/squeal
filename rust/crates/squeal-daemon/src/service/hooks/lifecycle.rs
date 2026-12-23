@@ -43,7 +43,7 @@ impl Engine {
             rest: Rest::None,
             started: Some(self.started),
             version: Some(crate::VERSION.into()),
-            scanned: obs.ready,
+            scanned: obs.ready || obs.stands,
         })
     }
 }

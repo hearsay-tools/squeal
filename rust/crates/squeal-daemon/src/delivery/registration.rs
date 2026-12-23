@@ -238,16 +238,16 @@ impl Prepared {
 }
 
 impl Admission {
-    pub fn revalidate(&self, tx: &Transaction<'_>, display: &Display<'_>) -> Result<bool> {
+    /// The authority alone: the same turn still owes the same saved seed.
+    pub(crate) fn owed(&self, tx: &Transaction<'_>) -> Result<bool> {
         let (pin, slot, before, _) = self.debt.retained();
-        if !self.turn.current(tx)?
-            || pin.read(tx, slot)?.stored() != before
-            || context::Registration::saved_digest(tx, pin)? != self.seed
-        {
-            return Ok(false);
-        }
-        let sides = lines(tx, pin, display)?;
-        Ok(sides == self.sides)
+        Ok(self.turn.current(tx)?
+            && pin.read(tx, slot)?.stored() == before
+            && context::Registration::saved_digest(tx, pin)? == self.seed)
+    }
+
+    pub fn revalidate(&self, tx: &Transaction<'_>, display: &Display<'_>) -> Result<bool> {
+        Ok(self.owed(tx)? && lines(tx, self.debt.retained().0, display)? == self.sides)
     }
 }
 

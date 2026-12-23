@@ -1,4 +1,4 @@
-use squeal_engine::assembly::Control;
+use squeal_engine::assembly::{Control, Standing};
 use squeal_scheduler::Ask;
 
 /// Last observed control data. Readiness is not a verdict or a freshness claim.
@@ -7,6 +7,8 @@ pub struct Observation {
     pub at_ms: u64,
     pub revision: i64,
     pub ready: bool,
+    /// Not ready, but a hook read can still compare its last publication.
+    pub stands: bool,
     pub quiet: bool,
     pub running: bool,
     pub executing: bool,
@@ -19,6 +21,8 @@ pub struct Observation {
     pub problem: bool,
     pub last_loss: bool,
     pub idle_due: bool,
+    pub failed_runners: usize,
+    pub retrying: bool,
     pub unsatisfiable: Option<Ask>,
     pub analysis: [crate::registration::AnalysisProgress; 2],
     pub coverage: crate::registration::CoverageStats,
@@ -40,6 +44,7 @@ impl Counters {
             at_ms,
             revision: c.revision,
             ready: c.ready,
+            stands: c.standing != Standing::No,
             quiet: c.quiet,
             running: c.running,
             executing: c.executing,
@@ -52,6 +57,8 @@ impl Counters {
             problem: c.problem.is_some(),
             last_loss: c.last_loss.is_some(),
             idle_due: c.idle_due,
+            failed_runners: c.failed_runners,
+            retrying: c.retrying,
             unsatisfiable: self.unsatisfiable,
             analysis: self.analysis,
             coverage: self.coverage,

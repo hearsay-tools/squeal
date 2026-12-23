@@ -158,6 +158,37 @@ fn a_hook_waits_for_a_routed_listing_under_way() {
     assert!(!h.retire(end()).unwrap().failed);
 }
 
+/// 003-52: the listing a hook has joined may fail. No other runner is left,
+/// so the hook is refused and a refresh ends, both long before their deadline.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_joined_routed_listing_that_fails_releases_its_readers() {
+    let (repo, s) = slow_listing();
+    let (calls, broken) = (s.home.join("calls"), s.home.join("fail-walk"));
+    let (owners, _) = single_slot(&repo);
+    let h = owners.start(s).unwrap();
+    wait(|| asked(&calls, "there closure") > 0);
+    fs::write(&broken, "").unwrap();
+    let start = Instant::now();
+    let error = h.fresh(end()).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+    let seen = h.projected_refresh(false, end()).unwrap().observation;
+    assert!(!seen.ready && seen.failed_runners == 1, "{seen:?}");
+    assert!(start.elapsed() < Duration::from_secs(8));
+    let recorded = |tx: &rusqlite::Transaction<'_>| {
+        tx.query_row(
+            "SELECT count(*) FROM meta WHERE key LIKE 'failed-runners.%'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+    };
+    assert_eq!(repo.read(recorded), 1);
+    fs::remove_file(broken).unwrap();
+    wait(|| h.fresh(end()).is_ok_and(|p| p.fresh && p.files.len() == 2));
+    assert_eq!(repo.read(recorded), 0);
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
 /// Waiting for a dormant lane could take forever: it lists only once woken.
 #[test]
 #[ignore = "requires paired Node executables"]

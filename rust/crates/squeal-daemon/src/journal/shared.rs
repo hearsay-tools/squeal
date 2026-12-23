@@ -1,9 +1,10 @@
 //! Durable visibility at the shared-input commit, not the next owner poll.
 use crate::{
-    inventory::{Delta, Growth},
+    inventory::{Delta, Grown, Growth},
     results,
 };
 use rusqlite::{Error, OptionalExtension, Result, Statement, Transaction};
+use squeal_store::repos::TestFileRef;
 
 const GET: &str = "SELECT value FROM meta WHERE key=?";
 
@@ -31,12 +32,25 @@ fn newer(query: &mut Statement<'_>, key: String, applied: u64) -> Result<bool> {
     }
 }
 
-pub(super) fn withdrawn_since(tx: &Transaction<'_>, id: &str, applied: u64) -> Result<bool> {
-    newer(
-        &mut tx.prepare(GET)?,
-        format!("dev.inventory.withdrawn.{id}"),
-        applied,
-    )
+/// The files without a key, if a peer took any since `applied`.
+pub(super) fn withdrawn_since(
+    tx: &Transaction<'_>,
+    id: &str,
+    applied: u64,
+) -> Result<Option<Vec<TestFileRef>>> {
+    let key = format!("dev.inventory.withdrawn.{id}");
+    if !newer(&mut tx.prepare(GET)?, key, applied)? {
+        return Ok(None);
+    }
+    tx.prepare("SELECT project,path FROM test_file_keys WHERE worktree_id=? AND key IS NULL")?
+        .query_map([id], |r| {
+            Ok(TestFileRef {
+                project: r.get(0)?,
+                path: r.get(1)?,
+            })
+        })?
+        .collect::<Result<_>>()
+        .map(Some)
 }
 
 fn withdraw(
@@ -44,9 +58,14 @@ fn withdraw(
     put: &mut Statement<'_>,
     id: &str,
     project: &str,
+    grown: &Grown<'_>,
     stamp: u64,
 ) -> Result<()> {
-    if invalidate.project(id, project)? {
+    let withdrawn = match grown {
+        Grown::All => invalidate.project(id, project)?,
+        Grown::Files(paths) => invalidate.files(id, project, paths)?,
+    };
+    if withdrawn {
         remember(put, format!("dev.inventory.withdrawn.{id}"), stamp)?;
     }
     Ok(())
@@ -87,12 +106,14 @@ pub(super) fn publish(
                 format!("dev.inventory.project.{project}"),
                 applied,
             )? {
-                withdraw(&mut invalidate, &mut put, id, project, growth.before)?;
+                // Its keys predate a growth whose files nobody kept: all of them.
+                let all = Grown::All;
+                withdraw(&mut invalidate, &mut put, id, project, &all, growth.before)?;
             }
         }
     }
     if !projects.is_empty() {
-        for project in &projects {
+        for project in projects.keys() {
             remember(
                 &mut put,
                 format!("dev.inventory.project.{project}"),
@@ -107,12 +128,13 @@ pub(super) fn publish(
         let mut rows = stmt.query([id])?;
         while let Some(row) = rows.next()? {
             let project = row.get_ref(1)?.as_str()?;
-            if projects.contains(project) {
+            if let Some(grown) = projects.get(project) {
                 withdraw(
                     &mut invalidate,
                     &mut put,
                     row.get_ref(0)?.as_str()?,
                     project,
+                    grown,
                     growth.after,
                 )?;
             }
@@ -120,3 +142,6 @@ pub(super) fn publish(
     }
     Ok(growth)
 }
+
+#[cfg(test)]
+mod tests;

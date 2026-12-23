@@ -118,6 +118,33 @@ fn poll(machine: &mut IdleWait, clock: Clock, facts: &Facts<'_>) -> IdleAction {
     )
 }
 
+/// A live engine stores NULL for a while: each start, and any wide change,
+/// withdraws every key before Inventory proves it again. That says nothing
+/// about K, so it cannot drop a file still owed at K. The file neither
+/// matches nor wakes meanwhile, and a published K2 drops it (032-398).
+fn keep_withdrawn(action: IdleAction, facts: &Facts<'_>) -> IdleAction {
+    let IdleAction::Pending {
+        wait,
+        trim: Some(mut next),
+    } = action
+    else {
+        return action;
+    };
+    let files = facts.files();
+    let prior = facts.idle.as_ref();
+    for (id, saved) in prior.iter().flat_map(|i| &i.owed) {
+        if matches!(saved, stop::Saved::Key(Some(_)))
+            && files.get(id).is_some_and(|f| f.key == Some(None))
+        {
+            next.owed.insert(id.clone(), saved.clone());
+        }
+    }
+    IdleAction::Pending {
+        wait,
+        trim: (prior != Some(&next)).then_some(next),
+    }
+}
+
 fn empty(machine: &mut IdleWait, clock: Clock, turn: u64) -> IdleAction {
     let view = stop::View {
         turn,
@@ -192,7 +219,10 @@ fn probe(ctx: &Live<'_>, step: &Step<'_>, timeout_ms: u32, mode: Mode<'_>) -> Re
         Plan::Facts,
         |read| {
             let facts = read.facts.as_ref().expect("Facts plan");
-            let action = poll(&mut probe, clock, facts);
+            let mut action = poll(&mut probe, clock, facts);
+            if matches!(mode, Mode::Pending(_)) {
+                action = keep_withdrawn(action, facts);
+            }
             if matches!(action, IdleAction::Pending { trim: Some(_), .. }) {
                 read.recheck()?
             }

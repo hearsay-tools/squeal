@@ -33,6 +33,19 @@ fn sixth_required_lint_finding_and_delta_count_together_once() {
     let c = Case::new(Harness::ClaudeCode, REQUIRED, RED);
     fs::write(c.f.settings.root.join("squeal.config.json"),r#"{"stop":{"maxHolds":2},"lint":{"enabled":true,"blocking":true},
     "checks":[{"name":"early","lint":["eslint"],"at":"manual"},{"name":"last","lint":true,"at":"stop"}]}"#).unwrap();
+    // These settings leave no runner, and the daemon records that once. Let it
+    // land first: a hook refuses evidence that moves while it reads.
+    let id = squeal_store::layout::worktree_id_of_real_path(c.f.settings.root.to_str().unwrap());
+    let row = squeal_store::failed_runners::key(&id);
+    wait(|| {
+        writer::snapshot(&c.f.service.scratch, StoreKind::Main, |tx| {
+            tx.query_row("SELECT count(*) FROM meta WHERE key=?", [&row], |r| {
+                r.get::<_, i64>(0)
+            })
+        })
+        .unwrap()
+            == 1
+    });
     c.open("main");
     c.act("main", settlement::Action::RecordWait);
     for id in 1..=6 {

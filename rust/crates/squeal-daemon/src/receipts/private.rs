@@ -173,7 +173,7 @@ impl<P> Private<P> {
             .as_ref()
             .filter(|r| r.held(&report))
             .ok_or(PrivateError::Stale)?;
-        if slot.writing || !slot.waits.is_empty() || !Arc::ptr_eq(&slot.pin.0, &pin.0) {
+        if slot.write.busy() || !slot.waits.is_empty() || !Arc::ptr_eq(&slot.pin.0, &pin.0) {
             return Err(PrivateError::Stale);
         }
         let by = self.by.min(held.deadline);

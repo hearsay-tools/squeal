@@ -20,7 +20,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, onTestFinished } from "vitest";
 
-export const version = "0.2.0-beta.8";
+export const version = "0.2.0-beta.18";
 export const script = resolve("install.sh");
 export const host = resolve("plugins/claude-code/dist/cli/squeal.mjs");
 const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";

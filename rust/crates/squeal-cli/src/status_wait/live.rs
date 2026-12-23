@@ -2,7 +2,7 @@
 use squeal_daemon::{
     launch,
     scratch::Scratch,
-    socket::{self, Checkpoint, Explicit, Lifecycle, Pong, Request},
+    socket::{self, Checkpoint, Explicit, Lifecycle, Pong, Refusal, Request},
 };
 use squeal_json::Value;
 use squeal_store::{layout::worktree_id_for, repos::TestFileRef};
@@ -94,7 +94,13 @@ impl Live {
             &r,
             end.min(Instant::now() + socket::MAX_WAIT),
         )?
-        .map_err(|why| io::Error::other(format!("daemon request refused: {why:?}")))
+        .map_err(|why| {
+            let kind = match why {
+                Refusal::Busy => io::ErrorKind::WouldBlock,
+                _ => io::ErrorKind::Other,
+            };
+            io::Error::new(kind, format!("daemon request refused: {why:?}"))
+        })
     }
     pub(crate) fn checkpoint(&self, query: Checkpoint, end: Instant) -> io::Result<Value> {
         self.call(end, |root, registration| Request::Checkpoint {

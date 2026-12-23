@@ -219,8 +219,10 @@ for the union rules.
   advance the stamp, dispatch or claim freshness. Recover from trusted data.
 * Validate and retain the whole snapshot. Once published, only growth for
   a project in the last acknowledged `Index.projects` fences that selection.
-  Count even an unlisted file of that project. Before the first inventory,
-  see [cold discovery](#cold-discovery-032-81).
+  Reads of named test files withhold those files only (`grown`): hooks still
+  compare the others with that publication, and the next scan keeps their
+  walks (032-525). An unlisted file fences nothing. Before the first
+  inventory, see [cold discovery](#cold-discovery-032-81).
   A replacement config must key from the full union before publishing. Until
   then its new projects need no extra pass. Historical scheduler slots and
   the config on disk do not identify the selected projects.

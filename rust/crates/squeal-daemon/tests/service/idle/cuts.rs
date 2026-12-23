@@ -282,3 +282,6 @@ fn completion_between_trim_read_and_write_invalidates_the_guard_and_wakes_next_p
 
 #[path = "movement.rs"]
 mod movement;
+
+#[path = "withdrawn.rs"]
+mod withdrawn;

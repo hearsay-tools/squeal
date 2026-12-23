@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use squeal_code::Collation;
 use squeal_json::{Object, Value};
 use squeal_store::repos::latest_revision;
-use squeal_store::{Snapshot, StoreError, stored_not_run};
+use squeal_store::{Snapshot, StoreError, failed_runners::FailedRunners, stored_not_run};
 
 use crate::inputs::{FileTally, NotableState, StatesView};
 use crate::js_number::string_to_number;
@@ -94,6 +94,7 @@ struct Reasons<'s, 'c> {
     refined: Option<f64>,
     latest: f64,
     lookup_only: bool,
+    failed: FailedRunners,
 }
 
 impl<'s, 'c> Reasons<'s, 'c> {
@@ -125,6 +126,7 @@ impl<'s, 'c> Reasons<'s, 'c> {
             refined,
             latest,
             lookup_only,
+            failed: FailedRunners::read(s, worktree_id)?,
         })
     }
 
@@ -138,6 +140,16 @@ impl<'s, 'c> Reasons<'s, 'c> {
     ) -> Result<Value, StoreError> {
         let mut out = Object::new();
         out.insert("testFile", row.test_file.json());
+        // 003-52: no earlier record explains a file whose runner cannot list now.
+        if row.key.is_none()
+            && let Some(why) = self.failed.why(&row.test_file.project)
+        {
+            out.insert("ran", false);
+            out.insert("samples", Value::Array(Vec::new()));
+            out.insert("reason", why);
+            out.insert("cause", "runner");
+            return Ok(Value::Object(out));
+        }
         if let Some(entry) = self.recorded.get(&row.id()) {
             // `entry.key === row.key`: `null` or a string (`isEntry`); a string with a lone
             // surrogate equals no stored key.

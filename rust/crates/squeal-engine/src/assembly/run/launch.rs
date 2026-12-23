@@ -217,6 +217,7 @@ impl WorktreeEngine {
             report: None,
             lost: false,
             learned: None,
+            launch: None,
             barred: HashSet::new(),
             bar_all: false,
         });

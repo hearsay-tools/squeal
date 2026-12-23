@@ -175,7 +175,9 @@ impl WorktreeEngine {
     // Compare fresh disk fingerprints only to decide whether to wake. Never
     // synthesize new keys from a closed host's environment or closures.
     pub(super) fn environment_moved(&self) -> io::Result<bool> {
-        if !self.config.same_settings(&Config::read(&self.reg)?) {
+        // Settings that no longer load have moved too. Discovery reads them
+        // again and records why no runner is left (003-52).
+        if !Config::read(&self.reg).is_ok_and(|next| self.config.same_settings(&next)) {
             return Ok(true);
         }
         let index = self.inventory.index.as_ref().unwrap();

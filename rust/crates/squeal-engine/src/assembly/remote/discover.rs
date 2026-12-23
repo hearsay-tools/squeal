@@ -18,6 +18,8 @@ type Failure = (ClientError, Option<Value>);
 struct Progress {
     method: Method,
     since: Instant,
+    /// Not the published files, environment and machine once more.
+    moved: bool,
 }
 impl Progress {
     fn limit(&self, budget: Duration) -> Duration {
@@ -75,6 +77,7 @@ impl Discovery {
                 Method::Invalidate
             },
             since: Instant::now(),
+            moved: false,
         }));
         // A superseding edit can discard the scan without retiring the host.
         // Don't keep walking its old inventory ahead of the replacement.
@@ -173,6 +176,11 @@ impl Discovery {
             }
             // The lane just named its files, environment and machine again.
             let mut known = known.filter(|k| k.matches_routed(&projects));
+            if !known.as_ref().is_some_and(|k| k.lists(&files))
+                && let Some(active) = active.upgrade()
+            {
+                active.lock().unwrap().moved = true;
+            }
             let mut closures = Vec::with_capacity(files.len());
             for f in files {
                 if let Some(walk) = known.as_mut().and_then(|k| k.take(&f)) {
@@ -198,6 +206,10 @@ impl Discovery {
             progress,
             budget,
         })
+    }
+
+    pub(in crate::assembly) fn moved(&self) -> bool {
+        self.progress.lock().unwrap().moved
     }
 
     // Only the owner of the current scan can publish a listing failure. A

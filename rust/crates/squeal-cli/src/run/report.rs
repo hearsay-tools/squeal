@@ -116,8 +116,7 @@ impl Plan {
         io: &mut Io<'_>,
         s: &Selection,
         verdict: Option<(String, u8)>,
-        sample: Option<&Value>,
-        live: &Live,
+        status: Option<String>,
     ) -> io::Result<u8> {
         let n = s.files.len();
         let queued = s.queued(self);
@@ -206,12 +205,12 @@ impl Plan {
                 })
                 .collect::<Vec<_>>();
             let verdict = verdict
-                .filter(|_| n > 0)
+                .filter(|_| n > 0 || s.failed.is_some())
                 .map(|line| object! {"line"=>line,"code"=>i64::from(code)});
             self.json(
                 io,
                 object! {
-                    "revision"=>revision, "selected"=>selected,
+                    "revision"=>s.read, "selected"=>selected,
                     "initialCurrent"=>(n-queued) as i64, "queued"=>queued as i64,
                     "omitted"=>s.omitted as i64, "others"=>s.others.clone(),
                     "unmatched"=>s.unmatched.clone(), "verdict"=>verdict,
@@ -219,16 +218,6 @@ impl Plan {
                 },
             );
         } else {
-            let status = sample
-                .map(|sample| {
-                    confirmed_status(
-                        revision,
-                        sample,
-                        |s| crate::status_wait::warmup_text(io, s),
-                        || live.checkpoint(None, false),
-                    )
-                })
-                .transpose()?;
             if let Some(verdict) = verdict {
                 writeln!(io.stdout, "{verdict}")?;
             }
@@ -241,6 +230,16 @@ impl Plan {
     }
 }
 
+/// `None`: a later revision landed since the verdict was read at `revision`.
+pub(super) fn status(io: &Io<'_>, live: &Live, revision: i64) -> io::Result<Option<String>> {
+    confirmed_status(
+        revision,
+        &live.checkpoint(None, false)?,
+        |s| crate::status_wait::warmup_text(io, s),
+        || live.checkpoint(None, false),
+    )
+}
+
 /// The registration that returned the verdict must still own the cut after
 /// reading SQL. Never fall back to the legacy pathless heartbeat here.
 fn confirmed_status(
@@ -248,18 +247,27 @@ fn confirmed_status(
     sample: &Value,
     render: impl FnOnce(&Value) -> Option<String>,
     confirm: impl FnOnce() -> io::Result<Value>,
-) -> io::Result<String> {
+) -> io::Result<Option<String>> {
     let changed =
         || io::Error::other("the daemon could not confirm status at the requested revision");
-    if sample["revision"] != revision || sample["heartbeat"].as_i64().is_none() {
+    if sample["heartbeat"].as_i64().is_none() {
         return Err(changed());
     }
-    let text = render(sample).ok_or_else(changed)?;
+    if sample["revision"] != revision {
+        return Ok(None);
+    }
+    let text = render(sample);
     let after = confirm()?;
-    if after["heartbeat"].as_i64().is_none() || !crate::status_wait::same_cut(sample, &after) {
+    if after["heartbeat"].as_i64().is_none() {
         return Err(changed());
     }
-    Ok(text)
+    if after["revision"] != revision {
+        return Ok(None);
+    }
+    if !crate::status_wait::same_cut(sample, &after) {
+        return Err(changed());
+    }
+    text.ok_or_else(changed).map(Some)
 }
 
 #[test]
@@ -272,4 +280,15 @@ fn lost_registration_discards_the_buffered_live_report() {
         || Err(io::ErrorKind::NotFound.into()),
     );
     assert_eq!(result.unwrap_err().kind(), io::ErrorKind::NotFound);
+}
+
+#[test]
+fn a_later_revision_asks_for_another_read_and_never_prints_the_older_status() {
+    let at = |revision: i64| object! {"revision"=>revision, "heartbeat"=>100};
+    let read = |sample, after| {
+        confirmed_status(1, &at(sample), |_| Some("text".into()), || Ok(at(after))).unwrap()
+    };
+    assert_eq!(read(1, 1).as_deref(), Some("text"));
+    assert_eq!(read(2, 2), None);
+    assert_eq!(read(1, 2), None);
 }

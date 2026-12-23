@@ -52,7 +52,9 @@ pub struct Binding {
 }
 
 /// One validated, normalized request. Borrow the hook for any prelude, then
-/// consume this admission once to bind the first reply and its controls.
+/// consume this admission once to bind the first reply and its controls. Only
+/// `Provider::resume` admits again, from a clone of the original.
+#[derive(Clone)]
 pub struct Admission<'a> {
     call: &'a Call<'a>,
     entry: &'a Entry<'a>,
@@ -85,9 +87,12 @@ pub trait Provider {
     /// Return Ok(None) only for intentional silence, never on a refusal or uncertain outcome.
     fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault>;
 
-    /// A pending engine waiter received an explicit Poll Conflict, not
-    /// transport loss, cancellation or a failed handoff of output.
-    fn waiter_conflict(&mut self, _call: &Call<'_>, _entry: &Entry<'_>) {}
+    /// An idle waiter lost a Poll, by refusal or transport, before any Answer.
+    /// It has printed and voted nothing, so a fresh admission of this original
+    /// request is safe. Never called once an Answer arrived (032-398).
+    fn resume(&mut self, _request: Admission<'_>) -> Result<Option<Prepared>, Fault> {
+        Err(Fault("hook unavailable"))
+    }
 
     /// Lifecycle only, no launch. Locations are in shell order, one per clone.
     fn end_session(

@@ -49,7 +49,7 @@ fn stat(pid: u32) -> Option<(char, String)> {
 
 /// SIGKILL: no handover, no fence, no stop mark. Returns once that process
 /// has exited: gone, a zombie, or its pid reused by another start time.
-fn kill(repo: &Repo) {
+pub(in super::super) fn kill(repo: &Repo) {
     let pid = daemon(repo);
     let (state, started) = stat(pid).expect("a live daemon");
     assert!(!matches!(state, 'Z' | 'X'), "daemon {pid} already {state}");

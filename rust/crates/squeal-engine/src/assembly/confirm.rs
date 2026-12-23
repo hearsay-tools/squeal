@@ -12,11 +12,12 @@ impl WorktreeEngine {
             && self.hosts.len() == self.config.hosts.len()
             // Every live JS part gets a cache entry at publication, even
             // if none of its walks are reusable. Drift revokes that proof.
-            && self.cache.len() == self.hosts.len()
-            && self
-                .hosts
-                .iter()
-                .all(|h| matches!(h, Host::Js(_)) && h.omitted() == 0)
+            && self.cache.len() == self.hosts.iter().filter(|h| !matches!(h, Host::Failed)).count()
+            && self.hosts.iter().all(|h| match h {
+                Host::Js(_) => h.omitted() == 0,
+                Host::Failed => true,
+                _ => false,
+            })
     }
 
     /// A JS listing is due or under way, here or on an awake routed lane. A
@@ -95,7 +96,7 @@ impl WorktreeEngine {
             return Err(io::ErrorKind::TimedOut.into());
         }
         let control = self.control();
-        if !control.ready || control.quiet {
+        if !self.comparable() || control.quiet {
             self.abandon_confirmation();
             return Ok(Some(false));
         }
@@ -108,6 +109,10 @@ impl WorktreeEngine {
             }
         }
         result
+    }
+    fn comparable(&self) -> bool {
+        let c = self.control();
+        c.ready || c.standing == Standing::Yes
     }
     fn compare(&mut self, at: i64, end: Instant) -> io::Result<Option<bool>> {
         let Some(current) = self.producers_current(Some(end))? else {
@@ -155,7 +160,7 @@ impl WorktreeEngine {
             if Instant::now() >= end {
                 return Err(io::ErrorKind::TimedOut.into());
             }
-            return Ok(Some(self.control().ready));
+            return Ok(Some(self.comparable()));
         }
         self.pass = Some(check);
         self.submit()?;

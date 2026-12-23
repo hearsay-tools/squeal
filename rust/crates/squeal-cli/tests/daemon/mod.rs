@@ -4,6 +4,8 @@ mod budget;
 mod codex_forwarder;
 #[cfg(target_os = "linux")]
 mod deadline;
+#[cfg(target_os = "linux")]
+mod peer_start;
 pub(crate) mod remote;
 mod remote_walk;
 mod restart;

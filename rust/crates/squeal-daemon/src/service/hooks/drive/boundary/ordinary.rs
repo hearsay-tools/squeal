@@ -179,7 +179,7 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
             response(generation, Some(report), answer, prepared.pi)
         })
     } else {
-        lease.silent(
+        lease.ordinary().silent(
             ctx,
             prepared.bundle,
             move |tx| guard.revalidate(tx),

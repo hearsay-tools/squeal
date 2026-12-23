@@ -45,6 +45,8 @@ pub(super) struct Observed {
     pub views: Views,
     pub trees: Trees,
     pub moved: Vec<String>,
+    /// None of `moved` had been observed before.
+    pub first: bool,
 }
 
 struct Looks<'a> {
@@ -137,6 +139,10 @@ impl Pass {
     pub fn moved(&self) -> &[String] {
         &self.observed.moved
     }
+    /// Nothing that an earlier pass observed is in `moved`.
+    pub fn first_seen(&self) -> bool {
+        self.observed.first
+    }
 }
 
 impl Listing {
@@ -186,6 +192,7 @@ impl Listing {
             children: HashMap::new(),
         };
         let mut moved = BTreeSet::new();
+        let mut first = true;
         let mut roots = BTreeMap::new();
         for (&dir, old) in &self.trees.roots {
             let tree = match old {
@@ -195,6 +202,7 @@ impl Listing {
             // A link's target can become a directory without moving a view.
             if old.as_ref().is_some_and(|old| *old != tree) {
                 moved.insert(dir);
+                first = false;
             }
             roots.insert(dir, Some(tree));
         }
@@ -203,6 +211,7 @@ impl Listing {
             looks.look(ledger, dir)?;
             if *old != looks.views[&dir] || affected.contains(dir) {
                 moved.insert(dir);
+                first &= old.is_none();
             }
         }
         // A scratch directory that went away leaves with its tree. A new one
@@ -220,6 +229,7 @@ impl Listing {
             views,
             trees,
             moved,
+            first,
         })
     }
 

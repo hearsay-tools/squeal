@@ -5,11 +5,16 @@ mod private;
 #[cfg(feature = "daemon-allocator")]
 pub use private::{Private, PrivateError, Suspended};
 
+#[cfg(feature = "daemon-allocator")]
+mod recovery;
+#[cfg(feature = "daemon-allocator")]
+pub(crate) use recovery::{Ordinary, Saved};
 mod reports;
 mod submission;
 mod waits;
 
 pub(crate) use submission::Submission;
+use submission::Write;
 
 pub use reports::Reservation;
 pub use waits::{Poll, WaitKind};
@@ -61,16 +66,24 @@ pub enum Error {
 
 struct Slot<E, P> {
     pin: Pin,
-    writing: bool,
+    write: Write,
     report: Option<reports::Report<E>>,
     waits: Vec<waits::Wait<P>>,
 }
 
 impl<E, P> Slot<E, P> {
+    fn visible(&self) -> Result<Pin, Error> {
+        #[cfg(feature = "daemon-allocator")]
+        if matches!(self.write, Write::Draining | Write::Fenced(_)) {
+            return Err(Error::Busy);
+        }
+        Ok(self.pin.clone())
+    }
+
     fn new(consumer: Hook<Generation>) -> Self {
         Self {
             pin: Pin(Arc::new(consumer), 0),
-            writing: false,
+            write: Write::Free,
             report: None,
             waits: vec![],
         }
@@ -120,18 +133,25 @@ impl<E, P> Authority<E, P> {
     }
 
     pub fn resolve(&self, route: &Route, consumer: &Hook<Generation>) -> Result<Pin, Error> {
+        self.lookup(route, consumer, Slot::visible)
+    }
+
+    fn lookup<T>(
+        &self,
+        route: &Route,
+        consumer: &Hook<Generation>,
+        read: impl FnOnce(&Slot<E, P>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
         if route != &self.route {
             return Err(Error::Stale);
         }
-        self.slots
-            .lock()
-            .unwrap()
-            .as_ref()
-            .ok_or(Error::Stale)?
+        let guard = self.slots.lock().unwrap();
+        let slots = guard.as_ref().ok_or(Error::Stale)?;
+        let slot = slots
             .iter()
-            .find(|s| s.pin.0.as_ref() == consumer)
-            .map(|s| s.pin.clone())
-            .ok_or(Error::Stale)
+            .find(|s| s.pin.identity() == consumer)
+            .ok_or(Error::Stale)?;
+        read(slot)
     }
 
     fn with_slot<T>(
@@ -140,7 +160,7 @@ impl<E, P> Authority<E, P> {
         f: impl FnOnce(&mut Slot<E, P>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         self.access(pin, |slot| {
-            if slot.writing {
+            if slot.write.busy() {
                 return Err(Error::Busy);
             }
             f(slot)
@@ -167,7 +187,7 @@ impl<E, P> Authority<E, P> {
     pub fn advance(&self, pin: &Pin) -> Result<Pin, Error> {
         let fresh = Slot {
             pin: pin.next(),
-            writing: false,
+            write: Write::Free,
             report: None,
             waits: vec![],
         };
@@ -209,7 +229,7 @@ impl<E, P> Authority<E, P> {
                 .iter()
                 .find(|s| matches(s) && Arc::ptr_eq(&s.pin.0, &pin.0))
                 .ok_or(Error::Stale)?;
-            if slot.writing {
+            if slot.write.busy() {
                 return Err(Error::Busy);
             }
         }

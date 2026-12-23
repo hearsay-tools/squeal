@@ -21,6 +21,7 @@ require("node:readline")
 // (not `start`) unanswered until the file goes, at most 3 s, so a test can
 // write `widths-next` first. The test owns when it arms the gate.
 function gated(call) {
+  if (side === "there" && fs.existsSync(`hold-${call.m}`)) return hold(call);
   if (side !== "here" || call.m === "start" || !fs.existsSync("hold-here")) return false;
   fs.appendFileSync("calls", `${process.pid} gated ${call.m}\n`);
   const end = Date.now() + 3000;
@@ -29,6 +30,16 @@ function gated(call) {
     if (fs.existsSync("hold-here") && !expired) return;
     if (expired) fs.appendFileSync("calls", `${process.pid} gate expired\n`);
     fs.rmSync("hold-here", { force: true });
+    clearInterval(poll);
+    handle(call);
+  }, 5);
+  return true;
+}
+// 032-525: `hold-<call>` holds this lane's answer until the file goes.
+function hold(call) {
+  fs.appendFileSync("calls", `held ${call.m}\n`);
+  const poll = setInterval(() => {
+    if (fs.existsSync(`hold-${call.m}`)) return;
     clearInterval(poll);
     handle(call);
   }, 5);
@@ -61,13 +72,19 @@ function handle({ id, m, a }) {
   if (m === "coreEnvironment") return reply(core);
   if (m === "environment" || m === "recheck") return environment(m, reply);
   if (m === "blobs") return reply(blobs(a[0]));
-  if (m === "closure") return closure(a[0], reply);
+  if (m === "closure")
+    return closure(a[0], (r) => (fs.existsSync("fail-walk") ? fail(id) : reply(r)));
   if (m === "invalidate") return reply({ recreatedProjects: [], relist: config.relist });
   if (m === "affected") return reply(affected());
   if (m === "testFiles") return reply(config.files.map((path) => ({ project, path })));
   if (m === "cancel") return cancel(a, reply, log);
   if (m === "run") return run(a, reply, log, id);
   reply(null);
+}
+// 003-52: the walk ends in an error, while its readers already wait for it.
+function fail(id) {
+  const e = { message: "forced walk error" };
+  process.stdout.write(`${marker}${JSON.stringify({ id, e })}\n`);
 }
 // 032-525: a static walk names its imports. `slowMs` holds each walk.
 function closure(testFile, reply) {
@@ -147,14 +164,19 @@ function run(a, reply, log, id) {
   // `notRepo`: these files fail on the destination as outside Git (032-386).
   const notGit = "fatal: not a git repository (or any of the parent directories): .git";
   const outside = (path) => side === "there" && (config.notRepo ?? []).includes(path);
+  const fails = failing();
   const results = files.map(({ path }) => ({
     check: { kind: "test", project, testPath: path, fullName: "works" },
     outcome:
-      outside(path) || (runner === "pytest" && installedDependencies === "different")
+      fails(path) || outside(path) || (runner === "pytest" && installedDependencies === "different")
         ? "fail"
         : "pass",
     durationMs: 1,
-    errors: outside(path) ? [{ message: notGit }] : [],
+    errors: outside(path)
+      ? [{ message: notGit }]
+      : fails(path)
+        ? [{ name: "Error", message: "scripted failure", location: null }]
+        : [],
     location: null,
   }));
   const proof = { ...opts.expected };
@@ -171,6 +193,7 @@ function run(a, reply, log, id) {
   // 032-523: every file lists these directories.
   for (const testFile of config.list ? files : [])
     observed.push({ testFile, paths: [], ...config.list });
+  observed.push(...reads(files));
   const record = require("node:zlib")
     .deflateRawSync(
       JSON.stringify({
@@ -190,9 +213,29 @@ function run(a, reply, log, id) {
     failure: null,
     proof,
     observed,
+    environmentObserved: startup(files),
     unsynced,
     coverage,
   });
+}
+
+// 032-525: files that steer one lane's later runs. `fails` names the paths that
+// fail, `reads` maps a test file to the row its run reports, and `startup` is
+// what the runner read before any test file.
+const steer = (name, missing) => (fs.existsSync(name) ? fs.readFileSync(name, "utf8") : missing);
+function failing() {
+  const paths = steer("fails", "").split("\n");
+  return (path) => side === "there" && paths.includes(path);
+}
+function reads(files) {
+  const rows = JSON.parse(steer("reads", "{}"));
+  return files
+    .filter((testFile) => rows[testFile.path])
+    .map((testFile) => ({ testFile, paths: [], directories: [], ...rows[testFile.path] }));
+}
+function startup(files) {
+  const path = steer("startup", "");
+  return path ? [{ project: files[0].project, paths: [path] }] : undefined;
 }
 
 // 032-371: the local launch starts with `start`; a destination is set up

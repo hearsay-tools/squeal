@@ -67,7 +67,8 @@ fn first_admit_during_same_turn_end() {
     for action in [silent(), Write::RecordWait] {
         let wait = during(&s, action, |pin| {
             let first = pending(admit(&s).expect("first engine Admit refused"));
-            assert!(matches!(admit(&s), Err(Refusal::Busy)));
+            let other = s.action(Event::Wait { timeout_ms: 60_000 }, 12_000);
+            assert!(matches!(admit_action(&s, other), Err(Refusal::Busy)));
             let next = pending(s.call(Action::Poll(first.clone())).unwrap());
             assert!(matches!(
                 s.call(Action::Poll(first)),
@@ -275,4 +276,42 @@ fn confirmed_wait_checked_out_just_before_end_can_defer_but_not_beat_cancel() {
             s.call(Action::Cancel(next)).unwrap();
         }
     }
+}
+
+/// 032-398: a waiter whose Poll reply was lost admits its original request
+/// again. It replaces only its own parked token: neither a checkout of it nor
+/// another waiter process of this session, told apart by its entry clock or
+/// window. Processes equal in both cannot meet here: the flock admits one.
+#[test]
+fn a_returning_waiter_replaces_only_its_own_parked_token() {
+    let f = Fixture::new();
+    let s = Session::new(&f, &f.register(), "s", Harness::ClaudeCode);
+    let own = s.wait();
+    let Action::Prepare(p) = &own else { panic!() };
+    let mut later = p.clone();
+    later.started_ms += 1;
+    let mut wider = p.clone();
+    wider.event = Event::Wait { timeout_ms: 60_001 };
+    let others = [later, wider].map(Action::Prepare);
+    let lost = pending(admit_action(&s, own.clone()).unwrap());
+    for other in &others {
+        assert!(matches!(
+            admit_action(&s, other.clone()),
+            Err(Refusal::Busy)
+        ));
+    }
+    let next = pending(admit_action(&s, own.clone()).unwrap());
+    assert!(matches!(s.call(Action::Poll(lost)), Err(Refusal::Conflict)));
+    let e = engine(&s);
+    let (_, pin) = restored(&f.service, &e, s.who.action.clone());
+    let poll = e.book.poll(&pin, &next).unwrap();
+    assert!(matches!(admit_action(&s, own.clone()), Err(Refusal::Busy)));
+    let parked = e.book.defer(poll).unwrap();
+    let last = pending(admit_action(&s, own).unwrap());
+    assert!(matches!(
+        s.call(Action::Poll(parked)),
+        Err(Refusal::Conflict)
+    ));
+    let last = pending(s.call(Action::Poll(last)).unwrap());
+    s.call(Action::Cancel(last)).unwrap();
 }

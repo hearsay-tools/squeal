@@ -11,6 +11,9 @@ use std::{
 pub(super) struct Plan<'a> {
     pub policy: Policy<'a>,
     pub projects: BTreeMap<String, Project<'a>>,
+    /// Listings that an environment, a walk or a rule names. The other ones
+    /// only a run has read.
+    pub named: HashSet<String>,
 }
 pub(super) struct Project<'a> {
     pub source: &'a Environment,
@@ -103,6 +106,13 @@ fn intern_targets(ledger: &mut Ledger, imports: &Option<Vec<FileImports>>) -> io
     }
     Ok(())
 }
+fn listings<'a>(to: &mut HashSet<String>, names: impl IntoIterator<Item = &'a String>) {
+    for name in names {
+        if name.ends_with('/') && !to.contains(name) {
+            to.insert(name.clone());
+        }
+    }
+}
 fn import_names(imports: &Option<Vec<FileImports>>) -> impl Iterator<Item = &str> {
     imports.iter().flatten().map(|i| i.path.as_str())
 }
@@ -167,6 +177,10 @@ impl<'a> Plan<'a> {
             return Err(invalid(format!("no environment for producer {name}")));
         }
         let mut expanded = observed.see_globs(ledger, listing, read.closures)?;
+        let mut named = HashSet::new();
+        for project in projects.values() {
+            listings(&mut named, &project.runner.files);
+        }
         for closure in read.closures {
             intern_targets(ledger, &closure.imports)?;
             let file = &closure.test_file;
@@ -214,6 +228,7 @@ impl<'a> Plan<'a> {
                     extra.extend(glob.markers(ledger)?);
                 }
             }
+            listings(&mut named, names.iter().chain(&extra));
             if (policy.observe || project.source.observed_loads)
                 && let Some(reads) = held
             {
@@ -245,6 +260,7 @@ impl<'a> Plan<'a> {
                 .declared(&file.path)
                 .map(str::to_owned)
                 .collect::<Vec<_>>();
+            listings(&mut named, &declared);
             names.extend(declared.iter().cloned());
             let mut paths: Vec<_> = names
                 .into_iter()
@@ -263,7 +279,11 @@ impl<'a> Plan<'a> {
                 trees,
             });
         }
-        Ok(Self { projects, policy })
+        Ok(Self {
+            projects,
+            policy,
+            named,
+        })
     }
     pub fn inputs(&self) -> impl Iterator<Item = &str> {
         self.projects.values().flat_map(Project::inputs)

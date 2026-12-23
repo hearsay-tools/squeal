@@ -3,7 +3,6 @@ use super::*;
 use crate::outcomes::Check;
 use squeal_scheduler::{Lane, Origin, Priority, Work};
 use squeal_wire::HostRunner;
-use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(super) struct Inventory {
@@ -90,6 +89,13 @@ impl Inventory {
         let id = FileId {
             project: *self.projects.get(&file.project)?,
             path: ledger.paths().lookup(file.path.as_bytes())?.slot(),
+        };
+        self.entries.contains_key(&id).then_some(id)
+    }
+    pub fn listed(&self, (project, path): &(String, PathId)) -> Option<FileId> {
+        let id = FileId {
+            project: *self.projects.get(project)?,
+            path: path.slot(),
         };
         self.entries.contains_key(&id).then_some(id)
     }
@@ -210,26 +216,43 @@ impl WorktreeEngine {
             self.outcomes.seed(&self.ledger, &f, k)?;
         }
         // The first complete inventory is also a replacement for the restart seed.
-        for (project, path) in self.seeded.drain(..) {
+        // A failed runner's files keep their history until it lists again.
+        let back = self.close_gaps();
+        let held = self.withheld();
+        let mut kept = Vec::new();
+        for (project, path) in std::mem::take(&mut self.seeded) {
             let file = TestFileRef::new(
                 project,
                 str::from_utf8(self.ledger.paths().require(path)?).map_err(io::Error::other)?,
             );
             if next.id(&self.ledger, &file).is_none() {
-                self.outcomes.forget(&self.ledger, &file)?;
+                if held.covers(&file.project) {
+                    kept.push((file.project, path));
+                } else {
+                    self.outcomes.forget(&self.ledger, &file)?;
+                }
             }
         }
-        for (id, file) in self.inventory.files(&self.ledger) {
+        for (id, file) in self.inventory.files(&self.ledger).collect::<Vec<_>>() {
             if !next.entries.contains_key(&id) {
                 self.scheduler.forget(id);
-                self.outcomes.forget(&self.ledger, &file)?;
+                if held.covers(&file.project) {
+                    kept.push((file.project, self.ledger.intern(file.path.as_bytes())?));
+                } else {
+                    self.outcomes.forget(&self.ledger, &file)?;
+                }
             }
         }
+        self.seeded = kept;
         let baseline =
             self.inventory.index.is_none() || std::mem::take(&mut self.remote.lookup.baseline);
         let warm = self.config.facts.baseline_on_start() == "lookup-then-run-missing";
         let mut edits = Vec::new();
         for (id, file) in next.files(&self.ledger) {
+            // Nothing of a runner's first listing is news, also when it failed at start.
+            let baseline = baseline
+                || (back.contains(&next.entries[&id].part)
+                    && self.outcomes.known(&self.ledger, &file).is_none());
             let key = next
                 .index
                 .as_ref()

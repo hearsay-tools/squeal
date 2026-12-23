@@ -28,6 +28,37 @@ use squeal_store::StoreKind;
 use squeal_worktree::WorktreeEnv;
 use std::{io, sync::Arc, time::Instant};
 
+/// The evidence no longer matches the publication this read began with. Any
+/// caller must refuse; a registration may also discard everything it read
+/// and start again (032-521). Never a reason to compare less.
+#[derive(Debug)]
+struct Moved(&'static str);
+impl std::fmt::Display for Moved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for Moved {}
+impl Moved {
+    fn sql(what: &'static str) -> rusqlite::Error {
+        rusqlite::Error::ToSqlConversionFailure(Box::new(Self(what)))
+    }
+}
+
+/// Also an owner that withdrew its publication or was busy during a comparison.
+pub(crate) fn moved(error: &io::Error) -> bool {
+    if error.kind() == io::ErrorKind::WouldBlock {
+        return true;
+    }
+    let Some(inner) = error.get_ref() else {
+        return false;
+    };
+    match inner.downcast_ref::<rusqlite::Error>() {
+        Some(rusqlite::Error::ToSqlConversionFailure(e)) => e.is::<Moved>(),
+        _ => inner.is::<Moved>(),
+    }
+}
+
 enum Walks {
     MarkOnly,
     Slots,

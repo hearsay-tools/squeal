@@ -283,11 +283,11 @@ impl Journal {
             .merge_shared(shared.observed.as_ref(), &shared.globs)?;
         // Both roots can independently learn the same paths. An unchanged
         // in-memory union does not restore withdrawn durable keys.
-        if restore && !changed {
-            self.engine.reconcile();
+        if let Some(files) = &restore {
+            self.engine.restore_keys(files, changed)?;
         }
         self.stamp = shared.stamp;
-        Ok(changed || restore)
+        Ok(changed || restore.is_some())
     }
 
     /// Consume every retry and ticket before fencing. Only Ok proves safe teardown.

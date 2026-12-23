@@ -135,6 +135,28 @@ fn a_key_that_moves_without_an_edit_during_every_run_is_given_up() {
     }
 }
 
+/// The engine asks before the last refusal, which must carry the reason.
+#[test]
+fn the_last_try_is_known_before_it_is_refused_by_either_count() {
+    // Refused while its key moved, then refused at one key.
+    for (moving, at_one_key) in [(0, 3), (1, 3), (2, 2), (3, 1)] {
+        let mut s = Scheduler::new(Policy::new(2, 10, None));
+        rekey(&mut s, 0, 1);
+        for key in 1..=moving {
+            moves_its_key(&mut s, key, 1);
+        }
+        for n in 1..=at_one_key {
+            let t = start(&mut s, 0);
+            let id = work(0).id;
+            assert_eq!(s.last_try(t.id, id), n == at_one_key, "{moving} {n}");
+            assert!(!s.last_try(t.id, work(1).id));
+            s.finish(t.id, End::Completed, [(id, Report::Unstable)]);
+            assert!(!s.last_try(t.id, id));
+        }
+        assert_eq!(phase(&s, 0), Phase::Unknown);
+    }
+}
+
 #[test]
 fn an_edit_or_an_accepted_run_ends_the_count_of_refused_runs() {
     let mut s = Scheduler::new(Policy::new(2, 10, None));

@@ -27,6 +27,13 @@ pub(crate) struct Parked {
     state: State,
 }
 
+impl Parked {
+    pub(in crate::service::hooks) fn same_wait(&self, p: &Prepare) -> bool {
+        let old = &self.entry.prepare;
+        (old.started_ms, &old.event) == (p.started_ms, &p.event)
+    }
+}
+
 /// Also cancels on token-generation failure inside claim/defer. After a
 /// rotation or successful claim only the old token is named, so this is inert.
 struct Checkout<'a> {

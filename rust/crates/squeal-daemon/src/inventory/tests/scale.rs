@@ -134,6 +134,7 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
             at: 100,
             projects: HashMap::from([("app".into(), project)]),
             files,
+            failed: Default::default(),
         },
         names,
     )

@@ -13,7 +13,7 @@ pub enum WaitKind {
 pub(super) struct Wait<P> {
     id: WaitId,
     kind: WaitKind,
-    deadline: Instant,
+    pub(super) deadline: Instant,
     // Only stamped Idle can be parked like Slow. Keep its absolute news cutoff.
     idle_news_by: Option<Instant>,
     // None during a projection. Keep the token cancellable but not reusable.
@@ -104,7 +104,7 @@ impl<E, P> Authority<E, P> {
         self.access(pin, |slot| {
             // Slow and stamped Idle can meet a Fast End. Checkout still
             // excludes the writer, and a turn advance clears the wait.
-            if slot.writing && kind != WaitKind::Slow && idle_news_by.is_none() {
+            if slot.write.busy() && kind != WaitKind::Slow && idle_news_by.is_none() {
                 return Err(Error::Busy);
             }
             timely(deadline)?;
@@ -162,6 +162,21 @@ impl<E, P> Authority<E, P> {
         })
     }
 
+    /// A stamped Idle waiter that lost a reply cannot name the token which
+    /// still holds its slot. Drop only its own parked one, never a checkout
+    /// or a different waiter's, before it parks again (032-398).
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn replace_idle(&self, pin: &Pin, own: impl Fn(&P) -> bool) -> Result<(), Error> {
+        let _old = self.access(pin, |slot| {
+            let index = slot
+                .waits
+                .iter()
+                .position(|w| w.idle_news_by.is_some() && w.state.as_ref().is_some_and(&own));
+            Ok(index.map(|i| slot.waits.swap_remove(i)))
+        })?;
+        Ok(())
+    }
+
     /// Return Pending with the new token. Never sleep on the server.
     pub fn defer(&self, poll: Poll<P>) -> Result<WaitId, Error> {
         let next = WaitId(token('w')?);
@@ -169,7 +184,7 @@ impl<E, P> Authority<E, P> {
             let index = slot.wait_index(&poll.id)?;
             // Returning only the machine has the same gate as first park.
             let wait = &mut slot.waits[index];
-            if slot.writing && wait.kind != WaitKind::Slow && wait.idle_news_by.is_none() {
+            if slot.write.busy() && wait.kind != WaitKind::Slow && wait.idle_news_by.is_none() {
                 slot.waits.swap_remove(index);
                 return Err(Error::Busy);
             }
@@ -186,7 +201,7 @@ impl<E, P> Authority<E, P> {
         self.access(&poll.pin, |slot| {
             let index = slot.wait_index(&poll.id)?;
             let wait = slot.waits.swap_remove(index);
-            if slot.writing {
+            if slot.write.busy() {
                 return Err(Error::Busy);
             }
             slot.reserve(id, wait.deadline.min(report_deadline))

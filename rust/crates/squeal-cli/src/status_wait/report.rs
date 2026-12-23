@@ -1,3 +1,4 @@
+use super::decision::Decision;
 use super::*;
 use squeal_text::{
     check::CheckId,
@@ -68,7 +69,20 @@ pub(super) fn no_daemon(status: &Value) -> String {
     }
 }
 
-pub(super) fn print(a: Answer, opts: &Options, io: &mut Io<'_>) -> u8 {
+pub(super) fn print(
+    a: Answer,
+    opts: &Options,
+    io: &mut Io<'_>,
+    now: impl FnOnce() -> Instant,
+) -> u8 {
+    let (decision, elapsed) = match opts.wait {
+        Some(limit) if !opts.paths.is_empty() => {
+            let (decision, elapsed) = Decision::wait(&a, limit, now);
+            (Some(decision), elapsed)
+        }
+        _ => (None, now().duration_since(a.start)),
+    };
+    let ms = elapsed.as_millis() as i64;
     let command = squeal_status::harness::status_command(
         io.env,
         &std::env::current_exe().unwrap_or_default(),
@@ -76,7 +90,7 @@ pub(super) fn print(a: Answer, opts: &Options, io: &mut Io<'_>) -> u8 {
     let status = &a.status;
     let mut json = status.clone();
     let rev = n(&status["revision"]);
-    let after = format!("after {:.1} s", a.ms as f64 / 1000.);
+    let after = format!("after {:.1} s", ms as f64 / 1000.);
     let (code, lines) = if opts.paths.is_empty() {
         let line = match a.outcome {
             "quiet" => format!("Returned on quiet: nothing pending at revision {rev} {after}"),
@@ -88,6 +102,7 @@ pub(super) fn print(a: Answer, opts: &Options, io: &mut Io<'_>) -> u8 {
                 "Returned without a daemon: {}; results are as of revision {rev}",
                 no_daemon(status)
             ),
+            "runner-failed" => format!("Returned {after}: no runner here can list test files"),
             "on-hold" => format!("Returned on hold at revision {rev} {after}"),
             _ => format!(
                 "Returned on timeout {after}: {} pending at revision {rev}",
@@ -97,15 +112,27 @@ pub(super) fn print(a: Answer, opts: &Options, io: &mut Io<'_>) -> u8 {
         insert(
             &mut json,
             "wait",
-            object! {"outcome"=>a.outcome,"waitedMs"=>a.ms,"transitions"=>a.transitions},
+            object! {"outcome"=>a.outcome,"waitedMs"=>ms,"transitions"=>a.transitions},
         );
         (
-            if a.outcome == "on-hold" { 3 } else { 0 },
+            if matches!(a.outcome, "on-hold" | "runner-failed") {
+                3
+            } else {
+                0
+            },
             vec![line + &worktree(status)],
         )
     } else {
-        let (payload, lines) =
-            super::named::named(&a, opts, &command.to_string_lossy(), rev, &after);
+        let decision = decision.unwrap_or_else(|| Decision::classify(&a));
+        let (payload, lines) = super::named::named(
+            &a,
+            decision,
+            ms,
+            opts,
+            &command.to_string_lossy(),
+            rev,
+            &after,
+        );
         let code = n(&payload["code"]) as u8;
         insert(
             &mut json,

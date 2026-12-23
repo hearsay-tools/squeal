@@ -110,7 +110,7 @@ and the machine comparison. A completion pass that finds nothing to accept
 does not advance the epoch: `verify_tier` then certifies the published index
 with `Current::unmoved`. Without that, or a later epoch, there is no proof.
 Ordinary constructors supply no listing proof. Rewritten reads remain
-unstable. For each running file remember **every** intervening
+unstable, except the run's own scratch (below). For each running file remember **every** intervening
 `Impact::listing_readers` hit, including an equal-names move and a revert.
 On any such hit or a lost observation return `None` instead of `current`.
 Same digests alone cannot prove stability. See `tests/keying/accept.rs`.
@@ -129,3 +129,24 @@ unknowns, previous checks become keyless even on a same-key rerun; without
 previous checks only the run is recorded. Do not retry this as input churn.
 The paired `squeal-daemon --test results` live case uses the registration
 owner, bundled node:test and scratch writer through collision and recovery.
+
+## The run's own scratch and giving up (032-526)
+
+`own_scratch(seq, scratch)` hands a flight the paths `Listing::scratch`
+proved absent at launch, per test file. Call it before `finish`, and `finish`
+after the completion pass: it looks on disk again. A path of which nothing is
+left counts as no input in every field of the report. One that the run left
+behind refuses it. All other rules hold:
+a rewrite, a new read or a moved listing outside that set is still refused.
+Without the call nothing is scratch.
+
+The scheduler gives a file up after three refused runs in a row at one key,
+as in the stable, or four at one revision whatever the key (032-530). Only it
+counts. `last_tries(seq, files)` names the files whose refusal ends their runs
+(`Scheduler::last_try`). Call it before `finish`. Such a refusal then carries
+an `Unknown` state for each known check of the file and one for the file
+itself. Its summary names at most three paths and why: "inputs changed during
+3 runs in a row (...)" or "3 runs in a row read paths no earlier run had read
+(...)", both as in the stable, or "3 runs in a row left files behind that they
+had made (...)". The decision stays `Unstable` or `Stale`. A run during which
+the key moved gives no reason: its state would belong to the old key.

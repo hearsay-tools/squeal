@@ -1,4 +1,4 @@
-use super::{Repo, parse};
+use super::{Repo, Value, parse};
 use std::os::unix::fs::symlink;
 
 #[test]
@@ -89,5 +89,24 @@ exports.readConfig = async (_, path) => {
     assert_eq!(projects[1]["name"], "unit");
     assert_eq!(projects[1]["testFiles"], 1);
     assert_eq!(plan["warmup"]["testFiles"], 2);
+    assert_eq!(plan["warmup"]["paths"], 1);
+}
+
+/// #381: a root Vite config that only builds the client starts no Vitest, so the one file is
+/// counted for `node:test` alone.
+#[test]
+fn a_vite_build_config_beside_node_test_counts_each_file_once() {
+    let repo = Repo::new();
+    repo.put("package.json", r#"{"type":"module","private":true}"#);
+    repo.put("vite.config.ts", "export default {};\n");
+    repo.put(
+        "squeal.config.json",
+        r#"{"nodeTest":[{"name":"unit","include":["test/*.test.mjs"]}]}"#,
+    );
+    repo.put("test/example.test.mjs", "import 'node:test';\n");
+    repo.git(&["add", "."]);
+    let plan = repo.plan();
+    assert_eq!(plan["runners"]["vitest"], Value::Bool(false));
+    assert_eq!(plan["warmup"]["testFiles"], 1);
     assert_eq!(plan["warmup"]["paths"], 1);
 }

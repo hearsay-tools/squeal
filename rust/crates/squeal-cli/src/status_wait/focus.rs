@@ -145,14 +145,12 @@ fn stored(
     Ok(())
 }
 
-pub(super) fn lines(focus: &Value, lines: &mut Vec<String>) -> i64 {
-    let mut failed = 0;
+pub(super) fn lines(focus: &Value, lines: &mut Vec<String>) {
     for file in list(&focus["testFiles"]) {
         let count = &file["count"];
         let found = if count.is_null() {
             "no current stored result".to_owned()
         } else {
-            failed += n(&count["failed"]);
             format!(
                 "{} of {} failed in the stored result",
                 n(&count["failed"]),
@@ -174,5 +172,4 @@ pub(super) fn lines(focus: &Value, lines: &mut Vec<String>) -> i64 {
                 .map(|v| v.to_string_lossy().into_owned()),
         );
     }
-    failed
 }

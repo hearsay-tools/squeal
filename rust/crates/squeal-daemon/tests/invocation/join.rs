@@ -287,3 +287,67 @@ fn reject_another_clone_or_different_literal_root_before_admission() {
         assert_eq!(out.decision, Decision::Miss);
     }
 }
+
+/// Refuses a Poll, its Cancel, then the vote, around one resumed admission.
+struct Refusing(Mutex<Vec<Action>>);
+impl Handler for Refusing {
+    fn handle(&self, req: Request, _: Instant) -> socket::Reply {
+        let mut seen = self.0.lock().unwrap();
+        let step = seen.len();
+        match req {
+            Request::Native { op, hook, .. } => {
+                seen.push(hook.action.clone());
+                let route = Target::Engine("a".repeat(32));
+                let reply = pending(if step == 0 { 1 } else { 2 });
+                Envelope::Hook { route, reply }.encode(&op, &hook)
+            }
+            Request::Hook { hook, .. } => {
+                seen.push(hook.action);
+                match step {
+                    4 => Ok(held(Answer::Wake("alert".into())).encode()?),
+                    _ => Err(socket::Refusal::Busy),
+                }
+            }
+            _ => panic!(),
+        }
+    }
+}
+
+struct Resuming(Native, Vec<Native>);
+impl Provider for Resuming {
+    fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault> {
+        self.0.prepare(request)
+    }
+    fn resume(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault> {
+        self.1.pop().expect("one resume").prepare(request)
+    }
+    fn end_session(&mut self, _: &Input, _: &[Location], _: &Entry) -> Result<(), Fault> {
+        panic!()
+    }
+}
+
+/// 032-398: a loss before the Answer resumes the original request. After it,
+/// a refused vote stays unknown: no second admission and no second output.
+#[test]
+fn a_refused_poll_resumes_the_same_wait_but_a_refused_vote_never_does() {
+    let f = Fixture::new();
+    let peer = Arc::new(Refusing(Mutex::default()));
+    let guard = ServerGuard::acquire(&f.scratch).unwrap();
+    let (server, owner) = listen(&f, &guard, peer.clone());
+    let (_out, stdout) = pipe().unwrap();
+    let (mut err, stderr) = pipe().unwrap();
+    let mut provider = Resuming(engine(&f, owner.clone()), vec![engine(&f, owner)]);
+    let result = f.invoke(&mut provider, &stdout, &stderr);
+    server.close().unwrap();
+    drop(stderr);
+    let mut bytes = vec![];
+    err.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, b"alert");
+    assert_eq!((result.exit, result.verdict), (2, None));
+    assert!(provider.1.is_empty());
+    let seen = peer.0.lock().unwrap();
+    assert!(matches!(&seen[0], Action::Prepare(p) if p.started_ms == 123));
+    assert!(seen[3] == seen[0]);
+    assert!(seen[1..3] == [Action::Poll(wait(1)), Action::Cancel(wait(1))]);
+    assert!(seen[4..] == [Action::Poll(wait(2)), voted(true)]);
+}

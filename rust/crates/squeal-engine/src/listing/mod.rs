@@ -1,9 +1,11 @@
 //! Observe git scope and reconcile one native batch. Publish only after ack.
 mod git;
 mod inspect;
+mod scratch;
 mod subscription;
 mod trees;
 mod views;
+pub(crate) use scratch::{Launch, Scratch, gone};
 use subscription::Synced;
 
 use crate::{
@@ -53,6 +55,8 @@ pub struct Listing {
     named: BTreeSet<views::Directory>,
     views: views::Views,
     trees: trees::Trees,
+    /// From the last pass, accepted or not. None after a failed one.
+    names: Option<Arc<scratch::Names>>,
 }
 
 #[must_use = "acknowledge the pass after writing, or request reconciliation"]
@@ -62,6 +66,7 @@ pub struct Pass {
     revision: Staged,
     observed: trees::Observed,
     rules: Rules,
+    names: Arc<scratch::Names>,
 }
 
 impl Pass {
@@ -99,6 +104,7 @@ impl Listing {
             named: BTreeSet::new(),
             views: views::Views::new(),
             trees: trees::Trees::default(),
+            names: None,
         })
     }
 
@@ -136,7 +142,7 @@ impl Listing {
         created_at: i64,
         synced: &mut Option<Synced>,
     ) -> io::Result<Pass> {
-        let (status, membership) = self.membership(ledger)?;
+        let (mut status, membership) = self.membership(ledger)?;
         let full = self.full
             || hints.reconcile
             || hints.lost.is_some()
@@ -236,6 +242,10 @@ impl Listing {
             *synced = Some(Synced::new(self, ledger, &status, &rules));
             Some(spec)
         };
+        let names = Arc::new(scratch::Names {
+            members: membership.clone(),
+            opaque: std::mem::take(&mut status.excluded),
+        });
         let batch = Batch {
             trigger,
             created_at,
@@ -256,6 +266,7 @@ impl Listing {
             revision,
             rules,
             observed,
+            names,
         })
     }
 

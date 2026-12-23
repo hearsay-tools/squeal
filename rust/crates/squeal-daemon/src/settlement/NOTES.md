@@ -198,3 +198,29 @@ generations fail stamp reads and rotations. Overflow rolls back rotation.
 No lazy initialization or migration. Use a fresh registration or disposable
 fixture. `tests/turn_epoch*` closes and reopens actual scratch owners; the
 TypeScript turn slot, schema and protocol are unchanged.
+
+## Lost ordinary silence (032-518)
+
+Only the live ordinary news and Edit peek **no-vote** branches opt in.
+Only `Ambiguous` from their standalone Main submission, with no possible
+turn advance, transfers the exact submitter to `LostSilent`. It cannot
+submit a side afterward. This is not inferred from Busy, elapsed time,
+missing output or contact. A displayed offer with a lost positive vote
+could repeat if Main missed. Votes, side ambiguities, immediate writes,
+Stop, startup and history keep their existing settlement rules.
+
+A later ordinary live Prepare (including native EnginePreflight or stamped
+Admit) checks the requester and active durable turn under lifecycle exclusion.
+Claim rotates just the receipt pointer, not the turn. Live reports or waits,
+even checked-out polls, prevent claim. Cancel still works on the current ID.
+Progress needs a later ordinary entry after cancellation or expiry, not a
+wake guarantee while Pending. A stale first park cannot use the new pointer.
+
+A non-resolvable slot blocks enrollment during all three worktree barriers,
+outside requester and lifecycle exclusion. Any interrupted claim stays fenced
+with its original registration time, epoch and holds. Another eligible entry
+must prove all three barriers anew. Under renewed exclusion compare the same
+engine, requester, durable state, caller's original prior and claim pointer.
+Even same-generation lifecycle rebind defeats the old finisher. Check the
+one hook deadline again before publishing the pin. Then drive the **new**
+request normally. Neither the fence nor a projection acknowledges output.

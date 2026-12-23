@@ -83,6 +83,8 @@ pub(super) fn edit(
         lease.offer(ctx, prepared.bundle, |id| reply(Some(id)))
     } else {
         let allow = reply(None);
-        lease.silent(ctx, prepared.bundle, move |tx| guard.revalidate(tx), allow)
+        lease
+            .ordinary()
+            .silent(ctx, prepared.bundle, move |tx| guard.revalidate(tx), allow)
     }
 }

@@ -29,6 +29,7 @@ fn withdraw(states: &mut Statement<'_>, worktree: &str, project: Option<&str>) -
 }
 
 pub(crate) struct Invalidation<'a> {
+    tx: &'a Transaction<'a>,
     keys: Statement<'a>,
     states: Statement<'a>,
 }
@@ -36,6 +37,7 @@ pub(crate) struct Invalidation<'a> {
 impl<'a> Invalidation<'a> {
     pub(crate) fn new(tx: &'a Transaction<'_>) -> Result<Self> {
         Ok(Self {
+            tx,
             keys: tx.prepare(&format!("{KEYS} AND project=?2"))?,
             states: tx.prepare(WITHDRAW)?,
         })
@@ -47,6 +49,16 @@ impl<'a> Invalidation<'a> {
         }
         withdraw(&mut self.states, worktree, Some(project))?;
         Ok(true)
+    }
+
+    pub(crate) fn files(
+        &self,
+        worktree: &str,
+        project: &str,
+        paths: &BTreeSet<&str>,
+    ) -> Result<bool> {
+        let files = paths.iter().map(|path| TestFileRef::new(project, *path));
+        invalidate_files(self.tx, worktree, &files.collect::<Vec<_>>())
     }
 }
 
@@ -69,16 +81,17 @@ pub(crate) fn invalidate_files(
     tx: &Transaction<'_>,
     wt: &str,
     files: &[TestFileRef],
-) -> Result<()> {
+) -> Result<bool> {
     let mut keys = tx.prepare(&format!("{KEYS} AND project=?2 AND path=?3"))?;
     let mut states = tx.prepare(&format!("UPDATE known_states SET validity=CASE WHEN outcome='unknown' THEN ?5 ELSE ?4 END, pending_phase=NULL WHERE {SCOPE} AND (validity IN ('current','pending') OR pending_phase IS NOT NULL)"))?;
     let (stale, _) = classify(Outcome::Pass, None, None, None);
     let (unknown, _) = classify(Outcome::Unknown, None, None, None);
+    let mut changed = false;
     for f in files {
-        keys.execute([wt, &f.project, &f.path])?;
+        changed |= keys.execute([wt, &f.project, &f.path])? > 0;
         states.execute(params![wt, f.project, f.path, stale, unknown])?;
     }
-    Ok(())
+    Ok(changed)
 }
 
 /// After replacing test_file_keys, before committing that same transaction.

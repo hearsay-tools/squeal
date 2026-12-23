@@ -69,6 +69,10 @@ impl WorktreeEngine {
         } else {
             HashSet::new()
         };
+        let last = f.files.iter().zip(&f.tier.files);
+        let last = last.filter(|&(_, &id)| self.scheduler.last_try(f.tier.id, id));
+        let last = last.map(|(file, _)| file.clone()).collect();
+        self.outcomes.last_tries(f.sequence, last);
         let inv = &self.inventory;
         let batch = self.outcomes.finish_with_source(
             f.sequence,

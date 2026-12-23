@@ -19,6 +19,8 @@
 //! so the first tail pass also starts no later than halfway through what is
 //! left: it measures the plain call, and the last pass is planned on that.
 //! If a reserve was overestimated, another pass follows on the same rule.
+//! A named wait can fit one extra deadline read after a recheck also
+//! moved. It keeps the old launch target for a later publication (032-512).
 //!
 //! In a wait's last period one moved-cut recheck can skip the pause
 //! (032-489). Every other pass still sleeps at least [`TAIL`]. Even with
@@ -57,7 +59,24 @@ pub(super) struct Spent {
     pub moved: bool,
 }
 
+struct NamedTail {
+    remaining: u64,
+    moved: bool,
+    /// Original launch target expressed as time left, not time to sleep.
+    target: Option<Duration>,
+}
+
+impl NamedTail {
+    fn count_pass(&mut self, moved: bool) -> u64 {
+        // Count from the first pass, but don't change steady polling.
+        self.remaining = self.remaining.saturating_sub(1);
+        self.moved |= moved;
+        if self.moved { self.remaining } else { u64::MAX }
+    }
+}
+
 pub(super) struct Pace {
+    named: Option<NamedTail>,
     wait: bool,
     /// The last plain `Status` call measured.
     plain: Option<Duration>,
@@ -70,12 +89,30 @@ pub(super) struct Pace {
 impl Pace {
     pub fn new(wait: bool) -> Self {
         Self {
+            named: None,
             wait,
             plain: None,
             rechecking: false,
             used_immediate: false,
         }
     }
+
+    pub fn named(wait: Duration) -> Self {
+        // Two reads per full second plus four deadline reads. Count the
+        // requested wait, not what remains after startup or discovery.
+        // Even a short wait can need a cheap shot after an overestimate
+        // and an immediate recheck. Keep eight as a ceiling, not a quota.
+        let named = NamedTail {
+            remaining: wait.as_secs().saturating_mul(2).saturating_add(4).max(8),
+            moved: false,
+            target: None,
+        };
+        Self {
+            named: Some(named),
+            ..Self::new(true)
+        }
+    }
+
     /// After a pass that did not end the wait. `left` is the time to the
     /// deadline, `base` 60 ms a phase page.
     pub fn next(&mut self, left: Duration, base: Duration, spent: Spent) -> Next {
@@ -92,7 +129,20 @@ impl Pace {
             reserve = reserve.max(left / 2);
         }
         let reserve = reserve.min(period);
-        let recheck = spent.moved && !std::mem::take(&mut self.rechecking);
+        let remaining = self
+            .named
+            .as_mut()
+            .map_or(u64::MAX, |tail| tail.count_pass(spent.moved));
+        if remaining == 0 {
+            return Next::End(left);
+        }
+        if let Some(target) = self.named.as_mut().and_then(|tail| tail.target.take()) {
+            // An inconclusive extra read (even a moved one) gets no new
+            // recheck. Keep the old start unless the minimum gap precludes it.
+            return self.after_pause(left, left.saturating_sub(target).max(TAIL), work);
+        }
+        let repeated = spent.moved && self.rechecking;
+        let recheck = spent.moved && !repeated;
         let gap = if recheck { base.min(period) } else { period };
         self.rechecking = recheck;
         let pause = if left > gap + reserve {
@@ -101,6 +151,22 @@ impl Pace {
             left.saturating_sub(reserve).max(TAIL)
         };
         let budget = left.saturating_sub(pause);
+        if repeated
+            && !spent.refresh
+            && remaining >= 3
+            && left >= period
+            && budget < reserve + TAIL
+            && let Some(tail) = &mut self.named
+        {
+            // A full gap loses a measured slot. Leave one cushion for work
+            // variance, one for wake slip and one for the mandatory gap.
+            // Both launches in the final second: this cannot rearm.
+            let advance = work + 3 * TAIL;
+            if budget + advance <= PERIOD && pause >= advance + TAIL {
+                tail.target = Some(budget);
+                return Next::Pass(pause - advance);
+            }
+        }
         // Keep a useful pause: the cut may have moved for another file.
         // Before the first plain sample, neither a cheap nor a blocked
         // Refresh predicts Status. Allow one call and cushion after base.
@@ -118,6 +184,17 @@ impl Pace {
             self.used_immediate = true;
             return Next::Pass(Duration::ZERO);
         }
+        // Spend the final slot near expiry, not a base gap from now.
+        let pause = if remaining == 1 {
+            left.saturating_sub(reserve).max(TAIL)
+        } else {
+            pause
+        };
+        self.after_pause(left, pause, work)
+    }
+
+    fn after_pause(&self, left: Duration, pause: Duration, work: Duration) -> Next {
+        let budget = left.saturating_sub(pause);
         // Keep the old chance after an overestimate. Below that budget,
         // require room for both the measured pass and the wake guard.
         if budget >= TAIL || (self.wait && budget >= work && may_start(budget)) {

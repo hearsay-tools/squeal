@@ -1,0 +1,381 @@
+//! 003-52 (003 D7): a runner that cannot start or list costs only its own
+//! files. Its slot holds `Host::Failed`, the other runners publish without
+//! it, and a retry beside them brings it back. A `Gap` lasts until a listing
+//! of that runner is published, so no reader can take the rest for everything.
+use super::*;
+use host::{Attempt, Polled, Worker};
+
+const RETRY_MS: u64 = 1_000;
+const RETRY_CAP_MS: u64 = 30_000;
+const REASON_CHARS: usize = 400;
+
+pub(super) struct Gap {
+    reason: String,
+    delay: u64,
+    due: u64,
+    attempt: Option<Attempt>,
+    /// The session that failed, until it has ended.
+    old: Option<Worker>,
+    /// The retry listed, and the next discovery scans it with the others.
+    recovering: bool,
+}
+
+pub use squeal_store::failed_runners::FailedRunner;
+
+/// The settings do not allow any runner to be configured, so there is no host
+/// that could fail. `start` returns it too, when no engine exists yet.
+#[derive(Debug)]
+pub struct NoRunner(String);
+impl NoRunner {
+    pub(super) fn wrap(e: io::Error) -> io::Error {
+        io::Error::new(e.kind(), Self(e.to_string()))
+    }
+    pub fn of(e: &io::Error) -> Option<FailedRunner> {
+        let Self(why) = e.get_ref()?.downcast_ref()?;
+        Some(FailedRunner::every(reason(why)))
+    }
+}
+impl std::fmt::Display for NoRunner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for NoRunner {}
+
+/// Which stored files belong to a runner that is failed now. Their rows stay
+/// listed, without a key.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Withheld {
+    named: HashSet<String>,
+    /// A failed runner that names its own projects owns every project that
+    /// no configured or listed runner has.
+    open: bool,
+    others: HashSet<String>,
+}
+impl Withheld {
+    /// Nothing is listed, also not the files of a project that is configured no more.
+    pub fn all() -> Self {
+        Self {
+            open: true,
+            ..Default::default()
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        !self.open && self.named.is_empty()
+    }
+    pub fn covers(&self, project: &str) -> bool {
+        self.named.contains(project) || (self.open && !self.others.contains(project))
+    }
+}
+
+/// One line for a person: no protocol prefix, no stack.
+fn reason(error: &str) -> String {
+    let error = error.strip_prefix("runner host: ").unwrap_or(error);
+    let line = error.lines().map(str::trim).find(|l| !l.is_empty());
+    line.unwrap_or("no reason given")
+        .chars()
+        .take(REASON_CHARS)
+        .collect()
+}
+
+impl Spec {
+    pub(super) fn runner(&self) -> &str {
+        match self {
+            Self::Js(kind, _) | Self::Container(kind, _) => kind.as_str(),
+            Self::Pytest(_) => squeal_wire::HostRunner::Pytest.as_str(),
+            Self::Process(_) => "process",
+        }
+    }
+}
+
+impl WorktreeEngine {
+    /// In configuration order. Not empty: no listing here is complete.
+    pub fn failed_runners(&self) -> Vec<FailedRunner> {
+        if let Some(why) = &self.unlisted {
+            return vec![FailedRunner::every(why.clone())];
+        }
+        self.runners_of(|part| self.gaps.contains_key(&part))
+    }
+    /// What the pending inventory still lacks. Its gaps close at the ack, so
+    /// a runner that it lists again is not failed here any more.
+    pub fn pending_failures(&self) -> (Vec<FailedRunner>, Withheld) {
+        let failed = |part| self.is_failed(part);
+        (self.runners_of(failed), self.withheld_by(failed))
+    }
+    fn runners_of(&self, failed: impl Fn(usize) -> bool) -> Vec<FailedRunner> {
+        self.gaps
+            .iter()
+            .filter(|&(&part, _)| failed(part))
+            .filter_map(|(&part, gap)| {
+                let spec = self.config.hosts.get(part)?;
+                Some(FailedRunner {
+                    runner: spec.runner().into(),
+                    project: spec.required_project().map(str::to_owned),
+                    reason: gap.reason.clone(),
+                })
+            })
+            .collect()
+    }
+    pub(super) fn gap_counts(&self) -> (usize, bool) {
+        let retrying = self
+            .gaps
+            .values()
+            .any(|g| g.attempt.is_some() || g.recovering || g.due <= self.now);
+        (self.gaps.len().max(self.unlisted.iter().len()), retrying)
+    }
+    fn is_failed(&self, part: usize) -> bool {
+        self.gaps.contains_key(&part)
+            && self
+                .hosts
+                .get(part)
+                .is_none_or(|h| matches!(h, Host::Failed))
+    }
+    pub fn withheld(&self) -> Withheld {
+        if self.none_left() {
+            return Withheld::all();
+        }
+        self.withheld_by(|part| self.gaps.contains_key(&part))
+    }
+    fn withheld_by(&self, failed: impl Fn(usize) -> bool) -> Withheld {
+        let mut held = Withheld::default();
+        for (part, spec) in self.config.hosts.iter().enumerate() {
+            match (failed(part), spec.required_project()) {
+                (true, Some(name)) => _ = held.named.insert(name.into()),
+                (true, None) => held.open = true,
+                (false, Some(name)) => _ = held.others.insert(name.into()),
+                (false, None) => (),
+            }
+        }
+        if held.open {
+            let listed = |&(_, &part): &(&String, &u32)| !failed(part as usize);
+            let names = self.scan.parts.iter().filter(listed).map(|(name, _)| name);
+            held.others.extend(names.cloned());
+            held.others.extend(held.named.iter().cloned());
+        }
+        held
+    }
+
+    /// Discoveries that ended with no runner left. A caller that asked for a
+    /// listing compares it with [`Self::listing_failure_due`].
+    pub fn listing_failures(&self) -> u64 {
+        self.listing_failures
+    }
+    /// The count at which a request made now has its answer: one whole
+    /// discovery after it. One under way may have started before an edit.
+    pub fn listing_failure_due(&self) -> u64 {
+        self.listing_failures + 1 + u64::from(self.state == State::Discover)
+    }
+    pub(super) fn count_listing_failure(&mut self) {
+        self.listing_failures += u64::from(self.none_left());
+    }
+    fn none_left(&self) -> bool {
+        self.unlisted.is_some()
+            || (!self.gaps.is_empty() && self.gaps.len() >= self.config.hosts.len())
+    }
+    pub(super) fn no_runner(&mut self, e: io::Error) -> io::Error {
+        self.unlisted = Some(reason(&e.to_string()));
+        e
+    }
+
+    /// Try the failed runners again now, not at their next backoff.
+    pub fn retry_failed(&mut self) {
+        let now = self.now;
+        for gap in self.gaps.values_mut().filter(|g| g.attempt.is_none()) {
+            gap.due = gap.due.min(now);
+        }
+    }
+    /// New code can repair a runner, so its backoff starts over too.
+    pub(super) fn note_gap_edit(&mut self) {
+        for gap in self.gaps.values_mut() {
+            gap.delay = RETRY_MS;
+        }
+        self.retry_failed();
+    }
+
+    /// Discovery starts a part again unless only that runner is failed: then
+    /// its retry runs beside the others, which never wait for it.
+    pub(super) fn starts_failed(&self, part: usize) -> bool {
+        self.barred.contains(&part)
+            || self.gaps.contains_key(&part)
+                && self.gaps.len() < self.config.hosts.len()
+                && !(self.remote.handle.is_some()
+                    && matches!(self.config.hosts[part], Spec::Js(..)))
+    }
+
+    /// Record why this part has no listing. True when the others can go on
+    /// without it. A run still tied to its session needs the ordinary loss
+    /// fences, and a routed listing keeps the remote lane's own recovery.
+    pub(super) fn fail_part(&mut self, part: usize, error: &str) -> bool {
+        self.record_gap(part, error);
+        let busy = self
+            .flight
+            .iter()
+            .chain(&self.sibling)
+            .any(|f| f.part == part);
+        if busy
+            || self.config.hosts.len() < 2
+            || matches!(self.hosts.get(part), Some(Host::Routed(_)))
+        {
+            return false;
+        }
+        let stalled = self.scan.stalled(part);
+        self.scan.forget(part);
+        self.cache.remove(&part);
+        match self.hosts.get_mut(part) {
+            Some(slot) => {
+                let old = std::mem::replace(slot, Host::Failed);
+                match self.retire_failed(old, stalled) {
+                    Ok(worker) => self.gaps.get_mut(&part).unwrap().old = Some(worker),
+                    Err(e) => self.last_loss = Some(format!("retirement: {e}")),
+                }
+            }
+            None => self.hosts.push(Host::Failed),
+        }
+        true
+    }
+    pub(super) fn record_gap(&mut self, part: usize, error: &str) {
+        let now = self.now;
+        let gap = self
+            .gaps
+            .entry(part)
+            .and_modify(|g| g.delay = g.delay.saturating_mul(2).min(RETRY_CAP_MS))
+            .or_insert(Gap {
+                reason: String::new(),
+                delay: RETRY_MS,
+                due: 0,
+                attempt: None,
+                old: None,
+                recovering: false,
+            });
+        gap.reason = reason(error);
+        gap.recovering = false;
+        gap.due = now.saturating_add(gap.delay);
+    }
+    /// Projects whose own Node cannot be verified fail before they start. When
+    /// that leaves no runner, the discovery ends here, with every one on record.
+    pub(super) fn record_bad_nodes(&mut self, bad: Vec<(String, io::Error)>) -> io::Result<()> {
+        self.barred.clear();
+        for (name, e) in bad {
+            let part = self.config.hosts.iter().position(|spec| {
+                matches!(spec, Spec::Js(squeal_wire::HostRunner::NodeTest, _))
+                    && spec.required_project() == Some(&name)
+            });
+            let Some(part) = part else { return Err(e) };
+            self.barred.insert(part);
+            let why = reason(&e.to_string());
+            if self.gaps.get(&part).is_none_or(|g| g.reason != why) {
+                self.record_gap(part, &why);
+            }
+        }
+        if !self.barred.is_empty() && self.barred.len() == self.config.hosts.len() {
+            return Err(self.named_failures());
+        }
+        Ok(())
+    }
+
+    /// Every runner failed, so the discovery fails, as it does for one.
+    pub(super) fn all_failed(&self) -> Option<io::Error> {
+        if self.hosts.is_empty() || !self.hosts.iter().all(|h| matches!(h, Host::Failed)) {
+            return None;
+        }
+        Some(self.named_failures())
+    }
+    fn named_failures(&self) -> io::Error {
+        let named: Vec<_> = self
+            .failed_runners()
+            .into_iter()
+            .map(|f| format!("{}: {}", f.runner, f.reason))
+            .collect();
+        io::Error::other(named.join("; "))
+    }
+
+    /// A part whose listing this inventory publishes has no gap any more.
+    /// Returns the parts that came back.
+    pub(super) fn close_gaps(&mut self) -> HashSet<u32> {
+        let mut back = HashSet::new();
+        for part in self.gaps.keys().copied().collect::<Vec<_>>() {
+            if !self.is_failed(part) {
+                self.gaps.remove(&part);
+                back.extend(u32::try_from(part));
+            }
+        }
+        back
+    }
+    pub(super) fn returning(&self, project: &str) -> bool {
+        self.scan
+            .parts
+            .get(project)
+            .is_some_and(|&part| self.gaps.contains_key(&(part as usize)))
+    }
+
+    /// The hosts are going away: a retry must not outlive them.
+    pub(super) fn stop_attempts(&mut self) {
+        for gap in self.gaps.values_mut() {
+            self.retiring.extend(gap.attempt.take().map(Attempt::stop));
+            self.retiring.extend(gap.old.take());
+            gap.recovering = false;
+            gap.due = gap.due.min(self.now);
+        }
+    }
+
+    /// Drive the retries beside a published inventory, never inside a scan.
+    pub(super) fn poll_gaps(&mut self) {
+        if self.gaps.is_empty() || self.state != State::Ready || self.restart {
+            return;
+        }
+        let mut listed = false;
+        for part in self.gaps.keys().copied().collect::<Vec<_>>() {
+            if !matches!(self.hosts.get(part), Some(Host::Failed)) {
+                continue;
+            }
+            let gap = self.gaps.get_mut(&part).unwrap();
+            // The last session must be gone before another one starts.
+            if gap.old.as_ref().is_some_and(|w| !w.finished()) {
+                continue;
+            }
+            gap.old = None;
+            let attempt = match gap.attempt.take() {
+                Some(attempt) => attempt,
+                None if gap.due > self.now => continue,
+                None => match self.config.attempt(&self.reg, part) {
+                    Ok(attempt) => attempt,
+                    Err(e) => {
+                        self.record_gap(part, &e.to_string());
+                        continue;
+                    }
+                },
+            };
+            match attempt.poll() {
+                Polled::Pending(attempt) => gap.attempt = Some(attempt),
+                Polled::Listed(host) => {
+                    gap.recovering = true;
+                    self.hosts[part] = host;
+                    listed = true;
+                }
+                Polled::Failed(why, worker) => {
+                    gap.old = Some(worker);
+                    self.record_gap(part, &why);
+                }
+            }
+        }
+        if listed {
+            self.reconcile();
+        }
+    }
+    pub(super) fn gap_wake(&self) -> u64 {
+        if self.state != State::Ready {
+            return u64::MAX;
+        }
+        self.gaps
+            .values()
+            .map(|g| {
+                if g.attempt.is_some() {
+                    self.now.saturating_add(5)
+                } else {
+                    g.due.max(self.now)
+                }
+            })
+            .min()
+            .unwrap_or(u64::MAX)
+    }
+}

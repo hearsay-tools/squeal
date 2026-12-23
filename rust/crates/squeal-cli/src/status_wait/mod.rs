@@ -27,6 +27,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
 }
 
 mod ask;
+mod decision;
 mod details;
 mod focus;
 pub(crate) mod live;
@@ -80,7 +81,7 @@ struct Answer {
     status: Value,
     selected: Selection,
     outcome: &'static str,
-    ms: i64,
+    start: Instant,
     transitions: i64,
     synced: bool,
     asked: Vec<ask::Ask>,
@@ -105,7 +106,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
     let mut wake_pending = named_wait;
     let mut short_probe = false;
-    let mut pace = pace::Pace::new(opts.wait.is_some());
+    let mut pace = match opts.wait {
+        Some(wait) if named_wait => pace::Pace::named(wait),
+        _ => pace::Pace::new(opts.wait.is_some()),
+    };
     if named_wait && let Some(l) = &live {
         match wake::dormant(&store, end) {
             Some(true) if wake::relevant(&root, &store, end) => {
@@ -252,6 +256,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let mut outcome = None;
         if no_daemon {
             outcome = Some("no-daemon");
+        } else if refreshed && crate::failed_runner::alone(obs) {
+            outcome = Some("runner-failed");
         } else if synced {
             if yes(&obs["held"]) || !list(&status["holds"]).is_empty() {
                 outcome = Some("on-hold");
@@ -266,6 +272,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 {
                     outcome = Some("quiet");
                 }
+            } else if opts.wait.is_some() && selected.awaits_runner(obs) {
+                // The deadline still ends a retry that hangs.
+            } else if selected.failed && !yes(&status["testFilesListed"]) {
+                outcome = Some("runner-failed");
             } else if !yes(&status["runnerPartPending"]) && yes(&status["testFilesListed"]) {
                 let reread = opts.wait.is_some()
                     && live.as_ref().is_some_and(|l| {
@@ -322,13 +332,14 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     status,
                     selected,
                     outcome: outcome.unwrap_or("timeout"),
-                    ms: start.elapsed().as_millis() as i64,
+                    start,
                     transitions,
                     synced,
                     asked: asks.committed,
                 },
                 opts,
                 io,
+                Instant::now,
             );
         }
     }
@@ -358,3 +369,6 @@ pub(crate) fn same_cut(a: &Value, b: &Value) -> bool {
     .iter()
     .all(|k| a[*k] == b[*k])
 }
+
+#[cfg(test)]
+mod decision_tests;

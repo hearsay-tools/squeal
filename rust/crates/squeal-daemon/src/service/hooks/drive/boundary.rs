@@ -1,8 +1,10 @@
 //! Ordinary live events. A paired prepare collects an earlier lifecycle
 //! result. Only a later prompt or tool can replace an unpaid registration.
 mod ordinary;
+mod reread;
 use super::*;
 use crate::{delivery, hook_read, service::unavailable, writer};
+use reread::Miss;
 use squeal_hooks::{Answer, Generation, PiRegistration, ReportId, header};
 use squeal_json::{JsString, Value};
 use squeal_store::StoreKind;
@@ -96,29 +98,66 @@ impl Step<'_> {
             .is_none()
             .then(|| ctx.bind_owner(unavailable))
             .transpose()?;
-        let cut = match &owner {
+        let mut seen = None;
+        let mut reads = 0;
+        loop {
+            reads += 1;
+            let began = Instant::now();
+            let miss = match self.read(ctx, c, display, owner.as_ref(), &mut seen) {
+                Ok(read) => return Ok(read),
+                Err(miss) => miss,
+            };
+            let left = ctx.deadline.saturating_duration_since(Instant::now());
+            let pause = (miss.moved && owner.is_some())
+                .then(|| reread::pause(reads, began.elapsed(), left))
+                .flatten()
+                .ok_or(miss.refusal)?;
+            std::thread::sleep(pause);
+            ctx.recheck()?;
+        }
+    }
+
+    /// One read from a new publication to the last comparison. `seen` keeps
+    /// the authority of the read before: another turn or a paid debt ends it.
+    fn read(
+        &self,
+        ctx: &Live<'_>,
+        c: &crate::consumers::Pin,
+        display: &header::Display<'_>,
+        owner: Option<&hook_read::Owner<'_>>,
+        seen: &mut Option<delivery::Admission>,
+    ) -> std::result::Result<(delivery::Prepared, Option<f64>), Miss> {
+        let cut = match owner {
             Some(owner) => owner.published(ctx.deadline).map_err(unavailable)?,
             None => None,
         };
         let process = self.prepare().process.as_ref();
-        let project = |tx: &rusqlite::Transaction<'_>, inputs: Option<&hook_read::Inputs<'_>>| {
-            delivery::Prepared::registration(
+        let mut project = |tx: &rusqlite::Transaction<'_>,
+                           inputs: Option<&hook_read::Inputs<'_>>| {
+            if let Some(before) = &*seen
+                && !before.owed(tx)?
+            {
+                return Err(rusqlite::Error::QueryReturnedNoRows);
+            }
+            let (prepared, saved) = delivery::Prepared::registration(
                 tx,
                 c,
                 self.entry().harness,
                 display,
                 inputs,
                 delivery::Budget::Shell(self.prepare()),
-            )
+            )?;
+            *seen = Some(saved);
+            Ok(prepared)
         };
-        let ((prepared, saved), guard, wait) = if let Some(cut) = cut {
+        let (prepared, guard, wait) = if let Some(cut) = cut {
             let live = ctx.presence()?;
             let ((result, wait), guard) = cut
                 .project(c, now()?, process, live, |tx, i| {
                     let wait = self.needs_policy().then(|| wait_ms(i.external.policy()));
                     Ok((project(tx, Some(&i))?, wait))
                 })
-                .map_err(unavailable)?;
+                .map_err(Miss::read)?;
             // project already confirmed disk and peers after rendering. Pair
             // the final durable check with the exact debt and saved lines.
             (result, Some(guard), wait.transpose()?)
@@ -143,16 +182,19 @@ impl Step<'_> {
             };
             (result, None, wait)
         };
-        let valid = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
-            Ok(saved.revalidate(tx, display)?
+        let saved = seen.as_ref().ok_or(Refusal::Failed)?;
+        let (valid, moved) = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
+            let valid = saved.revalidate(tx, display)?
                 && match &guard {
                     Some(g) => g.revalidate(tx)?,
                     None => true,
-                })
+                };
+            Ok((valid, !valid && saved.owed(tx)?))
         })
-        .map_err(unavailable)?;
+        .map_err(Miss::read)?;
         if !valid {
-            return Err(Refusal::Conflict);
+            let refusal = Refusal::Conflict;
+            return Err(Miss { refusal, moved });
         }
         Ok((prepared, wait))
     }

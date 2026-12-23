@@ -19,7 +19,10 @@ use squeal_engine::{
 };
 use squeal_json::{Value, to_string};
 use squeal_store::repos::TestFileRef;
-use std::{collections::HashMap, io};
+use std::{
+    collections::{BTreeSet, HashMap},
+    io,
+};
 
 /// No ledger ids or scheduler tokens leave the engine. Empty decisions are
 /// still in the ordered selection in runs.test_files.

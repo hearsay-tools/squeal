@@ -267,3 +267,78 @@ fn a_moving_cut_is_paced_and_still_settles() {
     let bound = 2 * took.as_secs() as i64 + 6;
     assert!(reads <= bound, "{reads} reads in {took:?}: {t}");
 }
+
+// Flip just the first failing proof. Rewrite between cuts, before forwarding
+// the first plain Status. That call itself can expire: the eventual verdict
+// needs a fresh matching pair at the passing revision, never the old failure.
+#[test]
+fn a_rekey_between_cuts_replaces_a_failure_only_on_a_fresh_cut() {
+    use super::{
+        boundary::{assert_fresh_cut, cut, spawn_via},
+        relay::{Relay, STATUS},
+    };
+    use std::sync::Arc;
+
+    let r = Arc::new(ready());
+    fs::write(
+        r.root.join("x.test.mjs"),
+        "import test from 'node:test';test('t',()=>{throw Error('withdrawn')});\n",
+    )
+    .unwrap();
+    let failing = r.status(&["--wait=10000", "x.test.mjs"], 1);
+    assert_eq!(failing["knownFailures"][0]["summary"], "withdrawn");
+    let db = publication::store(&r);
+    let old = publication::key(&db, None);
+    let writer = Arc::clone(&r);
+    let flip = AtomicBool::new(true);
+    let rewrite = AtomicBool::new(true);
+    let relay = Relay::new(&r, move |s| {
+        if s.tag == STATUS && rewrite.swap(false, Ordering::Relaxed) {
+            fs::write(
+                writer.root.join("x.test.mjs"),
+                "import test from 'node:test';test('t',()=>{});\n",
+            )
+            .unwrap();
+            // Direct to the daemon, not through this relay.
+            writer.status(&["--wait=10000", "x.test.mjs"], 0);
+        }
+        s.checkpoint == 2 && flip.swap(false, Ordering::Relaxed)
+    });
+    let (child, _) = spawn_via(&r, &relay, &["--wait=20000", "x.test.mjs"]);
+    let (code, v, stderr) = finish(child);
+    relay.drain();
+    let why = format!("{}\n{stderr}\n{v}", relay.timeline());
+    relay.assert_exercised(&why);
+    let calls = relay.calls();
+    let pairs: Vec<_> = calls.iter().filter(|c| c.plain_checkpoint()).collect();
+    let [before, proof, .., _, fresh] = pairs[..] else {
+        panic!("{why}")
+    };
+    assert!(
+        before.checkpoint == 1 && proof.checkpoint_proof() && proof.moved,
+        "{why}"
+    );
+    assert!(
+        calls
+            .iter()
+            .find(|c| c.tag == STATUS)
+            .is_some_and(|s| s.at > proof.at),
+        "{why}"
+    );
+    let (first, moved) = (cut(before), cut(proof));
+    assert_eq!(first[0], failing["revision"], "{why}");
+    assert_eq!(first[6], "fail", "{why}");
+    assert_ne!(first[4], moved[4], "{why}");
+    assert_fresh_cut(&relay, &why);
+    let last = cut(fresh);
+    assert_ne!(last[0], first[0], "{why}");
+    assert_eq!(last[0], v["revision"], "{why}");
+    assert_eq!(last[6], "pass", "{why}");
+    let new = publication::key(&db, None);
+    assert_ne!(old, new, "{why}");
+    assert!(publication::passed(&db, &new), "{why}");
+    assert_eq!(code, Some(0), "{why}");
+    assert_eq!(v["wait"]["result"], "pass", "{why}");
+    assert_eq!(v["wait"]["testFiles"][0]["verdict"], "pass", "{why}");
+    assert_eq!(v["wait"]["verdict"]["failures"]["tests"], 0, "{why}");
+}

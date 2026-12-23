@@ -32,6 +32,15 @@ pub struct Growth {
     pub after: u64,
 }
 
+/// What a delta added to one project.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum Grown<'a> {
+    /// A startup read or a module's listing can reach any file.
+    All,
+    /// Reads of these test files, each an input of that file alone.
+    Files(BTreeSet<&'a str>),
+}
+
 /// Only additions. No previously read store values or mutation on attempted publication.
 #[derive(Default)]
 pub struct Delta {
@@ -90,7 +99,7 @@ impl Delta {
             .or_default()
     }
 
-    pub(super) fn new(report: Option<&Value>, globs: Vec<GlobListings>) -> io::Result<Self> {
+    pub(crate) fn new(report: Option<&Value>, globs: Vec<GlobListings>) -> io::Result<Self> {
         let mut out = Self::default();
         for g in globs {
             out.entry(Globs, &g.project, &g.module).extend(g.listings);
@@ -148,8 +157,11 @@ impl Delta {
     }
 
     /// Only actual additions, not all the projects in a repeated report.
-    pub(crate) fn merge_projects(&self, tx: &Transaction<'_>) -> Result<(Growth, BTreeSet<&str>)> {
-        let mut projects = BTreeSet::new();
+    pub(crate) fn merge_projects(
+        &self,
+        tx: &Transaction<'_>,
+    ) -> Result<(Growth, BTreeMap<&str, Grown<'_>>)> {
+        let mut projects = BTreeMap::new();
         let mut query = tx.prepare(GET)?;
         let before = read_stamp(&mut query)?;
         let mut put = tx.prepare(
@@ -163,19 +175,28 @@ impl Delta {
                 .map(|raw| family.decode(&raw).map_err(|_| bad(&key)))
                 .transpose()?
                 .unwrap_or_default();
-            let mut grew = false;
+            let mut grew = BTreeSet::new();
             for (name, additions) in adds {
                 let paths = entries.entry(name.clone()).or_default();
                 let old = paths.len();
                 paths.extend_from_slice(additions);
                 sort_utf16(paths);
                 paths.dedup();
-                grew |= paths.len() > old;
+                if paths.len() > old {
+                    grew.insert(name.as_str());
+                }
             }
-            if grew {
+            if !grew.is_empty() {
                 after = before.checked_add(1).ok_or_else(|| bad(STAMP))?;
                 put.execute([key, family.encode(entries)])?;
-                projects.insert(project.as_str());
+                let all = projects
+                    .entry(project.as_str())
+                    .or_insert_with(|| Grown::Files(BTreeSet::new()));
+                match (family, &mut *all) {
+                    (Startup | Globs, _) => *all = Grown::All,
+                    (_, Grown::Files(files)) => files.extend(grew),
+                    (_, Grown::All) => (),
+                }
             }
         }
         if after != before {

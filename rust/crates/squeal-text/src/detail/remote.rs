@@ -6,7 +6,7 @@
 use squeal_json::{JsString, Value};
 
 use crate::decode::{Decoded, Fields, text};
-use crate::detail::checks::dormant_state;
+use crate::detail::checks::{dormant_state, failed_runners};
 use crate::detail::starts_with;
 use crate::js;
 
@@ -66,6 +66,7 @@ pub fn lease_wait_of(line: &JsString) -> Option<JsString> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnlistedView {
     pub listing_failed: Option<JsString>,
+    pub failed_runners: Option<JsString>,
     pub remote_dormant: bool,
     pub remote: Option<JsString>,
 }
@@ -75,6 +76,7 @@ impl UnlistedView {
         let f = Fields::of(value, what)?;
         Ok(UnlistedView {
             listing_failed: f.opt("listingFailed", text)?,
+            failed_runners: failed_runners(&f)?,
             remote_dormant: dormant_state(&f)?,
             remote: f.opt("remote", text)?,
         })
@@ -84,6 +86,13 @@ impl UnlistedView {
 /// `unlistedText(s, fallback)`: why the listing failed, that the remote is dormant (or waits for
 /// a lease, read from the remote's line as `summaryFacts` reads it), or `fallback`.
 pub fn unlisted_text(s: &UnlistedView, fallback: &JsString) -> JsString {
+    if let Some(why) = &s.failed_runners {
+        return js![
+            "No test file is listed here: ",
+            why,
+            ". Squeal keeps trying, and at once after an edit."
+        ];
+    }
     match &s.listing_failed {
         Some(why) => js![
             "The daemon could not list this worktree's test files: ",

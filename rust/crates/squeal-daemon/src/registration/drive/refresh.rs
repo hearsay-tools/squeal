@@ -37,18 +37,30 @@ impl Driver {
             refresh.flight_withdrawals = Some(withdrawals);
             return Ok(true);
         }
-        if let Some(withdrawals) = refresh.flight_withdrawals {
-            if withdrawals != view.withdrawals() || c.problem.is_some() || c.conflict {
-                self.refuse_comparison(j);
-                return Ok(false);
-            }
-            // A terminal report goes through discovery and inventory ack
-            // before result ack. Even a ready inventory here is intermediate.
-            if c.running && !c.executing {
-                return Ok(false);
-            }
+        if refresh
+            .flight_withdrawals
+            .is_some_and(|w| w != view.withdrawals() || c.problem.is_some() || c.conflict)
+        {
+            self.refuse_comparison(j);
+            return Ok(false);
         }
-        if !c.ready || c.quiet {
+        // A terminal report goes through discovery and inventory ack before
+        // result ack. Even a ready inventory here is intermediate. A hook
+        // still has the publication from before that report to compare.
+        let mut stands = false;
+        match c.standing {
+            Standing::Yes if call.command.hook() => stands = true,
+            Standing::Soon if call.command.hook() => return Ok(false),
+            _ if c.running && !c.executing && refresh.flight_withdrawals.is_some() => {
+                return Ok(false);
+            }
+            _ => (),
+        }
+        if !(c.ready || stands) || c.quiet {
+            if self.listing_failed(j, refresh.failures_due) {
+                self.end_unlisted(j, pool, analysis);
+                return Ok(true);
+            }
             self.refuse_comparison(j);
             return Ok(false);
         }
@@ -151,7 +163,7 @@ impl Driver {
                 unreachable!("not a refresh")
             }
         };
-        if c.ready && !c.quiet && ready {
+        if (c.ready || c.standing == Standing::Yes) && !c.quiet && ready {
             // A caller can read last() as soon as the reply arrives. Publish
             // the fenced control now; idle may still change it later this turn.
             mail.publish(self.counters.observe(c, pool.now()));

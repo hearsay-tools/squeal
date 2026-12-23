@@ -5,7 +5,10 @@ use std::collections::HashSet;
 
 use squeal_code::Collation;
 use squeal_json::{Object, Value};
-use squeal_store::{Snapshot, StoreError};
+use squeal_store::{
+    Snapshot, StoreError,
+    failed_runners::{FailedRunner, FailedRunners},
+};
 
 use crate::commit::commit_line;
 use crate::input::{Inputs, PolicyView};
@@ -55,6 +58,7 @@ pub fn read_header(
     let wait = install_wait(s, wt)?;
     let awaiting = wait.is_some();
     let last = last_completed_full(s, wt)?;
+    let failed = FailedRunners::read(s, wt)?;
     let lane = if awaiting {
         None
     } else {
@@ -99,13 +103,18 @@ pub fn read_header(
     let mut full = Object::new();
     full.insert(
         "atCurrentRevision",
-        !awaiting && last.as_ref().is_some_and(|l| l.revision == revision),
+        // No checkpoint covers the files of a runner that cannot list (003-52).
+        !awaiting && failed.is_empty() && last.as_ref().is_some_and(|l| l.revision == revision),
     );
     full.insert("lastCompletedRevision", last.as_ref().map(|l| l.revision));
     if let Some(lane) = lane {
         full.insert("lane", lane);
     }
     o.insert("fullSuite", Value::Object(full));
+    if !failed.is_empty() {
+        let runners = failed.runners.iter().map(FailedRunner::json).collect();
+        o.insert("failedRunners", Value::Array(runners));
+    }
     o.insert("testFilesListed", listed);
     for (key, value) in dormant_field(s, wt)?.iter() {
         o.insert(key.clone(), value.clone());

@@ -62,8 +62,9 @@ kept: `named` for a snapshot, `wait` for a wait.
 - Pacing (beta.5 R5 W1/W2, R6 032-348, beta.7 032-489): `pace.rs` is the one pacing
   owner. A wait the agent asked for polls once a second (011 C6, row
   011-42), or 60 ms a phase page (the base interval) when that is longer.
-  Every pass that does not end the wait goes through it. Startup retries,
-  the dormant wake and the one-shot reread after `decide` stay immediate.
+  It counts passes that reach the pacing decision. Discovery, startup
+  retries, the dormant wake and the one-shot reread after an ask or
+  promotion stay outside it. They still spend the same deadline.
   Plain snapshots keep the base cadence. A pass whose own cut moved (its
   before and proof checkpoints disagree, the proof's revision differs from
   its status call's, or the store marker changed under it) earns one fresh
@@ -79,6 +80,21 @@ kept: `named` for a snapshot, `wait` for a wait.
   tail pass also starts no later than halfway through what is left, so it
   measures the plain call and the last pass is planned on that. An
   overestimate is followed by another pass on the same rule.
+- 032-512: after a plain recheck also moves, a named wait with a period
+  left may fit one earlier read. If the usual pause leaves less than a
+  whole pass plus two 30 ms cushions, advance by the measured work plus
+  three cushions (variation, wake slip and minimum gap). Require both
+  starts in the last second, the minimum gap and three slots left. If
+  inconclusive, aim for the original time left, not a new estimate. The
+  actual work or an immediate reread outside pacing can still consume
+  that time. Keep the 30 ms gap and wake guard even then. No new skip.
+  Once a cut moves, limit paced reads from the first to two per full
+  second requested plus four deadline slots, with at least eight slots
+  even for a short wait. This is a ceiling, not a quota. Reserve the last
+  slot for the measured tail or an urgent recheck. If costs keep dropping,
+  that read can finish early: at the cap hold the cut to expiry instead of
+  starting another. This bounds paced reads in all-moving waits, not all
+  CLI attempts. No new cap on a steady wait or a snapshot.
 - In a wait's last period, one eligible moved-cut recheck can start
   immediately. With a plain sample, skip the pause only if it would have
   ended polling under the old 30 ms remainder rule or left no more than
@@ -101,6 +117,18 @@ kept: `named` for a snapshot, `wait` for a wait.
   (`MIN_BUDGET`) keep the last cut to the deadline. The usual 30 ms
   remainder allows 20 ms of wake slip; a plan at the floor allows none.
   Every RPC still ends by the original deadline.
+- For a named wait, `decision.rs` classifies the final selection after
+  the proof and local marker check. This includes matching current
+  failures and stored focus results. Sample `waitedMs` once at that
+  decision, before resolving the command and formatting either output.
+  Compare the same elapsed duration before rounding. At or beyond the
+  limit an otherwise decisive wait (including a focused failure) gives
+  `timeout`, `none`, exit 3 and reason `deadline` (68546). Real reasons,
+  file evidence, known failures and completeness do not change. A timely
+  decision survives slow printing. This is not an RPC receipt time or a
+  lock through printing. A change after the last marker sample is not
+  observed by that sample. Snapshots and pathless waits keep their
+  original elapsed-time boundary.
 - The last read against TypeScript (`squeal--v0.1.812`,
   `src/cli/wait/wait.ts` `pollStatus`, `presence.ts` `readBound`). TS
   polls once a second, ends a pause early when its sync answers, rereads
@@ -149,8 +177,8 @@ kept: `named` for a snapshot, `wait` for a wait.
   `ask.rs`. The private retry writer's retention rules are mirrored in
   `records.rs`; change both together. Only committed IDs appear in `asked`.
   The daemon can publish a result before closing its retry record. The wait
-  deadline bounds RPCs and the ask transaction (also capped at 10 s), not
-  the cost of the final read and formatting.
+  deadline bounds RPCs and the ask transaction (also capped at 10 s).
+  The final read can overrun it, but cannot then give a verdict.
 - `warmup::dispatch_warmup_files` requests a waiting checkpoint of the full
   inventory, including slow files. At this baseline that queues missing results,
   not a forced rerun of current files, even for setup. This is the single

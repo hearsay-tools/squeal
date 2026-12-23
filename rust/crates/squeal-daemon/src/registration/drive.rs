@@ -1,5 +1,7 @@
 mod checkpoint;
 pub(super) mod claims;
+mod failed;
+pub(super) use failed::record_unstarted;
 #[cfg(test)]
 #[path = "../../tests/registration/idle.rs"]
 mod idle;
@@ -15,7 +17,7 @@ use super::*;
 use crate::journal::Progress;
 use crate::socket::Explicit;
 use handle::{Call, Command, Counters, Response};
-use squeal_engine::assembly::WorktreeEngine;
+use squeal_engine::assembly::{Standing, WorktreeEngine};
 use std::sync::mpsc::RecvTimeoutError;
 
 #[derive(Default)]
@@ -24,6 +26,7 @@ struct Driver {
     retries: retries::Drain,
     checkpoint: checkpoint::Tracker,
     claims: claims::Claims,
+    failed: failed::Record,
     counters: Counters,
     refresh: Option<Refresh>,
     settled: Option<Settled>,
@@ -50,6 +53,8 @@ struct Refresh {
     // A hook on a routed lane found a listing under way. It waits for that
     // publication, then compares it like any other, and never starts a walk.
     joined: bool,
+    // Listing failures of every runner that answer this call (003-52).
+    failures_due: u64,
 }
 
 impl Refresh {
@@ -100,6 +105,7 @@ impl Owner {
             driver.checkpoint.tick(self, j.engine_mut())?;
             driver.claims.tick(&self.pool, j.engine_mut())?;
             let mut wake = driver.step(j.engine_mut(), &self.pool, admission)?;
+            driver.failed.tick(self, j.engine())?;
             if self.mail.stopped() {
                 break;
             }
@@ -269,7 +275,10 @@ impl Driver {
             Command::Status | Command::Inspect => Ok(self.snapshot(e, pool, &call)),
             // A published comparison must not acquire readiness by stepping
             // past an intervening withdrawal or pending journal write.
-            Command::Confirm { pin_idle: true } if !e.control().ready || e.control().quiet => {
+            Command::Confirm { pin_idle: true }
+                if !(e.control().ready || e.control().standing == Standing::Yes)
+                    || e.control().quiet =>
+            {
                 Err(io::ErrorKind::WouldBlock.into())
             }
             Command::Checkpoint(_)
@@ -308,7 +317,10 @@ impl Driver {
                 let listing = matches!(call.command, Command::Fresh | Command::Refresh(_))
                     && e.can_join_discovery();
                 // Beside a flight a hook still refuses at once.
-                let joined = listing && flight_withdrawals.is_some() && !c.running;
+                let joined = listing
+                    && flight_withdrawals.is_some()
+                    && !c.running
+                    && c.standing == Standing::No;
                 let join_listing = listing && flight_withdrawals.is_none();
                 let try_confirm = routed_status
                     || join_listing
@@ -319,13 +331,17 @@ impl Driver {
                         && e.can_confirm_refresh()
                         && (matches!(call.command, Command::Fresh | Command::Refresh(_))
                             || matches!(&call.command, Command::Checkpoint(q) if q.refresh));
+                let failures_due = e.listing_failure_due();
                 let refresh = Refresh {
+                    failures_due,
                     try_confirm,
                     joined,
                     call,
                     flight_withdrawals,
                 };
                 if !refresh.compares() {
+                    // An install changes no watched file. Try again now.
+                    e.retry_failed();
                     if !try_confirm
                         && !matches!(&refresh.call.command,Command::Checkpoint(q) if !q.refresh && !e.control().quiet)
                     {
@@ -346,6 +362,7 @@ impl Driver {
                         flight_withdrawals: Some(e.status_view().withdrawals()),
                         try_confirm: false,
                         joined: false,
+                        failures_due: u64::MAX,
                     });
                     return;
                 }
@@ -426,7 +443,11 @@ impl Driver {
 
     fn snapshot(&self, e: &WorktreeEngine, pool: &Pool, call: &Call) -> Response {
         let files = matches!(call.command, Command::Status | Command::Refresh(true));
-        let view = e.status_view();
+        let view = if call.command.hook() {
+            e.hook_view()
+        } else {
+            e.status_view()
+        };
         if matches!(
             call.command,
             Command::Evidence | Command::Fresh | Command::Confirm { .. } | Command::Inspect

@@ -2,6 +2,7 @@
 //! with every listed file is still excluded by lastCompletedFull.
 use super::{Active, Owner, Request, epoch};
 use crate::writer::{Job, Priority};
+use rusqlite::Transaction;
 use squeal_json::{Value, to_string};
 use std::io;
 
@@ -50,23 +51,53 @@ pub(super) fn open(owner: &Owner, active: &Active) -> io::Result<Request<()>> {
     )))
 }
 
-pub(super) fn finish(owner: &Owner, active: Active, end: &'static str) -> io::Result<Request<()>> {
+/// `false` leaves the rows open: a later revision than the confirmed one was
+/// recorded before this transaction, so nothing here proves a completion.
+/// Only a completed row names the confirmed revision; others keep the requested.
+pub(super) fn finish(
+    worktree: &str,
+    active: &Active,
+    end: &'static str,
+) -> io::Result<Request<bool>> {
     let at = epoch()?;
-    let mut ids = active.joined;
-    ids.push(active.id);
-    let wt = owner.id.clone();
+    let mut ids = active.joined.clone();
+    ids.push(active.id.clone());
+    let confirmed = (end == "completed").then_some(active.revision);
+    let wt = worktree.to_owned();
     Ok(Request::new(Job::new(
         wt.clone(),
         Priority::Ledger,
         move |tx| {
-            let mut finish = tx.prepare(
-                "UPDATE checkpoints SET completed_at=?,end_state=?
-                 WHERE id=? AND worktree_id=? AND end_state IS NULL",
-            )?;
-            for id in &ids {
-                finish.execute((at, end, id, &wt))?;
+            if let Some(revision) = confirmed {
+                let latest: i64 = tx.query_row(
+                    "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?",
+                    [&wt],
+                    |r| r.get(0),
+                )?;
+                if latest != revision {
+                    return Ok(false);
+                }
             }
-            Ok(())
+            close(tx, &wt, &ids, at, end, confirmed)?;
+            Ok(true)
         },
     )))
+}
+
+pub(super) fn close(
+    tx: &Transaction<'_>,
+    worktree: &str,
+    ids: &[String],
+    at: i64,
+    end: &str,
+    confirmed: Option<i64>,
+) -> rusqlite::Result<()> {
+    let mut finish = tx.prepare(
+        "UPDATE checkpoints SET completed_at=?,end_state=?,revision=coalesce(?,revision)
+         WHERE id=? AND worktree_id=? AND end_state IS NULL",
+    )?;
+    for id in ids {
+        finish.execute((at, end, confirmed, id, worktree))?;
+    }
+    Ok(())
 }

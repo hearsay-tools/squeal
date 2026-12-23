@@ -115,6 +115,8 @@ unstable or incomplete publication (`WouldBlock`) gives `Ok(None)` under
 that still-live handle. No proof: only a separately authorized recorded
 presentation is possible. Lost authority, timeout, excess and other errors
 are **not** absence. Do not retry on a successor or downgrade an error.
+Evidence that moved under the read (`hook_read::moved`) allows a registration
+to discard it and start again from `published` on the same owner (032-521).
 
 On `Some(cut)`, recheck outer pins, take actual presence and compare 163's
 original seed in the same short read as the live read:

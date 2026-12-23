@@ -82,7 +82,7 @@ impl Header {
         let f = self.counts.filter(|_| self.listed)?;
         let total = f.current + f.pending + f.stale + f.unknown;
         if total == 0. {
-            return Some("the daemon listed no test files.".into());
+            return Some(self.with_failed("the daemon listed no test files.".into()));
         }
         let mut line = js![
             num(f.current),
@@ -94,7 +94,7 @@ impl Header {
             line.push_js(&js![", and `", c, " status` counts the rest"]);
         }
         line.push_str(".");
-        Some(line)
+        Some(self.with_failed(line))
     }
 }
 

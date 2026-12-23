@@ -105,15 +105,24 @@ pub fn full_suite_reason(h: &Header, command: &J, recorded: bool) -> J {
         || "none completed at any revision".into(),
         |r| format!("the last one completed at revision {}", js::num(r)),
     );
+    let missing = if recorded && h.awaiting {
+        format!(
+            "a full-suite checkpoint cannot count at revision {revision} while awaiting dependency installation"
+        )
+        .into()
+    } else if let Some(failed) = &h.failed {
+        js![
+            "a full-suite checkpoint cannot count at revision ",
+            revision,
+            ": ",
+            failed
+        ]
+    } else {
+        format!("no full-suite checkpoint completed at revision {revision}").into()
+    };
     js![
         "Squeal policy stop.requireFullSuite is on and ",
-        if recorded && h.awaiting {
-            format!(
-                "a full-suite checkpoint cannot count at revision {revision} while awaiting dependency installation"
-            )
-        } else {
-            format!("no full-suite checkpoint completed at revision {revision}")
-        },
+        missing,
         format!("; {previous}. `"),
         Reason::FullSuite
             .command(command)

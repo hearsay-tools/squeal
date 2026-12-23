@@ -6,7 +6,7 @@ pub(crate) mod live;
 mod narrow;
 mod report;
 mod selection;
-use crate::Io;
+use crate::{Io, failed_runner};
 use args::{Args, Mode};
 use live::Live;
 use squeal_json::{Value, object};
@@ -32,6 +32,7 @@ struct Plan {
     root: PathBuf,
     args: Args,
     policy: PolicyFacts,
+    settings: Value,
     after: Vec<String>,
     tier: usize,
     lint: Option<lint::Lint>,
@@ -113,6 +114,7 @@ impl Plan {
             tier: config["runner"]["tierSize"].as_i64().unwrap_or(4) as usize,
             lint,
             command,
+            settings: config,
         })
     }
     fn execute(&self, io: &mut Io<'_>) -> io::Result<u8> {
@@ -132,13 +134,25 @@ impl Plan {
         if Instant::now() >= end {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        let live = Live::connect(&self.root, end, true)?;
-        live.wake()?;
+        let live = failed_runner::reopened(&self.root, end, || {
+            let live = Live::connect(&self.root, end, true)?;
+            live.wake()?;
+            Ok(live)
+        })?;
         if let Some(lint) = &self.lint {
             let first = live.snapshot(true, false)?;
             return lint.run(self, io, &live, &first);
         }
-        let first = live.inventory(true)?;
+        let first = failed_runner::listed(
+            end,
+            |r| &r["observation"],
+            || live.refreshed(),
+            || live.inventory(false),
+        )?;
+        if failed_runner::alone(&first["observation"]) {
+            let why = failed_runner::why(&self.root, &first["observation"]);
+            return Err(io::Error::other(why.unwrap_or_default()));
+        }
         let mut selection = selection::Selection::new(self, &live, &first)?;
         if matches!(self.args.mode, Mode::All | Mode::Fast) {
             selection.checkpoint = Some(live.begin(self, &first, &selection)?);
@@ -151,17 +165,26 @@ impl Plan {
                 .collect();
             live.queue(queue)?;
         }
-        let verdict = if self.args.wait.is_some() {
-            Some(selection.wait(self, &live))
-        } else {
-            None
-        };
-        let sample = if !self.args.json && verdict.as_ref().is_some_and(|(_, code)| *code != 3) {
-            Some(live.checkpoint(None, false)?)
-        } else {
-            None
-        };
-        self.report(io, &selection, verdict, sample.as_ref(), &live)
+        let mut verdict = None;
+        let mut status = None;
+        while self.args.wait.is_some() {
+            let (why, code) = selection.wait(self, &live);
+            verdict = Some((why, code));
+            if self.args.json || code == 3 {
+                break;
+            }
+            status = report::status(io, &live, selection.read)?;
+            if status.is_some() {
+                break;
+            }
+            // A later revision landed before the status: judge that one too.
+            if live.pause().is_err() {
+                let why = "the deadline passed before the newest revision was read";
+                verdict = Some((why.into(), 3));
+                break;
+            }
+        }
+        self.report(io, &selection, verdict, status)
     }
 }
 
@@ -182,7 +205,10 @@ pub(crate) fn command(args: &[String], io: &mut Io<'_>) -> u8 {
             let why = if e.kind() == io::ErrorKind::TimedOut {
                 "the deadline passed before the daemon answered the request; it may still take it once its current work allows".into()
             } else {
-                format!("run failed for {}: {e}", plan.root.display())
+                let e = e.to_string();
+                let failed = failed_runner::stored(&plan.root).filter(|why| !e.contains(why));
+                let failed = failed.map_or_else(String::new, |why| format!("; {why}"));
+                format!("run failed for {}: {e}{failed}", plan.root.display())
             };
             if plan.args.json {
                 let mut fields =

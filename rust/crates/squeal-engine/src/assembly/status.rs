@@ -1,4 +1,4 @@
-use super::*;
+use super::{standing::Standing, *};
 
 /// Last observation for an owner loop. No per-file walk, history copy or I/O.
 #[derive(Clone, Copy, Debug)]
@@ -6,6 +6,8 @@ pub struct Control<'a> {
     pub revision: i64,
     /// A named request can use this inventory. Not a currentness claim.
     pub ready: bool,
+    /// A hook can still compare the publication a finished run settles beside.
+    pub standing: Standing,
     pub problem: Option<&'a str>,
     pub last_loss: Option<&'a str>,
     pub running: bool,
@@ -18,6 +20,10 @@ pub struct Control<'a> {
     pub events: u64,
     pub idle_due: bool,
     pub quiet: bool,
+    /// Runners with no listing because they failed. `ready` covers the others.
+    pub failed_runners: usize,
+    /// One of them is being tried again now.
+    pub retrying: bool,
 }
 #[derive(Debug)]
 pub struct Status {
@@ -94,6 +100,7 @@ impl WorktreeEngine {
     }
     pub fn control(&self) -> Control<'_> {
         let pending = self.pending().is_some();
+        let (failed_runners, retrying) = self.gap_counts();
         let ready = self.problem.is_none()
             && !pending
             && self.deferred.is_none()
@@ -105,6 +112,7 @@ impl WorktreeEngine {
         Control {
             revision: self.ledger.number(),
             ready,
+            standing: self.standing(),
             problem: self.problem.as_deref(),
             last_loss: self.last_loss.as_deref(),
             running: self.flight.is_some(),
@@ -113,6 +121,8 @@ impl WorktreeEngine {
             conflict: self.ledger.head().is_some() && self.held(),
             quiet: self.state == State::Quiet,
             pending,
+            failed_runners,
+            retrying,
             files: self.inventory.len(),
             hosts: self.hosts.len(),
             events: self.events,
@@ -123,10 +133,7 @@ impl WorktreeEngine {
     }
     /// Sample readiness once. Inspect counts before asking for ordered row views.
     pub fn status_view(&self) -> StatusView<'_> {
-        StatusView {
-            engine: self,
-            control: self.control(),
-        }
+        StatusView::new(self, false)
     }
     pub fn status(&self) -> Status {
         let view = self.status_view();
@@ -162,6 +169,8 @@ impl WorktreeEngine {
 pub struct StatusView<'a> {
     engine: &'a WorktreeEngine,
     control: Control<'a>,
+    /// Shows the publication a finished run settles beside (`standing`).
+    stands: bool,
 }
 
 pub struct FileView<'a> {
@@ -181,6 +190,8 @@ pub struct FileDetailView<'a> {
     pub owner: Option<&'a squeal_policy::ResolvedGroup>,
     pub tier: Option<squeal_scheduler::Kind>,
     pub keyed: bool,
+    /// Another worktree's run extended its inputs since this publication.
+    pub grown: bool,
     pub dependencies: &'a str,
     pub runtime: &'a str,
     pub view: Option<&'a str>,
@@ -190,11 +201,24 @@ pub struct FileDetailView<'a> {
 }
 
 impl<'a> StatusView<'a> {
+    pub(super) fn new(engine: &'a WorktreeEngine, stands: bool) -> Self {
+        let mut control = engine.control();
+        control.ready |= stands;
+        Self {
+            engine,
+            control,
+            stands,
+        }
+    }
     pub fn control(&self) -> Control<'a> {
         self.control
     }
     pub fn hosts(&self) -> impl Iterator<Item = i64> {
-        self.engine.hosts.iter().map(|h| h.pid())
+        self.engine
+            .hosts
+            .iter()
+            .filter(|h| !matches!(h, Host::Failed))
+            .map(|h| h.pid())
     }
     /// Allocates one ordered list of borrowed rows. No file visits until this call.
     pub fn files(&self) -> impl Iterator<Item = FileView<'a>> {
@@ -215,10 +239,11 @@ impl<'a> StatusView<'a> {
     }
     pub fn refining(&self) -> bool {
         let e = self.engine;
-        e.reconciling
-            || e.deferred.is_some()
-            || e.restart
-            || !matches!(e.state, State::Ready | State::Quiet)
+        !self.stands
+            && (e.reconciling
+                || e.deferred.is_some()
+                || e.restart
+                || !matches!(e.state, State::Ready | State::Quiet))
     }
     pub fn omitted(&self) -> Option<usize> {
         let e = self.engine;
@@ -250,6 +275,7 @@ impl<'a> StatusView<'a> {
                 owner: group,
                 tier: tier.map(|t| t.kind),
                 keyed,
+                grown: self.stands && e.grown.contains(&id),
                 dependencies: &key.dependencies,
                 runtime: &key.runtime,
                 view: key.view.as_deref(),
@@ -262,14 +288,15 @@ impl<'a> StatusView<'a> {
         &self,
     ) -> impl Iterator<Item = (FileId, &'a crate::keying::FileKey, bool, FileView<'a>)> {
         let e = self.engine;
-        let control = self.control;
+        let (control, stands) = (self.control, self.stands);
         e.inventory.rows().map(move |(id, name, key)| {
             let known = e.outcomes.known_by_id(name);
             let phase = e.scheduler.state(id).map(|(_, phase)| phase);
             let keyed = control.ready
                 && e.inventory.incomplete(id).is_none()
                 && !control.quiet
-                && e.inventory.index.as_ref().unwrap().fresh(&e.ledger)
+                && !(stands && e.grown.contains(&id))
+                && (stands || e.inventory.index.as_ref().unwrap().fresh(&e.ledger))
                 && (e.tentative_inventory()
                     || key.unmade.is_empty()
                     || known.is_some_and(|k| {

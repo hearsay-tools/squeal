@@ -150,6 +150,10 @@ fn a_lost_writer_ticket_quarantines_even_after_the_job_commits() {
     assert_ne!(case.revision(), Some(55));
     release.send(()).unwrap();
     wait(|| case.revision() == Some(55));
+    assert!(matches!(
+        recovery::preflight(&case, end()),
+        Err(Refusal::Busy)
+    ));
     assert!(matches!(case.call(vote, end()), Err(Refusal::Busy)));
     case.step(case.hook.action.clone(), |ctx, _| {
         assert!(matches!(reserve(ctx), Err(Refusal::Busy)));
@@ -227,3 +231,6 @@ fn only_guarded_end_revision_movement_returns_moved() {
     })
     .unwrap();
 }
+
+#[path = "recovery.rs"]
+mod recovery;

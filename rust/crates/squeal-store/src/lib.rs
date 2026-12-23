@@ -11,6 +11,7 @@
 pub mod decode;
 pub mod dump;
 mod error;
+pub mod failed_runners;
 mod kind;
 pub mod layout;
 mod not_run;

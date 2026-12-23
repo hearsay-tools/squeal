@@ -6,6 +6,8 @@ pub(super) struct PendingPass {
     pass: Pass,
     impact: Option<Impact>,
     lost: bool,
+    /// Only listings that a run read were looked at, for the first time.
+    first: bool,
     preserve_index: bool,
     pub(super) environment_confirmed: bool,
     pub(super) force_withdrawal: bool,
@@ -16,13 +18,14 @@ impl PendingPass {
         let rev = self.pass.revision();
         rev.number().is_some()
             || !rev.touched().is_empty()
-            || !self.pass.moved().is_empty()
+            || (!self.pass.moved().is_empty() && !self.first)
             || self.lost
     }
 
     pub(super) fn withdraws(&self, ledger: &Ledger) -> bool {
         let rev = self.pass.revision();
         self.changed()
+            || !self.pass.moved().is_empty()
             || self.force_withdrawal
             || ledger.head() != Some(rev.head())
             || rev
@@ -188,6 +191,8 @@ impl WorktreeEngine {
             }
             next.index.as_mut().unwrap().release_closures();
             self.publish(next)?;
+            self.stands = Some(self.withdrawals);
+            self.grown.clear();
             self.keying.ack_globs();
             // The host can be lost while this inventory was on the writer queue.
             if self.restart || self.state == State::Dirty {
@@ -310,7 +315,15 @@ impl WorktreeEngine {
             }
             other => other?,
         };
+        // The list and the walks of this scan hold: it goes on to its keys.
+        let first = self.state == State::Key
+            && pass.first_seen()
+            && self.keying.awaits_reads(&self.ledger)
+            && impact
+                .as_ref()
+                .is_some_and(|i| !i.patches && i.invalidations.is_empty());
         Ok(PendingPass {
+            first,
             pass,
             impact,
             lost: batch.lost.is_some(),
@@ -343,6 +356,7 @@ impl WorktreeEngine {
         let numbered = rev.number().is_some();
         if numbered {
             self.scheduler.note_revision(self.now);
+            self.note_gap_edit();
             self.note_remote_edit(rev);
             self.changed.extend(rev.changes().iter().map(|c| c.path));
         }

@@ -46,8 +46,9 @@ it can retain that descriptor for up to one second inside its original
 budget. Pin the stamp and Ready owner/engine without launch. Unlock alone
 never admits: even a probe, death or failed vote can release the lock.
 
-Only an active engine waiter with a Pending Poll explicitly refused Conflict
-and a confirmed adjacent turn publishes a one-use `.notice` before unlock.
+Only a waiter that lost its admission or Poll before any Answer and reads a
+confirmed adjacent turn in its own generation publishes a one-use `.notice`
+before unlock, bound to the owner serving the root now (032-398).
 The private, exclusive 0600 file holds only a digest binding the slot, marker
 inode, daemon incarnation, engine, generation and next turn. No writes to
 existing files. Another Stop must win the same inode, match and consume the
@@ -56,6 +57,28 @@ Mismatched contenders and state probes do not consume a later turn's notice.
 Ordinary winners invalidate any notice before admission. Otherwise it can
 remain beside the free marker until the next entry or proven departure.
 Neither file is receipt authority. No change to Poll, Cancel or verdict.
+
+## A lost owner (032-398)
+
+Until an Answer arrives a waiter has printed and voted nothing, so a stop, a
+crash, a refused Poll and a lost reply are one case. `resume_wait` keeps the
+descriptor, original deadline, entry clock and pinned stamp. It reads the
+durable stamp and pings, never launches or starts anything, every 250 ms for
+10 s, then every 750 ms, which stays below the contender's one second. An
+unchanged turn with an active engine for this root gets one fresh Admit. A
+moved turn, ended session or replaced consumer ends the wait without output;
+an unreadable store does not. After an Answer nothing is repeated.
+
+What an owner can commit unseen by the waiter, and why a second Admit is safe:
+
+- Seen: only at the original deadline, when no second Admit follows.
+- An offer: a report reservation in memory, at most 5 s. Busy meanwhile.
+- A trim: a live engine withdraws every key (NULL) before Inventory proves
+  it again. `drive/idle.rs` keeps a file owed at K through that NULL. It
+  neither matches nor wakes there, and a published K2 drops it.
+- A parked token whose ID was in the lost reply: `Authority::replace_idle`
+  drops it for the same entry clock and window. Two processes with equal
+  values are told apart by the flock: only its holder ever admits.
 
 ## Lifecycle (109 and offline end)
 
@@ -95,4 +118,4 @@ independent processes at barriers, linked roots, actual lifecycle writers,
 SIGKILL, expiry, offline end and hostile paths. `--lib waiter_lock::` instead
 checks the delayed descriptor directly. On Linux, `cargo test --locked -p
 squeal-cli --test cli -- daemon::restart::waiter` exercises shipping hooks,
-including a gated failure and a rejected stderr vote.
+including a gated failure, a rejected stderr vote and daemon restarts.

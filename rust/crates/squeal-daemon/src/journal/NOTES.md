@@ -96,14 +96,15 @@ No cross-root invalidation or inference from a peer's matching key.
 ## Shared growth before peer catch-up (032-67 repair 2)
 
 In the journal use `shared::publish`, **not** `Delta::merge` alone. In the
-same transaction `merge_projects` returns `Growth` and only the projects
-whose sets grew. On actual growth, walk the compact root/project directory
-(`worktree_environment_hashes`) once. Withdraw every other root's keys
-in those projects and reclassify their file and test states. Key updates
-seek by root and project. State updates visit the affected root's states
-only if a claim was withdrawn. Conservative for all files in that project:
-a new startup input can affect them all. A later result cannot put back a
-key. Inactive peers remain unknown until their next inventory.
+same transaction `merge_projects` returns `Growth` and, per project whose
+sets grew, what grew: `Files` when only reads of named test files did, `All`
+for a startup read or a module's listing (032-525). On actual growth, walk
+the compact root/project directory (`worktree_environment_hashes`) once.
+Withdraw every other root's keys of those files, or of the whole project for
+`All`, and reclassify their file and test states. A file is its project and
+path. Key updates seek by root and project. State updates visit the affected
+root's states only if a claim was withdrawn. A later result cannot put back
+a key. Inactive peers remain unknown until their next inventory.
 
 Two scratch `meta` stamps (decimal, like `dev.inventory.growth`):
 
@@ -111,11 +112,13 @@ Two scratch `meta` stamps (decimal, like `dev.inventory.growth`):
   still commits the captured membership, exact evidence and additions.
   After replacing membership, compare its **applied** stamp with the stored
   project stamps **before advancing them**, even when this same job added
-  evidence. Withdraw affected keys before local reclassification. This also
+  evidence. Withdraw affected keys before local reclassification. The files
+  of older growths are not stored, so this takes the whole project. It also
   covers a newly listed project with no rows at the earlier peer commit.
 - `dev.inventory.withdrawn.<worktree_id>`: last actual peer withdrawal.
   Recompute on a delayed full replacement. Read on stamp mismatch alongside
-  the union. Both roots may already know identical inputs. If `merge_shared`
+  the union, with the files that have no key: the engine withholds those
+  until its next publication. Both roots may already know identical inputs. If `merge_shared`
   requests no work but this root lost keys since its applied stamp, request
   one reconcile to restore them. Adopting the stamp consumes that signal.
   This adds no reconcile for an unrelated stamp or repeat report. No refresh

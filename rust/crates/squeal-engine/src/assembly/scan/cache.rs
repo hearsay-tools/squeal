@@ -61,6 +61,11 @@ impl WorktreeEngine {
                 }
             }
         }
+        for &id in &self.grown {
+            if let Some(part) = self.cache.get_mut(&self.inventory.part(id)) {
+                part.closures.remove(&self.inventory.file(&self.ledger, id));
+            }
+        }
         self.regrown = true;
     }
 
@@ -166,6 +171,10 @@ impl Part {
                 .zip(&self.identities)
                 .zip(now)
                 .all(|((env, id), (e, i))| id == i && same_environment(env, e))
+    }
+
+    pub(in crate::assembly) fn lists(&self, files: &[TestFileRef]) -> bool {
+        self.files == files
     }
 
     pub(in crate::assembly) fn take(&mut self, file: &TestFileRef) -> Option<Closure> {

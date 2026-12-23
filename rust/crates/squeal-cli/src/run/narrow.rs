@@ -12,6 +12,9 @@ pub(super) type Entry<'a> = (TestFileRef, String, &'a Value);
 #[derive(Default)]
 pub(super) struct Cut {
     pub selected: HashSet<usize>,
+    /// The group's files the paths reach, before the tier cut. Durations move
+    /// the cut, never this set.
+    pub reached: HashSet<usize>,
     pub omitted: usize,
     pub unmatched: Vec<String>,
     pub others: Vec<Value>,
@@ -26,7 +29,6 @@ impl Cut {
     ) -> io::Result<Self> {
         let mut cut = Self::default();
         let mut seen = HashSet::new();
-        let mut omitted = HashSet::new();
         let mut others: Vec<(String, HashSet<usize>, Vec<String>)> = vec![];
         let names = namesakes(inventory);
         for path in &plan.args.paths {
@@ -76,7 +78,7 @@ impl Cut {
                     continue;
                 };
                 if group == plan.args.name {
-                    omitted.extend(files.iter().copied());
+                    cut.reached.extend(files.iter().copied());
                 }
                 if !own && files.len() > plan.tier {
                     reduce(plan, live, inventory, path, &marked, &mut files)?;
@@ -96,7 +98,7 @@ impl Cut {
                 others[i].2.push(path.clone());
             }
         }
-        cut.omitted = omitted.difference(&cut.selected).count();
+        cut.omitted = cut.reached.difference(&cut.selected).count();
         cut.others = others
             .into_iter()
             .map(|(group, files, paths)| {
