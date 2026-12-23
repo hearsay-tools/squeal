@@ -23,13 +23,23 @@ export const LIMITS = {
   firstMessageMs: 120_000,
   // visibility() reads 46,000 checks; five times a second would load the machine.
   pollMs: 2000,
-  // Both worktrees rerun the whole project after the broad edit.
-  broadMs: 1_500_000,
+  // Both worktrees rerun the whole project after the broad edit: 14 min for the TS plugin on
+  // 2026-12-23. Its coverage records then follow for minutes more (settleMs).
+  broadMs: 2_400_000,
   sessionMs: 5_400_000,
 };
 
 /** After a start that already failed, later steps only look for a result; they do not wait it out. */
 const FAILED = { settleMs: 120_000, broadMs: 300_000 };
+
+/**
+ * The daemons themselves. A child sampled between its fork and its exec still has the
+ * daemon's command line and keeps that label; its end must not count as a lost daemon.
+ */
+export function daemonsOf(processes) {
+  const daemons = processes.filter((p) => p.type === "daemon");
+  return daemons.filter((p) => !daemons.some((d) => d.pid === p.parent));
+}
 
 /** Whether a hook's answer is a refusal, which reaches the agent instead of its news. */
 export function refused(text) {
@@ -199,7 +209,7 @@ async function proveStart(ctx, revisions) {
   const { cell, meter } = ctx;
   cell.joinStats = await ctx.bridge.stats();
   meter.sample();
-  cell.owners = meter.alive().filter((p) => p.type === "daemon");
+  cell.owners = daemonsOf(meter.alive());
   cell.baseline = verified(ctx, revisions, false);
   cell.used.reruns = cell.baseline.map((b) => ({ runs: b.executed, inherited: b.inherited }));
   for (const proof of cell.baseline)
@@ -246,7 +256,7 @@ export async function measureUsed(ctx) {
     const started = await startAll(ctx, step);
     clearInterval(poll);
     await step.run("start-up proof", () => proveStart(ctx, started));
-    cell.owners ??= meter.alive().filter((p) => p.type === "daemon");
+    cell.owners ??= daemonsOf(meter.alive());
     await step.run("idle", async () => {
       const offset = meter.samples.length;
       const start = meter.cpu();
@@ -260,7 +270,7 @@ export async function measureUsed(ctx) {
     // As in the other paired cells: a named wait need not wait for the coverage mapper.
     if (revisions)
       await step.run("final proof", async () => {
-        const deadline = ctx.now() + (cell.errors.length ? FAILED.settleMs : LIMITS.quietMs);
+        const deadline = ctx.now() + (cell.errors.length ? FAILED : LIMITS).settleMs;
         for (;;) {
           try {
             return verified(ctx, revisions, false);

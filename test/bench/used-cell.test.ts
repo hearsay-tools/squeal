@@ -6,7 +6,9 @@ import { afterEach, expect, it } from "vitest";
 const { CELLS, GROUPS, chosenCells, schedule, selectCells, templateKey } = await import(
   "../../bench/run-all.mjs" as string
 );
-const { firstMessage, refused, stepper } = await import("../../bench/used-cell.mjs" as string);
+const { daemonsOf, firstMessage, refused, stepper } = await import(
+  "../../bench/used-cell.mjs" as string
+);
 const { holdTracker, summarizeHolds, writersOf } = await import(
   "../../bench/lock-watch.mjs" as string
 );
@@ -115,6 +117,14 @@ it("asks for a first message until a real one comes, and never takes a refusal f
   expect((await firstMessage(ctx, "/r", at, 5000, wait)).ms).toBeNull();
   expect(refused("registration unavailable")).toBe(true);
   expect(refused(null)).toBe(false);
+});
+
+it("never takes a daemon's child, sampled before its exec, for another daemon", () => {
+  const daemon = { pid: 10, parent: 1, type: "daemon" };
+  const peer = { pid: 20, parent: 2, type: "daemon" };
+  const forked = { pid: 11, parent: 10, type: "daemon" };
+  const child = { pid: 12, parent: 10, type: "child" };
+  expect(daemonsOf([daemon, forked, child, peer])).toEqual([daemon, peer]);
 });
 
 it("goes on after a failed step and keeps its reason", async () => {
