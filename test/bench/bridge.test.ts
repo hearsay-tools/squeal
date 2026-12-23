@@ -137,3 +137,20 @@ it.each(["ts", "rust"])(
     });
   },
 );
+
+it("starts a probe session with one hook and never ends it, which would stop a TS daemon", async () => {
+  const calls: { argv: string[]; input: Record<string, string> }[] = [];
+  const invoke = async (cmd: string, argv: string[], options: { input: string }) => {
+    calls.push({ argv: [cmd, ...argv], input: JSON.parse(options.input) });
+    const hookSpecificOutput = { additionalContext: "SQUEAL · ready" };
+    return { code: 0, ms: 5, stderr: "", stdout: JSON.stringify({ hookSpecificOutput }) };
+  };
+  const start = await driver(o, root, env, invoke).sessionStart(root, "probe");
+  expect(start).toEqual({ ms: 5, code: 0, stderr: "", text: "SQUEAL · ready" });
+  expect(calls).toMatchObject([
+    {
+      argv: ["/cli", "hook", "claude-code", "session-start"],
+      input: { session_id: "probe", hook_event_name: "SessionStart", cwd: root },
+    },
+  ]);
+});

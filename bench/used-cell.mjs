@@ -3,6 +3,7 @@
 // Each leg starts on its own copy of that store at the same path, wt0 (known to the store)
 // first, then wt1 (new to it). Unlike the other paired cells a failed step does not end
 // the leg: the sessions still run, so a refused hook or a long lock shows in the report.
+import { randomUUID } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { snapshot } from "./evidence.mjs";
@@ -104,8 +105,9 @@ async function restore({ o, cell, dir }) {
 }
 
 /**
- * Asks for a session start about once a second, each as a new session, until one gets
- * Squeal's message: `ms` from the start command's spawn, null when none came.
+ * Asks for the start of one session about once a second until it gets Squeal's message: `ms`
+ * from the start command's spawn, null when none came. The session stays open for the whole
+ * leg, idle beside the scripted one.
  */
 export async function firstMessage(
   { bridge, now },
@@ -115,8 +117,9 @@ export async function firstMessage(
   wait = sleep,
 ) {
   const attempts = [];
+  const id = randomUUID();
   for (;;) {
-    const r = await bridge.sessionStart(root);
+    const r = await bridge.sessionStart(root, id);
     attempts.push({
       ms: r.ms,
       code: r.code,

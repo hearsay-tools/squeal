@@ -1,5 +1,4 @@
 // Both legs use the shipping CLI. Only passive clone telemetry uses the socket.
-import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { idOf } from "./evidence.mjs";
@@ -105,20 +104,24 @@ export function driver(o, anchor, env, invoke = timed, observe = liveStats) {
       return result;
     },
     full: (ms = 600000) => run(anchor, ["run", "--all", "--wait", String(ms)], ms + 120000),
-    /** A session that starts and, once answered, ends: `{ ms, code, stderr, text }` of the start. */
-    async sessionStart(root) {
-      const session = { session_id: randomUUID(), cwd: root, permission_mode: "default" };
-      const hook = (name, payload) => {
-        const [cmd, ...args] = hookCommand(o, name);
-        return invoke(cmd, args, {
-          input: JSON.stringify({ ...session, ...payload }),
-          env: { ...env, CLAUDE_PLUGIN_ROOT: o.plugin, CLAUDE_PROJECT_DIR: root },
+    /**
+     * The start of session `id`: `{ ms, code, stderr, text }`. It is never ended: a TS daemon
+     * stops 3 s after its last session ends, so a probe that ended would stop what it measures.
+     */
+    async sessionStart(root, id) {
+      const [cmd, ...args] = hookCommand(o, "session-start");
+      const r = await invoke(cmd, args, {
+        input: JSON.stringify({
+          session_id: id,
           cwd: root,
-          timeoutMs: 30000,
-        });
-      };
-      const r = await hook("session-start", { hook_event_name: "SessionStart", source: "startup" });
-      await hook("session-end", { hook_event_name: "SessionEnd", reason: "other" });
+          permission_mode: "default",
+          hook_event_name: "SessionStart",
+          source: "startup",
+        }),
+        env: { ...env, CLAUDE_PLUGIN_ROOT: o.plugin, CLAUDE_PROJECT_DIR: root },
+        cwd: root,
+        timeoutMs: 30000,
+      });
       return { ms: r.ms, code: r.code, stderr: r.stderr, text: hookText(r.stdout) };
     },
     async status(root, poll) {
