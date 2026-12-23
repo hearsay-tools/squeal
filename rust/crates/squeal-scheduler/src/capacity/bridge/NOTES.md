@@ -108,6 +108,14 @@ only when `host_held()` is false. `host_again()` then gives the exchange
 for a new agent, which registers each live root again. The clone stays on
 its own count until that agent's first `poll`.
 
+A test run, a return or a lint part that started on the clone's own count
+holds no permit. It is part of `Running` until its ack or drop, so a pool
+that works again adds its workers to this clone's mark: the background
+ceiling of every clone counts them. They take no permit file afterwards, so
+a small overshoot stays possible, as beside an edit's run: another clone
+may still start one background worker (the floor), or a checkpoint while
+less than half of `hostSlots` is granted.
+
 `Exchange::report(root, gate, trouble)` carries what a look read and why
 the pool cannot be used. `Decision::waits` lists the turn's denied asks
 with that gate, `Decision::trouble` the reason, both for `squeal status`.
@@ -174,8 +182,10 @@ today; a requested file behind the head counts as backlog (gated).
 - Re-look a live refused demand on the 2 s recheck, and promptly after any
   `Release` or `Withdrawn` of the same root (363: a waiter looks again
   after a release of its root). Every such change wakes `wait`.
-- `Running` is the root's unleased workers (edits, fallbacks, beside, rooted
-  analysis edits); map it to 363 `running`/`end`. `Quiet` is the quiet
+- `Running` is the root's workers without a permit (edits, fallbacks,
+  beside, rooted analysis edits, and every run or lint part that started
+  without the pool, until its exact end); map it to 363 `running`/`end`.
+  `Quiet` is the quiet
   backlog count: call 363 `expect_backlog` and rewrite it at least every
   5 s while unchanged and nonzero.
 - `wait(timeout)` reads the wake flag under the pool mutex, so a change

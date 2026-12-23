@@ -122,7 +122,7 @@ impl State {
         if let Some(b) = &mut self.bridge {
             b.adopt(owner, tier);
             b.sync(owner, Some(tier), local, None);
-            if unleased > 0 {
+            if unleased > 0 || (local > 0 && !b.holds(owner, tier)) {
                 b.touch();
             }
         }
@@ -144,11 +144,21 @@ impl State {
             handoff::leave(self, owner, t.generation);
         }
         if let Some(b) = &mut self.bridge {
-            b.sync(owner, Some(tier), 0, None);
-            if charge.unleased > 0 {
+            if charge.unleased > 0 || (charge.local > 0 && !b.holds(owner, tier)) {
                 b.touch();
             }
+            b.sync(owner, Some(tier), 0, None);
         }
+    }
+
+    /// The workers of `owner`'s tiers that hold no permit of the shared
+    /// pool: unleased ones, and those that started without the pool. A pool
+    /// that works again hears of them until each tier's exact end.
+    fn without_permits(&self, owner: u64) -> usize {
+        let held = |id: &RunId| self.bridge.as_ref().is_some_and(|b| b.holds(owner, *id));
+        (self.slots[&owner].tiers.iter())
+            .map(|(id, t)| t.unleased + if held(id) { 0 } else { t.local })
+            .fold(0, usize::saturating_add)
     }
 
     fn free(&self, limit: usize) -> usize {

@@ -58,7 +58,9 @@ struct RootState {
     holds: Vec<Hold>,
     withdrawn: Vec<u64>,
     releases: Vec<u64>,
-    edits: usize,
+    /// Lint workers that hold no permit: edits, and parts of a clone
+    /// without the pool.
+    analysis: usize,
     running_sent: usize,
     quiet: usize,
     quiet_sent: usize,
@@ -89,7 +91,8 @@ impl Bridge {
         }
     }
 
-    /// The root's unleased workers may have changed: the agent re-reads.
+    /// The root's workers without permits may have changed: the agent
+    /// re-reads.
     pub(in crate::capacity) fn touch(&mut self) {
         self.wake();
     }
@@ -173,12 +176,13 @@ impl Bridge {
         }
     }
 
-    pub(super) fn edits(&mut self, owner: u64, add: bool) {
+    /// A lint worker without a permit starts (`add`) or ends.
+    pub(super) fn analysis(&mut self, owner: u64, add: bool) {
         if let Some(root) = self.roots.get_mut(&owner).filter(|r| !r.retired) {
-            root.edits = if add {
-                root.edits.saturating_add(1)
+            root.analysis = if add {
+                root.analysis.saturating_add(1)
             } else {
-                root.edits.saturating_sub(1)
+                root.analysis.saturating_sub(1)
             };
             self.wake();
         }
@@ -222,6 +226,12 @@ impl Bridge {
         for (owner, flight) in lapsed {
             self.withdraw(owner, flight);
         }
+    }
+
+    /// Whether `tier` runs on the agent's permits.
+    pub(super) fn holds(&self, owner: u64, tier: RunId) -> bool {
+        let root = self.roots.get(&owner);
+        root.is_some_and(|r| r.holds.iter().any(|h| h.tier == Some(tier)))
     }
 
     /// The turn's claim belongs to the tier it started.

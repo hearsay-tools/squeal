@@ -201,6 +201,7 @@ impl Permit {
                         b.sync(owner, Some(run), width, Some(token));
                     } else if let Some(b) = &mut state.bridge {
                         b.sync(owner, Some(run), width, None);
+                        b.touch();
                     }
                     leave(state, owner, t.generation);
                     (t.held, t.again) = (Held::Lease(width), true);

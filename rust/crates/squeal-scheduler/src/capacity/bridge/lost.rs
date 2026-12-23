@@ -26,7 +26,7 @@ impl Bridge {
         for root in self.roots.values_mut() {
             *root = RootState {
                 limits: root.limits,
-                edits: root.edits,
+                analysis: root.analysis,
                 quiet: root.quiet,
                 ..RootState::default()
             };

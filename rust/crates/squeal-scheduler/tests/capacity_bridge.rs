@@ -23,6 +23,8 @@ mod lifetimes;
 mod planner;
 #[path = "capacity_bridge/returns.rs"]
 mod returns;
+#[path = "capacity_bridge/unheld.rs"]
+mod unheld;
 #[path = "capacity_bridge/wake.rs"]
 mod wake;
 
