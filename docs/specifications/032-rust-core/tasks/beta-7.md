@@ -4827,8 +4827,18 @@ Not a blocker for a beta: stable gives the same result (fixed later, in Rust).
   packages 51209713281 passed; Rust 51209713318 passed on Linux, three known
   timing tests failed on macOS. Cezar check: 59 steps, alerts 6.0, 24.9, 86.0
   and 57.4 s after the saved result, stable 1.3 to 2.3 s.
+- beta.10, 2026-12-23 01:40Z, `d9324486e7`: row 526 (`067c554c3d`, same patch as
+  the reviewed `6a508f89d5`) and two test-only repairs (`11dde8cd10`). CI
+  51215517600, parity 51215517583, packages 51215517725 passed; Rust 51215517719
+  passed on Linux, four timing tests failed on macOS. Cezar check: 59 steps, alerts
+  5.5, 5.9, 74.1 and 51.7 s after the saved result, stable 1.3 to 2.1 s.
 
 ## Landing beta.5 to beta.8 on main
+
+CI of `dcc085ec50` failed on Linux in four tests, all wrong test assumptions; repaired
+in `8b4f4b921b` (`cand/land-beta-8-r2`). There, Node 22 shard 2/6 failed once in
+`install-sh-native-stop.test.ts:251` ("Stats timeout": the fake daemon in the
+test process answered after the installer's 2 s limit); only the failed jobs were rerun.
 
 `dcc085ec50` (`cand/land-beta-8`) merges the tag into main at `05bd2e938a`,
 version 0.1.812, plugins identical to main. [Review](../reviews/land-beta-8.md):
