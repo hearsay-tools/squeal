@@ -144,6 +144,9 @@ to name readers, so only such plain edits continue it; anything else starts the
 runners again. Before, a second edit always did, and an agent that edits more
 often than one listing takes never got a result.
 
+A remote lane is asked for 16 walks at a time, as in TypeScript (026-32). One
+at a time, 2,500 test files took more than a minute of round trips.
+
 ## Observed hard links (032-51, Wave 5 R4 B1)
 
 `DiskInstall` records the inode from the open file that supplied patch bytes.

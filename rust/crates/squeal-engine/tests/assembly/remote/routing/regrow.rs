@@ -44,20 +44,40 @@ fn started(t: &Scratch, more: &[(&str, Value)]) -> WorktreeEngine {
     e
 }
 
+/// 032-548. One at a time, every test file costs a round trip.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_lane_is_asked_for_many_walks_at_once() {
+    let t = Scratch::new("many");
+    let hold = t.0.join("hold-closure");
+    fs::write(&hold, "").unwrap();
+    let mut e = started(&t, &[]);
+    until(|| {
+        pump(&mut e, 0);
+        let calls = fs::read_to_string(t.0.join("calls")).unwrap_or_default();
+        calls.matches("held closure").count() == FILES
+    });
+    fs::remove_file(hold).unwrap();
+    all_run(&mut e);
+    e.shutdown().unwrap();
+}
+
 /// 032-548. The lane keeps its session and the walks it already answered.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn an_edit_during_a_listing_on_a_lane_goes_on_from_its_walks() {
     let t = Scratch::new("second");
-    let slow = [("slowMs", 100.into()), ("affected", array![])];
-    let mut e = started(&t, &slow);
+    let hold = t.0.join("hold-w5.test.mjs");
+    fs::write(&hold, "").unwrap();
+    let mut e = started(&t, &[("affected", array![])]);
     // The watcher's hints wait on the engine clock.
     let start = Instant::now();
     let step = |e: &mut WorktreeEngine| pump(e, start.elapsed().as_millis() as u64);
     until(|| {
         step(&mut e);
-        fs::exists(t.0.join("calls")).unwrap() && walks(&t) == 4
+        fs::exists(t.0.join("calls")).unwrap() && walks(&t) == FILES
     });
+    // The other answers are read while the edit waits to be seen.
     let revision = e.status().revision;
     t.write(
         "w7.test.mjs",
@@ -65,13 +85,16 @@ fn an_edit_during_a_listing_on_a_lane_goes_on_from_its_walks() {
     );
     until(|| {
         step(&mut e);
+        e.status().revision > revision
+    });
+    fs::remove_file(hold).unwrap();
+    until(|| {
+        step(&mut e);
         assert!(e.control().problem.is_none(), "{:?}", e.status());
         e.control().ready
     });
-    assert!(e.status().revision > revision);
-    let walks = walks(&t);
-    // Only the walk that was open when the edit came is asked for twice.
-    assert!((FILES..=FILES + 1).contains(&walks), "{walks}");
+    // The edited file's walk and the one that was open.
+    assert_eq!(walks(&t), FILES + 2);
     let calls = fs::read_to_string(t.0.join("calls")).unwrap();
     assert_eq!(calls.lines().filter(|l| l.contains(" start ")).count(), 1);
     e.shutdown().unwrap();

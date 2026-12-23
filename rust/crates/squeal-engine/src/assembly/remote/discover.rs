@@ -5,7 +5,14 @@ use squeal_wire::{
     ClientError, Method,
     runner::{self, Closure, Environment},
 };
-use std::{sync::mpsc, time::Instant};
+use std::{
+    sync::{atomic::AtomicUsize, mpsc},
+    time::Instant,
+};
+
+/// Walks asked of a lane at once, as `CLOSURE_CONCURRENCY` in TypeScript
+/// (026-32). One at a time, every test file costs a round trip.
+const WALKS: usize = 16;
 
 pub(in crate::assembly) struct Discovery {
     rx: mpsc::Receiver<io::Result<Discovered>>,
@@ -29,7 +36,8 @@ struct Progress {
 struct Walks {
     files: Vec<TestFileRef>,
     projects: Vec<(Environment, Identity)>,
-    closures: Vec<Closure>,
+    /// By file. The lane may answer in any order.
+    closures: Vec<Option<Closure>>,
     /// Kept walks that were not needed yet.
     known: Option<scan::Part>,
 }
@@ -201,39 +209,58 @@ impl Discovery {
                 projects.push((env, producer));
             }
             // The lane just named its files, environment and machine again.
-            {
+            let asked: Vec<_> = {
                 let found = found()?;
                 let mut p = found.lock().unwrap();
-                let known = p.walks.known.take_if(|k| k.matches_routed(&projects));
+                let mut known = p.walks.known.take_if(|k| k.matches_routed(&projects));
                 p.moved = !known.as_ref().is_some_and(|k| k.lists(&files));
+                let closures: Vec<_> = files
+                    .iter()
+                    .map(|f| known.as_mut().and_then(|k| k.take(f)))
+                    .collect();
+                let asked = files.iter().cloned().enumerate();
+                let asked = asked.filter(|(n, _)| closures[*n].is_none()).collect();
                 p.walks = Walks {
-                    files: files.clone(),
+                    files,
                     projects,
-                    closures: Vec::with_capacity(files.len()),
+                    closures,
                     known,
                 };
-            }
-            for f in files {
-                {
-                    let found = found()?;
-                    let walks = &mut found.lock().unwrap().walks;
-                    if let Some(walk) = walks.known.as_mut().and_then(|k| k.take(&f)) {
-                        walks.closures.push(walk);
-                        continue;
-                    }
+                asked
+            };
+            let next = AtomicUsize::new(0);
+            let walk = || -> io::Result<()> {
+                while let Some((n, f)) = asked.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    advance(Some(Method::Closure))?;
+                    let v = r
+                        .plan(Method::Closure, vec![f.json()])
+                        .map_err(io::Error::other)?;
+                    let walk = runner::closure(v, f.clone()).map_err(io::Error::other)?;
+                    // A lane that answers one by one still has its others to
+                    // answer when the last call was sent.
+                    advance(Some(Method::Closure))?;
+                    found()?.lock().unwrap().walks.closures[*n] = Some(walk);
                 }
-                advance(Some(Method::Closure))?;
-                let v = r
-                    .plan(Method::Closure, vec![f.json()])
-                    .map_err(io::Error::other)?;
-                let walk = runner::closure(v, f).map_err(io::Error::other)?;
-                found()?.lock().unwrap().walks.closures.push(walk);
-            }
+                Ok(())
+            };
+            std::thread::scope(|s| {
+                let workers: Vec<_> = (0..WALKS.min(asked.len()))
+                    .map(|_| {
+                        s.spawn(|| {
+                            walk().inspect_err(|_| next.store(asked.len(), Ordering::Relaxed))
+                        })
+                    })
+                    .collect();
+                workers
+                    .into_iter()
+                    .map(|w| w.join().unwrap())
+                    .fold(Ok(()), io::Result::and)
+            })?;
             advance(None)?;
             let walks = std::mem::take(&mut found()?.lock().unwrap().walks);
             Ok(Discovered {
                 projects: walks.projects,
-                closures: walks.closures,
+                closures: walks.closures.into_iter().flatten().collect(),
                 native,
                 peer,
             })
@@ -255,7 +282,7 @@ impl Discovery {
         Some(scan::Part::new(
             walks.files,
             walks.projects,
-            walks.closures,
+            walks.closures.into_iter().flatten().collect(),
             walks.known,
         ))
     }

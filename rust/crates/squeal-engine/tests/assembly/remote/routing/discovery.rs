@@ -1,7 +1,9 @@
 use super::*;
 
 const BUDGET: Duration = Duration::from_secs(2);
-const FILES: usize = 16;
+/// More than the lane is asked for at once.
+const FILES: usize = 40;
+const WALKS: usize = 16;
 
 fn delayed(t: &Scratch, delay: &str) -> WorktreeEngine {
     with_delay(t, "closure", delay)
@@ -65,7 +67,7 @@ fn ready(e: &mut WorktreeEngine) {
 #[ignore = "requires SQUEAL_NODE"]
 fn routed_scan_can_outlive_one_call_budget() {
     let t = Scratch::new("steady");
-    let mut e = delayed(&t, "0.2");
+    let mut e = delayed(&t, "0.1");
     ready(&mut e);
     assert_eq!(walks(&t), FILES);
     e.shutdown().unwrap();
@@ -75,7 +77,7 @@ fn routed_scan_can_outlive_one_call_budget() {
 #[ignore = "requires SQUEAL_NODE"]
 fn superseded_scan_stops_before_walking_the_remaining_files() {
     let t = Scratch::new("superseded");
-    let mut e = delayed(&t, "0.1");
+    let mut e = delayed(&t, "0.05");
     until(|| {
         pump(&mut e, 0);
         assert!(e.control().problem.is_none(), "{:?}", e.status());
@@ -85,7 +87,7 @@ fn superseded_scan_stops_before_walking_the_remaining_files() {
     e.reconcile();
     ready(&mut e);
     let count = walks(&t);
-    assert!(count > FILES && count < 2 * FILES, "{count} walks");
+    assert!(count > FILES && count <= FILES + WALKS, "{count} walks");
     e.shutdown().unwrap();
 }
 
@@ -93,7 +95,8 @@ fn superseded_scan_stops_before_walking_the_remaining_files() {
 #[ignore = "requires SQUEAL_NODE"]
 fn stalled_routed_closure_reports_current_failure_and_stops() {
     let t = Scratch::new("stalled");
-    let mut e = delayed(&t, "3");
+    // Only the first walk stalls. This lane answers one by one.
+    let mut e = delayed(&t, "$([ -e stalled ] && echo 0 || echo 3; : > stalled)");
     until(|| {
         pump(&mut e, 0);
         assert!(e.control().problem.is_none(), "{:?}", e.status());
@@ -115,7 +118,7 @@ fn stalled_routed_closure_reports_current_failure_and_stops() {
     assert!(!e.control().ready);
     assert_eq!(e.control().files, 0);
     e.shutdown().unwrap();
-    assert_eq!(walks(&t), 1);
+    assert!(walks(&t) <= WALKS, "{} walks", walks(&t));
 }
 
 #[test]
