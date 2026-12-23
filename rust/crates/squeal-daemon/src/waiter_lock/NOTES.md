@@ -80,6 +80,68 @@ What an owner can commit unseen by the waiter, and why a second Admit is safe:
   drops it for the same entry clock and window. Two processes with equal
   values are told apart by the flock: only its holder ever admits.
 
+## A lost end of turn (032-510)
+
+A waiter can only wake an idle turn, and only the fast Stop records one,
+inside 1.8 s. Cut off, refused or with its request lost it leaves the turn
+open, and every waiter polls Pending until its deadline. Stable has the same
+gap (`src/harness/shared/stop.ts`, `endTurn`); it is rarer there, as that hook
+writes the store itself.
+
+`hook/provider/late_end.rs` closes it from the waiter Claude starts at the
+same Stop, in a thread beside the wait, also when this waiter loses the lock.
+It pins the open turn it first reads and sleeps until 2.25 s after its own
+process was started, past the host's 2 s for the fast Stop. If that exact turn
+is still open and the session did not go on, it admits a plain
+`EndTurn(false)`. It retries every failure until the waiter's own deadline:
+the daemon refuses a turn that moved or already ended, and the thread reads
+the store to see what was recorded. It never launches a daemon.
+
+A tool call does not advance an open turn, so "did not go on" needs its own
+proof: the private 0600 file `.going` beside the marker. Every main Claude
+hook, headless too, renews it as its first step, before any daemon call,
+except those that run at a stop. Those renew it right before they print, since
+any Stop output or wake means Claude goes on. So a hook the daemon never saw
+still counts, and a "keep going" lost on the way does not.
+
+It is compared with the moment of the Stop three times:
+
+- by the thread before it asks, to give up early;
+- by the daemon in the transaction that writes the end. The request carries
+  the moment (`[endTurn,stopMs]`). Newer or unreadable refuses. An older
+  daemon refuses the request itself;
+- by whichever waiter holds the lock, before each admission and Poll and
+  again on the answer before it prints. The thread writes `.late` (that
+  moment and the turn) before it asks, so the check applies only to that very
+  turn. A session that went on gets no wake: a wake already on its way is
+  voted down, and the news stays owed to the next batch, prompt or Stop.
+  That vote waits at most 100 ms for its reply, since the waiter still holds
+  the lock and the next turn's waiter has only a second to take it over.
+
+A waiter that printed nothing only because the session went on keeps its lock
+and its place. It asks for nothing, looks again at the usual pause, and still
+leaves for a changed turn. The waiter of a later Stop in the same turn first
+moves `.late` to its own moment, then loses the lock and leaves. That move lets
+the first one ask again, until its own deadline. If it left instead, the later
+waiter could give up on the lock just before, and nobody would wait.
+
+`.late` moves under a file lock and never back to an older Stop, whose recorder
+may be slow. A waiter that leaves for another reason frees the waiter lock
+before it waits for its recorder.
+
+Both files hold milliseconds since boot in their content, and the Stop's
+moment is the waiter's own process start on that same clock. Wall clock steps
+and file times play no part, and a waiter that starts after the next hook
+still sees it as later. A counter would not: that waiter has no value from
+before. Process starts count in 10 ms, rounded down, so a hook in the last
+10 ms before a Stop can only withhold a late end, never fake one. Without
+procfs (macOS) the moment is the waiter's entry.
+
+The files go with the marker. Not covered: a hook killed before its first
+step, a hook that starts after a wake's last check, a daemon that stays away
+past the waiter's deadline, a session unknown to Squeal at its Stop, and a
+Stop hook killed between the renewal and its output.
+
 ## Lifecycle (109 and offline end)
 
 - Probe outside SQL with `waiter_lock::state(&scratch, pin.key())?`.

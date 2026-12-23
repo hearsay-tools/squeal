@@ -131,9 +131,27 @@ fn prepare(
                 .ok_or(MISS);
         };
         if !matches!(exchange.reply(), Reply::Pending { .. }) {
+            if let Reply::Answer {
+                answer: Answer::Wake(_),
+                ..
+            } = exchange.reply()
+                && let Some(request) = &again
+                && provider.went_on(call)
+            {
+                // Refused unprinted, so the news stays owed. A lost vote only
+                // delays the next wake until the offer expires.
+                let _ = exchange.refuse();
+                next = provider.resume(request.clone())?;
+                continue;
+            }
             break (exchange, pin);
         }
-        next = match (exchange.poll(entry.cancelled), &again) {
+        let polled = if provider.went_on(call) {
+            exchange.cancel().and(Err(native::Error::Cancelled))
+        } else {
+            exchange.poll(entry.cancelled)
+        };
+        next = match (polled, &again) {
             (Ok(exchange), _) => Some(Prepared { exchange, pin }),
             // Invalid is a broken protocol, possibly an Answer. Never resume it.
             (Err(error), Some(request)) if error != native::Error::Invalid && entry.active(by) => {

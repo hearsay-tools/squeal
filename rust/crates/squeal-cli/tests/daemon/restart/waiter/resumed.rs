@@ -6,16 +6,16 @@ use super::super::handover::{killed::kill, start};
 use super::*;
 use std::path::{Path, PathBuf};
 
-const LONG: &str = "60000";
+pub(super) const LONG: &str = "60000";
 
 /// An idle session with its waiter armed over a running, gated test.
-struct Idle {
-    repo: Fixture,
-    layout: Scratch,
-    key: Key,
-    listener: UnixListener,
-    gate: Option<UnixStream>,
-    waiter: Waiter,
+pub(super) struct Idle {
+    pub(super) repo: Fixture,
+    pub(super) layout: Scratch,
+    pub(super) key: Key,
+    pub(super) listener: UnixListener,
+    pub(super) gate: Option<UnixStream>,
+    pub(super) waiter: Waiter,
 }
 
 impl Idle {
@@ -34,7 +34,7 @@ impl Idle {
         }
     }
 
-    fn lock(&self) -> State {
+    pub(super) fn lock(&self) -> State {
         waiter_lock::state(&self.layout, &self.key).unwrap()
     }
 
@@ -49,7 +49,7 @@ impl Idle {
     }
 
     /// Release the failure: one wake, then nothing at the next boundaries.
-    fn wakes_once(&mut self) {
+    pub(super) fn wakes_once(&mut self) {
         self.rerun();
         assert!(alive(&mut self.waiter), "left before the result");
         assert_eq!(self.lock(), State::Held);
@@ -59,19 +59,19 @@ impl Idle {
         self.told_no_more();
     }
 
-    fn told_no_more(&self) {
+    pub(super) fn told_no_more(&self) {
         for _ in 0..3 {
             assert!(!text(&batch(&self.repo)).contains("intentional"));
         }
     }
 }
 
-fn alive(w: &mut Waiter) -> bool {
+pub(super) fn alive(w: &mut Waiter) -> bool {
     w.0.as_mut().unwrap().try_wait().unwrap().is_none()
 }
 
 /// Its output, or a panic naming a waiter still there long after its news.
-fn finish(w: &mut Waiter) -> Output {
+pub(super) fn finish(w: &mut Waiter) -> Output {
     let by = Instant::now() + Duration::from_secs(20);
     while alive(w) {
         assert!(Instant::now() < by, "waiter still waiting");
@@ -90,7 +90,7 @@ fn prompt(repo: &Repo) {
     assert!(!text(&out).contains("intentional"), "{out:?}");
 }
 
-fn end_turn(repo: &Repo) {
+pub(super) fn end_turn(repo: &Repo) {
     let out = claude(repo, "stop", "Stop", object! {"stop_hook_active" => false});
     assert!(out.stdout.is_empty(), "{out:?}");
 }

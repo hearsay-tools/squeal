@@ -18,7 +18,7 @@ pub(in crate::hook) struct Waiter {
     pub(super) lock: waiter_lock::WaiterLock,
     until: Instant,
     /// The consumer, generation and turn this process may ever wait for.
-    pinned: Option<(Scratch, Stamp)>,
+    pub(super) pinned: Option<(Scratch, Stamp)>,
 }
 
 fn pin(session: &Session, stamp: &Stamp) -> Option<[u8; 32]> {
@@ -111,8 +111,9 @@ impl Client<'_> {
         Ok(None)
     }
 
-    /// 032-398: the owner stopped, died or refused before any Answer, so this
-    /// waiter has printed and voted nothing. Keep its lock, deadline, entry
+    /// 032-398: the owner stopped, died or refused before any Answer, or the
+    /// session went on after a late end (032-510), so this waiter has printed
+    /// nothing and accepted nothing. Keep its lock, deadline, entry
     /// clock and pinned turn. While the durable turn is unchanged, look for an
     /// engine serving this root and admit afresh. Never launch or start one.
     pub(super) fn resume_wait(&self, request: Admission<'_>) -> Result<Option<Prepared>> {
@@ -139,7 +140,10 @@ impl Client<'_> {
                     }
                     return Ok(None);
                 }
-                if let Some(session) = owner()
+                // Silenced, it keeps its place: the next Stop's waiter loses to
+                // this lock, moves the late end to its Stop and leaves.
+                if !self.went_on(request.call())
+                    && let Some(session) = owner()
                     && let generation = Some(stamp.generation.clone())
                     && let Ok(prepared) = admit(request.clone(), session, stamp.clone(), generation)
                 {
@@ -171,10 +175,12 @@ impl Client<'_> {
         };
         waiter.pinned = Some((layout, stamp.clone()));
         let generation = Some(stamp.generation.clone());
-        match session.and_then(|s| admit(request.clone(), s, stamp, generation)) {
-            Ok(prepared) => Ok(Some(prepared)),
-            Err(_) => self.resume_wait(request),
+        if !self.went_on(request.call())
+            && let Ok(prepared) = session.and_then(|s| admit(request.clone(), s, stamp, generation))
+        {
+            return Ok(Some(prepared));
         }
+        self.resume_wait(request)
     }
 }
 

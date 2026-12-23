@@ -276,7 +276,10 @@ fn end_turn_on_history_ends_the_turn_without_the_notice() {
     for harness in [Harness::Pi, Harness::OpenCode] {
         let js = Js::new(harness);
         let g = in_turn(&js, harness);
-        let event = Event::EndTurn { continued: false };
+        let event = Event::EndTurn {
+            continued: false,
+            stop: None,
+        };
         let reply = js.send(js.prepare(harness, Some(&g), event)).unwrap();
         assert!(!text(&reply).contains(STOPPED), "{}", text(&reply));
         assert!(

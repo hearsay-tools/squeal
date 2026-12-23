@@ -1,6 +1,7 @@
 //! Private, one-shot native shell client. Not for use in a daemon: stdio's
 //! watchdog can exit the entire hook process. See NOTES.md.
 mod exchange;
+mod late;
 pub mod native;
 pub mod plan;
 mod streams;
@@ -9,6 +10,7 @@ mod watchdog;
 use crate::{scratch::Scratch, socket::Pong};
 pub use exchange::Prepared;
 use exchange::Report;
+pub use late::LateEnd;
 use squeal_hooks::{
     Answer, Generation, Harness, Hook, Process,
     shell::{self, Call, Fault, Input, Location, Options, Port, Roots, Stream},
@@ -87,11 +89,22 @@ pub trait Provider {
     /// Return Ok(None) only for intentional silence, never on a refusal or uncertain outcome.
     fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>, Fault>;
 
-    /// An idle waiter lost a Poll, by refusal or transport, before any Answer.
-    /// It has printed and voted nothing, so a fresh admission of this original
-    /// request is safe. Never called once an Answer arrived (032-398).
+    /// An idle waiter lost a Poll, by refusal or transport, before any Answer
+    /// (032-398), or refused a wake because the session went on (032-510). It
+    /// has printed and accepted nothing, so a fresh admission of this original
+    /// request is safe. Never called once an answer went to the output.
     fn resume(&mut self, _request: Admission<'_>) -> Result<Option<Prepared>, Fault> {
         Err(Fault("hook unavailable"))
+    }
+
+    /// This answer is about to be printed. The exchange is already settled or
+    /// holds its vote, so nothing here may reach the daemon (032-510).
+    fn speaking(&mut self, _call: &Call<'_>) {}
+
+    /// The session worked on after its end was recorded late, so an idle wait
+    /// must neither ask for a wake nor tell one, but keeps waiting (032-510).
+    fn went_on(&self, _call: &Call<'_>) -> bool {
+        false
     }
 
     /// Lifecycle only, no launch. Locations are in shell order, one per clone.
@@ -250,7 +263,10 @@ impl Port for Driver<'_> {
         let result = exchange::decide(self.provider, call, self.entry, self.by);
         self.outcome.decision = match result.0 {
             Ok(Answer::Silent) => Decision::Silent,
-            Ok(_) => Decision::Output,
+            Ok(_) => {
+                self.provider.speaking(call);
+                Decision::Output
+            }
             Err(_) => Decision::Miss,
         };
         result

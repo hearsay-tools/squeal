@@ -142,8 +142,10 @@ fn late_cleanup_spares_the_successor_and_keys_include_session_and_agent() {
 // 032-466: the one-use notice is never a substitute for flock.
 mod handoff {
     use super::*;
-    use squeal_daemon::waiter_lock::attempt;
-    use std::{ops::ControlFlow::Break, os::unix::fs::symlink, path::PathBuf};
+    use squeal_daemon::waiter_lock::{
+        attempt, keep_going, now_ms, stopped, stopped_late, went_on, went_on_after_late_end,
+    };
+    use std::{ops::ControlFlow::Break, os::unix::fs::symlink, path::PathBuf, time::SystemTime};
 
     fn notice(s: &Scratch, k: &Key) -> PathBuf {
         let digest = squeal_keys::digest::sha256_hex(&[
@@ -226,5 +228,55 @@ mod handoff {
         assert_eq!(fs::read(target.path()).unwrap(), b"");
         fs::remove_file(&path).unwrap();
         remove(&s, &k).unwrap();
+    }
+
+    /// 032-510. Never through a planted link, and gone with the session even
+    /// if it never had a waiter.
+    #[test]
+    fn a_going_mark_proves_only_later_work_and_leaves_with_the_session() {
+        let _serial = SERIAL.lock().unwrap();
+        let (dir, s) = fixture();
+        let k = key(&dir.path().canonicalize().unwrap());
+        let path = notice(&s, &k).with_extension("going");
+        let stop = now_ms();
+        assert!(!went_on(&s, &k, stop).unwrap());
+        keep_going(&s, &k).unwrap();
+        assert!(went_on(&s, &k, stop).unwrap());
+        assert!(!went_on(&s, &k, now_ms() + 1).unwrap());
+        // Neither a clock set back nor a coarse file time hides the hook.
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        assert!(went_on(&s, &k, stop).unwrap());
+
+        // Only the turn that ended late, until its next Stop.
+        assert!(!went_on_after_late_end(&s, &k, 3));
+        stopped(&s, &k, stop).unwrap();
+        assert!(!went_on_after_late_end(&s, &k, 3));
+        stopped_late(&s, &k, stop, 3).unwrap();
+        assert!(went_on_after_late_end(&s, &k, 3));
+        assert!(!went_on_after_late_end(&s, &k, 4));
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        stopped(&s, &k, now_ms()).unwrap();
+        assert!(!went_on_after_late_end(&s, &k, 3));
+        // Nor does an older Stop move it back, whoever asks for it.
+        stopped(&s, &k, stop).unwrap();
+        assert!(!went_on_after_late_end(&s, &k, 3));
+        stopped_late(&s, &k, stop, 3).unwrap();
+        assert!(!went_on_after_late_end(&s, &k, 3));
+        remove(&s, &k).unwrap();
+        assert!(!path.exists());
+        keep_going(&s, &k).unwrap();
+        drop(acquire(&s, &k).unwrap().unwrap());
+        remove(&s, &k).unwrap();
+        assert!(!path.exists() && !path.with_extension("late").exists());
+
+        let target = tempfile::NamedTempFile::new_in(path.parent().unwrap()).unwrap();
+        let written = target.as_file().metadata().unwrap().modified().unwrap();
+        symlink(target.path(), &path).unwrap();
+        assert!(keep_going(&s, &k).is_err());
+        assert!(went_on(&s, &k, stop).is_err());
+        let now = target.as_file().metadata().unwrap().modified().unwrap();
+        assert_eq!(now, written);
+        fs::remove_file(&path).unwrap();
     }
 }

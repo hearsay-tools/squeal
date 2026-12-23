@@ -57,10 +57,15 @@ fn end_turn(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     };
     checked(&reply)?;
     // As in delivery.endTurn, a proven absent consumer needs no checkout.
-    let Some((_, pin)) = &ctx.pins else {
+    let Some((consumer, pin)) = &ctx.pins else {
         step.finish(ctx)?;
         return Ok(reply);
     };
+    let late = match step.prepare().event {
+        Event::EndTurn { stop, .. } => stop,
+        _ => None,
+    }
+    .map(|stop| (consumer.clone(), ctx.scratch.clone(), stop));
     let stop::Entry::End { pending_only } = stop::enter(
         harness,
         &step.prepare().event,
@@ -101,7 +106,22 @@ fn end_turn(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
         at_revision: idle.revision,
         idle,
     };
-    if immediate(ctx, action, move |tx| guard.revalidate(tx))? != Applied::Done {
+    // 032-510: Claude's Stop waiter only fills in for a fast Stop that never
+    // got here. An end already recorded keeps its own scope and hand-off.
+    // No hook may have run since that Stop, checked here again at the write.
+    let open = move |tx: &rusqlite::Transaction<'_>| match &late {
+        Some((c, scratch, stop))
+            if c.turn(tx)?.idle.is_some()
+                || !matches!(
+                    crate::waiter_lock::went_on(scratch, c.key(), *stop),
+                    Ok(false)
+                ) =>
+        {
+            Ok(false)
+        }
+        _ => guard.revalidate(tx),
+    };
+    if immediate(ctx, action, open)? != Applied::Done {
         return Err(Refusal::Conflict);
     }
     ctx.nudge_lint()?;

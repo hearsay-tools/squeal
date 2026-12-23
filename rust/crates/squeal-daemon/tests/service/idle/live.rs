@@ -1,5 +1,8 @@
 use super::*;
-use crate::registration::Handle;
+use crate::{
+    registration::Handle,
+    waiter_lock::{keep_going, now_ms},
+};
 use squeal_hooks::{
     ReportId,
     stop::{Idle, Saved},
@@ -79,7 +82,10 @@ impl Session<'_> {
                 active: true,
                 guarded: true,
             },
-            _ => Event::EndTurn { continued },
+            _ => Event::EndTurn {
+                continued,
+                stop: None,
+            },
         };
         let Reply::Answer {
             report: None,
@@ -100,6 +106,13 @@ impl Session<'_> {
         let idle = self.idle().unwrap();
         assert_eq!(idle.handoff_ms, None);
         idle
+    }
+    fn end_late(&self, stop: i64) -> Option<Refusal> {
+        let event = Event::EndTurn {
+            continued: false,
+            stop: Some(stop),
+        };
+        self.call(self.action(event, 0)).err()
     }
     fn wake(&self, action: Action) -> ReportId {
         self.report(action).0
@@ -169,6 +182,61 @@ fn plain_ends_capture_untold_but_continued_waits_only_for_pending() {
         let w = s.park();
         s.call(Action::Cancel(w)).unwrap();
     }
+}
+
+/// 032-510: the waiter's end of a turn whose fast Stop did get through.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_late_claude_end_leaves_the_fast_stops_end_alone() {
+    let l = Live::new();
+    let s = l.session("s", Harness::ClaudeCode);
+    let stop = Event::Stop {
+        active: false,
+        guarded: false,
+    };
+    s.call(s.action(stop, 0)).unwrap();
+    let fast = s.idle().expect("the fast Stop's end");
+    assert!(fast.owed.is_empty());
+    l.edit(RED);
+    l.settled();
+    assert_eq!(s.end_late(now_ms()), Some(Refusal::Conflict));
+    assert_eq!(s.idle(), Some(fast));
+}
+
+/// 032-510: the mark is read again inside the write of the late end.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_late_claude_end_is_refused_once_a_hook_ran_since_its_stop() {
+    let l = Live::new();
+    let s = l.session("s", Harness::ClaudeCode);
+    let (scratch, key) = (
+        &l.f.service.scratch,
+        &s.read(|_, pin| Ok(pin.key().clone())),
+    );
+    let stop = now_ms();
+    keep_going(scratch, key).unwrap();
+    assert_eq!(s.end_late(stop), Some(Refusal::Conflict));
+    assert!(s.idle().is_none());
+    // A mark that cannot be read is no proof of a stop.
+    let id = key.identity();
+    let name = squeal_keys::digest::sha256_hex(&[
+        scratch.clone_id().as_bytes(),
+        b"\0",
+        id.worktree_id.as_bytes(),
+        b"\0",
+        id.session_id.as_bytes(),
+        b"\0main",
+    ]);
+    let socket = scratch.socket().unwrap();
+    let mark = socket.with_file_name(format!("waiter-{name}.going"));
+    let later = now_ms() + 1;
+    let whole = fs::read(&mark).unwrap();
+    fs::write(&mark, "").unwrap();
+    assert_eq!(s.end_late(later), Some(Refusal::Conflict));
+    fs::write(&mark, whole).unwrap();
+    assert_eq!(s.end_late(later), None);
+    assert!(s.idle().is_some());
+    fs::remove_file(mark).unwrap();
 }
 
 #[path = "cuts.rs"]

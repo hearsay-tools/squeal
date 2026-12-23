@@ -1,7 +1,9 @@
 //! One native waiter per clone and consumer, including before registration.
 //! No database access. A file left behind on process death is liveness evidence.
 mod cleanup;
+mod going;
 mod notice;
+pub use going::{keep_going, now_ms, stopped, stopped_late, went_on, went_on_after_late_end};
 pub use notice::{Contender, attempt};
 
 pub use cleanup::{Offline, departed};
@@ -39,6 +41,7 @@ impl WaiterLock {
                 return Err(io::Error::other("waiter lock replaced"));
             }
             self.take_notice(None)?;
+            self.slot.forget_marks()?;
             if !current(&self.file, &path)? {
                 return Err(io::Error::other("waiter lock replaced"));
             }
@@ -66,7 +69,10 @@ pub fn state(scratch: &Scratch, key: &Key) -> io::Result<State> {
 
 /// On explicit end or expiry only. Do not rely on an earlier state probe.
 pub fn remove(scratch: &Scratch, key: &Key) -> io::Result<()> {
-    if let Probe::Locked(lock) = Slot::new(scratch, key).probe(false)? {
+    let slot = Slot::new(scratch, key);
+    // A session can renew its mark without ever having had a waiter.
+    slot.forget_marks()?;
+    if let Probe::Locked(lock) = slot.probe(false)? {
         lock.release(true)?;
     }
     Ok(())
@@ -158,8 +164,12 @@ fn inspect(path: &Path, max_len: u64) -> io::Result<Option<Metadata>> {
 }
 
 fn current(file: &File, path: &Path) -> io::Result<bool> {
+    names(path, file, 0)
+}
+
+fn names(path: &Path, file: &File, max_len: u64) -> io::Result<bool> {
     let actual = file.metadata()?;
-    Ok(inspect(path, 0)?
+    Ok(inspect(path, max_len)?
         .is_some_and(|named| named.dev() == actual.dev() && named.ino() == actual.ino()))
 }
 

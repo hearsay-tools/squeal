@@ -91,8 +91,15 @@ impl Event {
                 if continued && h == Pi {
                     return Err(Invalid);
                 }
-                EndTurn { continued }
+                EndTurn {
+                    continued,
+                    stop: None,
+                }
             }
+            (ClaudeCode, ("endTurn", [stop])) if main => EndTurn {
+                continued: false,
+                stop: Some(stop.as_i64().ok_or(Invalid)?),
+            },
             (Pi | OpenCode, ("ping", [])) => Ping,
             _ => return Err(Invalid),
         })
@@ -118,7 +125,8 @@ impl Event {
             Settle => array!["settle"],
             Register => array!["register"],
             After { tool, primer } => array!["after", tool, *primer],
-            EndTurn { continued } => array!["endTurn", *continued],
+            EndTurn { stop: Some(at), .. } => array!["endTurn", *at],
+            EndTurn { continued, .. } => array!["endTurn", *continued],
             Ping => array!["ping"],
         }
     }

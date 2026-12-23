@@ -73,7 +73,19 @@ impl Exchange {
 
     /// Call after handoff. Cancellation downgrades a positive vote. Returns
     /// the confirmed vote, not just success writing the request.
-    pub fn verdict(mut self, accepted: bool, cancelled: &AtomicBool) -> Result<bool> {
+    pub fn verdict(self, accepted: bool, cancelled: &AtomicBool) -> Result<bool> {
+        let accepted = accepted && !cancelled.load(Ordering::Acquire);
+        self.vote(accepted, STEP)?;
+        Ok(accepted)
+    }
+
+    /// Only before any output, and as short as a cancel: the caller may hold a
+    /// lock that others wait for. Unconfirmed, the offer expires by itself.
+    pub fn refuse(self) -> Result<()> {
+        self.vote(false, Duration::from_millis(100))
+    }
+
+    fn vote(mut self, accepted: bool, limit: Duration) -> Result<()> {
         let H::Answer {
             report: Some(ref report),
             ..
@@ -81,15 +93,13 @@ impl Exchange {
         else {
             return Err(Error::Invalid);
         };
-        let accepted = accepted && !cancelled.load(Ordering::Acquire);
         self.ack(
             Action::Verdict {
                 report: report.clone(),
                 accepted,
             },
-            STEP,
-        )?;
-        Ok(accepted)
+            limit,
+        )
     }
 
     /// Abandon a terminal offer without a vote. Require EOF and successful
