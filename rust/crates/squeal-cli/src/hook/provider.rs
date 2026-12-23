@@ -397,6 +397,14 @@ impl Provider for Client<'_> {
             late_end::keep_going(call, &layout);
         }
     }
+    fn went_on(&self, call: &Call<'_>) -> bool {
+        // Any waiter of that turn, not only the one which recorded its end.
+        let pinned = self.waiter.as_ref().and_then(|w| w.pinned.as_ref());
+        pinned.is_some_and(|(scratch, stamp)| {
+            plan::key(call)
+                .is_ok_and(|key| waiter_lock::went_on_after_late_end(scratch, &key, stamp.turn))
+        })
+    }
     fn resume(&mut self, request: Admission<'_>) -> Result<Option<Prepared>> {
         self.resume_wait(request)
     }

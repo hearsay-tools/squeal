@@ -142,13 +142,10 @@ fn late_cleanup_spares_the_successor_and_keys_include_session_and_agent() {
 // 032-466: the one-use notice is never a substitute for flock.
 mod handoff {
     use super::*;
-    use squeal_daemon::waiter_lock::{attempt, keep_going, went_on};
-    use std::{
-        ops::ControlFlow::Break,
-        os::unix::fs::symlink,
-        path::PathBuf,
-        time::{Duration, SystemTime},
+    use squeal_daemon::waiter_lock::{
+        attempt, keep_going, now_ms, stopped, stopped_late, went_on, went_on_after_late_end,
     };
+    use std::{ops::ControlFlow::Break, os::unix::fs::symlink, path::PathBuf, time::SystemTime};
 
     fn notice(s: &Scratch, k: &Key) -> PathBuf {
         let digest = squeal_keys::digest::sha256_hex(&[
@@ -241,26 +238,39 @@ mod handoff {
         let (dir, s) = fixture();
         let k = key(&dir.path().canonicalize().unwrap());
         let path = notice(&s, &k).with_extension("going");
-        let before = SystemTime::now() - Duration::from_secs(1);
-        let after = SystemTime::now() + Duration::from_secs(60);
-        assert!(!went_on(&s, &k, before).unwrap());
-        for _ in 0..2 {
-            keep_going(&s, &k).unwrap();
-            assert!(went_on(&s, &k, before).unwrap());
-            assert!(!went_on(&s, &k, after).unwrap());
-        }
+        let stop = now_ms();
+        assert!(!went_on(&s, &k, stop).unwrap());
+        keep_going(&s, &k).unwrap();
+        assert!(went_on(&s, &k, stop).unwrap());
+        assert!(!went_on(&s, &k, now_ms() + 1).unwrap());
+        // Neither a clock set back nor a coarse file time hides the hook.
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        assert!(went_on(&s, &k, stop).unwrap());
+
+        // Only the turn that ended late, until its next Stop.
+        assert!(!went_on_after_late_end(&s, &k, 3));
+        stopped(&s, &k, stop).unwrap();
+        assert!(!went_on_after_late_end(&s, &k, 3));
+        stopped_late(&s, &k, stop, 3).unwrap();
+        assert!(went_on_after_late_end(&s, &k, 3));
+        assert!(!went_on_after_late_end(&s, &k, 4));
+        stopped(&s, &k, now_ms() + 1).unwrap();
+        assert!(!went_on_after_late_end(&s, &k, 3));
+        stopped(&s, &k, stop).unwrap();
+        assert!(!went_on_after_late_end(&s, &k, 3));
         remove(&s, &k).unwrap();
         assert!(!path.exists());
         keep_going(&s, &k).unwrap();
         drop(acquire(&s, &k).unwrap().unwrap());
         remove(&s, &k).unwrap();
-        assert!(!path.exists());
+        assert!(!path.exists() && !path.with_extension("late").exists());
 
         let target = tempfile::NamedTempFile::new_in(path.parent().unwrap()).unwrap();
         let written = target.as_file().metadata().unwrap().modified().unwrap();
         symlink(target.path(), &path).unwrap();
         assert!(keep_going(&s, &k).is_err());
-        assert!(went_on(&s, &k, before).is_err());
+        assert!(went_on(&s, &k, stop).is_err());
         let now = target.as_file().metadata().unwrap().modified().unwrap();
         assert_eq!(now, written);
         fs::remove_file(&path).unwrap();

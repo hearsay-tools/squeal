@@ -23,7 +23,7 @@ pub fn enter(
                 pending_only: false,
             };
         }
-        Event::EndTurn { continued } => {
+        Event::EndTurn { continued, .. } => {
             return Entry::End {
                 pending_only: continued,
             };

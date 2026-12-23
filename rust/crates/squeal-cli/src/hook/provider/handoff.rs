@@ -18,7 +18,7 @@ pub(in crate::hook) struct Waiter {
     pub(super) lock: waiter_lock::WaiterLock,
     until: Instant,
     /// The consumer, generation and turn this process may ever wait for.
-    pinned: Option<(Scratch, Stamp)>,
+    pub(super) pinned: Option<(Scratch, Stamp)>,
 }
 
 fn pin(session: &Session, stamp: &Stamp) -> Option<[u8; 32]> {
@@ -139,6 +139,9 @@ impl Client<'_> {
                     }
                     return Ok(None);
                 }
+                if self.went_on(request.call()) {
+                    return Ok(None);
+                }
                 if let Some(session) = owner()
                     && let generation = Some(stamp.generation.clone())
                     && let Ok(prepared) = admit(request.clone(), session, stamp.clone(), generation)
@@ -171,10 +174,12 @@ impl Client<'_> {
         };
         waiter.pinned = Some((layout, stamp.clone()));
         let generation = Some(stamp.generation.clone());
-        match session.and_then(|s| admit(request.clone(), s, stamp, generation)) {
-            Ok(prepared) => Ok(Some(prepared)),
-            Err(_) => self.resume_wait(request),
+        if !self.went_on(request.call())
+            && let Ok(prepared) = session.and_then(|s| admit(request.clone(), s, stamp, generation))
+        {
+            return Ok(Some(prepared));
         }
+        self.resume_wait(request)
     }
 }
 

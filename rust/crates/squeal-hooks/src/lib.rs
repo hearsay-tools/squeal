@@ -125,6 +125,9 @@ pub enum Event {
     // Both shims
     EndTurn {
         continued: bool,
+        /// Claude only: the Stop that a late end belongs to, in milliseconds
+        /// since boot. The daemon refuses once a hook has run since (032-510).
+        stop: Option<i64>,
     },
     Ping,
 }

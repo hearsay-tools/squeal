@@ -9,6 +9,7 @@ use super::super::handover::{
 use super::resumed::{Idle, LONG, alive, end_turn, finish};
 use super::*;
 
+mod barrier;
 mod relay;
 use relay::{Fault, through};
 

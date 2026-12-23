@@ -97,17 +97,39 @@ is still open and the session did not go on, it admits a plain
 the daemon refuses a turn that moved or already ended, and the thread reads
 the store to see what was recorded. It never launches a daemon.
 
-A tool call does not advance the turn, so "did not go on" needs its own proof:
-the empty 0600 file `.going` beside the marker, where only the mtime counts.
-Every main Claude hook, headless too, renews it as its first step, before
-any daemon call, except those that run at a stop. Those renew it right before
-they print, since any Stop output or wake means Claude goes on. So a hook the
-daemon never saw still counts, and a "keep going" lost on the way does not.
-The file goes with the marker. Failing to read it is never proof of a stop.
+A tool call does not advance an open turn, so "did not go on" needs its own
+proof: the private 0600 file `.going` beside the marker. Every main Claude
+hook, headless too, renews it as its first step, before any daemon call,
+except those that run at a stop. Those renew it right before they print, since
+any Stop output or wake means Claude goes on. So a hook the daemon never saw
+still counts, and a "keep going" lost on the way does not.
 
-Not covered: a hook of the next turn killed before its first step, a daemon
-that stays away past the waiter's deadline, a session unknown to Squeal at its
-Stop, and a hook killed between the renewal and its output.
+It is compared with the moment of the Stop three times:
+
+- by the thread before it asks, to give up early;
+- by the daemon in the transaction that writes the end. The request carries
+  the moment (`[endTurn,stopMs]`). Newer or unreadable refuses. An older
+  daemon refuses the request itself;
+- by whichever waiter holds the lock, before each admission and Poll and
+  again on the answer before it prints. The thread writes `.late` (that
+  moment and the turn) before it asks, so the check applies only to that very
+  turn. A session that went on gets no wake: the wait ends quietly, a wake
+  already on its way is voted down, and the news stays owed to the next
+  batch, prompt or Stop. The waiter of a later Stop in the same turn moves
+  `.late` to its own moment first and may wake again.
+
+Both files hold milliseconds since boot in their content, and the Stop's
+moment is the waiter's own process start on that same clock. Wall clock steps
+and file times play no part, and a waiter that starts after the next hook
+still sees it as later. A counter would not: that waiter has no value from
+before. Process starts count in 10 ms, rounded down, so a hook in the last
+10 ms before a Stop can only withhold a late end, never fake one. Without
+procfs (macOS) the moment is the waiter's entry.
+
+The files go with the marker. Not covered: a hook killed before its first
+step, a hook that starts after a wake's last check, a daemon that stays away
+past the waiter's deadline, a session unknown to Squeal at its Stop, and a
+Stop hook killed between the renewal and its output.
 
 ## Lifecycle (109 and offline end)
 

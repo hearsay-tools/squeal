@@ -176,7 +176,10 @@ fn end_only_guards_continuations_and_forks() {
             pending_only: false
         }
     ));
-    let continued = Event::EndTurn { continued: true };
+    let continued = Event::EndTurn {
+        continued: true,
+        stop: None,
+    };
     assert!(matches!(
         enter(Harness::OpenCode, &continued, true, 0, 0, 0.0),
         Entry::End { pending_only: true }

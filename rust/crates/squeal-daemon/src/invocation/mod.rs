@@ -100,6 +100,12 @@ pub trait Provider {
     /// holds its vote, so nothing here may reach the daemon (032-510).
     fn speaking(&mut self, _call: &Call<'_>) {}
 
+    /// The session worked on after its end was recorded late, so an idle wait
+    /// must neither ask for a wake nor tell one (032-510).
+    fn went_on(&self, _call: &Call<'_>) -> bool {
+        false
+    }
+
     /// Lifecycle only, no launch. Locations are in shell order, one per clone.
     fn end_session(
         &mut self,

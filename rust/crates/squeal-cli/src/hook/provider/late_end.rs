@@ -2,7 +2,6 @@
 //! Stop could not. Beside the wait, so nothing about the wait changes.
 use super::*;
 use squeal_daemon::invocation::LateEnd;
-use std::time::SystemTime;
 
 /// Claude kills the fast Stop 2 s after it started both. Only then is a turn
 /// that is still open proof that the fast Stop left no end behind.
@@ -33,17 +32,17 @@ pub(super) fn start(
     entry: Instant,
     until: Instant,
 ) -> Option<thread::JoinHandle<()>> {
-    let end = request.late_end()?;
+    let stop = stop_ms(entry);
+    let end = request.late_end(stop)?;
+    let _ = waiter_lock::stopped(scratch, &end.key, stop);
     let (root, scratch) = (request.call().at.root.clone(), scratch.clone());
     Some(thread::spawn(move || {
-        record(&end, &scratch, &root, age(entry), until)
+        record(&end, &scratch, &root, stop, until)
     }))
 }
 
-fn record(end: &LateEnd, scratch: &Scratch, root: &str, age: Duration, until: Instant) {
-    let Some(born) = SystemTime::now().checked_sub(age) else {
-        return;
-    };
+fn record(end: &LateEnd, scratch: &Scratch, root: &str, stop: i64, until: Instant) {
+    let age = Duration::from_millis(waiter_lock::now_ms().abs_diff(stop));
     let mut next = Instant::now() + FAST_STOP.saturating_sub(age);
     let mut turn = end.open(scratch);
     while next < until && !matches!(turn, Ok(None)) {
@@ -56,10 +55,15 @@ fn record(end: &LateEnd, scratch: &Scratch, root: &str, age: Duration, until: In
             }
             turn = Ok(now);
         }
-        match (waiter_lock::went_on(scratch, &end.key, born), &turn) {
+        match (waiter_lock::went_on(scratch, &end.key, stop), &turn) {
             (Ok(true), _) => return,
             // Whatever comes back, the next look reads what was recorded.
-            (Ok(false), Ok(Some(turn))) => drop(attempt(end, scratch, root, turn, until)),
+            (Ok(false), Ok(Some(turn))) => {
+                let marked = waiter_lock::stopped_late(scratch, &end.key, stop, turn.turn);
+                if marked.is_ok() {
+                    let _ = attempt(end, scratch, root, turn, until);
+                }
+            }
             _ => (),
         }
         next = Instant::now() + LOOK;
@@ -80,20 +84,12 @@ fn attempt(
     end.record(client, session.engine.ok_or(MISS)?, turn.clone())
 }
 
-/// How long ago Claude started this process, and with it the fast Stop. A
-/// loaded host can start both long before either runs its first line. Without
-/// procfs only the time since entry is known.
-fn age(entry: Instant) -> Duration {
-    entry.elapsed().max(process_age().unwrap_or_default())
-}
-
-fn process_age() -> Option<Duration> {
-    // USER_HZ, the unit of both files on every Linux target we ship.
-    let started = squeal_presence::host::read_proc_stat("self")
-        .ok()??
-        .start_time
-        / 100.0;
-    let uptime = std::fs::read_to_string("/proc/uptime").ok()?;
-    let uptime: f64 = uptime.split_whitespace().next()?.parse().ok()?;
-    Duration::try_from_secs_f64(uptime - started).ok()
+/// When Claude started this process, and with it the fast Stop. A loaded host
+/// can start both long before either runs its first line. Without procfs only
+/// the time of entry is known.
+fn stop_ms(entry: Instant) -> i64 {
+    let entered = waiter_lock::now_ms() - entry.elapsed().as_millis() as i64;
+    let stat = squeal_presence::host::read_proc_stat("self").ok().flatten();
+    // In USER_HZ, 100 on every Linux target we ship, and on the same clock.
+    stat.map_or(entered, |s| entered.min(s.start_time as i64 * 10))
 }

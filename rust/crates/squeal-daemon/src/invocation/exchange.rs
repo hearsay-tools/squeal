@@ -133,7 +133,12 @@ fn prepare(
         if !matches!(exchange.reply(), Reply::Pending { .. }) {
             break (exchange, pin);
         }
-        next = match (exchange.poll(entry.cancelled), &again) {
+        let polled = if provider.went_on(call) {
+            exchange.cancel().and(Err(native::Error::Cancelled))
+        } else {
+            exchange.poll(entry.cancelled)
+        };
+        next = match (polled, &again) {
             (Ok(exchange), _) => Some(Prepared { exchange, pin }),
             // Invalid is a broken protocol, possibly an Answer. Never resume it.
             (Err(error), Some(request)) if error != native::Error::Invalid && entry.active(by) => {
@@ -153,7 +158,9 @@ fn prepare(
     if pin.is_some() && pin != generation {
         return Err(MISS);
     }
-    let ok = entry.active(by) && valid(call, &answer, report.is_some(), pin.is_some());
+    let ok = entry.active(by)
+        && valid(call, &answer, report.is_some(), pin.is_some())
+        && !provider.went_on(call);
     let vote = if report.is_some() {
         Some(Report(Box::new(exchange)))
     } else {

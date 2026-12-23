@@ -21,8 +21,8 @@ pub struct LateEnd {
 }
 
 impl Admission<'_> {
-    /// Only for the waiter Claude started at a main session's Stop.
-    pub fn late_end(&self) -> Option<LateEnd> {
+    /// Only for the waiter Claude started at a main session's Stop, at `stop`.
+    pub fn late_end(&self, stop: i64) -> Option<LateEnd> {
         let input = self.call.input;
         let mut hook = self.hook.clone();
         let Action::Prepare(p) = &mut hook.action else {
@@ -35,7 +35,10 @@ impl Admission<'_> {
         {
             return None;
         }
-        p.event = Event::EndTurn { continued: false };
+        p.event = Event::EndTurn {
+            continued: false,
+            stop: Some(stop),
+        };
         let key = super::plan::key(self.call).ok()?;
         Some(LateEnd { key, hook })
     }

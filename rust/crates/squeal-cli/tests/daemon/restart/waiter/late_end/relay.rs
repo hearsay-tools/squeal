@@ -18,7 +18,7 @@ pub(super) enum Fault {
     Lose,
 }
 
-fn frame(stream: &mut UnixStream) -> io::Result<Vec<u8>> {
+pub(super) fn frame(stream: &mut UnixStream) -> io::Result<Vec<u8>> {
     let mut frame = vec![0; 4];
     stream.read_exact(&mut frame)?;
     let len = u32::from_be_bytes(frame[..].try_into().unwrap()) as usize;
