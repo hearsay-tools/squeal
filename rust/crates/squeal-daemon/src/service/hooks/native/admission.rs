@@ -67,6 +67,13 @@ impl<'a> Call<'a> {
         let machine = IdleWait::new(step.entry().clock.started(), timeout_ms, Some(pin.turn()));
         step.bind_policy(peer_idle::policy(self)?);
         step.set_direct_idle(DirectIdle::Tentative { epoch: stamp.turn });
+        // The same entry clock and window name the same waiter, back after a
+        // lost reply. Another waiter still finds the slot Busy.
+        self.book
+            .replace_idle(&pin, |parked| {
+                parked.as_ref().is_some_and(|p| p.same_wait(step.prepare()))
+            })
+            .map_err(refusal)?;
         let reply = step.pending(self, State::Idle(machine), 250)?;
         let HookReply::Pending { ref wait, .. } = reply else {
             return Err(Refusal::Failed);

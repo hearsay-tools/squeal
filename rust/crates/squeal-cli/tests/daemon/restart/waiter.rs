@@ -1,5 +1,6 @@
 //! 032-466: an attended Stop overtakes the SessionStart waiter between polls.
 use super::*;
+mod resumed;
 use squeal_daemon::{
     consumers::{self, Key},
     waiter_lock::{self, State},
@@ -60,7 +61,11 @@ impl Waiter {
     // its main thread has parked with the waiter descriptor open. No delay
     // stands in for either Pending (holder) or contention (Stop).
     fn parked(repo: &Repo, event: &str) -> Self {
-        let mut w = Self::start(repo, event, "15000");
+        Self::parked_for(repo, event, "15000")
+    }
+
+    fn parked_for(repo: &Repo, event: &str, ms: &str) -> Self {
+        let mut w = Self::start(repo, event, ms);
         let dir = format!("/proc/{}", w.id());
         until("parked waiter", repo, || {
             assert!(
@@ -133,6 +138,12 @@ fn session() -> (Fixture, Scratch, Key) {
 }
 
 fn edit_and_batch(repo: &Repo, key: &Key) -> (UnixStream, String) {
+    let (_, release, running) = gated(repo, key);
+    (release, running)
+}
+
+/// Also the listener, for a second run of the same file after a restart.
+fn gated(repo: &Repo, key: &Key) -> (UnixListener, UnixStream, String) {
     let initial = turn(repo, key).0;
     let path = repo.runtime.join("gate");
     let gate = UnixListener::bind(&path).unwrap();
@@ -170,7 +181,7 @@ test('gated edit', async () => {{
             && current.turn == initial.turn + 1
             && t.idle.is_none()
     );
-    (release.unwrap().0, running)
+    (gate, release.unwrap().0, running)
 }
 
 fn save(repo: &Repo, key: &Key, running: String) {

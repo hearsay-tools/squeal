@@ -22,7 +22,7 @@ use std::{
 };
 
 #[path = "handover/killed.rs"]
-mod killed;
+pub(super) mod killed;
 #[path = "handover/windows.rs"]
 mod windows;
 
@@ -82,7 +82,7 @@ fn wait_failed(repo: &Repo, n: usize) {
     }
 }
 
-fn start(repo: &Repo) {
+pub(super) fn start(repo: &Repo) {
     let out = repo.cli().arg("start").output().unwrap();
     assert!(out.status.success(), "{out:?}");
 }

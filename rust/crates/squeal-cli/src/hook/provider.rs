@@ -133,6 +133,15 @@ impl Session {
         };
         Self::connected(scratch, root, settings, owner, end).map(Some)
     }
+    /// Ping and Stats only: whoever serves this clone now, never a launch.
+    fn joined(scratch: Scratch, root: &str, end: Instant) -> Result<Option<Self>> {
+        let owner = socket::ping(&scratch, end).map_err(|_| MISS)?;
+        if owner.lifecycle != Greeting::Ready {
+            return Ok(None);
+        }
+        let settings = settings(Path::new(root)).map_err(|_| MISS)?;
+        Self::connected(scratch, root, settings, owner, end).map(Some)
+    }
     fn connected(
         scratch: Scratch,
         root: &str,
@@ -329,8 +338,8 @@ impl Provider for Client<'_> {
                 return Err(MISS);
             }
             if let Some(stamp) = plan::observed(&layout, call)? {
-                let session = Session::connect(layout, &request)?;
-                return self.admit_wait(request, session, stamp, wait);
+                let session = Session::connect(layout.clone(), &request);
+                return self.enter_wait(request, layout, session, stamp);
             }
             if Instant::now() >= grace {
                 // Only confirmed absence after registration grace permits
@@ -355,10 +364,8 @@ impl Provider for Client<'_> {
             );
         }
     }
-    fn waiter_conflict(&mut self, call: &squeal_hooks::shell::Call<'_>, entry: &Entry<'_>) {
-        if let Some(waiter) = &self.waiter {
-            waiter.displaced(call, entry);
-        }
+    fn resume(&mut self, request: Admission<'_>) -> Result<Option<Prepared>> {
+        self.resume_wait(request)
     }
     fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {
         if input.agent.is_some() {

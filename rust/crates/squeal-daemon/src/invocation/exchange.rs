@@ -121,25 +121,27 @@ fn prepare(
         by,
         hook,
     };
-    let Some(Prepared { mut exchange, pin }) = provider.prepare(request)? else {
-        return entry
-            .active(by)
-            .then_some((Ok(Answer::Silent), None))
-            .ok_or(MISS);
-    };
-    while matches!(exchange.reply(), Reply::Pending { .. }) {
-        let waiter = matches!(call.event, Event::Wait { .. })
-            && matches!(exchange.route(), crate::socket::native::Route::Engine(_));
-        exchange = exchange.poll(entry.cancelled).map_err(|error| {
-            if waiter
-                && error == native::Error::Refused(crate::socket::Refusal::Conflict)
-                && entry.active(by)
-            {
-                provider.waiter_conflict(call, entry);
+    let again = matches!(call.event, Event::Wait { .. }).then(|| request.clone());
+    let mut next = provider.prepare(request)?;
+    let (exchange, pin) = loop {
+        let Some(Prepared { exchange, pin }) = next else {
+            return entry
+                .active(by)
+                .then_some((Ok(Answer::Silent), None))
+                .ok_or(MISS);
+        };
+        if !matches!(exchange.reply(), Reply::Pending { .. }) {
+            break (exchange, pin);
+        }
+        next = match (exchange.poll(entry.cancelled), &again) {
+            (Ok(exchange), _) => Some(Prepared { exchange, pin }),
+            // Invalid is a broken protocol, possibly an Answer. Never resume it.
+            (Err(error), Some(request)) if error != native::Error::Invalid && entry.active(by) => {
+                provider.resume(request.clone())?
             }
-            MISS
-        })?;
-    }
+            _ => return Err(MISS),
+        };
+    };
     let Reply::Answer {
         generation,
         report,

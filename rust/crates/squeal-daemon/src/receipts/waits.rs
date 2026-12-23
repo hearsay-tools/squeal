@@ -162,6 +162,21 @@ impl<E, P> Authority<E, P> {
         })
     }
 
+    /// A stamped Idle waiter that lost a reply cannot name the token which
+    /// still holds its slot. Drop only its own parked one, never a checkout
+    /// or a different waiter's, before it parks again (032-398).
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn replace_idle(&self, pin: &Pin, own: impl Fn(&P) -> bool) -> Result<(), Error> {
+        let _old = self.access(pin, |slot| {
+            let index = slot
+                .waits
+                .iter()
+                .position(|w| w.idle_news_by.is_some() && w.state.as_ref().is_some_and(&own));
+            Ok(index.map(|i| slot.waits.swap_remove(i)))
+        })?;
+        Ok(())
+    }
+
     /// Return Pending with the new token. Never sleep on the server.
     pub fn defer(&self, poll: Poll<P>) -> Result<WaitId, Error> {
         let next = WaitId(token('w')?);

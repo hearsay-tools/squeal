@@ -41,6 +41,9 @@ root persistence, SQL or endpoint discovery. Requires 032-96's rotating
    prepare. `Ok(None)` means deliberate silence (e.g. ensure only, no prior
    store). Use `Err(Fault("..."))` with fixed, non-secret text on a miss.
    No retries of uncertain mutations. Respect `by` and cancellation throughout.
+   `resume` is the one exception: `Event::Wait` only, on a Poll lost before
+   any Answer, with a clone of the original Admission (032-398). See
+   `waiter_lock/NOTES.md`, "A lost owner". The default refuses.
 3. Return the admitted `Prepared` as described below.
    Set `kept` only from `LifecycleReply::Kept(g)` for the paired main
    compact/reload with that exact generation. It is not a delivery vote.

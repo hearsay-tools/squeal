@@ -1,7 +1,6 @@
 //! A new Stop may overlap a displaced waiter between its last Pending
 //! and its refused Poll. Never repeat an Admit or inherit a continuation.
 use super::*;
-use squeal_hooks::shell::Call;
 use squeal_keys::digest::sha256;
 use std::ops::ControlFlow::{Break, Continue};
 
@@ -9,10 +8,17 @@ use std::ops::ControlFlow::{Break, Continue};
 // never extending the original wait or host budget.
 const OVERLAP: Duration = Duration::from_secs(1);
 
+// How often a waiter without an owner looks again: at once after the loss,
+// when a restart is likely, then seldom, yet inside a contender's OVERLAP.
+const LOOK: Duration = Duration::from_millis(250);
+const LOOK_LATER: Duration = Duration::from_millis(750);
+const SOON: Duration = Duration::from_secs(10);
+
 pub(in crate::hook) struct Waiter {
     pub(super) lock: waiter_lock::WaiterLock,
     until: Instant,
-    next: Option<(Scratch, Stamp, [u8; 32])>,
+    /// The consumer, generation and turn this process may ever wait for.
+    pinned: Option<(Scratch, Stamp)>,
 }
 
 fn pin(session: &Session, stamp: &Stamp) -> Option<[u8; 32]> {
@@ -34,20 +40,19 @@ impl Waiter {
         Self {
             lock,
             until,
-            next: None,
+            pinned: None,
         }
     }
 
-    pub(super) fn displaced(&self, call: &Call, entry: &Entry) {
-        if let Some((layout, next, digest)) = &self.next
-            && Instant::now() < self.until
-            && let Ok(Some(current)) = plan::observed(layout, call)
-            && current == *next
-            && !entry.cancelled.load(Ordering::Acquire)
-            && Instant::now() < self.until
+    /// The durable turn left this waiter's. If it is the very next one, let a
+    /// Stop already contending for the lock take over at the current owner.
+    fn displaced(&self, session: &Session, old: &Stamp, now: &Stamp) {
+        if now.generation == old.generation
+            && now.turn.checked_sub(1) == Some(old.turn)
+            && let Some(digest) = pin(session, now)
         {
-            // Poll already failed. A failed publication grants nothing.
-            let _ = self.lock.notify(digest);
+            // Our wait is over. A failed publication grants nothing.
+            let _ = self.lock.notify(&digest);
         }
     }
 }
@@ -76,12 +81,9 @@ impl Client<'_> {
         }
         let root = &call.at.root;
         // Unlike the uncontended entry, never launch or reselect an owner.
-        let owner = socket::ping(&layout, by).map_err(|_| MISS)?;
-        if owner.lifecycle != Greeting::Ready {
+        let Some(session) = Session::joined(layout, root, by)? else {
             return Ok(None);
-        }
-        let settings = settings(Path::new(root)).map_err(|_| MISS)?;
-        let session = Session::connected(layout, root, settings, owner, by)?;
+        };
         let Some(expected) = pin(&session, &stamp) else {
             return Ok(None);
         };
@@ -97,7 +99,8 @@ impl Client<'_> {
                         return Ok(None);
                     }
                     self.waiter = Some(Waiter::new(lock, until));
-                    return self.admit_wait(request, session, stamp, wait);
+                    let layout = session.scratch.clone();
+                    return self.enter_wait(request, layout, Ok(session), stamp);
                 }
             }
             thread::sleep(
@@ -108,34 +111,80 @@ impl Client<'_> {
         Ok(None)
     }
 
-    pub(super) fn admit_wait(
+    /// 032-398: the owner stopped, died or refused before any Answer, so this
+    /// waiter has printed and voted nothing. Keep its lock, deadline, entry
+    /// clock and pinned turn. While the durable turn is unchanged, look for an
+    /// engine serving this root and admit afresh. Never launch or start one.
+    pub(super) fn resume_wait(&self, request: Admission<'_>) -> Result<Option<Prepared>> {
+        let waiter = self.waiter.as_ref().ok_or(MISS)?;
+        let (layout, stamp) = waiter.pinned.clone().ok_or(MISS)?;
+        let root = &request.call().at.root;
+        let lost = Instant::now();
+        while Instant::now() < waiter.until {
+            if request.entry().cancelled.load(Ordering::Acquire) {
+                return Err(MISS);
+            }
+            let end = waiter.until.min(Instant::now() + Duration::from_secs(2));
+            let owner = || {
+                let session = Session::joined(layout.clone(), root, end).ok().flatten();
+                session.filter(|s| s.engine.is_some())
+            };
+            // A closing or recovering store is unreadable, not a departure.
+            if let Ok(now) = plan::observed(&layout, request.call()) {
+                if now.as_ref() != Some(&stamp) {
+                    if let Some(now) = &now
+                        && let Some(session) = owner()
+                    {
+                        waiter.displaced(&session, &stamp, now);
+                    }
+                    return Ok(None);
+                }
+                if let Some(session) = owner()
+                    && let generation = Some(stamp.generation.clone())
+                    && let Ok(prepared) = admit(request.clone(), session, stamp.clone(), generation)
+                {
+                    return Ok(Some(prepared));
+                }
+            }
+            let look = if lost.elapsed() < SOON {
+                LOOK
+            } else {
+                LOOK_LATER
+            };
+            let left = waiter.until.saturating_duration_since(Instant::now());
+            thread::sleep(left.min(look));
+        }
+        Ok(None)
+    }
+
+    /// The first admission at this stamp. Its failure is the same loss as a
+    /// later Poll's. The slow Stop holds no waiter lock and never resumes.
+    pub(super) fn enter_wait(
         &mut self,
         request: Admission<'_>,
-        session: Session,
+        layout: Scratch,
+        session: Result<Session>,
         stamp: Stamp,
-        wait: Duration,
     ) -> Result<Option<Prepared>> {
-        let generation = (!wait.is_zero()).then(|| stamp.generation.clone());
-        if let Some(waiter) = &mut self.waiter
-            && let Some(turn) = stamp.turn.checked_add(1)
-        {
-            let next = Stamp {
-                turn,
-                ..stamp.clone()
-            };
-            if let Some(digest) = pin(&session, &next) {
-                waiter.next = Some((session.scratch.clone(), next, digest));
-            }
+        let Some(waiter) = &mut self.waiter else {
+            return admit(request, session?, stamp, None).map(Some);
+        };
+        waiter.pinned = Some((layout, stamp.clone()));
+        let generation = Some(stamp.generation.clone());
+        match session.and_then(|s| admit(request.clone(), s, stamp, generation)) {
+            Ok(prepared) => Ok(Some(prepared)),
+            Err(_) => self.resume_wait(request),
         }
-        let client = session.client(request.by());
-        request
-            .admit_ready(
-                client,
-                session.engine,
-                Prior::Expected(stamp),
-                generation,
-                false,
-            )
-            .map(Some)
     }
+}
+
+fn admit(
+    request: Admission<'_>,
+    session: Session,
+    stamp: Stamp,
+    generation: Option<Generation>,
+) -> Result<Prepared> {
+    let client = session.client(request.by());
+    let prior = Prior::Expected(stamp);
+    request.admit_ready(client, session.engine, prior, generation, false)
 }
