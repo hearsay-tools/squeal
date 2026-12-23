@@ -21,6 +21,12 @@ fn all_run(e: &mut WorktreeEngine) {
 
 /// A lane whose first listing is done and whose files have all run once.
 fn listed(t: &Scratch, more: &[(&str, Value)]) -> WorktreeEngine {
+    let mut e = started(t, more);
+    all_run(&mut e);
+    e
+}
+
+fn started(t: &Scratch, more: &[(&str, Value)]) -> WorktreeEngine {
     let names: Vec<_> = (0..FILES).map(|n| format!("w{n}.test.mjs")).collect();
     for name in &names {
         t.write(name, "import test from 'node:test';test('works',()=>{})");
@@ -33,10 +39,42 @@ fn listed(t: &Scratch, more: &[(&str, Value)]) -> WorktreeEngine {
     for (key, value) in more {
         peer.insert(*key, value.clone());
     }
-    let mut e = setup(t, lane("box", "not-run"), peer.into());
+    let e = setup(t, lane("box", "not-run"), peer.into());
     e.wake_remote(true).unwrap();
-    all_run(&mut e);
     e
+}
+
+/// 032-548. The lane keeps its session and the walks it already answered.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_during_a_listing_on_a_lane_goes_on_from_its_walks() {
+    let t = Scratch::new("second");
+    let slow = [("slowMs", 100.into()), ("affected", array![])];
+    let mut e = started(&t, &slow);
+    // The watcher's hints wait on the engine clock.
+    let start = Instant::now();
+    let step = |e: &mut WorktreeEngine| pump(e, start.elapsed().as_millis() as u64);
+    until(|| {
+        step(&mut e);
+        fs::exists(t.0.join("calls")).unwrap() && walks(&t) == 4
+    });
+    let revision = e.status().revision;
+    t.write(
+        "w7.test.mjs",
+        "import test from 'node:test';test('works',()=>{});//",
+    );
+    until(|| {
+        step(&mut e);
+        assert!(e.control().problem.is_none(), "{:?}", e.status());
+        e.control().ready
+    });
+    assert!(e.status().revision > revision);
+    let walks = walks(&t);
+    // Only the walk that was open when the edit came is asked for twice.
+    assert!((FILES..=FILES + 1).contains(&walks), "{walks}");
+    let calls = fs::read_to_string(t.0.join("calls")).unwrap();
+    assert_eq!(calls.lines().filter(|l| l.contains(" start ")).count(), 1);
+    e.shutdown().unwrap();
 }
 
 /// Run one file again. Return that run and the walks it asked for.

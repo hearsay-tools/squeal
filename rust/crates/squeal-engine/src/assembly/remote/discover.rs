@@ -20,7 +20,20 @@ struct Progress {
     since: Instant,
     /// Not the published files, environment and machine once more.
     moved: bool,
+    walks: Walks,
 }
+
+/// What the lane has answered so far. An edit can end the scan at any call;
+/// the next scan goes on from here.
+#[derive(Default)]
+struct Walks {
+    files: Vec<TestFileRef>,
+    projects: Vec<(Environment, Identity)>,
+    closures: Vec<Closure>,
+    /// Kept walks that were not needed yet.
+    known: Option<scan::Part>,
+}
+
 impl Progress {
     fn limit(&self, budget: Duration) -> Duration {
         // testFiles can be the first call on a cold lane. It waits for the
@@ -57,7 +70,7 @@ impl Discovery {
     pub(in crate::assembly) fn submit(
         h: &host::Routed,
         changes: &[InvalidatedPath],
-        mut known: Option<scan::Part>,
+        known: Option<scan::Part>,
         remote: &Remote,
         budget: Duration,
     ) -> Result<Self, ClientError> {
@@ -78,6 +91,10 @@ impl Discovery {
             },
             since: Instant::now(),
             moved: false,
+            walks: Walks {
+                known,
+                ..Walks::default()
+            },
         }));
         // A superseding edit can discard the scan without retiring the host.
         // Don't keep walking its old inventory ahead of the replacement.
@@ -102,24 +119,33 @@ impl Discovery {
                 }
                 Ok(())
             };
+            let found = || active.upgrade().ok_or(io::ErrorKind::Interrupted);
             advance(None)?;
             if !changes.is_empty() {
                 let reply = runner::invalidation(r.invalidate(&changes).map_err(io::Error::other)?)
                     .map_err(io::Error::other)?;
-                known = known
-                    .filter(|_| reply.relist != Some(true) && reply.recreated_projects.is_empty());
-                if let Some(mut walks) = known.take() {
+                let kept = {
+                    let found = found()?;
+                    let known = &mut found.lock().unwrap().walks.known;
+                    if reply.relist == Some(true) || !reply.recreated_projects.is_empty() {
+                        *known = None;
+                    }
+                    known.is_some()
+                };
+                if kept {
                     advance(Some(Method::Affected))?;
                     let paths: Vec<Value> = edits.iter().map(|e| e.path.as_str().into()).collect();
                     // Without an answer every walk is asked for again.
-                    known = r
+                    let reached = r
                         .plan(Method::Affected, vec![paths.into()])
                         .ok()
-                        .and_then(|v| runner::affected(v).ok())
-                        .map(|reached| {
-                            walks.invalidate(&edits, &reached);
-                            walks
-                        });
+                        .and_then(|v| runner::affected(v).ok());
+                    let found = found()?;
+                    let known = &mut found.lock().unwrap().walks.known;
+                    match (reached, known.as_mut()) {
+                        (Some(reached), Some(walks)) => walks.invalidate(&edits, &reached),
+                        _ => *known = None,
+                    }
                 }
                 advance(Some(Method::TestFiles))?;
             }
@@ -175,28 +201,39 @@ impl Discovery {
                 projects.push((env, producer));
             }
             // The lane just named its files, environment and machine again.
-            let mut known = known.filter(|k| k.matches_routed(&projects));
-            if !known.as_ref().is_some_and(|k| k.lists(&files))
-                && let Some(active) = active.upgrade()
             {
-                active.lock().unwrap().moved = true;
+                let found = found()?;
+                let mut p = found.lock().unwrap();
+                let known = p.walks.known.take_if(|k| k.matches_routed(&projects));
+                p.moved = !known.as_ref().is_some_and(|k| k.lists(&files));
+                p.walks = Walks {
+                    files: files.clone(),
+                    projects,
+                    closures: Vec::with_capacity(files.len()),
+                    known,
+                };
             }
-            let mut closures = Vec::with_capacity(files.len());
             for f in files {
-                if let Some(walk) = known.as_mut().and_then(|k| k.take(&f)) {
-                    closures.push(walk);
-                    continue;
+                {
+                    let found = found()?;
+                    let walks = &mut found.lock().unwrap().walks;
+                    if let Some(walk) = walks.known.as_mut().and_then(|k| k.take(&f)) {
+                        walks.closures.push(walk);
+                        continue;
+                    }
                 }
                 advance(Some(Method::Closure))?;
                 let v = r
                     .plan(Method::Closure, vec![f.json()])
                     .map_err(io::Error::other)?;
-                closures.push(runner::closure(v, f).map_err(io::Error::other)?);
+                let walk = runner::closure(v, f).map_err(io::Error::other)?;
+                found()?.lock().unwrap().walks.closures.push(walk);
             }
             advance(None)?;
+            let walks = std::mem::take(&mut found()?.lock().unwrap().walks);
             Ok(Discovered {
-                projects,
-                closures,
+                projects: walks.projects,
+                closures: walks.closures,
                 native,
                 peer,
             })
@@ -206,6 +243,21 @@ impl Discovery {
             progress,
             budget,
         })
+    }
+
+    /// The walks this call has answered or kept. Not for a native runner: its
+    /// own proof goes with the whole answer.
+    pub(in crate::assembly) fn walks(&self) -> Option<scan::Part> {
+        let walks = std::mem::take(&mut self.progress.lock().unwrap().walks);
+        if walks.projects.is_empty() {
+            return walks.known;
+        }
+        Some(scan::Part::new(
+            walks.files,
+            walks.projects,
+            walks.closures,
+            walks.known,
+        ))
     }
 
     pub(in crate::assembly) fn moved(&self) -> bool {

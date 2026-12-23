@@ -356,6 +356,9 @@ mod deadline;
 #[path = "discovery/edit.rs"]
 mod edit;
 
+#[path = "discovery/second_edit.rs"]
+mod second_edit;
+
 #[path = "discovery/busy.rs"]
 mod busy;
 

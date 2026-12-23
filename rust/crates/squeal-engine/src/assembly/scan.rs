@@ -297,6 +297,7 @@ impl Scan {
                             self.call = Call::List(host.test_files(budget)?);
                             return Ok(Poll::Progressed);
                         }
+                        self.moved |= cache.moved;
                         self.files = std::mem::take(&mut cache.files).into();
                     } else {
                         self.moved = true;

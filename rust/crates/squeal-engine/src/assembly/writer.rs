@@ -298,12 +298,10 @@ impl WorktreeEngine {
         let pass =
             self.listing
                 .stage_attached(&mut self.ledger, &mut self.watch, batch, self.now, at)?;
-        let impact = self
-            .inventory
-            .index
-            .as_ref()
-            .map(|i| i.impact(&self.ledger, &pass))
-            .transpose();
+        let impact = self.inventory.index.as_ref().map_or_else(
+            || Ok(self.first_edit(&pass)),
+            |i| i.impact(&self.ledger, &pass).map(Some),
+        );
         let impact = match impact {
             // Do not lose the byte-named revision or keep a partially invalidated
             // JS graph. A whole-host barrier subsumes every individual reader.
@@ -333,6 +331,35 @@ impl WorktreeEngine {
             environment_confirmed: false,
             force_withdrawal,
         })
+    }
+    /// An edit during the first listing: no key names a reader yet, but the
+    /// hosts can be told. Anything else than new bytes starts them again.
+    fn first_edit(&self, pass: &Pass) -> Option<Impact> {
+        let rev = pass.revision();
+        if !pass.moved().is_empty() || !rev.touched().is_empty() || rev.changes().is_empty() {
+            return None;
+        }
+        let invalidations = rev
+            .changes()
+            .iter()
+            .map(|c| {
+                (c.old_hash.is_some() && c.new_hash.is_some()).then_some(())?;
+                let name = self.ledger.paths().require(c.path).ok()?;
+                Some(InvalidatedPath {
+                    path: str::from_utf8(name).ok()?.into(),
+                    kind: squeal_wire::runner::Change::Change,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        invalidations
+            .iter()
+            .all(scan::incremental)
+            .then_some(Impact {
+                patches: false,
+                affected: vec![],
+                listing_readers: vec![],
+                invalidations,
+            })
     }
     // A withdrawn key can be republished unchanged, even without a numbered revision.
     pub(super) fn note_withdrawal(&mut self) -> io::Result<()> {
@@ -387,24 +414,17 @@ impl WorktreeEngine {
                     .extend(f.tier.files.iter().filter(|id| self.affected.contains(id)));
             }
             if !impact.invalidations.is_empty() {
-                // An identical hint before delivery needs only one invalidation.
-                // A new numbered edit (even at the same path), or an interrupted
-                // scan, cannot borrow the previous graph.
-                if !self.invalidations.is_empty()
-                    && (self.state != State::Dirty
-                        || numbered
-                        || impact.invalidations.iter().any(|next| {
-                            !self
-                                .invalidations
-                                .iter()
-                                .any(|old| old.path == next.path && old.kind == next.kind)
-                        }))
-                {
-                    self.restart = true;
-                }
-                if self.invalidations.is_empty() {
-                    self.invalidations = impact.invalidations;
-                }
+                // The next scan tells the hosts every edit since the last
+                // complete one again, the newest kind of each path last.
+                // Hearing one twice costs a host nothing; starting it again
+                // costs a large repository a minute (032-548).
+                self.invalidations.retain(|old| {
+                    !impact
+                        .invalidations
+                        .iter()
+                        .any(|new| new.path == old.path && new.kind == old.kind)
+                });
+                self.invalidations.extend(impact.invalidations);
             }
         } else if changed && !self.hosts.is_empty() {
             self.restart = true;
@@ -413,7 +433,7 @@ impl WorktreeEngine {
             // A published dormant inventory is re-keyed on non-code changes.
             // The wake gate discards this scan before any real discovery.
             if !self.tentative_inventory() {
-                self.scan = Scan::default();
+                self.interrupt_scan();
             }
             self.state = State::Dirty;
         } else if self.state == State::Fence {

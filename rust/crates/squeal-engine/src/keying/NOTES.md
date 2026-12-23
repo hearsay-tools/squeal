@@ -134,6 +134,16 @@ clone, sort or match the text of each place.
 None of these is proof. Absence, installs, runtime reads and import bytes are
 still read in each pass.
 
+An edit during a listing ends that scan, not the runners. `invalidations`
+collects every edit since the last complete scan and the next scan sends them
+all again; `interrupt_scan` keeps the walks the ended scan already had,
+answered or not yet needed, and what is left of its list. A kept walk is
+dropped when it names one of the edited files, and all of them when an edit is
+more than new bytes in a file (`incremental`). The first listing has no index
+to name readers, so only such plain edits continue it; anything else starts the
+runners again. Before, a second edit always did, and an agent that edits more
+often than one listing takes never got a result.
+
 ## Observed hard links (032-51, Wave 5 R4 B1)
 
 `DiskInstall` records the inode from the open file that supplied patch bytes.
