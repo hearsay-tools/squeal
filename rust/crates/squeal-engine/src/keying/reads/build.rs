@@ -24,10 +24,7 @@ pub(in crate::keying) fn build(
                 inputs.unlisted(p) || listing.hash(ledger, p).is_some()
             } else {
                 let id = inputs.id(p)?;
-                ledger.hash(id) != Content::Absent
-                    || !checked.insert(id)
-                    || source.modified(p)?.is_none()
-                    || source.is_directory(p)?
+                ledger.hash(id) != Content::Absent || !checked.insert(id) || !source.holds(p)?
             };
             if !known {
                 unproved.insert(p.to_owned());

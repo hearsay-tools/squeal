@@ -225,6 +225,7 @@ impl WorktreeEngine {
         if self.state == State::Quiet
             && (hinted
                 || self.ledger.head() != Some(pass.pass.revision().head())
+                || pass.force_withdrawal
                 || (full && !pass.changed() && self.environment_moved()?))
         {
             pass.force_withdrawal = true;
@@ -322,6 +323,7 @@ impl WorktreeEngine {
             && impact
                 .as_ref()
                 .is_some_and(|i| !i.patches && i.invalidations.is_empty());
+        let force_withdrawal = self.absent_input_appeared(&pass)?;
         Ok(PendingPass {
             first,
             pass,
@@ -329,7 +331,7 @@ impl WorktreeEngine {
             lost: batch.lost.is_some(),
             preserve_index: false,
             environment_confirmed: false,
-            force_withdrawal: false,
+            force_withdrawal,
         })
     }
     // A withdrawn key can be republished unchanged, even without a numbered revision.

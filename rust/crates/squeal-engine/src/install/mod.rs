@@ -106,6 +106,12 @@ impl DiskInstall {
         Ok(self.observe("directory", path, optional(result))? == Some(true))
     }
 
+    /// Something a read of this path would find. The listing records a path
+    /// outside git's scope as absent, and a key must not rest on that alone.
+    pub(crate) fn holds(&self, path: &str) -> io::Result<bool> {
+        Ok(self.modified(path)?.is_some() && !self.is_directory(path)?)
+    }
+
     fn observe<T>(&self, op: &str, path: &str, result: io::Result<T>) -> io::Result<T> {
         result.map_err(|e| {
             let message = format!("install {op} {path}: {e}");

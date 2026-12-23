@@ -178,6 +178,10 @@ impl Index {
     pub(crate) fn is_current(&self, ledger: &Ledger, key: &FileKey) -> bool {
         self.fresh(ledger) && key.unmade.is_empty()
     }
+    /// Whether a published key takes this path as an input.
+    pub(crate) fn reads(&self, id: PathId) -> bool {
+        self.readers.contains_key(&id)
+    }
     pub(crate) fn fresh(&self, ledger: &Ledger) -> bool {
         self.live.upgrade().is_some() && ledger.epoch() == self.epoch
     }

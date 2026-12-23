@@ -1,6 +1,7 @@
 //! Compare a published selection before spending a denial. No store reads or
 //! writes while waiting for the producer. Keep the final disk pass for ack.
 use super::*;
+use crate::{install::DiskInstall, listing::Pass};
 use std::time::Instant;
 
 impl WorktreeEngine {
@@ -110,6 +111,40 @@ impl WorktreeEngine {
             }
         }
         result
+    }
+    /// Whether an input that the published keys hold as absent exists now, at a
+    /// path the listing does not look at: git says nothing when one appears in
+    /// a nested checkout. A new publication withholds that read, so one file
+    /// withdraws the keys once. A failed look is keying's to report.
+    pub(super) fn absent_input_appeared(&self, pass: &Pass) -> io::Result<bool> {
+        let Some(index) = &self.inventory.index else {
+            return Ok(false);
+        };
+        // Between a withdrawal and the next publication nothing rests on them.
+        if !index.fresh(&self.ledger)
+            && self.state != State::Quiet
+            && self.standing() != Standing::Yes
+        {
+            return Ok(false);
+        }
+        let mut inputs = pass
+            .unseen()
+            .iter()
+            .filter(|id| index.reads(**id))
+            .peekable();
+        if inputs.peek().is_none() {
+            return Ok(false);
+        }
+        let source = DiskInstall::new(self.reg.env.root())?;
+        for &id in inputs {
+            let Ok(path) = str::from_utf8(self.ledger.paths().require(id)?) else {
+                continue;
+            };
+            if source.holds(path).unwrap_or(true) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
     fn comparable(&self) -> bool {
         let c = self.control();

@@ -67,11 +67,16 @@ pub struct Pass {
     observed: trees::Observed,
     rules: Rules,
     names: Arc<scratch::Names>,
+    /// Exact inputs recorded as absent for their place alone, not looked up.
+    unseen: Vec<PathId>,
 }
 
 impl Pass {
     pub fn revision(&self) -> &Staged {
         &self.revision
+    }
+    pub(crate) fn unseen(&self) -> &[PathId] {
+        &self.unseen
     }
 }
 
@@ -178,6 +183,7 @@ impl Listing {
             (BTreeSet::new(), BTreeSet::new())
         };
         let mut inspected = HashMap::with_capacity(selection.len());
+        let mut unseen = Vec::new();
         for (id, scope) in selection {
             if preflight && rules.held.contains(&id) {
                 continue;
@@ -209,10 +215,12 @@ impl Listing {
                 || (excluded && self.extras.as_ref().is_none_or(|ids| !ids.contains(&id)))
             {
                 // An exact input needs an answer even beyond a boundary.
-                if ledger.record(id).is_some()
-                    || (self.extras.as_ref()).is_some_and(|ids| ids.contains(&id))
-                {
+                let exact = self.extras.as_ref().is_some_and(|ids| ids.contains(&id));
+                if exact || ledger.record(id).is_some() {
                     candidates.push(Candidate::absent(id).ignored(excluded));
+                }
+                if exact {
+                    unseen.push(id);
                 }
                 continue;
             }
@@ -270,6 +278,7 @@ impl Listing {
             rules,
             observed,
             names,
+            unseen,
         })
     }
 
