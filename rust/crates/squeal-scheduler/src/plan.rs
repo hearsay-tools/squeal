@@ -52,6 +52,10 @@ pub(super) fn pick<'a>(queue: &[&'a Entry], kind: Kind, mut size: usize) -> Vec<
         if kind == Kind::Batch && entry.batch != head.batch {
             break;
         }
+        // One host runs a tier. Another part of the lane is the next tier.
+        if slot.is_none() && entry.work.part != first.part {
+            continue;
+        }
         let time = entry.work.duration_ms.unwrap_or(0);
         if slot.is_some() {
             if !files.is_empty() && (time > 1_000 || max > 1_000 || first.part != entry.work.part) {
@@ -104,24 +108,80 @@ impl Candidate {
     }
 }
 
-impl Scheduler {
-    fn busy(&self, entry: &Entry) -> bool {
-        let mut slots = 0;
-        for f in self
-            .flights
-            .values()
-            .filter(|f| f.tier.lane == entry.work.lane)
-        {
-            if entry.work.slot.is_none() || f.tier.files.contains(&entry.work.id) {
-                return true;
-            }
+/// What stands in one lane's way (TS `busyLanes`).
+#[derive(Default)]
+struct Held {
+    /// Backlog slots in flight.
+    slots: usize,
+    /// Another fast tier is in flight.
+    tier: bool,
+    /// First-group work of a slot runner is due.
+    edits: bool,
+}
+
+/// The fast tiers in flight. A group's tier has a lane of its own.
+struct Busy<'a> {
+    scheduler: &'a Scheduler,
+    lanes: BTreeMap<Lane, Held>,
+}
+
+impl<'a> Busy<'a> {
+    fn new(scheduler: &'a Scheduler, now: u64) -> Self {
+        let mut lanes = BTreeMap::<_, Held>::new();
+        for f in scheduler.flights.values().filter(|f| f.group().is_none()) {
+            let held = lanes.entry(f.tier.lane).or_default();
             if f.slot {
-                slots += 1;
-            } else if entry.first() {
-                return true;
+                held.slots += 1;
+            } else {
+                held.tier = true;
             }
         }
-        slots >= self.policy.tier_size && !entry.first()
+        for e in scheduler.pending() {
+            if e.work.slot.is_some()
+                && e.work.group.is_none()
+                && e.ready_at <= now
+                && e.first()
+                && let Some(held) = lanes.get_mut(&e.work.lane)
+            {
+                held.edits = true;
+            }
+        }
+        Self { scheduler, lanes }
+    }
+
+    fn holds(&self, e: &Entry) -> bool {
+        if self.scheduler.occupied(&e.work) {
+            return true;
+        }
+        let Some(held) = self.lanes.get(&e.work.lane) else {
+            return false;
+        };
+        if e.work.slot.is_none() {
+            return true;
+        }
+        if e.first() {
+            // An old run of this file still owns it.
+            held.tier || self.scheduler.runs(e.work.id)
+        } else {
+            held.edits
+                || held.slots >= self.scheduler.policy.tier_size
+                || self.scheduler.runs(e.work.id)
+        }
+    }
+}
+
+impl Scheduler {
+    fn runs(&self, id: FileId) -> bool {
+        self.flights.values().any(|f| f.selected.contains_key(&id))
+    }
+
+    /// Its host takes one run at a time and has one.
+    pub(super) fn occupied(&self, work: &Work) -> bool {
+        work.alone
+            && self
+                .flights
+                .values()
+                .any(|f| f.selected[&f.tier.files[0]].part == work.part)
     }
 
     /// One admission per call. The offer callback must not acquire resources:
@@ -172,8 +232,9 @@ impl Scheduler {
             || self.dormant
             || f.tier.deadline.is_some_and(|end| end <= now)
             || self
-                .running()
-                .any(|t| t.id != edit && t.lane == f.tier.lane)
+                .flights
+                .iter()
+                .any(|(id, o)| *id != edit && o.tier.lane == f.tier.lane && o.group().is_none())
         {
             return Step::Idle(None);
         }
@@ -202,11 +263,12 @@ impl Scheduler {
         wake: &mut Wake,
         beside: Option<&Tier>,
     ) -> Option<Candidate> {
+        let busy = Busy::new(self, now);
         let mut queue: Vec<_> = self
             .pending()
             .filter(|e| e.work.group.is_none() && e.ready_at <= now)
             .filter(|e| match beside {
-                None => !self.busy(e),
+                None => !busy.holds(e),
                 Some(tier) => e.work.lane == tier.lane && !tier.files.contains(&e.work.id),
             })
             .collect();
@@ -295,6 +357,7 @@ impl Scheduler {
             id,
             Flight {
                 beside,
+                progress: now,
                 tier: tier.clone(),
                 selected,
                 slot: next.slot,

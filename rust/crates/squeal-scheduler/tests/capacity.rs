@@ -350,7 +350,9 @@ fn a_batch_ends_and_its_edit_keeps_its_own_charge() {
     };
     turn.finish(Some(&batch));
     planner.enqueue(1, work(1), Origin::Edit);
-    let edit = planner.start_beside(1, batch.id).unwrap();
+    let Step::Start(edit) = planner.start_beside(1) else {
+        panic!()
+    };
     seat.turn(1).finish([&batch, &edit]);
     let batch_width = capacity.usage().local;
     assert_eq!(batch_width + capacity.usage().unleased, 2);

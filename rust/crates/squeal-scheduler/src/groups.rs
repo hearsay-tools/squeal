@@ -220,6 +220,9 @@ impl Scheduler {
             let Some(first) = queue.first() else {
                 continue;
             };
+            if self.occupied(&first.work) {
+                continue;
+            }
             let lane = first.work.lane;
             let part = first.work.part;
             let group = self.groups.get_mut(&id).unwrap();
@@ -292,7 +295,7 @@ impl Scheduler {
 }
 
 impl Flight {
-    fn group(&self) -> Option<u32> {
+    pub(super) fn group(&self) -> Option<u32> {
         self.selected[&self.tier.files[0]].group
     }
 }

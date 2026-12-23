@@ -68,12 +68,14 @@ pub struct Work {
     pub placement: Placement,
     /// A named batch follows edit routing, independently of the background route.
     pub promoted_placement: Placement,
-    /// Runner part (parts in the same lane execute serially).
+    /// Runner part. One tier holds files of one part, since one host runs it.
     pub part: u32,
     pub min_workers: usize,
     pub max_workers: usize,
     /// Some(n) for a non-cancelling runner with up to n light files per backlog slot.
     pub slot: Option<usize>,
+    /// Its part's host takes one run at a time, whatever its lane allows.
+    pub alone: bool,
 }
 
 impl Work {
@@ -93,6 +95,7 @@ impl Work {
             min_workers: 1,
             max_workers: usize::MAX,
             slot: None,
+            alone: false,
         }
     }
 
@@ -252,6 +255,8 @@ struct Entry {
 struct Flight {
     tier: Tier,
     beside: bool,
+    /// When it started or last ended a file.
+    progress: u64,
     slot: bool,
     seq: u64,
     cancelled: Option<Cancel>,

@@ -5,43 +5,23 @@ fn estimate(sum: f64, longest: f64, width: usize) -> f64 {
 }
 
 /// The reported estimate uses the first file's runner width, unlike the
-/// conservative multi-part wall used for selection (tier-width.ts).
+/// conservative wall used for selection (tier-width.ts).
 pub(super) fn estimate_ms(files: &[&Entry], workers: usize) -> f64 {
     let times = files.iter().map(|e| e.work.duration_ms.unwrap_or(0) as f64);
     let width = files[0].work.width(workers).min(files.len());
     estimate(times.clone().sum(), times.fold(0.0, f64::max), width)
 }
 
-#[derive(Default)]
-struct Part {
-    sum: f64,
-    longest: f64,
-    width: usize,
-    estimate: f64,
-}
-
-/// One round of the first part always fits. Beyond that each sequential
-/// part adds its own list-scheduling bound, at its narrowest worker width.
+/// One round of the workers always fits. A tier holds files of one part, so
+/// its wall is one list-scheduling bound, at the narrowest worker width.
 fn fit(files: &[&Entry], workers: usize, budget: f64) -> usize {
-    let mut parts = BTreeMap::<u32, Part>::new();
-    let mut total = 0.0;
+    let (mut sum, mut longest, mut narrow) = (0.0, 0.0_f64, usize::MAX);
     for (i, entry) in files.iter().enumerate() {
-        let work = &entry.work;
-        let first = work.part == files[0].work.part && parts.len() <= 1;
-        let part = parts.entry(work.part).or_default();
-        let time = work.duration_ms.unwrap_or(0) as f64;
-        part.sum += time;
-        part.longest = part.longest.max(time);
-        let width = work.width(workers);
-        part.width = if part.width == 0 {
-            width
-        } else {
-            part.width.min(width)
-        };
-        total -= part.estimate;
-        part.estimate = estimate(part.sum, part.longest, part.width);
-        total += part.estimate;
-        if !(first && i < part.width) && total > budget {
+        let time = entry.work.duration_ms.unwrap_or(0) as f64;
+        sum += time;
+        longest = longest.max(time);
+        narrow = narrow.min(entry.work.width(workers));
+        if i >= narrow && estimate(sum, longest, narrow) > budget {
             return i;
         }
     }

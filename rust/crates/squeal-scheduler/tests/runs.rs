@@ -62,8 +62,8 @@ fn partial_timeout_splits_only_incomplete_files_keeps_force_and_stops_at_one() {
         );
     }
     let first = start(&mut s, 0);
-    assert!(s.file_ended(first.id, work(0).id));
-    assert!(!s.file_ended(first.id, work(0).id));
+    assert!(s.file_ended(0, first.id, work(0).id));
+    assert!(!s.file_ended(0, first.id, work(0).id));
     assert_eq!(step(&mut s, 99), Step::Idle(Some(100)));
     assert_eq!(step(&mut s, 100), Step::Cancel(first.id, Cancel::Timeout));
     s.finish(first.id, End::TimedOut, [(work(0).id, Report::Accepted)]);
@@ -343,7 +343,7 @@ fn a_partially_superseded_tier_retains_untouched_results_and_rejects_stale_ones(
         Origin::Edit,
     );
     assert_eq!(s.selected(tier.id, work(1).id).unwrap().key, "k1");
-    assert!(s.file_ended(tier.id, work(0).id));
+    assert!(s.file_ended(0, tier.id, work(0).id));
     assert_eq!(step(&mut s, 1), Step::Cancel(tier.id, Cancel::Superseded));
     complete(&mut s, &tier);
     assert_eq!(phase(&s, 0), Phase::Settled);

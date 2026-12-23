@@ -240,7 +240,7 @@ fn a_runner_minimum_is_real_and_the_grants_share_caps_backlog_wall() {
 }
 
 #[test]
-fn first_round_is_only_the_first_part_and_serial_parts_add_their_costs() {
+fn a_first_round_fits_and_leaves_the_other_part_for_the_next_tier() {
     let mut s = Scheduler::new(Policy::new(2, 20, Some(6_000)));
     for i in 0..5 {
         s.enqueue(
@@ -253,7 +253,7 @@ fn first_round_is_only_the_first_part_and_serial_parts_add_their_costs() {
             Origin::Backlog,
         );
     }
-    assert_eq!(start(&mut s, 0).files, [work(0).id]);
+    assert_eq!(start(&mut s, 0).files, [work(0).id, work(2).id, work(4).id]);
 }
 
 #[test]

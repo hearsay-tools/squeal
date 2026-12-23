@@ -35,10 +35,15 @@ impl Scheduler {
     }
 
     /// Progress only. The final report, not this event, settles a file.
-    pub fn file_ended(&mut self, run: RunId, id: FileId) -> bool {
-        self.flights
-            .get_mut(&run)
-            .is_some_and(|f| f.selected.contains_key(&id) && f.ended.insert(id))
+    pub fn file_ended(&mut self, now: u64, run: RunId, id: FileId) -> bool {
+        let Some(f) = self.flights.get_mut(&run) else {
+            return false;
+        };
+        let ended = f.selected.contains_key(&id) && f.ended.insert(id);
+        if ended {
+            f.progress = now;
+        }
+        ended
     }
 
     pub(super) fn cancellations(&mut self, now: u64, wake: &mut Wake) -> Option<Step> {
