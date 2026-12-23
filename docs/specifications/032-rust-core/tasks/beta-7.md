@@ -4847,6 +4847,9 @@ raised an unhandled `ECONNRESET`. Attempt 2 passed. Test only: the refusal is ri
 
 ## Landing beta.5 to beta.8 on main
 
+Promised to @1773 (2026-12-23): `87eefd7607` (032-526) and `46418d50a3` (011-500) land with the
+beta line; then archive rows 011-500 and 032-526 together. Reviews: 011-core `wave-161-r3.md`, PASS.
+
 CI of `dcc085ec50` failed on Linux in four tests, all wrong test assumptions; repaired
 in `8b4f4b921b` (`cand/land-beta-8-r2`). There, Node 22 shard 2/6 failed once in
 `install-sh-native-stop.test.ts:251` ("Stats timeout": the fake daemon in the
