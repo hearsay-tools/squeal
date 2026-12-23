@@ -5005,9 +5005,13 @@ hook's stderr and exit code in the test's failure, then name what ends it.
 **Landed 2026-12-23 07:49Z**: `6bd5330f98` (`cand/land-beta-8-r3`), after the human approved it with
 row 510 open. [Review](../reviews/land-beta-8.md) round 3 PASS. CI 51275446501, parity 51275446549,
 packages 51275446667 passed; Rust 51275446604 passed on Linux and failed on macOS in the three known
-timing tests of `status_wait`. Next: beta.9 to beta.18 in one landing; beta.19 and later once row
-510 has a PASS. Rows are archived with that landing. The benchmark raw data of the beta.7 candidates
+timing tests of `status_wait`. The benchmark raw data of the beta.7 candidates
 (575 MB) is not on main; it stays in the clone, on the branch `cez/60735288-records`.
+
+**Beta.9 to beta.18 landed 2026-12-23 08:27Z**: `bcc1459b04` (`cand/land-beta-18-r1`). [Review](../reviews/land-beta-18.md)
+PASS. CI 51280400127 and packages 51280400162 passed. Parity 51280400104 failed once in row 541 and passed
+on attempt 2. Rust 51280400148 passed on Linux and failed on macOS in the same three tests. Next: beta.19 and
+beta.20 together.
 
 Promised to @1773 (2026-12-23): `87eefd7607` (032-526) and `46418d50a3` (011-500) land with the
 beta line; then archive rows 011-500 and 032-526 together. Reviews: 011-core `wave-161-r3.md`, PASS.

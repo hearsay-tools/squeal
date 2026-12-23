@@ -37,7 +37,7 @@ Read the publication entries in `tasks/beta-7.md`, the prior landing review, `00
 
 No builds, tests, installs, full suite, benchmark or Boat sandbox were needed or run. The user's bounded, no-test scope replaces the generic reviewer build commands. No live checkout, installed Squeal, main or product file was changed. The coordinator must read and disposition exact-commit CI before pushing. The known three macOS `status_wait` timing failures remain disclosed; macOS is deferred, not passed by this review.
 
-The session launcher `squeal checks` listed zero test files. `/home/agent/.codex/plugins/data/squeal-hearsay/bin/squeal status --wait 60000 docs/specifications/032-rust-core/reviews/land-beta-18.md` returned exit 3 after 60.0 s: revision 8, `Selection: unknown`, `remote dormant`, `Named test files have no verdict`. Affected results are unavailable, not passing. This documentation-only review supplies no new test execution evidence.
+The session launcher `squeal checks` listed zero test files. `squeal status --wait 60000 docs/specifications/032-rust-core/reviews/land-beta-18.md` returned exit 3 after 60.0 s: revision 8, `Selection: unknown`, `remote dormant`, `Named test files have no verdict`. Affected results are unavailable, not passing. This documentation-only review supplies no new test execution evidence.
 
 ## Merge and version behavior
 
