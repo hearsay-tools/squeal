@@ -5074,6 +5074,18 @@ message. On beta.20 it fails with the Cezar store at the first session start.
   1.4 to 1.9 s; a fix told 38.4 and 36.5 s after the edit, stable 11.6 and 16.6 s. The public
   download installs over stable.
 
+- beta.21 to beta.24, 2026-12-23: 16:51Z `efe0ef9e9f` (rows 545, 546, 549), 17:48Z `46d8bfd361` (546, 548),
+  18:45Z `1b19fdf0e9` (548) and 20:15Z `9d303d6df5` (550, 555). Their checks stand in the release notes and
+  in "Landing" below. From here on each beta also upgrades a copy of a long-used store.
+- beta.25, 2026-12-23 21:17Z, `a2dd53086e`: row 553. Review [PASS](../reviews/beta-25.md). CI and packages passed,
+  Rust passed on Linux, parity failed in one test race (`second_edit::an_edit_during_the_first_listing...`,
+  counted requests instead of answers; repaired in beta.26). Used store: failure and fix told once in both
+  worktrees, rollback and second upgrade passed; a fix had its result after 24.8 to 33.8 s (stable 17.8 s), a
+  first failure after 291.7 s. Two stable steps after the rollback failed because the check edited 0.08 s before
+  the first scan of the restored stable, which takes what it finds as its baseline; the check now waits 5 s.
+  `test-task-env.test.ts` got no saved result, as in beta.24. Fresh clone: all steps passed, a fix after 22.8 to
+  25.1 s, stable 11.7 and 14.8 s. No gain for a single edit; the gain is for the save after a wide edit.
+
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
 tool on PATH (`integrations()`): Claude Code, Codex, Antigravity, Pi and OpenCode. Checked with the public
@@ -5104,7 +5116,8 @@ three known tests. Main before it: parity 51286295022 failed once in row 543 and
 
 **Beta.21 to beta.24 landed 2026-12-23 20:41Z**: `1a36516da7` (`cand/land-beta.24`).
 [Review](../reviews/land-beta-24.md) PASS. CI 51428787415, parity 51428787573, packages 51428787317 and private
-material 51428787291 passed; Rust 51428787516 passed on Linux, macOS was still running.
+material 51428787291 passed; Rust 51428787516 passed on Linux and failed on macOS in the three known
+`status_wait` tests.
 
 Promised to @1773 (2026-12-23): `87eefd7607` (032-526) and `46418d50a3` (011-500) land with the
 beta line; then archive rows 011-500 and 032-526 together. Reviews: 011-core `wave-161-r3.md`, PASS.
@@ -5152,11 +5165,18 @@ Done when: a run, a pause, a status request or a file saved without a change cos
 
 One remote batch costs 11 to 17 s, and the Rust engine ran one at a time where the stable runs four or five. Scripted peer, 24 files: all results after 3.7 s instead of 15.7 s (12 Vitest and 12 node:test files), 7.4 s instead of 26.7 s (24 node:test files), no change for 24 Vitest files.
 
+First candidate of beta.28 (`d273f67993`): the review found that several remote batches fall back to this machine at once
+when the remote machine is lost. Repair in work.
+
 Done when: on a remote machine several batches of one worktree run at once, up to `runner.tierSize`, and an edit starts beside them. Local worktrees keep one batch per lane until row 556.
 
 ## 552. Judging coverage reads every record again
 
 With 2,500 test files and 570 modules, one judgement after a batch of 4 tests takes 26 to 44 s of CPU, mostly to decode the same records again. A first try let the judgement rest between batches (460 instead of 995 CPU seconds over 44 batches, one run each). [Review](../reviews/beta-26.md) round 1 failed it: during the rest `squeal code` showed an old pass as current. Dropped.
+
+Second try (`c9ab06aa4e`, beta.27 candidate `707d116b10`): facts per record stay in memory, checked by key and time
+on every pass, dropped when the worktree is quiet. Same harness: 0.41 s after an edit, 0.29 s without one. 12,000 random
+judgements left the same rows as a full one.
 
 Done when: one judgement costs what changed since the last one. No reader ever sees an older verdict than today without a reason.
 
