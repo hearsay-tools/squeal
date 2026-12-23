@@ -305,6 +305,32 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-21, the human (task `8e974372`, decision 29608, Publish beta.6): [R4 with version pins](tasks/beta-6.md#publication) may ship as a GitHub prerelease for testing despite the reported CI failures and six-worktree stress results. This exception is for that cut only. No stable release, main landing, hub update or change to the acceptance criteria. Keep fixed checkpoints before widening and after each independently tested join. See 032-421 to 424.
 
+- 2026-12-21, the human (task `8e974372`, decision 40230): “Defer but make sure it’s fixed after beta lands”. D15 permits the delayed idle wake across daemon replacement only in the opt-in beta.7. Resume [398 after publication](tasks/beta-7.md#first-fix-after-publication). Missing work after a crash (453), duplicate delivery, wrong-session delivery, CI and review are not waived.
+- 2026-12-21, the human (task `8e974372`, decision 45436): “Accept TS timeout only”. D15 records the [435 exception](tasks/beta-7.md#decision-on-the-typescript-stress-baseline) for the opt-in beta.7 only. Keep the failed scorecard and all Rust correctness gates.
+
+- 2026-12-22, the human (task `8e974372`, decision 48304): “Defer both restart cases”. D15 applies the same narrow opt-in beta.7 notification delay when restarting only the worktree engine. [398](tasks/beta-7.md#first-fix-after-publication) must fix both first after publication. “Approve test-only fix” authorizes [468](tasks/beta-7.md#468-recorded-store-on-macos) only, not a change to the updater or a CI waiver.
+
+- 2026-12-22, the human (task `8e974372`, decision 54157): “Approve test/CI fixes” for the [fifth portability round](tasks/beta-7.md#candidate-6-checks), 484–485. “Disclose and test 9.39.5” for managed lint, D15. No CI or review waiver.
+- 2026-12-22, the human (task `8e974372`, decision 54390): “Allow one Busy-only read”. D15 limits [486](tasks/beta-7.md#486-one-pinned-settle-observation) to pinned passive settlement telemetry. Keep both failed Rust stress runs.
+- 2026-12-22, the human (task `8e974372`, decision 57743): “Approve bounded repair”. [489](tasks/beta-7.md#489-bounded-final-read) is one fifth CLI pacing repair after 348. Reverify the corrected candidate under existing limits. No change to D15, deadlines, freshness, tests of real behavior or release gates.
+- 2026-12-22, the human (task `8e974372`, decision 58756): “If this roughly matches how TS behaves today, this should not block the release and should be recorded to fix later”. [493](tasks/beta-7.md#493-six-worktree-throughput) records the matching six broad edits and the deferred fix. D15 applies only to the opt-in beta.7, with the failure retained. No SSH or other exception.
+
+- 2026-12-22, the human (task `8e974372`): D13. “if something is broken in TS, we can fix it in Rust later.” “Do not fix TS now because we are about to replace it”. Preserve TypeScript as the comparison, not a repair target. Retain the evidence and track the fix in Rust. No change to CI, review or the first fix after publication.
+
+- 2026-12-22, the human (task `8e974372`, decision 59498): “Compare, defer if matched”. D15 records [494](tasks/beta-7.md#494-disposition). Two original guest runners survived in both builds. Rust recovered automatically with two connections rather than one. Keep the stable miss and verify the release candidate separately. Disclose idle retention and lack of sharing. Track the Rust fixes in 495–496 after 398.
+
+- 2026-12-22, the human (task `8e974372`, decisions 60987 and 61400): “Isolate macOS tests” and “Test fixture only”. [Candidate 8](tasks/beta-7.md#candidate-8-checks): serialize macOS Rust test scheduling and change only the native installer test fixture to require both writers. No TypeScript product change, installer change, retry, deadline extension or release waiver.
+- 2026-12-22, the human (task `8e974372`, decision 62579): “Allow closed proof”. D15 permits the extra [120-second live check miss](tasks/beta-7.md#candidate-7-stress-and-live-check) for the same six stress edits only if the closed stores prove all 3,000 current passes without another test request and the other checks hold. Disclose both failures. Fix in 493 after 398.
+
+- 2026-12-22, the human (task `8e974372`, decision 65484): “Let's defer all MacOS.” D15: [Linux first](tasks/beta-7.md#506-macos-after-linux-verification) for beta.7. No macOS fixes or diagnosis before publication. Keep failed results visible. No Linux waiver or change to 398.
+- 2026-12-22, the human (task `8e974372`, decision 66144): “I lean towards defer.” D15: [509](tasks/beta-7.md#decision-on-active-work-at-shutdown) defers the same overload with work in flight at explicit stop for Linux beta.7. Both TS controls timed out, but neither established a matching closed result. Retain the failed checks and unknown completion. Follow up in 493 after 398.
+
+- 2026-12-22, the human (task `8e974372`, decision 67676): “Approve bounded repair” and “Measure only”. [512–514](tasks/beta-7.md#decision-67676-linux-repair-and-stop-measurement): one sixth Rust CLI wait repair preserving deadlines and proof, plus one isolated comparison of installed Linux Stop with and without tracing. No hook repair or change to D15.
+
+- 2026-12-22, the human (task `8e974372`, decision 68546): “Yes, add deadline”. [D15](spec.md#d15-which-differences-matter-2026-12-13) adds `deadline` for an otherwise decisive late Rust named wait. Keep the actual evidence and return no verdict, exit 3. [512](tasks/beta-7.md#decision-68546-late-verdict) does not change `unsynced`, the time budget or stable TypeScript.
+
+- 2026-12-22, the human (task `8e974372`, decision 73344): “Publish candidate 9 (590d00a501) as beta.7, opt-in, Linux only. No more fixes go into beta.7.” [D15](spec.md#d15-which-differences-matter-2026-12-13) records the new beta criteria and [522](tasks/beta-7.md#decision-73344-frozen-linux-beta7) the required Cezar check and disclosures. On failure stop, on pass publish without asking again. Start beta.8 from candidate 10 only after publication.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).

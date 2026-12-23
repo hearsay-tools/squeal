@@ -26,6 +26,13 @@ Rust fmt and strict Clippy for changed crates. No routine full suite. The
 coordinator owns the version stamp, integration, and paired `@hooks` and
 `@scheduler` benchmarks via `bench/boat-run.sh`.
 
+**Operator, 2026-12-22.** Leave TypeScript unchanged from this point.
+Use it as a control. Record existing TypeScript defects for later Rust
+work, not as prerequisites to fix in either implementation now. Preserve
+failed checks, identify the matching evidence and distinguish any worse
+Rust behavior. Do not infer a match from an unmeasured control. No change
+to the exact release checks or the commitment to fix 398 first.
+
 ## 424. Stamped fixtures
 
 Use /worker. Repair the [channel mismatch](../reviews/beta-6.md#s1-native-integration-fixtures-request-the-wrong-channel)
@@ -508,3 +515,4503 @@ and no mark after completion. This failed on the older code on both Nodes.
 With and without dependencies the revised cases passed all 12 runs. Each
 Node passed seven CLI handover tests. The paired checks passed 22 journal
 and six engine cases in either order. No product change or 397 join.
+
+## Candidate 1 (2026-12-21, not a publication)
+
+Unstamped integration `063c060692` plus the two release-only 440 changes
+(`96cf430f36`, `9a06f3ca8b`) and 40 stamp files give
+`f5d84456cfeb3b038b645abd26eb15f416251268` on `cand/0.2.0-beta.7`.
+The checkout runner and native CLI report beta.7. The Codex adapter and
+runtime match the stable tag exactly, also after the build. No workflow
+change. No daemon in the staging checkout. Focused checks on disposable
+Boat with frozen dependencies:
+
+- Build, plugin drift, lint, typecheck, Rust fmt and strict Clippy passed.
+  Each Node passed 15 CLI cases (walk, lint, forced run), two routing
+  cases and gated Vitest placement with dependencies present.
+- Vitest: 93 passed, three skipped and one failed on each Node. The real
+  Codex installer passed. The later-runtime proof's nested migration could
+  not archive `squeal--v0.1.367` because the sandbox lacked that tag.
+  With the historical plugin restored (Git tree `644dc2d397`), the direct
+  migration and later-runtime tests passed on both Nodes, including all
+  three nested checks with Codex 0.179.0. No candidate edit between runs.
+
+CI `50858533773`, Rust `50858533772`, parity `50858533766`, private
+`50858533959` and release bundles `50858533931` started at this SHA.
+432 reviews that SHA. For 435 both legs use this commit's matching
+version, not a beta daemon paired with a stable runner. Installed package
+tests still require the verified workflow artifacts.
+
+## Candidate 1 CI repairs (2026-12-21)
+
+Start at the exact failing `f5d84456cf`, not the board checkout. See the
+working rules. Each is the first correction of this specific CI failure.
+No relaxed assertions, ignored tests or longer deadlines. Prove any change
+of expectation against the earlier contract and the installed behavior.
+Notify the coordinator before product edits. No new push during review.
+
+## 442. Hook history across launch
+
+Use /worker. Rust parity `50858533766`, native hooks on both Node orders.
+Start at `squeal-daemon/tests/hook_process/history/{arrival,idle}.rs`.
+Investigate the lost vote, running instead of quiet, missing wake and
+pending instead of stale. Compare handover before and after 394 and the
+436 guard. Show whether the actual user loses a notification. Require
+once-only wake and unchanged failure recovery across restart, including
+broken stderr and a quiet sibling. Also classify the floor-first
+`endings::codex_quiet_and_interrupt` startup miss. Own only these hook
+fixtures, not registration, journal or production. Send the first failing
+transition and proposed contract before editing. Include both Node orders.
+
+## 443. Rollback at retirement
+
+Use /worker. Both clone daemon jobs in `50858533766` observed an extra
+write in `squeal-daemon/tests/registration/faults.rs` at line 183. Own
+that test only. Identify the submission, prove no retired retry or
+publication and prove the next owner executes exactly once. Compare to
+394's owed handover. Do not just raise the expected count. Preserve all
+fault, gate and capacity checks. Send diagnosis and proposed change before
+editing. Run registration fault cases on both Node orders.
+
+## 444. Portable FIFO fixtures
+
+Use /worker. Rust `50858533772` macOS job `156973876681`: `mknodat` is
+unavailable. Own `squeal-daemon/tests/host_settings/` tests only. Use a
+portable FIFO creator with the same permissions and no writer in layouts
+and values. Keep both tests enabled on both platforms. Check other test
+calls under that directory. Run host settings tests, fmt and strict
+Clippy. Final macOS proof in candidate CI.
+
+## 445. Committed action version
+
+Coordinator. Node 24 and 26 in `50858533773` saw the actual beta.7 CLI,
+not the plain version shape in `test/ci-action/setup.test.ts`. Require
+exact equality to the root package version with the trailing newline.
+Keep the rest of the action checks. Do not change the action or its tags.
+
+### Candidate 1 checks, 17:42 UTC
+
+Private material passed. All four jobs of `50858533931` passed. Verified
+the eight files against this commit, version, tag, platform, descriptor,
+archive and inventory. Linux x64 artifact `17462602386`, archive SHA-256
+`5c7d131c789c457f44c2ea882d263669c6321716a9106a302346d1b1eaf4828c`.
+433 uses it, not a local build. Reserve 434 for the corrected candidate.
+435 owner `1825.113` started the default paired run at 17:31 UTC on
+Boat: both refs `f5d84456cfeb3b038b645abd26eb15f416251268`, cells
+`ref,wt-3,stress,load-50,size-l`, 24 steps, three repetitions.
+
+This candidate cannot ship. 442–444 are in progress. For 445, the exact
+root version replaced a plain-version pattern in `0f43207f06`. The
+staging checkout has no daemon. The six cases in `setup.test.ts` passed
+on each of Node 22.19.0, 24.22.1 and 26.13.0. Biome passed. No action
+change. Await the remaining CI results and committed review.
+
+## 446. Refuse loaded writers before activating native
+
+Use /worker. Repair 432 B2, first correction of this mechanism. 438 is no
+longer hypothetical. On the exact archive a stable 0.1.812 SessionStart
+paused before its first worktree SELECT wrote a new consumer after native
+started with the root lock. Follow ADR 0006 decision 6. Start with the
+reviewer's isolated probe. Propose the smallest bounded refusal or drain
+for both `install.sh` and `squeal update`, including a hook arriving after
+initial discovery. Explain which entry points are closed before the last
+check, what can still race and how rollback leaves the prior install usable.
+A single early scan does not suffice. No killing hooks, machine-wide scans
+of unrelated files, stable changes or schema changes. Preserve scope, user
+confirmation, side-effect-free checks and transactional recovery.
+
+Own dedicated installer and native update tests. Send design and exact
+production paths before editing production. Reproduce with original stable
+bytes. Require no late write after success, bounded actionable refusal
+while held, successful retry after exit, no unrelated process interference,
+and no false refusal of the caller. Include a waiter and sibling. Separate
+reverse rollback risk. Report a need for changed architecture immediately.
+
+## 447. Stable plugin identities on the native stamp
+
+Use /worker. Repair the release-only plugin identity mismatch at `f5d84456cf`
+(second correction of 440's separation mechanism). CI `50858533773`, Node
+22 shards 4 and 6. Codex in `test/e2e/fixture-cli.test.ts` must expect the
+actual stable runtime version, independently anchored to 0.1.812 on beta.7,
+not the native stamp. Retain all launcher, process, seed and cleanup checks.
+`test/e2e/antigravity.test.ts` cannot find the retained copy's `plugin.json`.
+Prove cause first. If Antigravity requires plain versions, propose keeping
+its entire committed tree identical to 0.1.812 like Codex. Keep the deletion,
+launcher and real failure delivery tests. No relaxing version parsing.
+
+Own those two tests. Send design and exact additional build/test paths
+before edits. Coordinator owns any generated tree restoration. No change
+to the installer, stable release, Claude, native runner, CI or marketplace.
+Require clean rebuild with frozen dependencies in disposable Boat, strict
+stable tree comparison, lint, typecheck and real affected fixture tests on
+both Nodes. Send the first contradiction promptly.
+
+### Candidate 1 parity and review blockers
+
+`50858533766`: Rust kit and CLI parity and engine passed. Both daemon
+jobs and both hook jobs failed. At retirement the extra submission is
+consistent with 394 recording owed work (443 to prove it). The missing
+wake in three launch cases under both Node orders is a delivery blocker,
+not a reason to change the expected exit from 2 to 0. Keep it separate
+from differences in the pending status text. `50858533772`: both Linux
+jobs passed. macOS could not compile the FIFO fixtures.
+
+432 also demonstrated a store write after a successful switch. With the
+stable SessionStart paused before the first worktree SELECT, install and
+native start both succeeded. Releasing the hook added its consumer row
+while the root lock was held. Changing the command used by future hooks
+and excluding a second daemon do not fence this writer. See 446.
+
+### Repair decisions (2026-12-21)
+
+444: `c7d60447e3` makes both FIFOs with `mkfifo -m 600` and verifies
+their type and permissions. Linux passed 14 host settings tests (three
+ignored), both FIFO tests repeated and under umask 077, fmt and strict
+Clippy. A separate Darwin-target check reproduced E0425 on the old call
+and compiled the helper. It did not build the whole crate. Require macOS CI.
+
+446: refuse the forward switch if a loaded legacy hook can still write,
+including a long-running waiter. No override or signalling the session.
+Keep the normal daemon drain, check again after redirecting entry points
+before activating native, and restore the old installation on refusal.
+Test retry after exit. Do not claim this covers in-process integrations
+or the reverse direction without separate evidence.
+
+447: the Antigravity copy helper accepts plain versions only. A beta stamp
+left no retained launcher or plugin. Restore exactly seven version lines
+from stable on the repair branch. Preserve the stable build and checks
+without changing the version grammar or the native installer. The plain
+TS installer path needs the matching source tag. `prepare-version.ts` is
+for a plain next patch and is unchanged. Check drift again at the join.
+
+## 448. Mixed-runner list after adding a test
+
+Use /worker. Repair the installed 433 failure, first attempt. On exact
+`f5d84456cf`, no SSH loss, one linked worktree breaks the empty title,
+adds a new Vitest file and a lint violation, and cannot finish listing
+for 240 seconds. `failures` shows a remote run but the waiter and batches
+stay silent. Named waits return 3 before and after repair. A sibling with
+a source-only edit works. 433 owns the installed controls and report.
+
+Start at `squeal-states/src/header.rs` and trace the listing verdict back
+to the published inventory, engine scan and remote listing attempt. Find
+the first wrong transition. Separate worktree and guest reuse, stored vs
+current failure and missing vs unpublished list. Reduce to a repeatable
+red test on disposable Boat. Require automatic list, both runners, actual
+current failure and independent pass, one notification, source wait 1
+then 0, without manual run or local fallback. Preserve revision fences,
+partial-list semantics and deadlines. Own new dedicated regression tests;
+send evidence and proposed production paths before product edits. No
+changes to 442's hook history, 443's fault test, installer or provider
+policy. No live access. Compare both Nodes and report residual limits.
+
+### Retirement result (443)
+
+The extra submission was 394's handover, not a retired retry. After the
+rollback the only additional commit leaves the same key queued. The old
+owner published zero runs and incurred no new failure, busy attempt or
+ambiguous result. The next started the file once and settled on its first
+run. This development fixture does not write claims, so it checks the key,
+not clearance of a mark by a claim. The original count failed both Node
+orders. The amended case passed five times in each order and all 13 fault
+cases passed in each. Fmt and strict Clippy passed. No product edits.
+
+### Plugin identities at the repair join (447)
+
+The Codex fixture expected the wrong version. Antigravity actually lost
+its copy and launcher: its copy helper accepts plain versions only. The
+plain installer also rejected the installed beta plugin. Restored seven
+Antigravity version lines from stable in `9957853e37`. With 447 through
+`a2322591b4`, the build and TS installer use 0.1.812 for Antigravity on
+beta.7 only. The native CLI version is unchanged. The installer checks
+the actual archive version, with the original defaults for Pi and OpenCode.
+
+The combined disposable frozen build had no drift. All 183 files across
+Antigravity, Codex and its runtime matched the stable tag. Lint and
+typecheck passed. Each Node passed 343 tests in 36 files with five existing
+skips. A separate affected check of Antigravity latency on the worker host
+hit the 80 ms limit. It passed on Boat. No live harness installation.
+
+### Installed controls (433, 448)
+
+Two independent upgrades from a running stable session reproduced the
+listing failure on a healthy connection. Both fresh native controls passed
+with the same edits. The upgrade recorded a current remote failure but
+could not list the revision or deliver the failure even after 240 seconds.
+A separate rollback failure after deleting a linked worktree left the
+native installation in place. Neither result is a release pass.
+
+## 449. Rollback before Git prunes a linked worktree
+
+Use /worker. First correction for a missing checkout with surviving Git
+metadata. In 433 the clone still serves a deleted linked root. Stopping
+the live sibling stops that sibling only. `install.sh --rollback --yes`
+refuses with `cannot verify daemon root for PID …`. No Git prune. Compare
+both routes with and without a live sibling. Contrast 427's pruned case.
+
+Start with `install.sh`'s `gitKnown` vs `cloneWorktrees` and the matching
+`squeal-cli/src/update/active.rs` checks. Own only daemon-root verification
+there and dedicated removal tests. Send the failing proof and proposed
+rule before product edits. Leave 446's loaded checks, switch and commit
+alone. Distinguish an absent checkout from a broken link, reused path or
+foreign clone. Preserve all writer, PID, lock, Stats, token and WAL checks.
+Require proven clone retirement and restored stable use or an actionable
+safe refusal with tested recovery. No automatic prune or store edits.
+Prove a changed identity refuses before mutation. Test both Nodes with
+the matching installed bundle on disposable Boat. No live access.
+
+### Rollback controls (433, 449)
+
+A clean local fixture reproduced the refusal without remote execution.
+The daemon served the clone's common Git directory, with cwd `/`. After
+deleting the sibling without pruning, native rollback succeeded. The
+shell refused with or without the surviving sibling active. The shell
+succeeded with both directories intact, after Git prune, or with both
+roots stopped before deletion. The refusal kept native intact. Limit the
+repair to shell verification unless a separate native defect is proved.
+
+### Two reasons for silent hooks (442, 448)
+
+442: the development fixture reproduced the missing wake on both Node
+orders. Before 394 the same cases passed. At retirement the unfinished
+run becomes queued. Its replacement failed at the same key but the
+queued mark survived. The news reader correctly withheld a pending result.
+Live registrations claim the file before running and clear the claim at
+settlement. Development does not claim it. Keep 394's handover. Clear the
+mark in development only for an accepted result at that worktree, file
+and key. Verify clearance before another restart, no duplicate execution,
+and the original wake and deadline. Check the owed run under lookup-only.
+Do not infer a live failure from this fixture alone.
+
+448: wiping guest caches and ending the stable session before switching
+both left the installed failure intact. Stable recorded `refined` at
+revision 0. Native reported revision 1 without advancing the marker. In a
+disposable control, removing only the marker restored a failing wait in
+3.8 seconds. That is not a repair. Record the checked revision with its
+committed inventory, not on admission or startup. Require pending work to
+stay pending on failed publication and verify the upgraded install without
+store edits. This change and 442 affect separate journal transactions.
+
+### Unpruned checkout result (449)
+
+The shell installer can now name an absent checkout from a single valid
+Git entry matching the registered worktree ID. It labels the path
+`(checkout missing)` and checks that classification again before stopping
+the clone. The label cannot establish the daemon's claimed root. A reused
+path, broken link, ambiguous entry or changed classification refuses the
+switch. No Git prune, path deletion or updater change.
+
+The staged installer failed all three new real-native cases. With the
+repair through `ef361241fa`, both Nodes passed 21 tests each on Boat,
+including rollback with and without the linked sibling running and
+validation using the restored checkout TS build. Lint and typecheck
+passed. Added the unpruned cases to the version-sensitive list in
+`a8f6d6a58d`. The list check passed 7/7. This is not yet a rollback from
+the repaired release archive to the published stable plugin. Repeat 433
+with that exact pair. The native updater still reports a Git-listed path
+without the shell's missing-checkout label.
+
+### Forward switch result (446)
+
+Both staged routes allowed the paused stable hook to write after the
+switch. The repair through `14001d2ccf` checks for running stable code
+before confirmation and again after redirecting entry points, before
+publishing `current`. After five seconds each check refuses rather than
+killing a session. The last check also looks for new stable daemons. A
+late refusal undoes the switch. Close the named sessions or let them
+finish before retrying. `update --check` reports these processes on stderr.
+
+With original stable bytes and the first archive, the repaired installer
+and the rebuilt updater refused a held SessionStart and a sibling waiter.
+Retry succeeded and a cached runner used native. A late arrival forced the
+installer to restore the previous files. The updater's corresponding gate
+has a unit test, not a late-arrival process proof. Both Nodes passed four
+installer cases and the updater integration checks. Linux fmt, strict
+Clippy, lint and typecheck passed. Require combined checks and macOS CI.
+
+This addresses the observed forward switch, not every possible writer.
+The process check cannot see arbitrary path aliases or code loaded inside
+Pi or OpenCode. It covers the selected installations, not a harness left
+on stable or old sessions that later start a pre-0.1.230 script directly.
+During the final check a new hook can fail before activation. A refused
+updater may leave unused directories. The reverse case of an already
+running native hook during rollback remains open under 438.
+
+## 450. Release guests before rollback
+
+Use /worker. Repair 1, staged `f5d84456cf`. In 433 after guest replacement,
+`sh install.sh --rollback --yes` restored stable but the provider saw no
+release for either remaining guest. Stable got no slot and no verdict.
+Reproduce with healthy guests before attributing this to the installer.
+Compare `stop`, shell and native rollback, including actual owner exit and
+provider calls. Check 026 and 029 lease and daemon-exit rules and the test
+provider. Use only a disposable Boat with loopback OpenSSH and fake pool.
+
+Start at `install.sh` stop: compare SIGTERM with `squeal-cli/src/update/stop.rs`.
+If confirmed, propose paths before editing. Own only the installer native
+stop and its dedicated tests. Preserve 446, 449, TS stop, discovery,
+identity checks, exit checks and store guards. Request orderly shutdown
+from the verified incarnation. Bound the wait. Refuse on identity change,
+cleanup failure or timeout without activation or signal fallback. Prove a
+shared guest with another owner stays held. Require actual release on last
+exit and stable acquisition, failing wait then passing repair without
+manual cleanup. Run affected installer tests on both Nodes. No provider,
+daemon or benchmark change.
+
+### Inventory publication result (448)
+
+With the repair through `ad44bc30ed`, the native inventory transaction
+advances the inherited `refined` marker to the revision it actually
+listed. Failed publication leaves it pending. The recorded-stop fixture
+now distinguishes a synthetic listed revision from an unlisted one while
+the daemon is down. Six regression cases failed on the staged tree and
+passed on both Nodes with the repair. All 16 recorded-stop cases passed,
+as did fmt and strict Clippy. Recheck the Python kit matrix and the paired
+Node inventory test at integration. Both also failed without this repair.
+
+With a rebuilt Linux binary in the original installation, the worktree
+that stable had listed advanced twice. The failure arrived once and the
+next 20 batches were silent. The repair notice came once. Named waits
+returned 1 then 0. No local test ran. With a guest down, both builds
+returned 3 at the deadlines. This is not the packaged binary. Repeat
+with the corrected archive, including attended waiters and guest loss.
+
+### Healthy rollback controls (450)
+
+Two healthy disposable guests reproduced the failure without a lost
+connection or a deleted checkout. Both `squeal stop` and native rollback
+released the guests on daemon exit. After native rollback, stable acquired
+a guest and returned 1 for the failure and 0 for the repair. Shell rollback
+ended the daemon but made no provider call. Stable could not acquire a
+guest and returned 3. SIGTERM alone reproduced the missing releases. The
+test provider requires an explicit release. It does not model lease expiry.
+
+Use the verified native socket for orderly shutdown, not a signal. Require
+both a successful drain reply and actual exit within the group's existing
+15 seconds. A shutdown error must not disappear when the process exits.
+Check the provider's release independently of the daemon's reply. Keep the
+TypeScript stop path unchanged.
+
+### Hook history result (442, 443)
+
+The development journal now clears a queued handover only after applying
+an accepted result for that exact key, in the same transaction. The old
+owner cannot retry it. The next owner must run it once, even under
+lookup-only. The joined registration test checks that one run settles the
+same key (`e6947eccce`). A timed-out development run stays queued and may
+retry after restart. Live uses claims and clears the claim at completion.
+The repair does not change live delivery.
+
+Through `fc863545d4`, both Node orders passed all 35 journal cases and
+nine live CLI cases. The final arrival and idle cases passed 11/11 three
+times per order. An earlier development-first run failed `lost_live_vote`
+before the private hook recorded a wait. This precedes handover and the
+result write. It did not recur in nine other runs and remains unexplained.
+The separate Codex startup failure did not recur in ten floor-first runs.
+Rust fmt and strict Clippy passed. Repeat the combined checks with 448 and
+keep the installed attended-session proof separate.
+
+## 451. Pending waiter through explicit stop
+
+Use /researcher. Classify 433's attended r12 against 012 CC3, 011 C9,
+032 D15 and stable 0.1.812. In r11 a silent Stop recorded a gated test
+as pending. Releasing it woke the waiter once. In r12 `squeal stop`
+ended the waiter silently. After restart the failure reached the consumer
+only at the next batch. Unlike 442's launch tests the waiter was already
+running before stop. Is this specific to an explicit worktree stop? Is it
+a regression in normal operation or recovery from a crash?
+
+Start at `src/harness/shared/waiter.ts` and native waiter dispatch.
+Reproduce with one gated test on an isolated local fixture, before adding
+remote complexity. Compare stable and exact staged native. Distinguish
+registration, matching key, timeout, lost acceptance, ordinary stop,
+owner replacement and actual consumer departure. Use disposable Boat
+only. No real account, guest or provider. Report the first discriminating
+result immediately. Propose the smallest check and correction if needed.
+No code changes. Commit only sanitized `research/beta-7-waiter.md`.
+
+### Orderly rollback result (450)
+
+The shell installer now verifies the native socket, version and daemon
+incarnation before requesting shutdown. If the reply is missing, late or
+unsuccessful it refuses even if the process has exited. It never signals a
+native daemon as a fallback. A drain reply confirms writer shutdown, not
+that an external provider honored a release. Check both separately.
+
+With the first staged binary and the corrected installer (`51184f7350`),
+the test provider recorded both releases. Stable then acquired a guest,
+reported the remote failure and passed after repair without manual cleanup.
+The initial fix also kept a second installation's shared guest usable.
+Both Nodes passed 113 installer and cutover checks each. Twelve of the
+13 new cases failed with the old installer. The late-reply clock check
+has no deterministic test. Lint and typecheck passed.
+
+## Candidate 2 checks
+
+Use the exact new SHA supplied at dispatch. Preserve the first verdict
+and [package report](../research/beta-7-package.md). Repeat 432 for the
+whole change including 442–450, recording `reviews/beta-7-r2.md`. Include
+451's distinction between the explicit stop of a worktree and a daemon
+crash under an armed waiter. Check the original stable hook against the
+real package on both switch routes. No inherited waiver.
+
+Repeat 433 with the verified candidate 2 installer and archive, stable
+served before upgrade, and an attended Claude session. In addition to the
+original controls, require the silent Stop to record the gated test before
+judging the idle wake. Leave time after recovery for a notification before
+repairing. Require normal shell rollback with an absent linked checkout
+before Git prune, actual guest release and a restored stable session that
+can run remotely. No manual stop, prune or store edits to make it work.
+Commit only `research/beta-7-package-r2.md`. Keep 434's managed proof
+separate. Pair both legs of 435 at the repaired SHA.
+
+## 452. Installed Antigravity skill count
+
+Coordinator, assertion only. The joined real-CLI check failed at
+`test/e2e/antigravity.test.ts:207`: the validator counted three skills
+instead of one. The stable tag has `optimize`, `setup` and `squeal` and
+its end-to-end assertion still expects one. The staged tree matches that
+plugin byte for byte. Require exactly three as the schema test already
+does, keeping one hooks file and zero warnings or errors (024 D1).
+Verify both files with a real validator on both Nodes. No plugin change.
+
+At `3ad5d7ca3a` the real `agy` validator ran in both the end-to-end
+and schema checks. All 16 cases passed on each of Node 22.19.0 and
+26.13.0. Frozen install, lint and typecheck passed. The two-line assertion
+change is the only difference from the combined check at `e0a975a869`.
+
+## 453. Resume a killed daemon's running claim
+
+Use /worker. 451 found a second failure, independent of the waiter.
+After SIGKILL during an actual test, stable ran it again on explicit
+start. Native reported a lookup-only baseline miss in both runs. Orderly
+stop and restart worked. Recover this one proven case under 011 C4 and
+032 D15. First repair here. Do not join the whole held queue change.
+
+Start from staged `3ad5d7ca3a`. Adapt 397 S2 (`d0ef04afb5`) in
+`squeal-daemon/src/journal/owed.rs`, its journal claim tests and only
+S5's matching live killed-claim test (`7b91d43258`) under CLI restart.
+Check independence from S1, registration fencing, malformed or unreadable
+legacy liveness, sibling and still-live writers. Stop and report if this
+needs a wider change. No new eligibility, wait, planner, schema, hooks
+or 416 work. Leave cancellation and unclaimed edits separate.
+
+Require red then green: actual running claim, daemon killed, explicit
+start, failure once at the same key, pending cleared, no second run on
+restart, unrelated files idle. Check orderly handover too, both Nodes,
+fmt and strict Clippy. Parent compares `@hooks` and `@scheduler`.
+
+### Combined checks before 453
+
+On 2026-12-21 the disposable Linux build at `e0a975a869` exited 1.
+The only failure on either Node was 452's exact count at line 207:
+three skills, expected one. The separate check at `3ad5d7ca3a` above
+covers the entire change since that build. Neither run includes 453.
+
+- Frozen install, build, plugin drift check, comparison with the stable
+  Codex, Codex runtime and Antigravity trees, lint (three warnings and
+  two informational diagnostics), typecheck, shell syntax, Rust fmt and
+  strict Clippy with the daemon development harness passed.
+- Vitest with the built native CLI, **per Node**: 285 passed, one failed
+  as above, three skipped (`bin/squeal` does not apply to the two Codex
+  copies or Antigravity). The 23 files included the key and version
+  checks. The nested Codex run passed 3/3.
+- Rust once: updater units 24/24, host settings 14 passed with three
+  paired TypeScript comparisons ignored. On each Node order: 44 CLI,
+  two engine, one gated registration, 31 store and engine, 49 hook
+  process and 16 recorded Stop tests all passed. That includes the
+  linked inventory case and the kit matrix (66 passes, three known
+  Vitest cases, no failures or unexpected passes). These are focused
+  checks, not candidate CI.
+
+The [installed restart comparison](../research/beta-7-waiter.md) at the
+first stamp found two different problems. On the next package repeat the
+local gated daemon kill (453), not just guest loss. Confirm one interrupted
+claim, a new run at the same key on explicit start, a current failure
+without a forced retry and no replay. Record the idle wake separately.
+
+## First fix after publication
+
+**398, decisions 40230 and 48304.** The operator deferred only the [delayed idle
+wake](../research/beta-7-waiter.md) for the opt-in beta.7. Name it in the
+release notes. A missing test result (453) is not deferred. Resume 398 as
+the first fix after publishing beta.7. Do not treat publication as closing
+this task or carry the exception into another build.
+
+Use /worker. Read [398 and 414](beta-5-r6.md#032-398-claude-waiter-continuation),
+451, D15 and 012 CC3. Start with the installed gated reproduction against
+the published binary. Compare held `ce9d8f4587` and `c5609d5fb5` with that
+source. Send the proposed owner and files before editing. A disconnected
+poll is not proof of no effect. Preserve the original deadline, lock,
+consumer generation, turn, policy, worktree and exact input checks.
+No automatic validation start or retry of an uncertain delivery or vote.
+
+Require one wake with the actual failure, no new prompt and no duplicate at
+the next batch, through orderly restart, a killed daemon and restart of one worktree
+while a sibling keeps the same daemon alive. Cover a
+replacement consumer, changed key, live sibling, prompt race, broken output,
+expiry and `stop --until-start` without restart. Run on both Nodes, fmt and
+strict Clippy. Require installed proof, independent review and paired
+`@hooks` measurements. Do not change the published tag or assets.
+
+## Candidate 2 (2026-12-21)
+
+`cand/0.2.0-beta.7-r2` is `112085c2a870a22ad3c0cdd3cd7d6e85aae6c92b`.
+The last difference from `3ad5d7ca3a` is 453. Startup now includes this
+worktree's interrupted `running` claims after fencing the prior native
+writer. A legacy socket with no proof of an expired heartbeat prevents
+takeover. This is only 397 S2 with a conservative clock-error check, not
+the entire held queue change. There is no injected clock failure test.
+
+On the committed tree a fresh Linux build passed fmt, strict Clippy and,
+per Node order, 17 daemon and eight CLI checks. The killed daemon left
+`running`. The explicit restart produced one completed failure at that key
+and cleared the mark. The second restart did not replay it. The unrelated
+file stayed idle. Restoring just the prior query and rebuilding reproduced
+the CLI failure and both journal failures. An earlier run that reused
+binaries after unpacking older file timestamps is not evidence.
+
+- 432: independent re-review by `81b1cf61`, including the installed local
+  kill control. Decision 40230 covers only the delay, not dropped work.
+- 435: `45aaf4fd` runs the paired TS and Rust benchmark, both refs at
+  `112085c2a870a22ad3c0cdd3cd7d6e85aae6c92b`. Same default profile,
+  `ref,wt-3,stress,load-50,size-l`, 24 steps, three repetitions. The
+  earlier pair stays separate. Neither run has a final score yet.
+- CI `50888608467`, Rust `50888607828`, parity `50888607721`, private
+  material `50888608583` and bundles `50888608426` started at this SHA.
+  This is staging, not publication.
+
+## 454. Portable host runtime test imports
+
+Coordinator. The second candidate fixed the FIFO calls but macOS job
+`157078698398` found five other errors: `Duration`, `Submitted`, `offer`,
+`Started::current` and `ProcRoot::proc` are used only by the two Linux
+cases. First repair for these unused items. In daemon tests `host_runtime/`
+match those imports and helpers to the existing Linux condition. Keep all
+portable tests on macOS, both procfs cases on Linux and warnings as errors.
+Check fmt, focused tests and strict Clippy with and without the Linux items
+on disposable Boat. Require actual macOS CI on the next candidate.
+
+At `bf1d36be0c` Linux fmt and strict Clippy passed. `host_runtime` passed
+seven tests, with two ignored. With just the portable items in the two
+changed files, strict Clippy and five tests passed, with two ignored.
+Repeating that simulation on `112085c2a8` reproduced all five diagnostics.
+This is not a macOS run. Require the exact macOS job before publication.
+
+## 455. Late Ready in the process fixture
+
+Use /worker. On `112085c2a8` floor-first job `157078697944`,
+`endings::slow::first_poll_rotates_once_then_holds_on_the_new_nonce`
+failed at `fixture.rs:176`. One launch, fault at 2 s, Ready at 2.093 s,
+no active root. First candidate job `156973876770` showed a similar
+failure in `endings::codex_quiet_and_interrupt` (Ready at 5.298 s).
+Compare 349, 352, 356 and 370. Distinguish the development fixture from
+shipping late registration before proposing a correction.
+
+First repair for this setup, **not** another hook budget repair. Start at
+`squeal-daemon/tests/hook_process/history/start.rs` and both callers.
+Own only `tests/hook_process/`. Send the cause and proposed paths before
+editing. Preserve real cold-entry coverage, limits and all checks. No
+extra attempt, longer deadline, sleep, skip, workflow or runtime changes.
+Prove deterministically what happens on both sides of late Ready, and
+that the intended assertions run on both Node orders. Check fmt and
+strict Clippy. If the problem is outside the fixture or needs weaker
+coverage, stop and report instead. No benchmark change.
+
+## Candidate 2 evidence in progress
+
+The four archive and descriptor pairs from `50888608426` passed the package
+verifier. Two independent readers checked the Linux x64 package against
+the staged release. The archive's SHA-256 is
+`f7fa2721234c9412a54ac98c8bc1456d4e72b44c11e9306df5a2243cf2e0e463`.
+Private material passed. The Rust workflow failed only on macOS (454).
+Parity failed only on the floor-first hook process job (455). Neither
+failure has been waived.
+
+433 (`e2a41565`) confirmed that stable Claude Code can have an idle waiter
+even immediately after SessionStart. The installer refused the switch
+without changing the hooks or version. Tell users to close all interactive
+stable sessions before upgrading, not merely to finish the current turn.
+
+### 455 scope after tracing the failure
+
+In both CI logs the socket existed before the hook deadline and answered
+Starting after it. Neither run showed an active root at Ready. The nonce
+and quiet assertions never ran. The shipping client already has D16's
+bounded intent for this cut. The development hook lacks it.
+
+Allow the development binary's `hook/{engine.rs,provider/native.rs}` to use
+the existing D16 request, and the fixture's `hook_process.rs` entry point.
+No change to the shipping client or daemon. Only a pristine empty start
+can use this alternative proof: a timely acknowledged handoff to the
+same server, no consumer or vote, eventual active registration and actual
+first edit. Retain the normal join and completion proof, and reject
+watchdog, uncertain submission, replacement and expired calls. Exercise
+both the held launch before bind and a delayed Ready after bind.
+
+## 456. Released-daemon cleanup
+
+Use /researcher. CI `50888608467` at `112085c2a8` failed only Node 22
+shard 1 (job `157078702468`) and the resulting summary. The released
+0.1.32 daemon, current hook, then 0.1.31 hook test at
+`test/daemon/handover.test.ts:66` reported a ten-second `afterEach`
+timeout at `step-down-helpers.ts:43`. Distinguish a failed handover,
+stop request, delayed exit, reaping and an unclear timeout. Compare the
+stable sources. Reproduce the exact test on isolated Boat with both real
+historical commits present on both Nodes. Do not count skips. Check
+actual process identity and exit. Send the first distinction promptly.
+No product, test, settings, timeout, workflow or benchmark changes.
+Recommend a narrow repair only if demonstrated. Commit only sanitized
+`research/beta-7-handover.md`. A passing repeat is not a CI waiver.
+
+## Candidate 2 disposition
+
+[Independent review](../reviews/beta-7-r2.md): **FAIL** `112085c2a8`.
+The reviewer confirmed the macOS compilation blocker (454). Both Ubuntu
+jobs passed. Do not waive the other two red checks. The floor-first
+startup failure (455) preceded the nonce assertions. The Node 22 failure
+(456) was in cleanup, not a reported handover assertion failure. Require
+both on the new SHA, along with the other checks and a fresh review.
+
+On the exact Linux x64 package the reviewer verified the original stable
+writer refusal on both switch routes. On both Nodes a killed daemon's
+interrupted test ran once more at the same key after explicit restart,
+settled, and did not run again on a second restart. Both restart paths
+delivered the failure once at the next batch. Only the delayed wake falls
+under 40230. Keep 398 first after publication.
+
+In 433's first successful upgrade from an attended stable session, ending
+the session allowed the installer to proceed. The original source failure
+and an independently passing new file were both current on the remote.
+Shell rollback with the deleted linked checkout released the guests.
+Stable acquired a guest and listed remotely but reused native results
+for identical inputs. The 1 then 0 waits are not proof of fresh execution.
+Require new inputs and a new stable run after rollback.
+
+For 455 the only additional seams are in development builds: expose the
+existing `serve_layout` after-bind hold to the inherited scratch server,
+use a private FIFO in `squeal-dev`, and expose `ensure_inner` with its
+handoff point rather than simulating a probe result. Keep the wrappers
+behind `dev-harness`. Do not change the shipping launch or service logic.
+
+### 456 disposition
+
+[The cleanup investigation](../research/beta-7-handover.md) documents
+nine executions per Node: five alone, three beside nine other files and
+one constrained to two CPUs. All 18 passed. The report's initial count of
+28 did not match its table. The CI timeout was in teardown, with no
+handover assertion failure reported. The helper discards stop errors and
+checks for PID existence, so the timing does not establish a cause. The
+9.16 s exit was in a different case. No test or timeout change for this
+candidate. Require a green exact run. If it recurs, capture the stop reply,
+process identity and exit separately before deciding on a repair.
+
+### 455 disposition
+
+`472d21097c` integrated through `8a66b118a8`. With the development daemon
+held after bind, both previously failing cases and the new delayed Ready
+case failed on both Node orders when only the development hook changes
+were removed. Both selectors and the four deadline controls passed with
+the change. Only pristine startup accepts a timely, silent handoff, not
+a late completion. The race where the daemon answers Ready rather than
+accepting intent has no dedicated process test. Shipping code is unchanged.
+
+The isolated process runs passed 93/97 per order before installing the
+repository dependencies. After frozen install all five analysis cases
+passed per order, including the four that needed those dependencies.
+Strict development Clippy passed. Without development features, the CLI
+and daemon library built. Standalone daemon library Clippy without those
+features reported the same two unused items in `registration/handle.rs`
+as at `112085c2a8`.
+
+## Candidate 3 checks
+
+The local preflight at `8a66b118a8` passed frozen install, build and drift
+checks, stable plugin comparison, lint, typecheck, Rust fmt, strict Clippy
+with the development harness, CLI build, host runtime (7 passed, 2 ignored)
+and four fixture units. Both Node orders passed seven cold process cases
+and all 19 key and version tests. This is not a CI or release verdict.
+Hold for 457. Repeat changed checks after any repair. Use Astra for new
+workers, including review (operator, 2026-12-21).
+
+432: independently review the dispatched SHA against both failures and
+the complete delta from candidate 2. Require real macOS and Linux checks,
+unchanged cold-start coverage and the original hook deadlines. Record
+`reviews/beta-7-r3.md`. 433: verify the exact installer and package. Repeat
+the failed cases including stable-served guest loss before a new test and
+fresh inputs after rollback. Record `research/beta-7-package-r3.md`.
+Repeat paired measurements for a changed performance path, not for changes
+only to tests, documentation and development harnesses.
+
+## 457. Guest loss just before an edit
+
+Use /worker. Candidate 2, 433 p2-kill: after stable served the linked root,
+kill the first guest after native listing but before mixed edits. A healthy
+spare is available. The provider saw 317 wakes of the dead guest, no
+release or acquisition until daemon stop. No verdict. The sibling worked.
+Compare the post-edit loss, transient disconnect, permanent outage and
+original stable policy. Trace `machine_share/acquire.rs`, the loss path
+and pool rest. Distinguish provider-declared absence from failed SSH and
+successful wake. Send the first divergence, ownership and proposed repair
+before editing. No policy change. Own `squeal-remote` and its focused tests
+only. Ask before crossing. This is the first investigation of this failure.
+
+Require a deterministic red then green across both Node orders if a repair
+is indicated. Preserve lease fencing, backoff, `whenLost: not-run`, no
+local fallback, no premature guest release and no duplicate verdict.
+433 owns installed repeats. No existing guest, provider or host access.
+Coordinator owns `@hooks` and `@scheduler` if product paths change.
+
+### 457 decision: keep the retry timer, not a new pool policy
+
+The provider returned success with no new target on every wake. The
+first successful connection binds the pool, not the first list or edit
+(026 D20.3–6). Loss before that connection calls for release, rest and
+another attempt under D21.3. After binding, this provider did not declare
+the machine gone. Do not treat a refused SSH connection as permission to
+replace it. The suspect behavior is 317 wakes over about 325 seconds.
+
+First repair, `5a64d1d1`. A completed discovery that could not plan remotely
+can trigger a host restart and discard the lane's failure count, outage
+start and reconnect timer. Allow only `squeal-engine/src/assembly/` files
+`scan.rs`, `drive.rs`, `remote/discover.rs` and focused tests under
+`tests/assembly/remote/routing`. Use the current structured reply, not
+message text or previous status. Preserve the lane, show the problem,
+never publish a partial list. Preserve timeout, malformed reply, reload,
+edit and outstanding run fences. No provider or explicit request changes.
+
+Prove the first two delays (30 s then 60 s), stable outage start, edit
+while down, explicit request behavior and automatic same-target recovery
+on both Node orders. 433 separates first-connect loss from loss after
+binding and counts wakes before any manual intervention. Pair 435 again
+at the new SHA if the engine changes.
+
+### 457 focused evidence
+
+The new test at `369405599d` starts from a published lookup-only inventory.
+An edit breaks the remote `testFiles` call. With the old engine the outage
+start moved forward by one second on the next poll on both Node orders.
+With the repair, the bound lane kept its outage start. The simulated guest
+was still offline at 30 s. It recovered at 90 s without a second edit.
+The engine accepted one result from that guest and released it on exit.
+A separate low-level `reach_now` control is not proof of a CLI override.
+
+The adapter survives a current structured `not-planned` reply only when
+no run or restart requires retirement. The engine discards the incomplete
+scan, marks the problem and reconciles. Timeout and malformed replies
+still take the ordinary error path. This does not change the provider's
+answer or authorize a different pool.
+
+Combined preflight on an isolated copy of the third candidate tree passed
+frozen install, build and drift, retained plugins, lint (three warnings,
+two informational messages), typecheck, Rust fmt, strict development
+Clippy and CLI build. Seven host runtime cases passed (two ignored) and
+four startup units passed. Both Node orders passed 11 routing cases,
+seven hook process cases and 19 key and version tests. These are focused
+checks. Require exact CI, independent review and installed recovery.
+
+## Candidate 3 (2026-12-21)
+
+`cand/0.2.0-beta.7-r3` at `529546820ab91b362ce43aed4ea965ea0bfafab0`
+matches the checked tree. It includes the second verdict, 454, 455 and
+457. No 456 change. The Rust and docs paths alone did not start root CI,
+so the coordinator requested the workflow on this branch. Check actual
+results, not the dispatch. Require 458 disposition before release.
+
+## 458. Silent waiter without daemon replacement
+
+Use /researcher. R2 installed 433 r11n: no earlier title verdict, remote
+gated test running, attended Claude, overlapping waiter hooks allowed,
+silent Stop with the title in this turn. Without any daemon restart, the
+waiter exited silently just after gate release. The current failure was
+reported once at the next batch. This is **not** decision 40230.
+
+Trace the waiter and turn through delivery on the exact candidate. Check
+012 CC3, 032 D15, 451, first versus earlier verdict, pending status,
+consumer identity, overlapping waiter ownership and proof of no restart.
+Check whether 457 affects it. Send the first distinction and recommend
+a deterministic control, not a policy change. Use isolated local gated
+fixtures on disposable Boat only. 433 owns OpenSSH and installed remote
+repeats. Coordinate on driver fidelity. No product edits or real providers.
+Commit only `research/beta-7-idle-first.md`. Report limits explicitly.
+
+### Candidate 3 checks in progress
+
+- 432: `c9a20493` reviews the exact candidate, including the latest
+  remote discovery change and the distinction between 451 and 458.
+- 435: `bcb0ad4e` owns the third paired run. TS and Rust both use
+  `529546820ab91b362ce43aed4ea965ea0bfafab0`, default profile, 24 steps,
+  three repetitions of `ref,wt-3,stress,load-50,size-l`. The earlier runs
+  remain evidence for their own inputs only.
+- 458: `24dcf5e9` compares local controls. 433 retains the installed
+  two-worktree SSH case. No early verdict on the reason for the miss.
+
+### Candidate 3 package and compilation
+
+All four jobs in `50903736497` passed. The four archives and descriptors
+verified at the pinned commit. Only `bin/squeal` changed in the payloads
+from candidate 2. The installer matched. Linux x64 archive SHA-256:
+`3538395c7e6c1ea567fc0a86ab52a0858f9257e2133072e6934fa4dcf7b043f9`.
+433 `f1dc7089` repeats the installed checks, including the first failure
+while idle and bound guest recovery. Both native hook process jobs passed.
+Rust job `157130545629` failed on macOS. No publication.
+
+## 459. Portable policy refusal fixture
+
+Coordinator. Strict Clippy reached `squeal-policy/src/user/refusal_tests.rs`
+and failed with E0425 on `rustix::fs::mknodat`. This is the second FIFO
+repair after 444, third test portability correction counting 454. One
+owner checked the whole workspace before this repair: this is the last
+`mknodat` call. The `mkfifoat` cases are Linux-only. The policy unit test
+cannot import the daemon's integration fixture without coupling two
+separate test crates. Use the same `mkfifo -m 600` setup here, check the
+file type and mode, and keep both no-writer paths and the five-second
+bound. No product or workflow change. Check the Apple target as well as
+running the refusal tests on Linux. Require actual macOS CI on the next
+reviewed candidate.
+
+## 460. Preserve an idle poll across a failed observation
+
+Use /worker. Repair 458 (first attempt, R3 B2). On `529546820a` the sole
+attended Stop waiter missed the first failure at the recorded key without
+any daemon change. Poll got Unavailable, cancel got Conflict. Neither
+identifies the cause. Start at `service/hooks/drive/idle.rs` and
+`idle/wake.rs`. Instrument a disposable build to isolate the refusal.
+Send the failing cut and proposed ownership before product edits.
+Own daemon idle drive and focused regressions. Ask before crossing.
+
+Only a proven transient failure before an offer or any effect may defer
+on the same wait. Preserve lock, owner, registration, consumer, turn,
+policy, key, cancellation, deadline and vote fences. No general retry,
+new work, recovery after replacement (398), or changed wire contract.
+Prove deterministic red then green. On both Node orders cover a first
+failure and a prior pass, overlapping roots, one wake with the actual
+failure, no further batch replay, no sibling notice. Include movement,
+expiration and uncertain-delivery controls. Coordinator owns installed
+confirmation and paired measurements. No real provider or host access.
+
+### Candidate 3 findings and local repairs
+
+- B1: both Ubuntu Rust jobs passed. In `2561719242`, all seven refusal
+  tests passed on Linux, as did fmt and strict Clippy for `squeal-policy`.
+  Cross-checking that crate with Clippy for `aarch64-apple-darwin` gave
+  E0425 on the original test and passed with the portable FIFO.
+  This is not a macOS runtime test.
+- B2: on the exact package, Node 26, the local two-root run `f326b` had
+  one Stop waiter for the affected root. Its poll got Unavailable, then
+  cancellation got Conflict. It exited silently 422 ms after the gate
+  opened. Same daemon, consumer and owed key. The failure reached the
+  next batch. The first remote run woke at 292 ms, the prior-pass control
+  at 281 ms. Neither clears the local miss. `381a2c07` owns 460; 398
+  remains separate. No waiver for this case.
+
+## 461. First idle request alongside Stop
+
+Use /worker. Separate R3 B2 schedule, 433 `r11n2`. The only observed Stop
+waiter exited silently in 8 ms, 38 ms **before** Stop finished. The first
+failure remained owed until the next batch. Unlike 460 there was no known
+parked wait. Pin the actual first admission of an attended waiter during
+a same-turn End write. Check `service/hooks/native.rs`, `receipts/waits.rs`
+and the per-session lock. Distinguish no call, rejected call, and a lost
+reply. Do not infer the specific refusal from timing alone.
+
+Own dedicated daemon admission tests. Send the first deterministic red
+and a proposed repair before product edits. Leave 460's idle drive, guard
+and poll tests alone. Keep exclusion during writes, same pins, key,
+turn, deadline, cancellation, single waiter and once-only delivery. No
+replaying Admit, retrying an uncertain effect, or relaxing quiescence.
+Prove exit 2 with the failure once, no duplicate, sibling quiet, on both
+Node orders. Test changed consumer, prompt, cancellation and deadline.
+No host access. 433 owns SSH. Coordinator owns installed repeat and
+paired measurements. First attempt on this schedule.
+
+### 434 authorization and 460 repair boundary (2026-12-21)
+
+The operator approved **one isolated Proxmox guest at a time** for the
+corrected beta.7 candidate (44164). Wait for its verified package. Use
+configured access only, isolated settings and a throwaway clone. Confirm
+cleanup of the guest and task-owned state. No changes to existing guests,
+leases, projects, accounts, credentials or host settings. No Agent37 or
+managed fault injection. The earlier failed candidates are not targets.
+
+For 460, instrumentation on the third candidate caught a specific failure:
+the waiter claimed its slot, then test evidence changed during the fresh
+read. The consumer pin was still current. No machine poll, offer or vote
+had happened under that claim. Allow `drive/idle/wake.rs` to discard this
+unoffered draft on a successful comparison proving movement. Only the live
+Claude waiter may take this path. Recheck the original policy, pins and
+budget. Abandon the reservation before deferring the same wait. No replay
+on I/O error, refused admission or uncertain submission. Keep the 461
+first-request case separate.
+
+### Candidate 3 checks at cutoff
+
+Rust parity `50903736397` passed all six jobs. Each Node order passed 97
+hook processes, including both formerly red cases, both delayed Ready
+controls and both expiry controls. Both routing backoff tests ran and
+passed in each 197-case engine run. The first benchmark pair on the
+same SHA completed 24 steps each, all four break and repair pairs, and
+500/500 current on the broad check. These are not final measurements.
+[458](../research/beta-7-idle-first.md) confirmed the same-owner miss.
+
+## 462. Staged recount timeout
+
+Coordinator. Root CI `50903939519` failed on Node 22 shard 4, job
+`157131236788`, and consequently its summary. The other five shards
+passed, including all seven handover tests on shard 1 (456). Node 24 and
+26 passed. `test/code/pass/staged.test.ts:157` timed out at 5,022 ms
+against 5,000 ms, with no reported state comparison failure. A transaction
+in `countMissing` also saw a closed database. The test runs an asynchronous
+recount while another reader inspects the states. `test/code/helpers.ts`
+closes both stores after each case. Cleanup racing an unfinished pass
+would explain the second error, but the log does not prove that order.
+
+No change since stable to `test/code`, `src/core/code`, `src/core/store`,
+Vitest configuration or the lockfile. On disposable Boat with the exact
+candidate sources and frozen install, `pnpm exec vitest run
+test/code/pass/staged.test.ts --reporter=verbose` passed 5/5 on 22.19.0
+and 5/5 on 26.13.0. The case took 2,341 and 2,475 ms respectively. Do
+not change the timeout or treat these runs as a waiver. Require a green
+full CI run on the next candidate. If it recurs, trace recount and close
+ordering before proposing a correction.
+
+### Candidate 3 disposition
+
+[FAIL](../reviews/beta-7-r3.md) on `529546820ab91b362ce43aed4ea965ea0bfafab0`.
+Review `6a9db21e09` is in the repair branch. Do not publish this commit.
+B1 needs real macOS confirmation of 459. B2 needs both 460 and 461.
+The staged recount CI failure (462) is independent.
+
+For 461 a real first Admit was Busy while Fast End held a same-turn
+write. That reproduces a failure, not necessarily the exact untraced
+8 ms exit. Use the parked Slow precedent (156) for an inert token only
+on a stamped live Claude main Wait with matching generation. Preserve
+the original durable epoch and compare again before first use. Never
+project, trim or claim during a write. Only a still-parked token may
+rotate on Busy. Preserve one owner, original budget, prompt and engine
+fences through encoding. Cancel any unexposed token at failure. The
+client sleeps, never the server. Test a quiescent immediate wake, both
+writer orders, cancellation, expiry, advance and uncertain writes.
+
+Installed 433: with a previously connected guest down, three wakes of
+the same target at about 30, 91 and 123 seconds replaced the previous
+317 wakes. SSH returned at 75 seconds. Vitest and node:test resumed
+without a command or lease change. With the first connection already
+down, the daemon released that guest immediately, waited 60.014 seconds
+and took a spare. Both cases delivered the failure before a named wait,
+then the repair once. The absent-root rollback released both guests.
+New stable inputs ran remotely, failed and then passed.
+
+### First paired run, 435
+
+[The run on f5d84456cf](../../../../bench/results/2026-12-21-ts-f5d84456cfeb-vs-rust-f5d84456cfeb-default-AMD-EPYC/INCOMPLETE.md)
+failed at 21:57 UTC. All 24 non-stress legs passed. In the first TS
+stress leg all six broad edits timed out after 300 seconds. Five daemons
+exited on idle before measurement. No wrong verdict was seen. Rust stress
+never started. This repeats a stable TS failure, not a Rust pass or a
+waiver. The largest Rust hook took 1.43 seconds in `size-l`. Record
+pending results against their actual commits.
+
+## 463. Silent Stop leaves no idle record
+
+Use /researcher. The linked local 458 fixture twice observed a different
+failure: Stop and StopSlow silent, waiter still pending, durable turn still
+in-turn without title at release and afterwards. Cases `tr4` on instrumented
+candidate 3 and `p22green` with 460. Inspect Fast End and competing Slow or
+Idle calls. Verify the driver really dispatched a valid Stop, with the
+right registration, key, work still running and owner. Capture the Fast
+reply and commit outcome separately. Compare the exact package with
+stable on disposable Boat. Report a counterexample promptly, including
+whether 460 or 461 addresses it. Do not count unarmed trials as a pass.
+No product changes. Commit only `research/beta-7-silent-end.md`.
+
+## Candidate 4 checks
+
+432: use /reviewer. Check the exact SHA against all three verdicts, including
+459 on macOS and the two 458 schedules separately. Challenge durable
+prior, pin, deadline and cancellation on the joined implementation. Exercise
+first and prior failure on both Node versions with an installed package,
+including overlapping Stop hooks. Require a saved turn and exactly one wake.
+Check 463 and 464 separately: preserve a genuine lifecycle refusal but
+not a collision between requester reads. For 466 distinguish the stale
+holder from a same-turn duplicate at failed output. Check 467's treatment
+of the first list, dormant work and a known change against a saved ledger.
+Commit `reviews/beta-7-r4.md` only.
+
+433: use /worker. Repeat the installed SSH matrix, including admission
+before End, a first and prior failure, guest loss on both sides of binding,
+and fresh remote verdicts after rollback. Include both the sole Stop
+waiter and the stable-served case with a SessionStart waiter still holding
+the lock. After an ordinary stop with a live sibling, prove the changed
+source against the saved hash and the automatic verdict before a named
+wait. Check a previously seen failing key and a new one. Do not equate
+no reported failures with completion. Commit `research/beta-7-package-r4.md`.
+434: use /worker. Only on separate explicit dispatch under 44164.
+
+435: use /worker. The daemon changed. Use the same paired inputs, profile,
+steps and repetitions on the new SHA. Split the five cells into `ref,stress`
+and `size-l,wt-3,load-50` so Rust runs first in stress without changing the
+harness. Each cell runs once per schedule, both legs on the same machine.
+Keep both reports even if incomplete. No retry or timeout changes.
+
+### 460 first repair and 463 handoff
+
+`cdeaf1621f` joined as `7ab1a664d3`. With the original recheck, changing
+the shared consumer-generation row while preserving the waiter's own pin
+caused Poll Unavailable on both Node orders. All 53 daemon idle cases
+passed per order after repair, including six movement tests. The debug
+CLI woke once in each of four armed first and prior controls. Separate
+debug runs `tr4` and `p22green` stayed in-turn until the next batch.
+They do not prove an installed regression or a successful Stop. `fb83b165`
+owns the installed check, including the Fast response.
+
+## 464. Concurrent Slow and Fast admission
+
+**Third correction, before edits.** 263 (`37d27a9623`) serialized live
+requester binds. 311 (`9911d55c2c`) included live Admit prior comparisons.
+463 caught a stamped Fast Admit returning Busy before End while Slow
+was outstanding, with the original waiter still pending. The initial
+trace changed startup timing. Prove the race independently, not by
+attributing all silent exits to this window.
+
+One owner can cover this class. `Owner::live_requester` already serializes
+the other two reads. The early live `direct_slow` route bypasses the common
+prior comparison. Its turn snapshot is the last live engine requester
+read using `exclusive` directly. 463 and the coordinator checked the
+other sites: history, private and JS entry take different routes, and
+observation recording and lifecycle changes can write. Do not put these
+under a general wait or move a writer into the reader queue. A fourth
+correction to this mechanism requires the human.
+
+Use /worker. On candidate 3 own only daemon `service/hooks/drive/slow/admission.rs`
+and `tests/service/pin_entry.rs` (new child tests allowed). Gate the live
+Slow stamp read after bind before SQL, race Fast Admit with its Expected
+stamp and reverse the order. Reproduce Busy before product edits. Route
+only that read through the same owner. Keep RecordWait, effects and work
+outside. Require original deadlines, cancellation, stale pin and real
+mutation refusals, one durable End and a saved running key. No retry or
+new lock. Both Node orders: pin entry, Slow and `endings::slow::`. Do not
+touch 461 files. Coordinator owns joint checks and measurements.
+
+### Additional 433 controls
+
+On candidate 2, the stable-served case `r11s` had a SessionStart waiter
+still running when Stop launched its waiter. Both exited before release.
+The stable control's older waiter stayed and delivered the failure. Keep
+both waiters observable. Confirm the lock winner, admission, poll and
+vote in addition to the owed key. Do not equate this with the sole Stop
+waiter's refusal without tracing the winning waiter.
+
+For `r12` record separately whether `squeal stop` replaced the whole
+daemon or only one worktree engine while a sibling kept the process
+alive. Candidate 3 saw the latter. It delivered the failure at the next
+batch, not an idle wake. Do not infer an exception for an unchanged
+owner. Include both explicit stop cases in 398's recovery checks.
+
+### Decision on the TypeScript stress baseline
+
+On 2026-12-21 the operator chose **“Accept TS timeout only”** (45436).
+For the opt-in beta.7 only, disclose the TS control's known 300-second
+broad-edit timeout under 100% CPU on four cores with six worktrees and
+the consequent idle exits. Preserve the failed scorecard. No change to
+the harness or the release criteria for Rust, any other correctness
+failure, CI or independent review. This is separate from 40230. Measure
+Rust first in stress, and keep unmeasured legs separate from passes.
+
+### 461 first repair
+
+The four commits through `90cfe4950d` joined through `3b5cbed08a`.
+The admitted waiter now keeps the original news deadline through a Busy
+rotation. A checked-out machine can return under a same-turn write, but
+not after cancellation. All 23 focused controls passed. On each Node
+order, both attended service cases and the saved-key hook process case
+passed. The socket case proved a real guarded End saved the running key,
+the correct waiter exited 2 with exactly one failure, the other root
+remained waiting and the next batch was silent. Rust fmt and strict
+Clippy passed. This does not identify the original untraced refusal,
+cover a history-to-engine transfer or resolve the separate lifecycle
+collision in 463. Repeat on the joined package.
+
+## 465. Stopped edit on a linked remote root
+
+Use /researcher. Read [433 R2](../research/beta-7-package-r2.md#edit-while-the-native-daemon-is-stopped),
+362, 416, 032 D15 (16784, 26902) and 011 C4. In four of six tests a
+warm A stopped while B remained live. A's first edit appeared in revision
+3, but the affected test had no work queued. This is not a stable startup
+edit. 433 owns the installed R3 reproduction and ledger capture. Audit
+candidate 3 from the restored ledger through remote planning and first
+Inventory. Start at engine `tests/assembly/ignored_seed.rs`. Find the
+smallest distinguishing condition, with a focused disposable control if
+needed. Include 457 and mixed runners. Report whether the evidence proves
+owed work, where it could be lost, and a deterministic check. Do not infer
+a saved ledger from hook text or propose running every miss. Own only
+`research/beta-7-stopped-edit.md`. Send early evidence. No product edits.
+
+## 466. Handoff on a turn change
+
+Use /worker. Installed R3 `r11s`: SessionStart waiter pinned to turn 0,
+four Pending polls. A batch opened turn 1. The Stop waiter lost the lock
+at 14.307 s. Old Poll and Cancel returned Conflict, exit 0 at 14.316.
+Silent Stop saved the running key at turn 1, but only the next batch told
+the failure. No restart. Stable wakes. See 012 CC3, 011 C9, 032 D15,
+`waiter_lock/NOTES.md`, 398 and the [R2 control](../research/beta-7-package-r2.md).
+
+First correction to overlapping **client lock** admission. 461 is a
+separate refusal after winning the lock. Own CLI `hook/provider.rs` Wait
+entry and dedicated daemon `tests/hook_process/endings/claude` tests.
+Force that interleaving on R3. Send red and design before product edits.
+Consider a bounded handoff before the new request's first admission.
+Keep one lock holder and one live waiter, original clock, cancellation,
+exact pins, no following a replacement, no repeated admission or replay
+on uncertainty. Check duplicate same-turn entry, loss around output,
+departure, changed generation, expiry, prompt, sibling and linked root.
+Both Node orders: real gated failure once, stderr and exit 2, no duplicate.
+No wire, daemon or deadline changes. Ask before crossing. Coordinator
+owns joined checks and paired measurements.
+
+### 466 test and safety constraints
+
+Use the shipping CLI tests under `squeal-cli/tests/daemon/restart` instead
+of the dev provider. A held lock alone identifies neither the turn nor
+an obsolete holder. As 464 pointed out, a same-turn holder can refuse
+output and release the lock without consuming the failure. Do not retry
+that notification automatically from a losing contender. Check a third
+contender, an outstanding receipt after lock release and a further turn
+change. A non-launching check cannot use an ensure-live route.
+
+## 467. Keep the edit through a provisional listing
+
+R3 reproduced 465 without guest loss. After stop the saved revision 2
+hash matched the previous pass. Revision 3 recorded the changed source
+on start. Both runners returned. At 60 s the selected test still had
+only the stale pass, no queue, no adoption and no run. This violates
+16784. The installed probes alone do not prove which listing came first.
+
+**Before edits.** Count conservatively as the third dormant edit
+correction after `cfe40d933b` (wake evidence) and `e97409ff4e`
+(tentative listing, never execute). The planner already owns consumption:
+`publish` skips scheduling on a tentative list but clears the changes.
+Keep the proof until a list that can actually decide hit or miss. One
+owner should suffice for either bind order, repeated provisional lists
+and missed or incomplete listings. No second queue, forced wake or
+broader rule for 416. Escalate if a different mechanism needs repair.
+
+Use /worker on R3. Own engine `assembly/plan.rs` and a dedicated
+`tests/assembly/remote/routing` fixture plus its declaration. Gate the
+wait-stack bind either side of tentative Inventory acknowledgement. Use a
+saved ledger, changed source, remote keys and `lookup-only`. Send red and
+proposed edit first. Check trusted hits, unchanged and unrelated misses,
+first seed, a later edit, group and routing policy, no premature run,
+exactly one affected verdict. Audit `remote_gate`'s other clear but ask
+before crossing. Both Node orders, focused routing and seed tests, fmt,
+strict Clippy. Coordinator owns joined and installed checks and benchmark.
+
+### 464 and 465 evidence
+
+In 464, all eight gated races returned Busy on candidate 3. Routing only
+the live Slow stamp read through `live_requester` fixed them. With Node
+22.19.0 and 26.13.0 in each order, 85 Slow library tests and five Slow
+hook-process tests passed. The paired cases required one End, the saved
+running key and delivery to the original waiter. Joined `c7694c3249` and
+`dc62fccca3` through `92f3b808ba`. This does not resolve lock contention
+before the first call (466).
+
+In 465, the installed failure also occurred with a new input (key
+`254fcef64a9b63d9`) that had never run. The two observed misses cannot
+both be explained by failed adoption of an old hit. The final state does
+not prove the provisional list was acknowledged before binding. Compare
+the two orders in 467. Also control the separate `remote_gate` clear on
+a clean return to HEAD: evidence for planning is not a request to wake.
+
+### 466 and 467 repair scope after reproduction
+
+466 reproduced the lock loss in the shipping CLI on each Node order.
+The old waiter still held the lock for turn 0 while the new Stop waiter
+exited. The failure was held at the exact saved key on turn 1.
+A blind retry could speak twice after rejected output. A request file
+checked only at release can miss the gap between that check and unlock.
+Test a single notice under the original lock, only for a confirmed
+Conflict on a pending poll. No grant on ordinary process exit, uncertain
+reply or vote. Keep the marker empty. The private lock helper may manage
+notice identity, one-use consumption and cleanup. The caller owns pins,
+the entry clock and cancellation. Only the adjacent turn on the same
+live registration may qualify. Every new holder must invalidate any old
+notice before admission. No wire change or service-side wait.
+
+467 reproduced both loss sites in [465](../research/beta-7-stopped-edit.md).
+On both orders a dirty source ran when binding came first. Binding during
+or after a tentative acknowledgement lost it. A clean revert against a
+saved ledger could be lost even without listing. Keep `changed` until
+real publication. Allow `assembly/writer.rs` and `assembly/remote/mod.rs`
+to track a separate wake hint for new paths until the remote gate checks
+it. A stored path required by the planner must not start another walk on
+a quiet reconciliation. Keep the existing initial Git check, waiting and
+routing policy. No changes to baseline selection or test expectations.
+
+### 467 focused result
+
+`a1cef2de3f` joined as `8f84d89396`. In each Node order, all 81 selected
+routing, seed, owed-run and recovery cases passed, including seven new
+provisional-list cases. They cover binding before, during and after the
+write, a trusted hit, a clean revert, a first seed, an unchanged dirty
+restart, an edit after seeding and a manual group. The planner consumes
+changes on real publication. A separate flag records whether a new edit
+should wake the remote. Neither a quiet reconciliation nor an unrelated
+README edit woke it in the controls. Repeat 465 on the installed build.
+
+### 433 installed candidate 3 and 466 focused result
+
+[433 failed](../research/beta-7-package-r3.md). Besides 465's two missed
+edits, one sole Stop waiter exited before Stop finished, and both waiters
+exited on the traced overlap. No restart occurred in either case. In the
+separate explicit stop of A, B kept the service alive. Only the first
+trial had both a saved turn and a waiter through stop. Repeat with the
+registration, lock and turn evidence together. Do not classify a missing
+verdict as a delayed notification.
+
+457 reduced automatic wakes on the bound guest to three in the outage
+window. With service restored it recovered on that guest. A first connection
+failure allowed another guest after 60 seconds. In the permanent outage,
+waits gave no verdict. Stop reported cleanup failure although the provider
+received release and both taken markers were gone. In the next installed
+check record release status, lease state, sibling health and final shutdown.
+Do not infer a leak or successful cleanup from the provider call alone.
+
+466 `3653718cb2` joined as `f68d767f04`. Per Node version, five shipping
+CLI tests and nine lock tests passed. Two contenders for the next turn
+produced one wake. A same-turn contender stayed silent after rejected
+output. An obsolete contender could not consume the next turn's notice.
+Only a contended Stop may wait up to one second inside its original budget.
+A matching claimant must win the original lock. The 32-byte notice can
+remain beside a free marker until the next entry or departure.
+
+Local combined build `4cee595766` also serializes 461's synthetic Stop
+input with the existing JSON writer. The previous inline fixture matched
+the private session-log rule. No allowlist or rule changes.
+
+## Candidate 4 (2026-12-22, not a publication)
+
+`cand/0.2.0-beta.7-r4` is `4cee5957666c2bfbbbd032e31bc1d684412871ca`.
+It contains the third review, 459–461, 464, 466, 467 and the serialized
+fixture. The installed third candidate did not pass. Do not reuse its
+binary, CI or review as evidence for release.
+
+The isolated joined check ran frozen install, build and plugin comparison,
+lint, typecheck, Rust fmt and strict all-targets Clippy on the five selected
+crates. Seven policy cases passed. On **each** of Node 22.19.0 and 26.13.0,
+24 TypeScript cases passed across key format, version and staged recount.
+The paired orders each passed 251 daemon library, 26 assembly, five
+shipping waiter, eight lock, 30 invocation and 12 hook-process cases.
+The staged tree had no validating Squeal daemon. These are focused results,
+not full-suite CI.
+
+- 432 `f28e058d`: independent review against all three previous verdicts,
+  including installed local wake and interrupted-run controls.
+- 435 `83981336`: default profile, 24 steps, three repetitions, TS and
+  Rust both at the full candidate SHA above. `ref,stress` and
+  `size-l,wt-3,load-50` in separate paired runs. The earlier comparisons
+  remain attached to their own commits. Results pending.
+- Exact CI `50920591304` (manual dispatch), Rust `50920564964`, parity
+  `50920565138`, release bundles `50920565126` and private material
+  `50920565178` started. Verify the four archive and descriptor pairs
+  before sending the installed build to 432, 433 and 434.
+
+### Candidate 4 checks
+
+Release bundles `50920565126` and private material passed. The coordinator
+verified the four archives and descriptors. Only `bin/squeal` changed
+inside each package from candidate 3. Installed tests: 433 `4964000f`
+(SSH), 434 `ec977489` (isolated Proxmox under 44164). Both Ubuntu Rust
+jobs passed. macOS failed (468). Five parity jobs passed, including the
+Node 26-first daemon job. Node 22-first failed (469). No release.
+
+432 reproduced a delayed notification in the installed Linux build on
+Node 22 and Node 26. Stopping A while B kept the same service alive replaced only A's
+engine. The recorded test failed and the next batch reported it once,
+not while idle. Decision 48304 on 2026-12-22 explicitly includes this case
+for beta.7 only. The first 433 batch delivered the current failure once in
+A and never in B. No exception for an uninterrupted session.
+The first 433 check without a restart delivered one idle alert.
+
+Full CI `50920591304` passed. The first 433 upgrade and rollback control
+passed. On 434, Node 26.13.0 passed with a fresh and reused guest. On
+22.19.0 the guest started, but the remote frozen install failed twice
+before test listing. Zero runs is not a verdict. Both guests were removed.
+No further managed actions. 470 investigates outside the managed environment.
+
+## 468. Recorded store on macOS
+
+Coordinator. Approved by the operator on 2026-12-22 (48304) as a fourth test
+portability correction after 444, 454 and 459. Job `157187951118` passed
+117 CLI unit cases and failed three in `squeal-cli/src/update/active/recorded.rs`.
+432 reproduced all three on Linux with a symlink to the same temporary
+directory where all four passed directly. The real caller verifies the
+common directory first. The fixtures use the raw temporary path instead.
+
+`d0a5d957a4`: in this test module alone, resolve the temporary root before
+building any child paths, including the mismatched identity control.
+Retain the deliberate file link, identity, live and closed store, and
+no-sidecar checks. No change to production path handling, SQLite flags,
+assertions or CI. Require both temporary path variants and macOS CI.
+
+## 469. Retirement after Code submission
+
+Use /worker. Diagnose parity job `157187951464` at `4cee595766`. Read
+326 in [wave 10d](wave-10d-a.md) and its [review](../reviews/wave-10d-a.md).
+`rust/crates/squeal-daemon/tests/registration/remote_retirement.rs:83`
+timed out waiting for an active writer with zero queued jobs. The owner
+and writer both timed out at their gates. The before-submission case passed.
+
+Trace the actual queue, including jobs ahead of the gate. Compare both
+Node orders and the previous candidate. Prove a timing cut, not just a
+passing rerun. Send evidence before edits. If the test alone is at fault,
+propose the first correction to this after-submission barrier in that file
+only. Require the real Main result, accepted Code job, fence behind it,
+blocked retirement, and one matching record after release. Preserve the
+before-submission case. No relaxed assertions, timeout changes, production
+or workflow edits. Stop for a product finding. Run both cases on both
+orders and check formatting and strict Clippy. 432 challenges the plan.
+
+## 470. Remote pnpm on Node 22
+
+Use /researcher. Diagnose 434 on `4cee595766` using a disposable Boat only.
+No managed provider, credentials, live install or existing guest access.
+Read 026-22 and compare the Rust and TypeScript remote provider bootstrap
+and package installation paths. Start at `providers/bootstrap/node.rs`.
+The floor guest reported `MODULE_NOT_FOUND` for `pnpm/12.30.1/bin/pnpm.cjs`
+after Corepack announced the download. The local floor PATH had a second
+Node bin directory for pnpm, so its successful install is not a control.
+
+In separate clean homes compare official 22.19.0 and 26.13.0 with the
+fixture pin (12.30.1) and repository pin (12.15.0). Identify the resolved
+launcher, package entry point and actual runtime. Compare the same pin
+without a shim. Distinguish an upstream mismatch, unsupported input and
+Squeal selecting a broken tool. Check cold and warm outcomes without
+changing the required version. Send the first divergence, minimal
+reproduction, contract, smallest regression check and ownership proposal.
+Commit only sanitized `research/beta-7-remote-pnpm.md`. No product edits.
+
+## 471. Keep the remote pnpm selection
+
+Use /worker. Repair 470 on `4cee595766`, first correction. Read 026
+[Wave 8](../../026-tiered-and-cloud-execution/tasks/wave-8.md), 029 D2,
+032 D15, 440 and 434. The bundled Corepack writes a pnpm shim before
+setup. That shim can replace a working manager and prevents 026-22 from
+provisioning a missing one. In both `providers/bootstrap/node.rs` and
+`providers/bootstrap/node.ts`, enable Yarn only. Own those files and
+their `agent37/node.rs` and `agent37-node.test.ts` tests. No changes to
+manager selection, existing shims, caches, paths, setup, matching-version
+return, keys, builds, generated files or install retries. No guest access.
+
+Prove red then green: exact arguments, no new pnpm or pnpx, existing
+manager unchanged, Yarn, absent Corepack, setup, real frozen cold and
+warm installs with both pins in 470. Both Node versions. Check the actual
+JavaScript tree host. Require Rust and TypeScript agreement. Verify in
+a disposable build that the retained stable trees are byte-identical.
+Report any conflict before widening. The coordinator owns generated
+bundles, installed proof and paired measurements.
+
+### Scope of 471
+
+Keep the 026-22 contract: a manager on PATH wins unmodified, otherwise
+provision the project pin. In 470 the old bootstrap overwrote a working
+link and shadowed a later PATH manager. Fix the source of the extra
+executable, not the consumer. This applies to new bootstrap only. Do not
+infer ownership of any prior shim. No Rust-only exception, stable release
+change, migration, or switch to another package version. 432 challenged
+this boundary. In particular a Rust manager-only fix misses the shipping
+JavaScript install path. Verify one install attempt even on failure.
+
+### Fourth review (2026-12-22)
+
+[FAIL](../reviews/beta-7-r4.md). The reviewer passed 212 focused checks
+per Node order and observed 15 armed installed cases. Twelve woke once.
+Two worktree restarts and one process loss delivered the current failure
+once on the next batch (48304). No other delay is accepted. Require fresh
+review after 468, 469 and the managed [installation failure](../research/beta-7-managed.md).
+
+469 delayed Code selection on the third and fourth candidates, both Node
+orders. In each the gate overtook a queued complexity write. A gate signal
+alone cannot free that writer. The first after-submission test correction
+turns off unrelated complexity only there. It retains the real coverage
+producer and requires positive gate entry. The reviewer challenged the
+separate coverage path. Require queue depths zero, one and two, the real
+Main result, blocked retirement and exactly one matching coverage result.
+
+469 `2f26a77d2a` joined as `6ca17daea5`. With the delayed writer, each
+Node order now shows only gate, coverage, fence, in that order. Without
+instrumentation the two cases passed three times in each order (12/12).
+Formatting and strict Clippy passed. Exact parity CI remains required.
+
+471 is the D13 `rust-parity` row. Use one fake Corepack fixture under
+`test/contracts/remote-bootstrap/` for the same fresh and existing PATH
+cases in both implementations. The [real comparison](../research/beta-7-remote-pnpm.md)
+failed with both pins on Node 22.19.0 with the old shim. Neither changing
+pins nor retrying the dependency install fixes it. `remote.setup` still
+runs before installation. It cannot assume a newly bootstrapped pnpm in
+advance of that install, just as on Node 26. Document the boundary. Keep
+the frozen 0.1.812 builds unchanged under 440. Require a byte comparison,
+not just the same manifest version. No change to a user's existing shim.
+
+471 `13efa08688` joined as `d5f68e5e9a`. The earlier bootstrap failed the
+shared argument check and replaced the fixture's pnpm. Both Node orders
+passed 46 TypeScript and 11 Rust checks after the change. The worker
+compared the six emitted beta scripts to TypeScript and Rust. A build-time
+version guard keeps the retained 0.1.812 files byte-identical. Cold and
+warm installs through the tree host passed on both Node versions at both
+pins. A custom manager's failure propagated once, with no second install.
+This does not replace the managed check on the new package.
+
+## Candidate 5 checks
+
+Use the exact new stamp for every check. Do not carry forward a verdict
+from candidate 4. The coordinator checks build drift, full CI, Rust,
+parity, private material and all four release bundles. Decisions 40230,
+48304 and 45436 apply only as written. Report other failures immediately.
+
+- 432: use /reviewer. Check the four prior verdicts, including [candidate
+  4](../reviews/beta-7-r4.md), 468 and 469 without weakened assertions,
+  471 on the actual install path and all retained trees against 0.1.812.
+  Repeat the installed interruption, overlap and restart controls. Commit
+  only `reviews/beta-7-r5.md`.
+- 435: use /worker. Repeat the two schedules in candidate 4 at the new SHA
+  for both implementations. Report errors separately from timing. Own only
+  the new results directories and trend entries.
+- 433: use /worker. Repeat the installed SSH checks, including 457, 463,
+  465, sole and competing waiters, outage and cleanup. Commit only
+  `research/beta-7-package-r5.md`.
+- 434: use /worker. Follow 44164. Start with Node 22.19.0 and the same
+  pnpm 12.30.1 fixture as [candidate 4](../research/beta-7-managed.md).
+  Verify cleanup before Node 26.13.0. Stop if blocked. Commit only
+  `research/beta-7-managed-r5.md`.
+
+## 472. Clone Stats at startup
+
+Use /researcher. Candidate 4 `4cee595766` failed its first Rust stress leg
+before the sessions. All six starts succeeded. During concurrent settle,
+worktree 4 failed at `rust/shims/client/socket.mjs:116`. The next snapshot
+showed the same daemon and six active registrations. Decision 45436 does
+not cover this. Hold publication. The fifth candidate has the same bridge
+and listener. Keep the failed scorecard.
+
+Read 435, `bench/paired-start.mjs`, `bench/bridge.mjs`, the staged Stats
+client and the daemon's observation path. Use the preserved evidence and
+focused local fixture controls in disposable Boat to separate startup
+contention, missing or rejected reply, parsing, timeout and daemon loss.
+No benchmark rerun, harness change, larger budget, invented verdict or
+product edit. If you need a diagnostic benchmark, propose it first. No
+live daemon or provider access. Report the first proven failure, what the
+artifacts cannot show, the smallest regression check and ownership before
+proposing any change. Commit only `research/beta-7-stats.md`.
+
+## 473. Busy during serial stop
+
+Use /researcher. On candidate 3 `529546820a`, the first Rust `wt-3`
+leg finished all three sessions but failed the middle `squeal stop`.
+The three serial calls took 359, 74 and 265 ms and returned 0, 1 (Busy)
+and 0. The clone process was still present 52 seconds later. The harness
+did not reach its closed-store checks. This is a local workload, not the
+remote outage in 433. No retry or waiver. Hold publication.
+
+Read 435, `bench/paired-cell.mjs` and `bench/bridge.mjs`. Trace the CLI
+and service paths at that SHA and at `23e138a1d6`. Distinguish a refused
+read, unregister or shutdown, incomplete retirement and a legitimate
+busy owner. Separate the recorded observations from inference. Reproduce
+with focused shipping CLI or fixture tests on an isolated Boat. No live
+projects, provider, benchmark rerun, harness or product edits. Never
+repeat a mutation whose effect is unknown. Report evidence, regression
+check and proposed ownership before extending scope. Commit only sanitized
+`research/beta-7-serial-stop.md`.
+
+### Local preflight and hold (2026-12-22)
+
+`23e138a1d6adb8c8230b74ee718db4d9aeedc4d6` is a local checkpoint, not a
+published build. Six generated beta launchers changed by four lines each.
+The retained Codex, Codex runtime and Antigravity trees matched 0.1.812.
+A clean second build on Boat passed frozen install, drift, lint, typecheck,
+Rust fmt, strict Clippy for the five selected crates and CLI build. Seven
+host runtime, four startup and seven policy cases passed. All four recorded
+store tests passed with each of a direct and an aliased temp directory.
+
+Each Node order passed 65 Vitest cases (24 key, version and recount, 41
+remote) and 346 Rust cases (12 remote, 251 daemon, two retirement, 26
+assembly, five waiter, eight lock, 30 invocation, 12 hook process). No
+Squeal daemon was validating the staged tree. These focused checks do not
+replace CI, macOS or installed tests. Hold for 472 and 473. Neither is
+covered by the TypeScript stress decision. Preserve both failed legs.
+
+### Disposition of the first startup evidence
+
+[472](../research/beta-7-stats.md) confirmed that five aligned reads can
+exceed the four slots for a single clone. Across the two Node versions,
+37 of 200 simultaneous reads in groups of five got an explicit `Busy`.
+Every other reply in that control was valid. The recorded error does not
+distinguish that reply from a lost connection or a malformed response.
+Do not describe the original call as a known refusal. Serializing only
+the observer cannot exclude concurrent CLI probes. A group barrier would
+change the workload. No new retries or scoring changes under 435. Require
+a fresh startup and actual measured Rust stress, not just focused checks.
+
+[Candidate 3](../../../bench/results/2026-12-21-ts-529546820ab9-vs-rust-529546820ab9-default-AMD-EPYC/INCOMPLETE.md)
+finished 18 sessions with all 144 pushes correct. The second CLI stop
+failed, after the 420-second idle sample. Neither the successful Stop
+hooks nor the two successful CLI stops prove retirement. 473 remains open.
+
+## 474. Stop during background expiry
+
+Use /worker. Repair 473 on `23e138a1d6`. Both Node orders on this tree
+and `529546820a` reproduced serial stop exits 0/1/0 with a held sibling
+consumer cleanup. Unregister returned Busy and left the middle registration
+active. The original trace is unknown. First correction, daemon only.
+
+Start at `squeal-daemon/src/service/registry.rs` unregister admission.
+Distinguish a supervisor expiry reservation in `hooks/{expiry,fence}.rs`.
+Before mutation only, let the same active registration wait briefly for
+that reservation, outside the map lock within the original deadline.
+Revalidate identity and all fences. No other change to lifecycle exclusion,
+foreground refusal, transport, CLI, timing budgets or cleanup. No retry of
+any RPC. Check dead-root sweep behavior. Own these files, service notes
+and focused service tests. Request any crossing or contract conflict first.
+
+Require red then green: actual sibling cleanup blocks admission, release
+permits 0/0/0 with all marks and clone exit. Test deadline, foreground
+Busy, replacement, shutdown and failure. No leaked slot or identity
+transfer. Run both Node orders, fmt, strict Clippy and 473's CLI control.
+Coordinator owns `@hooks` and `@scheduler`, including `wt-3` and stress.
+
+### 474 admission boundary
+
+473 and 474 independently identified a second caller. The sweep holds
+`checkouts.lock` during `retire_nonblocking`. It sends the same Unregister
+as explicit stop. Keep fast refusal under the clone's `squeal/checkouts`
+namespace, including `--at` there. Do not infer the caller from a timeout
+or a file on disk. Elsewhere pin the active instance without marking it
+used. Wait for this expiry only, at most one second within the original
+deadline. Recheck all fences under the map lock before making any change.
+
+432: check this exception, stale pins, a second reservation, shutdown and
+failure during expiry. 435: keep normal concurrent startup and serial
+stop. Report the first Rust stress startup and `wt-3` shutdown separately,
+including stops, daemon exit and closed-store checks. No observer retry.
+
+## 475. Owner failure at offline stop
+
+Use /researcher. Check the [433 outage](../research/beta-7-package-r3.md#permanent-outage-and-teardown)
+against `4cee595766` and `23e138a1d6`. Candidate 4 repeated exit 1 for
+stop A. Both active, owner and cleanup errors zero before Unregister.
+A listed ten unknown and SSH refused. Unregister returned `failed: true`,
+`cleanupFailed: false`. B stayed active with its original registration.
+One owner failure. Stop B returned 0. Both providers released, no held
+leases, exits confirmed, edits stored and no verdict. Unlike 473, this
+request was accepted.
+
+Start at daemon `registration/mod.rs` drive and retire. Trace the remote
+error contract through owner exit and CLI reporting. Check whether a
+failed exit follows from an unreachable guest, or indicates lost work,
+unsafe reuse, broken release or a parity regression. Identify what would
+distinguish the cases in 433. Report early. Read source first. If needed,
+use focused controls on an isolated Boat only. No live access, installed
+matrix repeat, product or benchmark change. Commit only sanitized
+`research/beta-7-offline-stop.md`.
+
+### Two different stop failures (2026-12-22)
+
+[473](../research/beta-7-serial-stop.md) reproduced refusal of the middle
+Unregister at both commits on both Node versions. Even without blocking
+a writer, a single pinned request as the sibling consumer disappeared got
+Busy in all four controls. That registration stayed active. Do not infer
+the original frame or a rate from those controls. 474 owns the repair.
+
+[433 candidate 4](../research/beta-7-package-r4.md) completed 13 installed
+scenarios. Rollback, automatic recovery on the same bound guest, both
+stopped edits and all uninterrupted idle alerts worked. The worktree-only
+restart delivered once at the next batch (48304). Total SSH loss produced
+no verdict and an **accepted** A Unregister with an owner error. Both
+providers released. No held lease or surviving daemon was observed at
+exit. That is not proof of a successful stop. In candidate 5, capture
+both worktrees' stop markers before and after each stop separately from
+provider markers and registry metadata. Keep the primary teardown free
+of hooks that could restart A. Check 475 before drawing conclusions.
+
+### 474 focused result
+
+Staged `ad0b822e32` from `dedd31ca42` on `23e138a1d6`. Both Node orders
+reproduced the direct refusal before the change. Each passed all eight
+new admission cases and eleven related cases with the repair. The direct
+request succeeded once. The CLI controls returned 0/0/0 with three stop
+marks and a free lifetime lock, including one middle request sent during
+observed sibling cleanup on each Node version. Calls outside the window
+are not evidence for the overlap. No RPC retries. Formatting, strict
+Clippy and the CLI build passed. No Squeal daemon was validating the
+staged tree. Require the joined checks and measured `wt-3` at the new
+stamp. The separate offline stop in 475 is still open.
+
+### 475 parity blocker
+
+With both runner processes gone and a new edit, stable `ace84ed8f3`
+returned 0 and left its stop mark. `23e138a1d6` returned 1 without a mark
+on both Node versions. The first runner observed loss on the edit. The
+second still held a channel with an earlier child exit. Its close passed
+that error into retirement. This fixture explains a way to get the 433
+symptoms, not the exact unrecorded cause in that installed run. Hold the
+stamp for 476. Do not mask an error raised during shutdown.
+
+## 476. Close after observed runner loss
+
+Use /worker. Repair 475 on `ad0b822e32`. First correction. Under permanent
+loss, an already lost runner left in a mixed inventory can make an otherwise
+successful stop exit 1 without a mark. Never infer loss of every runner
+from a single unavailable lane. Keep D15 and the [433 controls](../research/beta-7-package-r4.md).
+
+Start in `squeal-remote/src/lane/sleep.rs` at shutdown. Distinguish prior
+loss from a new failure during close. Preserve actual teardown, reaping,
+deadlines, joins, local errors, release and lifecycle fences. No broad
+error suppression, invented close reply, retries, CLI change or change to
+outage recovery. Own the narrow remote teardown path, notes and focused
+remote tests only. Send the proposed distinction and crossings first.
+
+Require red then green: mixed and single runner, untouched and edited,
+stop once, actual exit and mark, no verdict, all releases, no live lease
+or owner. Preserve genuine failures at close and no proof of cleanup on
+timeout. Run 475 controls, both Node orders, fmt and strict Clippy. Parent
+owns 433, 434 and 435 including paired hooks and scheduler cells.
+
+Check `connect/{pump,exit,channel}.rs` for proof of prior child exit.
+Channel loss alone is not that proof. Do not parse messages or infer that
+a guest is gone. Keep direct host close and shared-client contracts.
+Check a rejected Close, loss on Close, timeouts and a local cleanup error.
+Do not change provider failure policy or interpret a log as a release.
+
+### 475 challenge to 476
+
+[The control](../research/beta-7-offline-stop.md) also distinguishes a
+rejected Close and a child exiting only on Close. Both must still fail.
+A stalled loss callback can leave the original error visible after the
+wait for completion times out. Require independent confirmation that the
+same pump finished, not equality of two errors or a disconnected channel.
+432 checks this boundary. In 433 also check legacy `daemon-stopped` marks,
+provider exit codes and retained edits. A release request alone is not
+evidence of success. Keep the failed runs and the uncertain attribution.
+
+### 435 candidate 2: startup is not the broad edit
+
+[The second pair](../../../../bench/results/2026-12-22-ts-112085c2a870-vs-rust-112085c2a870-default-AMD-EPYC/INCOMPLETE.md)
+finished after the third. Both legs used `112085c2a870`. All 24 cells
+outside stress completed with no wrong verdict or missed delivery. TS
+and Rust scored 92/90 on ref, 63/86 on size-l, 86/92 on wt-3 and 78/90
+on load-50. Rust PostToolBatch p95 on size-l was 872 ms against 240 ms.
+No paired median dropped by 15 points.
+
+The stress scorecard **failed**. Only the TS main worktree had started.
+The 600-second startup checkpoint exited 3 without a verdict. Of 500
+files, 200 finished, 200 were running and 100 were queued. Publication
+came at 137 seconds and the first result at 404. The samples show work
+continuing under load. They do not prove completion or isolate the cost
+of a code change. No Rust stress leg ran. This is not the six-worktree
+300-second broad edit in 45436. No new exception. Check startup in each
+leg on the fifth candidate, without changing deadlines or rerunning the
+failed schedule. Report it separately from edits and teardown.
+
+### 476 focused result
+
+Staged `af03e530a8` from `b68f658a16` on `ad0b822e32`. The [476
+report](../research/beta-7-retire-exited-runner.md) stays with the 433
+and 475 evidence. Both Node orders passed 29 focused checks each. In
+18 fixed CLI cases, a confirmed earlier idle exit no longer prevented a
+stop mark. Rejection or loss during Close still failed without a mark.
+The two deliberate provider failures still returned 7 while stop returned
+0. Check actual provider exits in 433. Do not infer success from the mark.
+No Squeal verdict for Rust. Require joined checks and new installed proof.
+
+### Candidate 5 dispatch (2026-12-22)
+
+`cand/0.2.0-beta.7-r5` is `af03e530a81309ec097472d2398f80ad228f7e0d`.
+The candidate includes the fourth verdict, 468, 469, 471 and its launchers,
+474 and 476. No main, tag or installation change.
+
+The joined Boat build passed frozen install, plugin rebuild with no drift,
+retained tree comparison, lint, typecheck, shell syntax, Rust formatting
+and strict all-targets Clippy on the five selected crates. On each Node
+order, 65 Vitest cases and 394 Rust cases passed, including the 19 stop
+admission and 29 runner retirement checks. Another 26 Rust checks passed,
+including the real and aliased temporary directories. The staged tree had
+no validating Squeal daemon. The sandbox was deleted.
+
+- 432 `e65f2dd1` checks the exact stamp against the previous verdicts and
+  the new repairs. Installed proof awaits verified archives.
+- 435 `fbb1cc3e` uses the full SHA above for both TS and Rust. Default
+  profile, 24 steps, three repetitions, separate paired `ref,stress` and
+  `size-l,wt-3,load-50` schedules. Results pending.
+- CI `50940606659`, Rust `50940606657`, Rust parity `50940606642`, private
+  material `50940606782` and release bundles `50940606851` started on the
+  exact stamp. Verify all four archive and descriptor pairs before 433
+  and 434. No earlier installed run substitutes for this build.
+
+### Candidate 5 installed inputs
+
+Private material `50940606782` and release bundles `50940606851` passed.
+The coordinator checked the workflow commit and branch, all four jobs,
+all four descriptors, archive contents and the installer version. Compared
+with candidate 4, only `bin/squeal` changed inside each payload. The
+standalone runner host and installer matched. Linux x64 SHA-256:
+
+- Archive `c9b5c029870a7c0e4b076c354fff2b5528c364532a8f5f821d5663244b92228c`
+- Binary `edd26f0fab1a35fafb600ca00d0d09eaa27cd64254b5ab539e850b206a9bedb7`
+- Runner host `ac1fd469510ab03e55109e90eb4f2c8f4f488ec23162e78d52889ee6390a2f58`
+
+432 received those inputs. 433 `a37d6123` repeats the installed matrix,
+including offline retirement. 434 `26e1a204` checks fresh and reused
+managed execution under 44164, Node 22 first. Results pending.
+
+### Candidate 5 Rust failure
+
+Rust `50940606657` passed both Ubuntu jobs. On macOS, job `157255455927`
+passed all four cases from 468, then reached CLI integration: 341 passed,
+nine failed, three ignored. Publication blocked. No automatic retry of
+CI or further portability correction under 48304. First determine which
+failures have the same cause. Research only. Use `af03e530a8` and the
+failed job, not the coordinator's source tree. No edits to that checkout,
+workflow, product or shipped tests. Use only disposable, isolated Boat
+fixtures for any focused controls. No full-suite run or managed access.
+
+## 477. Named status on macOS
+
+Use /researcher. Own only `research/beta-7-macos-status.md`. Inspect
+`squeal-cli/tests/status_wait` and the real client and endpoint path.
+All three boundary and three movement failures show empty calls and
+`no-daemon`. The pace failure instead showed `timeout`, running. Check
+relay routing, aliases, pipe and path limits, startup, polling budget
+and the release barrier. Compare the exact test inputs with prior
+results. Exercise focused real and aliased temporary directories in a
+disposable fixture. Distinguish a missing relay from an actual bad
+verdict. Identify the smallest discriminating checks and proposed seam
+without loosening time or call assertions. Send early evidence and label
+what Linux cannot establish. 478 owns the update failures.
+
+## 478. Removed-root update on macOS
+
+Use /researcher. Own only `research/beta-7-macos-update.md`. Inspect
+`squeal-cli/tests/update/{removed,mod}.rs`. One test reached a prompt
+and started a third root. The other saw no daemon at a named wait.
+Identify the command and phase, including whether the CLI is native or
+TypeScript. Compare fixture input, actual roots and retained state, PTY,
+platform tools and process lifetimes. Use focused disposable controls
+including the alias case as relevant. Distinguish a real update defect
+from a failing test setup. No host install or live daemon. Keep refusal,
+retirement and post-switch checks. Report early with proposed seam,
+evidence and limits. 477 owns `status_wait`.
+
+### Candidate 5 floor and CI failures
+
+On `af03e530a8`, parity `50940606642` passed all six jobs. Full CI
+`50940606659` failed on Node 22 shard 4 and its summary. The other five
+shards and Nodes 24 and 26 passed. Job `157255457401` repeated 462:
+5,021 ms at `staged.test.ts:157` and an unhandled rejection in
+`countMissing` at `BEGIN IMMEDIATE` on a closed database. No state mismatch
+reported. The code, store, test/code, Vitest config and lockfile still
+match stable. Neither that nor a focused pass establishes the cause.
+
+434 on Node 22.19.0 got past the fresh install. All seven files were
+current with the expected failure, and complexity was 25. After 105 s
+there was no lint state. The provider reported a config load error. No
+second edit or Node 26 trial. Both stops returned 0 and the guest was
+removed. Hold managed trials. Both investigations below use the exact
+candidate in disposable Boat only. Diagnosis, not repair. No CI retry.
+
+## 479. ESLint on the managed floor
+
+Use /researcher. Own only `research/beta-7-floor-lint.md`. Use 434's
+sanitized fixture inputs and actual packaged lint provider. Locate the
+throw behind `eslint.config.mjs does not load: Cannot convert undefined or
+null to object`. Distinguish ordinary ESLint, observed config loading,
+project and provider dependency resolution, and host versus remote Node.
+Compare the same lock and edits on both Nodes, with a direct CLI control
+and an instrumented disposable copy if needed. Keep the fixture's managed
+tests out of the run. Check the relationship to 439 and 471. Report a
+minimal reproducer, limits and a proposed check. No real provider access.
+
+## 480. Recount and store lifetime
+
+Use /researcher. Own only `research/beta-7-recount.md`. Follow 462.
+Compare the two failed jobs and the exact `test/code/pass/staged.test.ts`
+inputs. Trace the reader, writer, switch, test timeout, store teardown and
+rejection in a disposable copy under representative contention. Separate
+observations from induced failures. Distinguish work that grows with the
+fixture from timing, a reader race or a product error. Include both Nodes,
+the recording path if relevant and the smallest discriminating test.
+Retain all assertions about old and new states and coverage removal. No
+timeout change, skipped observation or swallowed rejection.
+
+### Candidate 5 macOS diagnosis
+
+The four 468 controls passed. Decision 48304 covered that fixture only.
+These findings require a new decision before another test portability
+correction. Keep all checks and require real macOS CI on the next stamp.
+
+- [477](../research/beta-7-macos-status.md): inherited nonblocking mode
+  reproduced the six empty relay timelines. Make the accepted stream
+  blocking, not the listener. The seventh failure used no relay. Its
+  primer does not prove that the runner reached the gate. Measure entry,
+  release, consumption and publication of the exact key outside the watched
+  tree. Preserve the 1,950 ms release, 2,500 ms wait and 3 s outer bound.
+- [478](../research/beta-7-macos-update.md): the restored TypeScript
+  daemon needs the real Darwin watcher. Make just the pinned watcher
+  resolvable from the checkout bundle, not a root development install.
+  The other failure fits losing the last terminal read. Keep terminal
+  input and the prompt barrier. Capture child stderr and exit separately,
+  require the exact refusal and verify the roots and launcher did not change.
+
+These are proposals, not evidence that the CLI would have returned a
+correct result. A new missed verdict, different refusal or missing
+registration needs its own diagnosis. [434](../research/beta-7-managed-r5.md)
+remains blocked independently of these checks.
+
+## 481. Bound the rename fixture
+
+Coordinator. First correction to the staged recount fixture after 462 and
+480. The 5 s limit fired before staging. Teardown closed the reader and
+writer before the pending count could finish. Preserve the limit and the
+[021-38 turn distinction](../../021-remote-store-and-execution/tasks/021-38-notes.md#decisions-the-spec-did-not-settle).
+In `test/code/pass/staged.test.ts`, use four distinct blobs for the rename
+case only. `countMissing` reads by blob. Staging still visits all 128 paths.
+Keep both reads every turn, both OLD and NEW observations, the coverage
+removal before the switch, the final exact set and the other four cases
+unchanged. Check the exact file against the recorded controls on both
+Nodes under contention. Require the next exact candidate to pass CI.
+This is not a macOS portability repair or a change to any shipped code.
+
+### 479 disposition
+
+[The floor failure](../research/beta-7-floor-lint.md) also occurs in the
+0.1.812 TypeScript provider. On Node 22.19.0, ESLint 9.39.1 accesses a
+missing `require.cache` before importing the config. Both versions use
+the local Node for lint. Remote pnpm and the guest did not cause this
+reproduction. A different loader can produce a different finding under
+the same v6 key. No loader, key or observation change in this repair.
+
+The repository's ESLint 9.39.5 and 10.13.0 controls produced the correct
+finding on both Nodes. They are separate fixtures. They do not turn the
+failed 434 run into a pass. A managed positive control on a new build
+would need to keep the 9.39.1 failure and its limits visible.
+
+### 481 local check
+
+`04180ed92b` differs from the contended control only by a comment and a
+formatter line break. Both deliberately late removal and temporary stale
+coverage after adoption still fail the test. On a fresh disposable Boat,
+`pnpm install --frozen-lockfile`, lint (three unrelated warnings and two
+infos) and typecheck passed. `pnpm exec vitest run test/code/pass/staged.test.ts
+--reporter=verbose` passed 5/5 on 22.19.0 and 5/5 on 26.13.0. The rename
+case took 78 and 79 ms. Sandbox deletion completed. The separate release
+worktree had no Squeal daemon. No full CI result for this local commit.
+
+## 482. Cold SessionStart without registration
+
+Use /researcher. Own only `research/beta-7-cold-registration.md`. On
+`af03e530a8` the installed 433 driver traced A and descendants before
+SessionStart. Three cold starts (`r11np`, `r12`, Fast) returned 0 and
+empty in about 2 s without an active A at the gate. The driver accepted
+still-starting as listed. The untraced `r11n` and warm `r11s` worked.
+Read D16, 356, 370 and 455. Find the first distinguishing event through
+startup, intent acknowledgement, deadline, registration and first edit.
+Compare fresh untraced and traced controls with a positive readiness
+check and no manual startup. Use the same verified installed package on
+disposable Boat only. No managed provider, host changes, live accounts,
+full suite or product change. No need to repeat 433's delivery matrix.
+Capture only sanitized times, outcomes and identity continuity. Report
+any missed work after a timely handoff at once. Distinguish missing
+proof from a product loss. No budget or eligibility changes.
+
+### Candidate 5 disposition
+
+[FAIL](../reviews/beta-7-r5.md) on `af03e530a81309ec097472d2398f80ad228f7e0d`.
+Do not publish. The review `aa752d795a` is in the parent and the local
+repair branch (`2587570c8b`). B1 requires the real Darwin watcher, B2 a
+working blocking relay stream. The other two macOS failures still need
+separate evidence. Keep all four conditions in the next macOS gate.
+No fifth test portability repair under approval 48304.
+
+[480](../research/beta-7-recount.md) reproduces the separate suite
+failure under contention before the coverage change. 481 is local only.
+[479](../research/beta-7-floor-lint.md) explains why local lint can fail on
+both stable and native even when the managed install works. Preserve both
+gates. 482 checks cold registration. Its input differs from the review's
+two pre-edit waiter exits: those roots were already registered. Keep
+433 and paired measurements open. No new candidate pushed.
+
+### 472 recurrence on candidate 5
+
+435 on `af03e530a8`, first Rust stress leg: wt0 settled 500/500 in
+94.90 s. Six starts completed, but peer index 4 in concurrent settle
+again reported `missing or invalid clone Stats` at `clone-socket.mjs:116`.
+All six stops returned 0, the owner and children exited, and all three
+integrity checks passed. No Rust sessions or TypeScript stress leg. All
+six ref legs returned 0. Keep the failed scorecard. This is not 45436.
+
+The bridge, socket shim and daemon socket sources match candidate 4.
+[472](../research/beta-7-stats.md) and [432](../reviews/beta-7-r5.md#472474-admission-versus-disappearance)
+show that five concurrent observers can receive Busy from the four-slot
+listener. Neither failed benchmark retained the reply. Never turn an
+unknown reply into Busy. Hold harness changes and any new measurement
+until the operator decides. Do not retry the failed run.
+
+### 482 disposition
+
+[Eight ready starts](../research/beta-7-cold-registration.md) ran the
+first edit at the right key, including all four acknowledged handoffs.
+One traced start exited in 279 ms before any observed launch. Neither
+that exit nor the three earlier long exits has an established cause.
+Require the exact active registration, ready observation and listed title
+key before testing delivery. Neither exit 0 nor absence of a particular
+status message proves readiness. Retain the failed setups.
+
+## 483. Joining a live clone before an outage
+
+Use /researcher. Own only `research/beta-7-sibling-start.md`. In 433 on
+`af03e530a8`, A was active. B's untraced attended SessionStart exited 0
+empty in 94 ms. Status showed no B before loss. All guests were down
+286 ms after that exit. B's edit, without Before, preceded registration
+by 1,057 ms. PostToolBatch saw revision 0 with the edited hash. The
+successful offline stops do not prove B was watching at the write.
+
+Read 482, D15, D16 and 011 C9. Check the installed hook table, session
+routing, concurrent waiter and registration when joining a healthy clone.
+Use fresh isolated fixtures on one disposable Boat with the verified
+package. No outage or 433 matrix repeat. Check actual registration before
+editing, compare normal first edits with and without Before where applicable.
+Separate the host's obligations, initial lookup-only baseline and eligible
+miss. Compare stable if needed. Report any reproducible divergence or
+lost edit immediately. No product, deadline, provider or access changes.
+
+### 483 interim evidence
+
+[Partial controls](../research/beta-7-sibling-start.md) distinguish the
+first saved hash from daemon admission. In the 433 outage only the store
+was checked before loss. The actual admission time is unknown. The
+researcher stopped before completing the comparison. Keep the row open.
+
+### 433 installed result on candidate 5
+
+[Partial matrix](../research/beta-7-package-r5.md), Linux x64 Node
+26.13.0. The stable waiter blocked upgrade until SessionEnd. Upgrade,
+remote mixed results, rollback with a removed linked root and new stable
+results all worked. Both stopped edits ran automatically. After binding,
+recovery used the same guest. Before binding, a replacement followed the
+rest period. During permanent loss the waits returned 3. Both stops
+returned 0, left their own marks and freed both locks. Only A had a
+bound guest. Its release returned 0. No result or lease was fabricated.
+
+The sole and overlapping Stop cases each woke once. In the separate warm
+A restart, the daemon kept serving B. A stored the current failure and
+reported it once at the first subsequent tool batch, within 48304. The
+warm prior case did not establish admission before Fast End. [432](../reviews/beta-7-r5.md)
+observed that order locally for first and prior failures on both Node
+versions. This is not a remote ordering proof. Three traced cold setups
+failed before the required running key. Retain them and the [482](../research/beta-7-cold-registration.md)
+controls separately. The offline sibling's initial admission is unknown
+([483](../research/beta-7-sibling-start.md)). No release clearance.
+
+### 435 final measurements on candidate 4
+
+[Six reference legs passed](../../../bench/results/2026-12-21-ts-4cee5957666c-vs-rust-4cee5957666c-default-AMD-EPYC/INCOMPLETE.md).
+The first Rust stress leg failed before any stress edits. Five stress
+legs never started. On the [separate scheduler machine](../../../bench/results/2026-12-22-ts-4cee5957666c-vs-rust-4cee5957666c-default-AMD-EPYC/RESULT.md)
+all 18 legs passed. The 30 sessions delivered all 240 expected break and
+fix notifications. Scores (TS to Rust): `size-l` 59 to 84, `wt-3` 75 to
+91, `load-50` 87 to 92. Rust status was faster, but PostToolBatch p95
+was slower in all three cells. The longest Rust hook took 1,817 ms.
+No 15-point score drop. This does not resolve 472 or measure candidate 5.
+
+### 435 final measurements on candidate 5
+
+[Six reference legs passed](../../../bench/results/2026-12-22-ts-af03e530a813-vs-rust-af03e530a813-default-AMD-EPYC/INCOMPLETE.md).
+The first Rust stress leg failed at startup. No Rust stress session or
+TypeScript stress leg ran. The failure lacks a recorded reply. It cannot
+be classified as Busy or exempted under 45436.
+
+[All 18 scheduler legs passed](../../../bench/results/2026-12-22-ts-af03e530a813-vs-rust-af03e530a813-default-AMD-EPYC-2/RESULTS.md).
+All 30 broad edits settled current. All 240 break and recovery pushes
+arrived. The nine Rust `wt-3` stops returned 0. Each repetition recorded
+closure, an empty last sample, clean integrity checks and an offline
+impact result covering 500 files. This is not proof of overlap with 474.
+
+Scores (TS to Rust): `size-l` 65 to 85, `wt-3` 75 to 91, `load-50` 80
+to 90. No 15-point score drop. PostToolBatch p95 rose from 237 to 1,073 ms
+in `size-l`, 166 to 561 ms in `wt-3` and 224 to 458 ms in `load-50`.
+No hook exceeded 2 s. Keep the failed stress result separate. The two
+schedules used independent builds and machines. No rerun or release.
+
+## Candidate 6 checks
+
+2026-12-22, decisions 54157 and 54390. One further test portability
+round (fifth, 484–485), not another product repair. Stage on `2587570c8b`
+(candidate 5 plus 481 and its independent review). No change to shipping
+code, deadlines, test expectations or measured work. First correction to
+the settle observer (486). Require real macOS CI. Neither failed stress
+run captured its frame. Neither is reclassified or rerun.
+
+Repeat the candidate 5 gates on the new exact commit. Use `-r6` instead
+of `-r5` in the review and evidence filenames. Verify all payloads against
+candidate 5. Require a fresh independent 432 verdict covering all five
+reviews and these changes. Require full CI, Rust, parity, private scan and
+bundles. Run 435 with the **new harness** and matching source on both legs;
+report every Busy separately, including on failure. Retain the controls
+and failed scorecards. For 433 require positive remote lists and active
+registrations, not a startup line. Distinguish cold registration, waiter
+admission and actual delivery. Recheck offline stop, switch and rollback.
+
+434: decision 54157 permits a separate managed fixture with ESLint **9.39.5**.
+Keep pnpm 12.30.1, the 44164 isolation and cleanup limits, and every other
+candidate 5 requirement. Pin and verify the actual installed version.
+Run Node 22.19.0 first, then 26.13.0 only after complete cleanup. Require
+actual lint findings and recovery alongside tests and complexity. Disclose
+[the 9.39.1 failure](../research/beta-7-floor-lint.md) on the floor even
+if this succeeds. No loader, provider identity or key changes.
+
+## 484. Status relay and last-second publication
+
+Use /worker. Repair only `rust/crates/squeal-cli/tests/status_wait/`.
+Read D2, D15, [477](../research/beta-7-macos-status.md) and [B2](../reviews/beta-7-r5.md).
+Make accepted streams blocking before cloning, not the listener. Preserve
+shutdown and report the first error. Prove real requests and replies at
+all six cuts, including with inherited nonblocking mode. Keep the movement
+and freshness assertions.
+
+Separately, for the direct pace case prove body entry before starting the
+timed wait. Record release and consumption outside the watched tree and
+bracket publication of the exact new key with read-only evidence through
+child exit. Keep the primer, direct CLI, 1950 ms release, 2500 ms wait,
+settled pass, 3 s cap and late-result negative. Distinguish an uncertain
+bracket from late publication and a missed read. No production probes,
+retries or timer relaxation. Run focused status controls on both Nodes.
+Report any product failure instead of adjusting around it.
+
+## 485. Darwin rollback and inventory refusal
+
+Use /worker. Repair only `.github/workflows/rust.yml` and
+`rust/crates/squeal-cli/tests/update/removed.rs`. Read D2, D15,
+[478](../research/beta-7-macos-update.md) and [B1](../reviews/beta-7-r5.md).
+In the macOS job supply only the pinned watcher to the checkout CLI from
+an isolated frozen production install without scripts. Prove native import
+and subscription there before Cargo tests. No root install, tsx, added
+permissions, cache dependency, manifest or lock edits. Require prerequisites
+including Python PTY and Node. Prove no other guarded packer tests activate.
+
+Keep terminal stdin. Read stderr through the prompt and EOF independently,
+distinguish wrapper failure from child exit, and require the exact refusal
+and preserved inventory and launcher after the third registration. Retain
+bounds, unreadable-root refusal, replacement protection, WAL checks,
+restored TS pass and cleanup. Exercise the isolated install and removed
+suite on both Nodes. Check workflow syntax. Linux does not certify Darwin.
+
+## 486. One pinned settle observation
+
+Use /worker. Repair only `bench/bridge.mjs`, `bench/paired-start.mjs`,
+focused helpers under `bench/`, `bench/README.md` and `test/bench/`.
+Read D9, D15, [472](../research/beta-7-stats.md) and [432](../reviews/beta-7-r5.md).
+Use the unchanged staged socket client's `exchange` and `liveEndpoint`.
+Only a Rust settle poll's passive tag 7 observation, already server-pinned,
+may read once more after exactly `[1,pinnedServer,false,0]` on matching
+Ready. Record the refusal separately even on failure. Same endpoint,
+clone, version and pins. Share original wall and monotonic 5 s deadlines
+and remaining 300 s settle budget. Revalidate owner and every registration.
+No replay of CLI, hooks, votes or workload. All other reads stay strict.
+
+Prove five synchronized completions with a deterministic socket fixture,
+CLI and frame counts, valid recovery, cleanup and rejection on second Busy,
+bootstrap, malformed or missing response, other refusal, mismatched pin,
+changed sibling, owner error and expiry. Both Nodes, including staged
+import. No shim, daemon, scoring, workload or results edits. No benchmark.
+
+## 487. Candidate 6 early challenge
+
+Use /researcher. Independently challenge 484–486 against D2, D9, D15,
+477–479, 472 and the fifth review. Find the smallest counterexample and
+check for false success or altered workload: deadline or registration
+movement, indistinguishable Busy, staged imports, macOS resolution,
+accidental test activation, refusal evidence and pace. Distinguish parity
+issues from fixture gaps. Send actionable cases early. Read-only analysis,
+no experiments or verdict. Commit only `research/beta-7-r6-challenge.md`.
+
+### 487 disposition
+
+[Static challenge](../research/beta-7-r6-challenge.md), not a review.
+All three owners received the cases before integration.
+
+- 484: require a real changed proof forwarded, not a queued rule. Check
+  that the late control actually reaches the delayed status call. A client
+  can cancel its last request. Do not treat a lost relay as a timeout
+  proof. Use the same body-entry barrier before the boundary clock if
+  needed. Bound publication by negative start and positive finish, never
+  report a read error as a negative or child exit as a read timestamp.
+- 485: verify the checkout CLI can subscribe and unsubscribe. The watcher
+  enables five `status_at` TypeScript comparisons on Darwin. Keep those
+  comparisons, not a full root install. Require separate child and wrapper
+  outcomes and real registration identities in addition to the display.
+- 486: check sibling pins after the read, reject duplicates and missing
+  counters, and stop further observations on sibling failure. Test the
+  remaining deadline after CLI and imports and retain refusals. Run 435
+  from the exact candidate checkout: the harness is copied from disk.
+
+### 484 timeout evidence
+
+The new entry barrier did not guarantee a plain `Status` on the negative
+control. On Node 22 the relay returned Stats and forwarded two Refresh
+requests. Both expired before the 1800 ms gate opened. A full local
+refresh can wait on that very test (`registration/drive.rs:297–323`,
+`registration/NOTES.md`, “Fresh through settlement”). Requiring a plain
+reply in that trial would test a call the CLI need not make.
+
+Keep the original local fixtures and all assertions. Require a real Stats
+reply and a forwarded Refresh, distinguish deadline expiry from a relay
+error, and report when no plain call occurred. Require completed fresh
+proof for a verdict. Prove an answered delayed plain call on timeout in
+the separate all-moving control. No remote substitute or product change.
+
+### 486 focused result
+
+First settle observer repair `48f12d2a86`, staged locally. The unmodified
+flat client reproduced the error on both Nodes. In the repaired harness
+53/53 focused tests passed on each Node, including 34 real socket controls.
+Five aligned CLI calls needed six observations with one Busy. Replacing
+one sibling during the second read failed. Bootstrap refusal, second Busy,
+deadlines, malformed frames, incomplete evidence and sibling cancellation
+remain failures. Record `cell.json` `startup[i].statsBusy` for each Rust
+settle, including failures. No shipping shim changes. No score inferred.
+
+### 484 and 485 focused results
+
+Fifth portability correction, decision 54157. Local `14073f2a77`
+includes 481, review 5, 486 and both test changes. No shipping source,
+plugin, installer, dependency or lock changes from `af03e530a8`.
+
+- 484 `6de1f06a08`: forcing nonblocking inheritance reproduced six failures
+  on Linux. The primer did not prove body entry. With the barrier, the
+  direct new-key pass appeared in 2016–2021 ms on Node 22.19.0 and
+  2034–2039 ms on 26.13.0. Each ran 13 pacing units and 16 focused
+  integrations. After adding a bounded drain outside the child timer,
+  7/7 relay checks passed on each. The late control expired in Refresh,
+  not plain Status. Movement controls observed the delayed call and flip.
+- 485 `6dc4d96f18`: the isolated installation supplied watcher 2.6.0
+  without tsx. Both Linux Nodes subscribed and unsubscribed, passed
+  32/32 removed-root and live status cases, then 3/3 removed-root and
+  the lost-terminal-tail control with the final prompt and PID checks.
+  The refusal retained all five labels and each registration. Actionlint
+  and shell syntax passed. Require the five additional TypeScript
+  comparisons on Darwin. No macOS result inferred.
+
+Both owners checked formatting and strict Clippy. Squeal's remote was
+not validating these paths. Combined checks and all exact-SHA gates remain.
+
+### Candidate 6 dispatch (2026-12-22)
+
+Pushed only `cand/0.2.0-beta.7-r6`, commit
+`14073f2a774674e88078ece649fa5de3106d4b91`. The joined Boat build passed
+frozen install, plugin rebuild without drift, retained tree comparison,
+lint, typecheck, shell syntax, Rust formatting and strict Clippy for the
+five selected crates. Per Node order: 127 Vitest and 415 Rust cases,
+including 21 portable CLI controls. Another 26 Rust checks passed.
+No staged Squeal daemon was validating. Boat deletion confirmed.
+
+- 432 `67755a37`: independent verdict on this exact commit, including
+  the five previous reviews and the [487 challenge](../research/beta-7-r6-challenge.md).
+- 435 `d5cf6ad8`: both legs and the harness at that commit, 24 steps,
+  three repetitions, default `ref,stress` and `size-l,wt-3,load-50`.
+- CI `51008485955`, Rust `51008485952`, Rust parity `51008485939`,
+  private material `51008486011` and release bundles `51008485918` started.
+  Verify all four bundle pairs before installed checks. No publication.
+
+### Candidate 6 installed checks
+
+Private scan `51008486011` and all four bundle jobs `51008485918` passed.
+Verified each platform, version, tag, commit, archive and descriptor. The
+installer matches candidate 5. All four manifests match after removing
+only the commit field, including file hashes, sizes and modes. Linux x64
+archive SHA-256: `aec667894fad1dde8b934a0a4b424391a0b89fd17dce81d8d81a03ffb4851ae3`.
+The reviewer has the verified paths. Repeat the installed checks rather
+than carrying over candidate 5's incomplete results.
+
+- 433 `ff6f3a1c`: full disposable OpenSSH matrix. Confirm both registrations
+  before loss. Report cold setup misses and admission order separately.
+- 434 `962a35ad`: separate 9.39.5 fixture on one isolated Proxmox guest
+  at a time. Verify cleanup on 22.19.0 before starting 26.13.0.
+
+### Candidate 6 macOS result
+
+Rust `51008485952` passed both Ubuntu jobs. On macOS `157478533203`
+the native watcher preflight, 29 live status-at cases and all three
+removed-root controls passed. CLI integration: 349 passed, three ignored,
+three failed. All three are named waits. The relay now has real traffic.
+No automatic CI retry, portability change or publication under 54157.
+
+- Direct, 2500 ms: the new key was present by 2372.56 ms from body entry,
+  after spawn at 0.51 ms. The CLI reported timeout at 2525 ms. Last read
+  not observed. This was not a late publication.
+- Boundary, 2500 ms: the first Refresh expired. The next one returned at
+  2377 ms. Checkpoints at 2418 and 2427 ms differed: pending then pass.
+  No completed plain Status. Timeout rather than a verdict on a moved cut.
+- Movement, 900 ms: the first Refresh took 706 ms. The proof moved at
+  766 ms. A plain Status opened at 833 ms and expired. No relay fault.
+
+## 488. Named status after publication
+
+Use /researcher. Own only `research/beta-7-status-deadline.md`. Read
+477, 484, 011 C6 and 032 D2/D15. Trace `squeal-cli/src/status_wait/`
+and the local refresh owner on `14073f2a77`, not the parent. Reconstruct
+the three failed cases and distinguish scheduled sleeps, scheduler
+slip, refreshing a held local test, plain call cost and proof movement.
+Does a real wait leave a usable pass unspent? Can this be shown without
+late publication, an invalid cut, or simulated delay on the only read?
+Use deterministic budget examples and focused disposable Boat controls
+if needed. Compare the contract and earlier pacing repairs, identify the
+smallest discriminating check and one owner for any proposed correction.
+No assumption Linux reproduces Darwin. No retries of CI, weakening tests,
+product changes, managed access or new candidate. Report evidence early.
+
+### Candidate 6 CI and managed results
+
+CI `51008485955` passed all six Node 22 shards, including 4/6, the Node
+24 and 26 jobs, CI result and both results jobs. The version bump, nightly
+and prior proof jobs were skipped. Parity `51008485939` passed six jobs.
+The separate Rust workflow remains red on macOS.
+
+[434](../research/beta-7-managed-r6.md) passed on 22.19.0 and 26.13.0.
+On each Node, both the cold root and the queued sibling on the same guest
+produced one failure and one recovery before any named wait. Each root
+ended with seven current test files. The local lint provider recorded
+9.39.5 and `no-unused-vars`, then a clean result. Complexity fell from 25
+to 1. The runtime assertion changed only its expected literal on the
+second Node. The lock stayed identical. Both guests were removed and
+absence confirmed, the first before starting the second. Preserve the
+9.39.1 failure and disclosure. No user dependency or host changes.
+
+### 488 disposition
+
+[Replay and timelines](../research/beta-7-status-deadline.md). All three
+macOS answers were `timeout/unsynced`, never a stale pass. A deterministic
+replay of the unchanged planner shows a separate, actionable gap. After
+a 20 ms read finds a change with 50 ms left, the CLI sleeps to expiry.
+After a 60 ms read finds one with 80 ms left, it sleeps 30 ms, leaving
+only 50. A stable pending read with 59 ms left and a measured cost of
+10 ms can also end without a final poll. None of the logs dates the
+client decision precisely enough to prove a new read would have finished.
+
+[348](beta-5-r6.md#032-348-wait-repair-4) was repair four. Ask before a
+fifth. Keep one pacing owner, ordinary cadence, bounded work, complete
+freshness proof, the original deadline and unchanged integration gates.
+No test portability or daemon change implied. Keep candidate 6 failed.
+
+### Independent review 6
+
+[FAIL](../reviews/beta-7-r6.md) on `14073f2a77`. B1: three macOS named
+waits returned no verdict. The reviewer independently reproduced 488's
+scheduling gap. No other blocker. The former relay transport, watcher,
+rollback and staged rename failures did not recur on their exact gates.
+Neither the Linux controls nor a successful Node workflow clear macOS.
+
+Of 15 local installed trials, 11 armed waiters woke and three interrupted
+runs reported once at the next boundary after actual replacement. The
+remaining Node 22 trial reported unknown lint at Stop, so it did not arm
+an idle wait. Do not count it as a wake. Keep the 433 and 435 coordinator
+results separate. No rerun or release.
+
+## Candidate 7 checks
+
+2026-12-22, decision 57743. One fifth production wait repair on
+`14073f2a774674e88078ece649fa5de3106d4b91`. [Review 6](../reviews/beta-7-r6.md)
+collected and integrated. No sixth portability change, daemon work,
+extension or waiver. The planner already has the measured pass, call,
+movement, remaining time and recheck state. Keep it the only owner of
+sleep and admission. A second retry loop in the caller would bypass
+that state. Cover both changed evidence and stable pending work. No
+claim that pacing alone explains Darwin. If insufficient, stop and
+report the remaining failure rather than retrying or widening scope.
+
+Repeat the [candidate 6 checks](#candidate-6-checks) on the corrected
+stamp. Use `-r7` reports, compare all assets with R6 (expect native binary
+change only), fresh review of six prior rounds and delta, exact workflows
+including macOS, both 435 schedules with matching source and harness,
+full 433 and serial 434 with the same 9.39.5 lock, guest limits and cleanup.
+No publication without a pass. Preserve the existing disclosures and 398.
+
+## 489. Bounded final read
+
+Use /worker. Read 011 C6, D2/D15, [488](../research/beta-7-status-deadline.md),
+[348](beta-5-r6.md#032-348-wait-repair-4) and review 6 B1. Own only
+`squeal-cli/src/status_wait/{pace.rs,pace_tests.rs,NOTES.md}`, dedicated
+pacing test modules and additive tests in `squeal-cli/tests/status_wait/`.
+First reproduce the lost budgets on unchanged code. In `Pace::next`,
+spend the existing first changed-cut recheck immediately when time is
+tight, once. Budget a last stable poll by measured whole-pass cost.
+Keep the wake guard, ordinary cadence, snapshot behavior, promotion,
+full fresh proof and original deadlines. No spin or unbounded extra reads.
+
+Test the 488 budgets, unavailable first plain estimate, cheap, slow,
+repeatedly moving and late cases. Replace only unit expectations directly
+superseded by 57743 with explicit tighter bounds. Keep every real gate,
+including 1950/2500, 1800/1500, 600/900 and 70 ms plain delay. Run focused
+wait, deadline, promotion, 9/62 and manual controls on both Node orders,
+with matching built host, fmt and strict Clippy. Report changed assertions
+and gaps before commit. No production probes or timing-only green.
+
+### 489 local results
+
+`7f20f53b81` on `14073f2a77`, staged as `a9ea7ce872` after review 6.
+A wait can skip the pause on one eligible changed read in its last
+period. A stable poll with under 30 ms left after sleeping now needs
+both the estimated whole pass and 10 ms wake floor. The 59 ms test with
+1 ms of work now expects a 30 ms pause. The simulator allows one zero
+pause on eligible movement and still checks every other gap. No change
+to the real tests, deadlines, snapshots, daemon or freshness rules.
+
+Isolated Linux, Node 22.19.0 and 26.13.0 primary in turn. On each, nine
+regression assertions failed before the change and 15 passed. Final:
+32 status units, 33 CLI and deadline tests and three explicit reader
+controls (9, 62 and manual) passed. The direct cases observed the new
+key by 2052 and 2044 ms. Rust fmt, strict CLI Clippy, build, typecheck
+and lint passed (three warnings, two informational findings). Squeal
+returned no verdict twice on those paths. No Darwin result. The repair
+cannot make 491's unfinished workload complete.
+
+### Candidate 7 joined Linux check
+
+`checkpoint/032-beta7-join-r7`, `a9ea7ce8727c3d97bdfe4fe10ee7d2def1151515`.
+Five files since R6: its failed review and the four 489 files. The staged
+worktree had no Squeal daemon or affected verdict. Ran the focused checks
+on a fresh Linux x64 Boat. `pnpm install --frozen-lockfile`, build, plugin
+drift and preserved stable plugin comparisons, lint (three warnings and
+two informational findings), typecheck, `sh -n install.sh`, Rust fmt,
+locked CLI build and strict all-target Clippy on CLI, daemon, engine,
+remote and policy passed. Both binaries reported `0.2.0-beta.7`.
+
+On Node 22.19.0 and 26.13.0 in turn, `pnpm exec vitest run` passed
+24 key, version and staged checks, 62 benchmark checks and 41 remote
+setup checks per version. Focused `cargo test --locked` selections
+passed 470 per version, including 32 status units, 44 CLI tests with
+the three reader controls and all three R6 macOS failures, and explicit
+ignored retirement and hook cases. The preliminary Rust selections
+passed 26 including both real and symlinked store fixtures. Six ignored
+there: four startup controls ran later on both Node versions, one pool
+helper and one TS pool interoperability case were not selected separately.
+Sandbox deletion confirmed. This is not a macOS result, full CI, an
+installed recovery test or a release decision. See 494 before pushing.
+
+### Candidate 7 packages
+
+`cand/0.2.0-beta.7-r7`, exact joined commit `a9ea7ce872`.
+The [bundle workflow](https://github.com/hearsay-tools/squeal/actions/runs/51032180966)
+built and smoke-tested Linux and Darwin, x64 and arm64. Verified all
+four downloaded archives against their descriptors and compared their
+manifests to R6. Of 46 payloads per archive only `bin/squeal` changed.
+Installer identical. Linux x64 SHA-256 for 432, 433 and 434:
+
+```text
+9307f8a4aed019074bd0d285ca907c700e633aa3daa01a13d8511d28b464b5a1  squeal-linux-x64.tar.gz
+fb6cde4ff01405f266bc5cfe9941bf4e5d0d16df32ceacc3173a7f13bc37d9ca  squeal-linux-x64.sha256.json
+716f13e379588ad102bbff3f198a8bdc1a21396f28b81093a772735f9568c9bf  bin/squeal
+```
+
+[Private material](https://github.com/hearsay-tools/squeal/actions/runs/51032180780)
+passed. Rust and docs changes alone do not start Node CI. Dispatched
+[CI](https://github.com/hearsay-tools/squeal/actions/runs/51032297109)
+once on the same commit. The candidate is not a release.
+
+### Candidate 7 macOS failures
+
+[Cargo on macOS 26](https://github.com/hearsay-tools/squeal/actions/runs/51032180727/job/157558746321)
+failed at `a9ea7ce872`. The CLI had 349 passes, three failures and three
+ignored. All failures returned exit 3, timeout, unsynced and no verdict
+despite a current pass in the snapshot. No stale pass. Under `tests/status_wait/`:
+
+- `boundary.rs:184`: release at 2084 ms on the relay clock. The refresh
+  opened at 29 ms expired. The next took 632 ms from 1727 ms. The two
+  checkpoints differed: pending at 2424–2439, pass at 2450–2451. The
+  plain call opened at 2454 and expired with a 70 ms delay. Stored pass
+  first observed by 2450 ms. CLI waited 2517 ms for a 2500 ms request.
+  The clocks have different origins. There was no 30 ms pause after the
+  changed proof.
+- `movement.rs:60`: the initial refresh opened at 38 ms and expired.
+  No moved pair, so no changed-proof recheck to schedule. Injected delay
+  600 ms, request 900 ms, waited 961 ms.
+- `pace.rs:206`: the late control passed. The second release was scheduled
+  for 200 ms. The 900 ms wait timed out at 902 ms. The log does not date
+  publication or the last read.
+
+The direct last-second case, late and crossing relay controls, native
+watcher setup, both removed-worktree checks and the five `status_at`
+comparisons passed. Both Linux jobs and all six [Rust parity jobs](https://github.com/hearsay-tools/squeal/actions/runs/51032180972)
+passed. These failures do not establish host contention, a common cause,
+or a TypeScript match. No further pacing change, CI retry or publication
+under 57743.
+
+[Managed verification](../research/beta-7-managed-r7.md) passed with
+ESLint 9.39.5 on both Node versions. Each second worktree queued and
+reused the first guest, with no runs before transfer. Both guests were
+removed. The shared 9.39.1 failure remains on record.
+
+## 490. Challenge the last read
+
+Use /researcher. Own only `research/beta-7-r7-challenge.md`. On the same
+baseline read 488, review 6 B1 and 489. Challenge one immediate changed-cut
+recheck plus a costed final ordinary poll. Check for repeated admission,
+unknown first plain cost, late wake, an invalid or mismatched proof,
+stable pending work, and changed cadence on a long wait or snapshot.
+Send the smallest concrete budget and test to the coordinator early. Check
+the proposed correction if available. Static analysis only, no builds,
+product edits or verdict. A fresh reviewer owns the final verdict.
+
+### 490 disposition
+
+[Static challenge](../research/beta-7-r7-challenge.md), not a verdict.
+The selected file may publish after a different file moves. With 110 ms
+left and a measured 60 ms pass, keep the 30 ms pause. With 80 ms left
+it would leave only 50 ms. Check that the immediate read cannot rearm
+even after an intervening ordinary poll. Keep the wake guard, the cap
+on the estimate, the multi-page cadence and the snapshot path.
+
+A first plain call has no measured cost. A slow Refresh does not price
+it, nor does the page count. Test cheap and slow first calls separately.
+No choice of pause guarantees the next publication. Check stable pending
+work at the whole-pass and actual wake cutoffs too. These cases went to
+489. The independent reviewer must check the final code and macOS results.
+
+## 491. Six unfinished broad edits
+
+Use /researcher. Diagnose 435 from retained evidence only. Both refs and
+harness at `14073f2a774674e88078ece649fa5de3106d4b91`. The first Rust
+stress leg reached every root. All six 300 s waits at step 23 exited 3.
+The selections showed 404, 404, 404, 404, 204 and 204 current passes out
+of 500. No exception under 45436. Do not equate this with the near-deadline
+publication in 488 or with the startup failures in 472.
+
+Read [351](../research/beta-5-r6-load.md), 353, 354, 355 and D15. Compare
+sessions with process CPU, startup, pre-stop, closure and final evidence.
+Separate measured work, estimated capacity and missing proof. Did the
+work finish later? Distinguish lost work or starvation from a busy runner.
+What can 489 affect? Identify any proven regression and smallest safe
+next check or repair, including cost. Do not assume a cause from tier
+sizes. Send findings early. No build, reproduction, rerun, product or
+harness change. Commit only `research/beta-7-broad-stress.md`.
+
+### 491 disposition
+
+[Saved evidence](../research/beta-7-broad-stress.md) shows child activity
+68–123 s after each worktree's own timeout. All 48 break and repair
+push checks passed. The six starts settled without a Busy response. After
+the last Stop hook one root was still executing. The later closed stores
+proved 3,000 current passes at revision 19. All six CLI stops returned 0.
+Keep the six timeouts failed. Neither an exact publication time nor a
+scheduler regression follows from the samples. No TS stress leg ran.
+Do not treat this as the TypeScript exception or as a last-read fix.
+
+## 492. Remote hosts after lost SSH
+
+Use /researcher. Static only. In 433 on `14073f2a77` the original
+node:test and Vitest hosts survived the simulated traffic loss and
+reconnection. They were still alive 133 s after provider release, though
+replacement hosts, local daemon and leases were gone. Their sshd parents
+still had writable stdin pipes. Read the R6 package report, 021 D20.5,
+026, 029, D15 and 475. Compare the exact Rust client with stable 0.1.812
+and their runner hosts. Distinguish SSH client liveness, server timeout,
+host EOF and Close, guest ownership and tree reuse. Can a surviving host
+still execute or write after replacement? What is proved vs possible?
+Identify the narrowest safe control and owner. No settings changes,
+product edits, builds, live access or experiments. Commit only
+`research/beta-7-remote-survivors.md`.
+
+### 433 installed observations on candidate 6
+
+[Partial report](../research/beta-7-package-r6.md). Both roots were
+active with positive remote lists before editing. The live stable waiter
+blocked upgrade until SessionEnd. Mixed failures and repair, rollback
+with a missing root and new stable runs all worked. The ordinary edit
+retired the first waiter before Stop. A separate external edit showed
+overlapping waiter processes, not lock contention. Both delayed Fast
+controls proved Pending first. Restarting just A with B live delivered
+once on the next batch, not at idle (48304). Both prior-ledger cases ran.
+
+During permanent outage both roots were already bound. The five waits
+had no verdict, stops and releases succeeded and leases cleared. With
+restoration after a kill or dropped traffic, work resumed on the same
+guest without a manual command. The dropped connection left both old
+hosts alive after release. Do not equate empty local process and lease
+lists with guest cleanup. Stopped the matrix and verified deletion of
+the disposable Boat. No first-connect or post-edit kill result on R6.
+
+### 492 findings
+
+[Static comparison](../research/beta-7-remote-survivors.md), `adf26436ec`.
+Stable asks OpenSSH to share one connection. In the native daemon the
+suffix of the proposed socket path alone takes 98 bytes, over the 86-byte
+limit. Rust therefore omits its sharing and master cleanup options. This
+violates 026 D8.1 independently of the guest lifetime question. The driver
+uses ordinary SSH. No live capture establishes the number of connections
+stable would have used or whether it would have left fewer hosts.
+
+Neither client can guarantee a guest sees Close or EOF through lost SSH.
+The old hosts cannot pull work or answer the replacement channel, but
+already dispatched work could still write. No continuing work or writes
+observed. Restoring connection sharing alone would not ensure shutdown.
+Hold for the operator. No experiment, product change or waiver from 492.
+
+## 493. Six-worktree throughput
+
+Decision 58756, 2026-12-22: “If this roughly matches how TS behaves today,
+this should not block the release and should be recorded to fix later”.
+**The timeout matches.** The current stable release is `0.1.812`
+(`ace84ed8f3`). At `main` `5ccbbc7cc169`, the only `src/` delta from that
+tag is the runner-host benchmark entry point. The local TypeScript
+scheduler, capacity and wait code are unchanged through `a9ea7ce872`.
+The benchmark session, project generator and load scripts match too.
+
+Saved first stress legs, default four vCPUs, 100% load, 24 steps, Vitest
+5.0.3. All six step-23 `src/core.ts` hashes matched across all three runs.
+Each wait selected 500 test files, timed out at 300 s, exited 3 and
+reported no verdict. Current passes at each worktree's own cutoff:
+
+| Backend | wt0 | wt1 | wt2 | wt3 | wt4 | wt5 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [TS on main](../../../../bench/results/2026-12-21-ts-5ccbbc7cc169-vs-rust-6f326fb8652b-default-AMD-EPYC/INCOMPLETE.md) | 4 | 4 | 4 | 81 | 4 | 4 |
+| [TS candidate 1](../../../../bench/results/2026-12-21-ts-f5d84456cfeb-vs-rust-f5d84456cfeb-default-AMD-EPYC/INCOMPLETE.md) | 4 | 4 | 4 | 105 | 4 | 4 |
+| [Rust candidate 6](../research/beta-7-broad-stress.md) | 404 | 404 | 404 | 404 | 204 | 204 |
+
+Different machines and schedules. This compares the symptom, not speed
+or cause. Two earlier break steps also timed out on main. Candidate 1
+TS and candidate 6 Rust passed all 48 break and repair checks. Rust's
+closed stores had all 3,000 current passes without another request to run
+tests. All six stops and integrity checks succeeded. Keep the failed
+scorecard. For beta.7 only, apply D15 to that late completion and require
+the same checks if repeated on the release candidate. No exception for
+the TS startup failure, other workloads, wrong or lost results, missed
+notifications, failed shutdown or the remote processes in 492.
+
+**Deferred work, after 398.** Use /researcher first. Start with 491's
+per-root trace proposal and 351. Separate waiting for capacity from
+runner work and publication. Identify a measured repair before changing
+policy. Keep 355 activation separate. Verify all six broad results within
+the existing deadline on the unchanged paired benchmark, with no loss of
+smaller edits, host headroom or delivery. No new run authorized here.
+
+## 494. Compare idle hosts after lost SSH
+
+Use /researcher. Read [492](../research/beta-7-remote-survivors.md),
+[433 on candidate 6](../research/beta-7-package-r6.md), D15, 021 D20.5,
+026 D8.1 and 029 D3. Compare installed stable 0.1.812 and candidate 6
+in the same isolated two-root, two-runner fixture. One drop per build,
+fresh disposable environments. Record both positive lists and active
+registrations **before** loss. Observe effective transport sharing,
+original host identities and children, recovery, work and alerts before
+manual checks, replacement identities, exit and release. Separate guest
+processes, server connections, local SSH, leases and daemon. Compare
+both at common elapsed times through at least 133 s after release.
+Record memory, activity and any observable surviving work or writes.
+No inference from empty queues alone, no new requests to old hosts.
+
+Preserve original 75 s isolated drop, workload, deadlines, connection
+options and stop procedure. No extra fault, retry or in-flight probe.
+Report any mismatch or missed condition immediately. Verify sandbox
+deletion. No user infrastructure. Commit only sanitized
+`research/beta-7-ssh-comparison.md`. No product or fixture changes in Git.
+
+### Decision 59498, 2026-12-22
+
+“Compare, defer if matched”. For the opt-in beta.7 only, defer the
+idle runners and lack of connection sharing **if** stable also retains
+the same idle runners, Rust shows no worse runner retention or active
+overlap and recovery and release checks pass. Disclose and track both
+fixes after 398 if met. Stop on worse or inconclusive evidence. No other
+exception. The comparison uses the verified R6 package. R7 changes only
+CLI wait pacing, tests, notes and the prior review. Its own installed
+checks still apply. No comparison can establish that a request already
+in flight is harmless from an idle drop.
+
+### 494 disposition
+
+[Matched comparison](../research/beta-7-ssh-comparison.md). Both builds
+retained both original runners through at least 140 seconds after release.
+Stable shared one SSH connection. Rust left two server sockets, one per
+runner. The old runners had lower summed RSS on Rust in these samples.
+There was no observed test work by the old runners during replacement,
+no sampled children and no increase in recorded storage writes. This is
+not literal silence. The Rust node:test host continued paired eight-byte
+reads and writes after release. Similar small transfers began at the same
+age on healthy hosts. No CPU tick accrued on that host in the first 135 s
+after release. The descriptor and purpose are unknown.
+
+Stable had no affected-root result before the first wait. Keep that miss
+and the misleading progress message, not a TypeScript repair. Rust had
+the failure, independent pass and alert before any named wait. Repair
+results followed the repair waits. Rust warned about a degraded disk after
+reconnection (84 ms per sync, limit 10). Command pools warn and continue
+by default (026 D11). The fixture settings matched, not disk performance.
+Earlier automatic recovery meant the
+old and new hosts lived together longer on Rust, not that tests were
+observed running twice. Stops and releases succeeded. Neither build's
+natural exit time was measured. Both disposable environments were deleted.
+
+Apply 59498 to the observed idle runner retention and absent sharing only.
+This does not cover active overlap, unreported work, leaks of leases or a
+worse result on candidate 7. Repeat the drop last in 433. Require the
+same evidence through at least 135 s after release. Check the disposition
+independently in 432. Disclose both limitations. Keep 398 first.
+
+## 495. Restore native SSH sharing
+
+After 398. Use /worker. Read 492, 494, 026 D8.1 and 029 D3. Reproduce
+with real daemon registration paths, not a short test directory. Carry
+two remote lanes through `machine_share/owner.rs` and `ssh/mod.rs`. Prove
+that ordinary eligible targets share a single private socket and that loss,
+target change, sleep and final release close the right master. Preserve
+user option precedence, no sharing for a custom program, private path
+ownership, registration isolation, abandoned-directory cleanup and the
+Darwin socket limit. Do not use a predictable shared temporary path or
+weaken path validation. Review the path design before implementation.
+Test same and different roots, replacement while cleaning up the previous
+registration and actual OpenSSH sharing. A shorter path alone does not
+address 496.
+
+## 496. Retire a disconnected guest session
+
+After 398. Use /researcher first. Target a Rust fix, not a TS patch. Read 492, 494, 021 D20.5, 026 D15–16
+and 029 D3. Start with `runner-host/host.ts`, `remote/tree-owner.ts` and
+Rust `connect/channel.rs`. Bound retention after silent loss independently
+of provider release or delayed EOF. Distinguish quiet healthy channels,
+old buffered calls, active work and descendants from replacement or sibling
+work. Propose a way to confirm shutdown of that session or isolate its
+writes before reuse. No blanket process kills or new idle timeout for
+healthy remote runners. Specify mixed-version behavior and any protocol
+change for review. Test both an idle outage and a separately authorized,
+attributable in-flight write across reuse. Neither 494 nor a successful
+master close proves in-flight safety.
+
+## 497. Installer inventory at startup
+
+[Node 22 shard 5](https://github.com/hearsay-tools/squeal/actions/runs/51032297109/job/157559162615)
+failed at `a9ea7ce872`. One failed, 4137 passed and 58 skipped. CI result
+failed. Other five shards, Node 24 and Node 26 passed. The linked case at
+`test/cli/install-sh-rust.test.ts:906` listed a foreground TS daemon, then
+`install.sh:1444` or `:1446` refused before stopping it: `daemon list
+changed; retry`. The log does not show both inventories. This is a failed
+native upgrade check, not an established defect in TypeScript.
+
+Use /researcher. Static only. Trace the two scans from `expectDrain` on
+the exact stamp, including stable daemon startup, relative root, shared
+store, process identity and exit. Which differences can trigger this
+refusal? Is there a readiness condition that positively establishes the
+writers under test? Distinguish a valid refusal from a false positive.
+Propose the smallest discriminating check and safe correction without
+changing product behavior, retrying installation, muting refusal or
+changing TypeScript. Report uncertainties and cost. Commit only
+`research/beta-7-installer-inventory.md`. No experiments or CI reruns.
+
+### 497 findings
+
+[Static comparison](../research/beta-7-installer-inventory.md). This test
+launches the bundled TypeScript CLI stamped beta.7, not a 0.1.812 install.
+The relevant startup and store logic matches stable. R6 and R7 share the
+same installer, test and CLI. The lock file does not establish readiness
+of either writer. Even an empty initial complexity pass can bring up a
+second process after the first scan. That addition must block the switch.
+The log does not establish which records changed. No reproduction, test
+change or attribution to TypeScript. Keep the failed job.
+
+### Candidate 6 paired results, final
+
+[Scheduler](../../../bench/results/2026-12-22-ts-14073f2a7746-vs-rust-14073f2a7746-default-AMD-EPYC-2/RESULTS.md)
+passed all 18 legs. All 30 broad verdicts were current. All 240 expected
+pushes arrived. The nine Rust `wt-3` stops returned 0. No Busy reply in
+15 Rust settlement observations. Separate [hooks run](../../../bench/results/2026-12-22-ts-14073f2a7746-vs-rust-14073f2a7746-default-AMD-EPYC/INCOMPLETE.md):
+six passing reference legs, then six failed Rust stress waits. Its raw
+report predates decision 58756. No TS stress leg on this build.
+
+Matched means, TypeScript to Rust, milliseconds except score:
+
+| Cell | Score | PreToolUse p95 | PostToolBatch p95 | Status p95 |
+| --- | --- | --- | --- | --- |
+| `size-l` | 65 → 86 | 98 → 302 | 251 → 1,088 | 228 → 144 |
+| `wt-3` | 75 → 88 | 104 → 231 | 150 → 561 | 194 → 57 |
+| `load-50` | 82 → 91 | 107 → 128 | 182 → 480 | 202 → 56 |
+
+No 15-point score drop. The better scores hide slower tool hooks. Rust
+PostToolBatch p95 exceeded the 200 ms warning limit in each scheduler
+cell. The slowest hook was 1,543 ms. `size-l` broad waits on TypeScript
+took 167–189 s here. Different machines and builds: this does not explain
+or supersede candidate 7's 300 s TypeScript timeout.
+
+## Candidate 8 checks
+
+2026-12-22, decisions 60987 and 61400. One sixth portability round
+on `a9ea7ce8727c3d97bdfe4fe10ee7d2def1151515`. Two test changes only.
+No TypeScript or Rust product fixes. No change to the installer, bundles,
+policy, deadlines or release criteria. Do not retry R7. Stage separately
+and include the full R7 review before pushing a new candidate. Stop on
+contrary evidence. Verify that shipped inputs did not change. Repeat
+exact workflows, independent review and package verification on the new
+stamp. Keep 433, 434 and 435 evidence tied to the actual builds. Do not
+infer that serial success explains a parallel failure. Keep 398 first.
+
+## 498. Require both writers in the installer fixture
+
+Use /worker. Repair only `test/cli/install-sh-rust.test.ts` and, if
+needed, a dedicated test helper. Decision 61400 permits this test-only
+exception to the TypeScript freeze. Read [497](../research/beta-7-installer-inventory.md)
+and D15. First control the linked store's arrival between the two real
+inventories. Demonstrate that this defeats the old success assumption
+and require refusal before signalling or switching. Keep that negative
+control. No hidden or fabricated rows.
+
+For both main and linked successes, require both ready identities in the
+private fixture, then one real install listing and draining both. Keep
+original time bounds. No sleep as proof, no blanket change to `withWriter`,
+no retry. Verify cleanup on all paths. Preserve mismatch, omission, loaded
+writer and replacement refusals. Run the focused file on both Nodes with
+its native prerequisites, lint, typecheck and build. Report any skips,
+failures and exact observations. Do not infer the original CI inventory.
+
+## 499. Isolate macOS test scheduling
+
+Coordinator, decision 60987. In `.github/workflows/rust.yml` pass
+`-- --test-threads=1` only to the full macOS Cargo test step. Leave
+Linux parallel, all test selectors, real concurrent workloads, watcher,
+checks, deadlines and assertions unchanged. Check workflow structure,
+commands on all three platforms and exact CI. Keep [the parallel failures](#candidate-7-macos-failures).
+No pacing or daemon change. A serial pass cannot certify behavior under load.
+
+### 499 local checks
+
+`858c2a3f73` on candidate 7. Parsed both YAML files and compared all
+but the final step for equality. Checked the last step with `bash -n`
+and a recording stub in Bash for each matrix entry. Both Ubuntu commands
+matched the prior argument list. Only Darwin gained the two arguments
+`--` and `--test-threads=1`. The staged checkout has no Squeal daemon
+(revision 0, exit 3). This does not substitute for running the workflow.
+
+### Candidate 7 scheduler failure
+
+435 reported a TypeScript `size-l` timeout in repetition 1. One worktree,
+2,000 files, no injected load. Step 23, revision 19, waited 300437 ms,
+exit 3, pending, no verdict. 1,404 current passes and 596 still pending.
+All eight earlier break and repair pushes matched. No Rust result for that
+pair. This is separate from the six-worktree stress case. Keep the failed
+measurement and check later progress and closure. No TypeScript change.
+
+`35d6e7f463` preserves the partial scheduler run. The daemon stopped with
+no registered session. Both later checks lacked a current result for `m10`.
+Store and code integrity passed, but the file set was not proved complete.
+The stop client found no daemon. The remaining 17 legs did not run. CPU
+steal was 22.54% and plain Vitest alone took 325.66 s. Earlier TS runs with
+the same edit and bundle passed on other machines. That does not explain
+this failure or establish a Rust result.
+
+### Review 7 and candidate 8 verification
+
+[Review 7](../reviews/beta-7-r7.md) failed. Retain all three findings.
+B1: 499, exact macOS CI including all three positives and the late and
+crossing controls. B2: 497–498, require both writers, not lock creation.
+B3: `size-l` was an incomplete TS measurement. Do not repair TS or infer
+Rust coverage from it. Check the same workload on Rust before drawing a
+conclusion. This is not the six-worktree allowance. Keep the missing
+proof separate from database integrity. Do not rerun R7.
+
+On the new candidate use `-r8` reports. Repeat the candidate 7 gates
+including all five workflows, 432 against the seven reviews and the full
+delta, 433, 434 with the same isolated 9.39.5 lock, and 435 on matching
+source and harness. Check the four manifests against R7, including every
+payload. Investigate drift before use. Compare `size-l` against R7 B3,
+including edit hashes, selection, progress, closure and stores. Keep 58756
+and 59498 within their original limits. No change to D13, D15, the
+post-publication work or the benchmark. Report any new failure immediately.
+
+## 500. Retire the loaded-writer fixture stub
+
+Held outside candidate 8. Decision 61400 allows 498 only. No TypeScript
+changes here. The 498 worker reported a `hook codex stop-slow` shell under
+an `sq-446-` home with parent PID 1 after each Node's three installer files
+passed in a disposable Linux Boat. This is a shell stub, not the native
+binary. Keep it separate from the worktree and code writers in 498.
+
+If authorized later, use /worker. Read `test/cli/install-sh-loaded-writers.test.ts`.
+The last test holds a forwarding process. Its shell child waits for a file
+without a deadline. Teardown writes the file and signals the parent but
+does not wait for the child before removing its home. A missed file would
+leave it waiting. Confirm the ordering on a disposable machine. Require
+both processes to exit before home removal, including on assertion failure.
+Keep the actual native-entry acceptance and time limit, all early and late
+refusals and the installer unchanged. Verify both Node versions. Do not
+clean up by name or touch a process outside the fixture.
+
+At the last sample, both homes were gone. Both shells had parent PID 1
+and were asleep, aged 5m27s and 1m19s. The worker deleted the Boat and
+confirmed `not_found`. No rerun or change to this test.
+
+### 498 local checks
+
+`d4db0240a8` and `0c27861480` on candidate 7, staged as `353b1a4615`
+and `b20115f15d` after 499 and the full review. The old expectation of a
+successful switch failed on Node 22 when the linked store started between
+scans. Only the foreground daemon was listed. The installer returned 1
+and asked to retry. The new control requires that refusal, no new launcher
+or current pointer and both original writers still serving with the same
+identities. It does not record signals directly or identify the original
+CI inventory change. The two positive cases now wait for both writers,
+require both listed and check both gone after one install.
+
+In one isolated Linux Boat the worker built the native CLI and checked the
+stamped JS CLI. Lint (existing warnings), typecheck and build succeeded.
+`install-sh-rust`, `install-sh-loaded-writers` and `install-sh-native-stop`:
+106 passed, none skipped on each of Node 22.19.0 and 26.13.0. No worktree
+or store process left. See 500 for the separate shell stubs. Forced failure
+before the first store ping on Node 22 in both worktrees left no writers
+or fixture homes. An initial setup lacked Git metadata and stopped before
+the installer. The worker restored the exact checkout. Squeal status twice
+timed out before listing tests, last revision 6, exit 3. No Darwin claim.
+
+### Candidate 7 stress and live check
+
+[435](../../../../bench/results/2026-12-22-ts-a9ea7ce8727c-vs-rust-a9ea7ce8727c-default-AMD-EPYC-2/INCOMPLETE.md)
+failed. All six reference legs passed, TS 91 and Rust 90. All six Rust
+stress starts settled without Busy. All 48 break and repair notifications
+matched. The six broad edits matched 493, but none had a verdict at five
+minutes. Current passes: 399/404/204/404/204/204 of 500. TS stress did
+not run on this candidate.
+
+Unlike Rust candidate 6, the live check after another 120 seconds also
+failed. It stopped on `wt5/m0`, pending in the same revision 19 selection.
+The last sample before shutdown showed wt5 still pending, execution count
+up from 204 to 404. After all six successful CLI stops the closed copies
+proved 3,000 current passes and 21,000 checks with matching candidate 6
+keys and intact stores. No new test request. This does not prove the work
+finished before shutdown. The TS comparisons lost daemons before the
+live check. Keep both failures. Asked the operator about the scope of
+58756. No R7 retry or change to the scoring rules.
+
+Decision 62579, 2026-12-22: “Allow closed proof”. For this opt-in beta
+only, the additional live check miss on the same pending broad edits
+can be deferred with 493 after 398. Candidate 7 met the closed proof,
+notification, stop and integrity conditions. It still failed both schedules.
+Retain both failures in the scorecard and release notes. On candidate 8,
+verify the exact edits and selected files again. If the live check misses,
+identify the missing result in the pending selection and verify all 3,000
+passes at the expected revisions from the closed stores without another
+test request. No exception for a different error, an omitted result,
+notification or shutdown failure, startup, `size-l`, CI or review.
+
+## 501. Bound guest lost after a completed edit
+
+Use /researcher. Static only. Read 433, 457, D15 and 026 D20–21. In
+`a9ea7ce872` the post-edit kill came after both guests were active and
+A's mixed results arrived (11.181 s). Restored at 86.201. No g1 wake
+until after repair at 349.405. A waited 350.511–410.518, exit 3, revision
+3, 11 unknown, no verdict. Wakes 380.077 and 411.962. Same guest Vitest
+380.917, node-test 412.920. Listing unreachable since about 381.249,
+node-test host exit 255. PASS saved 413.111 and reported once at 420.559.
+Both releases and stops clean. The driver returned 0 but the wait failed.
+
+Trace the two lanes' recognition of lost hosts, reconnect clocks and
+explicit wait in R7 versus stable `0.1.812`. Can two first delays consume
+60 s? Distinguish that explanation from missed automatic work, a wait
+that should bypass rest and a new regression. Identify what the artifacts
+cannot settle and the smallest discriminating check. Earlier R3–5 post
+cases did not establish binding. Commit only `research/beta-7-post-loss.md`.
+No experiment, change, retry or waiver. Report first findings promptly.
+
+### Candidate 8 combined Linux checks
+
+`checkpoint/032-beta7-join-r8` is `b20115f15dd4ced4b2f3acc513bb041ed8b76a44`.
+The four paths against candidate 7 are the failed review, 499 workflow
+and 498 test and helper. No installer, runtime or bundle delta. The staged
+worktree had no daemon (revision 0, exit 3). Local private screening passed
+without the private denylist. The three recorded Cargo commands still
+matched the expected Linux and Darwin arguments.
+
+One fresh Linux Boat, focused checks with exact staged inputs, stable and
+legacy fixture trees. Frozen dependencies, build and bundle comparisons,
+lint (three warnings, two infos), typecheck, Rust fmt and Clippy passed.
+Both CLIs reported `0.2.0-beta.7`. The initial Rust selectors passed 26
+checks. With each of Node 22.19.0 and 26.13.0 first, 470 Rust and 216
+Vitest checks passed, including all 89 native installer tests. Verified
+the late store refusal and both positive drains by name. The three R7
+macOS misses passed here on Linux. Not a Darwin result or a full suite.
+Deletion completed and the sandbox lookup returned 404. Hold the push
+for the installed post-edit loss finding in 501.
+
+### 501 findings
+
+[Static comparison](../research/beta-7-post-loss.md), `4a9c0ca49f`.
+The ordinary status sample before the named wait already showed Vitest
+loss at the new revision. Vitest came back before the listing reported
+node:test loss. Thirty seconds from the latter observation would already
+be past the wait deadline. R7 can recognize the two losses sequentially.
+Stable can plan concurrently but need not relist on this edit. Neither
+version promises a source wait will bypass these delays. Do not infer a
+stable result, an exact trigger or intervention-free completion. Hold the
+push for disposition. No retry or exception from 59498 or 62579.
+
+### Candidate 7 installed result
+
+[433 R7](../research/beta-7-package-r7.md), `f54be85196`, **FAIL**.
+All 15 driver processes exited zero. The actual A repair wait after the
+post-edit kill exited 3 at 60.007 s. Its pass arrived 2.593 s late and
+was delivered once. Compare to 502 before deciding. Neither ordinary nor
+external waiter control here proved overlap. Both delayed Fast controls
+proved Pending before send. The A-only restart met 48304. The offline
+stops released both guests and neither produced a false pass.
+
+In the separate drop both roots reported failures and recoveries before
+waits. Two original runners remained at release +145 s on two connections.
+Through +135 s the old node:test process added one user tick and 16 pairs
+of eight-byte reads and writes. No observed old test work, children or
+storage transfer. This supports 59498 for idle retention and missing
+sharing only. It does not show safe reuse or a bound on exit. The single
+sandbox was deleted.
+
+## 502. Stable post-edit loss control
+
+Use /researcher. Decision 62929, 2026-12-22: “Compare stable first”.
+One isolated `0.1.812` control, not a Rust retry. Read 433, [501](../research/beta-7-post-loss.md),
+[494](../research/beta-7-ssh-comparison.md) and 026 D20–21. Use the same
+installed two-root, two-runner fixture as R7 post. Verify both positive
+lists, registrations, bindings, completed mixed results and alerts before
+killing g1. Preserve the 75 s outage, 330 s observation, read batches,
+pre-repair checks and exact source-only repairs. Keep both concurrent
+60 s source waits about 1.1 s after repair and the subsequent Read batches.
+Record actual offsets, earlier activity and every difference. Do not force
+the outcome. Stop on a missing gate. No second trial.
+
+Show whether stable settles in time. Record listing, loss recognition,
+wakes, actual guest and host identities, key and verdict, delivery count,
+stop and cleanup. Separate timed-out from missing work, and prior requests
+from recovery. Report a miss or ambiguity promptly. No waiver, product
+or harness change in Git, user access or extra probes. Verify sandbox
+deletion. Commit only `research/beta-7-stable-post-loss.md`.
+
+### 502. Correct the disposable setup
+
+Decision 63450, 2026-12-22. Continue the same comparison. Correct routine
+harness setup failures within the approved scope without waiting for a
+new decision. Preserve [the first setup miss](../research/beta-7-stable-post-loss.md),
+`13584a2d96`, before edits or fault. Apply the two corrections identified
+there. Keep the actual socket and identity checks, distinguish the registry
+and provider identifiers, and record each predicate separately. Check the
+remaining predicates against retained evidence and source before the run.
+Use the first pair of batches, not later requests to finish the first edit.
+Allow the pair itself to finish if stable hooks take longer. Record offsets.
+
+Use /researcher. Same scope, readiness, fault and deadlines as 502 above.
+One measured stable comparison. Do not retry a product outcome, weaken
+readiness, alter TypeScript, or touch a user's environment. Preserve the
+first report in Git. Update it with the corrected run and deletion evidence.
+
+### Comparison and candidate 8 disposition
+
+[Stable](../research/beta-7-stable-post-loss.md) and [candidate 7](../research/beta-7-package-r7.md)
+both returned exit 3, not a verdict, on the repaired A source after the
+same completed work and 75 s outage. Stable had ordered startup to pin
+A to g1. The source waits started about 1.2 and 1.1 s after repair.
+Stable reported remote loss after 382 ms. The repaired key `5a6a7539`
+was unknown through three Read batches and shutdown with no provider wake.
+Candidate 7 used 60.007 s, then saved a current pass 2.593 s after return
+and delivered it once on the next batch. Stable's observation ended sooner.
+No claim that stable would still be unknown at the Rust completion time,
+that the causes match or that the Rust wait was unnecessary.
+
+Apply D13 to the shared lack of a verdict, not to the mechanism. Proceed
+with candidate 8 verification. Retain the failed wait and disclose the
+longer delay. Require independent review and fresh installed evidence.
+The ordinary and healthy recovery checks still require 1 then 0. For this
+post-loss case require correct remote work on the original guest, a current
+repair result and exactly one delivery without another named request. No
+exception for a wrong or missing result, lost delivery, fallback, lease
+leak or new failure. No change to release CI. No TS repair.
+
+## 503. Post-loss source verdict
+
+Use /worker after 398. Start with [501](../research/beta-7-post-loss.md)
+and the two installed timelines. Prove where each lane first notices
+loss after completed work. Test two exited hosts on one restored guest
+and one healthy sibling. Avoid cumulative first delays without resetting
+backoff on repeated requests, waking healthy lanes or relaxing freshness.
+Keep the source wait at 60 s. Prove current verdict, one delivery and
+clean stops on both Node orders. Compare paired hooks and scheduler cells.
+Rust only. No change to outage policy or substitution of a named test retry.
+
+## Candidate 8 dispatch
+
+2026-12-22, `cand/0.2.0-beta.7-r8`, checkout and remote both
+`b20115f15dd4ced4b2f3acc513bb041ed8b76a44`. CI `51054198686`, Rust
+`51054198676`, parity `51054198626`, private `51054198638` (passed).
+Release bundles `51054318950` dispatched once because the four changed
+paths did not trigger that workflow. No tag or publication.
+
+432 @1825.187 independent review. 435 @1825.186 both TS and Rust at
+that SHA, default profile, 24 steps and three repetitions on two separate
+Boats: `ref,stress` and `size-l,wt-3,load-50`. Keep any partial results.
+Read the corrected stable report `79eb2d5bd6` for 502. Before 433 and
+434 require all four verified archives and payload comparisons against R7.
+
+## 504. Own only the installer fixture writers
+
+Use /worker. R8 `b20115f15d`, review blocker. First repair of 498's new
+teardown, second pass over that fixture under 61400. The reviewer proved
+that after a successful linked drain a harmless sleeper with one argument
+ending in the store command received SIGTERM. The fixture flattened the
+process list and signalled suffix matches. Not a product installer failure.
+
+Own `test/cli/install-ts-writers.ts`, `test/cli/install-sh-rust.test.ts`
+and a dedicated test helper if necessary. Prove red then green. Remove
+ambient process matching from cleanup. Prefer fixture-owned child handles
+or cooperative shutdown with exact private identity. Require positive
+ownership through termination and any escalation, even on failure before
+ping. Never signal ambiguous, replaced or unrelated processes. Prove the
+sentinel stays alive after teardown and no actual fixture writer remains.
+Preserve both real writers, the late-store refusal, original deadlines,
+CLI and installer. No TypeScript product, loaded-writers or workflow edits.
+
+Disposable isolated Boat only, both pinned Nodes, paths with spaces, real
+native prerequisites. Run the installer file, lint, typecheck and build.
+Report any skips. No host fixture runs. Commit locally. No push until
+independent review 8 finishes and its verdict is folded in.
+
+### R8 hold
+
+The reviewer reproduced 504 on Node 26 in isolation after the original
+installer tests passed 89/89 on both Nodes. Do not publish R8. Complete
+its in-flight checks and measurements. Verify the bundles and supply the
+reviewer's controls, but reserve the full installed and managed repeats
+for the corrected stamp. No change to release gates, host or main.
+
+### Candidate 8 CI
+
+`b20115f15d`, first attempts. CI `51054198686` passed all six Node 22
+shards, Node 24 and 26 and result jobs. On shard 5 (`157633698984`)
+the installer file had 35 skips out of 89. All three 498 cases ran and
+passed. That did not cover 504. All six parity jobs passed. The four
+bundle manifests match R7 on all 46 payloads including native binaries.
+
+Rust `51054198676` failed. Both Ubuntu jobs passed. macOS `157633695681`
+used `--test-threads=1`. The watcher and five `status_at` comparisons
+passed, as did the removed-worktree controls. CLI: 349 passed, three
+failed, three ignored. R7's direct last-second case passed this time.
+The late and crossing controls passed. Serial execution did not fix the
+following waits. All three returned 3, not a false pass.
+
+- `boundary.rs:184`: first refresh expired. Another started at 1782 ms
+  and took 611 ms. Checkpoints changed from pending to pass at 2454
+  and 2464 ms. The plain call at 2474 ms expired. No completed plain
+  status. Selection timed out unsynced at 2518 ms.
+- `movement.rs:60`: Stats succeeded, the refresh at 29 ms expired and
+  the pair never formed. Timeout unsynced at 905 ms. No evidence that
+  the recheck ran.
+- `pace.rs:117`: timeout after 6009 ms. Expected pending, got unsynced.
+  The assertion stopped the test before the read cap or final pass check.
+
+No CI retry, change of deadlines, sixth pacing repair or new push.
+
+## 505. Serial Darwin refresh failures
+
+Use /researcher. Static only. Explain what the three candidate 8 failures
+establish. Compare the candidate 7 traces and 488–490. Start with the
+relay's forwarded and expired states. Follow the first refresh, the daemon
+and real runner work, any serialization, and the wait's choice of timeout
+reason. Distinguish evidence of a test setup problem from work that a
+real named wait also pays. Is there a single owner before polling starts?
+What would disprove that? Separate the new 6 s case from the short waits.
+
+Identify the smallest decisive observation and a repair boundary with
+costs, alternatives and preserved controls. Do not assume another pacing
+change, a wider deadline or a better machine. No probes, retries, product,
+fixture or workflow changes. Commit only `research/beta-7-serial-refresh.md`.
+
+### 504 verification
+
+`727baeff98`, isolated Linux with spaces in the checkout path. The old
+teardown sent SIGTERM to an unrelated child whose single argument looked
+like the store command, even after both writers had exited. Reproduced on
+Node 22.19.0 and 26.13.0. Cleanup now uses only the daemon child handle.
+A detached store registers before CLI entry and, if orphaned, signals
+itself only on seeing its own marker in the closed fixture directory.
+The parent uses the recorded numbers only to check exit. No product change.
+
+Both pins passed lint, typecheck, build and all 90 installer tests with
+a real native binary, no skips. In the trace the linked drain and late
+refusal did not use the fallback. Only a store orphaned by killing its
+daemon before ping needed it. A deliberate pre-ping throw also left no
+writers. The unrelated children survived until stdin closed. A late start
+could not register after closure. Sandbox deletion completed. Two path
+waits on the worker checkout returned 3 with no listing. These are local
+checks, not a review or a macOS result.
+
+## 506. macOS after Linux verification
+
+Operator 65484, 2026-12-22: “Let's defer all MacOS. Beta will be tested
+on linux first anyway and I want to make sure the core works correctly
+before we fix MacOS specific stuff”. Apply this only to the opt-in
+beta.7. No macOS diagnostics, repairs or reruns now. Keep the failed
+[serial](#candidate-8-ci) and [parallel](#candidate-7-macos-failures)
+results. [505](../research/beta-7-serial-refresh.md) did not establish a
+shared cause. It also did not prove these problems are unique to Darwin.
+
+Keep the workflows unchanged. Record each actual conclusion, including
+a red aggregate if only Darwin fails. Require both Ubuntu Rust jobs,
+both Linux packages and smoke tests, full Node CI, private checks, parity,
+independent review and the Linux functional and correctness evidence on
+the exact stamp. No exception for Linux, a shared defect, false verdicts
+or a missing check on the shipping platforms. Publish only verified Linux
+x64 and arm64 archives and their descriptors. No Darwin assets, main,
+latest, marketplace, hub, action tag or host changes. Disclose the scope
+and failures. No change to 398 immediately after publication.
+
+After Linux feedback and 398, revisit Darwin separately. Start with the
+forward, refresh and final synchronized read timings suggested in 505.
+Do not assume another pacing change. Require the original deadlines,
+positive and negative controls and fresh macOS CI before claiming support.
+
+## 507. Retire the Rust loaded-hook test shell
+
+Held, outside 504. In R8 review, after `update::loaded` on both Node
+versions, one orphaned `dash` stub per run still waited for a gate in a
+deleted temporary home. These were test stubs, not native owners. The
+reviewer deleted the disposable environment. Separate from [500](#500-retire-the-loaded-writer-fixture-stub).
+When scheduled, start at `squeal-cli/tests/update/loaded.rs`: the last
+case waits for the forwarder but not its shell. Require the fixture to
+release and reap both before removing its directory, including on failure.
+No process-list targeting. Keep the real refusal and cutover checks.
+
+## 508. Candidate 8 large-worktree evidence
+
+The scheduler schedule stopped on TypeScript `size-l`, repetition 1.
+Revision 19, step 23: 300176 ms, exit 3 with no verdict, 1,804 current
+passes, 196 pending. All eight expected notifications passed. The two
+later checks differ from candidate 7. Both got past the test and coverage
+checks: 2,000 files, 14,000 passing checks and 2,000 coverage manifests.
+Both failed the function counts. One shared function plus 2,000 module
+functions require 2,001 each. Complexity reached that count. CRAP and
+uncovered each had 2,000 qualifying states. The evidence cannot say which
+functions, whether they were the same or whether results were missing or
+stale. No final digest or impact result. The CLI stop returned 0 with no
+daemon running. Closed database integrity passed, not completeness.
+
+The 19 edit hashes and baseline keys matched all six passing `size-l`
+legs in candidate 6. That is not a measurement of Rust on candidate 8.
+All 17 remaining legs were unmeasured, including both `wt-3` backends.
+Retain this TypeScript failure under D13. No TypeScript change. Neither
+stress decision covers this workload.
+
+The TS bundle and launcher matched candidates 6 and 7. After the last
+hook Stop, 155 more child processes were first sampled. The last was
+visible at +27.77 s. The daemon logged no registered session and was last
+seen at +35.07 s, before the CLI stop first seen at +120.29 s. These
+are sampling bounds, not exact exits. No recorded write or lock failure
+explains the missing counts.
+
+Compare the next Rust measurement with both failed controls and the
+passing candidate 6 runs. Under D13 track any shared shortfall for Rust
+work after 398. No assumption of a match before measuring Rust. No change
+to the TypeScript control or the benchmark.
+
+## Candidate 8 review disposition
+
+[FAIL on `b20115f15d`](../reviews/beta-7-r8.md). The 89 installer tests
+passed on each Node, but teardown signalled an unrelated observer after
+successful installation. This blocks candidate 8. Candidate 9 stages 504
+and the review at `590d00a501`. It needs its own checks and verdict.
+The 15 installed controls passed, including three interruptions. They do
+not replace the package and managed checks in 433 and 434.
+
+Keep the three failed Darwin waits in 506 under decision 65484. Retain the
+failed TypeScript comparison in 508 and measure Rust before drawing a
+conclusion. The two orphaned shell stubs in 507 belonged to the earlier
+Rust test fixture, not 498 or 500. The reviewer deleted the sandbox.
+
+## Candidate 9 checks
+
+Use the R8 review and 504. The repair is limited to cleanup of the
+installer test's own processes under 61400. No change to product code,
+installer, workflows, time budgets or scoring. Keep both
+real writers before installation and both real scans in the late-store
+refusal. Verify the detached writer can retire on daemon death before
+its first ping. Distinguish the installer's own drain from any cleanup
+that happens after the assertions. Check that a harmless process with
+the same flattened suffix lives through teardown. Isolated runs only.
+
+432: use /reviewer. Check the exact new SHA against all eight prior
+verdicts. Start at the R8 delta. Include the 504 failure paths, both
+pinned Nodes, earlier release checks, 502 disposition and the narrow
+D15 conditions. No production or unrelated fixture edits. Send blockers
+immediately. Commit only `reviews/beta-7-r9.md`.
+
+433 and 434: use /worker. Repeat the full installed and managed checks
+on the verified R9 artifacts. Use `-r9` reports. Require both Linux payload
+manifests to match R8, including the native executables. Retain the
+9.39.1 failure and require 9.39.5 as before. Read 501 and 502 before
+the post-edit loss, and 494 before the last drop. A failed wait remains
+a failure, even with a later verdict. Keep the 398 commitment.
+
+435: use /worker. Candidate 7 and 8 scheduler runs never reached Rust.
+Use the unchanged paired driver on the new stamp. Choose disjoint groups
+`ref,size-l`, `load-50,stress`, `wt-3`, each on its own default Boat.
+This puts Rust first in the second cell of each two-cell group by the
+existing alternate order. Keep TS first on each first cell, 24 steps,
+three repetitions, the same time limits, scoring and fail-fast behavior.
+No extra attempts. Preserve partial evidence and notify failures promptly.
+Report any unmeasured legs. Compare individual pairs on the same machine,
+not timings across machines. Check 508, 493, 509 and D15 separately.
+
+Apply 65484 above in place of earlier macOS prerequisites for all rows.
+No test suppression. The only approved distribution for this round is a
+Linux-first prerelease after independent PASS and the required checks.
+
+### Candidate 8 paired reports
+
+435 (`0519d449`) preserved both schedules against `b20115f15d` on
+separate default Boats. The [scheduler report](../../../../bench/results/2026-12-22-ts-b20115f15dd4-vs-rust-b20115f15dd4-default-AMD-EPYC/INCOMPLETE.md)
+retains the failed TypeScript leg above. The [reference and stress report](../../../../bench/results/2026-12-22-ts-b20115f15dd4-vs-rust-b20115f15dd4-default-AMD-EPYC-2/INCOMPLETE.md)
+records all six passing reference legs. The mean score rose from 87 to 91
+with overlapping ranges. Status p95 fell from 175 to 52 ms, but
+PostToolBatch p95 rose from 125 to 342 ms. All nine measured Rust startup
+Busy counts were zero. There was no TS stress startup to compare with
+candidate 2. Neither schedule completed.
+
+## 509. Candidate 8 stress at shutdown
+
+**Failed.** The first Rust stress leg on `b20115f15d` missed all six
+300-second waits on the same broad edits as 493. Exit 3, no verdict,
+revision 19. Current passes at each cutoff: 404/404/204/404/204/204.
+The first two roots each reported 96 stale prior passes, none as current.
+All 48 earlier notifications matched. No TypeScript stress leg ran here.
+
+Unlike candidate 7, **both** the live check and the check of closed copies
+failed at `wt4/test/m17.test.ts`, pending at the cutoff. The benchmark
+checks in order. Roots 0–3 passed, including all 192 stale observations.
+The first 17 paths in root 4 had qualifying rows, six of them pending at
+cutoff. The check stopped before verifying witnesses for that root. We
+cannot count later failures or credit root 5. Between the last hook Stop
+and the sample before CLI stop about 121 seconds later, root 4 went from
+204 to 404 in `trace.executedFiles` and
+was executing at the last sample. Execution counts are not current passes.
+A child of its runner was still visible 122.825 seconds after hook Stop,
+during that root's CLI stop (sampled from +122.423 to +123.028 seconds).
+This does not identify which file it was running.
+All six CLI stops returned 0 and store integrity passed. No final result
+or impact check. No evidence that this was the only missing result or
+that the work would have completed without shutdown.
+
+The TS controls lost daemons earlier, not a matching closed proof. Neither
+58756 nor 62579 covers this. Candidate 9 changes tests and the review only.
+Do not treat another measurement as a repair. Preserve the original
+reports, with no retry or scoring change.
+
+### Decision on active work at shutdown
+
+66144, 2026-12-22: “I lean towards defer. Since we are testing it under
+conditions that TS times out and it's broken as well, right?” Yes for the
+broad waits. Both [TS controls](#493-six-worktree-throughput) missed all
+six deadlines. The same six edits selected the same 500 paths per root
+under full load on four cores. The machines differed. Neither TS run
+reached the final checks. This compares the overload, not the cause or
+what would have been saved after an explicit stop.
+
+Apply the offered deferral only to that case in Linux beta.7. Candidate 8
+made progress without another request and was still working during the
+explicit stop. Keep the failed waits, live check and closed check. Report
+that completion is unknown. Fix with 493 after 398.
+
+On the release build, check the hashes, selections, revisions and earlier
+notifications. If the closed check fails too, identify the first miss in
+the pending selection. Require progress on that root after the timeout
+and evidence of work in flight when stopped, not just a live daemon.
+Check clean stops, owner and writer health and store integrity. No
+exception for a stall, lost work, false verdict, unrelated error, startup,
+normal load, `size-l`, review or CI. If evidence is insufficient, hold.
+
+## Candidate 9 dispatch
+
+`cand/0.2.0-beta.7-r9` points to `590d00a501afe8b07e31dfb26066639193de36ab`.
+The only changes from candidate 8 are the three 504 test files and the
+candidate 8 review. No shipped code, benchmark or CI change. The isolated
+Linux checks passed: frozen install, lint (three warnings and two notes),
+typecheck, build, 26 shared Rust cases, then 470 focused Rust and 217
+Vitest checks on each of Node 22.19.0 and 26.13.0. All 90 installer
+cases ran on each, including pre-ping loss, linked refusal and both real
+drains. The staged checkout had no validating daemon. The Boat was
+deleted and a lookup returned 404. These checks do not replace CI.
+
+432 `6cce7960` independently reviews that commit against the checklist
+at `241054fb9e`. 435 `3cf49c95` measures TS and Rust both at
+`590d00a501afe8b07e31dfb26066639193de36ab` on separate default Boats
+for `ref,size-l`, `load-50,stress` and `wt-3`, 24 steps and three
+repetitions each. Apply 508 and 509 separately. Results pending.
+
+CI `51069926680`, private material `51069925979` and parity `51069925964`
+started on push. Dispatched path-filtered Rust `51069994096` and bundles
+`51070001254` once each on the same ref. Require exact Linux results and
+verified payloads before installed checks. No publication or main change.
+
+### Candidate 9 Linux bundles
+
+Private job `157687620629` passed. Bundle workflow `51070001254`,
+attempt 1, passed at the exact candidate SHA. Both Linux jobs
+(`157687881617` x64 and `157687881628` arm64) ran the unpacked CLI,
+daemon, node:test and hook. Verified both descriptors and archives,
+all 46 files per platform including the binary, and `install.sh` against
+candidate 8. Payloads and installer matched. Only the Linux archives
+and descriptors were staged. SHA-256 of each archive:
+
+- x64: `96c17a38ff22787726933e0ffa424fc985ea59efb88405e006030be6136bfdd7`
+- arm64: `5e6a495881aedd13b886cc4cf6d80aecd788af5acf4c0857a29c7b943a9186af`
+
+433 `4296aabc` checks installed recovery on an isolated Boat. 434
+`8ca5d2cb` checks the managed guest cold and reused with the 9.39.5
+fixture, one guest at a time under 44164 and 54157. Both use the staged
+x64 archive. No managed fault injection. Results pending.
+
+### Candidate 9 managed verification and parity
+
+[434 passed](../research/beta-7-managed-r9.md) on Node 22.19.0 and
+26.13.0 with ESLint 9.39.5. Both guests ran the mixed tests before a
+named request. On each, B waited with no runs until A released the only
+slot. The same guest then ran B. Both roots reported failure and repair
+once, with no stale tests at the verdicts. Lint found the unused variable
+then cleared it. Complexity fell from 25 to 1. Both guests were removed
+and the registries and locks cleared. The 9.39.1 failure stands.
+
+All six jobs passed on the first attempt of parity `51069925964`,
+including both Node orders for native hooks and the clone daemon.
+
+### Candidate 9 Linux gates
+
+Full CI `51069926680` passed (11 jobs, three skipped). Shard 5
+`157687626096` included all four installer controls. The dedicated
+installer checks on both Nodes ran all 90 without skips.
+
+Rust `51069994096` failed. Ubuntu arm64 `157687857835` passed. Ubuntu
+x64 `157687858097` failed at `movement.rs:126` (511). macOS `157687857495`
+failed, deferred under 65484. No rerun or release. Investigate the Linux
+failures separately. Keep the 435 schedules running.
+
+## 510. Installed Stop without an idle turn
+
+Use /researcher. Own only `research/beta-7-fast-r9.md`. Read 012 CC1–3,
+[463](../research/beta-7-silent-end.md), 464 and the R7 Fast End timeline.
+Use only the retained 433 timeline, driver delta and exact `590d00a501`
+source. No run or product changes. Identify what the reduced trace can
+prove about Fast entry, the first exchange, deadlines, Slow, admission
+and durable End. Compare the undelayed control. Separate observer cost,
+missed ordering, fail-open behavior and a lost wake. State which prior
+repairs would count and give the smallest discriminating check.
+
+On R9 the 350 ms delay preceded launch. Fast returned silently after
+2,044 ms of shell time. The waiter first saw Pending **after** Fast
+exited. No idle key was observed. The automatic failure surfaced only
+on the next batch without a restart. Neither 48304 nor the 464 repair
+establishes a disposition. A fourth requester-read correction needs a
+decision. Hold the remaining installed cases. No repeat for a pass.
+
+**Second result, 2026-12-23.** Cause proved with a frozen daemon and a socket relay: only the
+fast Stop records the end of a turn. Cut off, refused or with its request lost, it leaves
+the session in-turn, and its waiter polls Pending to its deadline. `828121d56c` (on
+beta.18): the waiter Claude starts at the same Stop records the end 2.25 s after its own
+start, if the same turn is still open and no hook of the session ran since (`.going`
+mark). Eight new session tests on both Node orders; six fail without the fix. Stable has
+the same gap (read from source). Goes into beta.19.
+
+**Third result, 2026-12-23.** The repair `efd16cfa40` closes the r1 note (a working session taken
+for idle) and shipped in beta.19. Its [review](../reviews/beta-19-r2.md) fails on one gap: after a
+late end and new activity, the old waiter leaves quietly while the next Stop's waiter has already
+given up on the lock, so an idle session is left without a waiter; the next batch tells the news.
+Coordinator: published, because every order starts with an end lost to a frozen daemon, where
+beta.18 loses the wake outright, although the reviewer shows one order in which beta.18 still wakes.
+One more repair (a waiter that printed nothing only because the session went on keeps its place)
+goes into a later beta. No landing before its review passes.
+
+## 511. Linux moving cut at the deadline
+
+Use /researcher. Own only `research/beta-7-linux-cut.md`. Read 011 C6,
+348, 488, 489 and `590d00a501`. Reconstruct Ubuntu x64 job `157687858097`
+lines 1495–1533. The second checkpoints moved at 20, 161, 1243 and
+1387 ms. The next Status began at 2393 ms. The fresh pair at 2484 and
+2501 ms was followed by `settled/pass`, `waitedMs: 2500`. The test
+requires strictly less than 2500. Distinguish relay time, proof, decision
+and reporting. Check whether R9 can admit or report a late pass. Identify
+the smallest deterministic counterexample and options to preserve all
+existing gates, cadence and complete proof. No reruns, code changes,
+experiments, CI or Darwin work. Static evidence only. A sixth pacing
+repair requires the human (57743). No change to tests or deadlines.
+
+### Candidate 9 installed result
+
+[433 failed](../research/beta-7-package-r9.md#fail-no-idle-turn-in-fast).
+Six scenarios ran. The untraced first failure woke the original waiter.
+Upgrade refused a live stable waiter, installed after SessionEnd and rolled
+back after real mixed results. The external overlap control showed Pending
+before Fast and one delivery. The failed control did not reach that order.
+The 178 Pending poll replies do not show a wake was due while still in-turn.
+A Read batch delivered the failure after the source wait. A later batch
+reported recovery once. No title failure reached B. Both stops and
+provider releases succeeded. The isolated Boat was deleted.
+
+Nine cases remain unmeasured, including restart, offline stop and loss
+recovery. No clearance under 48304, 59498 or 502. The six fixture lockfiles
+match each other, not checked against R7. Do not equate the changed test
+keys with a change to the binary.
+
+### 511 findings
+
+[Ubuntu x64 chronology](../research/beta-7-linux-cut.md). The relay
+started before the CLI. The last proof reply passed the client's time
+check. The log does not time the subsequent store check or the decision.
+A current selection can settle after expiry, or settle just before expiry
+and sample elapsed time afterwards. Either fits the reported 2500 ms.
+Neither proves a stale pass. A timeout label alone cannot prevent a
+pass result. An expiry guard alone cannot meet this test's required
+early success. Hold for a decision on both timing and reporting.
+
+### 510 findings
+
+[Fast entry analysis](../research/beta-7-fast-r9.md). The eight `pending`
+tokens match Stats field names for two populated roots. They do not prove
+waiter admission. The trace lacks method IDs, exact native entry, cause
+of exit and evidence of a committed End. The failed run exceeded the
+installed two-second shell limit but the simulated host allowed 30 seconds.
+A longer traced control saved an idle key and woke. Do not assign the gap
+to the watchdog, a requester collision or a lost saved key. Both the
+watchdog and requester mechanisms already have three repairs. A comparison
+must separate the tracing effect from changes to the order of admission.
+Keep 433 failed. No product edits or new runs authorized by this analysis.
+
+## Decision 67676: Linux repair and Stop measurement
+
+2026-12-22. “Approve bounded repair” (512) and “Measure only” (514).
+One sixth wait correction, not a deadline extension. Keep 489's single
+planner. It knows movement and measured cost, but after a moved recheck
+it can spend a full second and leave room for only the last estimate.
+Schedule the last check earlier in that case, with one timestamp for the
+completed decision and its elapsed report. A faster loop or treating the
+RPC time as completion would leave the local check unprotected. Preserve
+every existing time, read bound and genuine test. No seventh correction.
+No hook fix, trace waiver, TypeScript or macOS work. Hold the next push
+for the full R9 verdict, both blockers and 435. Require new exact gates,
+review, installed proofs and paired measurements on a repaired candidate.
+
+## 512. Bound the last moving read and verdict
+
+Use /worker. Repair only R9 `590d00a501` Rust CLI `src/status_wait/`
+and additive tests under `tests/status_wait/`. Read 011 C6/C15, 032 D15,
+[511](../research/beta-7-linux-cut.md), 348 and 489. Prove 511's proposed
+counterexample first. In `Pace` consider one earlier read after repeated
+movement when a normal gap loses a measured slot. Keep an opportunity for
+later publication. No recurring cadence change. Use one real decision
+instant after local proof for named waits. No verdict without timely
+proof. Keep text, JSON and exit consistent, including at equality. Preserve
+reasons, per-file evidence and known failures. Stop for a contract choice.
+
+Prove timing, marker crossing, delayed reporting, rekey, permanent
+movement, snapshots, focus, read caps and ordinary cadence. Both pinned
+Node orders on isolated Linux, matching runner host, focused 489 tests
+including actual deadline, 9/62 and manual controls, Rust fmt and strict
+Clippy. Report any changed expectation before editing it. No weakening,
+extra loop, new protocol, added timer or backdating. Parent owns 435.
+
+## 513. Challenge the Linux deadline plan
+
+Use /researcher. Static early challenge only, not a verdict. Own only
+`research/beta-7-wait-challenge.md`. Read 512, 511, 489, 011 C6/C15,
+032 D15 and R9. Find the smallest case where reserving a second slot
+makes publication less visible, breaks a read cap, or changes the wrong
+verdict. Check equality, store or marker movement after proof, an earlier
+timely failure, public reason vocabulary, text/JSON/exit, focused and
+snapshot calls. Distinguish the existing contract from a new choice.
+Send actionable cases immediately, with a check for each. No product
+runs, fixes, CI or experiments.
+
+## 514. Measure Fast entry on Linux
+
+Use /researcher. Own only `research/beta-7-fast-comparison.md`. Read
+[510](../research/beta-7-fast-r9.md) and [433](../research/beta-7-package-r9.md).
+One isolated comparison on one disposable Linux Boat. Same installed R9
+bytes, fixture, active linked roots and 350 ms prelaunch delay as `fast`.
+Compare minimal observation with the late descendant trace. Keep launch
+order, timeouts, workload, host policy and observation windows identical.
+Do not add an admission barrier. Record actual ordering, native deadline
+and last accepted operation where observable, durable idle key, verdict,
+vote and cleanup. Bound what cannot be observed. Compare keys and locks.
+Do not count a missed ordering as targeted coverage. Keep the original
+failure even if both controls wake. No repair, repeat for green, further
+433 scenarios, restart, injected fault, tracing outside the isolated
+fixture or changes to product bytes. Send measurement plan before running.
+
+### Independent review 9
+
+[FAIL](../reviews/beta-7-r9.md), `590d00a501`. B1: the Ubuntu x64 named
+wait missed the strict deadline. 511 separates the clocks. 512 and 513
+address timing and verdict consistency under 67676. B2: uninterrupted
+installed Stop missed idle delivery. 510 and 514 investigate. No proof
+of a lost saved key. No restart exception. The 504 installer repair held
+on both Nodes. In the independent installed controls, 15 cases armed,
+two did not. No additional blocking finding. The cutoff for this report
+was 14:05 UTC. Complete the separate 435 evidence even on this failed SHA.
+
+### 514 setup before measurement
+
+The first isolated setup stopped before any edit, Stop or late trace.
+Both roots had ten keys. B reported `degraded-disk` at 13 ms per sync
+against the 10 ms limit. The policy warns but permits work. The original
+fixture requires both roots awake. Keep that precondition and the failed
+setup. Both CLI stops and releases succeeded, with no leases, consumers,
+runs or results left. Under 63450 correct only the environment for the
+unrun comparison after cleanup. Keep the same strict checks on a fresh
+Boat. No new trial after a measured result.
+
+### 513 challenge disposition
+
+[Static counterexamples](../research/beta-7-wait-challenge.md) sent to
+512. Preserve the later launch where feasible. Publication at 2457 ms
+can fall between two selection reads just 2 ms apart. Count actual starts:
+a single early read can break the cap. Even R9 can make nine starts with
+variable costs assigned by index. Test that sequence too. Both Node orders
+reproduced the nine red timing and decision checks before the repair.
+The named decision must include focus and failure classification before
+sampling, not formatting. The published reasons are a closed set. Leave
+the late-only reason undecided pending the operator's contract choice.
+
+### 514 measurement result
+
+[Both cells](../research/beta-7-fast-comparison.md) saved the exact key
+and woke once before the named wait. The minimal Fast shell took 62 ms,
+the traced one 141 ms. Only the traced cell established Pending before
+Fast Admit. It also showed the silent Answer within budget, the saved
+idle turn and a confirmed positive vote after completion. Neither cell
+lost a title or duplicated its report. Same generated locks and matching
+key prefixes as R9. Both Boats were deleted.
+
+This does not explain the 2,044 ms miss. Do not infer tracing caused it
+or that a watchdog, requester or wake repair would prevent it. R9 remains
+failed. No further diagnostic run, hook change or exception under 67676.
+Keep B2 open for independent assessment and the complete 433 matrix on a
+corrected candidate. Require the exact order, real idle key and single
+delivery, preserving the original failure separately.
+
+## 515. Missing stress recovery at step 4
+
+Use /researcher. Static diagnosis only. Own only
+`research/beta-7-stress-recovery.md`. Read 435, 493, 509, D15 and the
+R9 (`590d00a501`) benchmark and hook sources. The first Rust stress leg
+recorded no recovery push for `wt5` step 4 (`m135`), then a settled pass
+at revision 4. This is a separate correctness failure, not a broad edit
+or a restart. Hold the candidate.
+
+Use the saved lines from 435. Check the original failure, delivery text,
+identity, order, time bounds, later steps and the matched path on other
+runs where available. Which operations can read or consume a recovery?
+What would distinguish slow execution from a lost notification, an
+unobserved hook result or a scoring error? Trace the narrowest explanation
+supported by evidence. Identify applicable repair counts, the smallest
+discriminating check, risks and cost. Do not equate the named wait with
+a push or infer publication time from its answer. No new runs, product
+changes, benchmark changes, retries or deferrals. Report blockers early.
+
+Also check step 8 on that worktree: no failure push for `m223`, then a
+settled failure at revision 7. Check whether one break in session continuity
+could explain both misses. Keep the two delivery obligations separate.
+
+### 515 interim result
+
+The first Rust stress leg delivered 41 of 48 pushes. Five worktrees
+received all eight. `wt5` had no SessionStart text, registered on the
+first PostToolBatch, received the failure at step 3 and missed all seven
+later pushes (4, 8, 9, 13, 14, 18, 19). Every corresponding wait settled
+correctly. Before step 4's wait, 54 consecutive PostToolBatch calls
+returned zero with no text. The first two took 1834 and 1841 ms. The
+session field did not change. That does not prove consumer identity,
+accepted output, a lost ticket or the time a result was saved.
+
+## 516. Does one late silent write block later pushes?
+
+Use /researcher. One test-only reproduction on isolated Linux, not a
+repair. Own only `research/beta-7-silent-write.md`. Read 515. On a scratch
+copy of exact R9 add a temporary Rust daemon test beside `tests/service/`
+using existing writer gates. Start with `settlement/sides`, `prelude/races`
+and the ordinary live boundary. Pay a prior failure. Delay completion of
+a silent PostToolBatch write beyond its ticket deadline. Prove acceptance
+before expiry, actual durable outcome and drain, then check whether the
+same registered consumer can see a recovery and a subsequent failure.
+Compare a timely control and an independent consumer. Distinguish stale,
+refused, ambiguous and confirmed. Separate a delayed guarded no-op from
+a committed write. Check after offer expiry. No changing production code,
+forcing receipt state, benchmark rerun, Stop experiment or blind replay.
+
+Use one disposable Boat. Save the exact test patch and logs for the
+parent, not in product files. Report the first result and limits. This
+can establish a mechanism, not attribution to `wt5`. Stop if existing
+gates cannot exercise it. No deadline changes or retries for green.
+
+### Decision 68546: late verdict
+
+2026-12-22. “Yes, add deadline”. This resolves the open 512 and 513
+question. An otherwise decisive Rust named wait whose decision finishes
+at or after expiry gets `timeout/none/3` with `reason: deadline` under
+[D15](../spec.md#d15-which-differences-matter-2026-12-13). The daemon may
+already have stored its pass and every file may be current. Neither
+`unsynced` nor `pending` describes that case. Existing no-verdict reasons
+stand. Use the same timestamp for the deadline and elapsed time. No late
+pass or failure, no hidden evidence, no clamping and no penalty for a
+slow renderer. Keep `--check` in advice. Test both sides of equality.
+
+Document the extra reason in the native prerelease notes. A consumer
+that validates a closed list must allow it before switching. The native
+archive contains no copy of the stable skills. The TypeScript reference,
+plugins, commands, flags, settings and defaults stay unchanged. No waiver
+of the Linux timing assertion, 433, 435 or independent review.
+
+### 512 and 513: staged result
+
+`2d4edabff7` on R9, staged with the R9 FAIL review and D15 at
+`7375b0df91`. Sixth correction to named wait timing, not a Linux CI
+pass. Both Node hosts failed all nine deterministic R9 controls. The
+[challenge](../research/beta-7-wait-challenge.md) showed why moving the
+last launch earlier alone could miss a publication at 2457 ms. After a
+second moving cut with little slack, Pace can fit one earlier read and
+keep the old later target if feasible. No second immediate retry. R9
+could make nine reads with variable work. After movement the ceiling is
+`max(8, 2 * floor(wait seconds) + 4)` paced passes counted from the first.
+The floor preserves short waits after an overestimate. Discovery, wake,
+ask and promotion can spend time outside this count. Arbitrary cost or
+wake delays can still exhaust the budget. The decision uses the clock
+once after classification. No rounding before the eligibility check.
+
+The first cap also limited steady polls (31 passed, one failed on Node
+26). It now applies only after movement. The new reverse rekey test first
+blocked a proof until it expired. The command returned the right new pass,
+but the test lacked its required first reply. It now moves the first proof
+and changes the key between cuts, checking the old failure and fresh pass.
+No existing assertion relaxed. On the final bytes, `cargo fmt` and strict
+Clippy passed. `cargo test --locked -p squeal-cli` on Node 22.19.0 and
+26.13.0 passed 53 status units, 34 CLI status and deadline tests and the
+three ignored reader controls run explicitly on each. New keys seen by
+2060.805 and 2030.310 ms, reported waits 2103 and 2078 ms. Affected status
+on all 11 paths: exit 3, remote dormant, tests not listed. Separate from
+CI, independent review and installed checks.
+
+### 515: retained stress evidence
+
+[Static review](../research/beta-7-stress-recovery.md) checked all 468
+wt5 rows against the archive at `28e233f52c`. All 432 hooks after the
+step 3 failure returned zero with no recognized text, including Stop.
+The 72 notifications count committed transitions, not delivery. No
+receipt or preflight trace survives. A timed-out write could keep one
+consumer busy. This is a hypothesis, not a finding about that run.
+All six broad waits returned no verdict. Both later live and closed
+checks proved 3,000 current passes without another request. That does
+not cover the missing registration header or the seven missing pushes.
+
+### 516: no result
+
+The runner stopped the research task on a safety flag. No test result,
+patch or report was delivered. The worktree was clean at its baseline.
+No Boat created during the task was present on the account list at
+15:12 UTC. Do not retry the stopped experiment. The 515 hypothesis is
+unverified. Do not attribute the seven misses to one mechanism or weaken
+the rule that an unknown write outcome is not cancellation. Hold R9.
+
+## 517. Count ordinary delivery outcomes under stress
+
+Decision 70562, 2026-12-22: “Diagnostic only (recommended)”. Use
+/researcher. [515](../research/beta-7-stress-recovery.md) has the R9
+failure and the limits of existing evidence. On a disposable local ref
+from `590d00a501`, add only test-build Rust counters. Count registration,
+refusals, write outcomes and delivery by synthetic worktree. Prefer
+bounded in-memory counters read with existing passive Stats samples.
+Check what the unmodified harness actually retains. No private content,
+hook text changes, new requests, changed decisions, forced delays,
+replays or retries. Do not resume 516. Submit design and exact diff for
+inspection before provisioning. Wait for the coordinator's go.
+
+One normal paired stress run on one default Boat via the exact R9
+`bench/boat-run.sh`, TS R9 and diagnostic Rust, default profile, 24 steps,
+one repetition. Keep all deadlines, order, harness and scoring. No
+separate build run. Report all failures and skipped legs. Compare header,
+first push, later failures and recoveries with the recorded verdicts and
+counters. Distinguish attempted output from delivery. Preserve raw results
+and both SHAs. Own only `research/beta-7-delivery-counts.md` and this run's
+results and trend entries. Do not integrate the diagnostic ref. No
+production change or waiver, even on a clean run.
+
+### 517 dispatch
+
+Decision 70707, 2026-12-22: “Include lead-in (recommended)”. Run one
+`load-50` pair before the single `stress` pair. The unchanged R9 scheduler
+alternates which implementation starts each cell. With stress alone a TS
+failure would end the run before Rust. Keep every failure and mark any
+unrun legs. No second attempt. Worker `5e619e30` owns this diagnostic.
+
+The local Rust ref is a direct child of R9 with 49 aggregate counters
+per receipt book. Passive Stats snapshots do not establish event order
+or show that a user received a message. The full-index diff SHA256 is
+`005ddcf2daafc12f778a9b1683e9a61187d086dd3058118df182a414e5cc8de7`.
+The 29 harness files match R9. Do not ship or merge this ref.
+
+```sh
+export GIT_NO_REPLACE_OBJECTS=1
+bench/boat-run.sh --ref 590d00a501afe8b07e31dfb26066639193de36ab --rust 1efeab21604714beb31d79eabeea3a43fc509785 --profile default --cells load-50,stress --steps 24 --repeat 1
+```
+
+### Candidate 9 paired results
+
+**Hold.** On `590d00a501` the [first Rust stress leg](../../../../bench/results/2026-12-22-ts-590d00a501af-vs-rust-590d00a501af-default-AMD-EPYC/INCOMPLETE.md)
+failed. See 515 for the missing SessionStart header, 41/48 pushes and
+six timeouts. All six started with zero startup Stats Busy replies. The
+last worktree began its broad edit about 295 seconds after the previous
+one. No wrong verdict observed. Later live and closed checks passed, as
+did the six stops and store integrity. No TS stress leg ran. Neither the
+previous stress deferrals nor diagnostic 517 turns this into a pass.
+
+[Three worktrees](../../../../bench/results/2026-12-22-ts-590d00a501af-vs-rust-590d00a501af-default-AMD-EPYC-2/RESULTS.md): 18 sessions, 144/144 pushes and nine
+Rust stops passed. No evidence that a stop coincided with expiry (474).
+[Reference and large](../../../../bench/results/2026-12-22-ts-590d00a501af-vs-rust-590d00a501af-default-AMD-EPYC-3/RESULTS.md): 12 legs, 96/96 pushes. All six
+large legs verified 2,000 current passes at revision 19, 14,000 checks,
+none inherited, 2,000 manifests, 11,920 parts and 2,001 each for complexity,
+CRAP and uncovered. The 19 edit hashes match R6 through R8. R9 keys match
+between implementations but differ from the earlier runs. Cause unknown.
+This addresses the comparison in 508, not the failed TS runs on R7 or R8.
+
+Matched means, TS to Rust. Scores improved but tool batches got slower.
+
+| Cell | Score | Status p95 ms | PostToolBatch p95 ms |
+|---|---:|---:|---:|
+| ref | 83 to 91 | 219 to 57 | 148 to 353 |
+| load-50 | 74 to 90 | 287 to 73 | 258 to 657 |
+| wt-3 | 71 to 91 | 260 to 81 | 224 to 627 |
+| size-l | 66 to 78 | 266 to 167 | 301 to 1,362 |
+
+### 517 result
+
+**Hold.** The [diagnostic](../research/beta-7-delivery-counts.md) separated
+two failures. On wt3 the header appeared but all eight pushes were missing.
+All eight direct queries were correct. One silent Main write returned an
+uncertain result. The daemon refused 500 requests because a write was
+marked in progress, 484 of them before reading the news. An Edit peek fits.
+No ordinary batch completed the read needed to submit a silent write.
+The counters cannot identify the exact call, the saved state or the cause
+of the original R9 failure.
+
+On wt5 startup reached header collection but made no offer. The first
+batch registered and all eight pushes arrived. Both load-50 legs passed.
+Rust stress failed, five broad waits timed out and TS stress did not run.
+All 3,000 files were current after shutdown. Keep 435 and 517 separate.
+No rerun, product change or waiver.
+
+### Decision 71425: bounded receipt recovery
+
+2026-12-22. The operator approved one bounded Rust repair, independent
+challenge and a separate read of the startup evidence. This is the first
+repair for a receipt left busy by an ambiguous write after settlement
+(103), not another change to requester admission, hook budgets or Stop.
+Use [517](../research/beta-7-delivery-counts.md) as evidence, not proof
+of the call or the cause of [435](../research/beta-7-stress-recovery.md).
+Work from `590d00a501afe8b07e31dfb26066639193de36ab`, not the diagnostic.
+
+Only a later request for the affected consumer may recover it. Exclude
+conflicting changes, prove prior writes have finished and read saved state
+before deciding anew. Never guess a result, replay the write, clear a live
+writer, reset a sibling or extend the deadline. Stop if existing lifecycle
+rules cannot provide this. No 516 retry, TypeScript change, startup or Stop
+fix, new benchmark, push, waiver or release. R9 remains failed.
+
+## 518. Recover one blocked consumer
+
+Use /worker. Repair. Read 032 D3, D5, D13–D15, 011 C9, decision 71425
+and the daemon's `settlement`, `receipts` and `lifecycle` notes. Start
+at `settlement/mod.rs` where a lost reply skips `finish`. Distinguish an
+ambiguous write from one still being settled. On later ordinary live
+entry, check identity and exclusion, revoke only the affected pin, drain
+outside locks and restore only from validated durable state. Retain the
+fence across interrupted recovery. Preserve active waits and owed news.
+Propose the plan before editing. Raise any crossing first.
+
+Own only the necessary Rust daemon receipt, settlement and live service
+files, local notes and focused tests. Regress on R9 first. Prove late
+committed and unapplied writes, no double delivery, normal delivery,
+sibling progress, invalidated identities, failed drain and competing
+requests. One disposable Linux Boat, focused checks per Working rules.
+Future paired group `@hooks` (ref, wt-3, stress) with 435, not now.
+
+## 519. Challenge receipt recovery
+
+Use /researcher. Independent read-only challenge of 518 against 71425,
+032 D3, D5 and D13–D15, 011 C9. Start at `receipts/submission.rs` and
+follow a dropped reply through the next live request. Find minimal races
+and checks for stale pins, active writers, lost or duplicated news,
+concurrent waits, interrupted drains, retirement and sibling progress.
+Distinguish Main, side and turn state. Can the existing lifecycle rules
+support this scope? Send counterexamples early. Record parity, evidence,
+limits and tests in `research/beta-7-recovery-challenge.md` only. No
+execution experiment or verdict.
+
+## 520. Locate the missing startup header
+
+Use /researcher. Saved evidence only. Compare the wt5 SessionStart and
+first batch in 435 and 517 with successful controls. Read 032 D15–D16
+and 011 C9. Trace R9 `service/hooks/drive/boundary.rs` from successful
+Open through collection, offer and output. Which paths can account for
+517's missing offer? Distinguish startup from later registration and
+from receipt blocking. Identify the smallest discriminating check and
+any contract issue. Own `research/beta-7-start-header.md` only. No new
+measurement, product change or waiver.
+
+### 518 scope after early challenge
+
+[519](../research/beta-7-recovery-challenge.md) examined R9, not the repair.
+
+A failure can reach the host before the daemon receives its positive
+vote. If that write never takes effect, a fresh read still shows the old
+pass. Another offer would repeat the failure. A later pass could instead
+hide the missed recovery. Do not recover displayed offers, side writes or
+immediate actions. An empty report slot does not prove silence.
+
+For 71425, identify a standalone silent Main write at its ordinary origin
+(Edit peek or ordinary news), not from the next request or a Busy refusal.
+Keep Stop callers and turn changes out. A live report or wait, including
+a checked-out poll, prevents recovery. Do not transfer a token. Test
+progress after cancellation or expiry. This does not resolve a wake owed
+while a wait remains live.
+
+Test native preflight, not just direct admission. Keep the original prior
+through the drain. To let siblings enter, reserve the exact slot while
+releasing clone-wide exclusion. Neither lookup nor enrollment may bypass
+the reservation. Recheck under exclusion before restoring. Even the same
+durable generation can have a different live pin after a raced expiry.
+These are implementation constraints, not evidence that R9 passed.
+
+### 520 result
+
+**Hold.** In [the saved runs](../research/beta-7-start-header.md), the
+three missing headers were the only Starts whose estimated intervals
+overlap a peer hook (42 Starts). Those intervals include process startup
+and callback delays. They cannot establish what ran concurrently inside
+the daemon. The diagnostic reached collection but did not make an offer.
+Changed shared inventory could invalidate the read. The exact branch and
+whether the unmodified candidate failed there are unknown.
+
+The first batch showed the header after the first edit. This does not
+meet the SessionStart requirement. Also distinguish the inherited roots'
+zero current files in the header from the 500 in the baseline. Do not
+infer a lost result or parity from that display. No new run or fix in 520.
+
+### 518 result
+
+Staged locally as `523249d61c`, not pushed. Source `42e5f1a2ec` on R9.
+The 17 changed files and full 865-file daemon manifest match the tested
+bytes. The earlier 512 CLI files match their own tested bytes. This is
+not a test of the combined build.
+
+The active-turn regression failed with Busy at native EnginePreflight on
+R9. An earlier idle fixture also returned Busy. It stays a negative control:
+a write that can advance the turn is ineligible. With the repair, both a
+late commit and an unapplied write allow a later ordinary request. The
+recorded view test paid a failure, observed one recovery, then silence,
+then a distinct failure. The runner stub returned Unavailable on a live
+follow-up. The durable registration check proves payment, not a live push.
+
+[519](../research/beta-7-recovery-challenge.md) supplied the counterexamples.
+Controls covered original stamped admission, a late epoch change, expired
+restoration, same-generation replacement at the receipt boundary, competing
+claims, sibling entry, cancellation, expiry and both lost positive vote
+outcomes. Side and immediate writes cannot opt in. Queue refusal, failed
+reads and failed re-entry leave the slot fenced by construction. Not every
+failure was injected. No wake guarantee with a live overlapping wait.
+
+One disposable Linux Boat, Rust 1.100.1, each Node PATH (22.19.0, 26.13.0):
+
+```sh
+cargo test --locked -p squeal-daemon --features dev-harness --lib --test hooks_and_settlement -- driver::control:: idle::admission:: receipts:: settlement:: test_news::accepted_silent_pass --test-threads=1
+cargo fmt -p squeal-daemon -- --check
+cargo clippy --locked -p squeal-daemon --all-targets --all-features -- -D warnings
+```
+
+Each test run passed 57 library and 55 integration tests, five ignored.
+These are Rust fixtures, not two live host runs. Formatting and strict
+Clippy passed, including a separate `daemon-allocator` check. Extra strict
+Clippy without features failed in untouched `socket/message/js_routes.rs`
+(`test_settings` gated out) and `registration/handle.rs` (dead code).
+No baseline comparison for that failure. Both affected Squeal waits gave
+no verdict. Boat deletion verified. Neither 435 nor 517 was repeated.
+
+## 521. Startup during a peer publication
+
+Use /researcher. Decision 72487, 2026-12-22. One focused test-only fixture
+on one disposable Linux Boat. Use `git archive` of R9
+`590d00a501afe8b07e31dfb26066639193de36ab`, not the coordinator's Rust.
+Read [520](../research/beta-7-start-header.md), 032 D15–16, 011 C9 and
+012 CC2. Start at `service/hooks/drive/boundary.rs` in `squeal-daemon`.
+
+Compare the same peer inventory publication before the target's Start
+read versus between that read and its inner recheck. Keep target inputs
+unchanged. Use a real scratch store and existing test seams. Record the
+first failed check and refusal, time left, changed growth or trusted walk,
+registration debt, offer and payment. Does a later batch deliver once?
+Explain the inherited roots' zero current files versus 500 at baseline.
+Separate verified fixture behavior from possible causes of 435 and 517.
+
+Keep production logic, deadlines and guards unchanged. No other experiment,
+benchmark, repair, push or release. Preserve the test-only patch, commands,
+hashes, failures and sanitized output outside Git. Verify cleanup. Own only
+`research/beta-7-start-fixture.md`. Report limits rather than forcing a miss.
+
+### 521 result
+
+[The R9 fixture](../research/beta-7-start-fixture.md) reproduced a missing
+Start header and primer. A linked checkout published the same paths under
+a different key. The target file, key, revision and inventory growth stayed
+unchanged. The daemon correctly stopped trusting the earlier paths. Its
+inner recheck refused the stale read with 1,714 ms left. It made no offer.
+The first batch replaced the consumer generation, offered registration and
+cleared the debt on acceptance. The second batch stayed silent. Publication
+before the read allowed an unconfirmed header at Start, not a live claim.
+
+One observation per order in separate stores. The keys differed between
+stores. This was an offline service fixture with simulated acceptance, not
+a host run. The inherited count explanation comes from source only. Neither
+435 nor 517 recorded the failed comparison. Keep R9 on hold and keep the
+guard. Decision 72487 authorized no product change.
+
+The retained patch reproduced the 2,616-file Boat input digest on a clean
+R9 archive. The focused test passed as an observation, not as a startup
+acceptance test. Boat deletion verified. Both affected report waits gave
+no verdict (remote dormant).
+
+## 522. Real Cezar release check
+
+Use /worker. Decision 73344, 2026-12-22. Freeze beta.7 on R9
+`590d00a501afe8b07e31dfb26066639193de36ab`. Use the verified Linux x64
+package from `51070001254`, not local source. Follow [434 isolation](../research/beta-7-managed-r9.md)
+and [433 rollback](../research/beta-7-package-r9.md). One private Proxmox
+guest at a time. Never use live checkouts, installations, guests or leases.
+
+Fresh clone of `hearsay-tools/squawk` main at
+`a4eb4d54469b8e3676287a9e6bed5c35d603933e`, two linked worktrees, actual
+config and locked dependencies. Show Vitest and node:test listing. Exercise
+both roots and both runners with real, narrow edits. Prove automatic remote
+execution before any manual run, correct failures and fixes, installed
+hook delivery once each to the right session, no repeats on the next batch.
+Verify actual rollback to 0.1.812 in the isolated install and usable results.
+Preserve times, commands, versions and cleanup evidence. Stop on product
+failure. No repair, selective rerun for green, real project changes or push.
+Own only `research/beta-7-cezar-r9.md`. Report early.
+
+### Decision 73344: frozen Linux beta.7
+
+2026-12-22. The operator chose the unmodified candidate 9 above. If 522
+fails, stop and report what failed in Cezar. No repair round. If it passes,
+publish that commit as an opt-in GitHub prerelease without a further vote.
+Only Linux x64 and arm64 archives and descriptors. No main, latest, stable,
+hub, marketplace, install or live checkout changes.
+
+Disclose the failed 2,500 ms Linux check and review, the missed idle alert,
+silent sessions and missing startup under six-worktree load (recommend at
+most three), the nine unmeasured installed scenarios and no macOS. These
+are accepted limitations, not successful checks. See [D15](../spec.md#d15-which-differences-matter-2026-12-13)
+for beta blockers. Keep 512 and 518 out of beta.7. Record the 521 finding
+for later. Start candidate 10 as beta.8 after publication, 398 first.
+
+### 522 result
+
+**Stopped. No beta.7 release.** [The isolated Cezar check](../research/beta-7-cezar-r9.md)
+found an affected Vitest file without a usable result in both trials.
+The edit selected `packages/cezar/src/cli-references.test.ts` four times
+per trial, twice alone. It had no verdict and nothing pending. The run
+label `completed` includes cancellation. We do not know whether this
+file finished or why no result was saved. This is a normal-use gap,
+not the accepted six-worktree overload.
+
+A listed 2,471 files. Vitest and node:test ran automatically. The induced
+failure reached A once in the observed batches, never B. The first driver
+stopped on an extra no-wait snapshot returning no verdict. In the fresh
+trial the next Read, not Edit, reported the failure. The driver stopped on
+that ordering, which 73344 did not require. No duplicate observed. Neither
+trial reached the fix, B's edit or rollback. Those checks remain unverified,
+not failed. Both guests and disposable trees were removed. No repair round
+or beta.8 start.
+
+## 523. Save the result of a test that lists directories
+
+Use /worker. Shape: repair. 2026-12-22. Baseline candidate 9 `590d00a501`.
+
+**Cause, read from source, to be shown by a failing test first.** `Evidence::covered`
+in `rust/crates/squeal-engine/src/outcomes/report.rs` returns `Unstable` for
+every report with a `recursive` directory read, and for every remote run
+that listed any directory. No rerun can change that, so Squeal runs the file
+again, gives up and saves nothing. `tests/keying/accept.rs` pins the refusal
+as "unsupported". The stable keeps a recursive listing as the listing of
+each directory below it (`inputsOfReads`, `src/core/scheduler/observed.ts`)
+and accepts the result when those inputs did not move.
+
+**Outcome.** Such a run saves its result, local and remote, when the
+selection's key already covered every listing it read, including each
+directory below a recursive one, and nothing moved during the run. A run
+that first learns the inputs may still rerun once.
+
+Keep the proof at both ends: same names digest at selection and after the
+completion pass, any intervening listing change still refuses. Remote runs
+need the lane's existing tree proof as well. Check how the stable treats
+`rewritten`. Include it only if it is the same few lines, otherwise report it.
+
+Own `squeal-engine/src/{outcomes,keying,assembly}` and the tests. Done when:
+a local and a routed remote test, each with declared directory inputs and a
+recursive read, fail on candidate 9 and pass; a file added below the listed
+directory during the run is still refused, also when it is reverted; the
+crate's tests, fmt and strict Clippy pass on Boat.
+
+### 523 result
+
+Fixed in `8d26db0af5` on candidate 9, pushed as `cand/0.2.0-beta.7-r11`.
+Wider than the lead: a local flat `readdir` was never saved either, because
+a quiet local run ends in `verify_tier`, which leaves the epoch alone while
+the listing proof demanded a later one. Containers lost their listings when
+the current key was rebuilt. On candidate 9 the new tests got `Stale,
+Unstable, Unstable`; now `Stale, Accepted`. A file added, or added and
+removed, below a listed directory during the run is still refused, local
+and routed. On Boat: all squeal-engine tests including ignored ones, 59
+squeal-daemon journal and inventory tests, fmt and strict Clippy pass.
+No real guest or Docker in these tests. Rewritten reads: row 526.
+
+## 524. Correct the Cezar check driver
+
+Use /worker. Shape: finish. 2026-12-22. Same isolation as 522, private copy
+of its driver. Fix the two wrong expectations (522 result). Add: a saved
+result for `packages/cezar/src/cli-references.test.ts`, the fix reported
+once, an edit and its fix in the second worktree with node:test, and an
+actual rollback to 0.1.812. Also list every file that ran and has no saved
+result. Try it on the candidate 9 package, which is known to fail the first
+of these. That run tests the driver and looks for later failures early. It
+is not a release check.
+
+### 524 result
+
+The corrected driver ran end to end on candidate 9 (21 minutes): the saved
+result steps failed as known, everything else passed, including the real
+rollback. Besides `cli-references.test.ts`, `pid-file.testkit.test.ts` had
+no saved result. Private driver copy: `cezar-check-r11`, with its README.
+
+Then on r11 (`8d26db0af5`, packages from workflow run `51158744254`), once,
+2026-12-22 21:23 to 21:41 Warsaw: every step passed up to and including the
+rollback, and all 10 files that runs selected had a saved result. The run
+was then stopped from outside by a cockpit restart, during the first edit
+on the restored stable. So failure and fix on the restored stable were not
+seen in this run. Guest, locks and trial tree removed.
+
+| Saved result to alert, seconds | Candidate 9 | r11 | Stable 0.1.812 |
+| --- | ---: | ---: | ---: |
+| A failure | 6.4 | 7.6 | 1.9 |
+| A fix | 68 | 74 | 1.6 |
+| B failure | 68 to 185 | 60 | 2.0 |
+| B fix | 69 to 169 | 133 | 1.5 |
+
+On r11 42 of 50 batches during a run were cut at 1.8 s, and 6 of 23 with no
+run active. So 523 did not remove the delay. r11 is not published: row 525
+is on the blocking list. CI on r11: `ci.yml`, parity, packages and Linux
+arm64 passed. Linux x64 failed one test, `a_cut_moving_on_every_read_to_the_
+deadline_is_no_verdict`: the answer was right (exit 3, timeout), but the
+last read ended 3 ms after the limit, which the test does not allow for.
+
+## 525. Batch hooks run out of time while tests run
+
+Use /worker. Shape: survey, then repair if small. 2026-12-22. Baseline
+candidate 9 `590d00a501`. Found by the first 524 run on Cezar (2,471 listed
+files): while a test run is active, most PostToolBatch hooks end at the
+1,800 ms budget (`squeal-cli/src/hook/mod.rs`) and print nothing. An alert
+came 65 to 185 s after its result was saved. With no run active a batch
+still takes 1.3 to 1.5 s. A worktree with no listed files answers in 0.02 s.
+
+**Outcome.** Name what a batch waits for, with timings per phase, on a
+worktree of about 2,500 listed files with and without an active run. Then
+make a batch deliver a saved change while tests run, well inside the
+budget. No longer budget, no weaker freshness or once-only rule.
+
+Stable 0.1.812 on the same tree is the comparison. Done when a test shows a
+saved failure delivered on the next batch during an active run in a large
+worktree, failing on candidate 9.
+
+**Result, 2026-12-22.** `bcbec8b419` is published as 0.2.0-beta.7. Cezar
+check on its package, 22:46 to 23:06 Warsaw, load 6 to 20 on 16 CPUs: all
+required steps passed. Saved result to alert: A failure 7.0 s, A fix 6.3 s,
+B failure 87.1 s, B fix 64.4 s (r11: 7.6, 74, 60, 133; stable in the same
+run: 2.1, 2.1, 2.3, 1.6). Batches cut at 1.8 s while another run was active:
+A fix 7 of 12, B failure 12 of 15, B fix 9 of 12; stable 0. The worker's own
+sample (n=4) has 18 s against 20 s for r11, so no better on average. The
+goal of this row is not met. What a cut batch waits for: a run whose tests
+ended but which is not settled, while Squeal asks the lane again for files
+and environment and rekeys all files (46 s after 33 s of tests in one probed
+run). Next candidates, best first: a directory a run reads for the first time
+lists everything (`listing/`); an edit that cuts a run drops its runner's
+walks, and sometimes ends the run as crashed with a cold listing of 80 to
+95 s (cause not traced); the first listing runs twice after a start (cause
+not investigated).
+
+**Second result, 2026-12-23.** Published as 0.2.0-beta.17 (numbers above). Third part, for
+beta.18: a test file's first run in one worktree commits reads the shared store did not
+have. `journal/shared.rs` `publish` then sets every key of the project to NULL in every
+other worktree, and their engines list everything again without the kept walks: 9.6 to
+9.8 s in the model, 9.0 of it asking the lane. Those reads enter only that file's key;
+startup reads and glob listings reach further. Plan: withdraw only the files the growth
+reaches, the whole project when in doubt. No key format or schema change.
+
+## 526. Save the result of a test with scratch files inside the repository
+
+Found by 523, not fixed there. A test that creates and removes an ignored
+directory inside the repository (`mkdtempSync('scratch-')`), reads a file a
+child process wrote there, or writes a temporary file into a tracked
+directory it lists, never gets a saved result in Rust. The stable saves it
+after one run: it counts only files git tracks as rewritten and leaves the
+run's own scratch out of the inputs (`scratchOf`, `trackedRewrites`).
+Seams: `squeal-engine/src/outcomes/report.rs`, `covered`. Also tell the
+user when a file is given up, as the stable does.
+
+Result, 2026-12-22, from @1773: `cand/032-526` = `02657d97aa` on r13, review
+PASS (`reviews/wave-161.md`, `wave-161-r2.md` on main); Linux CI running, the
+Cezar check not run. For the release notes: a test that leaves its scratch
+file behind stays refused, with the reason shown (stricter than the stable).
+Each run sent reads the directories: 21 ms at 2,700, 126 ms at 20,000. As in
+the stable, a file another process creates during the run, which the test
+reads, rewrites and deletes, cannot be told apart. `cand/011-500` =
+`efb7461016` sits on top as a separate beta: a full run still open when
+Squeal is upgraded ends abandoned and must be requested again; a scratch file
+in a directory a covered test lists still ends the checkpoint.
+
+## 527. An edit during a remote run waits for the whole run
+
+From @7127, 2026-12-22, read from source and not reproduced. The second
+listing and the backlog cut of [beta.5](../research/beta-5-r6-busy.md), which
+let an edit start before a running backlog tier ends, exclude routed hosts
+(`squeal-engine/src/assembly/drive.rs`, "Never a routed or remote host" and
+the `!f.routed` conditions). So on a remote pool an edit made while tests
+run waits for them. The Cezar driver edits only when nothing runs, so its
+times do not show this. First measure an edit made during a run on r13
+or later against the stable, then decide.
+
+## 528. A lock file that is being deleted refuses the call
+
+Found by r13's Linux x64 Rust job (run 51176330409, 2026-12-22):
+`reverted_on_disk_is_not_changed_since` got exit 3, "no verdict", with the
+reason `unsafe store path .../checkouts.lock-journal`. `open` in
+`squeal-cli/src/lifecycle/store.rs` refuses a file whose link count is not 1.
+SQLite deletes its journal while another process holds it, so a read at that
+moment can see a count of 0. That mechanism is read from source, not
+reproduced. Beta.6 has the same code, so it does not block beta.7. Treat 0
+as "gone", keep refusing 2 and more; `check` in `lifecycle/remove.rs` has the
+same test. First a test that shows the refusal with a count of 0.
+
+## 529. The wait relay fails when a call gives up before reading the greeting
+
+Test only. Run 51177489389 (`88eb70fe5b`, Linux x64, 2026-12-22):
+`a_publication_crossing_the_last_pass_is_never_a_stale_verdict` and
+`a_cut_moving_on_every_read_to_the_deadline_is_no_verdict` printed the right
+answer (no verdict, deadline) and failed on the relay's own error "request:
+Connection reset by peer". Read from source: a Unix-socket client that closes
+with the greeting unread resets the relay, and `read_frame` in
+`squeal-cli/tests/status_wait/relay/transport.rs` accepts only EOF before the
+first byte. Accept a reset there too, only before the first byte, with a
+socket-pair test like `a_partial_header_is_not_a_ping`.
+
+Measured by @9720, 2026-12-22: 20 interleaved rounds each on the beta.7 tag
+and `88eb70fe5b`. Both failed the crossing test 1 of 20 in `relay.rs:237`
+("client EOF: Connection reset by peer" on beta.7, "write greeting: Broken
+pipe" on the other), never the moving-cut test. So it does not come from
+that change. Accept a client that left (reset or broken pipe) in all three
+places: the greeting write, the first request byte and the client EOF.
+
+Seen again on beta.15 (`96b9fce9f4`, run 51233086406, Linux x64, 2026-12-23): the
+crossing test, "request: Connection reset by peer", with the right answer printed.
+Beta.15 changes nothing in `status_wait/` or the relay. Not rerun.
+
+## 530. A new directory in an empty one is missed by a recursive read
+
+Blocking; beta.7 was withdrawn for it on 2026-12-22, about 15 minutes after
+publishing. Found by the independent review (task 48f8a520), caused by 523.
+A test reads `data` recursively, `data/empty` is empty, and `mkdir
+data/empty/new` happens during the run. The run is accepted as a current
+pass; a fresh run on the same disk fails. `listing::below` derives
+directories from known files, so nothing covers an empty directory. The
+repair is the only change of beta.8, on `bcbec8b419`; `003-51` moves to
+beta.9, 526 to beta.10, `011-500` to beta.11. A tree with empty directories
+must still get a saved result, or 523 comes back.
+
+Also proven by the reviewer: with nothing running, a saved pass stays current
+under the same key after `mkdir data/empty/new`. So the key must move too.
+@1773 reproduced the during-run case on the packages of beta.7 and
+`efb7461016`, also when the test itself makes the directory and leaves it.
+Beta.6 refuses every recursive read (`report.rs`, `recursive` must be empty),
+so it is not affected. Fallback if the repair does not settle: restore that
+refusal for recursive reads only and keep the rest of 523.
+
+Stable 0.1.812 has the same defect, during a run and between runs (reviewer,
+real bundle, 2026-12-22). By the human's rule it is fixed in Rust only. The
+beta stays withdrawn: 6d withdraws on a wrong result, and beta.6 did not have
+this one.
+
+**Result, 2026-12-23.** `9136e5ead9` (fix) and `7d7a9e9eb5` (rerun limit) on
+`bcbec8b419`; candidate `b4582e9ea9`, `cand/0.2.0-beta.8-r2`. A pass follows
+each recursively read root on disk; what it reaches becomes a listing input,
+neither stored nor shared. Refused: a tree with a link to a directory, a
+nested checkout, an unreadable directory or over 20,000 directories. A test
+that keeps moving its key without an edit is given up after four runs. Pass
+cost with 2,471 test files: 220 to 225 ms tracked only, 285 ms with 2,500
+ignored directories, 550 ms with 17,000.
+
+Left for later: following links that stay inside the worktree; a reason text
+for a given-up test (the Rust daemon stores no refused runs, status says only
+"never run at this key"); a test that leaves new ordinary files on each run
+still reruns without end (as beta.7).
+
+## 531. A post-edit hook test takes a busy daemon for a repeated alert
+
+Test only. Parity run 51185176796 (`00c7915afb`) failed the last assertion of
+`post_edit_hook_beside_a_flight_refuses_and_leaves_recovery_owed`
+(`squeal-daemon/tests/service/boundary/post_edit.rs:152`), which wants a
+silent answer after the news was told. The reviewer repeated it with the real
+reply printed: `bcbec8b419` 30 of 30 passed, `590d00a501` 25 of 30. The five
+replies were 3 `Busy` and 2 `Unavailable`, never a second report. The CI
+failure did not print its reply, so it stays unclassified. Accept a refusal
+by polling until an answer, keep failing on any second report, and print the
+reply.
+
+**Second attempt, 2026-12-23.** The review of `b4582e9ea9` proved two gaps:
+`node_modules` and `.git` below a root were skipped while the tree counted as
+whole, and a directory that cannot be listed had the key of one that is gone.
+`9ef5d169c7` (`cand/0.2.0-beta.8-r3`) keys a tree not listed whole as partial,
+which no saved result has. `b4582e9ea9` itself passed Linux CI, parity and the
+Cezar check (59 steps).
+
+**Published in beta.8, 2026-12-23 00:33Z**, tag `squeal--v0.2.0-beta.8` =
+`9ef5d169c7`. Review `reviews/beta-8-r3.md`: PASS. Packages 51204650287,
+parity 51204650293 and Rust 51204650273 (Linux) passed; CI 51204747890 failed
+one TypeScript daemon timeout, `leaves no scan mark when the start pass
+fails`, which passed on `b4582e9ea9` with the same TypeScript tree. Cezar
+check: 59 steps, alerts 5.5, 41.9, 42.6 and 5.0 s after the saved result,
+stable 1.5 to 2.3 s. Published files match the tested ones.
+
+## 532. A listed directory that is itself a link stops all keying
+
+Found by the 530 worker on an end-to-end build, 2026-12-23; the same keying
+error is on beta.7. When a test lists a directory that is a link, no test of
+that worktree gets a key: status says "no key" and later requests time out.
+First compare with stable and beta.6. One such test must cost only its own
+result.
+
+## 533. A wrong pass that stable saved survives the upgrade
+
+Proven by the review of beta.8, 2026-12-23, also on beta.6. Stable saves a
+pass for a recursive read and records the directories, not that the read was
+recursive. A directory made in an empty one while nothing runs, then an
+upgrade: the beta shows the pass as current until the test runs once there.
+Reviewer's proposal: do not reuse a result with directory reads from a store
+without recursion metadata until the test has run on the beta. Measure how
+many tests of Cezar that reruns after an upgrade before choosing it.
+
+## Order of the next betas
+
+As of 2026-12-22, 23:55 Warsaw. Numbers are final only at publishing.
+
+| Beta | Change | State |
+|---|---|---|
+| 8 | 530, empty directories, on `bcbec8b419` | repair running, review before publishing |
+| 9 | 003-51 (#381, first part), `88eb70fe5b` | review PASS, package and Cezar check passed on `00c7915afb`; rebase on beta.8 |
+| 10 | 032-526 (#382), `02657d97aa` | review PASS, Linux CI green on beta.7's base; rebase, rerun @1773's three cases |
+| 11 | 011-500 (#382), `efb7461016` | as 10 |
+| 12 | 003-52 (#381, second part), `9b37341018` on `fix/381-failed-runner` | not ready: a second product gap fixed after the PASS, full CI and delta review running; needs 011-500 below it, @9720 rebases and squashes after beta.11's tag |
+
+Then the human's list: lost-reply silent sessions, late short waits, the idle
+session after a restart, the missed startup message.
+
+## 534. Warm-up waits for a test that will get no result
+
+Found by the review of 003-52 (spec 003, wave 6, N2) and reproduced on the
+published beta.9 and on the beta.10 candidate: one Vitest test lists a tree that
+contains `node_modules`, so it ends without a result (530). `squeal warmup` was
+still waiting when the probe stopped it at 40 s; by the source it waits up to 600 s.
+`registration/analysis/checkpoint.rs:244` counts every file without a current
+result as pending, also after the scheduler has given up. No wrong result.
+
+## 535. A node:test test keeps its pass when a file it opens changes
+
+Measured 2026-12-23 on stable 0.1.812 and beta.9, Node 22, 24 and 26: a
+node:test test that opens `data/f` with `readFileSync`, or lists a directory,
+keeps its pass after the file changes so that `node --test` fails. The same
+listing under Vitest is seen. This is stable's design (`src/runners/node-test/run/reads.ts`:
+"Only module loads key a node:test file; these reads key nothing").
+
+Two things are wrong beside the design:
+
+- Stable adds a note to `squeal status --full` that tells the user to declare such files
+  in `inputs`. The Rust daemon prints no such note.
+- The skill's `references/policy.md`, `observe.runtimeInputs`, says that reads are
+  recorded for node:test too.
+
+Not a blocker for a beta: stable gives the same result (fixed later, in Rust).
+
+### 512 seen again on beta.12
+
+CI 51221147771 on `18f0577d45`, Linux arm64: `status_wait/movement.rs:128`
+`a_cut_that_stops_moving_in_time_settles_on_a_fresh_read` got exit 3 instead of 0. The
+cut stopped moving at 1500 ms; the last pass began at 2385 ms and its proof expired at
+2501 ms. Same exhaustion as run 51211985890 on beta.8's Rust (last pass at 2392 ms, both
+Linux targets), so not caused by 003-52. Not rerun. The 512 repair reserves an earlier read.
+
+## 536. An installer stop test fails when its own process is slow
+
+CI 51215074968 attempt 1, Node 22 shard 2/6: `install-sh-native-stop.test.ts:251`
+expected "timed out stopping 4242" and got "Stats timeout". The fake daemon runs in
+the Vitest process and answered after `install.sh`'s 2 s limit; the late write then
+raised an unhandled `ECONNRESET`. Attempt 2 passed. Test only: the refusal is right.
+
+## 537. A waiter outlives a session closed without a daemon
+
+Found by the [beta.15 review](../reviews/beta-15.md), notes 2 and 3; new with 398.
+Stop the daemon, then close the session: SessionEnd pings first
+(`hook/provider.rs:376`), so the consumer stays, and its waiter reads and pings
+every 750 ms until its deadline, up to one hour. It starts and writes nothing.
+Use the guarded offline departure from this provider. `squeal ps` recognises only
+Node waiters as orphans (`snapshot/flags_processes.rs:109`); add native ones.
+
+## 538. Late hand-over between idle waiters
+
+Same review, notes 1 and 4. Not reproduced. Ten seconds after a loss the old waiter
+looks every 750 ms and may spend 2 s on the owner lookup, while a new Stop's waiter
+waits 1 s. If both end, the failure waits for the next prompt or batch. First a
+deterministic test with a delayed lookup. Also decide what a policy-only change
+(`stop.waitMs`) does to a returning waiter, which now binds the new policy.
+
+## 539. A start rereads for damaged stored data
+
+Found by the [beta.16 review](../reviews/beta-16.md). `projection.rs:62` treats every
+`InvalidQuery` of `cache::live` as a moved publication, also a malformed row or a size
+limit. The start still refuses, after up to four extra reads and 150 ms. Separate the
+two. `boundary/NOTES.md:35` also needs a sentence on a policy edit between two reads:
+it can give one cautious "Recorded at revision …" message.
+
+Two starts in run 51237604220 printed nothing, and their logs do not say why (moved
+evidence, or no time left). Turn on hook debug in the `register` helpers, so the next
+silent start in CI names its refusal.
+
+## 540. A Codex hook gives up after half a second on a frozen daemon
+
+`blocked_and_healthy_two_second_hooks_exit_inside_the_host_limit` freezes the daemon and
+expects each hook to wait out its 1.8 s. The Codex PostToolUse hook sometimes ends
+silently after 518 or 519 ms: arm64 at beta.7 (r13 review), x64 in run 51185176641
+(a beta.8 candidate, 518 ms) and in run 51261526312 (beta.18, 519 ms). The hook program
+is unchanged between beta.17 and beta.18. Nothing is lost: an early end votes no
+report. Find what ends it at about half a second, turn on hook debug in the test, then
+repair the hook or the test. A failure here also stops every later test binary of the job.
+
+## Publications after beta.7
+
+- beta.8, 2026-12-23 00:33Z, `9ef5d169c7`: row 530, see there.
+- beta.9, 2026-12-23 01:04Z, `0408d7fb63`: row 003-51 (`88eb70fe5b`, same
+  patch, review in spec 003 wave 6). CI 51209713248, parity 51209713288,
+  packages 51209713281 passed; Rust 51209713318 passed on Linux, three known
+  timing tests failed on macOS. Cezar check: 59 steps, alerts 6.0, 24.9, 86.0
+  and 57.4 s after the saved result, stable 1.3 to 2.3 s.
+- beta.10, 2026-12-23 01:40Z, `d9324486e7`: row 526 (`067c554c3d`, same patch as
+  the reviewed `6a508f89d5`) and two test-only repairs (`11dde8cd10`). CI
+  51215517600, parity 51215517583, packages 51215517725 passed; Rust 51215517719
+  passed on Linux, four timing tests failed on macOS. Cezar check: 59 steps, alerts
+  5.5, 5.9, 74.1 and 51.7 s after the saved result, stable 1.3 to 2.1 s.
+- beta.11, 2026-12-23 01:58Z, `f35caefb43`: row 011-500 (`adf94018da`, same patch as
+  the reviewed `85854b0fda`). CI 51219053092, parity 51219052964, packages
+  51219053142 passed; Rust 51219053080 passed on Linux, three timing tests failed
+  on macOS. Cezar check: 59 steps, alerts 5.4, 24.0, 78.0 and 5.2 s after the saved
+  result, stable 1.6 to 2.0 s. The public download installs over stable.
+- beta.12, 2026-12-23 02:17Z, `18f0577d45`: row 003-52 (`ccbf16c51c`, same patch as
+  the reviewed `0ca7da9b54`). CI 51221147887, parity 51221147729, packages
+  51221147980 passed; Rust 51221147771 passed on x64, one known short-wait test (512)
+  failed on arm64, three timing tests failed on macOS. Cezar check: 59 steps, alerts
+  5.5, 5.3, 74.1 and 51.8 s after the saved result, stable 1.4 to 1.8 s. The public
+  download installs over stable.
+- beta.13, 2026-12-23 02:55Z, `4728e19bae`: row 518 (`9568d6bf33`, same patch as
+  `42e5f1a2ec`, [review](../reviews/beta-13.md) PASS). CI 51223032513, packages
+  51223032527 passed; Rust 51223032533 passed on Linux, four timing tests failed on
+  macOS. Cezar check: 59 steps, alerts 5.6, 41.6, 74.6 and 52.4 s after the saved
+  result, stable 1.2 to 2.2 s. Parity 51223032525 failed in one job (`hook_process`,
+  floor-first). Two tests ended because `git init` and `git clone` passed the
+  helper's 5 s limit. In the third, `child_block_and_release`, a session start
+  printed nothing; starts do not enter the path 518 changed. The dev-first job
+  passed, and the three tests passed 25 of 25 local runs. Runner stall. GitHub left
+  the job's rerun queued; the whole workflow passed on the same commit (51229533837).
+- beta.14, 2026-12-23 02:58Z, `8008a0139d`: row 512 (`9b8291b7e9`, `75aaddd480`,
+  `d19fdd1244`, `f47aa38f3e`; one conflict with 003-52 resolved by hand),
+  [review](../reviews/beta-14.md) PASS. CI 51225124039, parity 51225123810, packages
+  51225123862 passed; Rust 51225123920 passed on Linux, three timing tests failed on
+  macOS. Cezar check: 59 steps, alerts 5.6, 6.7, 43.0 and 38.6 s after the saved
+  result, stable 1.3 to 2.2 s. The public download installs over stable.
+- beta.15, 2026-12-23 03:52Z, `96b9fce9f4`: row 398, second attempt (`49223d3ed4`, a new design,
+  not r1). Until an Answer the waiter keeps its lock, deadline and turn and admits
+  again at whichever engine serves the root; it never launches one. Restart cases
+  120 of 120 (20 each, both Node orders); 7 of 8 new cases fail on beta.14. One waiter
+  after `squeal stop` costs about 0.4% of a core (debug build). Not covered: a daemon of
+  another version after an upgrade; SessionEnd without a daemon.
+  Review [PASS](../reviews/beta-15.md). CI 51233086189, parity 51233086254, packages
+  51233086259 passed; Cezar check: 59 steps, alerts 6.5, 24.7, 42.9 and 58.3 s after the
+  saved result, stable 1.7 to 2.2 s. Rust 51233086406 passed on arm64 (3,491 tests) and
+  stopped on x64 at 529 after about 650. The whole workflow again (51237604220) stopped
+  on x64 at two session starts that printed nothing: `restart.rs:270` and the sibling's
+  start in `resumed.rs:142`, before any restart. Starts do not enter the changed path.
+  Published on the full x64 pass of beta.16 (51239450167, 3,494 tests), a superset.
+- beta.16, 2026-12-23 04:04Z, `80100ae1ab`: row 521 (`fbad206c2d`, same patch as `299061ee26`) and
+  the test-only repair of 529 (`23d0f1ea84`). A registration rereads when its evidence
+  moved. Real CLI hook 20 of 20 per Node; peer during the read 50 of 50; peer during
+  every read 40 of 40. Not covered: a start that runs out of its 1.8 s, a config change
+  during the read, an engine still settling its listing.
+  Review [PASS](../reviews/beta-16.md). CI 51239450084, parity 51239449996, packages
+  51239449929 passed; Rust 51239450167 passed on Linux, three timing tests failed on
+  macOS. Cezar check: 59 steps, alerts 5.5, 5.3, 74.7 and 51.5 s after the saved
+  result, stable 1.5 to 2.0 s. The public downloads of beta.15 and 16 install over stable.
+- beta.17, 2026-12-23 05:27Z, `149d40527d`: row 525, second part (`a09bda75c4`, same patch as
+  `0837b43ad0`). A hook read uses the publication from before the listing that follows a
+  routed run. Model, 2,500 files, six pairs: saved failure to alert 11.6 to 12.2 s before,
+  4.6 to 4.7 s after; batches cut 47 of 84 before, 3 of 65 after.
+  Review [PASS](../reviews/beta-17.md). CI 51252159966, parity 51252159814, packages
+  51252159795 passed; Rust 51252160003 passed on Linux (3,494 tests each), macOS still
+  running at publication. Cezar check: 59 steps, alerts 5.4, 5.7, 5.8 and 5.5 s after the
+  saved result, stable 1.3 to 2.4 s. The public download installs over stable.
+- beta.18, 2026-12-23 06:47Z, `a8a73318cc`: row 525, third part (`b58bab5d8a`, same patch as
+  `b135c6f081`). A peer's growth withdraws the grown files only. Model, two worktrees, six
+  pairs: saved failure to alert in the second 25.4 to 28.2 s before, 8.1 to 8.9 s after.
+  Review [PASS](../reviews/beta-18.md). CI 51261526542, parity 51261526369, packages
+  51261526355 passed. Rust 51261526312 passed on arm64 and stopped early on x64 at row 540;
+  the whole workflow again (51265643072) passed on both (3,500 tests each). Cezar check: 59
+  steps, alerts 5.6, 5.3, 5.5 and 5.0 s after the saved result, stable 1.4 to 1.8 s. The
+  public download installs over stable. Mixed versions on one store: source audit only.
+- beta.19, 2026-12-23 07:41Z, `28c9668b30` (second candidate): row 510 (`828121d56c`, `efd16cfa40`).
+  Review [FAIL](../reviews/beta-19-r2.md) on one gap; published with it named, see section 510. First
+  candidate `0553e0c291`: review [PASS with five notes](../reviews/beta-19.md), not published. Parity
+  51274012310 and packages 51274012242 passed; Rust 51274012221 passed on Linux, macOS still running
+  at publication. CI 51274012351 failed in one unchanged TypeScript test
+  (`test/daemon/serve-before-lookup.test.ts:243`, also beta.8); rerun started. Cezar check: 59 steps,
+  alerts 6.2, 6.0, 5.6 and 5.3 s after the saved result, stable 1.6 to 2.0 s. The public download
+  installs over stable.
+
+## Landing beta.5 to beta.8 on main
+
+**Landed 2026-12-23 07:49Z**: `6bd5330f98` (`cand/land-beta-8-r3`), after the human approved it with
+row 510 open. [Review](../reviews/land-beta-8.md) round 3 PASS. CI 51275446501, parity 51275446549,
+packages 51275446667 passed; Rust 51275446604 passed on Linux and failed on macOS in the three known
+timing tests of `status_wait`. Next: beta.9 to beta.18 in one landing; beta.19 and later once row
+510 has a PASS. Rows are archived with that landing. The benchmark raw data of the beta.7 candidates
+(575 MB) is not on main; it stays in the clone, on the branch `cez/60735288-records`.
+
+Promised to @1773 (2026-12-23): `87eefd7607` (032-526) and `46418d50a3` (011-500) land with the
+beta line; then archive rows 011-500 and 032-526 together. Reviews: 011-core `wave-161-r3.md`, PASS.
+
+Promised to @9720 (2026-12-23): land 003-51 (`f0e4870203`) and 003-52 (`ccbf16c51c`) with the
+beta line, move both rows to archived, then delete the remote branches `fix/381-rust` and
+`fix/381-failed-runner`. #381 stays open until the stable release that carries both; close it then.
+
+CI of `dcc085ec50` failed on Linux in four tests, all wrong test assumptions; repaired
+in `8b4f4b921b` (`cand/land-beta-8-r2`). There, Node 22 shard 2/6 failed once in
+`install-sh-native-stop.test.ts:251` ("Stats timeout": the fake daemon in the
+test process answered after the installer's 2 s limit); only the failed jobs were rerun.
+
+`dcc085ec50` (`cand/land-beta-8`) merges the tag into main at `05bd2e938a`,
+version 0.1.812, plugins identical to main. [Review](../reviews/land-beta-8.md):
+FAIL on one finding, the idle alert that review 9 saw missing once (B2, rows
+510 and 514). Decision 73344 accepted it for the beta and excluded main. The
+human decides. [Round 2](../reviews/land-beta-8.md#round-2): PASS for the test repair alone.
