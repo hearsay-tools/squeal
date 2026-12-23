@@ -167,7 +167,9 @@ impl Step<'_> {
                     moved = Some(Movement::Inspection);
                 }
             }
-            Mode::History(_) | Mode::RecordedStop(_) => check_policy(root, g.external.policy())?,
+            Mode::History(_) | Mode::Unanswered(_) | Mode::RecordedStop(_) => {
+                check_policy(root, g.external.policy())?
+            }
         }
         let valid = writer::snapshot(self.scratch, StoreKind::Main, |tx| {
             let valid = g.revalidate(tx)?;

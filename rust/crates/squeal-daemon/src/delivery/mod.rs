@@ -145,7 +145,7 @@ pub(crate) fn from_read<'a>(
     if req.at_revision.is_some_and(|n| n != snapshot.revision) {
         return Err(Error::InvalidQuery);
     }
-    let scope = Scope::capture(tx, req, fresh, &read)?;
+    let scope = Scope::capture(tx, req, ext, fresh, &read)?;
     let plan = scope.plan(&snapshot);
     let entries = !plan.entries.is_empty();
     let files = plan
@@ -259,8 +259,16 @@ impl Draft<'_> {
         // H borrows its ordered entries. Project the same immutable input, not
         // current SQL, to render them together with the admitted side tails.
         let plan = self.scope.plan(&self.read.snapshot(req.roots));
-        let text = render::delta(req, (&self.status, &d), &plan, code, lint, shown, recorded)
-            .map_err(io::Error::other)?;
+        let text = render::delta(
+            req,
+            (&self.status, &d, &self.scope),
+            &plan,
+            code,
+            lint,
+            shown,
+            recorded,
+        )
+        .map_err(io::Error::other)?;
         if text.is_none() && !missing.is_empty() {
             return Err(io::Error::other("incomplete silent delivery"));
         }

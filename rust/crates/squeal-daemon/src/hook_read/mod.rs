@@ -72,6 +72,8 @@ pub enum Mode<'a> {
     Pending(&'a Owner<'a>),
     /// Deliberately read recorded history, including before engine admission.
     History(&'a WorktreeEnv),
+    /// History beside an engine that did not answer in time (032-545).
+    Unanswered(&'a WorktreeEnv),
     /// No engine proof. Use witnessed recorded validity for Stop decisions only.
     RecordedStop(&'a WorktreeEnv),
 }
@@ -79,7 +81,7 @@ impl<'a> Mode<'a> {
     fn environment(self) -> &'a WorktreeEnv {
         match self {
             Self::Fresh(owner) | Self::Pending(owner) => owner.environment(),
-            Self::History(env) | Self::RecordedStop(env) => env,
+            Self::History(env) | Self::Unanswered(env) | Self::RecordedStop(env) => env,
         }
     }
 }
@@ -291,7 +293,7 @@ impl Request<'_> {
                 if let Mode::Pending(owner) = mode {
                     pending = Some(owner.inspect(self.end)?);
                 }
-                let ext = External::acquire(
+                let mut ext = External::acquire(
                     scratch,
                     env,
                     self.at,
@@ -300,6 +302,7 @@ impl Request<'_> {
                     VtPattern::Node24_21,
                     self.end,
                 )?;
+                ext.unanswered = matches!(mode, Mode::Unanswered(_));
                 if pending
                     .as_ref()
                     .is_some_and(|e| e.fresh || e.loaded() != ext.policy())

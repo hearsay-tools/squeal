@@ -124,19 +124,26 @@ fn open(ctx: &mut Live<'_>, step: &Step<'_>, op: Open<'_>) -> Result<()> {
     ctx.adopt(opened.consumer)
 }
 
+/// What a read of the recorded results needs of a hook's 1.8 s, measured with
+/// 46,000 checks.
+const RECORDED: Duration = Duration::from_millis(1000);
+
 fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool) -> Result<Reply> {
     let lease = reserve(ctx)?;
     let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
-    // Choose from the admission, never from the outcome of an engine read.
-    let owner = ctx
-        .history
-        .is_none()
-        .then(|| ctx.bind_owner(unavailable))
-        .transpose()?;
-    let mode = match &owner {
-        Some(owner) => hook_read::Mode::Fresh(owner),
-        None => hook_read::Mode::History(ctx.env),
-    };
+    // An engine that lists a large worktree or drives a long catch-up does not
+    // answer in time. Then read what is recorded, as without an engine. Decide
+    // before the projection, never from its outcome (032-545).
+    let (mut owner, mut mode) = (None, hook_read::Mode::History(ctx.env));
+    if ctx.history.is_none() {
+        let mut live = ctx.bind_owner(unavailable)?;
+        let by = ctx.deadline.checked_sub(RECORDED).unwrap_or(ctx.deadline);
+        if live.answers(by).map_err(unavailable)? {
+            mode = hook_read::Mode::Fresh(owner.insert(live));
+        } else {
+            mode = hook_read::Mode::Unanswered(ctx.env);
+        }
+    }
     let plan = hook_read::Plan::News(hook_read::News {
         event,
         edited,

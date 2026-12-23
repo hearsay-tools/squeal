@@ -36,7 +36,13 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   `Cut::command` and its own guards, not an inference from this status.
 - `Mode::Fresh(&owner)` takes one fresh cut. A failed refresh, torn observation,
   missing proof, expired deadline or oversized projection is an error. **Do not
-  retry it as inspection or history.** `Mode::Pending(&owner)` accepts only
+  retry it as inspection or history.** One exception, before the projection
+  and never after it (032-545): when `Owner::answers` got no reply one second
+  before the deadline of a tool or prompt hook, that hook reads
+  `Mode::Unanswered(env)`. It tells recorded failures only, labelled as not
+  confirmed. A pass waits for a fresh read, as it may be older than the last
+  edit. A reply that refuses (`WouldBlock`) still refuses the hook. `Mode::Pending(&owner)`
+  accepts only
   `Plan::Facts`; it pairs pending lanes with historical test and status reads.
   `Mode::History(env)` explicitly uses history without engine evidence. Pass
   `owner.environment()` or stay inside 114 `before_engine` with its trusted

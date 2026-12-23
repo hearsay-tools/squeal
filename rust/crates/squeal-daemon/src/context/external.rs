@@ -48,6 +48,8 @@ pub struct External {
     pub(super) order: Collation,
     pub(super) rules: std::sync::Arc<FingerprintRules>,
     pub(super) commands: Value,
+    /// The engine of this worktree did not answer this hook in time.
+    pub(crate) unanswered: bool,
     gone: Vec<HarnessProcess>,
 }
 
@@ -208,6 +210,7 @@ impl External {
             order,
             rules,
             commands,
+            unanswered: false,
             gone,
         })
     }

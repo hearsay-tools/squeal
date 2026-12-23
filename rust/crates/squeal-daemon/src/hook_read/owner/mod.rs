@@ -125,6 +125,22 @@ impl Owner<'_> {
         self.stop = Some(Default::default());
     }
 
+    /// The first cut of an attempt within `by`, kept for its projection.
+    /// False when the engine has none by then: it lists, or its thread is
+    /// busy. Any other failure stays a failure (032-545).
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn answers(&mut self, by: Instant) -> io::Result<bool> {
+        self.start_stop_attempt();
+        match self.observe(by) {
+            Ok(_) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => {
+                self.handle.live()?;
+                Ok(false)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     pub(super) fn observe(&self, end: Instant) -> io::Result<(Cut<'_>, bool)> {
         let Some(pin) = &self.stop else {
             return Ok((self.fresh(end)?, false));

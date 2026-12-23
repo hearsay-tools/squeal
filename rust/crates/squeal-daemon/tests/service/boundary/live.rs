@@ -271,5 +271,8 @@ mod settling;
 #[path = "growth.rs"]
 mod growth;
 
+#[cfg(test)]
+#[path = "busy.rs"]
+mod busy;
 #[path = "reread.rs"]
 mod reread;
