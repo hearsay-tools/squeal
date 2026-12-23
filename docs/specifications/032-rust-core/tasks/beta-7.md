@@ -3907,6 +3907,14 @@ on the next batch without a restart. Neither 48304 nor the 464 repair
 establishes a disposition. A fourth requester-read correction needs a
 decision. Hold the remaining installed cases. No repeat for a pass.
 
+**Second result, 2026-12-23.** Cause proved with a frozen daemon and a socket relay: only the
+fast Stop records the end of a turn. Cut off, refused or with its request lost, it leaves
+the session in-turn, and its waiter polls Pending to its deadline. `828121d56c` (on
+beta.18): the waiter Claude starts at the same Stop records the end 2.25 s after its own
+start, if the same turn is still open and no hook of the session ran since (`.going`
+mark). Eight new session tests on both Node orders; six fail without the fix. Stable has
+the same gap (read from source). Goes into beta.19.
+
 ## 511. Linux moving cut at the deadline
 
 Use /researcher. Own only `research/beta-7-linux-cut.md`. Read 011 C6,
@@ -4955,6 +4963,14 @@ repair the hook or the test. A failure here also stops every later test binary o
   51252159795 passed; Rust 51252160003 passed on Linux (3,494 tests each), macOS still
   running at publication. Cezar check: 59 steps, alerts 5.4, 5.7, 5.8 and 5.5 s after the
   saved result, stable 1.3 to 2.4 s. The public download installs over stable.
+- beta.18, 2026-12-23 06:47Z, `a8a73318cc`: row 525, third part (`b58bab5d8a`, same patch as
+  `b135c6f081`). A peer's growth withdraws the grown files only. Model, two worktrees, six
+  pairs: saved failure to alert in the second 25.4 to 28.2 s before, 8.1 to 8.9 s after.
+  Review [PASS](../reviews/beta-18.md). CI 51261526542, parity 51261526369, packages
+  51261526355 passed. Rust 51261526312 passed on arm64 and stopped early on x64 at row 540;
+  the whole workflow again (51265643072) passed on both (3,500 tests each). Cezar check: 59
+  steps, alerts 5.6, 5.3, 5.5 and 5.0 s after the saved result, stable 1.4 to 1.8 s. The
+  public download installs over stable. Mixed versions on one store: source audit only.
 
 ## Landing beta.5 to beta.8 on main
 
