@@ -125,6 +125,7 @@ impl Hosted {
                     cpu: CpuSource::Absent,
                     ..Platform::current()
                 },
+                pause: squeal_daemon::host_pool::runtime::PAUSE,
             })
             .unwrap(),
         );

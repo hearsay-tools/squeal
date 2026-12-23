@@ -5,11 +5,7 @@
 //! return can plan. See `NOTES.md`, "Hosted registration".
 use super::{Owner, Owners};
 use crate::{
-    host_pool::{
-        runtime::Runtime,
-        settings::host_env,
-        thread::{Health, Submitted},
-    },
+    host_pool::{runtime::Runtime, settings::host_env, thread::Submitted},
     scratch::Scratch,
     socket::Settings,
     writer::Writer,
@@ -82,13 +78,13 @@ impl Host {
     /// A cheap synchronous refusal before taking an admission. Not proof
     /// of admission: the owner thread's submission is the authority.
     pub fn open(&self) -> io::Result<()> {
-        match self.runtime.health() {
-            Health::Starting | Health::Running => Ok(()),
-            _ => Err(io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "the execution host is not serving",
-            )),
+        if self.runtime.serving() {
+            return Ok(());
         }
+        Err(io::Error::new(
+            io::ErrorKind::BrokenPipe,
+            "the execution host is not serving",
+        ))
     }
 
     /// Resolves this root's settings and submits them once. `Err`: the

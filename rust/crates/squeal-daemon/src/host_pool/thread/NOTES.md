@@ -2,8 +2,8 @@
 
 `Host` owns the clone's one host agent thread. The thread builds the `Agent`
 with the injected `Factory` (388's `Agent::with_cpu` makes it not `Send`),
-so the agent never crosses threads. No service, registration or activation
-wiring exists yet.
+so the agent never crosses threads. `Runtime` owns the `Host`, and starts
+another one when its thread dies (`runtime/NOTES.md`).
 
 ## Seam (scheduler `capacity/bridge`)
 
@@ -23,10 +23,9 @@ wiring exists yet.
 
 ## Lifecycle
 
-1. `Host::spawn(factory, wake, mono)`. `Err`: no thread. The caller refuses
-   host-leased work for the clone and stops it. It does not keep a host
-   `Capacity` that nobody answers, and does not fall back to clone-only:
-   only an actual pool I/O failure runs ungranted (C10).
+1. `Host::spawn(factory, wake, mono)`. `Err`: no thread. The caller must
+   not keep a host `Capacity` that nobody answers: `Capacity::host_lost`
+   lets the clone go on inside its own limits.
 2. `Host::register(&Admission, Worktree)` on the registration thread:
    `limits_of` (pure), `prepare`, queue, kick. Memory only, two brief locks
    (this handle's, then the pool's; the thread never takes them in the
@@ -54,16 +53,17 @@ A panic in the factory, a registration, a round, or anywhere else on the
 thread is caught and makes the thread `Failed`, terminal:
 
 - The agent sits in a `ManuallyDrop`, so unwinding never drops it. No more
-  rounds. On `stop` the thread exits and the agent is forgotten: its
+  rounds. On `stop` alone the thread exits and the agent is forgotten: its
   SQLite permit connections and marks stay until the process exits, as
   after a TS crash. Peers already age stale marks.
 - Work granted before the failure keeps its permits: a claimed lease, and a
-  stage installed before it that an owner claims afterwards. Nothing is ever
-  released again, not even after the exact ack: fail closed.
-- New demands stay pending, never `Failed`, never ungranted. Submissions
-  are `Closed`, queued worktrees are dropped. No restart: the caller must
-  stop serving host-leased work in that clone (a restart under uncertain
-  leases could double-count).
+  stage installed before it that an owner claims afterwards. The thread
+  releases nothing of its own accord, not even after the exact ack.
+- `discard()` is the one way out: called when no tier holds a permit any
+  more, it lets the thread drop the agent (inside `catch_unwind`), so its
+  permits are free for others, and exit.
+- New demands stay pending until `Capacity::host_lost`. Submissions are
+  `Closed`, queued worktrees are dropped: `Runtime` keeps its own list.
 - The payload is never dropped (its drop could panic again). The handle's
   lock recovers from poisoning. Remaining hazard: a panic inside a bridge
   call under the pool mutex would poison it for owners; bridge code calls
@@ -71,5 +71,5 @@ thread is caught and makes the thread `Failed`, terminal:
 
 ## Not here
 
-Production wiring, `Admission::root()` mapping at registration, the
-settings (372) and CPU (388) inputs the factory and worktrees carry.
+The restart (`runtime/keeper.rs`), the settings (372) and the CPU (388)
+inputs the factory and worktrees carry.
