@@ -4901,6 +4901,17 @@ deterministic test with a delayed lookup. Also decide what a policy-only change
   120 of 120 (20 each, both Node orders); 7 of 8 new cases fail on beta.14. One waiter
   after `squeal stop` costs about 0.4% of a core (debug build). Not covered: a daemon of
   another version after an upgrade; SessionEnd without a daemon.
+  Review [PASS](../reviews/beta-15.md). CI 51233086189, parity 51233086254, packages
+  51233086259 passed; Cezar check: 59 steps, alerts 6.5, 24.7, 42.9 and 58.3 s after the
+  saved result, stable 1.7 to 2.2 s. Rust 51233086406 passed on arm64 (3,491 tests) and
+  stopped on x64 at 529 after about 650. The whole workflow again (51237604220) stopped
+  on x64 at two session starts that printed nothing: `restart.rs:270` and the sibling's
+  start in `resumed.rs:142`, before any restart. Starts do not enter the changed path.
+- beta.16 candidate `80100ae1ab`: row 521 (`fbad206c2d`, same patch as `299061ee26`) and
+  the test-only repair of 529 (`23d0f1ea84`). A registration rereads when its evidence
+  moved. Real CLI hook 20 of 20 per Node; peer during the read 50 of 50; peer during
+  every read 40 of 40. Not covered: a start that runs out of its 1.8 s, a config change
+  during the read, an engine still settling its listing.
 
 ## Landing beta.5 to beta.8 on main
 
