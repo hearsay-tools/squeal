@@ -40,8 +40,7 @@ fn judged(db: &Store, crap: bool, uncovered: bool, hit: i64) -> Step<'static> {
     let mut step = Step::new("w", 1, 1, 3.);
     step.crap = crap;
     step.uncovered = uncovered;
-    step.loaders
-        .insert("a.ts", vec![Loader::ready("z.ts", "k")]);
+    load(&mut step, &["a.ts"], &[("z.ts", "k")]);
     assert_eq!(step.run(db).unwrap().judged, 1);
     assert!(db.meta("coverage:w:a.ts").unwrap().is_some());
     assert!(db.meta("coverageChange:w").unwrap().is_none());

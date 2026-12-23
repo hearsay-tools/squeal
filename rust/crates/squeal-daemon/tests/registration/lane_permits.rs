@@ -84,6 +84,7 @@ impl Fixture {
             files: Default::default(),
             scope: Default::default(),
             tests: vec![],
+            names: Default::default(),
             listed: false,
             at: 0,
             releases: Default::default(),

@@ -1,6 +1,8 @@
 mod boundary;
 mod checks;
 mod cost;
+mod memory;
+mod sequences;
 
 use squeal_code_pass::{
     count::{Language, count_file},
@@ -29,6 +31,24 @@ fn source(blob: &str, hit: i64) -> CoverageSource {
         covered: vec![if hit == 1 { 7 } else { 0 }],
         functions: vec![[1, 0, 3, 0, hit]],
     }
+}
+/// Tests with a current key that load these paths, and nothing else.
+pub(super) fn load<'a>(step: &mut Step<'a>, paths: &[&str], tests: &[(&'a str, &'a str)]) {
+    let mut names = Names::default();
+    for (slot, path) in paths.iter().enumerate() {
+        names.set(slot, path);
+    }
+    step.names = names.into();
+    let walk: std::sync::Arc<dyn Walk> = std::sync::Arc::new((0..paths.len()).collect::<Vec<_>>());
+    step.tests = (tests.iter())
+        .map(|&(test_path, key)| Loader {
+            project: "",
+            test_path,
+            condition: Condition::Ready(key),
+            runner: None,
+            walk: walk.clone(),
+        })
+        .collect();
 }
 const TEXT: &str = "function f(){\n return a || b\n}";
 
@@ -83,8 +103,7 @@ fn coverage_step_tracks_crossings_gaps_and_removed() {
     let file = count_source(&mut p, &db, "a.ts", TEXT);
     let id = db.states("w", "a.ts").unwrap()[0].check.clone();
     let mut step = Step::new("w", 1, 1, 3.);
-    step.loaders
-        .insert("a.ts", vec![Loader::ready("test.ts", "k")]);
+    load(&mut step, &["a.ts"], &[("test.ts", "k")]);
     let put = |hit| {
         db.put_parts(
             "k",
@@ -242,18 +261,18 @@ fn early_evidence_only_judges_failures_once_and_never_fails_from_a_subset() {
         )
         .unwrap()
     };
-    let a = Loader::ready("test.ts", "a");
-    let b = Loader::ready("slow.ts", "b");
+    let a = ("test.ts", "a");
+    let b = ("slow.ts", "b");
     let summary = || db.meta("coverage:w").unwrap().unwrap();
     save(0);
-    step.loaders.insert("a.ts", vec![a, b]);
+    load(&mut step, &["a.ts"], &[a, b]);
     assert_eq!(step.run(&db).unwrap().judged, 0);
     assert!(!summary().contains("\"early\""));
-    step.loaders.insert("a.ts", vec![a]);
+    load(&mut step, &["a.ts"], &[a]);
     assert_eq!(step.run(&db).unwrap().transitions, 0);
     assert_eq!(db.states("w", "a.ts").unwrap()[1].outcome, Outcome::Fail);
     step.revision = 2;
-    step.loaders.insert("a.ts", vec![a, b]);
+    load(&mut step, &["a.ts"], &[a, b]);
     assert_eq!(step.run(&db).unwrap().judged, 1);
     assert!(summary().contains("\"early\""));
     assert_eq!(step.run(&db).unwrap().judged, 0);
@@ -264,7 +283,7 @@ fn early_evidence_only_judges_failures_once_and_never_fails_from_a_subset() {
     step.revision = 3;
     assert_eq!(step.run(&db).unwrap().transitions, 2);
     assert!(summary().contains("\"pending\""));
-    step.loaders.clear();
+    step.tests.clear();
     assert_eq!(step.run(&db).unwrap().transitions, 0);
     assert!(summary().contains("no-loader"));
     assert!(
@@ -293,8 +312,8 @@ fn borrowed_rejudge_and_remove_checks_at_one_revision() {
         TEXT,
     );
     let mut step = Step::new("w", 1, 1, 3.);
-    step.loaders
-        .insert("a.ts", vec![Loader::ready("z.ts", "k")]);
+    load(&mut step, &["a.ts"], &[("z.ts", "k")]);
+    let mut memory = Memory::default();
     for (round, hit, transitions) in [
         (0, None, 0),
         (1, Some(0), 0),
@@ -322,7 +341,7 @@ fn borrowed_rejudge_and_remove_checks_at_one_revision() {
         }
         let want = step.run(&expected).unwrap();
         let tx = reader.transaction().unwrap();
-        let cursor = step.read(&tx).unwrap();
+        let cursor = step.read(&mut memory, &tx).unwrap();
         tx.commit().unwrap();
         if round == 1 {
             // A second result lands after the timestamp snapshot. The outstanding
@@ -335,7 +354,7 @@ fn borrowed_rejudge_and_remove_checks_at_one_revision() {
                 store.put_parts("k", 4, &record, 1).unwrap();
             }
         }
-        let plan = cursor.plan().unwrap();
+        let plan = cursor.plan(&mut memory);
         let tx = reader.transaction().unwrap();
         let inputs = plan.read(&tx).unwrap();
         tx.commit().unwrap();

@@ -1,12 +1,17 @@
 //! One coverage step over current closure inputs. Compute all joins before the
 //! atomic state/evidence/summary update. No database lock surrounds a caller.
-use super::{Batch, Loader, Snapshot, judge::judge, loaders::Indexed, seed::seed};
+use super::{
+    Batch, Loader, Memory, Names, Snapshot,
+    evidence::{Evidence, Indexed, Sources},
+    judge::judge,
+    seed::seed,
+};
 use crate::store::{COVERAGE_RECORD_VERSION, CoverageRecord, Measure, Store};
 use rusqlite::Result;
 use squeal_json::{JsString, Object, Value, object, parse, to_string};
 use squeal_keys::js::sort_utf16;
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 pub(super) const MEASURES: [Measure; 2] = [Measure::Crap, Measure::Uncovered];
 #[derive(Default, Debug, PartialEq)]
@@ -24,7 +29,8 @@ pub struct Step<'a> {
     pub at: i64,
     pub threshold: f64,
     pub listed: bool,
-    pub loaders: HashMap<&'a str, Vec<Loader<'a>>>,
+    pub tests: Vec<Loader<'a>>,
+    pub names: Arc<Names>,
     pub without_imports: i64,
     pub reseed: bool,
     pub crap: bool,
@@ -60,7 +66,8 @@ impl<'a> Step<'a> {
             at,
             threshold,
             listed: true,
-            loaders: HashMap::new(),
+            tests: Vec::new(),
+            names: Arc::default(),
             without_imports: 0,
             reseed: false,
             crap: true,
@@ -76,9 +83,13 @@ impl<'a> Step<'a> {
             _ => false,
         }
     }
-    pub fn run(&self, db: &Store) -> Result<StepReport> {
-        let cursor = db.snapshot(|tx| self.read(tx))?;
-        let plan = cursor.plan()?;
+    pub fn run(&'a self, db: &Store) -> Result<StepReport> {
+        self.run_with(&mut Memory::default(), db)
+    }
+    /// With what earlier steps of this worktree learned.
+    pub fn run_with(&'a self, memory: &mut Memory, db: &Store) -> Result<StepReport> {
+        let cursor = db.snapshot(|tx| self.read(memory, tx))?;
+        let plan = cursor.plan(memory);
         let inputs = db.snapshot(|tx| plan.read(tx))?;
         inputs.compute()?.commit(db)
     }
@@ -99,6 +110,7 @@ impl Snapshot<'_> {
         let mut files = Vec::new();
         let mut seeds = Vec::new();
         for (i, mut input) in plan.files.into_iter().enumerate() {
+            input.prior.stored = batch.switch.is_none();
             if i % 32 == 0 {
                 batch.stage_seeds(&mut seeds);
             }
@@ -124,14 +136,14 @@ impl Snapshot<'_> {
             files.push((input, count));
         }
         batch.stage_seeds(&mut seeds);
-        let records: HashMap<_, _> = plan
-            .records
-            .into_iter()
-            .filter_map(|(key, record)| {
-                Some((key, CoverageRecord::decode(&record.assemble(&self.parts))?))
-            })
+        let odd: HashMap<_, _> = (plan.odd.into_iter())
+            .map(|(test, r)| (test, CoverageRecord::decode(&r.assemble(&self.parts))))
             .collect();
-        let records = records.iter().map(|(&k, r)| (k, Indexed::new(r))).collect();
+        let odd: HashMap<_, _> = (odd.iter())
+            .map(|(&test, record)| (test, record.as_ref().map(Indexed::new)))
+            .collect();
+        let tests = &plan.tests;
+        batch.work = plan.work;
         let mut next = Object::new();
         let mut quiet = Vec::new();
         let brought = brought(&plan.pulled, &summary);
@@ -141,7 +153,15 @@ impl Snapshot<'_> {
             let path = file.path.as_str();
             let before = &summary["files"][path];
             let q = input.quiet;
-            let mut e = input.signature.evidence(&records, file, before);
+            let sources = Sources::read(
+                file,
+                &input.loads,
+                tests,
+                &self.parts,
+                &odd,
+                &mut batch.work.parts,
+            );
+            let mut e = Evidence::new(input.signature, sources, file, before);
             let git = brought.get(path).copied();
             if e.early() {
                 if q {
@@ -153,7 +173,8 @@ impl Snapshot<'_> {
             }
             if !e.unchanged {
                 if let Some(count) = count {
-                    let update = judge(input.prior, step, file, &count, &e, q, git.unwrap_or(-1));
+                    let brought = git.unwrap_or(-1);
+                    let update = judge(input.prior, step, file, &count, &e, q, brought);
                     if e.early() && (update.judged || update.reused) {
                         e.summary.insert("early", e.signature);
                     }

@@ -1,8 +1,11 @@
 //! Coverage evidence, scoring and transition rules (spec 015 D9).
 mod batch;
+mod evidence;
+mod memory;
+mod signature;
 mod snapshot;
 pub use batch::Batch;
-pub use snapshot::{Cursor, Plan, Snapshot};
+pub use snapshot::{Cursor, Plan, Snapshot, Work};
 mod join;
 mod judge;
 mod loaders;
@@ -10,7 +13,8 @@ mod matching;
 mod seed;
 mod step;
 pub use join::{Joined, join_coverage};
-pub use loaders::{Condition, Loader, Pending, Unknown};
+pub use loaders::{Condition, Loader, Names, Pending, Unknown, Walk};
+pub use memory::Memory;
 pub use step::{Step, StepReport};
 
 pub const FULL_COVERAGE: f64 = 0.95;

@@ -65,8 +65,7 @@ fn one_of_six_lines_at_cc_36_fails_and_crosses_once_on_rejudgment() {
     };
     db.put_parts("k", 4, &record, 1).unwrap();
     let mut step = Step::new("w", 1, 1, 786.0);
-    step.loaders
-        .insert("x.ts", vec![Loader::ready("z.ts", "k")]);
+    load(&mut step, &["x.ts"], &[("z.ts", "k")]);
     assert_eq!(step.run(&db).unwrap().judged, 1);
     let states = db.states("w", "x.ts").unwrap();
     assert_eq!(states[0].value, Some(36.0));

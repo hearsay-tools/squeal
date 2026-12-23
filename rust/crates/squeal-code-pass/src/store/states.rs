@@ -1,6 +1,7 @@
 //! Check identities, state and last body edit. Upserts deliberately preserve edit markers.
 use super::{CodeCheck, CodeState, Measure, Outcome, Store};
 use rusqlite::{Error, OptionalExtension, Result, Row, params};
+use std::collections::HashSet;
 
 pub(super) fn measure(text: String) -> Result<Measure> {
     [Measure::Complexity, Measure::Crap, Measure::Uncovered]
@@ -62,6 +63,13 @@ impl<C: super::Database> Store<C> {
     }
     pub fn states(&self, w: &str, path: &str) -> Result<Vec<CodeState>> {
         self.states_with_edits(w, path, |_, _| {})
+    }
+    /// Paths with a function that fails a coverage measure.
+    pub(crate) fn failing(&self, w: &str) -> Result<HashSet<String>> {
+        let sql = "SELECT DISTINCT c.path FROM states s CROSS JOIN checks c ON c.id=s.check_id
+            WHERE s.worktree_id=? AND s.measure IN ('crap','uncovered') AND s.outcome='fail'";
+        self.db
+            .statement(sql, |stmt| stmt.query_map([w], |row| row.get(0))?.collect())
     }
     pub(crate) fn states_with_edits(
         &self,

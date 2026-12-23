@@ -7,6 +7,7 @@ mod lane;
 mod lint;
 mod permits;
 mod sources;
+mod walks;
 use super::{Owner, epoch};
 pub use crate::surfaces::Progress;
 use crate::{scratch::Scratch, writer};
@@ -39,7 +40,7 @@ struct Test {
     current: bool,
     skipped: bool,
     keyed: bool,
-    imports: Option<Arc<Vec<String>>>,
+    imports: Option<Arc<walks::List>>,
 }
 #[derive(Clone)]
 struct Input {
@@ -51,6 +52,7 @@ struct Input {
     files: Arc<HashMap<String, sources::File>>,
     scope: Arc<sources::Scope>,
     tests: Vec<Test>,
+    names: Arc<squeal_code_pass::crap::Names>,
     listed: bool,
     at: i64,
     releases: Arc<Mutex<commit::Releases>>,
@@ -59,7 +61,6 @@ struct Input {
     named: HashMap<String, HashSet<String>>,
 }
 
-type Walks = HashMap<TestFileRef, (String, Arc<Vec<String>>)>;
 pub(super) struct Analysis {
     reports: commit::Reports,
     releases: Arc<Mutex<commit::Releases>>,
@@ -67,8 +68,7 @@ pub(super) struct Analysis {
     coverage: code::Coverage,
     lint: Lane,
     token: Option<u64>,
-    staged: Option<Walks>,
-    walks: Walks,
+    walks: walks::Walks,
     last: Option<Arc<Input>>,
     dirty: bool,
     rejudge: bool,
@@ -111,8 +111,7 @@ impl Analysis {
             coverage: code::Coverage::new(owner.pool.coverage_generation.clone()),
             lint,
             token: None,
-            staged: None,
-            walks: HashMap::new(),
+            walks: Default::default(),
             last: None,
             dirty: true,
             rejudge: false,
@@ -159,20 +158,12 @@ impl Analysis {
                 }
             }
             Write::Inventory(index) => {
-                let mut walks = HashMap::new();
-                {
-                    for f in e.inventory_files() {
-                        if let Some(key) = index.get(e.ledger(), &f) {
-                            let paths = key.closure_paths(e.ledger())?;
-                            walks.insert(f, (key.key.clone(), Arc::new(paths)));
-                        }
-                    }
-                }
-                if walks != self.walks {
+                let files = (e.inventory_files())
+                    .filter_map(|f| index.get(e.ledger(), &f).map(|key| (f, key)));
+                if self.walks.stage(e.ledger(), files)? {
                     self.code.replace(None);
                     self.rejudge = true;
                 }
-                self.staged = Some(walks);
             }
             Write::Results(_) => (),
         }
@@ -181,9 +172,7 @@ impl Analysis {
     pub fn committed(&mut self) {
         self.reports.acknowledge();
         self.token = None;
-        if let Some(walks) = self.staged.take() {
-            self.walks = walks;
-        }
+        self.walks.acknowledge();
         self.refresh = true;
     }
     pub fn nudge(&self) {
@@ -262,11 +251,8 @@ impl Analysis {
                 view.file_details()
                     .map(|f| {
                         let row = f.file;
-                        let imports = self
-                            .walks
-                            .get(&TestFileRef::new(row.project, row.path))
-                            .filter(|(k, _)| k == row.key)
-                            .map(|(_, paths)| paths.clone());
+                        let file = TestFileRef::new(row.project, row.path);
+                        let imports = self.walks.of(&file, row.key);
                         Test {
                             project: row.project.into(),
                             path: row.path.into(),
@@ -321,6 +307,7 @@ impl Analysis {
                     files,
                     scope: Default::default(),
                     tests,
+                    names: self.walks.names(),
                     listed,
                     format,
                     at: epoch()?,

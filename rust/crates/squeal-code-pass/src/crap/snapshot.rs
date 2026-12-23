@@ -1,26 +1,38 @@
-//! Read raw metadata and records, then fetch only the counts, states and
-//! immutable part ids needed by changed signatures. All decoding is outside SQL.
-use super::{Condition, Step, loaders::Signature, seed::Checks, step::meta};
+//! Read raw metadata, stored times and the records that a judgement needs,
+//! then its counts, states and immutable parts. All decoding is outside SQL.
+use super::{
+    Condition, Memory, Step,
+    evidence::{Signature, Tests},
+    memory::ranks,
+    seed::Checks,
+    signature::Loads,
+    step::meta,
+};
 use crate::store::{
     COVERAGE_RECORD_VERSION, CodeCheck, CodeFile, CodeState, CountRow, Parts, Record, Recount,
     StoreTx,
 };
 use rusqlite::{Result, Transaction};
 use squeal_json::Value;
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::collections::{HashMap, HashSet};
 
-pub struct Cursor<'a> {
-    step: &'a Step<'a>,
-    summary: Option<String>,
-    pulled: Option<String>,
-    failed: Option<String>,
-    files: Vec<CodeFile>,
-    records: HashMap<&'a str, Option<(i64, Vec<u8>)>>,
+/// What a step did, for its tests.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Work {
+    pub records: usize,
+    pub signatures: usize,
+    pub parts: usize,
 }
-pub(super) struct Input<'a> {
+pub struct Cursor<'a> {
+    plan: Plan<'a>,
+    /// Records of tests by their place in the step, as this snapshot has them.
+    records: Vec<(u32, Option<Vec<u8>>)>,
+}
+pub(super) struct Input {
     pub file: CodeFile,
     pub quiet: bool,
-    pub signature: Signature<'a>,
+    pub signature: Signature,
+    pub loads: Loads,
     pub count: Option<CountRow>,
     pub prior: Prior,
 }
@@ -29,64 +41,43 @@ pub(super) struct Prior {
     pub states: Vec<CodeState>,
     pub edits: HashMap<CodeCheck, i64>,
     pub evidence: Option<String>,
+    /// The store has these rows, no policy switch of this step takes any.
+    pub stored: bool,
 }
 pub struct Plan<'a> {
     pub(super) step: &'a Step<'a>,
-    pub(super) files: Vec<Input<'a>>,
+    pub(super) files: Vec<Input>,
     pub(super) summary: Value,
     pub(super) failed: Value,
     pub(super) pulled: Value,
     pub(super) checks: Checks,
-    pub(super) records: HashMap<&'a str, Record>,
+    pub(super) tests: Tests<'a>,
+    pub(super) odd: HashMap<u32, Record>,
+    pub(super) work: Work,
 }
 pub struct Snapshot<'a> {
     pub(super) plan: Plan<'a>,
     pub(super) parts: Parts,
     pub(super) recount: Recount,
 }
-impl Step<'_> {
+impl<'a> Step<'a> {
     /// Serialize with complexity passes for this worktree. A new coverage
-    /// timestamp after this snapshot calls for another step, even at this revision.
-    pub fn read(&self, tx: &Transaction<'_>) -> Result<Cursor<'_>> {
+    /// timestamp after this snapshot calls for another step, even at this
+    /// revision. The records are those of the times in the signatures, so both
+    /// come from this snapshot.
+    pub fn read(&'a self, memory: &mut Memory, tx: &Transaction<'_>) -> Result<Cursor<'a>> {
         let db = StoreTx::new(tx);
         let w = self.worktree;
-        let mut records = HashMap::new();
-        let mut files = Vec::new();
-        if self.crap || self.uncovered {
-            files = db.files(w)?;
-            if self.listed {
-                for file in &files {
-                    for loader in self.loaders.get(file.path.as_str()).into_iter().flatten() {
-                        if let Condition::Ready(key) = loader.condition
-                            && let Entry::Vacant(slot) = records.entry(key)
-                        {
-                            slot.insert(db.record(key, COVERAGE_RECORD_VERSION)?);
-                        }
-                    }
-                }
-            }
-        }
-        Ok(Cursor {
-            step: self,
-            files,
-            records,
-            summary: db.meta(&format!("coverage:{w}"))?,
-            failed: db.meta(&format!("uncountable:{w}"))?,
-            pulled: db.meta(&format!("pulled:{w}"))?,
-        })
-    }
-}
-impl<'a> Cursor<'a> {
-    /// Decode the summary, match policy and parse needed manifests after the read.
-    pub fn plan(mut self) -> Result<Plan<'a>> {
-        let mut summary = meta(self.summary);
+        let mut summary = meta(db.meta(&format!("coverage:{w}"))?);
         if summary["v"] != 1
             || summary["since"].as_i64().is_none()
             || summary["files"].as_object().is_none()
         {
             summary = Value::Null;
         }
-        let (checks, files) = self.step.checks(self.files, &mut summary)?;
+        let idle = !self.crap && !self.uncovered;
+        let inventory = if idle { Vec::new() } else { db.files(w)? };
+        let (checks, files) = self.checks(inventory, &mut summary)?;
         let start = summary["provider"] != COVERAGE_RECORD_VERSION;
         let quiet: HashSet<_> = summary["quiet"]
             .as_array()
@@ -94,44 +85,78 @@ impl<'a> Cursor<'a> {
             .flatten()
             .filter_map(Value::as_str)
             .collect();
-        let mut needed = HashSet::new();
-        let mut inputs = Vec::new();
-        for file in files {
-            let path = file.path.as_str();
-            let q = checks.reseed || quiet.contains(path);
-            let signature = Signature::new(
-                &self.records,
-                self.step,
-                &file,
-                &summary["files"][path],
-                start,
-                q,
-            );
-            needed.extend(signature.needed().iter().map(|&(_, key)| key));
+        let mut failing = HashSet::new();
+        if self.listed && !files.is_empty() {
+            failing = db.failing(w)?;
+            let times = self.tests.iter().map(|test| match test.condition {
+                Condition::Ready(key) => db.stored_at(key, COVERAGE_RECORD_VERSION),
+                _ => Ok(None),
+            });
+            let times = times.collect::<Result<_>>()?;
+            memory.follow(self, times);
+        }
+        let quiet = |file: &CodeFile| checks.reseed || quiet.contains(file.path.as_str());
+        let (signed, signatures) = memory.sign(self, &files, |file, kept| {
+            let before = &summary["files"][file.path.as_str()];
+            let failing = failing.contains(&file.path);
+            Signature::new(kept, file, before, start, quiet(file), failing).needs()
+        });
+        let mut inputs = Vec::with_capacity(files.len());
+        for (file, (kept, loads)) in files.into_iter().zip(signed) {
+            let before = &summary["files"][file.path.as_str()];
+            let (quiet, failing) = (quiet(&file), failing.contains(&file.path));
             inputs.push(Input {
+                signature: Signature::new(&kept, &file, before, start, quiet, failing),
                 file,
-                quiet: q,
-                signature,
+                quiet,
+                loads,
                 count: None,
                 prior: Prior::default(),
             });
         }
-        let records = needed
-            .into_iter()
-            .filter_map(|key| {
-                let (_, bytes) = self.records.remove(key)??;
-                Some((key, Record::new(bytes)?))
-            })
-            .collect();
-        Ok(Plan {
-            step: self.step,
-            summary,
-            failed: meta(self.failed),
-            pulled: meta(self.pulled),
-            files: inputs,
-            checks,
+        let unread = memory.unread(inputs.iter().map(|i| &i.loads));
+        let mut records = Vec::with_capacity(unread.len());
+        for (test, key) in unread {
+            let record = db.record(key, COVERAGE_RECORD_VERSION)?;
+            records.push((test, record.map(|(_, bytes)| bytes)));
+        }
+        Ok(Cursor {
+            plan: Plan {
+                step: self,
+                failed: meta(db.meta(&format!("uncountable:{w}"))?),
+                pulled: meta(db.meta(&format!("pulled:{w}"))?),
+                work: Work {
+                    records: records.len(),
+                    signatures,
+                    parts: 0,
+                },
+                summary,
+                files: inputs,
+                checks,
+                tests: Tests::default(),
+                odd: HashMap::new(),
+            },
             records,
         })
+    }
+}
+impl<'a> Cursor<'a> {
+    /// Learn the new records after the read. The same memory as in `read`.
+    pub fn plan(self, memory: &mut Memory) -> Plan<'a> {
+        let mut plan = self.plan;
+        for (test, bytes) in self.records {
+            let bytes = bytes.unwrap_or_default();
+            if let Some(record) = memory.learn(&plan.step.names, test, bytes) {
+                plan.odd.insert(test, record);
+            }
+        }
+        for (test, code) in plan.files.iter_mut().flat_map(|i| &mut i.loads) {
+            *code = memory.cover(*test, *code);
+        }
+        if plan.files.iter().any(|i| !i.loads.is_empty()) {
+            plan.tests = ranks(plan.step);
+        }
+        plan
     }
 }
 impl<'a> Plan<'a> {
@@ -139,13 +164,16 @@ impl<'a> Plan<'a> {
         let db = StoreTx::new(tx);
         let w = self.step.worktree;
         let mut parts = Parts::default();
-        for record in self.records.values() {
+        for record in self.odd.values() {
             record.read(&db, &mut parts)?;
         }
         self.checks.read_exclusions(&db, w)?;
         for input in &mut self.files {
             if input.signature.unchanged {
                 continue;
+            }
+            for &(_, code) in &input.loads {
+                parts.read(&db, i64::from(code) - 1)?;
             }
             let f = &input.file;
             input.count = db.count_row(&f.blob, &f.language, f.counter_version)?;

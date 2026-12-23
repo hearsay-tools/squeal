@@ -83,15 +83,8 @@ impl Analysis {
             let f = row.file;
             let file = TestFileRef::new(f.project, f.path);
             if !names.is_empty() && !names.contains(f.path) {
-                let (_, walk) = self
-                    .walks
-                    .get(&file)
-                    .filter(|(k, _)| k == f.key)
-                    .ok_or(io::ErrorKind::WouldBlock)?;
-                if !walk
-                    .iter()
-                    .any(|name| names.contains(name) && !own.contains(name.as_str()))
-                {
+                let mut walk = (self.walks.paths(&file, f.key)).ok_or(io::ErrorKind::WouldBlock)?;
+                if !walk.any(|name| names.contains(name) && !own.contains(name)) {
                     continue;
                 }
             }

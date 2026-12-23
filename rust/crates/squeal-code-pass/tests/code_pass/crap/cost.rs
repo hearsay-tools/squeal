@@ -3,7 +3,10 @@
 //!
 //! cargo test --release -p squeal-code-pass crap::cost -- --ignored --nocapture
 use super::*;
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 const W: &str = "0123456789abcdef";
 const FUNCTIONS: usize = 12;
@@ -11,13 +14,16 @@ const FUNCTIONS: usize = 12;
 struct Test {
     path: String,
     key: Option<String>,
+    walk: Arc<dyn Walk>,
 }
 struct Repo {
     db: Store,
     blobs: Vec<String>,
-    imports: Vec<Vec<String>>,
+    names: Arc<Names>,
+    memory: Memory,
     tests: Vec<Test>,
     rev: i64,
+    at: i64,
     stored: i64,
     _dir: tempfile::TempDir,
 }
@@ -54,19 +60,27 @@ impl Repo {
         }
         let read = |p: &str| Read::Bytes(texts[p].clone().into_bytes());
         pass.run(&db, &Policy::default(), 1, 1, read).unwrap();
+        let mut names = Names::default();
+        for i in 0..modules {
+            names.set(i, &module(i));
+        }
+        for i in 0..tests {
+            names.set(modules + i, &test(i));
+        }
         Self {
             db,
             blobs,
-            imports: (0..tests)
-                .map(|t| (0..modules).map(module).chain([test(t)]).collect())
-                .collect(),
+            names: names.into(),
+            memory: Memory::default(),
             tests: (0..tests)
                 .map(|i| Test {
                     path: test(i),
                     key: None,
+                    walk: Arc::new((0..modules).chain([modules + i]).collect::<Vec<_>>()),
                 })
                 .collect(),
             rev: 1,
+            at: 1,
             stored: 0,
             _dir: dir,
         }
@@ -110,31 +124,30 @@ impl Repo {
         }
     }
     fn judge(&mut self, label: &str) {
-        self.rev += 1;
+        self.at += 1;
         let mut times = vec![];
         let mut at = Instant::now();
         let mut lap = |name: &'static str| {
             times.push((name, at.elapsed()));
             at = Instant::now();
         };
-        let mut step = Step::new(W, self.rev, self.rev, 6.);
-        for (test, imports) in self.tests.iter().zip(&self.imports) {
-            let condition =
-                (test.key.as_deref()).map_or(Condition::Pending(Pending::Run), Condition::Ready);
-            for path in imports {
-                step.loaders.entry(path).or_default().push(Loader {
-                    project: "app",
-                    test_path: &test.path,
-                    condition,
-                    runner: Some("vitest"),
-                });
-            }
-        }
+        let mut step = Step::new(W, self.rev, self.at, 6.);
+        step.names = self.names.clone();
+        step.tests = (self.tests.iter())
+            .map(|test| Loader {
+                project: "app",
+                test_path: &test.path,
+                condition: (test.key.as_deref())
+                    .map_or(Condition::Pending(Pending::Run), Condition::Ready),
+                runner: Some("vitest"),
+                walk: test.walk.clone(),
+            })
+            .collect();
         lap("loaders");
         let tx = self.db.connection().unchecked_transaction().unwrap();
-        let cursor = step.read(&tx).unwrap();
+        let cursor = step.read(&mut self.memory, &tx).unwrap();
         lap("read keys");
-        let plan = cursor.plan().unwrap();
+        let plan = cursor.plan(&mut self.memory);
         lap("plan");
         let snapshot = plan.read(&tx).unwrap();
         lap("read parts");
@@ -164,11 +177,13 @@ impl Repo {
             .map(|(n, d)| format!("{n} {:.0}", ms(*d)))
             .collect();
         eprintln!(
-            "{label:<30} {:>6.0} ms = {}; judged {} rows {}",
+            "{label:<30} {:>6.0} ms = {}; judged {} rows {}, {:?}, memory {:.1} MB",
             ms(all),
             parts.join(", "),
             batch.report().judged,
             self.db.connection().total_changes() - changes,
+            batch.work(),
+            self.memory.bytes() as f64 / 1e6,
         );
     }
 }
@@ -195,4 +210,7 @@ fn judgements() {
         repo.ran(4 * i..4 * i + 4);
         repo.judge("a batch of tests ran again");
     }
+    repo.rev += 1;
+    repo.ran(8..12);
+    repo.judge("a batch after an edit");
 }

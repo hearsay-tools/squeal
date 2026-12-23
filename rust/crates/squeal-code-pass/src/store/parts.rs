@@ -1,12 +1,12 @@
 //! Source-sharing manifests. The stored prefix and delta pairs are part of the v1 contract.
 use super::{
     Database, Store, StoreTx,
-    coverage::{CoverageRecord, inflate, stored},
+    coverage::{CoverageRecord, CoverageSource, inflate, stored},
 };
 use rusqlite::{OptionalExtension, Result, params};
 use squeal_json::{Value, quote, to_string};
 use squeal_keys::{digest::sha256_hex, js::sorted_unique};
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
 pub(super) const REFRESH: i64 = 3_600_000;
 const HEAD: &str = r#"{"v":1,"sources":[],"parts":"#;
@@ -17,9 +17,9 @@ pub(super) fn is_manifest(bytes: &[u8]) -> bool {
 fn prefix(path: &str) -> String {
     format!("{{\"path\":{},", quote(path))
 }
-struct Manifest {
-    parts: Vec<(String, i64)>,
-    unread: Vec<String>,
+pub(crate) struct Manifest {
+    pub parts: Vec<(String, i64)>,
+    pub unread: Vec<String>,
 }
 fn manifest(bytes: &[u8]) -> Option<Manifest> {
     let v = inflate(bytes)?;
@@ -65,6 +65,31 @@ pub(crate) struct Record {
 }
 #[derive(Default)]
 pub(crate) struct Parts(HashMap<i64, Option<Vec<u8>>>);
+impl Parts {
+    pub fn read(&mut self, db: &StoreTx, id: i64) -> Result<()> {
+        if id > 0
+            && let Entry::Vacant(slot) = self.0.entry(id)
+        {
+            let sql = "SELECT part FROM coverage_parts WHERE id=?";
+            slot.insert(db.db.query_cached(sql, [id], |r| r.get(0)).optional()?);
+        }
+        Ok(())
+    }
+    fn part(&self, path: &str, id: i64) -> Option<&Vec<u8>> {
+        let head = stored(&prefix(path), false);
+        let part = self.0.get(&id)?.as_ref()?;
+        (part.len() > head.len() && part.starts_with(&head)).then_some(part)
+    }
+    /// The source in one part. None if it is pruned, of another path or
+    /// broken: then the record says nothing about this path.
+    pub fn source(&self, path: &str, id: i64) -> Option<CoverageSource> {
+        let mut bytes = stored(r#"{"v":1,"sources":["#, false);
+        bytes.extend(self.part(path, id)?);
+        bytes.extend(stored(r#"],"unread":[]}"#, true));
+        let [source] = <[_; 1]>::try_from(CoverageRecord::decode(&bytes)?.sources).ok()?;
+        Some(source)
+    }
+}
 impl Record {
     pub fn new(bytes: Vec<u8>) -> Option<Self> {
         let manifest = if is_manifest(&bytes) {
@@ -74,20 +99,12 @@ impl Record {
         };
         Some(Self { bytes, manifest })
     }
+    pub fn manifest(&self) -> Option<&Manifest> {
+        self.manifest.as_ref()
+    }
     pub fn read(&self, db: &StoreTx, parts: &mut Parts) -> Result<()> {
-        let Some(m) = &self.manifest else {
-            return Ok(());
-        };
-        for &(_, id) in &m.parts {
-            if let std::collections::hash_map::Entry::Vacant(slot) = parts.0.entry(id) {
-                slot.insert(
-                    db.db
-                        .query_cached("SELECT part FROM coverage_parts WHERE id=?", [id], |r| {
-                            r.get(0)
-                        })
-                        .optional()?,
-                );
-            }
+        for &(_, id) in self.manifest.iter().flat_map(|m| &m.parts) {
+            parts.read(db, id)?;
         }
         Ok(())
     }
@@ -98,12 +115,7 @@ impl Record {
         let mut out = stored(r#"{"v":1,"sources":["#, false);
         let mut comma = false;
         for (path, id) in parts {
-            let part = rows.0[&id].as_ref();
-            let head = stored(&prefix(&path), false);
-            if let Some(b) = part
-                && b.len() > head.len()
-                && b.starts_with(&head)
-            {
+            if let Some(b) = rows.part(&path, id) {
                 if comma {
                     out.extend(stored(",", false));
                 }

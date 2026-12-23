@@ -1,7 +1,7 @@
 //! The standalone pass has a durable policy-switch boundary, even if the
 //! subsequent judgment fails. Daemon jobs can use the same writes separately
 //! or inside one caller-owned transaction.
-use super::{Step, StepReport, judge::Changes};
+use super::{Step, StepReport, Work, judge::Changes};
 use crate::store::{CodeCheck, CodeState, Measure, Metadata, Recount, Store, StoreTx, Transition};
 use rusqlite::{Result, Transaction};
 
@@ -24,6 +24,7 @@ pub struct Batch {
     transitions: Vec<Transition>,
     pub(super) updates: Metadata,
     pub(super) report: StepReport,
+    pub(super) work: Work,
 }
 impl Batch {
     pub(super) fn new(step: &Step, recount: Recount) -> Self {
@@ -38,10 +39,14 @@ impl Batch {
             transitions: Vec::new(),
             updates: Metadata::default(),
             report: StepReport::default(),
+            work: Work::default(),
         }
     }
     pub fn report(&self) -> &StepReport {
         &self.report
+    }
+    pub fn work(&self) -> Work {
+        self.work
     }
     pub(super) fn stage_seeds(&mut self, seeds: &mut Vec<CodeState>) {
         if !seeds.is_empty() {

@@ -201,6 +201,24 @@ drop counts and the row at the result key. A retiring owner need not see
 the commit reply. `tests/registration/remote_retirement.rs` gates the first
 pending ticket and holds the Code writer to prove both orders.
 
+### What the code lane remembers (032-552)
+
+Each acknowledged inventory gives the lane its import lists as the engine's
+own ids (`analysis/walks.rs`), with one name for each id. A coverage step
+keeps a `crap::Memory` in the lane: for each test its key, the stored time of
+its record and, for each path it imports, which stored part covers it. For
+each source file it keeps the signature. These are facts, never a verdict.
+Every trigger still judges at once, and a step with an empty memory leaves
+the same rows (`tests/code_pass/crap/sequences.rs` in `squeal-code-pass`).
+
+A fact holds while the store has the same `recorded_at` at the same key. Both
+writers, this one and stable, store over a record at a later time, and the
+stored signatures already name a record this way. Every step asks for every
+key, so a pruned record is forgotten, and one that ran again has a later time.
+A step at an earlier clock than the last one forgets all. Part ids are never
+used again. Each judgement reads the bytes of its parts again, so a pruned
+part is unread.
+
 ### The legacy lock of a live root (032-436)
 
 Stable (TS) probes a worktree's daemon by `locks/<id>.sqlite` (001 D10)

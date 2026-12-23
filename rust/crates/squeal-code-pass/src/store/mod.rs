@@ -1,6 +1,6 @@
 //! Scratch-only v1 code store. No discovery, migration or writes to existing files.
 mod coverage;
-mod parts;
+pub(crate) mod parts;
 mod prune;
 mod recount;
 pub use coverage::{COVERAGE_RECORD_VERSION, CoverageRecord, CoverageSource};
