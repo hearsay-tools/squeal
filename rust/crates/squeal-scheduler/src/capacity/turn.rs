@@ -22,6 +22,16 @@ pub struct Turn<'a> {
     /// A lane whose whole-tier minimum exceeded the permanent cap this turn.
     escaped: Option<super::super::Lane>,
     failed: bool,
+    waits: Vec<Wait>,
+}
+
+/// A denied ask of a tier that needs a lease. A named batch is none: a
+/// refused one runs without.
+#[derive(Clone, Copy, Debug)]
+pub struct Wait {
+    pub ask: Ask,
+    /// What refused it. `None`: no answer yet, or a sibling is in front.
+    pub gate: Option<host::Gate>,
 }
 
 #[derive(Debug)]
@@ -33,6 +43,10 @@ pub struct Decision {
     /// An ask ran on clone accounting alone because the host pool failed
     /// (explicit pool I/O failure only), for a once-per-episode note.
     pub host_failed: bool,
+    /// This turn's denied asks, for `squeal status`.
+    pub waits: Vec<Wait>,
+    /// Why the shared pool cannot be used now, for the user's note.
+    pub trouble: Option<Arc<str>>,
 }
 
 impl<'a> Turn<'a> {
@@ -48,6 +62,7 @@ impl<'a> Turn<'a> {
             demanded: false,
             escaped: None,
             failed: false,
+            waits: Vec::new(),
         }
     }
 }
@@ -116,6 +131,11 @@ impl Turn<'_> {
             (Some(_), Some(_)) => Cap::Pending,
             (Some(b), None) => b.look(owner, 0, wanted, clock),
         };
+        // Without the pool the clone's worktrees share its caps themselves.
+        let alone = cap == Cap::Clone && state.bridge.is_some();
+        if alone {
+            available = available.min(state.slots[&owner].reserved + state.alone(full, least));
+        }
         let room = available >= least;
         let workers = match cap {
             Cap::Clone if room => available.min(ask.want),
@@ -128,11 +148,16 @@ impl Turn<'_> {
             }
             _ => {
                 self.denied = true;
+                let own = (alone && !room).then(|| state.own_gate(pool.limit, full));
+                let gate = own.or_else(|| state.bridge.as_ref()?.gate(owner));
+                if ask.kind != Kind::Batch {
+                    self.waits.push(Wait { ask, gate });
+                }
                 let bridge = state.bridge.as_mut();
                 if let Some(b) = bridge
                     && !self.demanded
                     && self.claimed.is_none()
-                    && (room || b.parked(owner, 0, wanted))
+                    && (room || alone || b.parked(owner, 0, wanted))
                 {
                     // Only a clone-eligible owner stages (H2); a refused
                     // one renews its place without holding permits.
@@ -203,10 +228,13 @@ impl Turn<'_> {
         let retry = !started && self.denied && state.slots[&owner].reserved == 0;
         let keep = unplanned && !started && !self.offered;
         state.settled(owner, retry || keep);
+        let trouble = state.bridge.as_ref().and_then(|b| b.trouble(owner));
         drop(state);
         pool.signal.notify_all();
         self.finished = true;
         Decision {
+            waits: std::mem::take(&mut self.waits),
+            trouble,
             retry_at: retry.then(|| self.now.saturating_add(RETRY_MS)),
             unsatisfiable: self.unsatisfiable,
             host_failed: self.failed,

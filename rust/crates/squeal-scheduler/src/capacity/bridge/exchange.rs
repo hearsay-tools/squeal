@@ -2,7 +2,7 @@
 //! takes the pool mutex briefly and never does I/O: the agent polls, drops
 //! the lock, does its file work, then replies.
 
-use super::super::{Admission, State};
+use super::super::{Admission, State, host::Gate};
 use super::{Answer, Limits, Notice, Prepared, Purpose, Reply, Root, Stage, Stats};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -31,6 +31,7 @@ impl Exchange {
         };
         bridge.stats.polls += 1;
         bridge.dirty = false;
+        bridge.lost = None;
         let mut out = Vec::new();
         for (owner, r) in &mut bridge.roots {
             let root = Root(*owner);
@@ -148,6 +149,16 @@ impl Exchange {
             bridge.stats.failures += 1;
         }
         Reply::Installed
+    }
+
+    /// What the last look of `root` read, for a wait's status, and why its
+    /// pool cannot be used (`None`: it works). Call before the reply.
+    pub fn report(&mut self, root: Root, gate: Option<Gate>, trouble: Option<String>) {
+        let mut state = self.state.lock().unwrap();
+        if let Some(r) = (state.bridge.as_mut()).and_then(|b| b.roots.get_mut(&root.0)) {
+            r.gate = gate.or(r.gate);
+            r.trouble = trouble.map(Into::into);
+        }
     }
 
     /// The root's permanent widths. `false` for an unknown or retired root.

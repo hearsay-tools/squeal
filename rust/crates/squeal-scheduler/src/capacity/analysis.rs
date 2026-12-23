@@ -128,7 +128,11 @@ impl Analysis {
         }
         let cap = (state.bridge.as_ref())
             .map_or(Cap::Clone, |b| b.look(self.owner, ANALYSIS, LINT, clock));
+        let budget = (state.bridge.as_ref()).and_then(|b| b.limits(self.owner)?.budget.into());
         let token = match cap {
+            Cap::Clone if budget.is_some_and(|b| state.alone(b, 1) == 0) => {
+                return Err((limit, AnalysisWait::Clone));
+            }
             Cap::Clone => None,
             Cap::Staged { token, .. } => Some(token),
             Cap::Pending | Cap::Refused => {

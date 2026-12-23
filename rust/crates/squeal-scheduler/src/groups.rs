@@ -260,6 +260,7 @@ impl Scheduler {
                     capacity::host::Lane::Fast
                 },
                 explicit,
+                group: Some(id),
                 ..PoolAsk::of(Kind::Slow)
             };
             let want = queue.len().saturating_mul(least);
