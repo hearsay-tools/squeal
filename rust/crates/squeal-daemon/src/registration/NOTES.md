@@ -151,7 +151,7 @@ at 16 turns in one millisecond even with input. At most 25 ms sleeps, 5 ms
 with pending writes or ordinary runner polls, absent synchronous work. Keep
 stepping through writer contention. `sync_shared` before nonpending work;
 `Journal::poll` alone acknowledges. Reserve Local before launch and finish
-against the exact active tier even on a step error and again on commit.
+against the exact active tiers even on a step error and again on commit.
 Unleased edits can exceed the limit and reduce later offers. A step panic
 keeps even an unfinished provisional offer until retirement. No lock spans
 an engine step, host wait, writer wait or cleanup.
@@ -391,7 +391,7 @@ No extra writer submission or second launch. Completion invalidates the cut.
 ### Fresh through settlement (032-188)
 
 No caller change. Keep the one `owner.fresh(end)?` and the same outer
-rechecks. In 173's gated Slow test, `running && pending && !executing`
+rechecks. In 173's gated Slow test, `settling` with a pending write
 already occurred **before** `pending_run()` existed. `poll_run` takes the
 JS report, requests reconciliation and keeps the flight through revision,
 inventory and result acknowledgement. An intermediate ready inventory
@@ -413,7 +413,7 @@ Slow calls `handle.dispatch_groups(names, end, Some(pin))` once after winning
 and checking the handoff. Keep the decision's policy, consumer and accepted
 handoff nonce. `request_groups` remains immediate for ordinary callers. An
 executing JS test can still be joined immediately. Only a pinned request
-arriving with `running && !executing` takes 188's exclusive slot. This covers
+arriving with `settling` takes 188's exclusive slot. This covers
 pending revision and result writes, discovery without a write, and the
 intermediate ready inventory. Do not retry an error or extend the earlier
 of the caller's deadline and the existing 2 s cap.
