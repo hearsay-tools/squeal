@@ -5,6 +5,9 @@ use super::*;
 use squeal_scheduler::capacity::{Admission, Capacity, Usage};
 use squeal_scheduler::{Allocation, FileId, Kind, Lane, RunId, Tier};
 
+#[path = "capacity/returns.rs"]
+mod returns;
+
 struct Owner {
     pool: Capacity,
     seat: Admission,

@@ -162,6 +162,7 @@ impl WorktreeEngine {
             End::NotStarted if f.not_started => Finish::NotStarted,
             End::Completed => Finish::Completed,
             End::TimedOut => Finish::TimedOut,
+            End::Cancelled if f.returned => Finish::Returned,
             End::Cancelled => Finish::Cancelled,
             _ => Finish::Lost,
         };

@@ -367,6 +367,28 @@ fn the_entitlement_keeps_the_original_kind_and_lease() {
 }
 
 /// 032-551: two tiers of one registration, each with its own lease and return.
+/// Only what the planner counted as remote and may not have here twice.
+#[test]
+fn only_a_background_slot_sent_away_queues_again() {
+    let mut slot = files(1, 1, 1);
+    slot[0].slot = Some(1);
+    let any = files(1, 1, 1);
+    let away = Allocation::Remote(None);
+    for (kind, allocation, works, queues) in [
+        (Kind::Backlog, away, &slot, true),
+        (Kind::Turn, away, &slot, true),
+        (Kind::Edit, away, &slot, false),
+        (Kind::Slow, away, &slot, false),
+        (Kind::Backlog, Allocation::Local(1), &slot, false),
+        (Kind::Backlog, away, &any, false),
+    ] {
+        let tier = tier(1, kind, allocation, works);
+        let works: Vec<_> = works.iter().collect();
+        let queued = Entitlement::of(&tier, &works).queues();
+        assert_eq!(queued, queues, "{kind:?} {allocation:?}");
+    }
+}
+
 #[test]
 fn two_dispatches_of_one_registration_keep_separate_charges() {
     for first in [0, 1] {

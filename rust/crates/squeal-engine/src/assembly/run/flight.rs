@@ -34,6 +34,8 @@ pub(in crate::assembly) struct Flight {
     pub(super) cut: Option<Cut>,
     pub(super) timed_out: bool,
     pub(super) not_started: bool,
+    /// Sent to the remote machine, and back without a run here.
+    pub(super) returned: bool,
     pub remote: Option<String>,
     pub routed: bool,
     pub(super) machines: HashMap<TestFileRef, String>,
@@ -202,7 +204,8 @@ impl Flight {
             if let Host::Routed(r) = self.owned.as_ref().unwrap_or_else(|| &hosts[self.part]) {
                 // Release the raw fallback even without a cut. A routed stop
                 // flag alone does not prove delivery to the local JS adapter.
-                let delivery = r.handoff(&self.run);
+                let (delivery, returned) = r.handoff(&self.run);
+                self.returned = returned;
                 if let (Some(cut), Some(delivered)) = (&mut self.cut, delivery) {
                     cut.delivered = delivered;
                 }
@@ -268,10 +271,11 @@ impl Flight {
             match self.valid_report() {
                 None => Completion::Lost,
                 Some(report)
-                    if self
-                        .cut
-                        .as_ref()
-                        .is_some_and(|cut| cut.interrupted(report, self.tier.files.len())) =>
+                    if self.returned
+                        || self
+                            .cut
+                            .as_ref()
+                            .is_some_and(|cut| cut.interrupted(report, self.tier.files.len())) =>
                 {
                     Completion::Cancelled(Some(report))
                 }

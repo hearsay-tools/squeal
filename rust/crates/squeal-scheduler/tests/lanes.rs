@@ -133,6 +133,58 @@ fn remote_slots_do_not_open_a_second_local_one() {
     assert_eq!(local, [false, true, false]);
 }
 
+/// The remote machine is lost beside a local run that started normally.
+#[test]
+fn slots_that_come_back_wait_for_the_local_one() {
+    let mut s = Scheduler::new(Policy::new(4, 4, None));
+    s.enqueue(0, slot(0, 2), Origin::Backlog);
+    for n in 1..4 {
+        s.enqueue(0, remote(slot(n, 1)), Origin::Backlog);
+    }
+    let open = [0; 4].map(|_| start(&mut s, 0));
+    let (local, sent): (Vec<_>, _) = open
+        .into_iter()
+        .partition(|t| t.allocation == Allocation::Local(1));
+    assert_eq!((local.len(), sent.len()), (1, 3));
+    for tier in &sent {
+        assert!(s.finish(tier.id, End::Returned, []));
+        assert!(!s.finish(tier.id, End::Returned, []), "settled once");
+    }
+    assert_eq!(s.queued().count(), 3);
+    // The machine is there again and may refuse them again: they stay here.
+    let back = |s: &mut Scheduler| {
+        s.refresh_routes(|_| (Placement::Remote(None), Placement::Remote(None)));
+    };
+    back(&mut s);
+    idle(&mut s, 1);
+    // An edit does not wait, and its new key can go there again.
+    let mut edited = slot(3, 1);
+    (edited.key, edited.revision) = ("new".into(), 2);
+    s.enqueue(2, edited, Origin::Edit);
+    back(&mut s);
+    let there = s
+        .queued()
+        .filter(|w| w.placement != Placement::Local)
+        .map(|w| w.id);
+    assert_eq!(there.collect::<Vec<_>>(), [work(3).id]);
+    let edit = start(&mut s, 2);
+    assert_eq!((edit.kind, &edit.files), (Kind::Edit, &vec![work(3).id]));
+    s.finish(edit.id, End::Completed, [(work(3).id, Report::Accepted)]);
+    idle(&mut s, 3);
+    let mut last = local[0].id;
+    for n in 1..3 {
+        s.finish(last, End::Completed, [(work(0).id, Report::Accepted)]);
+        back(&mut s);
+        let tier = start(&mut s, 4);
+        assert_eq!(tier.files, [work(n).id]);
+        assert_eq!(tier.allocation, Allocation::Local(1));
+        idle(&mut s, 4);
+        s.finish(tier.id, End::Completed, [(work(n).id, Report::Accepted)]);
+        last = tier.id;
+    }
+    assert_eq!(s.queued().count(), 0);
+}
+
 #[test]
 fn a_host_that_runs_alone_holds_back_its_part_only() {
     let mut s = scheduler();

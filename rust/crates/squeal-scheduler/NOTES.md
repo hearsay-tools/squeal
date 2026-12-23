@@ -97,8 +97,13 @@ and `finish`, in any order of ending.
   For the same reason an asked slow file (`run --all`) with local placement
   waits until no local fast tier is open; the stable starts it beside the
   backlog. A fast tier still starts beside a slow file that runs already.
-  Runs that come back from a lost machine are not counted here: each asks the
-  clone's pool for its own permit (`capacity/NOTES.md`, "Remote dispatch").
+  A background slot that was sent to a remote machine and comes back does not
+  run here in the same dispatch (`Entitlement::queues`): it ends with
+  `End::Returned` and its files are queued again, with local placement until
+  their key changes. So this rule covers them too, and a machine that refuses
+  a file does not get it twice. Edits, Vitest tiers and slow files that come
+  back still run in their own dispatch and ask the clone's pool for a permit
+  (`capacity/NOTES.md`, "Remote dispatch").
 - Difference: the stable cuts any cancellable tier an edit supersedes. Here a
   named batch goes on when one of its members is edited, and the edit runs
   beside it. The batch's report of that member is not accepted (its key
