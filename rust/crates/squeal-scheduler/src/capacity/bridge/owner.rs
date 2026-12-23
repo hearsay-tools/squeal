@@ -27,6 +27,9 @@ impl Bridge {
         ask: host::Ask,
         now: u64,
     ) -> Cap {
+        if self.lost.is_some() {
+            return Cap::Clone;
+        }
         let Some(root) = self.roots.get(&owner) else {
             return Cap::Pending;
         };
@@ -53,7 +56,8 @@ impl Bridge {
     /// renewals neither wake the agent nor count a generation.
     pub(in crate::capacity) fn want(&mut self, owner: u64, flight: u64, ask: host::Ask, now: u64) {
         let expires = now.saturating_add(INTEREST_MS);
-        let Some(root) = self.roots.get_mut(&owner).filter(|r| !r.retired) else {
+        let answered = self.lost.is_none(); // Nobody would answer it.
+        let Some(root) = (self.roots.get_mut(&owner)).filter(|r| answered && !r.retired) else {
             return;
         };
         // A lapsed demand is never renewed, even before a sweep removed it.

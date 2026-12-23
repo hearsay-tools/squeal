@@ -5,8 +5,8 @@ The in-memory exchange between owner steps and the future host agent.
 agent's one `Exchange`. `Capacity::new` stays clone-only and unchanged.
 Owners and the agent meet only under the pool mutex. Nothing here does
 I/O, waits or calls foreign code. The agent polls, drops the lock, does its
-363 file work (`squeal-daemon/src/host_pool/`), then replies. No thread,
-daemon or production wiring exists yet.
+363 file work (`squeal-daemon/src/host_pool/`), then replies. The
+production daemon runs on it since 032-556.
 
 ## Four lifetimes (H1)
 
@@ -88,6 +88,28 @@ the root's mark is not held past the incarnation; the clone's own
   `Analysis::host_failed` for a once-per-episode note. Never use it for a
   timeout, a lost or slow agent, a mismatch, an unknown root or cap, a
   retired root or a stale reply.
+
+## Without the pool (032-556, `lost.rs`, `../fallback.rs`)
+
+`Cap::Clone` is an ask the pool cannot serve: its root's pool answered
+`Failed`, or no agent is there (`Capacity::host_lost`). It then runs on the
+clone's own count, and all worktrees of the clone share one cap: `budget`
+(the background ceiling) for backlog and lint, `most` (`hostSlots`) for a
+checkpoint and a return of one. A runner that needs more workers than the
+cap still gets its turn when nothing else runs. The clone does not see
+other clones here: two clones that both fall back can together exceed the
+ceiling, as two stable daemons without a grant do.
+
+`host_lost(why)` ends every demand and unclaimed stage. Claims and leases
+stay, because the gone agent still holds their permits: its owner drops it
+only when `host_held()` is false. `host_again()` then gives the exchange
+for a new agent, which registers each live root again. The clone stays on
+its own count until that agent's first `poll`.
+
+`Exchange::report(root, gate, trouble)` carries what a look read and why
+the pool cannot be used. `Decision::waits` lists the turn's denied asks
+with that gate, `Decision::trouble` the reason, both for `squeal status`.
+A named batch is never a wait: refused, it runs without a lease.
 
 ## Widths
 

@@ -4,6 +4,7 @@
 mod analysis;
 mod bridge;
 mod entitlement;
+mod fallback;
 mod handoff;
 pub mod host;
 mod turn;
@@ -14,7 +15,7 @@ pub use handoff::{Back, Entitlement, Handoff, Permit};
 use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Condvar, Mutex};
-pub use turn::{Decision, Turn};
+pub use turn::{Decision, Turn, Wait};
 
 const RETRY_MS: u64 = 25;
 

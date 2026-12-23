@@ -149,6 +149,8 @@ pub struct PoolAsk {
     pub lane: capacity::host::Lane,
     /// An explicit group request: it runs without a grant instead of waiting.
     pub explicit: bool,
+    /// The group whose own lane asks, for the wait's name in status.
+    pub group: Option<u32>,
 }
 
 impl PoolAsk {
@@ -162,6 +164,7 @@ impl PoolAsk {
             kind,
             lane: capacity::host::Lane::Fast,
             explicit: false,
+            group: None,
         }
     }
 }

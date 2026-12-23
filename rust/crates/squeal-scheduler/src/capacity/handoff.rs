@@ -171,6 +171,15 @@ impl Permit {
                     let free = if head { state.free(limit) } else { 0 };
                     let cap = (state.bridge.as_ref())
                         .map_or(Cap::Clone, |b| b.look(owner, t.generation, asked, clock));
+                    let free = if cap == Cap::Clone && state.bridge.is_some() {
+                        let budget = limits.map_or(limit, |l| match kind {
+                            host::Kind::Backlog => l.budget.clamp(1, most),
+                            host::Kind::Checkpoint => most,
+                        });
+                        free.min(state.alone(budget, least))
+                    } else {
+                        free
+                    };
                     let width = match cap {
                         Cap::Clone if free >= least => want.min(free),
                         Cap::Staged { grant, .. } if free >= least && grant >= least => {

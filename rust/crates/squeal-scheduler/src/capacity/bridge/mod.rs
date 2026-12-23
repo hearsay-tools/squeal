@@ -3,6 +3,7 @@
 //! wait and no foreign call happens here. See `NOTES.md` beside this file.
 
 mod exchange;
+mod lost;
 mod owner;
 mod types;
 pub use exchange::{Exchange, Wake};
@@ -10,7 +11,7 @@ pub(super) use owner::Cap;
 pub use types::{Answer, Limits, Notice, Prepared, Purpose, Reply, Root, Stats};
 
 use super::{RunId, host};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 /// The flight id of a registration's analysis (lint) demand. Planner
 /// demands use 0, a return its dispatch generation.
@@ -62,6 +63,10 @@ struct RootState {
     quiet: usize,
     quiet_sent: usize,
     failed: bool,
+    /// What the last look read.
+    gate: Option<host::Gate>,
+    /// Why the root's pool cannot be used now.
+    trouble: Option<Arc<str>>,
 }
 
 #[derive(Default)]
@@ -71,6 +76,8 @@ pub(super) struct Bridge {
     dirty: bool,
     /// Set by a submitter's `Wake::kick`; only the agent's `wait` clears it.
     kicked: bool,
+    /// Why no agent answers (`lost.rs`).
+    lost: Option<Arc<str>>,
     stats: Stats,
 }
 
