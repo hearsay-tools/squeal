@@ -316,3 +316,36 @@ Bounded fix: keep a truthful 60 s measurement for used-store rows from actual el
 - **N2, source-proven note:** `used-cell.mjs:309` selects failed-start limits before the `idle` step. If `bridge.stats()` fails at `:316`, the step records an error, but sessions at `:318` still get 180 s and the final proof still gets 15 min. The brief includes any failed step before sessions in its failed-start definition. Move or repeat that selection after idle to give this path the chosen short limits. This does not let the already-failed leg pass, so it is a note, not a blocker. No daemon failure was induced to test it.
 
 The README otherwise describes the new policy, per-worktree fallback, lock attribution, comparison counts and coverage outcome. Its wall-time/cost observations were not remeasured. Fix B5 and B6 together with focused boundary and truthful-number regressions; the decided policy need not change. Actual sandbox measurements remain outside this verdict.
+
+## Fifth review: bf8bbaf844
+
+PASS `bf8bbaf84408bd548ad0cf712b20db6f0a12931c`: **B5 and B6 resolved; 0 remaining blockers**. Scope is those findings and delta `e39cd120e0..bf8bbaf844`. The brief explicitly chooses the report as the deadline gate, preserving raw session data and counting the status command's time. A producer-only repair is therefore not required. N1 and N2 remain unchanged nonblocking notes.
+
+All checks and independent probes ran detached at the exact candidate on a clean tracked tree. The reviewer returned to `cez/ceff509c` at `efe707249f7fccdfcc598124d47cfdb160a520d0` solely to append this section.
+
+| Command | Actual result |
+| --- | --- |
+| `pnpm install --frozen-lockfile` | Exit 0; pnpm 12.15.0; lockfile current; 27 ms. |
+| The complete explicit benchmark test command above, including `sampling.test.ts` and `edit-limit.test.ts`, Node 26.13.0 | Exit 0; 17 files passed, 1 skipped; 153 tests passed, 1 skipped. |
+| Same command with `PATH=$HOME/.nvm/versions/node/v22.19.0/bin:$PATH` | Exit 0; Node printed `v22.19.0`; 153 tests passed, 1 skipped. |
+| `pnpm run lint`; `pnpm run typecheck`, on each Node | All exit 0; lint checked 5,571 files, with no fixes and the same three warnings and two infos in unchanged tests. |
+| `pnpm run build`, once on Node 26.13.0 | Exit 0; all five plugin builds completed; no tracked drift. |
+| `gh run list --commit bf8bbaf84408bd548ad0cf712b20db6f0a12931c --json databaseId,name,status,conclusion,headSha --limit 20` | `[]`; no exact-candidate CI result available. |
+
+The shipping-binary smoke test remains skipped. Squeal affected checks remain unverified under the prohibition on opening live stores. No full suite, benchmark cell, sandbox, live store or push was used.
+
+The reviewer reused the independently built two-worktree, 17-case default-profile fixture and seven-step alert fixture from the fourth review, without calling the candidate's new test helpers. Each mutation ran separately, and temporary fixture directories were deleted:
+
+| Mutation | Observed result |
+| --- | --- |
+| Both legs' small edits have `limitMs: 180000` and elapsed 180,000 ms | Passes; no deadline reasons; both within-60-second values are 0. |
+| Elapsed 180,001 ms or 240,000 ms, in TS alone, Rust alone, or both equally | Fails in all six cases. Each affected leg receives two explicit result-deadline reasons, one per worktree. Both scores are null; equal slow counts do not bypass the gate; the used section retains times and marks `past its limit`. |
+| Only Rust takes 180,000 ms while TS takes 42 ms | No absolute-deadline reason, but the pair correctly fails the separate worse-than-stable slow-count gate. |
+| Both named break alerts and results arrive at 180,000 / 180,001 / 240,000 ms | Exactly 180,000 passes; both later cases fail with alert and result deadline reasons. A separate inconsistent row with a fast result but a late alert independently fails with alert reasons, so the alert check does not rely on the result exceeding the limit. |
+| Both legs' edits take 60,000 / 60,001 / 90,000 ms | Within-60-second values are 100 / 0 / 0. Both 90 s legs pass when counts tie, but each score is 85 versus 90 for the 60 s fixture. |
+| A recorded shortened limit of 60,000 ms, with 90 s results | Fails; the gate uses each edit's recorded limit. |
+| Historical artifacts without a recorded edit limit, with 90 s results | Still summarize and pass when slow counts tie; no new limit is invented. Their within-60-second values are truthfully 0. The cell metadata has no new deadline field; removing the session rows' `limitMs` exercises this historical case. |
+
+**B5 resolved.** `overLimit()` checks recorded elapsed result and alert times with a strict `>` comparison; `paired-report.mjs` adds its reasons independently of the raw session's `correct` or `late` flags. Those errors reach the used section and score gates before pair comparison. Runtime-produced rows from the ongoing pair can therefore be rendered again under the repaired gate. Elapsed `verdictMs` includes the status command, as chosen. The exactly-at boundary and 60 s fallback are preserved.
+
+**B6 resolved.** Only used-cell metrics select the actual settled result time at or below 60 s and exclude wrong rows. The historical default predicate remains unchanged for other cells. Complete ordinary passing, failing and 90 s fixture summary objects, JSON results, scorecards and TREND output were compared with modules extracted from `e39cd120e0`: exactly equal. README describes the report gate and distinguishes the used-cell 60 s percentage. No new blocker or note is raised; actual sandbox measurements remain outside this verdict.
