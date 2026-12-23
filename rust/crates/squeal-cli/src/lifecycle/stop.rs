@@ -28,7 +28,8 @@ pub(super) fn run(repo: &Repo, until: bool, io: &mut Io<'_>) -> Result<u8> {
         format!("No daemon running for {root}")
     };
     let held = match mark.ok_or("stop not confirmed")? {
-        Ok(held) => held,
+        Ok(Some(held)) => held,
+        Ok(None) => return Err(overtaken(repo).into()),
         Err(e) if until => {
             writeln!(
                 io.stderr,
@@ -163,9 +164,25 @@ fn still_locked(repo: &Repo, marks: Option<&process::Marks>) -> String {
         repo.root.display()
     )
 }
+/// 032-542: this stop ended its target, and a later daemon serves the root.
+fn overtaken(repo: &Repo) -> String {
+    format!(
+        "Stop requested; a new daemon serves {}: it started while this stop ran; stop again to stop it",
+        repo.root.display()
+    )
+}
+/// Its target is gone: an active registration here is a successor's, which
+/// holds the lock for as long as it serves.
 fn wait_lock(repo: &Repo, marks: Option<&process::Marks>) -> Result<()> {
     let end = Instant::now() + Duration::from_secs(30);
+    let mut ask = Instant::now();
     while !store::free(repo)? {
+        if Instant::now() >= ask {
+            if native::registered(repo).is_ok_and(|id| id.is_some()) {
+                return Err(overtaken(repo).into());
+            }
+            ask = Instant::now() + NATIVE_EVERY;
+        }
         if Instant::now() >= end {
             return Err(still_locked(repo, marks).into());
         }

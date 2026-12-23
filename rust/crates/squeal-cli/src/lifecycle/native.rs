@@ -10,7 +10,8 @@ use squeal_json::Value;
 use std::{collections::BTreeSet, fs, io, os::unix::fs::OpenOptionsExt, thread};
 
 pub(super) enum Started {
-    Serving(&'static str),
+    /// The word for the report, and the registration that serves.
+    Serving(&'static str, String),
     Starting(u32),
 }
 fn retire_timeout() -> io::Error {
@@ -370,7 +371,10 @@ pub(super) fn start(repo: &Repo, end: Instant) -> Result<Started> {
             Err(e) => return Err(e.into()),
         };
         match serve(repo, &s, &owner, &mut ours, end) {
-            Ok(()) => return Ok(Started::Serving(if ours { "spawned" } else { "alive" })),
+            Ok(registration) => {
+                let word = if ours { "spawned" } else { "alive" };
+                return Ok(Started::Serving(word, registration));
+            }
             Err(e) if e.is::<Left>() && !ours && Instant::now() < end => thread::sleep(POLL),
             Err(e) => return Err(e),
         }
@@ -380,7 +384,7 @@ pub(super) fn start(repo: &Repo, end: Instant) -> Result<Started> {
 /// Register only after a validated inventory proves absence. A competing
 /// registration may win in between. Join it, never replace its settings.
 /// `ours` once this start's own registration is confirmed.
-fn serve(repo: &Repo, s: &Scratch, owner: &Pong, ours: &mut bool, end: Instant) -> Result<()> {
+fn serve(repo: &Repo, s: &Scratch, owner: &Pong, ours: &mut bool, end: Instant) -> Result<String> {
     loop {
         let stats = ask(s, owner, &Request::Stats, end)?
             .map_err(|why| refused("daemon refused request", why))?;
@@ -389,11 +393,11 @@ fn serve(repo: &Repo, s: &Scratch, owner: &Pong, ours: &mut bool, end: Instant) 
             {
                 let request = Request::Status {
                     root: repo.root.clone(),
-                    registration,
+                    registration: registration.clone(),
                     files: false,
                 };
                 match ask(s, owner, &request, end)? {
-                    Ok(_) => return Ok(()),
+                    Ok(_) => return Ok(registration),
                     Err(Refusal::Busy | Refusal::Unavailable) => (),
                     Err(why) => return Err(format!("status: {why:?}").into()),
                 }
@@ -416,6 +420,20 @@ fn serve(repo: &Repo, s: &Scratch, owner: &Pong, ours: &mut bool, end: Instant) 
             return Err(io::Error::from(io::ErrorKind::TimedOut).into());
         }
         thread::sleep(POLL);
+    }
+}
+
+/// The registration under which a daemon serves this root now, if any.
+/// Asked under the mark lock, so for less than its other users wait for it.
+pub(super) fn registered(repo: &Repo) -> Result<Option<String>> {
+    let s = Scratch::open_live(&repo.root)?;
+    let end = Instant::now() + SOCKET / 2;
+    let owner = socket::ping(&s, end)?;
+    let stats = ask(&s, &owner, &Request::Stats, end)?
+        .map_err(|why| refused("daemon refused request", why))?;
+    match launch::target_state(&stats, &owner.incarnation, &repo.id)? {
+        Target::Settled(Registration::Active(id)) => Ok(Some(id)),
+        _ => Ok(None),
     }
 }
 

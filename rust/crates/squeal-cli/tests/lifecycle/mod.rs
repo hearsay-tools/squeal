@@ -14,6 +14,7 @@ mod bounds;
 mod handoff;
 mod leaving;
 mod native_lock;
+mod overlap;
 
 struct Repo {
     temp: tempfile::TempDir,
