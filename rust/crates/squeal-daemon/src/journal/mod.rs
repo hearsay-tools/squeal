@@ -4,6 +4,7 @@ pub(crate) mod coverage;
 mod owed;
 use crate::registration::{CoverageStats, coverage::Mapper};
 pub(crate) mod queue;
+mod reader;
 mod shared;
 pub use queue::fence;
 
@@ -39,6 +40,7 @@ pub struct Journal {
     cursor: ledger::Cursor,
     stamp: u64,
     checked: Option<u64>,
+    reader: reader::Reader,
     pending: Option<Pending>,
     code: Option<coverage::Saving>,
     pub(crate) mapper: Mapper,
@@ -56,6 +58,8 @@ fn main_snapshot<T>(
     read: impl FnOnce(&rusqlite::Transaction<'_>) -> rusqlite::Result<T>,
 ) -> io::Result<T> {
     let deadline = Instant::now() + Duration::from_secs(5);
+    #[cfg(test)]
+    reader::SNAPSHOTS.set(reader::SNAPSHOTS.get() + 1);
     writer::snapshot_until(scratch, StoreKind::Main, deadline, read)
 }
 
@@ -141,6 +145,7 @@ impl Journal {
             cursor,
             stamp,
             checked: None,
+            reader: Default::default(),
             pending: None,
             code: None,
             bundle,
@@ -305,14 +310,21 @@ impl Journal {
         if !force && watermark.is_some() && self.checked == watermark {
             return Ok(false);
         }
-        let shared = main_snapshot(&self.scratch, |tx| {
+        // A forced refresh reads a snapshot, whatever this connection says.
+        if !force && self.reader.still(self.stamp) {
+            self.checked = watermark;
+            return Ok(false);
+        }
+        let (schema, shared) = main_snapshot(&self.scratch, |tx| {
+            let schema = reader::schema(tx)?;
             if inventory::stamp(tx)? == self.stamp {
-                Ok(None)
+                Ok((schema, None))
             } else {
                 let restore = shared::withdrawn_since(tx, self.engine.worktree(), self.stamp)?;
-                Ok(Some((inventory::load(tx)?, restore)))
+                Ok((schema, Some((inventory::load(tx)?, restore))))
             }
         })?;
+        self.reader.validated(&self.scratch, schema);
         self.checked = watermark;
         let Some((shared, restore)) = shared else {
             return Ok(false);
