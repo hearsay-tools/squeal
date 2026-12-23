@@ -30,6 +30,14 @@ impl Miss {
             refusal: unavailable(error),
         }
     }
+    /// News does not wait for an edit that is not published yet: what a later
+    /// read finds recorded can be older than that edit.
+    pub fn news(error: std::io::Error) -> Self {
+        Self {
+            moved: hook_read::published(&error),
+            refusal: unavailable(error),
+        }
+    }
 }
 
 /// The pause before another read, None to keep the refusal. `reads` counts

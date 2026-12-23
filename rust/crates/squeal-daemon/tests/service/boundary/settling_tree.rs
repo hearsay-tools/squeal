@@ -166,7 +166,7 @@ impl Tree {
             };
             match f.service.dispatch(request, end()) {
                 Err(Refusal::Busy) => false,
-                reply => reply.is_ok() || panic!("{reply:?}"),
+                reply => reply.is_ok() || panic!("{:?}", reply.err()),
             }
         });
     }
@@ -193,12 +193,13 @@ impl Tree {
             Event::Prompt { interactive: true },
         );
         hook.session = self.session.as_str().into();
+        let reply = self.hook(f, &hook);
         let Ok(Reply::Answer {
             report: Some(report),
             ..
-        }) = self.hook(f, &hook)
+        }) = reply
         else {
-            panic!("expected the primer")
+            panic!("expected the primer: {:?}", reply.err())
         };
         self.accept(f, &hook, report);
     }
