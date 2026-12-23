@@ -40,7 +40,12 @@ def seal():
     """With a real store: start again in a mount namespace where the real repository, that the store came from, is read-only.
     Its own process space too: the installer reads the environment of every process it can see, and may not read the ones outside."""
     import sqlite3
-    with sqlite3.connect(f"file:{P(opt.store).resolve() / 'store.sqlite'}?mode=ro", uri=True) as c:
+    store = P(opt.store).resolve() / 'store.sqlite'
+    wal = P(f'{store}-wal')
+    if wal.exists() and wal.stat().st_size:
+        die('--store needs an offline copy: this store has a journal in use', NOT_STARTED)
+    # immutable: a plain read-only open would still create -wal and -shm files beside it
+    with sqlite3.connect(f'{store.as_uri()}?mode=ro&immutable=1', uri=True) as c:
         (common,), = c.execute('select distinct common_dir from worktrees').fetchall()
         roots = [x for x, in c.execute('select root from worktrees')]
     live = {str(P(common).parent)} | {x for x in roots if P(x).is_dir()}
