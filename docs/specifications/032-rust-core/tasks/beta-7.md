@@ -4942,6 +4942,14 @@ and at the same line in parity 50506083995 (see `reviews/wave-11a-3-r4.md`). It 
 of the three parity workflows before. The test waits for the fake Git to report `ls-tree`. Print which
 step it reached, then lengthen the barrier or name what is slow.
 
+## 544. A lost-vote test is refused while it sets up
+
+`votes::recovery::news::a_lost_positive_vote_cannot_be_recovered_even_when_its_guard_missed` failed once
+on Linux x64, on main `bcc1459b04` (Rust 51286294938): `Conflict` at `recovery_news.rs:61`, in the step
+that prepares the offer, before the lost vote itself. The same commit passed on both Linux runners as a
+candidate (51280400148). 192 local repeats passed, 32 of them with the whole `votes::recovery` group. A
+Conflict confirms nothing, so no news is lost by it. Name what moved between the read and the write.
+
 ## Publications after beta.7
 
 - beta.8, 2026-12-23 00:33Z, `9ef5d169c7`: row 530, see there.
@@ -5059,6 +5067,12 @@ timing tests of `status_wait`. The benchmark raw data of the beta.7 candidates
 PASS. CI 51280400127 and packages 51280400162 passed. Parity 51280400104 failed once in row 541 and passed
 on attempt 2. Rust 51280400148 passed on Linux and failed on macOS in the same three tests. Next: beta.19 and
 beta.20 together.
+
+**Beta.19 and beta.20 landed 2026-12-23 09:01Z**: `9db9c1ef01` (`cand/land-beta-20-r1`).
+[Review](../reviews/land-beta-20.md) PASS. CI 51286848980, parity 51286848965, packages 51286848935 and
+private material 51286848970 passed. Rust 51286848979 passed on Linux and failed on macOS in two of the
+three known tests. Main before it: parity 51286295022 failed once in row 543 and passed on attempt 2; Rust
+51286294938 failed on macOS in the known tests and on Linux x64 in row 544.
 
 Promised to @1773 (2026-12-23): `87eefd7607` (032-526) and `46418d50a3` (011-500) land with the
 beta line; then archive rows 011-500 and 032-526 together. Reviews: 011-core `wave-161-r3.md`, PASS.
