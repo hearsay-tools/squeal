@@ -4630,6 +4630,14 @@ walks, and sometimes ends the run as crashed with a cold listing of 80 to
 95 s (cause not traced); the first listing runs twice after a start (cause
 not investigated).
 
+**Second result, 2026-12-23.** Published as 0.2.0-beta.17 (numbers above). Third part, for
+beta.18: a test file's first run in one worktree commits reads the shared store did not
+have. `journal/shared.rs` `publish` then sets every key of the project to NULL in every
+other worktree, and their engines list everything again without the kept walks: 9.6 to
+9.8 s in the model, 9.0 of it asking the lane. Those reads enter only that file's key;
+startup reads and glob listings reach further. Plan: withdraw only the files the growth
+reaches, the whole project when in doubt. No key format or schema change.
+
 ## 526. Save the result of a test with scratch files inside the repository
 
 Found by 523, not fixed there. A test that creates and removes an ignored
@@ -4929,6 +4937,14 @@ silent start in CI names its refusal.
   51239449929 passed; Rust 51239450167 passed on Linux, three timing tests failed on
   macOS. Cezar check: 59 steps, alerts 5.5, 5.3, 74.7 and 51.5 s after the saved
   result, stable 1.5 to 2.0 s. The public downloads of beta.15 and 16 install over stable.
+- beta.17, 2026-12-23 05:27Z, `149d40527d`: row 525, second part (`a09bda75c4`, same patch as
+  `0837b43ad0`). A hook read uses the publication from before the listing that follows a
+  routed run. Model, 2,500 files, six pairs: saved failure to alert 11.6 to 12.2 s before,
+  4.6 to 4.7 s after; batches cut 47 of 84 before, 3 of 65 after.
+  Review [PASS](../reviews/beta-17.md). CI 51252159966, parity 51252159814, packages
+  51252159795 passed; Rust 51252160003 passed on Linux (3,494 tests each), macOS still
+  running at publication. Cezar check: 59 steps, alerts 5.4, 5.7, 5.8 and 5.5 s after the
+  saved result, stable 1.3 to 2.4 s. The public download installs over stable.
 
 ## Landing beta.5 to beta.8 on main
 
