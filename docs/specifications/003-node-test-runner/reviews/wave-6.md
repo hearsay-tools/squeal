@@ -469,3 +469,99 @@ the configured remote is dormant. It supplies no Rust verdict. Exact-SHA CI
 51195482828, Rust 51195472718 and parity 51195477976 remained in progress at the
 final check; private material passed. No full suite or benchmark was run here.
 The coordinator owns exact-candidate CI follow-through. No new blocker to dispatch.
+
+
+### Delta: reopening after a settings repair, 2026-12-23
+
+**PASS `af2e8f9caca7ccaa25181e642f8c05ff49a9a10f`**, range
+`9b37341018..af2e8f9cac` (`c436772725`, `af2e8f9cac`). Zero blockers;
+one proven should-fix. Product source was read-only at the exact candidate on a
+clean tree. This section is committed on top of `origin/main`'s report at
+`508a2a0d5db20dd979bba5eee1216a5ddce95d97`.
+
+#### S2: the failure-record read can outlast the caller's deadline
+
+**Proven, should-fix (nonblocking under beta 6d).**
+`rust/crates/squeal-cli/src/failed_runner.rs:51` calls `stored(root)` after any
+failed first open, including an exhausted deadline. `stored` at line 36 uses the
+default store reader's independent 5 s retry budget, before the helper establishes
+its 2 s reopen deadline. The caller's budget does not constrain that read.
+
+Live reproduction with the reviewer's exact candidate binary, isolated HOME and
+no inherited CLAUDE, CODEX, XDG or SQUEAL variables:
+
+```text
+warmup -> exit 0, healthy current file
+stop -> exit 0
+SQLite connection to .git/squeal/store.sqlite:
+  PRAGMA locking_mode=EXCLUSIVE;
+  BEGIN EXCLUSIVE;
+run --all --wait 10 -> 5.015 s, exit 3
+No verdict: the deadline passed before the daemon answered the request; it may still take it once its current work allows
+release SQLite lock
+warmup -> 0.366 s, exit 0
+```
+
+The database had no failed runner at this point. Even discovering that fact waits
+for the lock. The command returned a refusal, with no clean checkpoint or false
+result, so this bounded latency defect is not a beta blocker. Bound the failure
+lookup with the caller's remaining time and return immediately on an exhausted
+open deadline. Ordinary WAL writers were not claimed to reproduce the exclusive
+lock case. No base run was made to establish the author's claim about the original
+registration race.
+
+#### What fits
+
+The open closure runs at most twice. The polling probe opens with `start: false`:
+it reads the greeting and registrations without registering or waking. Its absence
+condition is only `NotFound` or `ConnectionRefused`; other probe errors cannot
+manufacture success, and expiration returns the original open error. The second
+open uses the original caller deadline. Run's closure may register and wake/reach
+a remote twice across retirement, but it contains no selection, checkpoint or test
+queue operation. Those begin only after a successful open. Warmup adds only an
+initial status read to its open closure. It still refreshes and validates before
+claiming completion. Exhausting the 2 s window returns the original error, not an
+old listing or checkpoint.
+
+The new Busy-to-`WouldBlock` mapping is in `status_wait::Live::call`, not its
+registration discovery code. Warmup's new probe accepts Busy as a live owner,
+then obtains a refresh; it does not treat Busy as ready. The other call consumers
+already handle generic errors or success and have no branch on this changed kind.
+No new silent retry or successful result was found there.
+
+The unit-only commit gives the deadline test an unready refresh and an unreachable
+look. It therefore tests timeout even if the host pauses past the 120 ms deadline
+before the first loop condition, without requiring that a retry look occur first.
+
+#### Verification
+
+From `rust/`, commands used `squeal hold -- nice -n 10 cargo`, `--locked -j6`,
+pinned Rust 1.100.1, Node 26.13 and Node 22.19 as the peer:
+
+```text
+cargo test --locked -j6 -p squeal-cli --bin squeal failed_runner::tests:: -- --test-threads=1 --nocapture
+3 passed; 0 failed; 137 filtered out
+cargo test --locked -j6 -p squeal-cli --test cli run::failed_runner::repaired_settings_run_at_once -- --test-threads=1 --nocapture
+1 passed; 0 failed; 418 filtered out
+cargo test --locked -j6 -p squeal-cli --test cli run::failed_runner::settings_that_no_longer_load_end_an_older_clean_checkpoint -- --test-threads=1 --nocapture
+1 passed; 0 failed; 418 filtered out
+cargo build --locked -j6 -p squeal-cli
+Finished dev profile
+```
+
+Independent live controls exercised invalid `nodeTest` and malformed JSON, each
+beside an older clean result. Still-broken run returned exit 3 with the exact
+settings reason in 0.059/0.061 s; warmup did so in 1.007/1.008 s. Repair followed
+immediately by run returned 0 in 1.365/1.373 s, and warmup in 0.029/0.027 s.
+An ignored execution marker contained one hit across both repair cycles: the
+healthy current test was neither lost nor run twice. A 1 ms request directly
+after another repair returned exit 3 and no verdict in 0.006 s; the subsequent
+normal-budget run recovered. Each fixture daemon was stopped after the probes.
+
+Squeal lists zero local test files and affected-path status remains unknown with
+a dormant remote; it supplies no Rust verdict. Exact-SHA CI 51204228717, Rust
+51204220300 and parity 51204224488 remained in progress at the final check;
+private material passed. No full suite or benchmark was run here. The coordinator
+owns exact-candidate CI follow-through. No product source, board or push changed.
+
+Coordinator: S2 is repaired after this review in `80e5080020`, with a test that took 5.0 s on the old code. The repair is reviewed with the rebased commit.
