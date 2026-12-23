@@ -214,11 +214,13 @@ impl Scheduler {
             wake.at(entry.ready_at);
         }
         // The pool's first answer is on its way: nothing behind may pass, and
-        // a slow file that needs no grant would run first.
-        let mut waiting = false;
+        // a slow file that needs no grant would run first. Behind a refused
+        // lane the next one's ask can stay open as long as the pool is busy.
+        let (mut waiting, mut refused) = (false, false);
         let mut asks = |ask| {
             let offer = grant(ask);
-            waiting |= offer.is_some_and(|g| g.wait);
+            waiting |= !refused && offer.is_some_and(|g| g.wait);
+            refused |= offer.is_none();
             offer
         };
         let mut next = self.fast(now, &mut asks, &mut wake, None);
