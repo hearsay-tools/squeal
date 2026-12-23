@@ -1477,6 +1477,8 @@ async function stop(processes,scan=discover) {
       check(stat(file).isFile() && stat(file).nlink===1 && fs.realpathSync(file)===file, 'unsafe store: '+file);
       const db = new DatabaseSync(file);
       try {
+        // A running session's hook or `squeal status` may still be reading.
+        db.exec('PRAGMA busy_timeout=5000');
         check(db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy===0,'busy store: '+file);
       } finally { db.close(); }
     }
