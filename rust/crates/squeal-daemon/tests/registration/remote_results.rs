@@ -35,7 +35,8 @@ fn exercise(always: bool, loss: &str, coverage: &str) {
             "{rows:?}"
         );
         if !always {
-            assert_eq!(keys[0].3, keys[1].3, "{keys:?}");
+            // The file came back and was planned again here, as a run of its own (032-551).
+            assert_ne!(keys[0].3, keys[1].3, "{keys:?}");
         }
     } else {
         assert_eq!(keys.len(), 1);
