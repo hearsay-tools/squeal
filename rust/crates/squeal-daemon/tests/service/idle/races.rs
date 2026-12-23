@@ -251,8 +251,9 @@ fn a_queued_timeout_cannot_touch_after_the_extra_two_seconds() {
         let by = Instant::now() - Duration::from_millis(1500);
         let result = ctx.history_idle(&hook, by, || true);
         release.send(()).unwrap();
-        assert_eq!(ctx.book.quiescent(&pin), Err(receipts::Error::Busy));
         ctx.book.drain().unwrap();
+        // Withdrawn, so it cannot land later and does not mute the session.
+        assert_eq!(ctx.book.quiescent(&pin), Ok(()));
         result.map(|_| ())
     });
     assert_eq!(result, Err(Refusal::Unavailable));

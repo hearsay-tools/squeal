@@ -49,6 +49,8 @@ pub struct Owner {
     pub(crate) hold: std::sync::Mutex<Option<std::sync::mpsc::Receiver<bool>>>,
 }
 
+pub(crate) const UNANSWERED: &str =
+    "a store write gave no answer; the daemon stops, the next one starts from the stored state";
 const FINISH: Duration = Duration::from_secs(10);
 
 impl Owner {
@@ -199,8 +201,7 @@ impl Owner {
             None if !writer.stuck() => Err(Refusal::Unavailable),
             _ => {
                 self.closed.store(true, Ordering::Release);
-                let reason = "a store write gave no answer; the daemon stops, the next one starts from the stored state";
-                self.scratch.log(&worktree, reason);
+                self.scratch.log(&worktree, UNANSWERED);
                 Err(Refusal::Unavailable)
             }
         }

@@ -220,24 +220,20 @@ fn damaged_stamp_refuses_offer_and_rolls_back_an_in_flight_vote() {
 }
 
 #[test]
-fn lost_prelude_ticket_never_returns_a_later_mark_or_admits_a_retry() {
+fn withdrawn_prelude_leaves_no_later_mark_and_admits_a_retry() {
     let r = Rig::new();
     let (p, c) = r.register_agent("a", "child");
     let release = crate::settlement::sides::pause(&r, StoreKind::Main);
     let by = Instant::now() + Duration::from_millis(150);
     assert!(matches!(
         r.book.mark_leaving(&p, &c, 3, by, |_| Ok(true)),
-        Err(Error::Ambiguous)
+        Err(Error::Expired)
     ));
-    assert!(r.read(|tx| c.leave_stamp(tx)).is_none());
-    assert!(matches!(
-        r.book.mark_leaving(&p, &c, 4, end(), |_| Ok(true)),
-        Err(Error::Busy)
-    ));
-    r.book.revoke(&p).unwrap();
     release.send(()).unwrap();
     r.book.drain().unwrap();
-    assert_eq!(r.read(|tx| c.leave_stamp(tx)).unwrap().at(), 3);
+    assert!(r.read(|tx| c.leave_stamp(tx)).is_none());
+    r.book.mark_leaving(&p, &c, 4, end(), |_| Ok(true)).unwrap();
+    assert_eq!(r.read(|tx| c.leave_stamp(tx)).unwrap().at(), 4);
 }
 
 #[path = "departure.rs"]

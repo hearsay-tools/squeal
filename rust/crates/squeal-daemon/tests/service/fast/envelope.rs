@@ -84,6 +84,12 @@ fn combined(width: usize) {
     fs::write(c.f.settings.root.join("y.test.mjs"), "").unwrap();
     let h = c.handle();
     h.evidence(end()).unwrap();
+    // A first complexity count after the open is owed news of its own.
+    wait(|| {
+        let sql = "SELECT count(*) FROM meta WHERE key LIKE 'recount:%'";
+        let counted = |tx: &rusqlite::Transaction<'_>| tx.query_row(sql, [], |r| r.get(0));
+        writer::snapshot(&c.f.service.scratch, StoreKind::Code, counted).is_ok_and(|n: i64| n > 0)
+    });
     c.open("main");
     // Watch delivery can invalidate even a fresh inventory. Only this
     // exact refusal precedes enqueue and promotion; never retry a lost reply.

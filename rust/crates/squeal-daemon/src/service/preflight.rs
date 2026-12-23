@@ -225,7 +225,9 @@ impl Service {
                     )?;
                     history.commit_legacy(change, &self.writers[0])
                 })();
+                let written = !matches!(&result, Err(e) if e.kind() == io::ErrorKind::WouldBlock);
                 let failed = result.is_err()
+                    && written
                     && journal::fence(&self.writers[0], binding.book.worktree()).is_err();
                 let mut r = self.registry.lock().unwrap();
                 if failed {

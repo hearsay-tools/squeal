@@ -2,7 +2,7 @@
 //! reads and binds; the registry excludes engine transitions through seeding.
 use super::{private::PrivateFence, *};
 use crate::{
-    lifecycle::{Fence, Scope},
+    lifecycle::{Fence, Scope, UNANSWERED},
     waiter_lock,
 };
 
@@ -154,6 +154,7 @@ impl Fence for LiveFence<'_> {
         for e in drain {
             if e.book.drain_until(end).is_err() {
                 if self.service.writers.iter().any(writer::Writer::stuck) {
+                    self.service.scratch.log(e.book.worktree(), UNANSWERED);
                     self.service.registry.lock().unwrap().fail();
                 }
                 return Err(Refusal::Unavailable);

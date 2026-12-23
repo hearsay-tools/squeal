@@ -212,6 +212,7 @@ fn answer() -> Duration {
 }
 #[cfg(test)]
 thread_local! {
+    // For writes awaited on this thread. Zero: a reply lost at the deadline.
     pub(crate) static ANSWER_BY: std::cell::Cell<Duration> = const { std::cell::Cell::new(ANSWER) };
 }
 #[cfg(test)]
@@ -250,6 +251,8 @@ impl<T> Ticket<T> {
         match self.0.recv_timeout(left) {
             Ok(value) => Some(value),
             Err(mpsc::RecvTimeoutError::Disconnected) => Some(Self::lost()),
+            #[cfg(test)]
+            Err(_) if answer().is_zero() => Some(Self::lost()),
             Err(_) if !self.1.swap(true, Ordering::AcqRel) => None,
             Err(_) => Some(self.wait_until(Instant::now() + answer())),
         }
@@ -412,3 +415,7 @@ impl Drop for Writers {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/writer/settle.rs"]
+mod tests;

@@ -224,3 +224,50 @@ test('works',()=>new Promise(r=>setTimeout(r,2500)));";
         }
     }
 }
+
+/// A vote behind another write: the session is not muted, the news is owed.
+#[test]
+fn a_vote_behind_a_write_of_3_s_is_withdrawn_and_its_news_told_again() {
+    let f = Fixture::new();
+    let id = f.register();
+    session_start(&f, end() - Instant::now()).unwrap();
+    let hook = event(
+        Harness::ClaudeCode,
+        "main",
+        None,
+        Event::Prompt { interactive: true },
+    );
+    let Reply::Answer {
+        report: Some(report),
+        ..
+    } = call(&f, &id, hook.clone()).unwrap()
+    else {
+        panic!("expected the start message")
+    };
+    let hold = Duration::from_secs(3);
+    let (entered, begun) = mpsc::channel();
+    let other = Job::new("other", Priority::Edit, move |_| {
+        entered.send(()).unwrap();
+        thread::sleep(hold);
+        Ok(())
+    });
+    drop(f.service.writers[0].submit(other).unwrap());
+    begun.recv().unwrap();
+    let vote = Request::Hook {
+        registration: id.clone(),
+        root: f.settings.root.clone(),
+        hook: Hook {
+            action: Action::Verdict {
+                report,
+                accepted: true,
+            },
+            ..hook
+        },
+    };
+    let by = Instant::now() + Duration::from_millis(1800);
+    assert!(f.service.dispatch(vote, by).is_err());
+    assert!(!f.service.registry.lock().unwrap().failed);
+    thread::sleep(hold);
+    assert_eq!(owed(&f, "main"), Some(false));
+    told_once(&f, &id);
+}

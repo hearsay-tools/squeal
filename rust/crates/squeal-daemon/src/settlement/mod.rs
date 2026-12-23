@@ -60,10 +60,13 @@ pub struct Settled {
 }
 
 fn await_result<T>(ticket: Ticket<T>, by: Instant) -> Result<T> {
-    match ticket.wait_until(by) {
-        Completion::Committed(value) => Ok(value),
-        Completion::RolledBack { .. } => Err(Error::RolledBack),
-        Completion::Ambiguous(_) => Err(Error::Ambiguous),
+    // A withdrawn write stored nothing either: its slot is free again and what
+    // it would have paid stays owed to the next hook (032-545).
+    match ticket.settle(by) {
+        Some(Completion::Committed(value)) => Ok(value),
+        Some(Completion::RolledBack { .. }) => Err(Error::RolledBack),
+        None => Err(Error::Expired),
+        Some(Completion::Ambiguous(_)) => Err(Error::Ambiguous),
     }
 }
 
