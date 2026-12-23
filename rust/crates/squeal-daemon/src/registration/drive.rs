@@ -1,7 +1,7 @@
 mod checkpoint;
 pub(super) mod claims;
 mod failed;
-pub(super) use failed::record_unstarted;
+pub(super) use failed::record_ended;
 #[cfg(test)]
 #[path = "../../tests/registration/idle.rs"]
 mod idle;

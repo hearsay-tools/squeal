@@ -255,13 +255,7 @@ impl Owner {
             let bundle = settings.bundle.clone();
             let commit = self.pool.scratch.is_live()
                 && checkout::verified(self.pool.scratch.common_dir(), &settings.root);
-            let mut j = match self.start(settings, commit) {
-                Ok(j) => j,
-                Err(e) => {
-                    drive::record_unstarted(&self, &e)?;
-                    return Err(e);
-                }
-            };
+            let mut j = self.start(settings, commit)?;
             j.first_result = self.mail.trace.result.clone();
             j.mapper.pid = self.mail.trace.mapper.clone();
             j.coverage_generation = self.pool.coverage_generation.clone();
@@ -271,18 +265,22 @@ impl Owner {
                 bundle,
                 seat.admission.as_ref().unwrap().analysis(),
             )?;
-            let failed = self
-                .drive(&mut j, seat.admission.as_mut().unwrap(), analysis, commit)
-                .is_err();
+            let ended = self.drive(&mut j, seat.admission.as_mut().unwrap(), analysis, commit);
             self.mail.stop();
             j.retire()?;
-            Ok(failed)
+            ended.map(|()| false)
         }));
         self.mail.stop();
         let failed = match result {
             Ok(Ok(failed)) => failed,
             // No producer, no retry and no engine remain, even on failed start.
-            _ => {
+            ended => {
+                // Not for a root that another owner holds.
+                if let Ok(Err(e)) = &ended
+                    && (lock.is_some() || !live)
+                {
+                    let _ = drive::record_ended(&self, e);
+                }
                 journal::fence(&self.pool.writer, &self.id)?;
                 true
             }

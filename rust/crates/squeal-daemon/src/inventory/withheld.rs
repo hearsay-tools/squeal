@@ -21,12 +21,20 @@ impl Failed {
             held: engine.withheld(),
         }
     }
-    /// The engine did not start, because no runner can be configured.
-    pub fn unstarted(e: &std::io::Error) -> Option<Self> {
-        Some(Self {
-            runners: vec![NoRunner::of(e)?],
-            held: Withheld::all(),
-        })
+    /// No runner can be configured: no file has one. Any other error says
+    /// nothing about the files, which keep their keys.
+    pub fn ended(e: &std::io::Error) -> Self {
+        if let Some(runner) = NoRunner::of(e) {
+            return Self {
+                runners: vec![runner],
+                held: Withheld::all(),
+            };
+        }
+        let reason = format!("Squeal's engine stopped with an error: {e}");
+        Self {
+            runners: vec![FailedRunner::every(reason)],
+            held: Withheld::default(),
+        }
     }
     /// For the transaction of the pending inventory.
     pub fn pending(engine: &WorktreeEngine) -> Self {

@@ -203,3 +203,43 @@ fn a_recovery_without_an_edit_restores_the_key_and_clears_the_record() {
     assert_eq!(h.last().unwrap().revision, revision);
     assert!(!h.retire(end()).unwrap().failed);
 }
+
+/// 032-546: every hook started an engine that failed the same way, and status
+/// said for ever that the files are still being listed.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_engine_that_stops_says_why_until_one_lists() {
+    let repo = Repo::live(PASS, true);
+    let pool = owners(&repo);
+    let listed = |h: &Handle| h.last().is_ok_and(|o| o.ready) && current(h).len() == 1;
+    let h = pool.start(settings(&repo.root)).unwrap();
+    wait(|| listed(&h));
+    h.retire(end()).unwrap();
+    let before = keys(&repo);
+    let db = repo.fault_db();
+    db.execute("INSERT INTO meta VALUES ('observed.damaged','{')", [])
+        .unwrap();
+    for _ in 0..2 {
+        let h = pool.start(settings(&repo.root)).unwrap();
+        wait(|| {
+            h.last()
+                .is_err_and(|e| e.kind() != std::io::ErrorKind::WouldBlock)
+        });
+        assert!(h.retire(end()).unwrap().failed);
+        let stored = row(&repo).expect("the error is on record");
+        assert_eq!(stored["runners"][0]["runner"], "*");
+        let reason = stored["runners"][0]["reason"].as_str().unwrap();
+        assert!(
+            reason.starts_with("Squeal's engine stopped with an error: "),
+            "{reason}"
+        );
+        // It says nothing about the files.
+        assert_eq!(keys(&repo), before);
+    }
+    db.execute("DELETE FROM meta WHERE key='observed.damaged'", [])
+        .unwrap();
+    let h = pool.start(settings(&repo.root)).unwrap();
+    wait(|| listed(&h));
+    assert_eq!(row(&repo), None);
+    h.retire(end()).unwrap();
+}
