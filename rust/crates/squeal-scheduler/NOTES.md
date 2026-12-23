@@ -90,12 +90,12 @@ and `finish`, in any order of ending.
   edit work of that lane is due; an edit tier starts beside the open slots and
   does not wait for one. A file that still runs waits for its run.
 - Difference: with local placement a lane has **one** backlog slot, and none
-  beside an edit's tier. The stable opens `tier_size` there too, but under its
-  host-wide pool and the 75 % CPU ceiling. The production Rust daemon has only
-  the clone's pool (`Capacity::new`), so more slots would add machine load
-  that nothing bounds across clones. Lift this together with that wiring.
-  For the same reason an asked group (`run --all`), which has no permit
-  (`Unleased`), starts here only when nothing else runs here, and no other
+  beside an edit's tier. The stable opens `tier_size` there too, under its
+  host-wide pool and the 75 % CPU ceiling. The production Rust daemon has that
+  pool since 032-556, so the reason for one slot is gone. Lifting it is a row
+  of its own.
+  An asked group (`run --all`) has no permit (`Unleased`), so nothing else
+  would bound two. It starts here only when nothing else runs here, and no other
   group starts here beside it; the stable starts it beside the backlog. A
   fast tier still starts beside a group that runs already.
 - **Back from the remote machine.** A tier that the planner counts as remote
