@@ -90,7 +90,9 @@ fn hooks_and_status_that_keep_coming_do_not_restart_a_listing() {
 }
 
 /// A project of `files` test files whose first keys fail: one file they read
-/// changes after the pass that closes the listing. The flag tells that they did.
+/// changes after the pass that closes the listing, and is as it was before the
+/// next pass. Once is an edit like any other (032-550). The second time at the
+/// same revision the step fails, and the flag tells that it did.
 fn failing_first_keys(
     repo: &Repo,
     files: usize,
@@ -103,7 +105,9 @@ fn failing_first_keys(
         fs::write(path, fixture::journal::PASS).unwrap();
     }
     let source = repo.root.join("wide.mjs");
-    fs::write(&source, "export {};\n").unwrap();
+    const WIDE: &str = "export {};\n";
+    fs::write(&source, WIDE).unwrap();
+    let moved = std::sync::atomic::AtomicBool::new(false);
     let imports = format!("import './wide.mjs';\n{}", fixture::journal::PASS);
     fs::write(repo.root.join("wide0.test.mjs"), imports).unwrap();
     let failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -112,6 +116,9 @@ fn failing_first_keys(
     let edits = std::sync::atomic::AtomicUsize::new(0);
     let probe = move |cut, j: &Journal| {
         let e = j.engine();
+        if matches!(cut, Cut::BeforePoll) && moved.swap(false, Ordering::SeqCst) {
+            fs::write(&source, WIDE).unwrap();
+        }
         if !matches!(cut, Cut::Published) || seen.load(Ordering::SeqCst) {
             return;
         }
@@ -129,13 +136,14 @@ fn failing_first_keys(
         {
             let n = edits.fetch_add(1, Ordering::SeqCst);
             fs::write(&source, format!("export {{}}; // {n}\n")).unwrap();
+            moved.store(true, Ordering::SeqCst);
         }
     };
     (failed, probe)
 }
 
-/// 032-546: an edit while the engine computes keys fails that step, and it
-/// lists again. Until then each batch started that listing again as well.
+/// 032-546: bytes that move while the engine computes keys can fail that step,
+/// and it lists again. Until then each batch started that listing again as well.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn hooks_that_keep_coming_do_not_restart_a_listing_after_a_failed_step() {
