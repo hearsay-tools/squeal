@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -12,9 +12,8 @@ const { daemonsOf, firstMessage, listed, refused, stepper } = await import(
 const { holdTracker, summarizeHolds, writersOf } = await import(
   "../../bench/lock-watch.mjs" as string
 );
-const { briefErrors, namedHolds, ownHolds, sessionFacts, usedReport } = await import(
-  "../../bench/used-report.mjs" as string
-);
+const { namedHolds, ownHolds, sessionFacts } = await import("../../bench/used-facts.mjs" as string);
+const { briefErrors, usedReport } = await import("../../bench/used-report.mjs" as string);
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -340,4 +339,57 @@ it("shows no leg of a pair that does not match as correct, and keeps a good leg 
   expect(peer.used["ref@rust-def"].errors).toEqual(["no first message"]);
   expect(peer.scorecard).toContain("| Leg | correct | **failed** |");
   expect(peer.scorecard).toMatch(/\| Edit to result \| p50 .* \| failed leg: /);
+});
+
+it("fails a leg whose lock watcher failed or that lacks a number, and says which", () => {
+  const reason = "lock watch: EACCES opening /proc/locks";
+  const watch = usedPair((cell) => {
+    if (cell.backend === "ts") cell.used.locks = { error: "EACCES opening /proc/locks" };
+  });
+  expect(watch.correctness).toBe("failed");
+  expect(watch.gateFails["ref@ts-abc"]).toContain(reason);
+  expect(watch.used["ref@ts-abc"]).toMatchObject({
+    errors: [reason],
+    own: { maxMs: 300, over250ms: 1 },
+    kernel: { error: "EACCES opening /proc/locks" },
+  });
+  expect(watch.scorecard).toContain("not measured: EACCES opening /proc/locks | 0.00 s; 0.04 s |");
+  expect(watch.used["ref@rust-def"].errors).toEqual([]);
+  for (const [key, text] of [
+    ["locks", "store locks not watched"],
+    ["before", "store not measured before the start"],
+    ["firstMessage", "first session message not measured"],
+    ["listed", "listing of the test files not measured"],
+  ] as const) {
+    const result = usedPair((cell) => {
+      if (cell.backend === "rust") delete cell.used[key];
+    });
+    expect(result.used["ref@rust-def"].errors).toEqual([text]);
+    expect(result.correctness).toBe("failed");
+  }
+});
+
+it("still reports what a leg with a damaged cell.json left, and the other leg", () => {
+  const result = usedPair(
+    () => {},
+    (path, backend) => {
+      if (backend !== "ts") return;
+      const file = join(path, "cell.json");
+      writeFileSync(file, readFileSync(file, "utf8").slice(0, 200));
+      mkdirSync(join(path, "logs"));
+      writeFileSync(
+        join(path, "logs/daemon-1.log"),
+        "long write: store.sqlite write lock held 900 ms by prune < run; 12 rows written\n",
+      );
+    },
+  );
+  expect(result.correctness).toBe("failed");
+  const ts = result.used["ref@ts-abc"];
+  expect(ts.errors).toEqual([expect.stringMatching(/^cell\.json: .*JSON/)]);
+  expect(ts.own).toEqual({ maxMs: 900, over250ms: 1 });
+  expect(ts.longest).toMatchObject([{ by: "prune < run", rows: 12 }]);
+  expect(ts.sessions.edits).toBeGreaterThan(0);
+  expect(result.used["ref@rust-def"]).toMatchObject({ errors: [], kernel: { maxMs: 40 } });
+  expect(result.scorecard).toContain("| Leg | **failed** | correct |");
+  expect(result.scorecard).toContain("- ref@ts-abc: cell.json: ");
 });

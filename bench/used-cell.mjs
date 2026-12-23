@@ -318,6 +318,7 @@ export async function measureUsed(ctx) {
     await step.run("logs", () => keepLogs(ctx));
     clearInterval(sampler);
     cell.used.locks = await locks.stop().catch((error) => ({ error: String(error) }));
+    if (cell.used.locks.error) cell.errors.push(`lock watch: ${cell.used.locks.error}`);
   }
   if (cell.closed)
     await step.run("closed store", () =>

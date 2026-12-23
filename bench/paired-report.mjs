@@ -5,6 +5,7 @@ import { checkEvidence, stores } from "./evidence.mjs";
 import { quantile } from "./lib.mjs";
 import { checkSession, editHashes } from "./paired-sessions.mjs";
 import { diagnostic, writeMetrics } from "./paired-writers.mjs";
+import { unmeasured } from "./used-facts.mjs";
 import { briefErrors, usedReport } from "./used-report.mjs";
 
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
@@ -141,6 +142,11 @@ function leg(dir, meta, plan, standard, errors) {
   const path = join(dir, "cells", plan.name);
   const c = json(join(path, "cell.json"));
   errors.push(...c.errors);
+  if (plan.used) {
+    const missing = unmeasured(c, plan.worktrees).filter((e) => !errors.includes(e));
+    // A leg that failed early says why itself; a watcher's failure is a reason of its own.
+    errors.push(...(errors.length ? missing.filter((e) => e.startsWith("lock watch")) : missing));
+  }
   const rows = [];
   for (let i = 0; i < plan.worktrees; i++) {
     const session = readFileSync(join(path, `session-wt${i}.jsonl`), "utf8")
