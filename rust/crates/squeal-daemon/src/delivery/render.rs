@@ -42,7 +42,7 @@ fn label(s: &Status) -> Option<J> {
 
 pub(super) fn delta(
     req: &Request<'_>,
-    (s, d): (&Status, &Delivery),
+    (s, d, scope): (&Status, &Delivery, &Scope),
     plan: &news::Plan<'_>,
     code: surfaces::Code,
     lint: surfaces::Lint,
@@ -92,6 +92,13 @@ pub(super) fn delta(
         )
         .map_err(invalid)?;
     if tests {
+        if matches!(scope, Scope::Failures) {
+            ctx.header.push(js![
+                "Recorded at revision ",
+                s.header.revision(),
+                "; workspace not confirmed."
+            ]);
+        }
         if !head.is_empty() {
             ctx.header.push(head.slice(1, head.len_utf16()));
         }

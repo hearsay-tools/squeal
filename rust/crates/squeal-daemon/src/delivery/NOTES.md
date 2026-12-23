@@ -26,7 +26,9 @@ transaction or registry lock over a wait, engine call or side read.
   `lifecycle::Open::Repeat(&c)` with the lifecycle fence, a new enrollment
   and a new reservation. Prepare `registration` against the **new** pin and
   convey the renewal explicitly. Never retarget an old vote. A peek, idle
-  poll or Stop does not by itself cause a repeat.
+  poll or Stop does not by itself cause a repeat. One exception (032-545): a
+  registration that no hook has shown is told from its record, see the
+  [boundary notes](../service/hooks/drive/boundary/NOTES.md).
 - `handed` is `None` or the Pi worker's validated, exact `&Generation`.
   `Debt::Suppress` goes through `read` below, with the real owed clear and
   both record deletions held alongside the delta. `Prepared.pi` is `Included`

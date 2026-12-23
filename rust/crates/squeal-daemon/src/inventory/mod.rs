@@ -1,7 +1,10 @@
 //! Capture the pending engine view before entering the main-store writer.
 mod capture;
+mod lists;
+pub(crate) mod parts;
 mod sets;
 mod shared;
+mod splice;
 mod walks;
 pub(crate) mod withheld;
 pub(crate) mod witness;
@@ -9,9 +12,10 @@ pub(crate) use shared::Grown;
 pub use shared::{Delta, Growth, Shared, load, stamp};
 
 use rusqlite::{Result, Transaction, params};
+use squeal_engine::keying::Packed;
 use squeal_json::{Value, to_string};
 use squeal_store::repos::TestFileRef;
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 /// One retryable full publication. Membership is local, closures and walks are not.
 pub struct Inventory {
@@ -36,30 +40,28 @@ struct File {
     pending: Option<&'static str>,
     key: Option<String>,
     paths: String,
-    walk: Option<Walk>,
+    walk: Option<Arc<Packed>>,
     has_view: bool,
 }
 
-struct Walk {
-    hash: String,
-    bytes: Vec<u8>,
-}
-
 impl Inventory {
-    /// Apply inside the caller's main transaction. Reclassify known states against these
+    /// A whole publication in one transaction. Reclassify known states against these
     /// key rows and process the returned removals before committing. Never ack on error.
     pub fn replace(&self, tx: &Transaction<'_>) -> Result<Vec<TestFileRef>> {
-        self.replace_tracked(tx).map(|(removed, _)| removed)
+        self.prepare(tx, 0, parts::far())?;
+        let (removed, _) = self.replace_tracked(tx)?;
+        self.sweep_all(tx)?;
+        Ok(removed)
     }
 
+    /// The transaction that makes this inventory current. It is complete by
+    /// itself: `prepare` only leaves it less to write.
     pub(crate) fn replace_tracked(
         &self,
         tx: &Transaction<'_>,
     ) -> Result<(Vec<TestFileRef>, Vec<TestFileRef>)> {
         self.environments(tx)?;
-        // Publish in primary-key order, including for the shared walk tables.
-        let mut files: Vec<_> = self.files.iter().collect();
-        files.sort_unstable_by_key(|(f, _)| (&f.project, &f.path));
+        let files = self.sorted();
         let mut dirty = Vec::new();
         let removed = self.membership(tx, &files, &mut dirty)?;
         dirty.extend(self.failed.apply(tx, &self.worktree, self.revision)?);
@@ -179,46 +181,11 @@ impl Inventory {
             "DELETE FROM test_file_own_walks WHERE worktree_id=?",
             [&self.worktree],
         )?;
-        // A new timestamp or producer is observable even when the paths match.
-        let mut list = tx.prepare(
-            "INSERT INTO test_files(project,path,closure_paths,complete,method,updated_at,updated_by)
-             VALUES (?,?,?,0,'static imports plus declared inputs',?,?)
-             ON CONFLICT(project,path) DO UPDATE SET closure_paths=excluded.closure_paths,
-                complete=0,method=excluded.method,updated_at=excluded.updated_at,updated_by=excluded.updated_by
-             WHERE updated_at<>excluded.updated_at OR updated_by<>excluded.updated_by
-                OR complete<>0 OR method<>excluded.method OR closure_paths<>excluded.closure_paths",
-        )?;
-        // No package proof is captured. Only invalidate actual rows, not every
-        // fresh file, and never rely on local membership to infer shared absence.
-        let has_packages = tx
-            .prepare("SELECT 1 FROM test_file_list_package_views")?
-            .exists([])?;
-        let mut packages =
-            tx.prepare("SELECT 1 FROM test_file_list_package_views WHERE project=? AND path=?")?;
-        let mut drop_packages =
-            tx.prepare("DELETE FROM test_file_list_package_views WHERE project=? AND path=?")?;
+        let mut lists = lists::Lists::new(tx, self.at, &self.worktree, true)?;
         let mut walks = walks::Writer::new(tx)?;
         for &(file, row) in files {
-            list.execute(params![
-                file.project,
-                file.path,
-                row.paths,
-                self.at,
-                self.worktree
-            ])?;
-            let id = [&file.project, &file.path];
-            if has_packages && packages.exists(id)? {
-                drop_packages.execute(id)?;
-            }
+            lists.publish(file, row)?;
             walks.publish(self, file, row)?;
-        }
-        let mut prune = tx.prepare(
-            "DELETE FROM environment_walks WHERE project=?1
-             AND environment NOT IN (SELECT hash FROM worktree_environment_hashes WHERE project=?1)
-             AND environment NOT IN (SELECT environment FROM test_file_imports WHERE project=?1)",
-        )?;
-        for project in self.projects.keys() {
-            prune.execute([project])?;
         }
         Ok(())
     }

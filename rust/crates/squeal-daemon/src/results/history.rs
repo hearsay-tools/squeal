@@ -277,6 +277,27 @@ fn read_value(
     }))
 }
 
+/// The stable release writes newer rows and leaves this witness alone, so a
+/// mismatch is normal after a rollback. It proves nothing about this file and
+/// says nothing about the others. Neither does a row that cannot be decoded.
+fn proven(
+    evidence: &mut Evidence<'_>,
+    wt: &str,
+    f: &TestFileRef,
+    key: &str,
+    value: Option<&str>,
+) -> Result<Option<Known>> {
+    match read_value(evidence, wt, f, key, value) {
+        Err(
+            Error::InvalidQuery
+            | Error::FromSqlConversionFailure(..)
+            | Error::InvalidColumnType(..)
+            | Error::Utf8Error(..),
+        ) => Ok(None),
+        known => known,
+    }
+}
+
 pub(super) const FILES: &str =
     "SELECT project,path,key,pending FROM test_file_keys WHERE worktree_id=? ORDER BY project,path";
 
@@ -303,6 +324,13 @@ fn witnesses(
 /// The saved key is historical. Only the engine's independently validated
 /// complete key can promote it to a hit. Unproved sets are not seeded.
 pub fn load(tx: &Transaction<'_>, wt: &str) -> Result<Vec<(TestFileRef, Known)>> {
+    Ok(load_with(tx, wt)?.0)
+}
+
+type Proven = Vec<(TestFileRef, Known)>;
+
+/// Also the files whose stored witness does not prove their rows.
+pub(crate) fn load_with(tx: &Transaction<'_>, wt: &str) -> Result<(Proven, Vec<TestFileRef>)> {
     // Recovery can exceed hook limits. Index only admitted names and never
     // buffer the raw witness bodies (including unrelated orphans).
     let mut stmt = tx.prepare(FILES)?;
@@ -314,23 +342,20 @@ pub fn load(tx: &Transaction<'_>, wt: &str) -> Result<Vec<(TestFileRef, Known)>>
     }
     let mut evidence = Evidence::new(tx)?;
     let mut known = vec![];
+    let mut unproved = vec![];
     witnesses(tx, wt, |row| {
         let key = row.get_ref(0)?.as_str()?;
-        if let Some(file) = names.remove(key)
-            && let Some(k) = read_value(
-                &mut evidence,
-                wt,
-                &file,
-                key,
-                Some(row.get_ref(1)?.as_str()?),
-            )?
-        {
-            known.push((file, k));
+        if let Some(file) = names.remove(key) {
+            let value = row.get_ref(1)?.as_str()?;
+            match proven(&mut evidence, wt, &file, key, Some(value))? {
+                Some(k) => known.push((file, k)),
+                None => unproved.push(file),
+            }
         }
         Ok(())
     })?;
     known.sort_unstable_by(|(a, _), (b, _)| (&a.project, &a.path).cmp(&(&b.project, &b.path)));
-    Ok(known)
+    Ok((known, unproved))
 }
 
 impl crate::test_news::Budget {
@@ -373,16 +398,11 @@ impl crate::test_news::Budget {
                 if let Some(row) = rows.next()? {
                     self.row(row)?;
                     let known = if let Some(value) = &value {
-                        Some(
-                            read_value(&mut evidence, wt, f, &key, Some(value))?
-                                .ok_or(Error::InvalidQuery)?,
-                        )
+                        proven(&mut evidence, wt, f, &key, Some(value))?
                     } else {
                         None
                     };
                     visit(row, f.clone(), known, value.map(|v| (key, v)))?;
-                } else if value.is_some() {
-                    return Err(Error::InvalidQuery);
                 }
             }
             return Ok(());
@@ -406,16 +426,14 @@ impl crate::test_news::Budget {
             let value = pending.remove(&key);
             let known = if let Some(value) = &value {
                 self.witness(&key, value);
-                Some(
-                    read_value(&mut evidence, wt, &file, &key, Some(value))?
-                        .ok_or(Error::InvalidQuery)?,
-                )
+                proven(&mut evidence, wt, &file, &key, Some(value))?
             } else {
                 None
             };
             visit(row, file, known, value.map(|v| (key, v)))?;
         }
-        if files.next()?.is_some() || !pending.is_empty() {
+        // Another version can forget a file and leave its witness behind.
+        if files.next()?.is_some() {
             return Err(Error::InvalidQuery);
         }
         Ok(())

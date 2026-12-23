@@ -54,7 +54,13 @@ fn no_partial_or_torn_proofs_even_at_same_revision() {
         assert!(live(tx, &a, &current).is_err());
         tx.execute("DELETE FROM known_states WHERE outcome='fail'", [])?;
         assert!(live(tx, &a, &current).is_err());
-        assert!(test_news::read(tx, &a, 40, None).is_err());
+        let gone = test_news::read(tx, &a, 40, None)?;
+        assert!(
+            gone.snapshot(&roots)
+                .states
+                .iter()
+                .all(|s| s.evidence.unproved)
+        );
         Ok(())
     });
     w.close().unwrap();
@@ -104,6 +110,87 @@ fn accepted_failure_leaves_recovery_and_retry_only_at_the_producing_run() {
                 .entries
                 .is_empty()
         );
+        Ok(())
+    });
+    w.close().unwrap();
+}
+
+/// 032-545: the stable release writes newer rows and leaves the proof alone.
+/// Also a proof that cannot be read, and one whose file another version forgot.
+#[test]
+fn a_result_without_its_proof_is_no_news_and_pays_for_nothing() {
+    let (_tmp, scratch, _guard) = fixture();
+    let w = Writers::open(&scratch).unwrap();
+    let (a, b) = start(&w, &scratch);
+    let failed = publish(&w, &scratch, "failed", Some("F"));
+    let held = snapshot(&scratch, StoreKind::Main, |tx| {
+        let read = live(tx, &a, &failed)?;
+        let patch = news::plan(&read.snapshot(&news::TempRoots::new(&["/tmp"])), None).patch;
+        read.prepare(patch)
+    })
+    .unwrap();
+    accept(&w, held);
+    let quiet = |told: &Pin, untold: &Pin, sql: &str| {
+        let (a, b, sql) = (told.clone(), untold.clone(), sql.to_owned());
+        write(&w, move |tx| {
+            tx.execute_batch("SAVEPOINT damage")?;
+            tx.execute_batch(&sql)?;
+            assert!(results::load(tx, "root")?.is_empty(), "{sql}");
+            let engine = snapshot_data(
+                "root",
+                vec![squeal_daemon::registration::evidence::File {
+                    project: "app".into(),
+                    path: "x".into(),
+                    key: "K".into(),
+                    keyed: true,
+                    ..Default::default()
+                }],
+            );
+            for proof in [None, Some(&engine)] {
+                for (pin, failing) in [(&a, true), (&b, false)] {
+                    let read = test_news::read(tx, pin, 30, proof)?;
+                    assert!(read.guard().revalidate(tx)?);
+                    let roots = news::TempRoots::new(&["/tmp"]);
+                    let snapshot = read.snapshot(&roots);
+                    assert!(
+                        snapshot
+                            .states
+                            .iter()
+                            .all(|s| s.validity != Validity::Current)
+                    );
+                    let plan = news::plan(&snapshot, None);
+                    assert!(plan.entries.is_empty(), "{sql}");
+                    assert!(plan.patch.writes.is_empty() && plan.patch.advance.is_none());
+                    assert!(!failing || !plan.still_failing.is_empty(), "{sql}");
+                }
+            }
+            tx.execute_batch("ROLLBACK TO damage; RELEASE damage")
+        });
+    };
+    let pass = "UPDATE known_states SET outcome='pass',fingerprint=NULL,summary=NULL;";
+    quiet(&a, &b, pass);
+    // No proof for this file, and one left for a file that is gone.
+    let orphan =
+        r#"UPDATE meta SET key='dev.results.["root","app","gone"]' WHERE key LIKE 'dev.results.%'"#;
+    quiet(&a, &b, &format!("{pass}{orphan}"));
+    for damage in [
+        "UPDATE known_states SET summary='newer' WHERE outcome='fail'",
+        "UPDATE meta SET value='broken' WHERE key LIKE 'dev.results.%'",
+        "UPDATE meta SET value='0:{' WHERE key LIKE 'dev.results.%'",
+        "DELETE FROM runs",
+    ] {
+        quiet(&a, &b, damage);
+    }
+    let recovered = publish(&w, &scratch, "recovery", None);
+    write(&w, move |tx| {
+        let read = live(tx, &a, &recovered)?;
+        let roots = news::TempRoots::new(&["/tmp"]);
+        let kinds = news::plan(&read.snapshot(&roots), None)
+            .entries
+            .iter()
+            .map(|e| e.kind)
+            .collect::<Vec<_>>();
+        assert_eq!(kinds, [FailToPass]);
         Ok(())
     });
     w.close().unwrap();

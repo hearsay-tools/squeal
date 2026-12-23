@@ -10,16 +10,21 @@ def sampler():
              cwd='/', env={'PATH': '/usr/bin:/bin'}, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
 
 def register(w):
-    sessions[w] = str(uuid.uuid4()); t = now(); text = event(w, 'SessionStart')
-    for _ in range(240):
+    sessions[w] = str(uuid.uuid4()); t = now(); text = event(w, 'SessionStart'); heard_at = now() - t; later = 0
+    for n in range(240):
         i = roots().get(str(w))
-        if i and locked(i) and meta('remote-summary:' + i):
+        if text and i and locked(i) and meta('remote-summary:' + i):
+            break
+        if opt.store and not text and n % 8 == 7:   # a start out of time goes on with the session's next hook, as an agent's would
+            text = event(w, 'PostToolBatch'); heard_at = now() - t; later += 1
+        elif not opt.store and not text:
             break
         sleep(.25)
     else:
         raise Product(f'{w.name} did not register within 60s')
     ids[w] = i; state['ids'][str(w)] = i; save()
-    return f'{w.name} {now() - t:.2f}s remote {flags(w)} message {bool(text)}'
+    check(text, f'{w.name}: the session start hook said nothing')
+    return f'{w.name} {now() - t:.2f}s, start message after {heard_at:.1f}s with hook {later + 1}, remote {flags(w)}'
 
 def begin():
     """Sessions in both worktrees, nothing run yet, both runners configured."""
@@ -30,7 +35,7 @@ def begin():
             note.append(register(w))
         sampler()
         check(ids[A] != ids[B] and all(map(locked, ids.values())) and lifetime(), 'the two worktrees do not hold their own locks')
-        check(not store('select id from runs'), 'a run exists before any edit'); empty()
+        check(store('select count(*) from runs')[0][0] <= state.get('runs', 0), 'a run exists before any edit'); empty()
         for w in (A, B):
             text = sq(w, 'checks'); check('tests' in text and 'lint' in text, 'squeal checks does not list the project')
     return passed('both sessions register, nothing runs before an edit')
@@ -74,7 +79,7 @@ def rollback():
         check(not locked(ids[B]) and not lifetime(), 'a lock is still held')
         check(run(B, cli, '--version').strip() == STABLE, 'the launcher is not the stable one')
         check([[sha(x), x.stat().st_mode] for x in (cli, hooks, runner)] == state['stable'], 'launcher or hook files are not restored')
-        check(roots() == {str(w): i for w, i in ids.items()}, 'the worktree ids changed')
+        check(all(roots().get(str(w)) == i for w, i in ids.items()), 'the worktree ids changed')
         for db in ('store', 'code', 'lint'):
             check(sql(db, 'pragma integrity_check') in ([('ok',)], []), db + '.sqlite is damaged')
     if not passed(name):
@@ -116,10 +121,24 @@ def trial():
         since = int(time.time() * 1000)
         scenario('stable failure', B, True, stable=True); scenario('stable fix', B, False, stable=True)
         no_unsaved('stable', B, since, required=False)
-        measure_stable()
+        measure_stable(); again()
     else:
         for x in ('stable failure', 'stable fix'):
             skip(x, 'the rollback or its registration failed')
+
+def again():
+    """The beta once more on a store that both versions have written: what a tester does after a rollback."""
+    name = 'upgraded again after the rollback'
+    with step(name) as note:
+        for w in (A, B):
+            if locked(ids[w]):
+                stop(w)
+        prepare.upgrade()
+        for w in (B, A):
+            sq(w, 'start'); note.append(register(w))   # both were stopped until a start
+    if passed(name):
+        since = int(time.time() * 1000)
+        scenario('again A failure', A, True, stable='again'); scenario('again A fix', A, False, stable='again'); no_unsaved('again A', A, since)
 
 def measure_stable():
     """Recorded only: the same edits, batches and hooks in A on the stable, to compare with 'A failure' and 'A fix'."""

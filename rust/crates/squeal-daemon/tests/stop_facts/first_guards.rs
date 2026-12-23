@@ -178,7 +178,7 @@ fn the_new_crossing_lookup_is_bounded_before_copying_counts() {
             sql(
                 &w,
                 Code,
-                "UPDATE counts SET functions=printf('[%8388608s]', '')".into(),
+                "UPDATE counts SET functions=printf('[%134217728s]', '')".into(),
             );
             assert!(matches!(
                 owner.plan_stop_sides(&key, 50, sides(), deadline()),

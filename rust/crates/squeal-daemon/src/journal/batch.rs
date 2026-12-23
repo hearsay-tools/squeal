@@ -1,24 +1,36 @@
 use super::{Journal, queue::Request, shared};
 use crate::{
-    inventory, ledger, results,
+    inventory::{
+        self,
+        parts::{PART, Sweep},
+    },
+    ledger, results,
     writer::{Effect, Job, Priority},
 };
+use rusqlite::Transaction;
 use squeal_engine::{
     assembly::Write,
     outcomes::{Decision, Known},
 };
 use squeal_scheduler::Kind;
 use squeal_store::repos::TestFileRef;
-use std::{io, sync::Arc};
+use std::{io, sync::Arc, time::Instant};
 
 pub(super) struct Pending {
     pub incarnation: Arc<str>,
     pub token: u64,
     pub request: Request<Commit>,
+    /// How to go on after a part of an inventory.
+    pub parts: Option<Arc<Parts>>,
 }
+/// The transaction for the part from this file on, or `None` for the last.
+pub(super) type Parts = dyn Fn(Option<usize>) -> Job<Commit> + Send + Sync;
 
 #[derive(Default)]
 pub(super) struct Commit {
+    /// Not the last part. The value goes to `Parts`.
+    pub part: Option<Option<usize>>,
+    pub sweep: Option<Sweep>,
     pub retained: Vec<(TestFileRef, Option<Known>)>,
     pub cursor: Option<ledger::Cursor>,
     pub growth: Option<inventory::Growth>,
@@ -35,6 +47,7 @@ impl Journal {
     ) -> io::Result<Pending> {
         let engine = &self.engine;
         let id = engine.worktree().to_owned();
+        let mut parts = None;
         let job = match write {
             Write::Revision(stage) => {
                 let pass = ledger::Revision::capture(&self.cursor, &id, engine.ledger(), stage)
@@ -103,11 +116,12 @@ impl Journal {
                 )
                 .map_err(io::Error::other)?;
                 let inherited = engine.pending_inherited().clone();
-                let inventory = inventory::Inventory::capture(engine, at)?;
+                let inventory = Arc::new(inventory::Inventory::capture(engine, at)?);
                 let delta = inventory::Delta::capture(engine)?;
+                let (shared, root) = (inventory.clone(), id.clone());
                 let applied = self.stamp;
                 let revision = engine.ledger().number();
-                Job::journal(id.clone(), Priority::Reconcile, move |tx, verified| {
+                let last = Arc::new(move |tx: &Transaction<'_>, verified, end: Instant| {
                     let (removed, mut dirty) = inventory.replace_tracked(tx)?;
                     let growth = shared::publish(tx, &id, &delta, Some(applied))?;
                     let retained = results::dormant::adopt(tx, &id, &inherited)?;
@@ -127,16 +141,45 @@ impl Journal {
                     let cursor = ledger::replace_exact(tx, &exact)?;
                     // Row 032-448: the same transaction lists this checked revision.
                     ledger::refined::applied(tx, &cursor)?;
+                    let sweep = inventory.sweep();
                     Ok((
                         Commit {
                             retained,
                             cursor: Some(cursor),
                             growth: Some(growth),
+                            sweep: sweep.map_or(Ok(None), |s| s.until(tx, end))?,
                             ..Default::default()
                         },
                         effect,
                     ))
-                })
+                });
+                let next: Arc<Parts> = Arc::new(move |from| {
+                    let (shared, last) = (shared.clone(), last.clone());
+                    Job::journal(root.clone(), Priority::Reconcile, move |tx, verified| {
+                        let start = Instant::now();
+                        let Some(from) = from else {
+                            return last(tx, verified, start);
+                        };
+                        let next = shared.prepare(tx, from, start + PART)?;
+                        // An ordinary repository needs one transaction.
+                        if (from, next) == (0, None) {
+                            return last(tx, verified, start + PART);
+                        }
+                        let commit = Commit {
+                            part: Some(next),
+                            ..Default::default()
+                        };
+                        // No key, state or classification moved.
+                        let effect = Effect::Files {
+                            dirty: vec![],
+                            inventory: None,
+                        };
+                        Ok((commit, effect))
+                    })
+                });
+                let first = next(Some(0));
+                parts = Some(next);
+                first
             }
             Write::Results(batch) => {
                 let claims: Vec<_> = batch
@@ -232,6 +275,7 @@ impl Journal {
             incarnation: self.incarnation.clone(),
             token,
             request: Request::new(job),
+            parts,
         })
     }
 }

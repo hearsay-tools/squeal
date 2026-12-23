@@ -14,7 +14,7 @@ impl Registry {
             .collect()
     }
 
-    pub(super) fn reserve_start(
+    pub(in crate::service) fn reserve_start(
         &mut self,
         root: &OsString,
         expected: Option<String>,

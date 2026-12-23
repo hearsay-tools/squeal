@@ -1,6 +1,7 @@
 """Fetch and verify the package, clone Cezar twice, install the stable and upgrade it."""
 import shutil, tarfile
 from provider import *
+import seed
 script = IN / 'staged-install.sh'; git = IN / 'squeal.git'
 
 def fetch():
@@ -83,9 +84,13 @@ def installs():
         raise RuntimeError('the seeded stable does not report ' + STABLE)
     private_pool()                 # the stable reads the same private pool: cleanup after the rollback needs that
     state['stable'] = [[sha(p), p.stat().st_mode] for p in (cli, hooks, runner)]; save()
+    placed = seed.place(opt.store) if opt.store else {}; state['runs'] = placed.get('runs', 0); save()
     t = now()
+    upgrade()
+    empty()
+    return f'upgrade {now() - t:.1f}s, store {placed or "empty"}'
+
+def upgrade():
     run(R, 'sh', script, '--prerelease', '--version', release['version'], '--release-source', IN / 'package', '--claude-code', '--yes')
     check(run(A, cli, '--version').strip() == release['version'], 'the launcher does not report the new version')
     check(sha(native / 'current/bin/squeal') == release['binary'], 'the installed binary differs from the package')
-    empty()
-    return f'upgrade {now() - t:.1f}s'

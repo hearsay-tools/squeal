@@ -62,7 +62,12 @@ impl WorktreeEngine {
         }
         self.keying.invalidate();
         self.state = State::Quiet;
-        self.retire_hosts()?;
+        // The next hosts go on from these walks (032-550).
+        let mut cache = std::mem::take(&mut self.cache);
+        cache.values_mut().for_each(scan::Part::pack);
+        let retired = self.retire_hosts();
+        self.cache = cache;
+        retired?;
         Ok(true)
     }
 

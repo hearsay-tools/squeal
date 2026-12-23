@@ -127,8 +127,11 @@ fn expiry_requires_free_waiter_evidence_unless_past_hard_limit() {
     s.expire_consumers(at, end()).unwrap();
     assert!(engine.book.current(&p).is_ok());
     drop(lock);
-    s.expire_consumers(at, end()).unwrap();
-    assert_eq!(waiter_lock::state(&s.scratch, &key).unwrap(), State::Absent);
+    // A process that another test starts holds a copy of the lock until its exec.
+    wait(|| {
+        s.expire_consumers(at, end()).unwrap();
+        waiter_lock::state(&s.scratch, &key).unwrap() == State::Absent
+    });
     assert_eq!(engine.book.current(&p), Err(receipts::Error::Stale));
     writer::snapshot(&s.scratch, StoreKind::Main, |tx| {
         assert!(key.resolve(tx)?.is_none());
@@ -192,6 +195,7 @@ fn unproven_lifecycle_write_closes_service_before_reuse() {
     let g = open(s, &f.settings);
     let release = f.stall();
     let before = s.writers[0].stats().submitted;
+    writer::ANSWER_BY.set(Duration::from_millis(100));
     let outcome = s.dispatch(
         Request::HookLifecycle {
             root: f.settings.root.clone(),

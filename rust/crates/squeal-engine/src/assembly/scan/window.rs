@@ -10,9 +10,19 @@ enum Slot {
 
 #[derive(Default)]
 pub(super) struct Window {
-    slots: VecDeque<Slot>,
+    slots: VecDeque<(TestFileRef, Slot)>,
     waiting_since: Option<Instant>,
     stalled: bool,
+}
+
+impl Window {
+    /// Files whose walks were not handed on yet, with those that did arrive.
+    pub(super) fn unread(self) -> impl Iterator<Item = (TestFileRef, Option<Closure>)> {
+        self.slots.into_iter().map(|(file, slot)| match slot {
+            Slot::Ready(c) => (file, Some(c)),
+            Slot::Pending(_) => (file, None),
+        })
+    }
 }
 
 impl Scan {
@@ -37,19 +47,18 @@ impl Scan {
                 let Some(file) = self.files.pop_front() else {
                     break;
                 };
-                window.push_back(
-                    match self
-                        .cache
-                        .get_mut(&self.part)
-                        .and_then(|part| part.take(&file))
-                    {
-                        Some(c) => Slot::Ready(c),
-                        None => Slot::Pending(host.closure(&file, wire_budget)?),
-                    },
-                );
+                let slot = match self
+                    .cache
+                    .get_mut(&self.part)
+                    .and_then(|part| part.take(&file))
+                {
+                    Some(c) => Slot::Ready(c),
+                    None => Slot::Pending(host.closure(&file, wire_budget)?),
+                };
+                window.push_back((file, slot));
                 progress = Poll::Progressed;
             }
-            for slot in &mut *window {
+            for (_, slot) in &mut *window {
                 if let Slot::Pending(call) = slot
                     && let Some(reply) = call.try_take()
                 {
@@ -60,7 +69,7 @@ impl Scan {
             if window.is_empty() {
                 return Ok(Poll::Done);
             }
-            if let Some(Slot::Pending(call)) = window.front() {
+            if let Some((_, Slot::Pending(call))) = window.front() {
                 let since = self.window.waiting_since.get_or_insert_with(Instant::now);
                 if since.elapsed() >= budget {
                     self.window.stalled = true;
@@ -74,7 +83,9 @@ impl Scan {
             }
             // Out-of-order replies cannot buy a stalled head more time.
             self.window.waiting_since = None;
-            while let Some(Slot::Ready(c)) = window.pop_front_if(|s| matches!(s, Slot::Ready(_))) {
+            while let Some((_, Slot::Ready(c))) =
+                window.pop_front_if(|(_, s)| matches!(s, Slot::Ready(_)))
+            {
                 self.closures.push(c);
             }
         }

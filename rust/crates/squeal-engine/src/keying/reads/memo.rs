@@ -21,11 +21,12 @@ struct Common {
 }
 
 struct Saved {
-    paths: Vec<String>,
-    hashes: Vec<Option<String>>,
+    paths: Vec<Name>,
+    hashes: Vec<Option<Arc<str>>>,
     views: Vec<ViewRead>,
     runtime: Vec<(PathId, bool, Option<String>)>,
     partial: bool,
+    refused: Vec<(String, bool)>,
     key: FileKey,
 }
 
@@ -65,7 +66,7 @@ impl Inputs<'_> {
     pub(super) fn cached_file(
         &self,
         source: &DiskInstall,
-        file: File<'_>,
+        mut file: File<'_>,
         scope: (&ProjectKey, &[PathId]),
         dependencies: String,
         hashes: &mut HashMap<PathId, String>,
@@ -78,24 +79,27 @@ impl Inputs<'_> {
         if !matches!(self.ledger.hash(self.id(&test.path)?), Content::Present(_)) {
             return Err(invalid(format!("missing test {test:?}")));
         }
-        let imports = self.imports(source, &file.closure.imports, hashes)?;
+        let imports = file.imports.take();
+        self.imports(source, &file.closure.imports, &imports, hashes)?;
+        let imports = imports.map(Into::into);
         // A glob expansion or gitfile may need additional proof. Always
         // rebuild those, as well as a remote machine's selection.
-        let Some(attempt) = attempt
-            .filter(|_| file.closure.globs.is_none() && !file.paths.iter().any(|p| p == ".git"))
-        else {
+        let Some(attempt) = attempt.filter(|_| {
+            let git = self.names.find(".git");
+            file.closure.globs.is_none() && !git.is_some_and(|p| file.paths.contains(&p))
+        }) else {
             return self.file(source, file, project, shared, dependencies, imports);
         };
         let inputs = file
             .paths
             .iter()
-            .map(|p| self.segment(p))
+            .map(|&p| Ok(self.fact(p)?.segment.clone()))
             .collect::<io::Result<Vec<_>>>()?;
         let views = file
             .paths
             .iter()
-            .filter(|p| p.ends_with('/'))
-            .map(|p| self.view(p))
+            .filter(|&&p| self.names.listing(p))
+            .map(|&p| self.view(self.names.text(p)))
             .collect::<Vec<_>>();
         let runtime = file
             .runtime
@@ -110,19 +114,20 @@ impl Inputs<'_> {
             && saved.views == views
             && saved.runtime == runtime
             && saved.partial == file.partial
+            && saved.refused == file.refused
             && saved.key.declared.len() == file.declared.len()
             && saved
                 .key
                 .declared
                 .iter()
                 .zip(&file.declared)
-                .all(|(&id, p)| self.id(p).ok() == Some(id))
+                .all(|(&id, &p)| self.id(self.names.text(p)).ok() == Some(id))
             && saved
                 .key
                 .closure
                 .iter()
                 .zip(&file.paths)
-                .all(|(entry, p)| self.walk_path(p).as_ref().ok() == Some(entry))
+                .all(|(entry, &p)| self.fact(p).is_ok_and(|f| f.entry == *entry))
         {
             for name in file.runtime.keys() {
                 self.verify_runtime(source, name)?;
@@ -136,6 +141,7 @@ impl Inputs<'_> {
             return Ok(key);
         }
         let (paths, partial) = (file.paths.clone(), file.partial);
+        let refused = file.refused.clone();
         let key = self.file(source, file, project, shared, dependencies, imports)?;
         attempt.next.files.insert(
             test.clone(),
@@ -145,6 +151,7 @@ impl Inputs<'_> {
                 views,
                 runtime,
                 partial,
+                refused,
                 key: key.clone(),
             },
         );

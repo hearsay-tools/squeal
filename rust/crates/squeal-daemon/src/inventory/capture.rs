@@ -1,9 +1,9 @@
 //! No path ids, Index, Scan, host or filesystem work cross the transaction boundary.
-use super::{File, Inventory, Project, Walk};
+use super::{File, Inventory, Project};
 use miniz_oxide::deflate::compress_to_vec;
 use squeal_engine::{
     assembly::{WorktreeEngine, Write},
-    keying::{Imports, ProjectKey},
+    keying::{Imports, Packed, ProjectKey},
     paths::PathId,
     revision::Ledger,
 };
@@ -22,31 +22,29 @@ fn names(ledger: &Ledger, ids: &[PathId]) -> io::Result<Value> {
         .map(Value::Array)
 }
 
-impl Walk {
-    // serializeImports: a JS Map, first insertion position and last value per path.
-    pub(super) fn capture(ledger: &Ledger, imports: &[Imports]) -> io::Result<Self> {
-        let mut positions = HashMap::new();
-        let mut rows = Vec::with_capacity(imports.len());
-        for entry in imports {
-            let at = *positions.entry(entry.path).or_insert(rows.len());
-            let row = array![
-                path(ledger, entry.path)?,
-                names(ledger, &entry.static_paths)?,
-                names(ledger, &entry.dynamic)?
-            ];
-            if at == rows.len() {
-                rows.push(row);
-            } else {
-                rows[at] = row;
-            }
+// serializeImports: a JS Map, first insertion position and last value per path.
+pub(super) fn pack(ledger: &Ledger, imports: &[Imports]) -> io::Result<Packed> {
+    let mut positions = HashMap::new();
+    let mut rows = Vec::with_capacity(imports.len());
+    for entry in imports {
+        let at = *positions.entry(entry.path).or_insert(rows.len());
+        let row = array![
+            path(ledger, entry.path)?,
+            names(ledger, &entry.static_paths)?,
+            names(ledger, &entry.dynamic)?
+        ];
+        if at == rows.len() {
+            rows.push(row);
+        } else {
+            rows[at] = row;
         }
-        let json = to_string(&Value::Array(rows));
-        let bytes = compress_to_vec(json.as_bytes(), 6);
-        Ok(Self {
-            hash: walk_hash(json.as_bytes()),
-            bytes,
-        })
     }
+    let json = to_string(&Value::Array(rows));
+    let bytes = compress_to_vec(json.as_bytes(), 6);
+    Ok(Packed {
+        hash: walk_hash(json.as_bytes()),
+        bytes,
+    })
 }
 
 impl Project {
@@ -60,7 +58,7 @@ impl Project {
                 ledger,
                 project.roots.as_deref().unwrap_or_default(),
             )?),
-            imports: Walk::capture(ledger, project.imports.as_deref().unwrap_or_default())?.bytes,
+            imports: pack(ledger, project.imports.as_deref().unwrap_or_default())?.bytes,
         })
     }
 }
@@ -94,7 +92,7 @@ impl Inventory {
                 key.unmade.is_empty()
             };
             let walk = match (&key.imports, usable) {
-                (Some(imports), true) => Some(Walk::capture(ledger, imports)?),
+                (Some(imports), true) => Some(key.pack.get(|| pack(ledger, imports))?),
                 _ => None,
             };
             files.insert(

@@ -175,3 +175,28 @@ fn two_worktrees_that_grow_together_each_take_the_other_s_file() {
     assert_eq!(withheld(&db, "w"), ["app:a.js"]);
     assert_eq!(withheld(&db, "peer"), ["app:b.js"]);
 }
+
+/// 032-546: a store had 4110 roots and 93 with a key.
+#[test]
+fn a_growth_asks_only_the_roots_with_a_key_or_a_state() {
+    let db = database();
+    db.execute_batch(
+        "DELETE FROM worktree_environment_hashes; DELETE FROM test_file_keys;
+        DELETE FROM known_states;
+        INSERT INTO worktree_environment_hashes(worktree_id,project,hash,recorded_at)
+            SELECT value,'app','e',1 FROM json_each('[\"by\",\"empty\",\"keyed\",\"state\"]');
+        INSERT INTO test_file_keys VALUES ('by','app','a.js','k',1,NULL),
+            ('keyed','app','a.js','k',1,NULL),('other','app','a.js','k',1,NULL);
+        INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+            VALUES ('state',1,'pass','current');",
+    )
+    .unwrap();
+    let roots: Vec<String> = db
+        .prepare(PEERS)
+        .unwrap()
+        .query_map(["by"], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_>>()
+        .unwrap();
+    assert_eq!(roots, ["keyed", "state"]);
+}

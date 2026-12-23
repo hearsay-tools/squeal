@@ -72,6 +72,8 @@ pub enum Mode<'a> {
     Pending(&'a Owner<'a>),
     /// Deliberately read recorded history, including before engine admission.
     History(&'a WorktreeEnv),
+    /// History beside an engine that did not answer in time (032-545).
+    Unanswered(&'a WorktreeEnv),
     /// No engine proof. Use witnessed recorded validity for Stop decisions only.
     RecordedStop(&'a WorktreeEnv),
 }
@@ -79,7 +81,7 @@ impl<'a> Mode<'a> {
     fn environment(self) -> &'a WorktreeEnv {
         match self {
             Self::Fresh(owner) | Self::Pending(owner) => owner.environment(),
-            Self::History(env) | Self::RecordedStop(env) => env,
+            Self::History(env) | Self::Unanswered(env) | Self::RecordedStop(env) => env,
         }
     }
 }
@@ -133,6 +135,8 @@ struct Setup {
 #[cfg(test)]
 thread_local! {
     pub(crate) static BEFORE_FRESH: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// After the read of a hook whose engine did not answer.
+    pub(crate) static AFTER_UNANSWERED: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
 
 impl Request<'_> {
@@ -291,7 +295,7 @@ impl Request<'_> {
                 if let Mode::Pending(owner) = mode {
                     pending = Some(owner.inspect(self.end)?);
                 }
-                let ext = External::acquire(
+                let mut ext = External::acquire(
                     scratch,
                     env,
                     self.at,
@@ -300,6 +304,7 @@ impl Request<'_> {
                     VtPattern::Node24_21,
                     self.end,
                 )?;
+                ext.unanswered = matches!(mode, Mode::Unanswered(_));
                 if pending
                     .as_ref()
                     .is_some_and(|e| e.fresh || e.loaded() != ext.policy())
@@ -319,6 +324,12 @@ impl Request<'_> {
                     };
                     p.read(tx, &ext, tests, status, pending.as_ref(), None)
                 })?;
+                #[cfg(test)]
+                if matches!(mode, Mode::Unanswered(_))
+                    && let Some(run) = AFTER_UNANSWERED.take()
+                {
+                    run();
+                }
                 (main, None, ext)
             }
         };

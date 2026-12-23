@@ -252,6 +252,16 @@ impl Tree {
         }
     }
 
+    /// The lane lists, so nothing confirms the recorded failure. A batch may
+    /// refuse or tell it, but never as confirmed (032-545).
+    #[track_caller]
+    pub fn unconfirmed(&self, f: &Fixture) {
+        if let Ok(Some(text)) = self.batch(f) {
+            let label = text.contains("workspace not confirmed.");
+            assert!(label || !text.contains(FAILED), "{text}");
+        }
+    }
+
     #[track_caller]
     pub fn silent(&self, f: &Fixture) {
         assert_eq!(self.batch(f), Ok(None));

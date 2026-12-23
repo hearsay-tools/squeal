@@ -286,7 +286,11 @@ impl<'a> History<'a> {
         let ticket = main
             .submit(change.job())
             .map_err(|_| io::Error::other("legacy write refused"))?;
-        match ticket.wait_until(by) {
+        // WouldBlock proves that nothing was written: no drain is needed.
+        let Some(answer) = ticket.settle(by) else {
+            return Err(io::ErrorKind::WouldBlock.into());
+        };
+        match answer {
             writer::Completion::Committed(changed) => {
                 self.source.check()?;
                 if Instant::now() >= by {

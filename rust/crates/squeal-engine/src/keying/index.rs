@@ -12,7 +12,7 @@ use squeal_wire::runner::{Change, InvalidatedPath};
 use std::{
     collections::{BTreeSet, HashMap},
     io,
-    sync::Weak,
+    sync::{Arc, OnceLock, Weak},
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -20,6 +20,36 @@ pub struct Imports {
     pub path: PathId,
     pub static_paths: Vec<PathId>,
     pub dynamic: Vec<PathId>,
+}
+
+/// An import graph as the store keeps it.
+pub struct Packed {
+    pub hash: String,
+    pub bytes: Vec<u8>,
+}
+/// Made once for a graph, however often its file is keyed (032-548).
+#[derive(Clone, Default)]
+pub struct Pack(Arc<OnceLock<Arc<Packed>>>);
+impl Pack {
+    pub fn get(&self, make: impl FnOnce() -> io::Result<Packed>) -> io::Result<Arc<Packed>> {
+        if let Some(packed) = self.0.get() {
+            return Ok(packed.clone());
+        }
+        let packed = Arc::new(make()?);
+        Ok(self.0.get_or_init(|| packed).clone())
+    }
+}
+/// It says nothing that the graph does not.
+impl PartialEq for Pack {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl Eq for Pack {}
+impl std::fmt::Debug for Pack {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Pack")
+    }
 }
 
 pub struct ProjectKey {
@@ -56,7 +86,8 @@ pub struct FileKey {
     pub listings: Vec<(Option<PathId>, String)>,
     /// Recursive roots with every directory they reach in `listings`.
     pub(crate) trees: Vec<Option<PathId>>,
-    pub imports: Option<Vec<Imports>>,
+    pub imports: Option<Arc<[Imports]>>,
+    pub pack: Pack,
     pub view: Option<String>,
     pub(crate) globs: bool,
     pub unmade: Vec<PathId>,
@@ -177,6 +208,10 @@ impl Index {
     // Status needs the same proof predicate, but not a copy of the listing evidence.
     pub(crate) fn is_current(&self, ledger: &Ledger, key: &FileKey) -> bool {
         self.fresh(ledger) && key.unmade.is_empty()
+    }
+    /// Whether a published key takes this path as an input.
+    pub(crate) fn reads(&self, id: PathId) -> bool {
+        self.readers.contains_key(&id)
     }
     pub(crate) fn fresh(&self, ledger: &Ledger) -> bool {
         self.live.upgrade().is_some() && ledger.epoch() == self.epoch

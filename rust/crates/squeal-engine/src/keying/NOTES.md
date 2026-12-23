@@ -100,12 +100,64 @@ observations or within unobserved ignored paths.
   Recursive globs and observed listings expand. A **report** claiming any
   other rewritten read cannot certify a result (53). A newly
   created runtime file can require a second stable run. `.git` is keyed by
-  kind, not its text; observations of its contents are unsupported.
+  kind, not its text.
+- 032-546. The store never drops a name a run reported, and every worktree
+  loads it, so no such name may fail a listing. A read whose name no closure
+  can hold (`C:\x`, `/x`, `../x`) stays out of the closure, and the key names
+  it in its runtime part as TypeScript does (`refused-observed.ts`). It is
+  still an input under its literal name if the worktree can have that name.
+  A read with no proof (a present file under a refused name, a file or
+  directory in another checkout or a `.git`) is no input, and its test keys as
+  `partial`: no saved result matches and `covered` accepts no run. An absent
+  one in another checkout is looked at only when keys are made: nothing
+  watches there. A walk's or a project's own input with no proof stays an
+  error.
 - Ordinary Cargo tests replay all 14 installed `corpusKey` vectors using
   physical install trees and the corpus's synthetic source hashes. From
   `rust/`, `SQUEAL_NODE=$(command -v node) ~/.cargo/bin/cargo test --locked
   -j 2 -p squeal-engine --test keying -- --include-ignored` adds a live
   bundled node:test discovery, import verification, edit and invalidation.
+
+## What a pass keeps (032-548)
+
+Every edit and every ended run keys all files again. In a repository of 2,500
+test files that is 12,000 names in 1.6 million places, so a pass must not
+clone, sort or match the text of each place.
+
+- `Names` gives each input name one number for the life of the keyer. The
+  number is not an order: `rank` once after the last name, then `sort`.
+- `Selection` keeps the rules that select each git name. A changed `inputs`
+  policy or a name that left git scope drops its part.
+- `Memo` keeps a file's key while its facts are equal. `Pack` stays with it:
+  the import graph is written as JSON and compressed once per graph.
+
+None of these is proof. Absence, installs, runtime reads and import bytes are
+still read in each pass.
+
+An edit during a listing ends that scan, not the runners. `invalidations`
+collects every edit since the last complete scan and the next scan sends them
+all again; `interrupt_scan` keeps the walks the ended scan already had,
+answered or not yet needed, and what is left of its list. A kept walk is
+dropped when it names one of the edited files, and all of them when an edit is
+more than new bytes in a file (`incremental`). The first listing has no index
+to name readers, so only such plain edits continue it; anything else starts the
+runners again. Before, a second edit always did, and an agent that edits more
+often than one listing takes never got a result.
+
+The walks also outlive the scan itself (032-550). A walk holds as long as the
+files it names do, and a full pass compares those before every scan. So a
+request to look again, a run that ended (`relist_run`: only its own files are
+walked again), a listing session started beside a run and a pause that closed
+the hosts all go on from them. The files and the environment are still asked
+for, and another environment drops the walks. So do an edit that is not
+`incremental`, a lost host, other settings and, after a pause, other installed
+packages. While every file has its walk, `Part::affected` answers for the
+runner, which after a pause would have to read the whole repository first.
+A file saved while it is keyed (`raced`) is taken as an edit by the next pass;
+only a mismatch that this pass cannot explain restarts the hosts.
+
+A remote lane is asked for 16 walks at a time, as in TypeScript (026-32). One
+at a time, 2,500 test files took more than a minute of round trips.
 
 ## Observed hard links (032-51, Wave 5 R4 B1)
 

@@ -5,7 +5,14 @@ use squeal_wire::{
     ClientError, Method,
     runner::{self, Closure, Environment},
 };
-use std::{sync::mpsc, time::Instant};
+use std::{
+    sync::{atomic::AtomicUsize, mpsc},
+    time::Instant,
+};
+
+/// Walks asked of a lane at once, as `CLOSURE_CONCURRENCY` in TypeScript
+/// (026-32). One at a time, every test file costs a round trip.
+const WALKS: usize = 16;
 
 pub(in crate::assembly) struct Discovery {
     rx: mpsc::Receiver<io::Result<Discovered>>,
@@ -20,13 +27,39 @@ struct Progress {
     since: Instant,
     /// Not the published files, environment and machine once more.
     moved: bool,
+    walks: Walks,
 }
+
+/// What the lane has answered so far. An edit can end the scan at any call;
+/// the next scan goes on from here.
+#[derive(Default)]
+struct Walks {
+    files: Vec<TestFileRef>,
+    projects: Vec<(Environment, Identity)>,
+    /// By file. The lane may answer in any order.
+    closures: Vec<Option<Closure>>,
+    /// Kept walks that were not needed yet.
+    known: Option<scan::Part>,
+}
+
+impl Walks {
+    /// The next scan may have taken everything here between this call's last
+    /// check and its answer. Nothing is left to fill then.
+    fn answer(&mut self, n: usize, walk: Closure) -> io::Result<()> {
+        let slot = self.closures.get_mut(n).ok_or(io::ErrorKind::Interrupted)?;
+        *slot = Some(walk);
+        Ok(())
+    }
+}
+
 impl Progress {
     fn limit(&self, budget: Duration) -> Duration {
-        // testFiles can be the first call on a cold lane. It waits for the
-        // remote tree, install and runner startup before listing. Respect the
-        // transport's start window; later closures still use the call budget.
-        if self.method == Method::TestFiles {
+        // testFiles can be the first call on a cold lane, or affected when
+        // walks were kept. It waits for the remote tree, install and runner
+        // startup first. Respect the transport's start window; calls after
+        // the listing still use the call budget.
+        let unlisted = self.walks.projects.is_empty();
+        if self.method == Method::TestFiles || (self.method == Method::Affected && unlisted) {
             let start = squeal_remote::connect::Deadlines::default().start_ms;
             return budget.max(Duration::from_millis(start));
         }
@@ -57,7 +90,7 @@ impl Discovery {
     pub(in crate::assembly) fn submit(
         h: &host::Routed,
         changes: &[InvalidatedPath],
-        mut known: Option<scan::Part>,
+        known: Option<scan::Part>,
         remote: &Remote,
         budget: Duration,
     ) -> Result<Self, ClientError> {
@@ -78,6 +111,10 @@ impl Discovery {
             },
             since: Instant::now(),
             moved: false,
+            walks: Walks {
+                known,
+                ..Walks::default()
+            },
         }));
         // A superseding edit can discard the scan without retiring the host.
         // Don't keep walking its old inventory ahead of the replacement.
@@ -102,24 +139,37 @@ impl Discovery {
                 }
                 Ok(())
             };
+            let found = || active.upgrade().ok_or(io::ErrorKind::Interrupted);
             advance(None)?;
             if !changes.is_empty() {
                 let reply = runner::invalidation(r.invalidate(&changes).map_err(io::Error::other)?)
                     .map_err(io::Error::other)?;
-                known = known
-                    .filter(|_| reply.relist != Some(true) && reply.recreated_projects.is_empty());
-                if let Some(mut walks) = known.take() {
-                    advance(Some(Method::Affected))?;
-                    let paths: Vec<Value> = edits.iter().map(|e| e.path.as_str().into()).collect();
+                let kept = {
+                    let found = found()?;
+                    let known = &mut found.lock().unwrap().walks.known;
+                    if reply.relist == Some(true) || !reply.recreated_projects.is_empty() {
+                        *known = None;
+                    }
+                    known.is_some()
+                };
+                if kept {
+                    let paths = scan::edited(&edits);
                     // Without an answer every walk is asked for again.
-                    known = r
-                        .plan(Method::Affected, vec![paths.into()])
-                        .ok()
-                        .and_then(|v| runner::affected(v).ok())
-                        .map(|reached| {
-                            walks.invalidate(&edits, &reached);
-                            walks
-                        });
+                    let reached = if paths.is_empty() {
+                        Some(runner::Affected::default())
+                    } else {
+                        advance(Some(Method::Affected))?;
+                        let paths: Vec<Value> = paths.into_iter().map(Value::from).collect();
+                        r.plan(Method::Affected, vec![paths.into()])
+                            .ok()
+                            .and_then(|v| runner::affected(v).ok())
+                    };
+                    let found = found()?;
+                    let known = &mut found.lock().unwrap().walks.known;
+                    match (reached, known.as_mut()) {
+                        (Some(reached), Some(walks)) => walks.invalidate(&edits, &reached),
+                        _ => *known = None,
+                    }
                 }
                 advance(Some(Method::TestFiles))?;
             }
@@ -175,28 +225,58 @@ impl Discovery {
                 projects.push((env, producer));
             }
             // The lane just named its files, environment and machine again.
-            let mut known = known.filter(|k| k.matches_routed(&projects));
-            if !known.as_ref().is_some_and(|k| k.lists(&files))
-                && let Some(active) = active.upgrade()
-            {
-                active.lock().unwrap().moved = true;
-            }
-            let mut closures = Vec::with_capacity(files.len());
-            for f in files {
-                if let Some(walk) = known.as_mut().and_then(|k| k.take(&f)) {
-                    closures.push(walk);
-                    continue;
+            let asked: Vec<_> = {
+                let found = found()?;
+                let mut p = found.lock().unwrap();
+                let mut known = p.walks.known.take_if(|k| k.matches_routed(&projects));
+                p.moved = !known.as_ref().is_some_and(|k| k.lists(&files));
+                let closures: Vec<_> = files
+                    .iter()
+                    .map(|f| known.as_mut().and_then(|k| k.take(f)))
+                    .collect();
+                let asked = files.iter().cloned().enumerate();
+                let asked = asked.filter(|(n, _)| closures[*n].is_none()).collect();
+                p.walks = Walks {
+                    files,
+                    projects,
+                    closures,
+                    known,
+                };
+                asked
+            };
+            let next = AtomicUsize::new(0);
+            let walk = || -> io::Result<()> {
+                while let Some((n, f)) = asked.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    advance(Some(Method::Closure))?;
+                    let v = r
+                        .plan(Method::Closure, vec![f.json()])
+                        .map_err(io::Error::other)?;
+                    let walk = runner::closure(v, f.clone()).map_err(io::Error::other)?;
+                    // A lane that answers one by one still has its others to
+                    // answer when the last call was sent.
+                    advance(Some(Method::Closure))?;
+                    found()?.lock().unwrap().walks.answer(*n, walk)?;
                 }
-                advance(Some(Method::Closure))?;
-                let v = r
-                    .plan(Method::Closure, vec![f.json()])
-                    .map_err(io::Error::other)?;
-                closures.push(runner::closure(v, f).map_err(io::Error::other)?);
-            }
+                Ok(())
+            };
+            std::thread::scope(|s| {
+                let workers: Vec<_> = (0..WALKS.min(asked.len()))
+                    .map(|_| {
+                        s.spawn(|| {
+                            walk().inspect_err(|_| next.store(asked.len(), Ordering::Relaxed))
+                        })
+                    })
+                    .collect();
+                workers
+                    .into_iter()
+                    .map(|w| w.join().unwrap())
+                    .fold(Ok(()), io::Result::and)
+            })?;
             advance(None)?;
+            let walks = std::mem::take(&mut found()?.lock().unwrap().walks);
             Ok(Discovered {
-                projects,
-                closures,
+                projects: walks.projects,
+                closures: walks.closures.into_iter().flatten().collect(),
                 native,
                 peer,
             })
@@ -206,6 +286,21 @@ impl Discovery {
             progress,
             budget,
         })
+    }
+
+    /// The walks this call has answered or kept. Not for a native runner: its
+    /// own proof goes with the whole answer.
+    pub(in crate::assembly) fn walks(&self) -> Option<scan::Part> {
+        let walks = std::mem::take(&mut self.progress.lock().unwrap().walks);
+        if walks.projects.is_empty() {
+            return walks.known;
+        }
+        Some(scan::Part::new(
+            walks.files,
+            walks.projects,
+            walks.closures.into_iter().flatten().collect(),
+            walks.known,
+        ))
     }
 
     pub(in crate::assembly) fn moved(&self) -> bool {
@@ -297,5 +392,41 @@ impl Discovered {
         }
         scan.closures.extend(self.closures);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A worker holds its strong reference when the edit takes the walks.
+    #[test]
+    fn an_answer_after_the_walks_were_taken_is_an_interruption() {
+        let walk = |path: &str| {
+            let file = TestFileRef::new("app", path);
+            let reply = squeal_json::object! {"testFile" => file.json(), "paths" => squeal_json::array![path], "imports" => squeal_json::array![]};
+            runner::closure(reply, file).unwrap()
+        };
+        let progress = Arc::new(Mutex::new(Progress {
+            method: Method::Closure,
+            since: Instant::now(),
+            moved: false,
+            walks: Walks {
+                closures: vec![None, None],
+                ..Walks::default()
+            },
+        }));
+        let worker = Arc::downgrade(&progress).upgrade().unwrap();
+        let (_tx, rx) = mpsc::channel();
+        let call = Discovery {
+            rx,
+            progress,
+            budget: Duration::from_secs(1),
+        };
+        worker.lock().unwrap().walks.answer(0, walk("a")).unwrap();
+        call.walks();
+        drop(call);
+        let late = worker.lock().unwrap().walks.answer(1, walk("b"));
+        assert_eq!(late.unwrap_err().kind(), io::ErrorKind::Interrupted);
     }
 }

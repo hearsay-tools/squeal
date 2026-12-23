@@ -140,6 +140,7 @@ fn evidence(v: &Value) -> Evidence {
         reason: RetryReason::decode(&f["retry"]["reason"], "retry").unwrap(),
     });
     Evidence {
+        unproved: false,
         origin,
         before,
         location,

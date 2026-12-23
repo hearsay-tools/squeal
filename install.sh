@@ -281,9 +281,9 @@ provision_codex() {
   run node --disable-warning=ExperimentalWarning "$cli" codex-runtime ensure --plugin-root "$root" ||
     fail "Codex has $PLUGIN ${adapter%% *}, but preparing its seed runtime failed (above), so Codex sessions have no Squeal validation. Run this again; node \"$cli\" codex-runtime status --plugin-root \"$root\" names what is missing"
   # Row 032-440: the fixed adapter runs plain runtime versions only, so the
-  # native 0.2.0-beta.20 release keeps Codex on the stable runtime 0.1.812.
+  # native 0.2.0-beta.24 release keeps Codex on the stable runtime 0.1.812.
   codex_version=$SQUEAL_VERSION
-  [ "$SQUEAL_VERSION" != 0.2.0-beta.20 ] || codex_version=0.1.812
+  [ "$SQUEAL_VERSION" != 0.2.0-beta.24 ] || codex_version=0.1.812
   run node --disable-warning=ExperimentalWarning "$cli" codex-runtime update --plugin-root "$root" --tag "squeal--v$codex_version" ||
     fail "installing Squeal runtime $codex_version for Codex failed (above). Codex sessions use the runtime prepared before it, not $codex_version. Run this again, or squeal update, once github.com is reachable"
 }
@@ -428,10 +428,10 @@ find_antigravity() {
 # ~/.gemini/config/config.json or import_manifest.json.
 install_antigravity() {
   # Row 032-447: Squeal keeps a version copy only for a plain version, so the
-  # native 0.2.0-beta.20 release installs the stable Antigravity plugin 0.1.812
+  # native 0.2.0-beta.24 release installs the stable Antigravity plugin 0.1.812
   # from that release's tag, as it pins Codex (032-440).
   antigravity_version=$SQUEAL_VERSION
-  [ "$SQUEAL_VERSION" != 0.2.0-beta.20 ] || antigravity_version=0.1.812
+  [ "$SQUEAL_VERSION" != 0.2.0-beta.24 ] || antigravity_version=0.1.812
   [ -f "$ANTIGRAVITY_PLUGIN/plugin.json" ] && existed=yes || existed=no
   current=$(installed antigravity)
   if [ "${current%% *}" = "$antigravity_version" ]; then
@@ -1477,6 +1477,8 @@ async function stop(processes,scan=discover) {
       check(stat(file).isFile() && stat(file).nlink===1 && fs.realpathSync(file)===file, 'unsafe store: '+file);
       const db = new DatabaseSync(file);
       try {
+        // A running session's hook or `squeal status` may still be reading.
+        db.exec('PRAGMA busy_timeout=5000');
         check(db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get().busy===0,'busy store: '+file);
       } finally { db.close(); }
     }
@@ -2261,7 +2263,7 @@ async function run() {
     return;
   }
   const pinned = validVersion.test(env.SQUEAL_VERSION) && env.SQUEAL_VERSION.includes('-')
-    ? env.SQUEAL_VERSION : '0.2.0-beta.20';
+    ? env.SQUEAL_VERSION : '0.2.0-beta.24';
   const version = (v.version ?? pinned).replace(/^squeal--v/,'');
   check(validVersion.test(version),'invalid release version');
   const tmp = fs.mkdtempSync(join(require('node:os').tmpdir(),'squeal-install-'));

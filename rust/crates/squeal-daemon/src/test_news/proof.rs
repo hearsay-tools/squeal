@@ -116,6 +116,11 @@ pub(super) fn verify(
         }
     }
     for f in files.values() {
+        if f.known.is_none() {
+            for &i in f.states.values() {
+                read.states[i].evidence.unproved = true;
+            }
+        }
         if let Some(k) = &f.known {
             let mut producer = None;
             for saved in &k.states {
@@ -204,7 +209,7 @@ impl File {
             return Err(Error::InvalidQuery);
         }
         let Some(run) = &live.known else {
-            if live.current || self.known.is_some() || !self.states.is_empty() {
+            if live.current || self.known.is_some() {
                 return Err(Error::InvalidQuery);
             }
             return Ok(());

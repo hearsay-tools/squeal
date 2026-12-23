@@ -295,8 +295,15 @@ impl Owner {
             self.worktree(root)?;
             let forget = self.forget;
             let previous = old.clone();
+            #[cfg(test)]
+            let hold = self.hold.lock().unwrap().take();
             let job = Job::new(wt, Priority::Edit, move |tx| {
-                mode.register(tx, &key, previous.as_ref(), &seed, forget)
+                let result = mode.register(tx, &key, previous.as_ref(), &seed, forget)?;
+                #[cfg(test)]
+                if hold.as_ref().is_some_and(|h| !h.recv().unwrap()) {
+                    return Err(rusqlite::Error::InvalidQuery);
+                }
+                Ok(result)
             });
             let Some(result) = self.submit(&self.main, job, end)? else {
                 if let Some(pin) = old {
@@ -304,6 +311,7 @@ impl Owner {
                 }
                 return Ok(None);
             };
+            let end = Self::finish_by(end);
             let pin = &result.opened.consumer;
             self.cleanup(&result.opened.removed, end)?;
             self.seed_sides(pin, old.as_ref(), policy, end)?;

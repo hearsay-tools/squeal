@@ -306,9 +306,11 @@ at the same key and revision, and replays unchanged absence without dispatch.
 ## Scope and evidence
 
 Discovery asks each host for inventory, environments and closures. A local JS
-session or a routed lane keeps the walks an edit did not touch. When a routed
-run ends without an edit, the lane is asked for its files and environment,
-and only for the walks of the files that ran (032-525). The engine rechecks
+session or a routed lane keeps the walks an edit did not touch, also over a
+pause or a second question. When a run ends, the lane is asked for its files
+and environment, and only for the walks of the files that ran (032-525,
+032-550). During a pause the walks are packed: every name once, a walk as
+numbers (`scan/packed.rs`). The engine rechecks
 discovery with a full pass, registers extra inputs and waits for their
 observation. At completion it also learns new reads, rekeys, compares again
 after any inventory writer wait and lets outcomes check disk stability. One active tier per registration. No parallel planner lanes,

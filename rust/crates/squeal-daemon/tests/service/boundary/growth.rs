@@ -89,7 +89,7 @@ fn the_old_result_of_a_file_that_grew_is_not_told() {
 /// A startup read keys every file, also when a file's own read came with it.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_startup_input_found_elsewhere_withholds_every_file() {
+fn a_startup_input_found_elsewhere_confirms_no_file() {
     let (f, first) = start(peer_config());
     let t = first.second(&f);
     t.edit(&f, "a.test.mjs", "broken", "fail");
@@ -98,16 +98,16 @@ fn a_startup_input_found_elsewhere_withholds_every_file() {
     let before = t.held("testFiles");
     reads(&f, &first, "b.test.mjs", r#"{"directories":["new"]}"#);
     wait(|| t.held("testFiles") > before);
-    t.batch(&f).unwrap_err();
+    t.unconfirmed(&f);
 }
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn an_edit_while_the_lane_lists_again_is_not_told_from_before() {
+fn an_edit_while_the_lane_lists_again_is_not_told_as_confirmed() {
     let (f, _first, t) = grown("b.test.mjs", r#"{"paths":["tracked"]}"#);
     fs::write(t.root.join("a.test.mjs"), format!("{PASS}// again")).unwrap();
-    t.untold(&f);
-    t.untold(&f);
+    t.unconfirmed(&f);
+    t.unconfirmed(&f);
     t.release("testFiles");
 }
 

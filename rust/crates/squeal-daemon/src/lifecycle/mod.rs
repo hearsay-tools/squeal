@@ -27,7 +27,7 @@ use std::sync::{Condvar, Mutex};
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 /// Delete a generation's saved main header in the transaction that removes it.
@@ -44,7 +44,14 @@ pub struct Owner {
     busy: AtomicBool,
     closed: AtomicBool,
     forget: Forget,
+    /// Holds the next registration inside its transaction, then commits or not.
+    #[cfg(test)]
+    pub(crate) hold: std::sync::Mutex<Option<std::sync::mpsc::Receiver<bool>>>,
 }
+
+pub(crate) const UNANSWERED: &str =
+    "a store write gave no answer; the daemon stops, the next one starts from the stored state";
+const FINISH: Duration = Duration::from_secs(10);
 
 impl Owner {
     pub fn new(scratch: &Scratch, writers: &Writers, forget: Forget) -> Self {
@@ -58,6 +65,8 @@ impl Owner {
             busy: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             forget,
+            #[cfg(test)]
+            hold: Default::default(),
         }
     }
 
@@ -168,8 +177,9 @@ impl Owner {
             .map_err(|_| Refusal::Failed)
     }
 
-    // Keep exclusion through the completion of every admitted write, even on
-    // client loss. An unproven drain closes admission until owner restart.
+    // Keep exclusion through the completion of every write that has begun, even
+    // on client loss. One still queued at the deadline is withdrawn instead.
+    // Only a write without an answer closes admission until owner restart.
     fn submit<T: Send + 'static>(
         &self,
         writer: &Writer,
@@ -180,18 +190,27 @@ impl Owner {
         if self.closed.load(Ordering::Acquire) {
             return Err(Refusal::Unavailable);
         }
+        let worktree = job.worktree();
         let ticket = writer.submit(job).map_err(|e| match e {
             Rejected::Full(_) => Refusal::Busy,
             Rejected::Closed(_) => Refusal::Unavailable,
         })?;
-        match ticket.wait_until(end) {
-            Completion::Committed(v) => Ok(v),
-            Completion::RolledBack { .. } => Err(Refusal::Failed),
-            Completion::Ambiguous(_) => {
+        match ticket.settle(end) {
+            Some(Completion::Committed(v)) => Ok(v),
+            Some(Completion::RolledBack { .. }) => Err(Refusal::Failed),
+            None if !writer.stuck() => Err(Refusal::Unavailable),
+            _ => {
                 self.closed.store(true, Ordering::Release);
+                self.scratch.log(&worktree, UNANSWERED);
                 Err(Refusal::Unavailable)
             }
         }
+    }
+
+    /// The Main write is stored. Finish the rest even when its hook has gone:
+    /// a registration without its side lines refuses every later hook.
+    fn finish_by(end: Instant) -> Instant {
+        end.max(Instant::now() + FINISH)
     }
 }
 

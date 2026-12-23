@@ -79,7 +79,7 @@ pub(super) struct Binding {
     pub settings: Settings,
     pub book: Book,
     route: Route,
-    changes: AtomicU64,
+    pub(in crate::service) changes: AtomicU64,
 }
 impl std::ops::Deref for Engine {
     type Target = Binding;

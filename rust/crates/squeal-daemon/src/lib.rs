@@ -51,6 +51,9 @@ mod common;
 #[cfg(test)]
 #[path = "../tests/common/poll.rs"]
 mod poll;
+#[cfg(test)]
+#[path = "../tests/results/prove.rs"]
+mod prove;
 
 #[cfg(all(test, feature = "daemon-allocator"))]
 #[path = "../tests/common/isolation.rs"]

@@ -2,7 +2,7 @@ use super::*;
 use squeal_hooks::PiRegistration;
 use squeal_store::repos::TestFileRef;
 
-fn live() -> (Fixture, String) {
+pub(super) fn live() -> (Fixture, String) {
     live_with(|_| {})
 }
 
@@ -37,10 +37,11 @@ fn live_with(change: impl FnOnce(&mut crate::socket::Settings)) -> (Fixture, Str
     run(&f, &id, PASS);
     (f, id)
 }
-const PASS: &str = "import test from 'node:test';test('works',()=>{});";
-const FAIL: &str = "import test from 'node:test';test('works',()=>{throw Error('failed')});";
+pub(super) const PASS: &str = "import test from 'node:test';test('works',()=>{});";
+pub(super) const FAIL: &str =
+    "import test from 'node:test';test('works',()=>{throw Error('failed')});";
 
-fn run(f: &Fixture, id: &str, test: &str) {
+pub(super) fn run(f: &Fixture, id: &str, test: &str) {
     let root = &f.settings.root;
     if fs::read_to_string(root.join("x.test.mjs")).unwrap() != test {
         fs::write(root.join("x.test.mjs"), test).unwrap();
@@ -271,5 +272,8 @@ mod settling;
 #[path = "growth.rs"]
 mod growth;
 
+#[cfg(test)]
+#[path = "busy.rs"]
+mod busy;
 #[path = "reread.rs"]
 mod reread;

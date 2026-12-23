@@ -61,6 +61,9 @@ const FAIL: &str = "UPDATE known_states SET outcome='fail',fingerprint='A',summa
 fn changed_fingerprint_and_recovery_at_same_key_are_historical_even_if_stored_current() {
     let r = Rig::new();
     let p = r.end(at_k());
+    // A recorded failure without its proof neither wakes nor holds (032-545).
+    r.unproved(FAIL);
+    r.quiet(&p);
     r.sql(FAIL);
     let p = r.accept(&p, "PASS -> FAIL");
     let p = r.end_on(&p, at_k());
@@ -157,14 +160,14 @@ fn torn_identity_or_inventory_overflow_refuses_the_whole_read() {
     let p = r.end(at_k());
     r.sql(FAIL);
     let lease = r.book.reserve(&p, by()).unwrap();
-    r.sql(
-        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<8192)
+    r.unproved(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<32768)
            INSERT INTO test_file_keys SELECT '@wt','other',cast(i AS TEXT),NULL,1,NULL FROM n",
     );
     assert!(r.read().is_err());
-    r.sql("DELETE FROM test_file_keys WHERE project='other' AND path='8192'");
+    r.unproved("DELETE FROM test_file_keys WHERE project='other' AND path='32768'");
     assert!(r.read().unwrap().prepared.vote);
-    r.sql("DELETE FROM checks WHERE id=1");
+    r.unproved("DELETE FROM checks WHERE id=1");
     assert!(r.read().is_err());
     r.book.release(lease).unwrap();
     r.close();

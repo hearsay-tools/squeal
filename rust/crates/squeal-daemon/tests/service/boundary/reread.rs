@@ -7,6 +7,8 @@ use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 
 const GIT: &str = r#"#!/bin/sh
 umask 077
+while [ -e "$0.stuck" ]; do /bin/sleep 0.01; done
+if [ -e "$0.slow" ]; then /bin/sleep 0.15; fi
 if [ -e "$0.armed" ]; then
     echo call >> "$0.calls"
     n=$(($(/usr/bin/wc -l < "$0.calls")))
@@ -183,6 +185,15 @@ impl Pair {
             vote(&self.f, &self.id, &hook, r.clone(), true);
         }
         reply
+    }
+
+    /// Measures one comparison, as any earlier hook has.
+    fn compared(&self) {
+        let mut registry = self.f.service.registry.lock().unwrap();
+        let active = registry.active(&self.f.settings.root, &self.id, end());
+        let handle = active.unwrap().handle.clone();
+        drop(registry);
+        handle.fresh(end()).unwrap();
     }
 
     fn silent(&self) {
@@ -371,4 +382,142 @@ fn another_turn_ends_the_start_even_when_the_evidence_moved() {
     // The second read stopped at its projection, before any recheck.
     assert_eq!(p.calls(), READ + READ / 2);
     assert_eq!(owed(&p.f, "main"), Some(true));
+}
+
+/// A comparison takes 0.5 s in a repository of 12,000 files, and the read of
+/// its 46,000 checks as long or longer. With a comparison before the read and
+/// one after it no hook could tell a fix before its deadline (032-549).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_tool_hook_compares_once_where_a_comparison_is_slow() {
+    let p = Pair::new();
+    fixed(&p);
+    let count = |edited| {
+        let before = p.calls();
+        let hook = after_a_tool(edited);
+        let (reply, _) = p.run(&hook, &[], |_| ());
+        let (calls, reply) = (p.calls() - before, reply.unwrap());
+        // Not delivered, so the next hook owes it again.
+        if let Reply::Answer {
+            report: Some(r), ..
+        } = &reply
+        {
+            vote(&p.f, &p.id, &hook, r.clone(), false);
+        }
+        (calls, news(reply))
+    };
+    // Two of 20 ms each are no matter. Two of 0.3 s show the cost.
+    fs::write(p.file(".slow"), "").unwrap();
+    let (calls, text) = count(false);
+    assert!(calls == READ && text.unwrap().contains("FAIL -> PASS"));
+    // The duration is known now.
+    let (calls, text) = count(false);
+    assert!(calls == READ / 2 && text.unwrap().contains("FAIL -> PASS"));
+    // An edit is found before the read, not after it.
+    assert_eq!(count(true).0, READ);
+    fs::remove_file(p.file(".slow")).unwrap();
+    assert_eq!(count(true).0, READ);
+    assert_eq!(count(false).0, READ);
+}
+
+/// What the read did not see, the one comparison after it does.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_change_before_the_one_comparison_withholds_the_fix() {
+    for install in [false, true] {
+        let p = Pair::new();
+        let root = p.f.settings.root.clone();
+        let manifest = root.join("node_modules/pkg/package.json");
+        fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+        fs::create_dir(root.join("node_modules/pkg")).unwrap();
+        fs::write(&manifest, r#"{"name":"pkg","version":"1.0.0"}"#).unwrap();
+        // The install is read from the manifests when its lock is no use.
+        fs::write(root.join("node_modules/.package-lock.json"), "not JSON").unwrap();
+        run(&p.f, &p.id, PASS);
+        p.settled(&root, &p.id);
+        fixed(&p);
+        fs::write(p.file(".slow"), "").unwrap();
+        p.compared();
+        let file = root.join("x.test.mjs");
+        crate::hook_read::BEFORE_FRESH.set(Some(Box::new(move || {
+            if install {
+                fs::write(manifest, r#"{"name":"pkg","version":"2.0.0"}"#).unwrap();
+            } else {
+                fs::write(file, format!("{PASS}//newer")).unwrap();
+            }
+        })));
+        let reply = call(&p.f, &p.id, after_a_tool(false));
+        assert!(crate::hook_read::BEFORE_FRESH.take().is_none());
+        let text = reply.ok().and_then(news);
+        assert_eq!(text, None, "an older pass, install: {install}");
+        fs::remove_file(p.file(".slow")).unwrap();
+        // The current pass is told once it is known.
+        run(&p.f, &p.id, PASS);
+        let text = news(p.batch()).expect("the fix");
+        assert!(text.contains("FAIL -> PASS"), "{text}");
+        p.silent();
+    }
+}
+
+/// The one comparison does not end. That hook is silent, the next one tells
+/// the failure as recorded.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_comparison_that_ends_late_costs_one_hook_not_the_failure() {
+    let p = Pair::new();
+    let hook = p.start();
+    let (report, _) = told(call(&p.f, &p.id, hook.clone()).unwrap());
+    vote(&p.f, &p.id, &hook, report, true);
+    fs::write(p.file(".slow"), "").unwrap();
+    p.compared();
+    fs::remove_file(p.file(".slow")).unwrap();
+    run(&p.f, &p.id, FAIL);
+    fs::write(p.file(".slow"), "").unwrap();
+    p.compared();
+    fs::write(p.file(".stuck"), "").unwrap();
+    let (first, _) = p.run(&after_a_tool(false), &[], |_| ());
+    assert_eq!(first.ok().and_then(news), None);
+    let (second, took) = p.run(&after_a_tool(false), &[], |_| ());
+    fs::remove_file(p.file(".stuck")).unwrap();
+    let text = news(second.unwrap()).expect("the recorded failure");
+    assert!(
+        text.contains("PASS -> FAIL") && text.contains("Recorded at revision"),
+        "{text}"
+    );
+    assert!(took < BUDGET, "{took:?}");
+}
+
+fn after_a_tool(edited: bool) -> Hook {
+    event(
+        Harness::ClaudeCode,
+        "main",
+        None,
+        Event::PostToolBatch { edited },
+    )
+}
+
+fn news(reply: Reply) -> Option<String> {
+    match reply {
+        Reply::Answer {
+            answer: Answer::Context(text),
+            ..
+        } => Some(text.as_str().unwrap().into()),
+        _ => None,
+    }
+}
+
+/// The session's start, a told failure, and its fix saved but not told.
+fn fixed(p: &Pair) {
+    let hook = p.start();
+    let Reply::Answer {
+        report: Some(report),
+        ..
+    } = call(&p.f, &p.id, hook.clone()).unwrap()
+    else {
+        panic!("expected the startup message")
+    };
+    vote(&p.f, &p.id, &hook, report, true);
+    run(&p.f, &p.id, FAIL);
+    assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
+    run(&p.f, &p.id, PASS);
 }

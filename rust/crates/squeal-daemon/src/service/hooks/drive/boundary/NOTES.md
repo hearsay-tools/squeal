@@ -22,6 +22,13 @@ fallback to history here. Registration text itself is always historical.
   on these shims requires `Renewed` and a vote on the new pin. With no
   supplied generation the ordinary answer gives the first binding, not
   evidence of any prior. Never replay a lost mutation.
+- A registration that commits after its hook has gone was never shown (032-545).
+  The next hook of a shim that names no generation tells that saved record, as
+  history, on the same pin. It does not open again: on a large store the
+  second opening is late as well, and so is every one after it. This needs a slot
+  that never offered a report (`Authority::offered`), a complete record and an
+  age under 5 minutes. A prompt still resets first. After an offer the text may
+  have been seen, so open again as above.
 
 ## A read whose evidence moved (032-521)
 
@@ -53,7 +60,11 @@ not the hearing. Use one fresh 122 projection and confirmation, with the
 original guard for immediate silence only. Pi handed suppression, even
 without text, still votes. `Cleared` means observed absence, not acceptance.
 Independent missing sides have no patch. No report plus a missing side is a
-miss. The 110, 122 and 127 bounds and filesystem races still apply.
+miss, except in `Mode::Unanswered`: that read claims only what was recorded.
+The engine goes on publishing beside it, so its answer does not compare the
+evidence again. The marks hold the state that was shown, so a later change is
+still news. A silent settlement that finds a publication marks nothing and
+stays silent. The 110, 122 and 127 bounds and filesystem races still apply.
 
 `tests/service/boundary*` uses disposable writers and `Service::event`.
 Run `--lib service::faults::hooks_test::driver::boundary -- --include-ignored

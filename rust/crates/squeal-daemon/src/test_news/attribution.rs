@@ -1,6 +1,6 @@
 //! Delivery attribution (src/core/delivery/attribution.ts). Results are
 //! shared. Registration, failure and retry lookups have different keys.
-use super::{Budget, changes::Registration, rows::js};
+use super::{Budget, budget::Rows, changes::Registration, rows::js};
 use rusqlite::{Error, Result, Row, Transaction, params};
 use squeal_engine::outcomes::{Check, Provenance};
 use squeal_hooks::news::{
@@ -9,13 +9,38 @@ use squeal_hooks::news::{
 use squeal_json::{JsString, Value, parse};
 use squeal_states::model::{CheckId, Kind, TestFileRef};
 use squeal_text::js;
+use std::{cell::RefCell, collections::HashMap};
 
 fn json(r: &Row<'_>, i: usize) -> Result<Value> {
     parse(r.get_ref(i)?.as_str()?).map_err(|_| Error::InvalidQuery)
 }
 
+/// The root of a peer or the label of an import, read once and charged to each
+/// fact that names it: 45,000 of them on a large store.
+#[derive(Default)]
+pub(super) struct Origins(RefCell<HashMap<String, (Option<JsString>, Rows)>>);
+
+impl Origins {
+    fn text(
+        &self,
+        id: &str,
+        b: &mut Budget,
+        read: impl FnOnce(&mut Budget) -> Result<Option<JsString>>,
+    ) -> Result<Option<JsString>> {
+        let mut known = self.0.borrow_mut();
+        if let Some((text, rows)) = known.get(id) {
+            rows.replay(b)?;
+            return Ok(text.clone());
+        }
+        let (text, rows) = b.record(read)?;
+        known.insert(id.into(), (text.clone(), rows));
+        Ok(text)
+    }
+}
+
 pub(super) fn origin(
     tx: &Transaction<'_>,
+    origins: &Origins,
     r: &super::records::Fact,
     b: &mut Budget,
 ) -> Result<Origin> {
@@ -24,29 +49,32 @@ pub(super) fn origin(
     match r.origin.as_deref() {
         Some("inherited") => {
             let wt = wt.ok_or(Error::InvalidQuery)?;
-            let mut q = tx.prepare("SELECT root FROM worktrees WHERE id=?")?;
-            let mut rows = q.query([&wt])?;
-            let root = if let Some(row) = rows.next()? {
+            let root = origins.text(&wt, b, |b| {
+                let mut q = tx.prepare("SELECT root FROM worktrees WHERE id=?")?;
+                let mut rows = q.query([&wt])?;
+                let Some(row) = rows.next()? else {
+                    return Ok(None);
+                };
                 b.row(row)?;
-                js(row, 0)?
-            } else {
-                None
-            };
+                js(row, 0)
+            })?;
             Ok(Origin::Inherited {
                 worktree: wt.into(),
                 root,
                 commit,
             })
         }
-        None if let Some(id) = wt.as_deref().and_then(|w| w.strip_prefix("import:")) => {
-            let mut q = tx.prepare("SELECT header FROM imports WHERE id=?")?;
-            let mut rows = q.query([id])?;
-            let source = if let Some(row) = rows.next()? {
+        None if let Some(import) = wt.as_deref().filter(|w| w.starts_with("import:")) => {
+            let id = &import["import:".len()..];
+            let source = origins.text(import, b, |b| {
+                let mut q = tx.prepare("SELECT header FROM imports WHERE id=?")?;
+                let mut rows = q.query([id])?;
+                let Some(row) = rows.next()? else {
+                    return Ok(None);
+                };
                 b.row(row)?;
-                Some(label(&json(row, 0)?))
-            } else {
-                None
-            };
+                Ok(Some(label(&json(row, 0)?)))
+            })?;
             Ok(Origin::Imported {
                 id: id.into(),
                 source,

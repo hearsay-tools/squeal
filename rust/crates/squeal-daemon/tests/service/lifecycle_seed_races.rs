@@ -119,6 +119,73 @@ fn a_late_beat_seeds_grace_but_a_queued_change_rolls_back_the_whole_open() {
     }
 }
 
+/// 032-546: a session start got Busy, and with it no engine, when another
+/// worktree of the clone was starting or changing at that moment.
+#[test]
+fn a_start_waits_for_another_worktrees_start_and_change() {
+    let f = Fixture::new();
+    let s = &f.service;
+    let other = std::ffi::OsString::from("/another/worktree");
+    let after = |release: &(dyn Fn() + Sync), start: &dyn Fn()| {
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(100));
+                release();
+            });
+            start();
+        });
+    };
+    assert!(
+        s.registry
+            .lock()
+            .unwrap()
+            .reserve_start(&other, None)
+            .is_ok()
+    );
+    after(
+        &|| s.registry.lock().unwrap().release_starting(&other),
+        &|| assert!(matches!(seed(&f, false), Ok(LifecycleReply::Opened(_)))),
+    );
+    let register = || Request::Register {
+        settings: f.settings.clone(),
+        replace: None,
+    };
+    s.registry.lock().unwrap().begin_change(end()).unwrap();
+    after(&|| s.registry.lock().unwrap().release_change(), &|| {
+        assert!(s.dispatch(register(), end()).is_ok())
+    });
+    // One that never settles still answers within the caller's deadline.
+    s.registry.lock().unwrap().begin_change(end()).unwrap();
+    let by = Instant::now() + Duration::from_millis(100);
+    assert_eq!(s.dispatch(register(), by), Err(Refusal::Busy));
+    assert!(Instant::now() < by + Duration::from_secs(1));
+    s.registry.lock().unwrap().release_change();
+}
+
+/// 032-546: another worktree's start moves the mark of every binding while
+/// this one's Preflight reads. The first Conflict is not the answer.
+#[test]
+fn a_preflight_reads_again_after_another_worktrees_start() {
+    let f = Fixture::new();
+    let s = &f.service;
+    let preflight = || Request::Native {
+        settings: f.settings.clone(),
+        op: Operation::Preflight,
+        hook: prepare("main", None),
+    };
+    assert!(s.dispatch(preflight(), end()).is_ok());
+    let Some(hooks::Active::History(binding)) = s.registry.lock().unwrap().bindings().pop() else {
+        panic!("a preflight leaves its binding");
+    };
+    lifecycle::PIN_ENTER.set(Some(Box::new(move || {
+        binding
+            .changes
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
+    })));
+    assert!(s.dispatch(preflight(), end()).is_ok());
+    assert!(lifecycle::PIN_ENTER.take().is_none());
+}
+
 #[test]
 fn stop_arriving_during_peer_drain_prevents_the_seed_submission() {
     let f = Fixture::new();

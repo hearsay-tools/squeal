@@ -6,7 +6,7 @@
 // real registrations; the store-read proofs use the emulated Darwin census.
 // 032-449 adds real rollbacks past a checkout deleted while Git still lists
 // it; its census cases are in install-sh-unpruned-worktree.test.ts.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -158,6 +158,47 @@ function restored(f: ReturnType<typeof fixture>) {
   );
   expect(status.selection.result).toBe("pass");
 }
+
+// A hook or `squeal status` of a running session can still read the store when
+// its daemon has just stopped. The reader leaves 1 s after the daemon.
+it.skipIf(!existsSync(native))(
+  "waits for a reader that outlives the stopped daemon, then rolls back",
+  { timeout: 90000 },
+  () => {
+    const f = fixture();
+    f.run("--native", "--version", version, "--pi", "--yes");
+    f.at(f.main, f.squeal, "start");
+    const pid = f.listed("--rollback")[0]?.match(/PID (\d+):/)?.[1];
+    const ready = join(f.home, "reader-ready");
+    const reader = spawn(
+      process.execPath,
+      [
+        "-e",
+        `const db = new (require("node:sqlite").DatabaseSync)(process.argv[1], { readOnly: true });
+         db.exec("BEGIN");
+         db.prepare("SELECT count(*) FROM worktrees").get();
+         require("node:fs").writeFileSync(process.argv[3], "");
+         const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+         const alive = () => { try { return process.kill(Number(process.argv[2]), 0); } catch { return false; } };
+         for (const end = Date.now() + 60000; alive() && Date.now() < end; ) wait(20);
+         wait(1000);
+         db.close();`,
+        join(f.store, "store.sqlite"),
+        String(pid),
+        ready,
+      ],
+      { stdio: "ignore" },
+    );
+    try {
+      while (!existsSync(ready)) execFileSync("sleep", ["0.05"]);
+      f.run("--rollback", "--yes");
+    } finally {
+      reader.kill();
+    }
+    expect(statSync(join(f.store, "store.sqlite")).size).toBeGreaterThan(0);
+    restored(f);
+  },
+);
 
 // 032-449: after the native install, the clone daemon serves all three and
 // the sibling's checkout is deleted while Git still lists it (no prune).

@@ -141,6 +141,27 @@ fn named_wait_then_snapshot_and_stopped_store() {
     assert_eq!(old["selection"]["testFiles"][0]["verdict"], "pass");
 }
 
+// 032-546: a store with 815 imports of 2400 files kept this read busy for minutes.
+#[test]
+fn named_paths_read_no_import() {
+    let r = Repo::new();
+    let mut child = r.start();
+    r.status(&["--wait", "10000", "x.test.mjs"], 0);
+    r.stop();
+    assert!(child.wait().unwrap().success());
+    let db = rusqlite::Connection::open(r.root.join(".git/squeal/store.sqlite")).unwrap();
+    db.execute_batch(
+        r#"INSERT INTO imports VALUES ('i','{"squealVersion":"1","keyFormat":1,"commit":null,"dirty":false,"createdAt":1,"source":{"kind":"local"}}','h',1);
+        INSERT INTO import_files SELECT 'i',project,path,'k','e','c','o' FROM test_file_keys;"#,
+    )
+    .unwrap();
+    let full = r.status(&["--full", "x.test.mjs"], 3);
+    assert_eq!(full["imports"].as_array().unwrap().len(), 1);
+    let named = r.status(&["x.test.mjs"], 3);
+    assert_eq!(named["selection"]["testFiles"][0]["verdict"], "pass");
+    assert!(named.get("imports").is_none(), "{}", named["imports"]);
+}
+
 #[test]
 fn fresh_edit_and_focused_answers_are_not_file_verdicts() {
     let r = Repo::new();

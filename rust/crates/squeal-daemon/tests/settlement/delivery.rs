@@ -173,10 +173,7 @@ fn rejects_oversize_and_foreign_marks_before_issuing_an_id() {
     let r = Rig::new();
     let (p, c) = r.register("a");
     let (_, other) = r.register("b");
-    for (owner, n, expected) in [
-        (&other, 1, Error::Stale),
-        (&c, 2 * 1024 * 1024, Error::TooLarge),
-    ] {
+    for (owner, n, expected) in [(&other, 1, Error::Stale), (&c, 32 << 20, Error::TooLarge)] {
         let lease = r.book.reserve(&p, end()).unwrap();
         let mut effects = Bundle::new(&c);
         effects

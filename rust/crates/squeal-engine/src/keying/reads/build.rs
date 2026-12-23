@@ -5,6 +5,7 @@ pub(in crate::keying) fn build(
     plan: Plan<'_>,
     live: std::sync::Weak<()>,
     others: Option<&mut crate::keying::Others>,
+    names: &Names,
     memo: &mut Memo,
 ) -> io::Result<Index> {
     // Local completion supplies an empty map. A real remote selection
@@ -13,30 +14,41 @@ pub(in crate::keying) fn build(
     let mut next = Memo::default();
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
     let mut checked = BTreeSet::new();
-    for (name, project_plan) in plan.projects {
-        let inputs = Inputs { ledger, listing };
+    let mut unproved = names.marks();
+    for (name, mut project_plan) in plan.projects {
+        let inputs = Inputs {
+            ledger,
+            listing,
+            names,
+            facts: names.each(),
+        };
         let source = DiskInstall::new(listing.root())?;
         // 52 drops old members at scope boundaries. That is not proof of
         // absence for a path still named by a closure. Check once per id.
-        for p in project_plan
-            .inputs()
-            .filter(|p| *p != ".git" && !p.ends_with('/'))
-        {
-            let id = inputs.id(p)?;
-            if ledger.hash(id) == Content::Absent
-                && checked.insert(id)
-                && source.modified(p)?.is_some()
-                && !source.is_directory(p)?
-            {
-                return Err(invalid(format!("unproved absence of {p}")));
+        for name in project_plan.inputs(names) {
+            let p = names.text(name);
+            if p == ".git" {
+                continue;
+            }
+            let known = if p.ends_with('/') {
+                inputs.unlisted(p) || listing.hash(ledger, p).is_some()
+            } else {
+                let id = inputs.id(p)?;
+                ledger.hash(id) != Content::Absent || !checked.insert(id) || !source.holds(p)?
+            };
+            if !known {
+                unproved.insert(name);
             }
         }
+        project_plan.withhold(ledger, names, &unproved)?;
         let Project {
             source: host,
             producer,
             runner,
             files,
             locks,
+            imports,
+            ..
         } = project_plan;
         let (installed, note, patches, mut keys) =
             if let Some(hash) = &producer.identity.native_install {
@@ -63,7 +75,7 @@ pub(in crate::keying) fn build(
         )
         .map_err(io::Error::other)?;
         let mut hashes = HashMap::new();
-        let imports = inputs.imports(&source, &host.imports, &mut hashes)?;
+        inputs.imports(&source, &host.imports, &imports, &mut hashes)?;
         let roots = host
             .roots
             .as_ref()

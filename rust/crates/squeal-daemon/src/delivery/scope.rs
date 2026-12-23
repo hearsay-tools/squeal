@@ -27,12 +27,16 @@ pub(super) fn file(check: &CheckId) -> Result<TestFileRef> {
 pub(super) enum Scope {
     All,
     Peek,
+    /// Read beside an engine that did not answer in time. A recorded pass may
+    /// be older than the last edit, so only failures are told (032-545).
+    Failures,
     Waiter(stop::Idle, Vec<(J, Option<J>)>),
 }
 impl Scope {
     pub(super) fn capture(
         tx: &Transaction<'_>,
         req: &Request<'_>,
+        ext: &External,
         fresh: Option<&Evidence>,
         read: &test_news::Read,
     ) -> Result<Self> {
@@ -80,6 +84,7 @@ impl Scope {
                 };
                 Self::Waiter(settlement::idle(&idle).map_err(invalid)?, keys)
             }
+            Event::Tool | Event::Prompt if ext.unanswered => Self::Failures,
             _ => Self::All,
         })
     }
@@ -87,6 +92,13 @@ impl Scope {
         match self {
             Self::All => news::plan(snapshot, None),
             Self::Peek => news::plan(snapshot, Some(&|e| e.kind == Kind::PassToFail)),
+            Self::Failures => news::plan(
+                snapshot,
+                Some(&|e| {
+                    e.state
+                        .is_some_and(|s| s.seen.outcome == news::Outcome::Fail)
+                }),
+            ),
             Self::Waiter(idle, keys) => {
                 let files = keys
                     .iter()

@@ -1,6 +1,6 @@
 //! One coverage step over current closure inputs. Compute all joins before the
 //! atomic state/evidence/summary update. No database lock surrounds a caller.
-use super::{Batch, Loader, Snapshot, judge::judge, seed::seed};
+use super::{Batch, Loader, Snapshot, judge::judge, loaders::Indexed, seed::seed};
 use crate::store::{COVERAGE_RECORD_VERSION, CoverageRecord, Measure, Store};
 use rusqlite::Result;
 use squeal_json::{JsString, Object, Value, object, parse, to_string};
@@ -124,13 +124,14 @@ impl Snapshot<'_> {
             files.push((input, count));
         }
         batch.stage_seeds(&mut seeds);
-        let records = plan
+        let records: HashMap<_, _> = plan
             .records
             .into_iter()
             .filter_map(|(key, record)| {
                 Some((key, CoverageRecord::decode(&record.assemble(&self.parts))?))
             })
             .collect();
+        let records = records.iter().map(|(&k, r)| (k, Indexed::new(r))).collect();
         let mut next = Object::new();
         let mut quiet = Vec::new();
         let brought = brought(&plan.pulled, &summary);

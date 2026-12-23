@@ -42,10 +42,11 @@ fn store(owner: &Owner, row: Failed, revision: Option<i64>) -> io::Result<()> {
     Ok(())
 }
 
-/// Settings that configure no runner stop the owner before it has an engine.
-/// The next inventory of this worktree clears the record.
-pub(in crate::registration) fn record_unstarted(owner: &Owner, e: &io::Error) -> io::Result<()> {
-    Failed::unstarted(e).map_or(Ok(()), |row| store(owner, row, None))
+/// Why this owner ended without an engine or with a broken one (032-546). The
+/// next hook starts another, which can fail the same way, so status names the
+/// reason until an inventory of this worktree clears the record.
+pub(in crate::registration) fn record_ended(owner: &Owner, e: &io::Error) -> io::Result<()> {
+    store(owner, Failed::ended(e), None)
 }
 
 impl Driver {

@@ -27,6 +27,8 @@ Release the lifetime guard only afterwards. Shutdown bounds are the queue
 capacity, SQLite retry bound and time for each trusted job. No deadline can
 safely detach an active SQLite writer. Local filesystem stalls, hung callbacks
 and process abort are outside this bound.
+`Writer::beats()` moves when a job gets the store and every 1000 steps of a statement,
+so a waiter can tell slow work from no work. It says nothing during a COMMIT.
 
 ## Journal (67, 68)
 
@@ -66,6 +68,9 @@ and process abort are outside this bound.
   outside the transaction. Seventh busy returns `WouldBlock`. No internal
   replay of the closure. SQLite busy timeout is zero. Failed jobs discard
   the connection. The next job reopens and validates or fails before apply.
+- `ticket.settle(deadline)` returns `None` when the write had not begun by then:
+  it is withdrawn and never runs. A write that has begun is waited for up to
+  30 s more. Prefer it to `wait_until` where a hook's deadline ends the wait.
 - `Ambiguous(error)` means rollback was not proven or the reply was lost.
   Never replay. Dropping a ticket does not cancel the accepted write. On
   ambiguity, abandoned reply or failed ack, retire and reseed as below.
@@ -108,7 +113,8 @@ execution or queue time. Both totals are `Duration`. `closed` means intake
 stopped, not necessarily drained.
 
 After one second empty, attempt `wal_checkpoint(TRUNCATE)` without waiting
-for readers, then `shrink_memory`. `shrinks` counts successful maintenance
+for readers, then `shrink_memory`. That ends the epoch, so Main waits 30 s
+while it keeps a hook's read (032-549). `shrinks` counts successful maintenance
 cycles, `checkpoint_busy` counts reader/lock deferrals and `maintenance_errors`
 counts errors. `idle` marks a parked writer after that pass, including if
 no connection remains. A submission resets it. For allocator purge, observe

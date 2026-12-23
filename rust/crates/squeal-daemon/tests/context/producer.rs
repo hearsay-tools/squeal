@@ -124,6 +124,10 @@ fn no_lookalikes_or_partial_evidence() {
         "UPDATE results SET key='other'",
         "DELETE FROM results",
         "DELETE FROM meta WHERE key LIKE 'dev.results.%'",
+        "DELETE FROM runs",
+        "UPDATE known_states SET origin_kind='inherited',origin_worktree='other'",
+        "DELETE FROM known_states WHERE outcome='pass'",
+        "UPDATE meta SET value='broken' WHERE key LIKE 'dev.results.%'",
     ] {
         let seed = changed(&mut db, &ext, sql).unwrap();
         let f = &seed.known[0];
@@ -132,15 +136,8 @@ fn no_lookalikes_or_partial_evidence() {
             "{sql}"
         );
     }
-    for sql in [
-        r#"INSERT OR REPLACE INTO meta SELECT 'failure-keys:'||id,'{"test\u0000p\u0000x.js\u0000case":"different"}' FROM worktrees"#,
-        "DELETE FROM runs",
-        "DELETE FROM known_states WHERE outcome='pass'",
-        "UPDATE meta SET value='broken' WHERE key LIKE 'dev.results.%'",
-        "UPDATE known_states SET origin_kind='inherited',origin_worktree='other'",
-    ] {
-        assert!(changed(&mut db, &ext, sql).is_err(), "{sql}");
-    }
+    let sql = r#"INSERT OR REPLACE INTO meta SELECT 'failure-keys:'||id,'{"test\u0000p\u0000x.js\u0000case":"different"}' FROM worktrees"#;
+    assert!(changed(&mut db, &ext, sql).is_err());
 }
 
 #[test]

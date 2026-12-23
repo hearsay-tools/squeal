@@ -157,14 +157,16 @@ not the service, process, suspension or full event sequence.
 ## Limits and failure handling
 
 - One held bundle per consumer, 256 consumers per registration. Reject over
-  2 MiB of admission units or slot JSON nesting over 32. Charge by reference
+  32 MiB of admission units or slot JSON nesting over 32. A complete first
+  read holds one new pass, not all of them. Charge by reference
   for retained identities, views including implied passes, update and patch
   vectors, fingerprints, slot values and both side records. This is not an
   RSS cap or a bound on upstream reads. Bound inputs and reply bytes there.
 - A writer in flight excludes new submissions for that consumer. Cancellation
   still works. A checked-out claim or defer losing to a write ends with Busy.
-  No gate held during ticket waits. After accepted enqueue, timeout or lost
-  completion means `Ambiguous`, not cancellation. The slot stays quarantined
+  No gate held during ticket waits. A write that has not begun at the
+  deadline is withdrawn: `Expired`, nothing stored, the slot is free. After it has
+  begun, a lost completion or none for 30 s means `Ambiguous`, not cancellation. The slot stays quarantined
   even past expiry. Under lifecycle exclusion revoke the pin, drain **outside
   locks**, reread durable state before enrollment. For retirement use `retire`
   then `fence` on all three FIFOs. Failed fence forbids replacement.

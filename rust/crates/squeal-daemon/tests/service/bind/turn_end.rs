@@ -88,7 +88,8 @@ impl Js {
         let sql = sql.replace("@id", &id);
         let mut ticket = self.f.service.writers[0]
             .submit(Job::new("js", Priority::Edit, move |tx| {
-                tx.execute_batch(&sql)
+                tx.execute_batch(&sql)?;
+                crate::prove::prove(tx, &id)
             }))
             .unwrap();
         repo::wait(|| match ticket.poll() {

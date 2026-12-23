@@ -193,7 +193,7 @@ fn retirement_after_code_enqueue_fences_code_and_prevents_lint() {
 }
 
 #[test]
-fn lost_main_ticket_quarantines_even_past_expiry_until_revocation_and_drain() {
+fn a_vote_withdrawn_at_its_deadline_pays_nothing_later_and_frees_the_slot() {
     let r = Rig::new();
     let (pin, c) = r.register("A");
     let release = pause(&r, StoreKind::Main);
@@ -206,40 +206,18 @@ fn lost_main_ticket_quarantines_even_past_expiry_until_revocation_and_drain() {
         .unwrap();
     assert!(matches!(
         r.book.verdict(&pin, &id, true, 10, end()),
-        Err(Error::Ambiguous)
+        Err(Error::Expired)
     ));
-    assert_eq!(r.times("A"), (1, None));
-    assert!(matches!(
-        r.book.reserve(&pin, end()),
-        Err(receipts::Error::Busy)
-    ));
-    assert!(matches!(
-        r.book
-            .immediate(&pin, &c, Action::Prompt, end(), |_| Ok(true)),
-        Err(Error::Busy)
-    ));
-    assert!(matches!(
-        r.book.verdict(&pin, &id, true, 11, end()),
-        Err(Error::Busy)
-    ));
-    r.book.revoke(&pin).unwrap();
     release.send(()).unwrap();
     r.book.drain().unwrap();
-    assert_eq!(r.times("A"), (10, Some(10)));
-    let p = r
-        .book
-        .enroll(Hook {
-            harness: Harness::ClaudeCode,
-            session: "A".into(),
-            agent: "main".into(),
-            action: c.generation().clone(),
-        })
-        .unwrap();
+    assert_eq!(r.times("A"), (1, None));
     assert!(matches!(
-        r.book.verdict(&p, &id, true, 12, end()),
+        r.book.verdict(&pin, &id, true, 11, end()),
         Err(Error::Stale)
     ));
-    r.book.reserve(&p, end()).unwrap();
+    r.book
+        .immediate(&pin, &c, Action::Prompt, end(), |_| Ok(true))
+        .unwrap();
 }
 
 #[test]

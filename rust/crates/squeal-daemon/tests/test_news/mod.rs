@@ -126,6 +126,8 @@ fn inherited_baseline_reads_registration_key_closure_frame_and_history() {
             fingerprint='B',summary='timed out in 10ms',location_path='src',location_line=1,location_column=2;
         INSERT INTO meta VALUES('failure-keys:root','{"test\u0000app\u0000x\u00001":"K"}');
         INSERT INTO meta VALUES('state.baseline-findings.root','{"checkpointId":"id","entries":["test\u0000app\u0000x\u00001\u0000B"]}');"#)?;
+        crate::prove::prove_by(tx, "root", "peer")?;
+        tx.execute("UPDATE results SET run_id='proof' WHERE key='K'", [])?;
         let read = test_news::read(tx, &c, 3, None)?;
         let roots = news::TempRoots::new(&["/tmp"]);
         let p = news::plan(&read.snapshot(&roots), None);
@@ -161,14 +163,14 @@ fn overflow_and_missing_identity_never_retire_a_failure() {
         let c = register(tx, "s")?;
         tx.execute("DELETE FROM known_states", [])?;
         tx.execute_batch(
-            "WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<8192)
+            "WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<32768)
             INSERT INTO test_file_keys SELECT 'root','p',cast(i AS TEXT),NULL,1,NULL FROM n;",
         )?;
         assert!(test_news::read(tx, &c, 2, None).is_err());
-        tx.execute("DELETE FROM test_file_keys WHERE path='8192'", [])?;
+        tx.execute("DELETE FROM test_file_keys WHERE path='32768'", [])?;
         assert!(test_news::read(tx, &c, 2, None).is_ok());
         tx.execute(
-            "INSERT INTO meta VALUES('retries',printf('%*s',8388609,'[]'))",
+            "INSERT INTO meta VALUES('retries',printf('%*s',134217729,'[]'))",
             [],
         )?;
         assert!(test_news::read(tx, &c, 2, None).is_err());

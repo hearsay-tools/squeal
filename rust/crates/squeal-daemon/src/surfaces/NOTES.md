@@ -125,7 +125,7 @@ absence. Do not replace an earlier 172 check with this one.
 Planning takes separate Main, Code and Lint snapshots. Disabled sides are
 not opened. An empty producer is progress, not absence of the side store.
 A damaged/unavailable enabled side refuses. Each side caps producer rows
-and prior views separately at 16,384 each, with 8 MiB of text per read
+and prior views separately at 262,144 each, with 128 MiB of text per read
 including metadata. These limit copied input, not SQLite aggregate work,
 JSON expansion, RSS or stalls. The two typed lines together must encode in
 64 KiB. Command, identity and runner-name inputs are separately bounded.

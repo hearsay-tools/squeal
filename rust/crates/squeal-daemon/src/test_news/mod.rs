@@ -175,7 +175,11 @@ impl Read {
         self.rows
             .stored
             .iter()
-            .copied()
+            .zip(&self.rows.states)
+            .map(|(c, s)| match c {
+                None if s.evidence.unproved => Some(RecordedClass::Unknown),
+                c => *c,
+            })
             .collect::<Option<_>>()
             .ok_or(Error::InvalidQuery)
     }
@@ -216,7 +220,8 @@ impl Read {
                 .ok_or(Error::InvalidQuery)?;
             let state = &self.rows.states[member.state.ok_or(Error::InvalidQuery)?];
             let id = member.id;
-            if v.told_at != self.at || state.seen != v.seen || !used.insert(id) {
+            let unknown = state.evidence.unproved && v.seen.outcome == news::Outcome::Unknown;
+            if v.told_at != self.at || (state.seen != v.seen && !unknown) || !used.insert(id) {
                 return Err(Error::InvalidQuery);
             }
             let fingerprint = v
@@ -254,7 +259,8 @@ impl Read {
                 return Err(Error::InvalidQuery);
             }
             // H elides new passes under the mark. View::commit_complete needs
-            // them as input and compresses against the captured high mark.
+            // one as input and compresses against the captured high mark. The
+            // rest would only be held with the answer: 46,000 on a first read.
             let before = updates.len();
             for s in &self.rows.states {
                 let id = self.rows.ids[&identity(&s.check)].id;
@@ -262,14 +268,17 @@ impl Read {
                     if s.seen.outcome != news::Outcome::Pass {
                         return Err(Error::InvalidQuery);
                     }
-                    updates.push((
-                        id,
-                        Some(Entry {
-                            outcome: Outcome::Pass,
-                            fingerprint: None,
-                            told_at: self.at,
-                        }),
-                    ));
+                    if updates.len() == before {
+                        let told_at = self.at;
+                        updates.push((
+                            id,
+                            Some(Entry {
+                                outcome: Outcome::Pass,
+                                fingerprint: None,
+                                told_at,
+                            }),
+                        ));
+                    }
                 }
             }
             if updates.len() == before {

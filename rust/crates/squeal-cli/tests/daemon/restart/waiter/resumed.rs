@@ -195,7 +195,9 @@ fn a_prompt_during_the_restart_ends_the_old_waiter_and_the_next_stop_wakes() {
             let before = turn(&idle.repo, &idle.key).0;
             start(&idle.repo);
             prompt(&idle.repo);
-            assert_eq!(turn(&idle.repo, &idle.key).0.turn, before.turn + 1);
+            // One step for the prompt and, once the hook has answered it, one
+            // for the end of the idle turn. A refused prompt has only the first.
+            assert!(turn(&idle.repo, &idle.key).0.turn > before.turn);
             idle.rerun();
             if !overlap {
                 quiet(finish(&mut idle.waiter));

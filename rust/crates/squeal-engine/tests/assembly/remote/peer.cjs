@@ -90,6 +90,8 @@ function fail(id) {
 function closure(testFile, reply) {
   const walk = { testFile, paths: [testFile.path, ...(config.closure ?? [])] };
   if (config.imports) walk.imports = [];
+  // 032-548: `hold-<path>` holds this file's walk until it goes.
+  if (fs.existsSync(`hold-${testFile.path}`)) return setTimeout(closure, 5, testFile, reply);
   if (config.slowMs) setTimeout(reply, config.slowMs, walk);
   else reply(walk);
 }

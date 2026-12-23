@@ -39,7 +39,7 @@ pub struct ModuleGlobs {
     pub recursive: Vec<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Affected {
     pub direct: Vec<TestFileRef>,
     pub transitive: Vec<TestFileRef>,

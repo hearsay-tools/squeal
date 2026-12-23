@@ -121,6 +121,7 @@ impl WorktreeEngine {
             if self.can_regrow_routed() {
                 self.regrow();
             } else {
+                self.relist_run();
                 self.state = State::Dirty;
                 self.watch.request_reconcile();
             }
@@ -232,8 +233,8 @@ impl WorktreeEngine {
                 };
                 let listing = self.config.vitest_instance(&self.reg, f.part, fast)?;
                 // The running pass keeps its session (including pending
-                // events and cancellation receipts) through result ack.
-                self.cache.remove(&f.part);
+                // events and cancellation receipts) through result ack. The
+                // walks are the files', whichever session read them.
                 f.owned = Some(std::mem::replace(&mut self.hosts[f.part], listing));
                 f.detached = true;
             }

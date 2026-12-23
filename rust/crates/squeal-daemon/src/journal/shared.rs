@@ -8,6 +8,19 @@ use squeal_store::repos::TestFileRef;
 
 const GET: &str = "SELECT value FROM meta WHERE key=?";
 
+/// Reach keys by the (worktree_id, project) prefix. The directory also keeps
+/// thousands of roots with nothing to take (032-546): step through the first
+/// column of both primary keys to the few others.
+const PEERS: &str = "WITH RECURSIVE
+    k(w) AS (SELECT min(worktree_id) FROM test_file_keys UNION ALL
+        SELECT (SELECT min(worktree_id) FROM test_file_keys WHERE worktree_id>w)
+        FROM k WHERE w IS NOT NULL),
+    s(w) AS (SELECT min(worktree_id) FROM known_states UNION ALL
+        SELECT (SELECT min(worktree_id) FROM known_states WHERE worktree_id>w)
+        FROM s WHERE w IS NOT NULL)
+    SELECT worktree_id,project FROM worktree_environment_hashes
+    WHERE worktree_id<>? AND worktree_id IN (SELECT w FROM k UNION SELECT w FROM s)";
+
 fn remember(put: &mut Statement<'_>, key: String, stamp: u64) -> Result<()> {
     put.execute([key, stamp.to_string()])?;
     Ok(())
@@ -120,11 +133,7 @@ pub(super) fn publish(
                 growth.after,
             )?;
         }
-        // Scan only the compact root/project directory, once per growing
-        // transaction. Reach keys by the (worktree_id, project) prefix.
-        let mut stmt = tx.prepare(
-            "SELECT worktree_id,project FROM worktree_environment_hashes WHERE worktree_id<>?",
-        )?;
+        let mut stmt = tx.prepare(PEERS)?;
         let mut rows = stmt.query([id])?;
         while let Some(row) = rows.next()? {
             let project = row.get_ref(1)?.as_str()?;

@@ -204,6 +204,27 @@ fn a_competing_registration_under_the_reservation_is_busy() {
     assert_eq!(f.roots().len(), 1);
 }
 
+/// Two worktrees start at once: while the other one's lifecycle change holds
+/// the clone, this intent waits. Its hook is gone, so nobody asks again.
+#[test]
+fn an_intent_waits_for_another_worktrees_change() {
+    let f = Fixture::new();
+    let registry = &f.service.registry;
+    let outcome = std::thread::scope(|scope| {
+        f.start(|cut| {
+            if cut == Cut::Permitted {
+                registry.lock().unwrap().begin_change(end()).unwrap();
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(100));
+                    registry.lock().unwrap().release_change();
+                });
+            }
+        })
+    });
+    assert_eq!(outcome, Ok(Started::Registered));
+    assert_eq!(f.roots().len(), 1);
+}
+
 /// The intent's lifetime runs out between permission and effect.
 #[test]
 fn an_intent_expiring_under_the_reservation_starts_nothing() {

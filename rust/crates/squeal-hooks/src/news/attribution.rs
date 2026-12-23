@@ -94,6 +94,9 @@ pub struct Evidence {
     /// Newest first across all worktrees, as in listForCheck.
     pub recent: Vec<RecentResult>,
     pub worktree: JsString,
+    /// The stored result has no matching proof: another version wrote it, or
+    /// it is damaged. Neither news nor an answer to earlier news until a run.
+    pub unproved: bool,
     /// Runner recorded for this project in this worktree.
     pub runner: Option<String>,
 }

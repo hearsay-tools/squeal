@@ -69,6 +69,8 @@ impl Fixture {
         });
         drop(self.service.writers[0].submit(job).unwrap());
         start.recv_timeout(Duration::from_secs(5)).unwrap();
+        // What this thread sends next loses its reply, not its place.
+        crate::writer::ANSWER_BY.set(Duration::ZERO);
         tx
     }
     fn drain(&self) {

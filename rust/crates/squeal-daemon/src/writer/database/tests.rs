@@ -176,16 +176,13 @@ fn snapshot_and_news_timings() -> Result<()> {
 }
 
 #[test]
-fn orphan_witness_is_not_a_retirement() -> Result<()> {
+fn orphan_witness_is_a_change_not_damage() -> Result<()> {
     let (_tmp, _scratch, mut db) = fixture();
     let tx = db.transaction()?;
     let pin = seed(&tx, "root", &["x".into()], false)?;
     let read = test_news::read(&tx, &pin, 0, None)?;
     tx.execute("DELETE FROM test_file_keys", [])?;
-    assert!(matches!(
-        read.guard().revalidate(&tx),
-        Err(Error::InvalidQuery)
-    ));
+    assert!(!read.guard().revalidate(&tx)?);
     Ok(())
 }
 
@@ -254,34 +251,40 @@ fn revalidation_matches_history() -> Result<()> {
         assert_eq!(guard.revalidate(&tx), full);
     };
     parity(Ok(true));
+    // Left behind for a file that is not recorded: it says nothing.
+    for sql in [
+        r#"INSERT INTO meta VALUES('dev.results.["root","app","extra"]','bad')"#,
+        r#"INSERT INTO meta VALUES('dev.results.["root",not-json','bad')"#,
+    ] {
+        tx.execute_batch("SAVEPOINT orphan")?;
+        assert!(tx.execute(sql, [])? > 0);
+        parity(Ok(true));
+        tx.execute_batch("ROLLBACK TO orphan; RELEASE orphan")?;
+    }
     for sql in [
         "UPDATE test_file_keys SET key=NULL",
         "UPDATE known_states SET validity='stale'",
         "UPDATE results SET run_id='other' WHERE outcome='fail'",
         "DELETE FROM meta WHERE key LIKE 'dev.results.%'",
         "DELETE FROM consumer_views",
+        // Rows without their proof are unverified, not a reason to refuse.
+        "UPDATE checks SET full_name='changed' WHERE kind='test'",
+        "UPDATE known_states SET fingerprint='changed'",
+        "DELETE FROM runs",
+        "DELETE FROM known_states WHERE outcome='fail'",
+        "UPDATE meta SET value='broken' WHERE key LIKE 'dev.results.%'",
+        "DELETE FROM test_file_keys",
     ] {
         tx.execute_batch("SAVEPOINT movement")?;
         assert!(tx.execute(sql, [])? > 0);
         parity(Ok(false));
         tx.execute_batch("ROLLBACK TO movement; RELEASE movement")?;
     }
-    for sql in [
-        "UPDATE checks SET full_name='changed' WHERE kind='test'",
-        "UPDATE known_states SET fingerprint='changed'",
-        "DELETE FROM runs",
-        "DELETE FROM known_states WHERE outcome='fail'",
-        "UPDATE meta SET value='broken' WHERE key LIKE 'dev.results.%'",
-        r#"INSERT INTO meta VALUES('dev.results.["root","app","extra"]','bad')"#,
-        r#"INSERT INTO meta VALUES('dev.results.["root",not-json','bad')"#,
-        "DELETE FROM test_file_keys",
-        "UPDATE failure_texts SET errors=printf('%*s', 4300000, '[]')",
-    ] {
-        tx.execute_batch("SAVEPOINT damage")?;
-        assert!(tx.execute(sql, [])? > 0);
-        parity(Err(Error::InvalidQuery));
-        tx.execute_batch("ROLLBACK TO damage; RELEASE damage")?;
-    }
+    let sql = "UPDATE failure_texts SET errors=printf('%*s', 70000000, '[]')";
+    tx.execute_batch("SAVEPOINT damage")?;
+    assert!(tx.execute(sql, [])? > 0);
+    parity(Err(Error::InvalidQuery));
+    tx.execute_batch("ROLLBACK TO damage; RELEASE damage")?;
     tx.execute_batch("SAVEPOINT missing; DROP TABLE runs")?;
     assert!(matches!(
         guard.revalidate(&tx),

@@ -14,6 +14,13 @@
    same transaction. Include 62's exact inputs. The current project runner
    is `environments.descriptor.runnerName` via `worktree_environment_hashes`,
    not historical run provenance. No result or revision is written here.
+   The journal runs it as a chain of short jobs (032-546), because a large
+   repository has 80 MB of lists: `prepare` stores lists and walks ahead, for
+   about 100 ms of files each. `replace_tracked` is the one transaction that
+   makes the inventory current. It checks each row again, so it repairs what
+   a peer pruned in between. `sweep` then prunes in jobs of its own. Lists of
+   an early part have no real producer (`updated_by`), so no reader trusts
+   them. A stop between parts leaves the last inventory current.
 3. `let growth = delta.merge(tx)?;` once in that transaction, or in the
    result transaction beside 64. On **any** error roll back the whole batch.
    Retry unchanged only after proven rollback. The payload has no cached
@@ -40,8 +47,9 @@ shared writers use this protocol. It is not a general SQLite change marker.
 - Use 73's keyed `closure_paths` in order, not stability inputs. Resolve
   checked local path ids on the issuing ledger, one file at a time. Pending
   data owns encoded lists, descriptors, compressed imports and additions, not
-  scans. No persistent JSON equality cache. Merge decodes one touched meta
-  family at a time; full load costs the size of the shared evidence. No new
+  scans. No persistent JSON equality cache. Merge decodes only the
+  entries that a run names, and copies the rest of the text (`splice.rs`,
+  032-546: one project had 41 MB, decoded under the main lock); full load costs the size of the shared evidence. No new
   waits, queues, retry loops or size policy beyond engine and SQLite limits.
 - TS `keys/runtime-files.ts` tracks unmade `createdByRun` inputs separately
   from the content key. `scheduler/runtime-moved.ts` rejects a run ending
@@ -98,3 +106,37 @@ shared writers use this protocol. It is not a general SQLite change marker.
 - Keep changed revision, timestamp, producer, walk and validity writes even
   for identical paths. They are observable. The existing conditional updates
   skip identical rows. `tests/scale` checks whole-table replay and damage.
+
+## Why a partly published listing never looks complete (032-546)
+
+Readers, this daemon and stable's alike, take a worktree's listing from its
+key rows (`test_file_keys`), its environment pointers and its publication
+stamps. An early part writes none of them. It writes only shared rows:
+
+- **Walks** are found by the key and walk hash that a key row names. A row
+  that no key names is not reachable, and equal hashes mean equal content.
+- **Lists** (`test_files`) are trusted only when the producer in `updated_by`
+  has a key row equal to the reader's key. An early part writes a producer
+  of dashes, which is no worktree id and has no key row. If the row had a
+  real producer before, a peer with that older key loses proof for this file
+  until a later publication. It never gains any.
+
+So stable that reads or writes the store between two parts sees the previous
+listing, or none for a new worktree. A daemon that dies there leaves the same
+state: unreachable rows, that a next publication reuses or a sweep prunes.
+The last transaction does not rely on the parts. It checks or writes every
+row again and installs keys, pointers and states together or not at all. The
+whole chain publishes one captured inventory. An edit in between waits in the
+engine and is published next, as one that came during a single transaction.
+
+## Which text a merge may copy (`splice.rs`, 032-546)
+
+Only the three families with any path as a name (`observed.`,
+`observedDirect.`, `observedModules.`), and only text as JSON.stringify and
+`Family::encode` write it: one object, no white space, names in strictly
+ascending UTF-16 order, each value an array of strings, no `\u` escape and no
+raw control character. Strict order also proves that no name is there twice.
+The whole text is scanned to its last byte before anything is copied. Every
+other text gives `None`, and the merge decodes all of it as before, which
+accepts it or refuses the whole merge. Nothing is guessed or dropped. The
+values of the entries that a run names always go through `Family::decode`.

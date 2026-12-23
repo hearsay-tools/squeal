@@ -1,6 +1,7 @@
 //! Content keys from an acknowledged worktree and a complete host observation.
 mod identity;
 mod index;
+mod names;
 mod observed;
 mod plan;
 mod policy;
@@ -12,7 +13,7 @@ use crate::{
     revision::{Content, Ledger},
 };
 pub use identity::{Identity, Producer, ci_mode};
-pub use index::{FileKey, Impact, Imports, Index, ProjectKey};
+pub use index::{FileKey, Impact, Imports, Index, Pack, Packed, ProjectKey};
 pub use observed::GlobListings;
 use observed::Observed;
 use plan::Plan;
@@ -49,6 +50,8 @@ pub struct Keying {
     /// Every listing `waiting` asked for is one that only a run has read.
     read_only: bool,
     observed: Observed,
+    names: names::Names,
+    selection: policy::Selection,
 }
 
 fn invalid(reason: impl Into<String>) -> io::Error {
@@ -141,20 +144,25 @@ impl Keying {
         if ledger.head().is_none() || self.waiting == Some(ledger.epoch()) {
             return Ok(None);
         }
-        let plan = Plan::new(ledger, listing, read, &mut self.observed)?;
+        let plan = Plan::new(
+            ledger,
+            listing,
+            read,
+            &mut self.observed,
+            &mut self.names,
+            &mut self.selection,
+        )?;
         let mut extras = BTreeSet::new();
         let mut unobserved = false;
         let mut read_only = true;
         let declared = plan.policy.members(ledger)?;
-        for name in plan.inputs() {
-            if name != ".git" && name.split('/').any(|p| p == ".git") {
-                return Err(invalid(format!("unsupported git metadata path {name}")));
-            }
-            if name.ends_with('/') {
+        for input in plan.inputs(&self.names) {
+            let name = self.names.text(input);
+            if self.names.listing(input) {
                 // What a tree reaches is observed as long as it is there.
                 if !listing.followed(ledger, name) && listing.name(ledger, name)? {
                     unobserved = true;
-                    read_only &= !plan.named.contains(name);
+                    read_only &= !plan.named.contains(input);
                 }
             } else if name != ".git" {
                 extras.insert(ledger.intern(name.as_bytes())?);
@@ -183,6 +191,7 @@ impl Keying {
             plan,
             Arc::downgrade(&self.live),
             others,
+            &self.names,
             &mut self.memo,
         )
         .map(Some)

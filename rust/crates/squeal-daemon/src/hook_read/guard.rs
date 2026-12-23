@@ -167,10 +167,17 @@ impl Step<'_> {
                     moved = Some(Movement::Inspection);
                 }
             }
-            Mode::History(_) | Mode::RecordedStop(_) => check_policy(root, g.external.policy())?,
+            Mode::History(_) | Mode::Unanswered(_) | Mode::RecordedStop(_) => {
+                check_policy(root, g.external.policy())?
+            }
         }
         let valid = writer::snapshot(self.scratch, StoreKind::Main, |tx| {
-            let valid = g.revalidate(tx)?;
+            // The engine goes on publishing beside this read, which claims no
+            // more than what was recorded at its revision (032-545).
+            let valid = match self.mode {
+                Mode::Unanswered(_) => g.pin.current(tx)?,
+                _ => g.revalidate(tx)?,
+            };
             if !valid && !g.pin.current(tx)? {
                 return Err(rusqlite::Error::QueryReturnedNoRows);
             }

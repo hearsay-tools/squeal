@@ -132,11 +132,7 @@ pub fn status_text_with_heartbeat(
     t: &TextRequest<'_>,
     heartbeat: Option<i64>,
 ) -> Result<(String, bool), text::FormatError> {
-    let imports = if t.full {
-        ImportsDetail::All
-    } else {
-        ImportsDetail::Newest
-    };
+    let imports = ImportsDetail::of(t.full, false);
     let (result, available) = read_from(request, imports, Source::Live(heartbeat));
     let body = render_text(request, t, &result, available, true)?;
     Ok((body, available))

@@ -69,7 +69,8 @@ The clone has **one** lifecycle owner, not one per root or per request.
    After a successful guarded debt clear in 103's transaction, call both
    `context::forget(tx, &pin)?` and `lifecycle::forget_lines(tx, &pin)?`.
    Retirement/replacement already does both. No schema or wire change.
-4. **Later** owed prompt/tool: `owner.open` with `Open::Repeat(&pin)`.
+4. **Later** owed prompt/tool after an offer: `owner.open` with
+   `Open::Repeat(&pin)`.
    `None` means no debt. A stale input conflicts. Success gives a **new**
    generation, same primer bit and fresh seed. Never redirect the earlier
    token or silently substitute the new generation in a guarded reply.
@@ -118,7 +119,8 @@ cleanup still attempts the other side and other departures within budget.
 An incomplete seed can leave a main generation and debt, but no complete side
 record. Never infer success, retry an ambiguous submission, or admit a pin
 on that basis. Restore under exclusion from durable state or leave unavailable.
-A lost or still pending writer ticket at deadline closes lifecycle admission
+A write still queued at the deadline is withdrawn. A lost writer ticket, or one
+without an answer 30 s after its deadline, closes lifecycle admission
 until owner restart. Accepted writes may finish. No bound on a stalled disk,
 writer shutdown or uncooperative callback. Use the scratch trust assumptions,
 including no concurrent path changes and no unrelated forks holding locks.

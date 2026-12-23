@@ -89,6 +89,120 @@ fn hooks_and_status_that_keep_coming_do_not_restart_a_listing() {
     assert!(!h.retire(end()).unwrap().failed);
 }
 
+/// A project of `files` test files whose first keys fail: one file they read
+/// changes after the pass that closes the listing, and is as it was before the
+/// next pass. Once is an edit like any other (032-550). The second time at the
+/// same revision the step fails, and the flag tells that it did.
+fn failing_first_keys(
+    repo: &Repo,
+    files: usize,
+) -> (
+    Arc<std::sync::atomic::AtomicBool>,
+    impl Fn(Cut, &Journal) + Send + Sync + 'static,
+) {
+    for n in 1..files {
+        let path = repo.root.join(format!("wide{n}.test.mjs"));
+        fs::write(path, fixture::journal::PASS).unwrap();
+    }
+    let source = repo.root.join("wide.mjs");
+    const WIDE: &str = "export {};\n";
+    fs::write(&source, WIDE).unwrap();
+    let moved = std::sync::atomic::AtomicBool::new(false);
+    let imports = format!("import './wide.mjs';\n{}", fixture::journal::PASS);
+    fs::write(repo.root.join("wide0.test.mjs"), imports).unwrap();
+    let failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = failed.clone();
+    let writing = std::sync::atomic::AtomicBool::new(false);
+    let edits = std::sync::atomic::AtomicUsize::new(0);
+    let probe = move |cut, j: &Journal| {
+        let e = j.engine();
+        if matches!(cut, Cut::BeforePoll) && moved.swap(false, Ordering::SeqCst) {
+            fs::write(&source, WIDE).unwrap();
+        }
+        if !matches!(cut, Cut::Published) || seen.load(Ordering::SeqCst) {
+            return;
+        }
+        if e.control().problem.is_some() {
+            seen.store(true, Ordering::SeqCst);
+            return;
+        }
+        // Every file is listed and a pass is stored: the keys come next. The
+        // first keys only name the files, so one edit is not enough.
+        let pending = e.pending().is_some();
+        if writing.swap(pending, Ordering::SeqCst)
+            && !pending
+            && !e.control().ready
+            && e.discovered_closures() > files
+        {
+            let n = edits.fetch_add(1, Ordering::SeqCst);
+            fs::write(&source, format!("export {{}}; // {n}\n")).unwrap();
+            moved.store(true, Ordering::SeqCst);
+        }
+    };
+    (failed, probe)
+}
+
+/// 032-546: bytes that move while the engine computes keys can fail that step,
+/// and it lists again. Until then each batch started that listing again as well.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn hooks_that_keep_coming_do_not_restart_a_listing_after_a_failed_step() {
+    const FILES: usize = 400;
+    let repo = Repo::live(fixture::journal::PASS, false);
+    let (mut pool, _) = single_slot(&repo);
+    let (failed, probe) = failing_first_keys(&repo, FILES);
+    install(&mut pool, probe);
+    let h = pool.start(settings(&repo.root)).unwrap();
+    let by = Instant::now() + Duration::from_secs(20);
+    while !h.last().is_ok_and(|o| o.ready && o.files > FILES) {
+        let failed = failed.load(Ordering::SeqCst);
+        assert!(Instant::now() < by, "never listed; a step failed: {failed}");
+        let _ = h.fresh(Instant::now() + Duration::from_millis(15));
+    }
+    assert!(failed.load(Ordering::SeqCst), "no step failed");
+    assert!(h.fresh(end()).unwrap().fresh);
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
+/// The listing that follows a failed step can have started before an edit. A
+/// reader that joins it still gets an answer that holds that edit.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_listing_joined_after_a_failed_step_is_still_compared_with_disk() {
+    let repo = Repo::live(fixture::journal::PASS, false);
+    let (mut pool, _) = single_slot(&repo);
+    let (failed, probe) = failing_first_keys(&repo, 1);
+    let (pause, release) = gate();
+    let (signal, rx) = mpsc::channel();
+    let first = std::sync::atomic::AtomicBool::new(true);
+    install(&mut pool, move |cut, j| {
+        // The closing pass is over and its inventory is on the way to the store.
+        let e = j.engine();
+        let publishing = matches!(
+            e.pending(),
+            Some((_, squeal_engine::assembly::Write::Inventory(_)))
+        );
+        if matches!(cut, Cut::BeforePoll) && publishing && first.swap(false, Ordering::SeqCst) {
+            let after = e.control().problem.is_some();
+            signal.send((e.control().revision, after)).unwrap();
+            pause();
+        }
+        probe(cut, j);
+    });
+    let h = pool.start(settings(&repo.root)).unwrap();
+    let (listed, after) = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(after && failed.load(Ordering::SeqCst), "no step failed");
+    let reader = h.clone();
+    let read = thread::spawn(move || reader.fresh(end()));
+    fs::write(repo.root.join("wide.mjs"), "export {}; // last\n").unwrap();
+    release.send(()).unwrap();
+    let proof = read.join().unwrap().unwrap();
+    assert!(proof.fresh && proof.revision > listed, "{proof:?}");
+    // The edit was read: at most its own run has started since.
+    assert!(h.compare(&proof, end(), true).unwrap());
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
 /// Joining is not trusting: an edit after the listing's own last disk pass,
 /// before the call, must be in the answer.
 #[test]

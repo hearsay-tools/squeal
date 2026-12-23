@@ -53,7 +53,8 @@ impl PathTable {
     }
 }
 
-pub(crate) fn validate(name: &[u8]) -> io::Result<()> {
+/// Can a path in a worktree have this name?
+pub fn validate(name: &[u8]) -> io::Result<()> {
     if name.contains(&0)
         || name
             .split(|&b| b == b'/')

@@ -61,10 +61,11 @@ impl Step<'_> {
             };
             return plain(ctx, self.answer(text, None));
         }
-        self.collect(ctx, None)
+        self.collect(ctx, None, false)
     }
 
-    fn collect(&self, ctx: &Live<'_>, prior: Option<Generation>) -> Result<Reply> {
+    /// `saved` tells the record as history, without the read that confirms it.
+    fn collect(&self, ctx: &Live<'_>, prior: Option<Generation>, saved: bool) -> Result<Reply> {
         if self.entry().handed {
             return Err(Refusal::Conflict);
         }
@@ -72,7 +73,7 @@ impl Step<'_> {
         let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
         let presentation = hook_read::Presentation::new(ctx.env).map_err(unavailable)?;
         let display = presentation.display(&self.prepare().command);
-        let (prepared, wait) = self.present(ctx, c, &display)?;
+        let (prepared, wait) = self.present(ctx, c, &display, saved)?;
         let answer = self.answer(prepared.text, wait);
         let generation = c.generation().clone();
         lease.offer(ctx, prepared.bundle, |report| match prior {
@@ -91,11 +92,10 @@ impl Step<'_> {
         ctx: &Live<'_>,
         c: &crate::consumers::Pin,
         display: &header::Display<'_>,
+        saved: bool,
     ) -> Result<(delivery::Prepared, Option<f64>)> {
         // History is a separate admission, never a fallback for a lost owner.
-        let owner = ctx
-            .history
-            .is_none()
+        let owner = (ctx.history.is_none() && !saved)
             .then(|| ctx.bind_owner(unavailable))
             .transpose()?;
         let mut seen = None;

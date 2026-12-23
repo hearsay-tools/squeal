@@ -14,6 +14,8 @@ mod hook_registration;
 mod isolation;
 mod leave_mark;
 mod lifecycle;
+#[path = "results/prove.rs"]
+mod prove;
 mod receipts;
 mod recorded_stop;
 mod report_limit;

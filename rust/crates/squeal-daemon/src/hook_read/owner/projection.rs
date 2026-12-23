@@ -31,7 +31,12 @@ pub(super) fn confirm(
     let root = owner.env.root();
     owner.scratch.validate_root(root)?;
     check_policy(root, evidence.loaded())?;
-    if !owner.handle.compare(evidence, end, allow_edit_launch)? {
+    let same = owner.handle.compare(evidence, end, allow_edit_launch);
+    #[cfg(feature = "daemon-allocator")]
+    if owner.answers && matches!(&same, Err(e) if e.kind() == io::ErrorKind::TimedOut) {
+        owner.handle.late(true);
+    }
+    if !same? {
         return Err(io::Error::other(Moved("engine changed")));
     }
     Ok(())

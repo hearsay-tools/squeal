@@ -1,7 +1,7 @@
 mod checkpoint;
 pub(super) mod claims;
 mod failed;
-pub(super) use failed::record_unstarted;
+pub(super) use failed::record_ended;
 #[cfg(test)]
 #[path = "../../tests/registration/idle.rs"]
 mod idle;
@@ -284,7 +284,7 @@ impl Driver {
             Command::Checkpoint(_)
             | Command::Refresh(_)
             | Command::Evidence
-            | Command::Fresh
+            | Command::Fresh { .. }
             | Command::Confirm { .. }
                 if self.refresh.is_some() =>
             {
@@ -293,7 +293,7 @@ impl Driver {
             Command::Checkpoint(_)
             | Command::Refresh(_)
             | Command::Evidence
-            | Command::Fresh
+            | Command::Fresh { .. }
             | Command::Confirm { .. } => {
                 let view = e.status_view();
                 let c = view.control();
@@ -302,7 +302,7 @@ impl Driver {
                 // producer and disk fences as a flight. No ready cut means
                 // WouldBlock, never a verdict from the last stored result.
                 let compare_remote = e.remote().is_some_and(|r| !c.quiet || r.dormant());
-                let flight_withdrawals = (matches!(call.command, Command::Fresh)
+                let flight_withdrawals = (matches!(call.command, Command::Fresh { .. })
                     && (c.running || compare_remote))
                     .then(|| view.withdrawals());
                 // A second explicit run needs a compact refresh before it
@@ -314,11 +314,13 @@ impl Driver {
                     && !c.conflict
                     && c.problem.is_none()
                     && e.can_compare_routed_status();
-                let listing = matches!(call.command, Command::Fresh | Command::Refresh(_))
+                let listing = matches!(call.command, Command::Fresh { .. } | Command::Refresh(_))
                     && e.can_join_discovery();
-                // Beside a flight a hook still refuses at once.
+                // Beside a flight, or after a failed step on a routed lane, a
+                // hook still refuses at once.
                 let joined = listing
                     && flight_withdrawals.is_some()
+                    && c.problem.is_none()
                     && !c.running
                     && c.standing == Standing::No;
                 let join_listing = listing && flight_withdrawals.is_none();
@@ -329,7 +331,7 @@ impl Driver {
                         && (!c.running || (join && e.can_join_checkpoint()))
                         && !c.pending
                         && e.can_confirm_refresh()
-                        && (matches!(call.command, Command::Fresh | Command::Refresh(_))
+                        && (matches!(call.command, Command::Fresh { .. } | Command::Refresh(_))
                             || matches!(&call.command, Command::Checkpoint(q) if q.refresh));
                 let failures_due = e.listing_failure_due();
                 let refresh = Refresh {
@@ -450,7 +452,7 @@ impl Driver {
         };
         if matches!(
             call.command,
-            Command::Evidence | Command::Fresh | Command::Confirm { .. } | Command::Inspect
+            Command::Evidence | Command::Fresh { .. } | Command::Confirm { .. } | Command::Inspect
         ) {
             return Response::Evidence(evidence::capture(
                 &view,

@@ -19,13 +19,19 @@ use squeal_hooks::Process;
 use squeal_policy::load_bounded_policy;
 use squeal_store::StoreKind;
 use squeal_worktree::WorktreeEnv;
-use std::{io, sync::Arc, time::Instant};
+use std::{
+    io,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 pub struct Owner<'a> {
     scratch: &'a Scratch,
     handle: &'a Handle,
     env: WorktreeEnv,
     stop: Option<std::sync::OnceLock<Arc<Evidence>>>,
+    /// Bound for a tool or prompt hook, by `answers`.
+    answers: bool,
 }
 
 impl<'a> Owner<'a> {
@@ -46,6 +52,7 @@ impl<'a> Owner<'a> {
             handle,
             env,
             stop: None,
+            answers: false,
         })
     }
 
@@ -123,6 +130,56 @@ impl Owner<'_> {
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn start_stop_attempt(&mut self) {
         self.stop = Some(Default::default());
+    }
+
+    /// The first cut of an attempt, kept for its projection. False when the
+    /// engine does not answer and leave `rest` until `end`: it lists, or its
+    /// thread is busy. Any other failure stays a failure (032-545).
+    ///
+    /// The guard compares the publication with the disk after the read. That
+    /// is the proof; a comparison here only finds a change sooner. Where one
+    /// takes long, two leave no time to tell anything, so `once` takes the
+    /// publication as it is (032-549). Slower still, and the last comparison
+    /// might not end in time: then ask here, where a miss costs only the
+    /// passes. After a hook that ended in the guard's comparison the next one
+    /// tells what is recorded, so a failure waits for one hook at most.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn answers(&mut self, end: Instant, rest: Duration, once: bool) -> io::Result<bool> {
+        const SLOW: std::ops::Range<Duration> =
+            Duration::from_millis(200)..Duration::from_millis(800);
+        self.start_stop_attempt();
+        self.answers = true;
+        if self.handle.late(false) {
+            self.handle.live()?;
+            return Ok(false);
+        }
+        let once = once && SLOW.contains(&self.handle.comparison());
+        // A listing rarely ends within the hook. Do not wait long for one.
+        let ready = self.handle.last().is_ok_and(|o| o.ready);
+        let rest = rest + Duration::from_millis(if ready { 0 } else { 300 });
+        let by = end.checked_sub(rest).unwrap_or(end);
+        let first = if once {
+            self.pin_uncompared(by)
+        } else {
+            self.observe(by).map(|_| ())
+        };
+        match first {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => {
+                self.handle.live()?;
+                Ok(false)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    #[cfg(feature = "daemon-allocator")]
+    fn pin_uncompared(&self, end: Instant) -> io::Result<()> {
+        self.scratch.validate_root(self.env.root())?;
+        let cut = self.cut(self.handle.uncompared(end)?, end)?;
+        let pin = self.stop.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+        pin.set(cut.evidence)
+            .map_err(|_| io::ErrorKind::InvalidData.into())
     }
 
     pub(super) fn observe(&self, end: Instant) -> io::Result<(Cut<'_>, bool)> {

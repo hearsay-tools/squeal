@@ -13,12 +13,24 @@ impl WorktreeEngine {
             environments: &self.scan.environments,
             closures: &self.scan.closures,
         };
-        self.keying.refresh_for(
+        let keyed = self.keying.refresh_for(
             &mut self.ledger,
             &mut self.listing,
             &observation,
             self.flight.as_mut().map(|f| &mut f.others),
-        )
+        );
+        match keyed {
+            // A file was saved under these keys. The next pass takes the edit
+            // and the scan goes on from its walks. Only if that pass finds no
+            // edit is it a fault, and then the hosts start again (032-550).
+            Err(e)
+                if e.kind() == io::ErrorKind::WouldBlock
+                    && self.raced.replace(self.ledger.number()) != Some(self.ledger.number()) =>
+            {
+                Ok(None)
+            }
+            keyed => keyed,
+        }
     }
     /// Reuse is a startup seed, never a replacement for a file already observed
     /// by this engine. Dormant listings have their own runtime-input proof.
@@ -194,6 +206,7 @@ impl WorktreeEngine {
     pub(super) fn verify_tier(&mut self, at: i64) -> io::Result<()> {
         if !self.can_verify_tier() {
             self.reconcile();
+            self.relist_run();
             return Ok(());
         }
         self.learn()?;

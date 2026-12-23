@@ -135,9 +135,11 @@ additions in one job (edit priority for an edit tier, ledger otherwise).
 Only adopt a new cursor on a confirmed matching commit. No schema, encoded
 key, TS source or frozen metadata encoding changes.
 
-Registration, each submission including retries, and each fence have separate
-5 s monotonic budgets. Poll retries `Full` on subsequent calls. Only certain
-rollback with `WouldBlock` (busy BEGIN) allows resubmission, at most twice,
+Registration has a 5 s monotonic budget. A submission, retries included, and
+a fence have no total budget: they end after 30 s in which the store's writer
+made no progress (`Writer::beats`: a job got the store, or SQLite ran 1000
+more steps). A slow large write is not a stop (032-546). Poll retries `Full` on subsequent calls. Only certain
+rollback with `WouldBlock` (busy BEGIN) allows resubmission, within that time,
 same captured job. All other errors are terminal except the pending-write
 sync case above. No wait inside SQL. These budgets do not bound synchronous
 filesystem work, snapshot cost, engine shutdown or an already accepted job.

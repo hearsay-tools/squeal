@@ -91,7 +91,7 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
         names.extend([test.as_bytes().to_vec(), source.as_bytes().to_vec()]);
         let dep = ledger.intern(source.as_bytes()).unwrap();
         let path = ledger.intern(test.as_bytes()).unwrap();
-        let walk = Walk::capture(
+        let walk = capture::pack(
             &ledger,
             &[
                 Imports {
@@ -114,7 +114,7 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
                 pending: None,
                 key: Some(sha256_hex(&[paths.as_bytes()])),
                 paths,
-                walk: Some(walk),
+                walk: Some(walk.into()),
                 has_view: true,
             },
         );
@@ -352,6 +352,7 @@ fn narrow_replay_matches_full_withdrawal_after_rollback() {
         let (removed, changed) = inv.replace_tracked(&tx).unwrap();
         assert_eq!(changed.len(), 4);
         results::reclassify_files(&tx, ROOT, &removed, &changed).unwrap();
+        inv.sweep_all(&tx).unwrap();
         assert_eq!(checked(&tx), expected);
         if commit {
             tx.commit().unwrap();

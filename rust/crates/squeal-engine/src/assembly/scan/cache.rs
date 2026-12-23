@@ -14,18 +14,54 @@ pub(in crate::assembly) struct Part {
     /// A routed lane can change machines between two listings.
     identities: Vec<Identity>,
     closures: HashMap<TestFileRef, Closure>,
+    /// The walks during a pause, when `closures` is empty.
+    packed: Option<super::packed::Packed>,
+    /// Kept from a scan that an edit ended, so never compared with the
+    /// published listing.
+    pub(super) moved: bool,
 }
 
 impl WorktreeEngine {
     pub(in crate::assembly) fn release_scan(&mut self) {
         let scan = std::mem::take(&mut self.scan);
         self.cache.clear();
+        self.keep_walks(scan, false);
+    }
+
+    /// An edit ended this scan. A walk that names none of the edited files is
+    /// still true, so the next scan asks only for the others and for those
+    /// this one did not reach. `begin_scan` applies every edit since the last
+    /// complete scan, and drops the walks when one of them is more than new
+    /// bytes in a file.
+    pub(in crate::assembly) fn interrupt_scan(&mut self) {
+        let mut scan = std::mem::take(&mut self.scan);
+        self.cache.extend(std::mem::take(&mut scan.cache));
+        if let Call::Routed(call) = &scan.call
+            && matches!(self.hosts.get(scan.part), Some(Host::Routed(r)) if r.native.is_none())
+            && let Some(part) = call.walks()
+        {
+            self.cache.insert(scan.part, part);
+        }
+        self.keep_walks(scan, true);
+    }
+
+    fn keep_walks(&mut self, scan: Scan, moved: bool) {
+        // What the scan did not reach of a part it had begun.
+        for part in scan.parts.values() {
+            if let Some(cache) = self.cache.get_mut(&(*part as usize)) {
+                cache.environments.clear();
+                cache.identities.clear();
+                cache.files.clear();
+            }
+        }
         for env in scan.environments {
             let part = scan.parts[&env.runner.project] as usize;
             if matches!(self.hosts.get(part), Some(Host::Js(_)))
                 || matches!(self.hosts.get(part), Some(Host::Routed(r)) if r.native.is_none())
             {
-                self.cache.entry(part).or_default().environments.push(env);
+                let cache = self.cache.entry(part).or_default();
+                cache.environments.push(env);
+                cache.moved |= moved;
             }
         }
         for (project, producer) in scan.producers {
@@ -37,13 +73,19 @@ impl WorktreeEngine {
             let part = scan.parts[&c.test_file.project] as usize;
             if let Some(cache) = self.cache.get_mut(&part) {
                 cache.files.push(c.test_file.clone());
-                if !scan.incomplete.contains_key(&c.test_file)
-                    && c.imports.is_some()
-                    && c.globs.is_none()
-                {
-                    cache.closures.insert(c.test_file.clone(), c);
+                if !scan.incomplete.contains_key(&c.test_file) {
+                    cache.keep(c);
                 }
             }
+        }
+        if let Some(cache) = self.cache.get_mut(&scan.part) {
+            for (file, walk) in scan.window.unread() {
+                cache.files.push(file);
+                if let Some(c) = walk {
+                    cache.keep(c);
+                }
+            }
+            cache.files.extend(scan.files);
         }
     }
 
@@ -54,6 +96,18 @@ impl WorktreeEngine {
     /// withdrawal or restart before the scan starts takes that back.
     pub(in crate::assembly) fn regrow(&mut self) {
         self.reconcile();
+        self.keep_other_walks();
+    }
+
+    /// A run ended that its publication cannot judge any more, for example
+    /// because an edit was keyed while it ran. That is a reason to list its
+    /// own files again, not the thousands beside them (032-550).
+    pub(in crate::assembly) fn relist_run(&mut self) {
+        self.interrupt_scan();
+        self.keep_other_walks();
+    }
+
+    fn keep_other_walks(&mut self) {
         for f in self.flight.iter().chain(&self.sibling) {
             if let Some(part) = self.cache.get_mut(&f.part) {
                 for file in &f.files {
@@ -87,28 +141,41 @@ impl WorktreeEngine {
     }
 
     pub(in crate::assembly) fn begin_scan(&mut self) {
+        // A reconcile can also end a scan.
+        self.interrupt_scan();
         let regrown = std::mem::take(&mut self.regrown);
         let changes = &self.invalidations;
         let mut cache = std::mem::take(&mut self.cache);
         let edit = self.kit.as_deref_mut().and_then(kit::KitTrace::pending);
-        if (changes.is_empty() && !regrown)
-            || !changes.iter().all(incremental)
-            || edit.is_some_and(|e| e.external() || changes.iter().any(|c| c.path != e.path))
+        // A walk holds as long as the files it names do, and the pass before
+        // this scan compared those. Being asked again, a run that ended or a
+        // pause says nothing against it (032-550).
+        if !changes.iter().all(incremental)
+            || edit.is_some_and(|e| {
+                e.external() || changes.is_empty() || changes.iter().any(|c| c.path != e.path)
+            })
         {
             cache.clear();
         }
-        // If a second edit interrupts discovery the old walks go away with
-        // that scan. Never apply just the second delta to the first graph.
+        cache.values_mut().for_each(Part::unpack);
         self.scan = Scan {
             cache,
+            relist: !regrown,
             ..Default::default()
         };
     }
 }
 
+/// The paths to ask a runner's graph about. A touched file is the bytes it
+/// was (001-159), so it reaches nothing new.
+pub(in crate::assembly) fn edited(changes: &[InvalidatedPath]) -> Vec<String> {
+    let edits = changes.iter().filter(|c| c.kind != Change::Touch);
+    edits.map(|c| c.path.clone()).collect()
+}
+
 pub(in crate::assembly) fn incremental(change: &InvalidatedPath) -> bool {
     let name = change.path.rsplit('/').next().unwrap();
-    change.kind == Change::Change
+    matches!(change.kind, Change::Change | Change::Touch)
         && !change.path.split('/').any(|p| p == "node_modules")
         && !name.contains(".config.")
         && !name.starts_with("tsconfig")
@@ -132,6 +199,46 @@ pub(in crate::assembly) fn incremental(change: &InvalidatedPath) -> bool {
 }
 
 impl Part {
+    pub(in crate::assembly) fn new(
+        files: Vec<TestFileRef>,
+        projects: Vec<(Environment, Identity)>,
+        walks: Vec<Closure>,
+        known: Option<Self>,
+    ) -> Self {
+        let (environments, identities) = projects.into_iter().unzip();
+        let mut part = Self {
+            files,
+            environments,
+            identities,
+            closures: known.map(|k| k.closures).unwrap_or_default(),
+            packed: None,
+            moved: true,
+        };
+        for c in walks {
+            part.keep(c);
+        }
+        part
+    }
+
+    /// Nothing reads a walk until the next scan begins.
+    pub(in crate::assembly) fn pack(&mut self) {
+        let walks = std::mem::take(&mut self.closures);
+        self.packed = Some(super::packed::Packed::new(walks.into_values()));
+    }
+
+    fn unpack(&mut self) {
+        for c in self.packed.take().into_iter().flat_map(|p| p.open()) {
+            self.closures.insert(c.test_file.clone(), c);
+        }
+    }
+
+    /// Whether an edit can be judged by the paths of this walk alone.
+    fn keep(&mut self, c: Closure) {
+        if c.imports.is_some() && c.globs.is_none() {
+            self.closures.insert(c.test_file.clone(), c);
+        }
+    }
+
     pub(in crate::assembly) fn invalidate(
         &mut self,
         changes: &[InvalidatedPath],
@@ -151,6 +258,35 @@ impl Part {
         {
             self.closures.clear();
         }
+    }
+
+    /// What the runner would answer for these edits, from its own walks. Only
+    /// if every file has one: a runner that has just started would have to
+    /// read the whole repository to say the same.
+    pub(in crate::assembly) fn affected(&self, changes: &[InvalidatedPath]) -> Option<Affected> {
+        if self.files.is_empty() || !self.files.iter().all(|f| self.closures.contains_key(f)) {
+            return None;
+        }
+        let edits = edited(changes);
+        let edits: HashSet<_> = edits.iter().map(String::as_str).collect();
+        let names = |paths: &[String]| paths.iter().any(|p| edits.contains(p.as_str()));
+        let mut found = Affected::default();
+        for file in &self.files {
+            let walk = &self.closures[file];
+            let own = edits.contains(file.path.as_str());
+            if !own && !names(&walk.paths) {
+                continue;
+            }
+            let hop = |i: &FileImports| {
+                i.path == file.path && (names(&i.static_paths) || names(&i.dynamic))
+            };
+            if own || walk.imports.iter().flatten().any(hop) {
+                found.direct.push(file.clone());
+            } else {
+                found.transitive.push(file.clone());
+            }
+        }
+        Some(found)
     }
 
     pub(in crate::assembly) fn matches(&self, envs: &[Environment]) -> bool {
@@ -174,7 +310,7 @@ impl Part {
     }
 
     pub(in crate::assembly) fn lists(&self, files: &[TestFileRef]) -> bool {
-        self.files == files
+        !self.moved && self.files == files
     }
 
     pub(in crate::assembly) fn take(&mut self, file: &TestFileRef) -> Option<Closure> {

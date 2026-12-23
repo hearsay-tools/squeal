@@ -103,10 +103,7 @@ fn malformed_rows_are_never_an_empty_seed_or_silently_overwritten() {
     for (key, raw) in [
         ("observed.app.ui", "not json"),
         ("observed.app.ui", r#"{"test":[1]}"#),
-        ("observed.app.ui", r#"{"test":["../bad"]}"#),
-        ("observed.app.ui", r#"{"test":["/"]}"#),
         ("observedStartup.app.ui", "{}"),
-        ("observedDirect.app.ui", r#"{"test":["dir/"]}"#),
         ("observedModules.app.ui", r#"{"test":["\ud800"]}"#),
         ("globListings.app.ui", r#"{"m":["missing suffix"]}"#),
         ("dev.inventory.growth", "-1"),
@@ -118,6 +115,34 @@ fn malformed_rows_are_never_an_empty_seed_or_silently_overwritten() {
         assert!(delta("good").merge(&tx).is_err(), "{key} {raw}");
         tx.rollback().unwrap();
     }
+}
+
+#[test]
+fn a_read_with_an_unusable_name_fails_neither_a_load_nor_a_merge() {
+    let mut db = database();
+    let tx = db.transaction().unwrap();
+    for (key, raw) in [
+        (
+            "observed.app.ui",
+            r#"{"../t":["x"],"test":["","../bad","/","/a/","C:\\x","in/","./"]}"#,
+        ),
+        ("observedDirect.app.ui", r#"{"test":["dir/"]}"#),
+        ("observedModules.app.ui", r#"{"test":["../bad"]}"#),
+    ] {
+        tx.execute("INSERT INTO meta(key,value) VALUES (?,?)", [key, raw])
+            .unwrap();
+    }
+    delta("good").merge(&tx).unwrap();
+    let report = load(&tx).unwrap().observed.unwrap();
+    let rows = report["observed"].as_array().unwrap();
+    let row = rows.iter().find(|r| r["testFile"]["path"] == "test");
+    // "/" is not the root of the worktree.
+    let row = row.unwrap();
+    assert_eq!(row["directories"], array!["", "in"]);
+    assert_eq!(row["paths"], array!["", "../bad", "/", "/a/", "C:\\x"]);
+    let mut keying = squeal_engine::keying::Keying::default();
+    let mut ledger = squeal_engine::revision::Ledger::default();
+    keying.learn(&mut ledger, &report).unwrap();
 }
 
 #[test]
@@ -218,7 +243,9 @@ fn frozen_shared_rows_round_trip_and_a_stale_noop_reports_peer_growth() {
     assert_eq!(names, ["src/b.ts", "😀", "\u{e000}"]);
 }
 
+mod parts;
 mod scale;
+mod splice;
 
 // Run alone with cargo test --release -p squeal-daemon --lib inventory::tests::size_l -- --ignored --nocapture
 #[cfg(not(debug_assertions))]

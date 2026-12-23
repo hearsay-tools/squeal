@@ -1,6 +1,10 @@
 //! The monotone observed, startup and per-module glob sets of this registration.
 use super::{Directory, Id, Keying, invalid, path};
-use crate::{listing::Listing, paths::PathId, revision::Ledger};
+use crate::{
+    listing::Listing,
+    paths::{PathId, validate},
+    revision::Ledger,
+};
 use squeal_json::Value;
 use squeal_keys::js::{compare_utf16, sort_utf16};
 use squeal_store::repos::TestFileRef;
@@ -35,6 +39,8 @@ pub(super) struct Module {
 #[derive(Default)]
 pub(super) struct Reads {
     pub paths: BTreeSet<PathId>,
+    /// Reported names that no path of a worktree can have, such as `../x`.
+    pub unnamed: BTreeSet<String>,
     pub modules: BTreeSet<PathId>,
     pub directories: Directories,
 }
@@ -141,10 +147,17 @@ impl Keying {
             }
             let file = TestFileRef::from_json(&row["testFile"])
                 .ok_or_else(|| invalid("missing observed file"))?;
+            if validate(file.path.as_bytes()).is_err() {
+                continue; // No worktree has this test file.
+            }
             let id = (file.project, ledger.intern(file.path.as_bytes())?);
             let reads = self.observed.files.entry(id).or_default();
             for field in ["paths", "modules", "direct", "rewritten"] {
                 for p in strings(row, field)? {
+                    if validate(p.as_bytes()).is_err() {
+                        reads.unnamed.insert(p);
+                        continue;
+                    }
                     let id = ledger.intern(p.as_bytes())?;
                     reads.paths.insert(id);
                     if matches!(field, "modules" | "direct") {
@@ -309,6 +322,7 @@ impl Keying {
             let local = selected(&file.0);
             let held = self.observed.files.entry(file.clone()).or_default();
             let mut grew = grow(&mut held.paths, reads.paths);
+            grew |= grow(&mut held.unnamed, reads.unnamed);
             grew |= grow(&mut held.modules, reads.modules);
             grew |= grow(&mut held.directories.named, reads.directories.named);
             grew |= grow(&mut held.directories.recursive, reads.directories.recursive);

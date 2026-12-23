@@ -18,6 +18,7 @@ ap.add_argument('--work', help='private directory, short path, outside any check
 ap.add_argument('--package', help='run: check an unpublished package in this directory instead of a tag')
 ap.add_argument('--commit', help='with --package: the commit it was built from')
 ap.add_argument('--archive-sha256', help='with --package: the archive digest from the reviewed package report')
+ap.add_argument('--store', help='run: directory with offline copies of a real store.sqlite, code.sqlite and lint.sqlite to start from')
 ap.add_argument('--stable', help='version to upgrade from and roll back to (default: the latest stable release)')
 ap.add_argument('--node-bin', default=str(P.home() / f'.nvm/versions/node/v{NODE}/bin'))
 ap.add_argument('--prep-cpu', default='0', help='CPU that the clone and install are pinned to')
@@ -35,6 +36,37 @@ if fresh:
         ap.error('the tag must be squeal--v<x.y.z>-beta.<N>')
 elif opt.tag or not opt.work:
     ap.error(f'{opt.command} needs --work and no tag')
+def seal():
+    """With a real store: start again in a mount namespace where the real repository, that the store came from, is read-only.
+    Its own process space too: the installer reads the environment of every process it can see, and may not read the ones outside."""
+    import sqlite3
+    store = P(opt.store).resolve() / 'store.sqlite'
+    wal = P(f'{store}-wal')
+    if wal.exists() and wal.stat().st_size:
+        die('--store needs an offline copy: this store has a journal in use', NOT_STARTED)
+    # immutable: a plain read-only open would still create -wal and -shm files beside it
+    with sqlite3.connect(f'{store.as_uri()}?mode=ro&immutable=1', uri=True) as c:
+        (common,), = c.execute('select distinct common_dir from worktrees').fetchall()
+        roots = [x for x, in c.execute('select root from worktrees')]
+    live = {str(P(common).parent)} | {x for x in roots if P(x).is_dir()}
+    if os.environ.get('BETA_CHECK_SEALED') != '1':
+        os.environ['BETA_CHECK_SEALED'] = '1'
+        binds = [y for x in sorted(live) for y in ('--ro-bind', x, x)]
+        # Root's files belong to nobody in there, and ssh refuses such settings: give it a copy that is ours.
+        import shutil
+        mine = P(tempfile.mkdtemp(prefix='bc-ssh-')); ssh = P('/etc/ssh')
+        for f in [*ssh.glob('ssh_config'), *ssh.glob('ssh_config.d/*'), *ssh.glob('ssh_known_hosts*')]:
+            if os.access(f, os.R_OK):
+                to = mine / f.relative_to(ssh); to.parent.mkdir(exist_ok=True); shutil.copyfile(f, to)
+        binds += ['--ro-bind', str(mine), '/etc/ssh']
+        os.execvp('bwrap', ['bwrap', '--dev-bind', '/', '/', '--unshare-pid', '--proc', '/proc', *binds, '--', sys.executable, '-u', *sys.argv])
+    for x in live:
+        if os.access(x, os.W_OK):
+            die(f'the real repository can be written: {x}', NOT_STARTED)
+if opt.store:
+    if not fresh:
+        ap.error('--store belongs to run')
+    seal()
 W = P(opt.work or P(tempfile.gettempdir()) / f'bc-{uuid.uuid4().hex[:6]}').resolve()
 R = W / 'p'; STATE = W / 'state.json'
 if fresh:

@@ -119,7 +119,7 @@ fn rekey_trims_only_the_changed_file_and_the_next_snapshot_observes_a_failure() 
         tx.execute("UPDATE test_file_keys SET pending=NULL WHERE path='a'", [])?;
         tx.execute("INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at) VALUES(1,'test','app','a','case',0,1)",[])?;
         tx.execute("INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,summary) VALUES(?,1,'fail','stale',1,'failed')",[&id])?;
-        Ok(())
+        crate::prove::prove(tx, &id)
     });
     let after = read();
     assert_eq!(poll(&mut waiter, &after), stop::IdleAction::Wake(vec![0]));

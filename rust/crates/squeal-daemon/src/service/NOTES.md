@@ -233,13 +233,23 @@ repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
   current `ready` (conservative during reconciliation). No separate feed,
   rest or shortfall evidence here. Neither this nor a last snapshot proves
   validation. See [105 limits](../context/NOTES.md).
-* Foreground lifecycle admission is fail-fast. A logical transition excludes
+* Foreground lifecycle admission is fail-fast (a start's three calls wait,
+  see the last section). A logical transition excludes
   register, replacement, unregister and supervisor retirement even for other
   roots, so linked-session revocation cannot miss a draining writer. No map
   lock spans SQL, OS probes, waits or joins. Revoke before draining and
   reseeding. Before reuse, close the receipt gate and fence all three shared
-  FIFOs in addition to the owner's retirement. A failed drain or ambiguous
-  lifecycle ticket stops the service. No replay. No cross-store atomicity.
+  FIFOs in addition to the owner's retirement. No replay. No cross-store
+  atomicity.
+* A hook's deadline never stops the service (032-545). A lifecycle write still
+  queued then is withdrawn: nothing is stored and the next hook registers.
+  One that has begun keeps its exclusion until it answers, and a committed
+  registration is finished for up to 10 s, so its start message stays owed to
+  the next hook. Meanwhile other lifecycle calls of the clone get `Busy`. A
+  drain that misses the deadline leaves its barriers with the book of that
+  worktree, which admits no consumer before they are reached. The service
+  stops only for a write without an answer for 30 s or a lost reply. The
+  reason is the last line of `logs/daemon-<worktree id>.log`.
 * Unregister alone may wait up to one second within its original deadline
   for the current supervisor consumer expiry, before stopping anything.
   Its condition variable releases the registry lock. The fence covers the
@@ -311,3 +321,21 @@ and identity across distinct operations. Never retry a lost response.
   and retained-size checks. On error drop the checkout. See the [Slow](hooks/drive/slow/NOTES.md)
   and [Wait](hooks/drive/idle/NOTES.md) limits. No transport or launcher
   parity claim from these scratch dispatch tests.
+
+## Two worktrees that start at once (032-546)
+
+The registry refuses a lifecycle change with `Busy` while any other worktree
+of the clone is starting, closing or changing. A SessionStart hook asks once
+and its host gives it no second try, so that refusal used to leave the
+worktree without an engine, silently. `dispatch` now asks again every 5 ms
+within the caller's deadline for the three calls of a start: Preflight, tag 11
+Open and Register. The startup intent waits the same way for its Preflight and
+its reservation. This is not a replayed mutation: their `Busy` comes before
+any write (reservation, lifecycle exclusion, or a writer queue that took no
+job), except from a side seed after Main committed, and then the checked prior
+of tag 11 answers `Conflict`. All other calls keep the refusal at once.
+
+A session-wide Open also moves the revocation mark of every binding in the
+clone, so a Preflight that another worktree reads at that moment ends in
+`Conflict`. It wrote nothing: `dispatch` reads it once more, and a second
+`Conflict` (other settings, another engine) is the answer.

@@ -85,6 +85,10 @@ impl Launch {
             return Err(Refusal::Conflict);
         }
         entry.check(call.scratch)?;
+        #[cfg(test)]
+        if let Some(probe) = crate::lifecycle::PIN_ENTER.take() {
+            probe();
+        }
         call.recheck()?;
         let evidence = match source {
             Source::Engine(e) if std::ptr::eq(&e.book, call.book) => return Ok(false),
@@ -225,7 +229,9 @@ impl Service {
                     )?;
                     history.commit_legacy(change, &self.writers[0])
                 })();
+                let written = !matches!(&result, Err(e) if e.kind() == io::ErrorKind::WouldBlock);
                 let failed = result.is_err()
+                    && written
                     && journal::fence(&self.writers[0], binding.book.worktree()).is_err();
                 let mut r = self.registry.lock().unwrap();
                 if failed {

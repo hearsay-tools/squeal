@@ -1,8 +1,9 @@
 //! Poll discovery without waiting on a call behind a run.
 mod cache;
+mod packed;
 mod proof;
 mod window;
-pub(super) use cache::{Cache, Part, incremental};
+pub(super) use cache::{Cache, Part, edited, incremental};
 
 use super::*;
 use crate::keying::{Identity, Producer};
@@ -27,6 +28,10 @@ pub(super) struct Scan {
     files: VecDeque<TestFileRef>,
     window: window::Window,
     cache: Cache,
+    /// Ask for the files again, also beside kept walks.
+    relist: bool,
+    /// `files` is this scan's answer, not a kept list.
+    listed: bool,
     pub affected: HashMap<usize, Affected>,
     pub cuts: HashMap<usize, edit::Cut>,
     pub bare: Vec<(usize, Pending<Affected>)>,
@@ -80,6 +85,7 @@ impl Scan {
         self.cache.remove(&part);
         if self.part == part {
             self.call = Call::Begin;
+            self.listed = false;
             self.files.clear();
             self.window = window::Window::default();
         }
@@ -210,7 +216,7 @@ impl Scan {
                 }
                 // Only new runtime inputs. The environment decides whether the
                 // published list and walks still hold.
-                Call::Begin if self.cache.contains_key(&self.part) => {
+                Call::Begin if !self.relist && self.cache.contains_key(&self.part) => {
                     Call::Environment(host.environment(budget)?)
                 }
                 Call::Begin => Call::List(host.test_files(budget)?),
@@ -223,8 +229,14 @@ impl Scan {
                         edit.invalidated.entry(self.part).or_insert(reply);
                         Call::Affected(host.affected(std::slice::from_ref(&edit.path), budget)?)
                     } else if self.cache.contains_key(&self.part) {
-                        let paths = changes.iter().map(|c| c.path.clone()).collect::<Vec<_>>();
-                        Call::Affected(host.affected(&paths, budget)?)
+                        let cache = self.cache.get_mut(&self.part).unwrap();
+                        if let Some(reply) = cache.affected(changes) {
+                            cache.invalidate(changes, &reply);
+                            self.affected.insert(self.part, reply);
+                            Call::Environment(host.environment(budget)?)
+                        } else {
+                            Call::Affected(host.affected(&edited(changes), budget)?)
+                        }
                     } else {
                         Call::List(host.test_files(budget)?)
                     }
@@ -268,6 +280,7 @@ impl Scan {
                 }
                 Call::List(p) => {
                     self.files = take!(p).into();
+                    self.listed = true;
                     Call::Environment(host.environment(budget)?)
                 }
                 Call::Environment(p) => {
@@ -297,7 +310,13 @@ impl Scan {
                             self.call = Call::List(host.test_files(budget)?);
                             return Ok(Poll::Progressed);
                         }
-                        self.files = std::mem::take(&mut cache.files).into();
+                        self.moved |= cache.moved;
+                        let known = std::mem::take(&mut cache.files);
+                        if std::mem::take(&mut self.listed) {
+                            self.moved |= self.files != known;
+                        } else {
+                            self.files = known.into();
+                        }
                     } else {
                         self.moved = true;
                     }
@@ -332,6 +351,7 @@ impl Scan {
                     Poll::Progressed => return Ok(Poll::Progressed),
                     Poll::Done => {
                         self.cache.remove(&self.part);
+                        self.listed = false;
                         self.part += 1;
                         self.call = Call::Begin;
                         return Ok(Poll::Progressed);

@@ -2,7 +2,7 @@
 //! reads and binds; the registry excludes engine transitions through seeding.
 use super::{private::PrivateFence, *};
 use crate::{
-    lifecycle::{Fence, Scope},
+    lifecycle::{Fence, Scope, UNANSWERED},
     waiter_lock,
 };
 
@@ -149,13 +149,21 @@ impl Fence for LiveFence<'_> {
                 drain.push(binding);
             }
         }
-        // A deadline can abandon the operation, never the fence. Otherwise
-        // a future lookup might restore a slot ahead of its old side writes.
+        // A deadline can abandon the operation, never the fence: each book
+        // keeps its own and admits nobody before it is reached. So visit every
+        // book, also after one missed the deadline.
+        let mut missed = None;
         for e in drain {
-            if e.book.drain().is_err() {
-                self.service.registry.lock().unwrap().fail();
-                return Err(Refusal::Unavailable);
+            if e.book.drain_until(end).is_err() {
+                missed.get_or_insert(e);
             }
+        }
+        if let Some(e) = missed {
+            if self.service.writers.iter().any(writer::Writer::stuck) {
+                self.service.scratch.log(e.book.worktree(), UNANSWERED);
+                self.service.registry.lock().unwrap().fail();
+            }
+            return Err(Refusal::Unavailable);
         }
         self.check(end)?;
         self.revoked = true;

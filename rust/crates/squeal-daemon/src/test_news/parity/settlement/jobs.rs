@@ -155,7 +155,7 @@ fn view_added_to_cached_rows_cannot_exceed_the_cold_byte_budget() {
     let mut case = Case::new();
     case.db
         .execute(
-            "UPDATE known_states SET summary=printf('%*s', 7800000, 'x')
+            "UPDATE known_states SET summary=printf('%*s', 133600000, 'x')
          WHERE worktree_id=? AND check_id=1",
             [case.book.worktree()],
         )

@@ -8,7 +8,8 @@ mod shared;
 pub use queue::fence;
 
 use crate::{
-    inventory, ledger, results,
+    inventory::{self, parts::Sweep},
+    ledger, results,
     scratch::Scratch,
     writer::{self, Job, Priority, Writer},
 };
@@ -44,6 +45,8 @@ pub struct Journal {
     pub(crate) first_result: Arc<std::sync::OnceLock<std::time::Instant>>,
     bundle: std::path::PathBuf,
     local_save: Option<Request<()>>,
+    /// Walks that the last inventory left without a reader.
+    sweep: Option<Request<Option<Sweep>>>,
     pub(crate) coverage_generation: Arc<AtomicU64>,
     failed: bool,
 }
@@ -94,19 +97,31 @@ impl Journal {
             Ok(id)
         });
         let id = Request::new(register).wait(writer)?;
-        let (mut seed, cursor, stamp, owed) = main_snapshot(scratch, |tx| {
+        let (mut seed, unproved, cursor, stamp, owed) = main_snapshot(scratch, |tx| {
             let ledger = ledger::load(tx, &id)?;
             let shared = inventory::load(tx)?;
+            let (known, unproved) = results::load_with(tx, &id)?;
             let seed = Seed {
                 revision: ledger.revision,
                 rows: ledger.rows,
                 exact: ledger.exact,
-                known: results::load(tx, &id)?,
+                known,
                 observed: shared.observed,
                 globs: shared.globs,
             };
-            Ok((seed, ledger.cursor, shared.stamp, owed::load(tx, &id)?))
+            Ok((
+                seed,
+                unproved,
+                ledger.cursor,
+                shared.stamp,
+                owed::load(tx, &id)?,
+            ))
         })?;
+        if let Some(f) = unproved.first() {
+            let (n, f) = (unproved.len(), f.id());
+            let text = "stored results without a matching proof; unverified until their next run";
+            scratch.log(&id, &format!("{n} {text}; first: {f}"));
+        }
         // results::load verified the witness against this root's own state
         // rows. Keep its original producer, not a second local attribution.
         let inherited = seed
@@ -132,6 +147,7 @@ impl Journal {
             mapper: Mapper::default(),
             first_result: Default::default(),
             local_save: None,
+            sweep: None,
             coverage_generation: Arc::default(),
             failed: false,
         };
@@ -169,6 +185,7 @@ impl Journal {
             return Err(io::Error::other("journal needs recovery"));
         }
         self.poll_local();
+        self.poll_sweep();
         let result = self.advance(at, checkpoint);
         self.failed = result.is_err();
         result
@@ -200,6 +217,13 @@ impl Journal {
             }
             Step::Committed(commit) => commit,
         };
+        if let (Some(from), Some(parts)) = (commit.part, &pending.parts) {
+            // The lock was free in between. No key names these rows yet, and
+            // an edit since the capture waits in the engine as ever.
+            let request = Request::new(parts(from));
+            self.pending = Some(Pending { request, ..pending });
+            return Ok(Progress::Pending);
+        }
         self.mapper.enqueue(&mut self.engine);
         if let Some(job) = self.coverage_job()
             && let Some(writer) = self.writer.code()
@@ -223,8 +247,26 @@ impl Journal {
         {
             self.stamp = growth.after;
         }
+        if let Some(sweep) = commit.sweep {
+            self.sweep = Some(Request::new(sweep.job(self.engine.worktree())));
+        }
         self.refresh_shared()?;
         Ok(Progress::Committed(commit.notifications))
+    }
+
+    /// Nothing waits for it, and the next inventory sweeps again.
+    fn poll_sweep(&mut self) {
+        let Some(request) = self.sweep.take() else {
+            return;
+        };
+        self.sweep = match request.poll(&self.writer) {
+            Ok(Step::Pending(request)) => Some(request),
+            Ok(Step::Committed(next)) => next.map(|s| Request::new(s.job(self.engine.worktree()))),
+            Err(e) => {
+                eprintln!("sweep for {}: {e}", self.engine.worktree());
+                None
+            }
+        };
     }
 
     /// Before steps without a pending write. True means drive reconciliation again.
