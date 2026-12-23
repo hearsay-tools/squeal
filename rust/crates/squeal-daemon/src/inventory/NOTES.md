@@ -106,3 +106,37 @@ shared writers use this protocol. It is not a general SQLite change marker.
 - Keep changed revision, timestamp, producer, walk and validity writes even
   for identical paths. They are observable. The existing conditional updates
   skip identical rows. `tests/scale` checks whole-table replay and damage.
+
+## Why a partly published listing never looks complete (032-546)
+
+Readers, this daemon and stable's alike, take a worktree's listing from its
+key rows (`test_file_keys`), its environment pointers and its publication
+stamps. An early part writes none of them. It writes only shared rows:
+
+- **Walks** are found by the key and walk hash that a key row names. A row
+  that no key names is not reachable, and equal hashes mean equal content.
+- **Lists** (`test_files`) are trusted only when the producer in `updated_by`
+  has a key row equal to the reader's key. An early part writes a producer
+  of dashes, which is no worktree id and has no key row. If the row had a
+  real producer before, a peer with that older key loses proof for this file
+  until a later publication. It never gains any.
+
+So stable that reads or writes the store between two parts sees the previous
+listing, or none for a new worktree. A daemon that dies there leaves the same
+state: unreachable rows, that a next publication reuses or a sweep prunes.
+The last transaction does not rely on the parts. It checks or writes every
+row again and installs keys, pointers and states together or not at all. The
+whole chain publishes one captured inventory. An edit in between waits in the
+engine and is published next, as one that came during a single transaction.
+
+## Which text a merge may copy (`splice.rs`, 032-546)
+
+Only the three families with any path as a name (`observed.`,
+`observedDirect.`, `observedModules.`), and only text as JSON.stringify and
+`Family::encode` write it: one object, no white space, names in strictly
+ascending UTF-16 order, each value an array of strings, no `\u` escape and no
+raw control character. Strict order also proves that no name is there twice.
+The whole text is scanned to its last byte before anything is copied. Every
+other text gives `None`, and the merge decodes all of it as before, which
+accepts it or refuses the whole merge. Nothing is guessed or dropped. The
+values of the entries that a run names always go through `Family::decode`.
