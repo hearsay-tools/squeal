@@ -4745,6 +4745,13 @@ failure did not print its reply, so it stays unclassified. Accept a refusal
 by polling until an answer, keep failing on any second report, and print the
 reply.
 
+**Second attempt, 2026-12-23.** The review of `b4582e9ea9` proved two gaps:
+`node_modules` and `.git` below a root were skipped while the tree counted as
+whole, and a directory that cannot be listed had the key of one that is gone.
+`9ef5d169c7` (`cand/0.2.0-beta.8-r3`) keys a tree not listed whole as partial,
+which no saved result has. `b4582e9ea9` itself passed Linux CI, parity and the
+Cezar check (59 steps).
+
 ## 532. A listed directory that is itself a link stops all keying
 
 Found by the 530 worker on an end-to-end build, 2026-12-23; the same keying
@@ -4752,6 +4759,16 @@ error is on beta.7. When a test lists a directory that is a link, no test of
 that worktree gets a key: status says "no key" and later requests time out.
 First compare with stable and beta.6. One such test must cost only its own
 result.
+
+## 533. A wrong pass that stable saved survives the upgrade
+
+Proven by the review of beta.8, 2026-12-23, also on beta.6. Stable saves a
+pass for a recursive read and records the directories, not that the read was
+recursive. A directory made in an empty one while nothing runs, then an
+upgrade: the beta shows the pass as current until the test runs once there.
+Reviewer's proposal: do not reuse a result with directory reads from a store
+without recursion metadata until the test has run on the beta. Measure how
+many tests of Cezar that reruns after an upgrade before choosing it.
 
 ## Order of the next betas
 
