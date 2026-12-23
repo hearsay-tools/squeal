@@ -56,17 +56,19 @@ pub(super) fn run(f: &Fixture, id: &str, test: &str) {
             end(),
         )
         .unwrap();
-    f.service
-        .dispatch(
-            Request::Run {
-                root: root.clone(),
-                registration: id.into(),
-                files: vec![TestFileRef::new("app", "x.test.mjs")],
-                promote_ms: 5000,
-            },
-            end(),
-        )
-        .unwrap();
+    // Busy while the watcher's own batch for this edit is compared.
+    wait(|| {
+        let request = Request::Run {
+            root: root.clone(),
+            registration: id.into(),
+            files: vec![TestFileRef::new("app", "x.test.mjs")],
+            promote_ms: 5000,
+        };
+        match f.service.dispatch(request, end()) {
+            Err(Refusal::Busy) => false,
+            reply => reply.is_ok() || panic!("{:?}", reply.err()),
+        }
+    });
     wait(|| {
         let v = f
             .service
