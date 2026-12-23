@@ -1,5 +1,5 @@
 //! Additional SQL facts not covered by the test-news guard.
-use super::{Evidence, Walks};
+use super::{Evidence, Moved, Walks};
 use crate::sql_budget::{WALK_HASH_BYTES, hash_text};
 use rusqlite::{Error, Result, Transaction};
 use sha2::{Digest, Sha256};
@@ -35,6 +35,7 @@ fn scan(
     e: &Evidence,
     mut closures: Option<&mut Closures>,
 ) -> Result<Mark> {
+    let changed = || Moved::sql("inventory changed");
     let mut digest = Sha256::new();
     let mut left = 4 * 1024 * 1024usize;
     let mut charge = |text: &str| hash_text(&mut digest, &mut left, Some(text));
@@ -67,13 +68,13 @@ fn scan(
     let mut decode_bytes = 4 << 20;
     let mut paths = 65536usize;
     for f in &e.files {
-        let row = rows.next()?.ok_or(Error::InvalidQuery)?;
+        let row = rows.next()?.ok_or_else(changed)?;
         if row.get_ref(0)?.as_str()? != f.project
             || row.get_ref(1)?.as_str()? != f.path
             || row.get_ref(2)?.as_str_or_null()? != f.verified_key()
             || row.get::<_, i64>(6)? != e.revision
         {
-            return Err(Error::InvalidQuery);
+            return Err(changed());
         }
         let owner = row.get_ref(4)?.as_str_or_null()?;
         let peer = row.get_ref(5)?.as_str_or_null()?;
@@ -121,7 +122,7 @@ fn scan(
         out.push(Some(list));
     }
     if rows.next()?.is_some() {
-        return Err(Error::InvalidQuery);
+        return Err(changed());
     }
     Ok(digest.finalize().into())
 }

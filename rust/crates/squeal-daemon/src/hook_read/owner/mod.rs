@@ -5,7 +5,7 @@ mod projection;
 pub use command::Command;
 pub(crate) use projection::Opening;
 
-use super::Walks;
+use super::{Moved, Walks};
 use crate::{
     consumers::Pin,
     context,
@@ -258,7 +258,7 @@ impl Guard {
     pub fn recheck(&self, owner: &Owner<'_>) -> io::Result<()> {
         self.confirm(owner)?;
         if !writer::snapshot(owner.scratch, StoreKind::Main, |tx| self.revalidate(tx))? {
-            return Err(io::Error::other("durable evidence changed"));
+            return Err(io::Error::other(Moved("durable evidence changed")));
         }
         Ok(())
     }

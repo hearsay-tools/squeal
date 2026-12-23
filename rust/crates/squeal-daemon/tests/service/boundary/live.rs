@@ -3,7 +3,12 @@ use squeal_hooks::PiRegistration;
 use squeal_store::repos::TestFileRef;
 
 fn live() -> (Fixture, String) {
+    live_with(|_| {})
+}
+
+fn live_with(change: impl FnOnce(&mut crate::socket::Settings)) -> (Fixture, String) {
     let mut f = Fixture::new();
+    change(&mut f.settings);
     let s = &mut f.settings;
     s.node = std::env::var_os("SQUEAL_NODE").unwrap().into();
     s.bundle = concat!(
@@ -259,3 +264,6 @@ mod history_news;
 
 #[path = "post_edit.rs"]
 mod post_edit;
+
+#[path = "reread.rs"]
+mod reread;

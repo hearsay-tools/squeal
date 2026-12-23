@@ -32,7 +32,7 @@ pub(super) fn confirm(
     owner.scratch.validate_root(root)?;
     check_policy(root, evidence.loaded())?;
     if !owner.handle.compare(evidence, end, allow_edit_launch)? {
-        return Err(io::Error::other("engine changed"));
+        return Err(io::Error::other(Moved("engine changed")));
     }
     Ok(())
 }
@@ -57,7 +57,12 @@ impl Projection {
             return Err(Error::InvalidQuery);
         }
         let (mark, closures) = durable::load(tx, wt, &self.evidence, walks)?;
-        let read = test_news::cache::live(tx, pin, at, &self.evidence)?;
+        // Outcomes and keys that contradict the publication: a run or a peer
+        // committed after it. A lasting contradiction still refuses.
+        let read = test_news::cache::live(tx, pin, at, &self.evidence).map_err(|e| match e {
+            Error::InvalidQuery => Moved::sql("results changed"),
+            e => e,
+        })?;
         let status = external.status(tx, pin, Some(&self.evidence))?;
         let guard = Guard {
             handle: self.handle.clone(),
@@ -119,7 +124,12 @@ impl Opening {
     ) -> Result<T> {
         let (value, guard) = self
             .projection
-            .read(tx, pin, at, external, Walks::Decode, project)?;
+            .read(tx, pin, at, external, Walks::Decode, project)
+            .map_err(|e| match e {
+                // One Main job, never read again: any mismatch is the same refusal.
+                Error::ToSqlConversionFailure(m) if m.is::<Moved>() => Error::InvalidQuery,
+                e => e,
+            })?;
         if guard.mark != self.mark || guard.handle.live().is_err() {
             return Err(Error::InvalidQuery);
         }

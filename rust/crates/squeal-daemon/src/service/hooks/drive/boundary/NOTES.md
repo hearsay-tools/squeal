@@ -23,6 +23,28 @@ fallback to history here. Registration text itself is always historical.
   supplied generation the ordinary answer gives the first binding, not
   evidence of any prior. Never replay a lost mutation.
 
+## A read whose evidence moved (032-521)
+
+Another worktree can publish while a registration reads. The recheck then
+refuses, rightly. `present` discards that read whole and makes a new one: new
+publication, presence, projection and both comparisons, none of them weaker.
+
+- Only for `hook_read::moved` (inventory, results or engine changed, or the
+  owner withdrew or was busy) and for a final snapshot whose turn, debt and
+  seed still hold. Each read also requires the previous one's turn, debt and
+  seed. A lost owner, pin, policy or deadline refuses at once.
+- At most 5 reads, 10 to 80 ms apart, each only if the last one's time and
+  300 ms for the offer, output and vote fit in the original deadline. Then the
+  refusal stands and the next prompt or tool repeats the debt as before.
+- Before the offer only, under one reservation. Never repeat an offer. The
+  engine path only: a history call holds the lifetime.
+- The first prompt and the first batch that repeats a debt use this too.
+  Ordinary news does not: a refused batch leaves its news for the next.
+
+`tests/service/boundary/reread.rs` has a real peer publish while the target's
+git is held; `squeal-cli/tests/daemon/peer_start.rs` does so with the
+shipping hook. A quiet start stays at one read (four git calls).
+
 ## Live news and tests
 
 Reset paid prompt holds and rotate the turn before claiming news, checking
