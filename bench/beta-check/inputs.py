@@ -18,6 +18,7 @@ ap.add_argument('--work', help='private directory, short path, outside any check
 ap.add_argument('--package', help='run: check an unpublished package in this directory instead of a tag')
 ap.add_argument('--commit', help='with --package: the commit it was built from')
 ap.add_argument('--archive-sha256', help='with --package: the archive digest from the reviewed package report')
+ap.add_argument('--store', help='run: directory with offline copies of a real store.sqlite, code.sqlite and lint.sqlite to start from')
 ap.add_argument('--stable', help='version to upgrade from and roll back to (default: the latest stable release)')
 ap.add_argument('--node-bin', default=str(P.home() / f'.nvm/versions/node/v{NODE}/bin'))
 ap.add_argument('--prep-cpu', default='0', help='CPU that the clone and install are pinned to')

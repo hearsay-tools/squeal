@@ -19,7 +19,8 @@ def register(w):
     else:
         raise Product(f'{w.name} did not register within 60s')
     ids[w] = i; state['ids'][str(w)] = i; save()
-    return f'{w.name} {now() - t:.2f}s remote {flags(w)} message {bool(text)}'
+    check(text, f'{w.name}: the session start hook said nothing')
+    return f'{w.name} {now() - t:.2f}s remote {flags(w)}'
 
 def begin():
     """Sessions in both worktrees, nothing run yet, both runners configured."""
@@ -30,7 +31,7 @@ def begin():
             note.append(register(w))
         sampler()
         check(ids[A] != ids[B] and all(map(locked, ids.values())) and lifetime(), 'the two worktrees do not hold their own locks')
-        check(not store('select id from runs'), 'a run exists before any edit'); empty()
+        check(store('select count(*) from runs')[0][0] <= state.get('runs', 0), 'a run exists before any edit'); empty()
         for w in (A, B):
             text = sq(w, 'checks'); check('tests' in text and 'lint' in text, 'squeal checks does not list the project')
     return passed('both sessions register, nothing runs before an edit')
@@ -74,7 +75,7 @@ def rollback():
         check(not locked(ids[B]) and not lifetime(), 'a lock is still held')
         check(run(B, cli, '--version').strip() == STABLE, 'the launcher is not the stable one')
         check([[sha(x), x.stat().st_mode] for x in (cli, hooks, runner)] == state['stable'], 'launcher or hook files are not restored')
-        check(roots() == {str(w): i for w, i in ids.items()}, 'the worktree ids changed')
+        check(all(roots().get(str(w)) == i for w, i in ids.items()), 'the worktree ids changed')
         for db in ('store', 'code', 'lint'):
             check(sql(db, 'pragma integrity_check') in ([('ok',)], []), db + '.sqlite is damaged')
     if not passed(name):
