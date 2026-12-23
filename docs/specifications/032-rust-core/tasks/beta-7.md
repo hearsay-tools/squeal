@@ -4752,6 +4752,14 @@ whole, and a directory that cannot be listed had the key of one that is gone.
 which no saved result has. `b4582e9ea9` itself passed Linux CI, parity and the
 Cezar check (59 steps).
 
+**Published in beta.8, 2026-12-23 00:33Z**, tag `squeal--v0.2.0-beta.8` =
+`9ef5d169c7`. Review `reviews/beta-8-r3.md`: PASS. Packages 51204650287,
+parity 51204650293 and Rust 51204650273 (Linux) passed; CI 51204747890 failed
+one TypeScript daemon timeout, `leaves no scan mark when the start pass
+fails`, which passed on `b4582e9ea9` with the same TypeScript tree. Cezar
+check: 59 steps, alerts 5.5, 41.9, 42.6 and 5.0 s after the saved result,
+stable 1.5 to 2.3 s. Published files match the tested ones.
+
 ## 532. A listed directory that is itself a link stops all keying
 
 Found by the 530 worker on an end-to-end build, 2026-12-23; the same keying
