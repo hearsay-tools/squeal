@@ -18,6 +18,10 @@ pub(super) struct Agent {
     pub(super) edit: Option<host::EditId>,
     /// Leave demands unanswered (pending, not refused) while set.
     pub(super) hold: bool,
+    /// The pool cannot be used: each demand fails while set.
+    pub(super) broken: bool,
+    /// Every statement of workers that run here without a permit.
+    pub(super) stated: Vec<usize>,
     unanswered: Vec<(Root, u64, host::Ask)>,
     /// Every demand as `(purpose, want, least, kind)`.
     pub(super) demands: Vec<(Purpose, usize, usize, host::Kind)>,
@@ -38,6 +42,8 @@ impl Agent {
             foreign: vec![],
             edit: None,
             hold: false,
+            broken: false,
+            stated: vec![],
             unanswered: vec![],
             demands: vec![],
             answers: vec![],
@@ -104,6 +110,7 @@ impl Agent {
                 }
                 Notice::Claimed { .. } | Notice::Quiet { .. } | Notice::Retired { .. } => {}
                 Notice::Running { workers, .. } => {
+                    self.stated.push(workers);
                     if let Some(edit) = self.edit.take() {
                         let _ = self.pool.end(edit, wall);
                     }
@@ -136,6 +143,10 @@ impl Agent {
     }
     fn look(&mut self, now: u64, root: Root, generation: u64, ask: host::Ask) {
         let wall = WALL + now as i64;
+        if self.broken {
+            self.ex.refused(now, root, generation, Answer::Failed);
+            return;
+        }
         let Some(plan) = self.pool.look(ask, &self.foreign, wall) else {
             return;
         };
