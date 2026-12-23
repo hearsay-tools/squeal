@@ -129,6 +129,19 @@ row again and installs keys, pointers and states together or not at all. The
 whole chain publishes one captured inventory. An edit in between waits in the
 engine and is published next, as one that came during a single transaction.
 
+## Which walks a sweep looks at (`mirror.rs`, `sweep.rs`, 032-554)
+
+A walk loses its last key when a publication re-keys, withdraws or removes its
+file. The writer thread keeps those files, so a sweep looks up only them, on
+the primary key. This memory counts only while the writer connection's
+`data_version` and the stored `closure-writes` value are, inside the
+transaction, as after the last job here. Any commit of another process, a new
+connection, a failed or ambiguous write or a restart loses it.
+Without it, after an environment moved, and at the first publication after
+10 minutes, a sweep is whole: it reads every walk of the project. So a walk
+that lost its key without a publication, as in a worktree that ended, goes with
+the first publication after at most 10 minutes. No sweep runs without one.
+
 ## Which text a merge may copy (`splice.rs`, 032-546)
 
 Only the three families with any path as a name (`observed.`,

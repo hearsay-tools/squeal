@@ -8,7 +8,7 @@ mod shared;
 pub use queue::fence;
 
 use crate::{
-    inventory::{self, parts::Sweep},
+    inventory::{self, sweep::Sweep},
     ledger, results,
     scratch::Scratch,
     writer::{self, Job, Priority, Writer},
