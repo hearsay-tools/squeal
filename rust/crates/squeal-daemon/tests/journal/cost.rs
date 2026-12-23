@@ -57,7 +57,7 @@ fn publication(repo: &Repo, j: &mut Journal, label: &str) {
             sync = (sync.0 + 1, sync.1 + cpu(None) - before);
         }
         j.engine_mut().step(1, 1000).unwrap();
-        let problem = j.engine().control().problem.clone();
+        let problem = j.engine().control().problem;
         assert!(problem.is_none(), "{problem:?}");
         if !matches!(j.engine().pending(), Some((_, Write::Inventory(_)))) {
             j.poll(1000).unwrap();

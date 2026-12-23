@@ -54,7 +54,7 @@ pub(super) fn listing(worktree: &str, n: usize) -> Inventory {
         let row = File {
             pending: None,
             key: Some(format!("k{i}")),
-            paths: format!(r#"["a","t{i}"]"#),
+            paths: format!(r#"["a","t{i}"]"#).into(),
             walk: row.walk.clone(),
             has_view: true,
         };

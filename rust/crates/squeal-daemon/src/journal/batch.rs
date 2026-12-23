@@ -113,7 +113,11 @@ impl Journal {
                 )
                 .map_err(io::Error::other)?;
                 let inherited = engine.pending_inherited().clone();
-                let inventory = Arc::new(inventory::Inventory::capture(engine, at)?);
+                let inventory = Arc::new(inventory::Inventory::capture_after(
+                    engine,
+                    at,
+                    &mut self.made.borrow_mut(),
+                )?);
                 let delta = inventory::Delta::capture(engine)?;
                 let (shared, root) = (inventory.clone(), id.clone());
                 let applied = self.stamp;

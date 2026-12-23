@@ -13,7 +13,7 @@ use crate::{
     revision::{Content, Ledger},
 };
 pub use identity::{Identity, Producer, ci_mode};
-pub use index::{FileKey, Impact, Imports, Index, Pack, Packed, ProjectKey};
+pub use index::{ClosureList, FileKey, Impact, Imports, Index, Pack, Packed, ProjectKey};
 pub use observed::GlobListings;
 use observed::Observed;
 use plan::Plan;

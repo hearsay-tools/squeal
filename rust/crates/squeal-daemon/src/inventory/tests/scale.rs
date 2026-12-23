@@ -113,7 +113,7 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
             File {
                 pending: None,
                 key: Some(sha256_hex(&[paths.as_bytes()])),
-                paths,
+                paths: paths.into(),
                 walk: Some(walk.into()),
                 has_view: true,
             },
@@ -124,7 +124,11 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
         descriptor: r#"{"project":"app","runnerName":"vitest"}"#.into(),
         files: "[]".into(),
         roots: "[]".into(),
-        imports: vec![],
+        imports: Packed {
+            hash: String::new(),
+            bytes: vec![],
+        }
+        .into(),
     };
     (
         Inventory {

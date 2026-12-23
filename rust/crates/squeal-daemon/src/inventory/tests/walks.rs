@@ -30,7 +30,11 @@ pub(super) fn view(worktree: &str, key: &str, target: &str) -> Inventory {
         descriptor: r#"{"browser":false}"#.into(),
         files: r#"["config"]"#.into(),
         roots: r#"["setup"]"#.into(),
-        imports: walk.bytes.clone(),
+        imports: Packed {
+            hash: walk.hash.clone(),
+            bytes: walk.bytes.clone(),
+        }
+        .into(),
     };
     Inventory {
         tentative: false,

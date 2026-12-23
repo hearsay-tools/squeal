@@ -1,6 +1,7 @@
 //! Capture the pending engine view before entering the main-store writer.
 mod capture;
 mod lists;
+pub(crate) mod made;
 mod mirror;
 pub(crate) mod parts;
 mod sets;
@@ -37,13 +38,13 @@ struct Project {
     descriptor: String,
     files: String,
     roots: String,
-    imports: Vec<u8>,
+    imports: Arc<Packed>,
 }
 
 struct File {
     pending: Option<&'static str>,
     key: Option<String>,
-    paths: String,
+    paths: made::Paths,
     walk: Option<Arc<Packed>>,
     has_view: bool,
 }
@@ -105,7 +106,14 @@ impl Inventory {
             environment.execute(params![p.hash, p.descriptor, self.at])?;
             moved += associate.execute(params![self.worktree, name, p.hash, self.at])?;
             if !self.tentative {
-                walk.execute(params![name, p.hash, p.files, p.roots, p.imports, self.at])?;
+                walk.execute(params![
+                    name,
+                    p.hash,
+                    p.files,
+                    p.roots,
+                    p.imports.bytes,
+                    self.at
+                ])?;
             }
         }
         let names: Vec<_> = self.projects.keys().collect();

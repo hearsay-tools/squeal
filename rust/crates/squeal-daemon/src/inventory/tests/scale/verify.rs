@@ -79,7 +79,7 @@ pub(super) fn committed(
             [
                 text("app"),
                 path.clone(),
-                text(&row.paths),
+                text(&row.paths.text()),
                 0.into(),
                 text("static imports plus declared inputs"),
                 at.clone(),

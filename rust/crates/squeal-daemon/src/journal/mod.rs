@@ -19,6 +19,7 @@ use queue::{Request, Step};
 use squeal_engine::assembly::{Registration, Seed, WorktreeEngine};
 use squeal_store::{StoreKind, layout};
 use std::{
+    cell::RefCell,
     io,
     path::Path,
     sync::{Arc, atomic::AtomicU64},
@@ -39,6 +40,7 @@ pub struct Journal {
     engine: WorktreeEngine,
     cursor: ledger::Cursor,
     stamp: u64,
+    made: RefCell<inventory::made::Made>,
     checked: Option<u64>,
     reader: reader::Reader,
     pending: Option<Pending>,
@@ -144,6 +146,7 @@ impl Journal {
             engine,
             cursor,
             stamp,
+            made: Default::default(),
             checked: None,
             reader: Default::default(),
             pending: None,
@@ -272,6 +275,12 @@ impl Journal {
                 None
             }
         };
+    }
+
+    /// How many path names and project graphs the captures of inventories made.
+    #[cfg(feature = "dev-harness")]
+    pub fn made(&self) -> (usize, usize) {
+        self.made.borrow().counts
     }
 
     /// Before steps without a pending write. True means drive reconciliation again.

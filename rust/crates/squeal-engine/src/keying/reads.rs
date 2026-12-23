@@ -222,7 +222,7 @@ impl Inputs<'_> {
         };
 
         Ok(FileKey {
-            closure: closure.into_boxed_slice(),
+            closure: closure.into(),
             key,
             inputs: inputs.into_iter().collect(),
             dependencies,

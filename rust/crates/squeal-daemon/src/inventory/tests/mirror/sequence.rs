@@ -36,7 +36,7 @@ impl Tree {
             let mut row = walks::view(self.name, "", &target);
             let mut row = row.files.remove(&walks::file()).unwrap();
             row.key = (content % 7 != 6).then(|| format!("e{}f{i}c{content}", self.env));
-            row.paths = format!(r#"["{target}","t{i}"]"#);
+            row.paths = format!(r#"["{target}","t{i}"]"#).into();
             row.has_view = content % 5 != 4;
             if row.key.is_none() || tentative {
                 row.walk = None;

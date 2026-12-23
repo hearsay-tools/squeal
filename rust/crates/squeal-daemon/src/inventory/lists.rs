@@ -44,7 +44,7 @@ impl<'a> Lists<'a> {
         let wrote = self.put.execute(params![
             file.project,
             file.path,
-            row.paths,
+            row.paths.text(),
             self.at,
             self.by,
             self.last
