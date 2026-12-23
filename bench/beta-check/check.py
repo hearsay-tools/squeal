@@ -133,6 +133,8 @@ def again():
         for w in (A, B):
             if locked(ids[w]):
                 stop(w)
+        # The stable phase left an edit in B. A changed worktree claims the only guest at its start, so A would wait.
+        (B / files[B]).write_text(original[B])
         prepare.upgrade()
         for w in (B, A):
             sq(w, 'start'); note.append(register(w))   # both were stopped until a start
