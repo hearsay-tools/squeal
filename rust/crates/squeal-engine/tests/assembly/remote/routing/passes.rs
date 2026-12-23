@@ -173,7 +173,7 @@ fn local_and_fallback_own_capacity_through_ack() {
                 |_| {},
             )
             .unwrap();
-            turn.finish(e.active_tier());
+            turn.finish(e.active_tiers());
             if e.control().ready && !local {
                 fs::write(t.0.join("fail-pass"), "").unwrap();
             }
@@ -193,7 +193,7 @@ fn local_and_fallback_own_capacity_through_ack() {
         });
         assert_eq!(asked, local);
         assert!(t.0.join("local").exists());
-        seat.turn(now).finish(e.active_tier());
+        seat.turn(now).finish(e.active_tiers());
         assert_eq!(pool.usage().local, 0);
         e.shutdown().unwrap();
     }

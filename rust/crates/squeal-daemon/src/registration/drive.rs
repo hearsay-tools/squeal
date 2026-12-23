@@ -238,9 +238,9 @@ impl Driver {
         let turn = std::mem::ManuallyDrop::into_inner(turn);
         // A refused ask proves demand the pool never saw.
         let decision = if refused || unplanned(&e.control()) {
-            turn.interrupted(e.active_tier())
+            turn.interrupted(e.active_tiers())
         } else {
-            turn.finish(e.active_tier())
+            turn.finish(e.active_tiers())
         };
         self.counters.unsatisfiable = decision.unsatisfiable;
         // The step may have moved or ended a wait: state that now, and wake
@@ -518,7 +518,7 @@ impl Driver {
 /// The observation right after a journal commit is not a planned step. It
 /// releases an acknowledged tier but keeps a waiter's place (032-353).
 fn acknowledged(admission: &mut Admission, now: u64, e: &WorktreeEngine) {
-    admission.turn(now).interrupted(e.active_tier());
+    admission.turn(now).interrupted(e.active_tiers());
 }
 
 /// The engine plans only when ready: no deferred watch batch, reconciliation,

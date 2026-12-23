@@ -1,12 +1,12 @@
 //! One engine step's admission: offers, then settlement against the
-//! engine's active tier. See `NOTES.md` and, for the host term,
+//! engine's active tiers. See `NOTES.md` and, for the host term,
 //! `bridge/NOTES.md`.
 
 use super::bridge::Cap;
 use super::*;
 
 /// At most one engine step. The guard owns no lock, even during launch.
-#[must_use = "finish with the engine's active tier after every step"]
+#[must_use = "finish with the engine's active tiers after every step"]
 pub struct Turn<'a> {
     admission: &'a mut Admission,
     now: u64,
@@ -93,12 +93,8 @@ impl Turn<'_> {
             self.unsatisfiable.get_or_insert(ask);
             return None;
         }
-        let slot = state.slots[&owner];
-        if slot.local != 0 || slot.unleased != 0 {
-            return None; // A previous flight still owns this engine.
-        }
         let urgent = matches!(ask.kind, Kind::Edit | Kind::Batch);
-        let mut available = slot.reserved;
+        let mut available = state.slots[&owner].reserved;
         if available < ask.want && state.first(owner, 0, urgent, self.now) {
             available += state.free(pool.limit);
         }
@@ -125,7 +121,7 @@ impl Turn<'_> {
             Cap::Clone if room => available.min(ask.want),
             Cap::Staged { token, grant } if room && grant >= least => {
                 if self.claimed.is_none() {
-                    state.bridge.as_mut().unwrap().claim(owner, token);
+                    state.bridge.as_mut().unwrap().claim(owner, token, None);
                     self.claimed = Some((token, wanted, grant));
                 }
                 available.min(grant).min(ask.want)
@@ -160,11 +156,11 @@ impl Turn<'_> {
         Some(grant(workers, false))
     }
 
-    /// Reconcile against `active_tier()` after a step (including no launch),
+    /// Reconcile against `active_tiers()` after a step (including no launch),
     /// and on a fresh turn after successful ack. Never infer release from
     /// cancellation, execution status, a writer submission or a timer.
     /// A planned turn without an ask has no demand: it withdraws.
-    pub fn finish(self, active: Option<&Tier>) -> Decision {
+    pub fn finish<'t>(self, active: impl IntoIterator<Item = &'t Tier>) -> Decision {
         self.settle(active, false)
     }
 
@@ -172,58 +168,41 @@ impl Turn<'_> {
     /// reconcile, a pending write) or an observation after ack. Demand is
     /// unknown, so a waiter without an offer keeps its place unrenewed: its
     /// next offer renews it, expiry or a planned turn ends it.
-    pub fn interrupted(self, active: Option<&Tier>) -> Decision {
+    pub fn interrupted<'t>(self, active: impl IntoIterator<Item = &'t Tier>) -> Decision {
         self.settle(active, true)
     }
 
-    fn settle(mut self, active: Option<&Tier>, unplanned: bool) -> Decision {
-        let mut actual = Usage::default();
-        if let Some(tier) = active {
-            match tier.allocation {
-                Allocation::Local(n) => actual.local = n,
-                Allocation::Unleased => actual.unleased = tier.files.len(),
-                Allocation::Remote(_) => (),
-            }
-        }
+    fn settle<'t>(
+        mut self,
+        active: impl IntoIterator<Item = &'t Tier>,
+        unplanned: bool,
+    ) -> Decision {
         let Admission { pool, owner } = &*self.admission;
         let owner = *owner;
         let mut state = pool.state.lock().unwrap();
         state.observe(self.now);
-        // A surviving local beside tier remains in its own unleased charge
-        // through ack. It is not a second charge or a primary-slot owner.
-        let active = active.filter(|tier| {
-            !state
-                .beside
-                .get(&owner)
-                .is_some_and(|(id, _)| *id == tier.id)
-        });
-        if active.is_none() {
-            actual = Usage::default();
-            state.retire_flight(owner);
-        } else if state.transfers.get(&owner).is_some_and(|t| t.changed) {
-            actual = state.slots[&owner];
-        }
-        let slot = state.slots.get_mut(&owner).unwrap();
-        if actual.local > slot.reserved.max(slot.local) {
-            drop(state);
-            panic!("local tier exceeds this registration's offer");
-        }
-        let retry = active.is_none() && self.denied && slot.reserved == 0;
-        let keep = unplanned && active.is_none() && !self.offered;
-        let unleased = slot.unleased != actual.unleased;
-        *slot = actual;
-        if !retry && !keep {
-            state.withdraw(owner);
-        }
-        if let Some(b) = &mut state.bridge {
-            b.sync(owner, actual.local, 0, None);
-            if !retry && !keep {
-                b.withdraw(owner, 0);
+        let mut ended: Vec<_> = state.slots[&owner].tiers.keys().copied().collect();
+        let mut started = false;
+        for tier in active {
+            ended.retain(|id| *id != tier.id);
+            // A routed dispatch charged itself, and may have moved since.
+            let (local, unleased) = match tier.allocation {
+                Allocation::Local(n) => (n, 0),
+                Allocation::Unleased => (0, tier.files.len()),
+                Allocation::Remote(_) => (0, 0),
+            };
+            if !state.charge(owner, tier.id, local, unleased) {
+                drop(state);
+                panic!("local tier exceeds this registration's offer");
             }
-            if unleased {
-                b.touch();
-            }
+            started |= !std::mem::replace(&mut state.charged(owner, tier.id).settled, true);
         }
+        for tier in ended {
+            state.retire(owner, tier);
+        }
+        let retry = !started && self.denied && state.slots[&owner].reserved == 0;
+        let keep = unplanned && !started && !self.offered;
+        state.settled(owner, retry || keep);
         drop(state);
         pool.signal.notify_all();
         self.finished = true;
@@ -235,20 +214,27 @@ impl Turn<'_> {
     }
 }
 
+impl State {
+    /// End the planner's reservation, and its place in the queue unless kept.
+    fn settled(&mut self, owner: u64, keep: bool) {
+        self.slots.get_mut(&owner).unwrap().reserved = 0;
+        if !keep {
+            self.withdraw(owner);
+        }
+        if let Some(b) = &mut self.bridge {
+            b.sync(owner, None, 0, None);
+            if !keep {
+                b.withdraw(owner, 0);
+            }
+        }
+    }
+}
+
 impl Drop for Turn<'_> {
     fn drop(&mut self) {
         if !self.finished {
             let Admission { pool, owner } = &*self.admission;
-            let mut state = pool.state.lock().unwrap();
-            let slot = state.slots.get_mut(owner).unwrap();
-            slot.reserved = 0;
-            let local = slot.local;
-            state.withdraw(*owner);
-            if let Some(b) = &mut state.bridge {
-                b.sync(*owner, local, 0, None);
-                b.withdraw(*owner, 0);
-            }
-            drop(state);
+            pool.state.lock().unwrap().settled(*owner, false);
             pool.signal.notify_all();
         }
     }

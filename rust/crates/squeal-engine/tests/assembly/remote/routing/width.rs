@@ -227,7 +227,7 @@ impl Owner {
                 },
                 |_| {},
             );
-            turn.finish(e.active_tier());
+            turn.finish(e.active_tiers());
             stepped.unwrap();
             if let Some((token, write)) = e.pending() {
                 if let Write::Results(b) = write {
@@ -235,7 +235,7 @@ impl Owner {
                     self.at_result = Some(self.pool.usage());
                 }
                 e.ack(token).unwrap();
-                self.seat.turn(now).interrupted(e.active_tier());
+                self.seat.turn(now).interrupted(e.active_tiers());
             }
             batch.is_some()
         });

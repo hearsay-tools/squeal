@@ -9,7 +9,7 @@ pub use exchange::{Exchange, Wake};
 pub(super) use owner::Cap;
 pub use types::{Answer, Limits, Notice, Prepared, Purpose, Reply, Root, Stats};
 
-use super::host;
+use super::{RunId, host};
 use std::collections::BTreeMap;
 
 /// The flight id of a registration's analysis (lint) demand. Planner
@@ -33,13 +33,14 @@ enum Stage {
     Staged,
     /// Claimed by a turn, not yet settled. Never expires.
     Claimed,
-    /// A running tier's lease. Ends at settlement, ack, away or retirement.
+    /// A running tier's lease. Ends at its ack, away or retirement.
     Held,
 }
 
 struct Hold {
     token: u64,
     flight: u64,
+    tier: Option<RunId>,
     generation: u64,
     grant: usize,
     stage: Stage,
@@ -216,15 +217,33 @@ impl Bridge {
         }
     }
 
-    /// The slot's lease follows the clone slot: `local + reserved` workers.
-    /// Zero releases it; fewer shrinks it. `keep` names the token to keep
-    /// when a return replaced the slot; other slot tokens are released.
-    pub(super) fn sync(&mut self, owner: u64, local: usize, reserved: usize, keep: Option<u64>) {
+    /// The turn's claim belongs to the tier it started.
+    pub(super) fn adopt(&mut self, owner: u64, tier: RunId) {
         let Some(root) = self.roots.get_mut(&owner) else {
             return;
         };
-        let slot = |h: &Hold| h.flight != ANALYSIS && h.stage != Stage::Staged;
-        let target = local.saturating_add(reserved);
+        for h in &mut root.holds {
+            if h.flight != ANALYSIS && h.stage == Stage::Claimed && h.tier.is_none() {
+                h.tier = Some(tier);
+            }
+        }
+    }
+
+    /// The lease of `tier` follows its clone charge of `local` workers; None
+    /// is a turn's claim that started nothing. Zero releases it; fewer
+    /// shrinks it. `keep` names the token to keep when a return replaced the
+    /// lease; the tier's other tokens are released.
+    pub(super) fn sync(
+        &mut self,
+        owner: u64,
+        tier: Option<RunId>,
+        local: usize,
+        keep: Option<u64>,
+    ) {
+        let Some(root) = self.roots.get_mut(&owner) else {
+            return;
+        };
+        let slot = |h: &Hold| h.flight != ANALYSIS && h.stage != Stage::Staged && h.tier == tier;
         let kept = keep
             .filter(|t| root.holds.iter().any(|h| h.token == *t && slot(h)))
             .or_else(|| {
@@ -232,7 +251,7 @@ impl Bridge {
                     .map(|h| h.token)
                     .max()
             })
-            .filter(|_| target > 0);
+            .filter(|_| local > 0);
         let mut changed = false;
         let mut released = 0;
         root.holds.retain(|h| {
@@ -244,13 +263,11 @@ impl Bridge {
             !gone
         });
         if let Some(h) = root.holds.iter_mut().find(|h| Some(h.token) == kept) {
-            if target < h.grant {
-                h.grant = target;
+            if local < h.grant {
+                h.grant = local;
                 changed = true;
             }
-            if local > 0 {
-                h.stage = Stage::Held;
-            }
+            h.stage = Stage::Held;
         }
         self.stats.releases += released;
         if changed || released > 0 {

@@ -29,7 +29,8 @@ daemon or production wiring exists yet.
    same turn reuse the claim up to its grant (maximum, never sum), only
    under the same host kind and lane (H3: no checkpoint permission for
    backlog work). A claim never expires: a stalled owner keeps it.
-4. **Lease.** Settlement makes the slot's lease follow the clone slot:
+4. **Lease.** Each running tier has its own lease, named by its run id
+   (032-551). Settlement makes it follow the tier's clone charge:
    `Local(n)` keeps `n` (`Notice::Shrink` for the excess); no launch,
    `Remote` or `Unleased` releases. The lease then lasts until the flight
    retires after the exact ack, `away`, or the registration drops. A failed
@@ -170,7 +171,7 @@ today; a requested file behind the head counts as backlog (gated).
 
 ## Bounds
 
-Per registration: three demands, one slot lease plus analysis tokens,
+Per registration: three demands, one lease per running tier plus analysis tokens,
 withdrawals and releases since the last poll. A root the agent never heard
 of is forgotten at retirement; a known one stays only until the next poll
 after its last analysis permit drops.

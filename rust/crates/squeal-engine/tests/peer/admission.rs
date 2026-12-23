@@ -18,7 +18,7 @@ fn turn(engine: &mut WorktreeEngine, owner: &mut Admission, now: u64) -> (Vec<La
         },
         |_| {},
     );
-    let decision = turn.finish(engine.active_tier());
+    let decision = turn.finish(engine.active_tiers());
     wake.unwrap();
     assert!(decision.unsatisfiable.is_none());
     assert!(

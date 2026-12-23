@@ -115,9 +115,6 @@ impl Routed {
                     here.omitted.clone(),
                 )?;
                 pass.widths = here.widths.clone();
-                if id.starts_with("beside:") {
-                    pass.handoff = None; // Never displace the batch's permit.
-                }
                 Ok(Host::Routed(Box::new(pass)))
             });
             Some(pass)

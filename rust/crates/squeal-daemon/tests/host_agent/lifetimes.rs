@@ -5,6 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use squeal_daemon::host_pool::agent::{QUIET_MS, RECHECK_MS};
 
+use squeal_scheduler::capacity::Admission;
+use squeal_scheduler::{Allocation, Kind, RunId, Tier};
+
 use crate::common::{Runtime, busy_elsewhere, hold_elsewhere};
 use crate::rig::*;
 
@@ -43,6 +46,44 @@ fn a_claimed_lease_holds_real_permits_through_a_stalled_owner_until_the_exact_ac
     assert!(busy_elsewhere(&rt, &[0, 1, 2]).is_empty());
     assert!(mark(&rt, "a").is_none(), "nothing held, nothing waits");
     assert!(rig.agent.weights().is_empty());
+}
+
+/// 032-551: two tiers of one worktree run at once, each on its own permits.
+#[test]
+fn two_running_tiers_of_one_root_release_their_permits_in_either_order() {
+    for first in [0, 1] {
+        let rt = Runtime::new("ag-two");
+        let mut rig = Rig::new(4);
+        let mut a = rig.admit();
+        rig.register(&a, &rt, config("a", 4));
+        let mut running: Vec<Tier> = vec![];
+        for id in [1, 2] {
+            let look = |a: &mut Admission, now| {
+                let mut turn = a.turn(now);
+                let workers = turn.offer(backlog(2)).map_or(0, |g| g.workers);
+                let tier = (workers > 0).then(|| Tier {
+                    id: RunId(id),
+                    ..tier(Kind::Backlog, Allocation::Local(workers), 2)
+                });
+                turn.finish(running.iter().chain(&tier));
+                tier
+            };
+            assert!(look(&mut a, rig.now()).is_none(), "staged first");
+            rig.round();
+            running.extend(look(&mut a, rig.now()));
+            assert_eq!(running.len(), id as usize);
+            rig.round();
+        }
+        assert_eq!(rig.agent.weights()[0].workers, 4);
+        assert_eq!(busy_elsewhere(&rt, &[0, 1, 2, 3]), vec![0, 1, 2, 3]);
+        a.turn(rig.now()).interrupted([&running[1 - first]]);
+        rig.round();
+        assert_eq!(rig.agent.weights()[0].workers, 2);
+        assert_eq!(busy_elsewhere(&rt, &[0, 1, 2, 3]).len(), 2);
+        ack(&mut a, rig.now());
+        rig.round();
+        assert!(busy_elsewhere(&rt, &[0, 1, 2, 3]).is_empty());
+    }
 }
 
 #[test]

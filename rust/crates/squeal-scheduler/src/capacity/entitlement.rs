@@ -6,6 +6,7 @@ use crate::Work;
 /// What a dispatch may hold here, fixed when it starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Entitlement {
+    pub(super) run: crate::RunId,
     pub(super) kind: Kind,
     pub(super) held: Held,
     pub(super) want: usize,
@@ -42,6 +43,7 @@ impl Entitlement {
             Allocation::Remote(_) => (Held::Nothing, want, least),
         };
         Self {
+            run: tier.id,
             kind: tier.kind,
             held,
             want,
