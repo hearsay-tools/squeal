@@ -163,7 +163,7 @@ impl Owner {
             },
             |_| {},
         );
-        turn.finish(e.active_tier());
+        turn.finish(e.active_tiers());
         stepped.unwrap();
         assert!(e.control().problem.is_none(), "{:?}", e.status());
         let mut batch = None;
@@ -173,7 +173,7 @@ impl Owner {
                 self.at_result = Some((self.pool.usage(), self.agent.held()));
             }
             e.ack(token).unwrap();
-            self.seat.turn(now).interrupted(e.active_tier());
+            self.seat.turn(now).interrupted(e.active_tiers());
         }
         self.agent.round(now);
         batch

@@ -83,9 +83,6 @@ impl WorktreeEngine {
             .as_mut()
             .unwrap_or_else(|| &mut self.hosts[f.part])
             .run(&f.files, options, budget);
-        if beside && let Some(h) = &self.remote.handoff {
-            h.beside(&f.tier);
-        }
         f.not_started = call.is_err();
         match call {
             Ok(call) => f.call = Some(call),

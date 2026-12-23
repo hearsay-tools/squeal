@@ -7,7 +7,7 @@ mod entitlement;
 mod handoff;
 pub mod host;
 mod turn;
-use super::{Allocation, Ask, Grant, Kind, Tier};
+use super::{Allocation, Ask, Grant, Kind, RunId, Tier};
 pub use analysis::{Analysis, AnalysisPermit, AnalysisWait};
 pub use bridge::{Answer, Exchange, Limits, Notice, Prepared, Purpose, Reply, Root, Stats, Wake};
 pub use handoff::{Back, Entitlement, Handoff, Permit};
@@ -53,12 +53,28 @@ struct State {
     /// The latest engine `now` any turn reported. Returns poll without a
     /// clock of their own; their interest ages on this one origin.
     clock: u64,
-    transfers: BTreeMap<u64, handoff::Transfer>,
-    slots: BTreeMap<u64, Usage>,
-    beside: BTreeMap<u64, (super::RunId, usize)>,
+    slots: BTreeMap<u64, Slot>,
     waiting: VecDeque<Waiter>,
     /// The execution-host term; None for a clone-only pool.
     bridge: Option<bridge::Bridge>,
+}
+
+/// One registration: what its planner holds during a turn, and one charge for
+/// every tier it runs, from dispatch to the exact ack.
+#[derive(Default)]
+struct Slot {
+    reserved: usize,
+    tiers: BTreeMap<RunId, Charge>,
+}
+
+#[derive(Default)]
+struct Charge {
+    local: usize,
+    unleased: usize,
+    /// Its turn has ended.
+    settled: bool,
+    /// A routed dispatch, which can give its width back and ask again.
+    transfer: Option<handoff::Transfer>,
 }
 
 struct Waiter {
@@ -73,14 +89,65 @@ impl State {
     fn usage(&self) -> Usage {
         let mut total = self.analysis;
         for slot in self.slots.values() {
-            total.local += slot.local;
             total.reserved += slot.reserved;
-            total.unleased = total.unleased.saturating_add(slot.unleased);
-        }
-        for (_, width) in self.beside.values() {
-            total.unleased = total.unleased.saturating_add(*width);
+            for tier in slot.tiers.values() {
+                total.local += tier.local;
+                total.unleased = total.unleased.saturating_add(tier.unleased);
+            }
         }
         total
+    }
+
+    /// Turn the planner's reservation into the charge of the tier it started.
+    /// False if the tier is wider than that. A tier that has one keeps it. A
+    /// turn starts at most one tier, so the rest of the reservation ends.
+    #[must_use]
+    fn charge(&mut self, owner: u64, tier: RunId, local: usize, unleased: usize) -> bool {
+        let slot = self.slots.get_mut(&owner).unwrap();
+        if slot.tiers.contains_key(&tier) {
+            return true;
+        }
+        if local > slot.reserved {
+            return false;
+        }
+        slot.reserved = 0;
+        let charge = Charge {
+            local,
+            unleased,
+            settled: false,
+            transfer: None,
+        };
+        slot.tiers.insert(tier, charge);
+        if let Some(b) = &mut self.bridge {
+            b.adopt(owner, tier);
+            b.sync(owner, Some(tier), local, None);
+            if unleased > 0 {
+                b.touch();
+            }
+        }
+        true
+    }
+
+    fn charged(&mut self, owner: u64, tier: RunId) -> &mut Charge {
+        let slot = self.slots.get_mut(&owner).unwrap();
+        slot.tiers.get_mut(&tier).unwrap()
+    }
+
+    /// This tier's result was acknowledged, or it never started.
+    fn retire(&mut self, owner: u64, tier: RunId) {
+        let slot = self.slots.get_mut(&owner).unwrap();
+        let Some(charge) = slot.tiers.remove(&tier) else {
+            return;
+        };
+        if let Some(t) = &charge.transfer {
+            handoff::leave(self, owner, t.generation);
+        }
+        if let Some(b) = &mut self.bridge {
+            b.sync(owner, Some(tier), 0, None);
+            if charge.unleased > 0 {
+                b.touch();
+            }
+        }
     }
 
     fn free(&self, limit: usize) -> usize {
@@ -110,7 +177,7 @@ impl State {
 
     // FIFO within each priority. Don't let a stream of small asks starve a
     // wider head. A waiter stalled outside the scheduler loses only its place.
-    // A registration has at most two entries: its planner and one return.
+    // A registration has one entry for its planner and one for each return.
     fn first(&mut self, owner: u64, flight: u64, urgent: bool, now: u64) -> bool {
         let me = |w: &Waiter| w.owner == owner && w.flight == flight;
         // A waiter the host refused keeps its place but is passed over (H2).
@@ -165,7 +232,7 @@ impl Capacity {
         }
         let owner = state.sequence.checked_add(1)?;
         state.sequence = owner;
-        state.slots.insert(owner, Usage::default());
+        state.slots.insert(owner, Slot::default());
         if let Some(b) = &mut state.bridge {
             b.register(owner);
         }
@@ -191,8 +258,6 @@ impl Drop for Admission {
         let mut state = self.pool.state.lock().unwrap();
         state.waiting.retain(|w| w.owner != self.owner);
         state.slots.remove(&self.owner);
-        state.beside.remove(&self.owner);
-        state.transfers.remove(&self.owner);
         if let Some(b) = &mut state.bridge {
             b.retire(self.owner);
         }

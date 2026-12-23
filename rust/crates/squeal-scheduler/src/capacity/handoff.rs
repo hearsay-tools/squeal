@@ -37,11 +37,9 @@ pub enum Back {
     Retired,
 }
 
-/// The pool's record of the current dispatch. `changed` tells settlement
-/// to adopt the slot as moved instead of the tier's allocation.
+/// The pool's record of one dispatch, beside its tier's charge.
 pub(super) struct Transfer {
-    generation: u64,
-    pub(super) changed: bool,
+    pub(super) generation: u64,
     held: Held,
     /// What the next leased return asks: the last grant given back.
     want: usize,
@@ -58,65 +56,40 @@ impl Admission {
     }
 }
 
-impl State {
-    pub(super) fn retire_flight(&mut self, owner: u64) {
-        if let Some(t) = self.transfers.remove(&owner)
-            && let Some(b) = &mut self.bridge
-        {
-            b.withdraw(owner, t.generation);
-        }
-        self.waiting.retain(|w| w.owner != owner || w.flight == 0);
-    }
-}
-
 impl Handoff {
-    /// A new dispatch retires the previous one, its wait included.
+    /// Charge this dispatch now: it can return before its turn settles. A new
+    /// dispatch of the same tier retires the previous one, its wait included.
     pub fn flight(&self, entitlement: Entitlement) -> Permit {
         let mut state = self.pool.state.lock().unwrap();
         state.sequence = state.sequence.checked_add(1).expect("capacity generation");
         let generation = state.sequence;
         if state.slots.contains_key(&self.owner) {
-            state.retire_flight(self.owner);
+            let (local, unleased) = match entitlement.held {
+                Held::Lease(n) => (n, 0),
+                Held::Unleased(n) => (0, n),
+                Held::Nothing => (0, 0),
+            };
+            if !state.charge(self.owner, entitlement.run, local, unleased) {
+                drop(state);
+                panic!("local tier exceeds this registration's offer");
+            }
             let transfer = Transfer {
                 generation,
-                changed: false,
                 held: entitlement.held,
                 want: entitlement.want,
                 again: false,
             };
-            state.transfers.insert(self.owner, transfer);
+            let slot = state.slots.get_mut(&self.owner).unwrap();
+            let charge = slot.tiers.get_mut(&entitlement.run).unwrap();
+            if let Some(old) = charge.transfer.replace(transfer) {
+                leave(&mut state, self.owner, old.generation);
+            }
         }
         Permit {
             handoff: self.clone(),
             generation,
             entitlement,
         }
-    }
-
-    /// A concurrent edit costs unleased width without taking over the
-    /// batch's transfer generation. The next finish reconciles either ack.
-    pub fn beside(&self, edit: &Tier) {
-        let mut state = self.pool.state.lock().unwrap();
-        if state.slots.contains_key(&self.owner) {
-            state.beside.insert(self.owner, (edit.id, edit.files.len()));
-            state.bridge.as_mut().map(super::bridge::Bridge::touch);
-        }
-        drop(state);
-        self.pool.signal.notify_all();
-    }
-
-    pub fn acknowledged(&self, id: super::super::RunId) {
-        let mut state = self.pool.state.lock().unwrap();
-        if let Some((edit, _)) = state.beside.remove(&self.owner)
-            && edit != id
-        {
-            // Batch acked first. The surviving edit becomes the primary
-            // unleased tier; a late fallback cannot reclaim its slot.
-            state.retire_flight(self.owner);
-        }
-        state.bridge.as_mut().map(super::bridge::Bridge::touch);
-        drop(state);
-        self.pool.signal.notify_all();
     }
 
     /// Whether the host pool failed for this registration's last answer.
@@ -133,19 +106,21 @@ impl Permit {
 
     /// Give back what this dispatch holds here. Idempotent.
     pub fn away(&self) {
+        let run = self.entitlement.run;
         self.with(|state, owner, transfer| {
             leave(state, owner, transfer.generation);
-            give_back(state, owner, transfer);
+            give_back(state, owner, run, transfer);
         });
     }
 
     /// Withdraw a wait, or return what `back` took before the run started.
     /// A lease the dispatch started with stays the tier's.
     pub fn cancel(&self) {
+        let run = self.entitlement.run;
         self.with(|state, owner, transfer| {
             leave(state, owner, transfer.generation);
             if transfer.again {
-                give_back(state, owner, transfer);
+                give_back(state, owner, run, transfer);
             }
         });
     }
@@ -159,13 +134,17 @@ impl Permit {
         let entitled = self.entitlement.want;
         let least = self.entitlement.least;
         let kind = self.entitlement.pool.kind;
+        let run = self.entitlement.run;
         let answer = self
             .with(|state, owner, t| match t.held {
                 Held::Lease(n) => Back::Leased(n),
                 Held::Unleased(n) => Back::Unleased(n),
                 Held::Nothing if unleased => {
-                    state.slots.insert(owner, unleased_usage(entitled));
-                    (t.held, t.changed, t.again) = (Held::Unleased(entitled), true, true);
+                    state.charged(owner, run).unleased = entitled;
+                    if let Some(b) = &mut state.bridge {
+                        b.touch();
+                    }
+                    (t.held, t.again) = (Held::Unleased(entitled), true);
                     Back::Unleased(entitled)
                 }
                 Held::Nothing => {
@@ -189,8 +168,6 @@ impl Permit {
                         kind,
                     };
                     let head = state.first(owner, t.generation, urgent, clock);
-                    // The slot may still hold this dispatch's own reservation.
-                    let before = std::mem::take(state.slots.get_mut(&owner).unwrap());
                     let free = if head { state.free(limit) } else { 0 };
                     let cap = (state.bridge.as_ref())
                         .map_or(Cap::Clone, |b| b.look(owner, t.generation, asked, clock));
@@ -200,7 +177,6 @@ impl Permit {
                             want.min(free).min(grant)
                         }
                         _ => {
-                            state.slots.insert(owner, before);
                             if let Some(b) = &mut state.bridge
                                 && (free >= least || b.parked(owner, t.generation, asked))
                             {
@@ -209,20 +185,16 @@ impl Permit {
                             return Back::Busy;
                         }
                     };
-                    let next = Usage {
-                        local: width,
-                        ..Usage::default()
-                    };
-                    state.slots.insert(owner, next);
+                    state.charged(owner, run).local = width;
                     // Claim before leaving: leaving drops an unclaimed stage.
                     if let (Some(b), Cap::Staged { token, .. }) = (&mut state.bridge, cap) {
-                        b.claim(owner, token);
-                        b.sync(owner, width, 0, Some(token));
+                        b.claim(owner, token, Some(run));
+                        b.sync(owner, Some(run), width, Some(token));
                     } else if let Some(b) = &mut state.bridge {
-                        b.sync(owner, width, 0, None);
+                        b.sync(owner, Some(run), width, None);
                     }
                     leave(state, owner, t.generation);
-                    (t.held, t.changed, t.again) = (Held::Lease(width), true, true);
+                    (t.held, t.again) = (Held::Lease(width), true);
                     Back::Leased(width)
                 }
             })
@@ -234,13 +206,11 @@ impl Permit {
     fn with<T>(&self, f: impl FnOnce(&mut State, u64, &mut Transfer) -> T) -> Option<T> {
         let Handoff { pool, owner } = &self.handoff;
         let mut state = pool.state.lock().unwrap();
-        let mut transfer = state.transfers.remove(owner)?;
-        if transfer.generation != self.generation {
-            state.transfers.insert(*owner, transfer);
-            return None;
-        }
+        let run = self.entitlement.run;
+        let current = &mut state.slots.get_mut(owner)?.tiers.get_mut(&run)?.transfer;
+        let mut transfer = current.take_if(|t| t.generation == self.generation)?;
         let answer = f(&mut state, *owner, &mut transfer);
-        state.transfers.insert(*owner, transfer);
+        state.charged(*owner, run).transfer = Some(transfer);
         Some(answer)
     }
 }
@@ -254,14 +224,7 @@ impl Drop for Permit {
     }
 }
 
-fn unleased_usage(width: usize) -> Usage {
-    Usage {
-        unleased: width,
-        ..Usage::default()
-    }
-}
-
-fn leave(state: &mut State, owner: u64, generation: u64) {
+pub(super) fn leave(state: &mut State, owner: u64, generation: u64) {
     state
         .waiting
         .retain(|w| w.owner != owner || w.flight != generation);
@@ -271,15 +234,16 @@ fn leave(state: &mut State, owner: u64, generation: u64) {
 }
 
 /// TS `TierPermits.away`: the next return asks at most what it gave back.
-fn give_back(state: &mut State, owner: u64, t: &mut Transfer) {
+fn give_back(state: &mut State, owner: u64, run: RunId, t: &mut Transfer) {
     if let Held::Lease(n) = t.held {
         t.want = n;
     }
     if t.held != Held::Nothing {
-        state.slots.insert(owner, Usage::default());
-        (t.held, t.changed) = (Held::Nothing, true);
+        let charge = state.charged(owner, run);
+        (charge.local, charge.unleased) = (0, 0);
+        t.held = Held::Nothing;
         if let Some(b) = &mut state.bridge {
-            b.sync(owner, 0, 0, None);
+            b.sync(owner, Some(run), 0, None);
             b.touch();
         }
     }

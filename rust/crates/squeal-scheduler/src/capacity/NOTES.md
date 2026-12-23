@@ -18,7 +18,7 @@ One turn per step, even with no asks or while waiting on the writer:
 let mut turn = admission.turn(now);
 let stepped = engine.step_with(now, epoch_ms, |ask| turn.offer(ask), event);
 // A step that returned before planning: `interrupted`, else `finish`.
-let decision = turn.finish(engine.active_tier()); // before ?, publish or wait
+let decision = turn.finish(engine.active_tiers()); // before ?, publish or wait
 let mut wake = stepped?;
 if let Some(retry) = decision.retry_at {
     wake = wake.min(retry);
@@ -27,8 +27,8 @@ if let Some(retry) = decision.retry_at {
 ```
 
 After `engine.ack(token)?`, immediately call
-`admission.turn(now).interrupted(engine.active_tier())`. No other step between
-ack and that observation. `active_tier()` stays present through cancel,
+`admission.turn(now).interrupted(engine.active_tiers())`. No other step between
+ack and that observation. A tier stays in `active_tiers()` through cancel,
 report, rekey, write and rollback. Neither `executing == false` nor a failed
 ack is release. Fence and retire on ambiguity. Resolve outstanding writes,
 shut down the engine, then drop `Admission`. On owner panic discard that
@@ -38,7 +38,8 @@ the registration removes all its accounting. This does not stop children.
 
 ## Rules and bounds
 
-- One flight per engine. No call to `engine.step()` (unlimited grant), no
+- Every tier of an engine has its own charge, from its start to its exact ack
+  (032-551). One turn starts at most one tier. No call to `engine.step()` (unlimited grant), no
   lease from a callback count. Under the pool mutex, an offer reserves its
   width **before returning**. Alternative asks in one decision can reuse
   that width and grow it to the maximum granted, never the sum. Each
@@ -70,7 +71,7 @@ the registration removes all its accounting. This does not stop children.
 - `least > limit`, `least > want` or zero minimum: refuse, report the first
   such `Ask` in `unsatisfiable`, do not queue it or add a retry wake. A later
   lane can still run. Keep stepping on normal inputs and engine deadlines.
-  Bound memory by one slot and at most two waiters (planner, one return) per registration, no file
+  Bound memory by one charge per running tier and one waiter for the planner and each return, no file
   lists or history. Pool work is at most linear in that registration bound
   per offer or observation. The engine owns its lane count and I/O deadlines.
 
@@ -78,7 +79,8 @@ the registration removes all its accounting. This does not stop children.
 
 Remote work costs no local permit here, slow and group tiers included (032
 D16). Each routed dispatch gets one `Handoff::flight(Entitlement::of(tier,
-selected works))`; a newer flight retires the old one and its wait. The
+selected works))`, which charges its tier at once; a newer flight of the same
+tier retires the old one and its wait. The
 entitlement is fixed at dispatch: kind, what it holds (the tier's
 `Local(n)` lease, its unleased charge, or nothing for `Remote`), and the
 local width and minimum (`n` and `least.min(n)` for a lease; the files'
@@ -98,7 +100,7 @@ runner width and floor, as `width.rs` asks, for `Remote`).
 - `away()` gives back only what is held, idempotently, and remembers that
   grant. `cancel()` ends a wait or returns what `back` took before the run
   started; a dispatch's own lease stays the tier's. Charges otherwise end
-  only at settlement with no active tier or `acknowledged` retirement.
+  only at a settlement that no longer names the tier.
 - A return's wait is its own queue entry keyed by generation. Planner
   turns and their withdrawal do not end it. It ages by `WAIT_INTEREST_MS`
   on the latest engine `now` any turn reported (the clone's one origin):
@@ -107,7 +109,7 @@ runner width and floor, as `width.rs` asks, for `Remote`).
   engine keeps stepping. Engine steps move that clock; they renew no one.
   Expiry needs some registration to keep stepping. A return's owner
   always does while its flight is active (the daemon's 25 ms cap).
-- A registration holds at most two waiters: its planner and one return.
+- A registration holds one waiter for its planner and one for each return.
 
 ## Evidence at the engine boundary
 

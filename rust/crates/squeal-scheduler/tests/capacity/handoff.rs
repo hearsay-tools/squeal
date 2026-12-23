@@ -81,10 +81,10 @@ fn p2_a_local_leg_that_never_went_away_keeps_its_lease() {
     let handoff = seat.handoff();
     let mut turn = seat.turn(0);
     assert_eq!(turn.offer(ask(Kind::Backlog, 4, 1)).unwrap().workers, 4);
-    // Dispatch before the turn settles: the lease is still a reservation.
+    // Dispatch before the turn settles.
     let permit = flight(&handoff, &backlog, &works);
     assert_eq!(permit.back(), Back::Leased(4));
-    assert_eq!(capacity.usage(), usage(0, 4, 0));
+    assert_eq!(capacity.usage(), usage(4, 0, 0));
     turn.finish(Some(&backlog));
     let mut peer = capacity.register().unwrap();
     let edit = tier(2, Kind::Edit, Allocation::Unleased, &works);
@@ -364,4 +364,54 @@ fn the_entitlement_keeps_the_original_kind_and_lease() {
         let e = Entitlement::of(&t, &works.iter().collect::<Vec<_>>());
         assert_eq!((e.kind(), e.leased()), (kind, leased));
     }
+}
+
+/// 032-551: two tiers of one registration, each with its own lease and return.
+#[test]
+fn two_dispatches_of_one_registration_keep_separate_charges() {
+    for first in [0, 1] {
+        let capacity = pool(6);
+        let mut seat = capacity.register().unwrap();
+        let works = files(3, 1, 8);
+        let handoff = seat.handoff();
+        let tiers = [1, 2].map(|id| tier(id, Kind::Backlog, Allocation::Local(3), &works));
+        let mut permits = vec![];
+        for n in 0..2 {
+            let mut turn = seat.turn(n as u64);
+            assert_eq!(turn.offer(ask(Kind::Backlog, 3, 1)).unwrap().workers, 3);
+            permits.push(flight(&handoff, &tiers[n], &works));
+            turn.finish(&tiers[..=n]);
+        }
+        assert_eq!(capacity.usage(), usage(6, 0, 0));
+        permits[first].away();
+        assert_eq!(capacity.usage(), usage(3, 0, 0));
+        assert_eq!(permits[1 - first].back(), Back::Leased(3));
+        // The other one's ack ends neither this wait nor this charge.
+        let _peer = hold(&capacity, 3, 2);
+        assert_eq!(permits[first].back(), Back::Busy);
+        seat.turn(3).interrupted([&tiers[first]]);
+        assert_eq!(permits[1 - first].back(), Back::Retired);
+        assert_eq!(permits[first].back(), Back::Leased(3));
+        seat.turn(4).finish([&tiers[first]]);
+        assert_eq!(capacity.usage(), usage(6, 0, 0));
+        seat.turn(5).finish(None);
+        assert_eq!(capacity.usage(), usage(3, 0, 0));
+    }
+}
+
+/// 032-551: a denied planner keeps asking while one of its tiers runs.
+#[test]
+fn a_running_tier_does_not_answer_the_next_ask() {
+    let capacity = pool(3);
+    let mut seat = capacity.register().unwrap();
+    let works = files(2, 1, 8);
+    let running = tier(1, Kind::Backlog, Allocation::Local(2), &works);
+    let mut turn = seat.turn(0);
+    assert_eq!(turn.offer(ask(Kind::Backlog, 2, 1)).unwrap().workers, 2);
+    turn.finish([&running]);
+    let mut turn = seat.turn(1);
+    assert!(turn.offer(ask(Kind::Backlog, 2, 2)).is_none());
+    assert_eq!(turn.finish([&running]).retry_at, Some(26));
+    seat.turn(2).finish(None);
+    assert_eq!(capacity.usage(), usage(0, 0, 0));
 }

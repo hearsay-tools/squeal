@@ -181,13 +181,6 @@ impl WorktreeEngine {
                 Some((id, report))
             });
         self.scheduler.finish(f.tier.id, end, reports);
-        // The surviving local edit stays separately charged. Promoting it
-        // to the primary slot would deny the next batch a grant.
-        if let Some(h) = &self.remote.handoff
-            && !self.flight.as_ref().is_some_and(Flight::beside_batch)
-        {
-            h.acknowledged(f.tier.id);
-        }
         self.outcomes.ack(batch.seq)?;
         if self.flight.as_ref().is_some_and(|other| !other.active()) && !self.can_verify_tier() {
             self.reconcile();

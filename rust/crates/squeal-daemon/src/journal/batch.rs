@@ -207,7 +207,8 @@ impl Journal {
                 results.checkpoint_id = checkpoint(engine);
                 let delta = inventory::Delta::capture(engine)?;
                 let priority = if engine
-                    .active_tier()
+                    .active_tiers()
+                    .next()
                     .is_some_and(|tier| tier.kind == Kind::Edit)
                 {
                     Priority::Edit

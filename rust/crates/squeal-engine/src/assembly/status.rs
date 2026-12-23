@@ -88,9 +88,12 @@ impl WorktreeEngine {
         }
         Ok(())
     }
-    /// Primary allocation for capacity reconciliation. A concurrent edit is
-    /// charged separately. Local beside edits keep that charge through their
-    /// own ack, even when they are the only surviving tier.
+    /// Every tier from its start to its exact ack, for capacity
+    /// reconciliation. The first owns any pending result write.
+    pub fn active_tiers(&self) -> impl Iterator<Item = &squeal_scheduler::Tier> {
+        self.flight.iter().chain(&self.sibling).map(|f| &f.tier)
+    }
+    /// The tier of a lone run, else the first that is not beside another.
     pub fn active_tier(&self) -> Option<&squeal_scheduler::Tier> {
         self.flight
             .iter()

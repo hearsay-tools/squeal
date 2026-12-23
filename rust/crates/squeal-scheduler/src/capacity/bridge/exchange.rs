@@ -23,13 +23,8 @@ impl Exchange {
     pub fn poll(&mut self, now: u64) -> Vec<Notice> {
         let mut state = self.state.lock().unwrap();
         state.host_clock(now);
-        let running = |s: &State, o: u64| {
-            let slot = s.slots.get(&o).map_or(0, |u| u.unleased);
-            let beside = s.beside.get(&o).map_or(0, |(_, w)| *w);
-            slot.saturating_add(beside)
-        };
-        let unleased: Vec<(u64, usize)> = (state.slots.keys())
-            .map(|o| (*o, running(&state, *o)))
+        let unleased: Vec<(u64, usize)> = (state.slots.iter())
+            .map(|(owner, slot)| (*owner, slot.tiers.values().map(|t| t.unleased).sum()))
             .collect();
         let Some(bridge) = state.bridge.as_mut() else {
             return Vec::new();

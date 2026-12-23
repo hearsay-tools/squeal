@@ -79,7 +79,7 @@ impl Owner {
             },
             |_| {},
         );
-        turn.finish(e.active_tier());
+        turn.finish(e.active_tiers());
         stepped.unwrap();
         assert!(
             self.problems || e.control().problem.is_none(),
@@ -95,7 +95,7 @@ impl Owner {
             self.at_result = Some(self.pool.usage());
         }
         e.ack(token).unwrap();
-        self.seat.turn(self.now).interrupted(e.active_tier());
+        self.seat.turn(self.now).interrupted(e.active_tiers());
         batch
     }
     fn result(&mut self, e: &mut WorktreeEngine) -> ResultBatch {
