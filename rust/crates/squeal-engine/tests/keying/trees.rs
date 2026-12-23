@@ -212,7 +212,7 @@ fn accepted(t: &mut Fixture, dir: &str) -> Decision {
 
 #[test]
 fn a_tree_with_empty_and_ignored_directories_is_saved() {
-    for root in ["dir", "", "dir/empty", "missing"] {
+    for root in ["dir", "dir/empty", "missing"] {
         let (mut t, _) = tree(root);
         t.write("node_modules/p/index.js", "installed");
         // Neither leads to a directory, so Node does not list through them.
@@ -251,6 +251,64 @@ fn a_tree_that_cannot_be_listed_whole_is_refused_and_moves_the_key() {
         assert_ne!(t.key(&whole, "a"), t.key(&broken, "a"), "{name}");
         assert_eq!(accepted(&mut t, "dir"), Decision::Unstable, "{name}");
     }
+}
+
+/// A recursive read lists what is in them. A directory made there moves no
+/// key, so no result may be saved, however deep they are.
+#[test]
+fn a_tree_with_node_modules_or_git_metadata_is_refused() {
+    for (root, below) in [
+        ("dir", "dir/node_modules/empty"),
+        ("dir", "dir/nest/in/node_modules/empty"),
+        ("", "node_modules/p"),
+        ("", ".git/empty"),
+    ] {
+        let (mut t, _) = tree(root);
+        fs::create_dir_all(t.env.root().join(below)).unwrap();
+        t.pass();
+        assert_eq!(accepted(&mut t, root), Decision::Unstable, "{below}");
+    }
+    // A result saved before it appeared is not current with it.
+    let (mut t, _) = tree("dir");
+    let before = t.index();
+    assert_eq!(accepted(&mut t, "dir"), Decision::Accepted);
+    let made = t.env.root().join("dir/empty/node_modules");
+    mkdir(&made);
+    t.pass();
+    let after = t.index();
+    assert_ne!(t.key(&before, "a"), t.key(&after, "a"));
+    assert_eq!(accepted(&mut t, "dir"), Decision::Unstable);
+    rmdir(&made);
+    t.pass();
+    assert_eq!(accepted(&mut t, "dir"), Decision::Accepted);
+}
+
+/// A directory that a run read keeps its name in the key when it is gone. A
+/// file there and a nested checkout there are both no listing.
+#[test]
+fn a_directory_read_before_does_not_key_a_nested_checkout_as_a_file() {
+    let learned = object! {"observed"=>array![object!{"testFile"=>file("a").json(),"paths"=>array![],"directories"=>array!["dir","dir/sub/deep"],"recursive"=>array!["dir"]}]};
+    let (mut t, _) = tree("dir");
+    let deep = t.env.root().join("dir/sub/deep");
+    t.keying.learn(&mut t.ledger, &learned).unwrap();
+    let (mut whole, mut partial) = (vec![], vec![]);
+    for _ in 0..2 {
+        fs::write(&deep, "a file").unwrap();
+        t.pass();
+        let index = t.index();
+        whole.push(t.key(&index, "a").to_owned());
+        assert_eq!(accepted(&mut t, "dir"), Decision::Accepted);
+        rm(&deep);
+        fs::create_dir_all(deep.join(".git")).unwrap();
+        t.pass();
+        let index = t.index();
+        partial.push(t.key(&index, "a").to_owned());
+        assert_eq!(accepted(&mut t, "dir"), Decision::Unstable);
+        fs::remove_dir_all(&deep).unwrap();
+    }
+    assert_eq!(whole[0], whole[1]);
+    assert_ne!(whole[1], partial[1]);
+    assert_ne!(whole[0], partial[0]);
 }
 
 /// The target is outside every view, so only the tree itself can tell.

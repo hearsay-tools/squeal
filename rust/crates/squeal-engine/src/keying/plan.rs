@@ -26,6 +26,8 @@ pub(super) struct File<'a> {
     pub runtime: BTreeMap<String, bool>,
     /// Roots its runs read recursively, to follow on disk.
     pub trees: Vec<Directory>,
+    /// One of them was not listed whole.
+    pub partial: bool,
 }
 
 // Watch potential replacements as well as today's lock, including nearer
@@ -257,6 +259,7 @@ impl<'a> Plan<'a> {
                 paths,
                 declared,
                 runtime,
+                partial: trees.iter().any(|&dir| !listing.whole(dir)),
                 trees,
             });
         }

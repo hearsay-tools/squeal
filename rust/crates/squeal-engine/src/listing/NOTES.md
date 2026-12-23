@@ -107,10 +107,14 @@ found, `whole` whether that is all of them.
   identity then differs at the next read, so a run selected on it is barred.
 - A tree is not whole, and its results are refused, with a link to a
   directory (Node lists through it), a nested checkout, a directory that
-  cannot be read, a raw name or more than `LIMIT` directories. The names it
-  has still key the test. A link to a file or to nothing is a plain entry.
-- `node_modules` and `.git` below a root are not followed. The recorder does
-  not report them, and the install and the git entry key them.
+  cannot be read, a raw name, a `node_modules` or `.git` directory, or more
+  than `LIMIT` directories. The test is then keyed as partial, which no saved
+  result has: the same names can stand for a file or a nested checkout, and
+  another version may have saved a pass for them. A link to a file or to
+  nothing is a plain entry.
+- `node_modules` and `.git` are not followed: the recorder does not report
+  them, and they are large or change with every git command. The install keys
+  neither a directory made in them by hand nor one in a fixture's own.
 - Cost, 2,471 test files on 8 vCPUs, a recursive read of the root: none for
   2,500 directories with tracked files, 60 ms a pass for 2,500 ignored ones,
   0.35 s for 17,000. `full_pass_cost_with_a_recursive_read_of_the_root`.

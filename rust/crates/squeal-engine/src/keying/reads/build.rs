@@ -105,9 +105,9 @@ pub(in crate::keying) fn build(
             .collect::<io::Result<Vec<_>>>()?;
         let mut attempt = next.project(memo, &project, &shared, &inputs)?;
         for mut file in files {
-            // Outside the memo: a tree can stop being whole at the same key.
             let mut trees = std::mem::take(&mut file.trees);
             trees.retain(|&dir| listing.whole(dir));
+            let unproven = file.partial.then(partial);
             let id = inputs.id(&file.closure.test_file.path)?;
             let dependencies = keys
                 .as_mut()
@@ -143,6 +143,7 @@ pub(in crate::keying) fn build(
                     .closure_paths(ledger)?
                     .iter()
                     .map(|p| Ok(encode_segment(p, inputs.segment(p)?.as_deref())))
+                    .chain(unproven.map(Ok))
                     .collect::<io::Result<Vec<_>>>()?;
                 other.key = Some(key_from_segments(
                     &env.hash,

@@ -33,6 +33,12 @@ struct Inputs<'a> {
     ledger: &'a Ledger,
     listing: &'a Listing,
 }
+/// A segment that no path encodes to. It keys a test apart from every saved
+/// result: their trees were listed whole.
+fn partial() -> String {
+    "//partial\0".into()
+}
+
 impl Inputs<'_> {
     fn id(&self, p: &str) -> io::Result<PathId> {
         self.ledger
@@ -141,6 +147,9 @@ impl Inputs<'_> {
             }
             closure.push(entry);
         }
+        if file.partial {
+            segments.push(partial());
+        }
         let mut paths = file.runtime.keys().cloned().collect::<Vec<_>>();
         sort_utf16(&mut paths);
         let mut missing = vec![];
@@ -169,7 +178,11 @@ impl Inputs<'_> {
             &dependencies,
             &runtime,
         );
-        let view = walk_view(env, &project.installed, &file.paths, |name| self.view(name));
+        let view = if file.partial {
+            None
+        } else {
+            walk_view(env, &project.installed, &file.paths, |name| self.view(name))
+        };
 
         Ok(FileKey {
             closure: closure.into_boxed_slice(),

@@ -62,13 +62,7 @@ impl Looks<'_> {
                 dir,
                 entries
                     .into_iter()
-                    .filter(|(name, kind)| {
-                        matches!(kind, FileType::Directory | FileType::Symlink)
-                            // Never an input of its own: keyed by the install
-                            // and by the kind of the git entry.
-                            && name != b"node_modules"
-                            && name != b".git"
-                    })
+                    .filter(|(_, kind)| matches!(kind, FileType::Directory | FileType::Symlink))
                     .collect(),
             );
         }
@@ -101,6 +95,12 @@ impl Looks<'_> {
                     && !statat(&self.root.fd, path.as_slice(), AtFlags::empty())
                         .is_ok_and(|s| FileType::from_raw_mode(s.st_mode).is_dir())
                 {
+                    continue;
+                }
+                // Node lists what is in them, but the recorder does not report
+                // it, and no install or git entry keys a directory made there.
+                if name == b"node_modules" || name == b".git" {
+                    tree.whole = false;
                     continue;
                 }
                 let id = ledger.intern(&path)?;

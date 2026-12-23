@@ -25,6 +25,7 @@ struct Saved {
     hashes: Vec<Option<String>>,
     views: Vec<ViewRead>,
     runtime: Vec<(PathId, bool, Option<String>)>,
+    partial: bool,
     key: FileKey,
 }
 
@@ -108,6 +109,7 @@ impl Inputs<'_> {
             && saved.hashes == inputs
             && saved.views == views
             && saved.runtime == runtime
+            && saved.partial == file.partial
             && saved.key.declared.len() == file.declared.len()
             && saved
                 .key
@@ -133,7 +135,7 @@ impl Inputs<'_> {
             attempt.next.files.insert(test.clone(), saved);
             return Ok(key);
         }
-        let paths = file.paths.clone();
+        let (paths, partial) = (file.paths.clone(), file.partial);
         let key = self.file(source, file, project, shared, dependencies, imports)?;
         attempt.next.files.insert(
             test.clone(),
@@ -142,6 +144,7 @@ impl Inputs<'_> {
                 hashes: inputs,
                 views,
                 runtime,
+                partial,
                 key: key.clone(),
             },
         );
