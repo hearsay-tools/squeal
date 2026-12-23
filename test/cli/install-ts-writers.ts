@@ -5,6 +5,7 @@ import {
   lstatSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   renameSync,
   writeFileSync,
@@ -26,6 +27,8 @@ import { testPause } from "../e2e/restart-evidence.js";
 
 const cli = resolve("plugins/claude-code/dist/cli/squeal.mjs");
 const startupMs = 5000;
+/** The committed CLI answers with the checkout's version, which on main is stable's. */
+const checkoutVersion = JSON.parse(readFileSync("package.json", "utf8")).version;
 
 interface Fixture {
   env: NodeJS.ProcessEnv & { SQUEAL_NATIVE_HOME: string; SQUEAL_BIN_DIR: string };
@@ -57,7 +60,7 @@ function holds(pid: number, lock: string) {
   });
 }
 
-async function readyWriters(f: Fixture, version: string, daemonPid: number) {
+async function readyWriters(f: Fixture, daemonPid: number) {
   const { cwd } = f;
   const id = worktreeIdFor(cwd);
   const daemon = socketPathFor(id, f.env);
@@ -81,7 +84,7 @@ async function readyWriters(f: Fixture, version: string, daemonPid: number) {
         schemaVersion: 1,
         root,
         worktreeId,
-        squealVersion: version,
+        squealVersion: checkoutVersion,
         ...identity,
       });
       if (ping.phase === "ready") {
@@ -186,7 +189,7 @@ export async function loseDaemon(f: Fixture) {
 
 export async function drainWriters(f: Fixture, version: string) {
   const { pid } = await daemon(f);
-  const { code } = await readyWriters(f, version, pid);
+  const { code } = await readyWriters(f, pid);
   const { stderr } = await f.install();
   const lines = stderr.split("\n");
   expect(lines).toContain(`TS daemon PID ${pid}: ${f.cwd}`);
@@ -198,7 +201,7 @@ export async function drainWriters(f: Fixture, version: string) {
   });
 }
 
-export async function lateStore(f: Fixture, version: string) {
+export async function lateStore(f: Fixture) {
   const { cwd } = f;
   gateSecondScan(f);
   const { child, pid } = await daemon(f, true);
@@ -223,7 +226,7 @@ export async function lateStore(f: Fixture, version: string) {
     });
     expect(existsSync(storeProcessSocketPath(f.root, "code", f.env))).toBe(false);
     child.kill("SIGCONT");
-    const writers = await readyWriters(f, version, pid);
+    const writers = await readyWriters(f, pid);
     writeFileSync(join(f.home, "ready"), "");
     const { code, stderr } = await result;
     expect(code, stderr).toBe(1);
@@ -238,7 +241,7 @@ export async function lateStore(f: Fixture, version: string) {
       expect(lstatSync(path, { throwIfNoEntry: false })).toBeUndefined();
     }
     // Both original incarnations must still serve and hold their locks before teardown.
-    expect(await readyWriters(f, version, pid)).toEqual(writers);
+    expect(await readyWriters(f, pid)).toEqual(writers);
   } finally {
     writeFileSync(join(f.home, "abort"), "");
     await result;
