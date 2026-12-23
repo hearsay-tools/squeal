@@ -103,9 +103,49 @@ impl DispatchEvidence {
     }
 }
 
+/// The evidence of each dispatch the engine has not settled yet, by run id.
+#[derive(Default)]
+pub(super) struct Dispatches(Mutex<HashMap<String, Arc<Mutex<DispatchEvidence>>>>);
+impl Dispatches {
+    pub(super) fn start(&self, run: &str) -> Arc<Mutex<DispatchEvidence>> {
+        let evidence = Arc::new(Mutex::new(DispatchEvidence::start()));
+        let mut all = self.0.lock().unwrap();
+        all.insert(run.to_owned(), evidence.clone());
+        evidence
+    }
+    pub(super) fn of(&self, run: &RunRequest) -> Result<Arc<Mutex<DispatchEvidence>>> {
+        let all = self.0.lock().unwrap();
+        let own = run.options["runId"].as_str().and_then(|id| all.get(id));
+        own.cloned().ok_or_else(|| "dispatch retired".into())
+    }
+    pub(super) fn end(&self, run: &str) -> Option<Arc<Mutex<DispatchEvidence>>> {
+        self.0.lock().unwrap().remove(run)
+    }
+}
+
+/// The one local session. Its runs and calls overlap, so none of them holds
+/// this lock while it waits for an answer.
+#[derive(Default)]
+pub(super) struct Opened {
+    client: Option<Client>,
+    /// Which session `client` is: a run must not drop the one after its own.
+    number: u64,
+    /// When each run on it must have answered.
+    runs: HashMap<i64, Instant>,
+}
+impl Opened {
+    fn take(&mut self) -> Option<Client> {
+        self.runs.clear();
+        self.client.take()
+    }
+    fn session(&mut self, number: u64) -> Option<&mut Client> {
+        self.client.as_mut().filter(|_| self.number == number)
+    }
+}
+
 pub(super) struct Local {
-    pub(super) evidence: Arc<Mutex<DispatchEvidence>>,
-    pub(super) client: Mutex<Option<Client>>,
+    pub(super) evidence: Arc<Dispatches>,
+    pub(super) client: Mutex<Opened>,
     pub(super) launch: Arc<Launch>,
     pub(super) kind: HostRunner,
     pub(super) options: Value,
@@ -141,9 +181,9 @@ impl Local {
             widths: self.widths.seeded(),
         })
     }
-    fn open<'a>(&self, state: &'a mut Option<Client>) -> Result<&'a mut Client> {
-        if let Some(client) = state {
-            return Ok(client);
+    fn open<'a>(&self, state: &'a mut Opened) -> Result<&'a mut Client> {
+        if state.client.is_some() {
+            return Ok(state.client.as_mut().unwrap());
         }
         let l = &self.launch;
         let client = Client::start(
@@ -169,21 +209,30 @@ impl Local {
         self.omitted
             .store(values.omitted_test_files, Ordering::Release);
         self.widths.set(&values.widths);
-        Ok(state.insert(client))
+        state.number += 1;
+        Ok(state.client.insert(client))
     }
-    fn wait(&self, c: &mut Client, id: i64, run: &RunRequest) -> Result<Value> {
+    fn wait(
+        &self,
+        evidence: &Mutex<DispatchEvidence>,
+        session: u64,
+        id: i64,
+        run: &RunRequest,
+    ) -> Result<Value> {
         let mut report = None;
         let mut delivery: Option<CancelDelivery> = None;
         let mut deadline = None;
         let mut credit_stop = false;
 
         loop {
-            if let Some(reply) = self.evidence.lock().unwrap().poll()? {
+            if let Some(reply) = evidence.lock().unwrap().poll()? {
                 report = Some(reply.clone());
             }
-            self.drain(c)?;
+            if let Some(c) = self.client.lock().unwrap().session(session) {
+                self.drain(c)?;
+            }
             if let Some(answer) = delivery.as_mut().and_then(CancelDelivery::try_take) {
-                let mut evidence = self.evidence.lock().unwrap();
+                let mut evidence = evidence.lock().unwrap();
                 evidence.check_active()?;
                 let delivered = answer.map_err(err)?;
                 if credit_stop {
@@ -200,10 +249,11 @@ impl Local {
             if deadline.is_none() && (requested || run.stopping()) {
                 credit_stop = requested;
                 deadline = Some(Instant::now() + self.cancel);
-                delivery = Some(
-                    c.cancel_with(id, CancelCause::Stop, self.cancel)
-                        .map_err(err)?,
-                );
+                // Without the session, the next poll says that the run is lost.
+                if let Some(c) = self.client.lock().unwrap().session(session) {
+                    let sent = c.cancel_with(id, CancelCause::Stop, self.cancel);
+                    delivery = Some(sent.map_err(err)?);
+                }
             } else if deadline.is_some_and(|end| Instant::now() >= end) {
                 return Err("local run did not stop within cancellation grace".into());
             }
@@ -226,38 +276,52 @@ impl Local {
 }
 impl Adapter for Local {
     fn call(&self, m: Method, args: Vec<Value>) -> Result<Value> {
-        let mut guard = self.client.lock().unwrap();
-        let c = self.open(&mut guard)?;
-        let answer = c
-            .request(m, args, self.call)
-            .map_err(err)?
-            .wait()
-            .map_err(err)?;
-        self.drain(c)?;
+        let (session, call) = {
+            let mut state = self.client.lock().unwrap();
+            // A call that replaces the instance waits for the runs on it.
+            let left = state.runs.values().max().map_or(Duration::ZERO, |at| {
+                at.saturating_duration_since(Instant::now())
+            });
+            let sent = self.open(&mut state)?.request(m, args, self.call + left);
+            (state.number, sent.map_err(err)?)
+        };
+        let answer = call.wait().map_err(err)?;
+        if let Some(c) = self.client.lock().unwrap().session(session) {
+            self.drain(c)?;
+        }
         if m == Method::Environment {
             squeal_wire::runner::environments(answer.clone())?;
         }
         Ok(answer)
     }
     fn run(&self, files: &[Value], run: &RunRequest) -> Result<Value> {
-        let mut guard = self.client.lock().unwrap();
-        let c = self.open(&mut guard)?;
+        let evidence = self.evidence.of(run)?;
         std::fs::create_dir_all(&run.logs)?;
         let budget =
             Duration::from_millis(run.options["timeoutMs"].as_i64().unwrap_or(3_600_000) as u64)
                 + self.cancel;
         let files = files.into();
         let options = run.options.clone();
-        let id = {
-            let mut evidence = self.evidence.lock().unwrap();
+        let (session, id) = {
+            let mut state = self.client.lock().unwrap();
+            let c = self.open(&mut state)?;
+            let mut evidence = evidence.lock().unwrap();
             evidence.begin()?;
             let call = c.run_pending(files, options, budget).map_err(err)?;
-            evidence.current.insert(call).id()
+            let id = evidence.current.insert(call).id();
+            state.runs.insert(id, Instant::now() + budget);
+            (state.number, id)
         };
-        self.wait(c, id, run).inspect_err(|_| {
-            // Do not wait on close for a retired or failed transport.
-            guard.take();
-        })
+        let answer = self.wait(&evidence, session, id, run);
+        let mut state = self.client.lock().unwrap();
+        if state.session(session).is_some() {
+            state.runs.remove(&id);
+            if answer.is_err() {
+                // Do not wait on close for a retired or failed transport.
+                state.take();
+            }
+        }
+        answer
     }
     /// TS `WidthAnswers.of` from one view of the local table (r4), never
     /// the client: every file and both `want` and `least` of one ask.

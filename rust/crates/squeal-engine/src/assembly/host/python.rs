@@ -87,7 +87,7 @@ fn discover<'a>(
     tree: &'a Arc<WorktreeEnv>,
     p: &'a Project,
     stop: &AtomicBool,
-    selected: &mut Option<environment::Environment<'a>>,
+    selected: &mut Option<Arc<environment::Environment<'a>>>,
 ) -> io::Result<Discovery> {
     let env = read_environment_cancellable(tree, p, Some(stop))?;
     let producer = Producer {
@@ -103,7 +103,7 @@ fn discover<'a>(
         hash: env.hash.clone(),
         fingerprint: Arc::from(env.fingerprint.as_str()),
     }));
-    *selected = Some(env);
+    *selected = Some(Arc::new(env));
     Ok(discovery)
 }
 
@@ -114,40 +114,45 @@ pub(super) fn serve(
     rx: Receiver<Request>,
     stop: &AtomicBool,
 ) -> io::Result<()> {
-    let p = project(v)?;
+    let p = &project(v)?;
     let mut selected = None;
-    for request in rx {
-        match request {
-            Request::Discover(tx) => {
-                let _ = tx.send(discover(tree, &p, stop, &mut selected));
-            }
-            Request::Run(job, tx) => {
-                let env = selected.as_ref().unwrap();
-                let paths = job.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
-                let mut pool = job.pool();
-                if let Some(max) = p.slot_max {
-                    pool.concurrency = Some(job.workers.min(max));
+    std::thread::scope(|runs| {
+        for request in rx {
+            match request {
+                Request::Discover(tx) => {
+                    let _ = tx.send(discover(tree, p, stop, &mut selected));
                 }
-                let options = RunOptions {
-                    pool,
-                    nice,
-                    batch_size: v["batchSize"].as_i64().unwrap_or(5) as usize,
-                    ..Default::default()
-                };
-                let result = run_pytest(env, &paths, &options).map(|r| {
-                    if r.moved {
-                        report::Report::rekey(
-                            &job.files,
-                            r.failure
-                                .unwrap_or_else(|| "pytest environment moved".into()),
-                        )
-                    } else {
-                        report::Report::pytest(r).finish()
-                    }
-                });
-                let _ = tx.send(result);
+                // Beside a listing and other runs, in the environment it was sent for.
+                Request::Run(job, tx) => {
+                    let env = Arc::clone(selected.as_ref().unwrap());
+                    runs.spawn(move || {
+                        let paths = job.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
+                        let mut pool = job.pool();
+                        if let Some(max) = p.slot_max {
+                            pool.concurrency = Some(job.workers.min(max));
+                        }
+                        let options = RunOptions {
+                            pool,
+                            nice,
+                            batch_size: v["batchSize"].as_i64().unwrap_or(5) as usize,
+                            ..Default::default()
+                        };
+                        let result = run_pytest(&env, &paths, &options).map(|r| {
+                            if r.moved {
+                                report::Report::rekey(
+                                    &job.files,
+                                    r.failure
+                                        .unwrap_or_else(|| "pytest environment moved".into()),
+                                )
+                            } else {
+                                report::Report::pytest(r).finish()
+                            }
+                        });
+                        let _ = tx.send(result);
+                    });
+                }
             }
         }
-    }
+    });
     Ok(())
 }
