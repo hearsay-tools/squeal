@@ -4855,6 +4855,18 @@ waits 1 s. If both end, the failure waits for the next prompt or batch. First a
 deterministic test with a delayed lookup. Also decide what a policy-only change
 (`stop.waitMs`) does to a returning waiter, which now binds the new policy.
 
+## 539. A start rereads for damaged stored data
+
+Found by the [beta.16 review](../reviews/beta-16.md). `projection.rs:62` treats every
+`InvalidQuery` of `cache::live` as a moved publication, also a malformed row or a size
+limit. The start still refuses, after up to four extra reads and 150 ms. Separate the
+two. `boundary/NOTES.md:35` also needs a sentence on a policy edit between two reads:
+it can give one cautious "Recorded at revision …" message.
+
+Two starts in run 51237604220 printed nothing, and their logs do not say why (moved
+evidence, or no time left). Turn on hook debug in the `register` helpers, so the next
+silent start in CI names its refusal.
+
 ## Publications after beta.7
 
 - beta.8, 2026-12-23 00:33Z, `9ef5d169c7`: row 530, see there.
