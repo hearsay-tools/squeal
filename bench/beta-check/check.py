@@ -135,7 +135,7 @@ def again():
                 stop(w)
         prepare.upgrade()
         for w in (B, A):
-            note.append(register(w))
+            sq(w, 'start'); note.append(register(w))   # both were stopped until a start
     if passed(name):
         since = int(time.time() * 1000)
         scenario('again A failure', A, True, stable='again'); scenario('again A fix', A, False, stable='again'); no_unsaved('again A', A, since)
