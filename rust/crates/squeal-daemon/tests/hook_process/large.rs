@@ -20,7 +20,9 @@ fn hook(pair: &Pair<'_>, entry: &str, payload: Value) -> String {
 
 fn batch(pair: &Pair<'_>) -> Value {
     object! {
-        "session_id" => "big", "hook_event_name" => "PostToolBatch", "cwd" => pair.roots[0].name(),
+        "session_id" => "big",
+        "hook_event_name" => "PostToolBatch",
+        "cwd" => pair.roots[0].name(),
         "tool_calls" => squeal_json::array![object! {"tool_name" => "Edit"}]
     }
 }
