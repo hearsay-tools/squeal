@@ -180,10 +180,13 @@ impl Scheduler {
             || self.flights.values().any(|f| f.group().is_none());
         // An asked slow file goes beside the backlog, as in the stable, but this
         // machine does not take both: see NOTES, "Lanes and slots" (032-551).
-        let here = self
-            .flights
-            .values()
-            .any(|f| f.group().is_none() && !matches!(f.tier.allocation, Allocation::Remote(_)));
+        let local = |group| {
+            self.flights.values().any(|f| {
+                f.group().is_some() == group && !matches!(f.tier.allocation, Allocation::Remote(_))
+            })
+        };
+        // Nor an asked one beside another group's: it runs without a permit.
+        let (here, grouped) = (local(false), local(true));
         let edits = self.pending().any(|e| e.work.group.is_none() && e.first())
             || self
                 .running()
@@ -219,7 +222,7 @@ impl Scheduler {
             }
             let explicit = queue.iter().any(|e| e.requested);
             if explicit {
-                queue.retain(|e| e.requested);
+                queue.retain(|e| e.requested && (!grouped || e.work.remote()));
             } else if !group.moment(now, self.idle, self.revision_at, wake) {
                 queue.retain(|e| e.commit_asked);
             }

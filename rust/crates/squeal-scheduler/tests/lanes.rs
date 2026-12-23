@@ -238,3 +238,31 @@ fn a_requested_slow_file_waits_for_a_local_backlog_run_only() {
         assert_eq!(start(&mut s, 1).kind, Kind::Slow, "{fast_away} {slow_away}");
     }
 }
+
+/// `run --all` asks for every group's files at once. This machine runs one
+/// group's tier at a time, a remote machine does not wait for it.
+#[test]
+fn asked_groups_take_turns_on_this_machine_only() {
+    let mut s = scheduler();
+    for group in 1..4 {
+        s.configure_group(group, Group::slow(Moment::Manual, 1));
+        let w = work(group);
+        let w = if group == 3 { remote(w) } else { w };
+        let w = Work {
+            group: Some(group),
+            lane: Lane(group),
+            ..w
+        };
+        s.enqueue(0, w.clone(), Origin::Backlog);
+        assert!(s.request(w.id, &w.key));
+    }
+    let first = start(&mut s, 0);
+    assert_eq!(first.files, [work(1).id]);
+    let sent = start(&mut s, 0);
+    assert_eq!(sent.files, [work(3).id]);
+    assert_eq!(sent.allocation, Allocation::Remote(None));
+    idle(&mut s, 0);
+    s.finish(first.id, End::Completed, [(work(1).id, Report::Accepted)]);
+    // The remote tier is still open and holds nothing here.
+    assert_eq!(start(&mut s, 1).files, [work(2).id]);
+}
