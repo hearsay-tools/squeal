@@ -565,3 +565,130 @@ private material passed. No full suite or benchmark was run here. The coordinato
 owns exact-candidate CI follow-through. No product source, board or push changed.
 
 Coordinator: S2 is repaired after this review in `80e5080020`, with a test that took 5.0 s on the old code. The repair is reviewed with the rebased commit.
+
+
+### Rebased candidate: S2 and base interactions, 2026-12-23
+
+**PASS `0ca7da9b54a7c7d41fe0a9f617a13213729d1dbe`**, range
+`adf94018da438742c31797be28c61693dee082eb..0ca7da9b54`. Zero blockers;
+one nonblocking note below. The earlier passes remain closed. This review covers
+`af2e8f9cac..80e5080020` and the interactions with the newer base's 032-530,
+changed 032-526 and 011-500. Product source remained read-only; the exact candidate
+was clean during verification. This section starts from `origin/main`'s report
+at `adaf7e2f37b00e42ce14155f3dd9543c1b3247a0`.
+
+The reviewer's `git diff ... | git patch-id --stable` returned
+`431efe5425482df02b483e40aedb6ce1999a265d` for both
+`adf94018..0ca7da9b54` and `6f72e61202..80e5080020`.
+
+#### S2 closed
+
+The reopen helper returns its first error without reading the record when the
+caller has no time left. Otherwise `stored_within` uses that remaining budget,
+capped at 500 ms, for both SQLite retries and its busy timeout. Ordinary reason
+lookups also use the 500 ms cap. The exact candidate's new regression test passed.
+The reviewer independently repeated S2's exclusive-store reproduction on the
+rebased binary:
+
+```text
+healthy saved checkpoint; stop
+PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE;
+run --all --wait 10 -> 0.014 s, exit 3
+No verdict: the deadline passed before the daemon answered the request; it may still take it once its current work allows
+release lock; warmup -> exit 0
+```
+
+This closes the demonstrated 5.015 s overrun. Filesystem and git lookup work
+before the SQLite read was inspected, not claimed to have a separate hard bound
+against a stuck filesystem or process.
+
+#### Base interactions
+
+- **Withheld history and 032-530.** A failed runner's file retains its history,
+  but its current key and pending claim are withdrawn in the failed-record
+  transaction. Keying builds only the published runners' files. On return,
+  `file.partial` adds the partial-tree segment and disables its walk view, so
+  the earlier whole-tree result cannot match. A retained in-memory `Known`
+  still has to match that new key. Keeping history does not bypass this check.
+- **Last attempts.** Withholding removes the file from the scheduler, while
+  retaining its outcome history. Returning work gets a new scheduler entry;
+  its refusals are counted there. `finish_after` asks `last_try` for the
+  original file/run pairs before passing them to `Outcomes::last_tries`.
+  A forgotten running slot is not a last try for a returning file. Refusals
+  during a rekey do not write an explanation at the old key. The live returning
+  partial-tree file got its terminal unknown explanation after three refusals.
+- **Kept checkpoints.** `Active::check` lets the healthy work finish, then
+  abandons while `failed_runners > 0`. Its keys and set checks still precede
+  completion. Resume rebuilds the digest from the published set and keys,
+  so a withheld file or a partial-tree key cannot satisfy the old selection.
+  The focused restart regression passed all its internal cases.
+
+An isolated-HOME live fixture used installed Vitest for a recursive `tree/` read
+beside a healthy node:test project. It established a clean two-file checkpoint,
+then stopped the daemon, broke Vitest's listing and added a directory symlink
+inside the ignored tree. At revision 1, the file of the failed runner had a null
+key, the healthy file remained current, the old checkpoint was not current and
+the new checkpoint was abandoned. Repairing Vitest at revision 2 cleared its
+failure record, but its partial-tree key differed from the saved one. The file
+remained unknown, the healthy file remained current and the checkpoint was again
+abandoned. Named status returned exit 3 and the three-refusal reason. No saved
+pass or false completed checkpoint was observed.
+
+Making the tree whole with changed contents, then explicitly refreshing with
+`run --all --wait 15000`, returned exit 1 in 1.618 s with the actual assertion
+failure, not the earlier pass. Warmup then returned exit 1 in 0.027 s. Restoring
+the empty tree returned exit 0 in 0.277 s, with both files current and a completed
+checkpoint at revision 2. Fixture daemons were stopped afterward.
+
+#### N2: warmup waits on a terminal partial-tree unknown
+
+**Proven observation, nonblocking note.**
+`rust/crates/squeal-daemon/src/registration/analysis/checkpoint.rs:244` treats any
+missing current result as pending, without distinguishing the scheduler's terminal
+unknown. `rust/crates/squeal-cli/src/warmup/mod.rs:174` waits while that flag is set.
+After the returning file exhausted its partial-tree attempts and named status
+printed the reason, warmup was still waiting at the reviewer's 40 s cutoff.
+A separate warmup after restart made three attempts, then remained open. Repairing
+only the ignored tree did not settle it within a further 20 s without an explicit
+refresh. An explicit run after that repair settled the actual failure promptly.
+
+This is not a wrong result or an unbounded retry loop: the scheduler stops, warmup
+claims no completion, and its source has a fixed 600 s deadline. The reviewer
+terminated the probes rather than waiting that full budget. The pending logic
+predates this patch; no base comparison proves a new regression. Consider ending
+warmup with no verdict once its missing files are terminal unknown, naming the
+reason, rather than waiting the budget. This does not block the beta candidate.
+
+#### Verification and limits
+
+From `rust/`, each Cargo command used `squeal hold -- nice -n 10 cargo`,
+`--locked -j6`, pinned Rust 1.100.1, Node 26.13 and Node 22.19 as the peer:
+
+```text
+cargo test --locked -j6 -p squeal-cli --test cli run::failed_runner::a_locked_store_does_not_hold_an_answer_past_its_deadline -- --test-threads=1 --nocapture
+1 passed; 0 failed; 419 filtered out
+cargo test --locked -j6 -p squeal-cli --test cli run::failed_runner::an_open_checkpoint_is_not_completed_after_a_restart_beside_a_failed_runner -- --test-threads=1 --nocapture
+1 passed; 0 failed; 419 filtered out
+cargo test --locked -j6 -p squeal-engine --test assembly failed_runner::a_project_without_its_node_is_a_failed_runner -- --ignored --test-threads=1 --nocapture
+1 passed; 0 failed; 300 filtered out
+cargo test --locked -j6 -p squeal-engine --test keying trees::a_tree_that_cannot_be_listed_whole_is_refused_and_moves_the_key -- --test-threads=1 --nocapture
+1 passed; 0 failed; 46 filtered out
+cargo build --locked -j6 -p squeal-cli
+Finished dev profile
+```
+
+The first exploratory node:test fixture did not exercise recursive-tree keying:
+ordinary filesystem reads are not its keyed module loads. It supplies no 032-530
+finding. The first Vitest fixture opened its checkpoint before learning directory
+inputs and got an honest abandonment; warmup established the keys for the final
+fixture. The live scripts' nonzero exits include those fixture assertions and the
+N2 warmup cutoffs, not failing Rust regressions or a false-pass finding.
+
+Squeal lists zero local test files; affected-path status remains unknown with a
+dormant remote and supplies no Rust verdict. Its two new complexity reports name
+`bench/beta-check/scenario.py`, in the base and outside this review's product
+scope; no test failure is inferred from them. Exact-SHA CI 51215715455, Rust
+51215706144 and parity 51215710724 remained in progress at the final check;
+private material passed. No full suite, real routed/container run or benchmark
+was run here. The coordinator owns exact-candidate CI follow-through. No product
+source, board or push changed.
