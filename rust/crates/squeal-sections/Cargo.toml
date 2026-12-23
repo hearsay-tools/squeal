@@ -19,6 +19,10 @@ squeal-store = { path = "../squeal-store" }
 # `toISOString` for the recovered-store note: the one port of it (row 032-22, before a copy here).
 squeal-zone = { path = "../squeal-zone" }
 
+[dev-dependencies]
+# Count the statements of one read of the imports.
+squeal-store = { path = "../squeal-store", features = ["test-read-setup"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "trace"] }
 
 [lints]
 workspace = true

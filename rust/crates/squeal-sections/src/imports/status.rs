@@ -254,11 +254,11 @@ fn environment_of(
             .environment_of(project)
             .and_then(|e| e.descriptor.as_ref());
         let theirs = here.environment(hash)?;
-        let texts = blocking_differences(theirs.as_ref(), ours);
+        let texts = blocking_differences(theirs.as_deref(), ours);
         if texts.is_empty() {
             continue;
         }
-        gaps.push(node_gap(theirs.as_ref(), ours));
+        gaps.push(node_gap(theirs.as_deref(), ours));
         let name = if project.is_empty() {
             "(default)"
         } else {

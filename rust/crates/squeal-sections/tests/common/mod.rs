@@ -81,6 +81,11 @@ impl Golden {
     }
 }
 
+/// A new store of `kind` at `path`, with the contract's tables and no rows.
+pub fn empty(kind: StoreKind, path: &std::path::Path) -> rusqlite::Connection {
+    store_common::load_section(&store_common::section(kind), "", path)
+}
+
 /// The three stores of a case, loaded from its `stores` input into a temporary directory.
 pub struct Stores {
     _dir: TempDir,
