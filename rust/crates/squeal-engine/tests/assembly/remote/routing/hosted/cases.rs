@@ -84,16 +84,18 @@ fn a_leased_return_runs_whole_at_the_permanent_cap() {
         let mut o = Owner::new(cap, true);
         let peer = peer(&t, Value::Null);
         let mut e = engine(&t, &o, "local", "local", peer);
+        o.returned(&t, &mut e);
         let batches = o.all(&t, &mut e);
         uncancelled(&t, &batches);
         assert!(batches[0].files.iter().all(|f| f.remote.is_none()));
         assert_eq!(admits(&t), ["background want=2 least=2"], "{}", calls(&t));
-        assert!(o.asks.is_empty(), "the return pays through its permit");
-        let returned = |d: &(Purpose, usize, usize, host::Kind)| {
-            matches!(d, (Purpose::Return(_), 2, 1, host::Kind::Backlog))
-        };
-        assert_eq!(o.agent.demands.len(), 1, "{:?}", o.agent.demands);
-        assert!(returned(&o.agent.demands[0]), "{:?}", o.agent.demands);
+        assert!(
+            o.asks.iter().all(|a| (a.want, a.least) == (2, 2)),
+            "{:?}",
+            o.asks
+        );
+        let planned = [(Purpose::Planner, 2, 1, host::Kind::Backlog)];
+        assert_eq!(o.agent.demands, planned, "as a direct run");
         assert_eq!(o.agent.answers, [1], "{cap:?}");
         let ran = format!("here fast workers=1 {}", all_files());
         assert_eq!(runs(&t), [ran], "{cap:?}: {}", calls(&t));
@@ -105,7 +107,7 @@ fn a_leased_return_runs_whole_at_the_permanent_cap() {
 }
 
 /// One free permit of two is pressure, not a cap: the floor waits, then
-/// runs at 2. Both the planner and a return.
+/// runs at 2. Both a direct run and one that came back.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn one_free_of_two_waits_for_the_floor() {
@@ -120,6 +122,9 @@ fn one_free_of_two_waits_for_the_floor() {
             fs::write(t.0.join("lose-admit"), "").unwrap();
         }
         let mut e = engine(&t, &o, planning, loss, peer);
+        if !direct {
+            o.returned(&t, &mut e);
+        }
         o.until(&t, &mut e, |o| !o.agent.answers.is_empty());
         o.idle(&t, &mut e, 500);
         assert!(runs(&t).is_empty(), "{}", calls(&t));
@@ -145,8 +150,8 @@ fn one_free_of_two_waits_for_the_floor() {
     }
 }
 
-/// 367 F3 and W6, stable parity: the first cold fallback stages its
-/// entitlement before the local table exists, so it asks the defaults.
+/// 367 F3 and W6, stable parity: the first cold fallback is planned here
+/// before the local table exists, so it asks the defaults.
 /// Lazy: the local launch starts only for that fallback.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
@@ -156,6 +161,7 @@ fn the_first_cold_fallback_asks_the_defaults_at_the_cap() {
     let mut o = Owner::new(Cap::Host, true);
     let peer = peer(&t, Value::Null);
     let mut e = engine(&t, &o, "remote", "local", peer);
+    o.returned(&t, &mut e);
     let batches = o.all(&t, &mut e);
     uncancelled(&t, &batches);
     let calls = calls(&t);
@@ -164,9 +170,8 @@ fn the_first_cold_fallback_asks_the_defaults_at_the_cap() {
     assert!(calls.find(" admit ").unwrap() < here, "lazy: {calls}");
     assert_eq!(
         o.agent.demands,
-        [(o.agent.demands[0].0, 4, 1, host::Kind::Backlog)]
+        [(Purpose::Planner, 4, 1, host::Kind::Backlog)]
     );
-    assert!(matches!(o.agent.demands[0].0, Purpose::Return(_)));
     let ran = format!("here fast workers=1 {}", all_files());
     assert_eq!(runs(&t), [ran], "{calls}");
     settled(&t, &mut o, &mut e);
@@ -210,16 +215,22 @@ fn a_partial_remote_completion_returns_only_the_rest() {
     let mut o = Owner::new(Cap::Host, true);
     let peer = peer(&t, object! {"notRepo"=>array!["c.test.mjs","d.test.mjs"]});
     let mut e = engine(&t, &o, "local", "local", peer);
-    let batches = o.all(&t, &mut e);
-    uncancelled(&t, &batches);
-    let placed: BTreeMap<_, _> = (batches[0].files.iter())
-        .map(|f| (f.file.path.to_string(), f.remote.clone()))
-        .collect();
-    let there = Some("box".to_owned());
-    assert_eq!(placed["a.test.mjs"], there, "{batches:?}");
-    assert_eq!(placed["b.test.mjs"], there, "{batches:?}");
-    assert_eq!(placed["c.test.mjs"], None, "{batches:?}");
-    assert_eq!(placed["d.test.mjs"], None, "{batches:?}");
+    let there = o.next(&t, &mut e);
+    let here = o.next(&t, &mut e);
+    let row = |b: &ResultBatch, i: usize| {
+        let f = &b.files[i];
+        (f.file.path.clone(), f.decision, f.remote.clone())
+    };
+    let kept = |p: &str| (p.into(), Decision::Accepted, Some("box".to_owned()));
+    let queued = |p: &str| (p.into(), Decision::Cancelled, None);
+    assert_eq!(row(&there, 0), kept("a.test.mjs"), "{there:?}");
+    assert_eq!(row(&there, 1), kept("b.test.mjs"), "{there:?}");
+    assert_eq!(row(&there, 2), queued("c.test.mjs"), "{there:?}");
+    assert_eq!(row(&there, 3), queued("d.test.mjs"), "{there:?}");
+    let ran = |p: &str| (p.into(), Decision::Accepted, None);
+    assert_eq!(row(&here, 0), ran("c.test.mjs"), "{here:?}");
+    assert_eq!(row(&here, 1), ran("d.test.mjs"), "{here:?}");
+    assert_eq!((here.files.len(), here.end), (2, End::Completed));
     assert_eq!(admits(&t), ["background want=2 least=2"], "{}", calls(&t));
     let ran = [
         format!("there fast workers=2 {}", all_files()),
@@ -232,9 +243,10 @@ fn a_partial_remote_completion_returns_only_the_rest() {
     e.shutdown().unwrap();
 }
 
-/// Cancel while the return waits for the host, then while its leased run
+/// Cancel while the return's run waits for the host, then while its leased run
 /// is held. The cancelled tier ends its charge by the exact ack; its files
-/// go back to the queue and run once more, through a fresh host demand.
+/// go back to the queue and run once more, through a fresh host demand. Files
+/// that only wait have no tier to cancel, and their demand stands.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn cancelling_a_return_releases_it_before_the_files_run_again() {
@@ -247,6 +259,7 @@ fn cancelling_a_return_releases_it_before_the_files_run_again() {
         }
         let peer = peer(&t, object! {"holdHere"=>running});
         let mut e = engine(&t, &o, "local", "local", peer);
+        o.returned(&t, &mut e);
         if running {
             o.until(&t, &mut e, |_| calls(&t).contains(" held"));
             assert_eq!((o.usage(), o.agent.held()), (local(1), 1));
@@ -254,9 +267,15 @@ fn cancelling_a_return_releases_it_before_the_files_run_again() {
             o.until(&t, &mut e, |o| o.agent.answers.contains(&0));
         }
         e.cancel().unwrap();
-        let b = o.next(&t, &mut e);
-        assert_eq!(b.end, End::Cancelled, "{b:?}\n{}", calls(&t));
-        assert_eq!(b.files.len(), 4, "{b:?}");
+        if running {
+            let b = o.next(&t, &mut e);
+            assert_eq!(b.end, End::Cancelled, "{b:?}\n{}", calls(&t));
+            assert_eq!(b.files.len(), 4, "{b:?}");
+        } else {
+            // Only queued files wait, so there is no run to cut.
+            o.idle(&t, &mut e, 100);
+            assert!(runs(&t).is_empty(), "{}", calls(&t));
+        }
         let first = o.agent.demands.len();
         if running {
             assert_eq!(o.agent.released, [1], "released at the ack");
@@ -266,7 +285,8 @@ fn cancelling_a_return_releases_it_before_the_files_run_again() {
         }
         let again = o.all(&t, &mut e);
         whole(&t, &again);
-        assert!(o.agent.demands.len() > first, "{:?}", o.agent.demands);
+        let fresh = o.agent.demands.len() > first;
+        assert_eq!(fresh, running, "{:?}", o.agent.demands);
         let ran = format!("here fast workers=1 {}", all_files());
         let expected = if running {
             vec![ran.clone(), ran]

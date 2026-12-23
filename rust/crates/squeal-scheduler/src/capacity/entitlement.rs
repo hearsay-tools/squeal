@@ -15,6 +15,7 @@ pub struct Entitlement {
     /// the host's fast lane with this kind (TS `TierPermits.back`).
     pub(super) pool: crate::PoolAsk,
     queues: bool,
+    here: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,11 +44,10 @@ impl Entitlement {
             Allocation::Remote(_) if tier.pool.explicit => (Held::Nothing, files, least),
             Allocation::Remote(_) => (Held::Nothing, want, least),
         };
-        // Its lane may have a local slot already: only the planner knows.
-        let slot = matches!(tier.kind, Kind::Backlog | Kind::Turn)
-            && works.iter().any(|w| w.slot.is_some());
+        let queues = matches!(tier.allocation, Allocation::Remote(_));
         Self {
-            queues: slot && matches!(tier.allocation, Allocation::Remote(_)),
+            queues,
+            here: !queues && !works.is_empty() && works.iter().all(|w| w.here),
             run: tier.id,
             kind: tier.kind,
             held,
@@ -63,10 +63,16 @@ impl Entitlement {
     pub fn kind(&self) -> Kind {
         self.kind
     }
-    /// A background slot sent to the remote machine does not run here in the
-    /// same dispatch: its files go back to the queue (`End::Returned`).
+    /// The planner counts it as remote, so it never runs here in the same
+    /// dispatch: its files go back to the queue (`End::Returned`), and the
+    /// planner's rules for this machine decide. An edit's tier is `Unleased`,
+    /// which the planner counts here, so it does not wait.
     pub fn queues(&self) -> bool {
         self.queues
+    }
+    /// A tier of files that all came back so (`Work::here`).
+    pub fn here(&self) -> bool {
+        self.here
     }
     /// False for an unleased start, which neither waits nor sizes a grant.
     pub fn leased(&self) -> bool {

@@ -76,6 +76,9 @@ pub struct Work {
     pub slot: Option<usize>,
     /// Its part's host takes one run at a time, whatever its lane allows.
     pub alone: bool,
+    /// Set by the scheduler until its key changes: it came back from the
+    /// remote machine, which can refuse it again, so it runs here.
+    pub here: bool,
 }
 
 impl Work {
@@ -100,6 +103,7 @@ impl Work {
             max_workers: usize::MAX,
             slot: None,
             alone: false,
+            here: false,
         }
     }
 
@@ -251,8 +255,6 @@ struct Entry {
     refused: u8,
     batch: Option<u64>,
     cut: bool,
-    /// It came back from the remote machine, which can refuse it again.
-    here: bool,
     requested: bool,
     commit_asked: bool,
     ready_at: u64,

@@ -332,10 +332,12 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
 - **Routed lanes.** Planning calls queue on the lane's worker thread and each
   run has a thread of its own, so a listing, an edit and several slots overlap
   on one connection. Evidence and staged entitlements are kept by run id.
-- **Back from a lost machine.** A background slot that the lane would run here
-  instead ends as `returned`: whole files it has count, the others are queued
-  again (`End::Returned`) and wait for the lane's one local slot like any
-  queued file. Without a capacity pool (tests only) they run at once.
+- **Back from the remote machine.** What the lane would run here of a tier
+  that the planner counts as remote is `returned` in its report instead (lost
+  machine, refused or ignored input, not a Git repository). The run ends as
+  `Cancelled`: results it has count, the returned files are queued again
+  (`End::Returned`) and start here by the planner's local rules. Without a
+  capacity pool (tests only) they run at once.
 - **Cancel, withdrawal, stop.** Each run has its own cancel and its own
   reason. `cancel()` cuts all of them. An edit cuts only the runs whose tier
   the planner supersedes.

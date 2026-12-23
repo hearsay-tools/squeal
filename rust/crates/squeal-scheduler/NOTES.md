@@ -94,19 +94,19 @@ and `finish`, in any order of ending.
   host-wide pool and the 75 % CPU ceiling. The production Rust daemon has only
   the clone's pool (`Capacity::new`), so more slots would add machine load
   that nothing bounds across clones. Lift this together with that wiring.
-  For the same reason an asked slow file (`run --all`) with local placement
-  waits until no local fast tier is open; the stable starts it beside the
-  backlog. A fast tier still starts beside a slow file that runs already.
-  It also waits for another group's local tier: an asked tier has no permit
-  (`Unleased`), so nothing else would bound two. One that nobody asked for
-  takes a permit and does not wait.
-  A background slot that was sent to a remote machine and comes back does not
-  run here in the same dispatch (`Entitlement::queues`): it ends with
-  `End::Returned` and its files are queued again, with local placement until
-  their key changes. So this rule covers them too, and a machine that refuses
-  a file does not get it twice. Edits, Vitest tiers and slow files that come
-  back still run in their own dispatch and ask the clone's pool for a permit
-  (`capacity/NOTES.md`, "Remote dispatch").
+  For the same reason an asked group (`run --all`), which has no permit
+  (`Unleased`), starts here only when nothing else runs here, and no other
+  group starts here beside it; the stable starts it beside the backlog. A
+  fast tier still starts beside a group that runs already.
+- **Back from the remote machine.** A tier that the planner counts as remote
+  (`Allocation::Remote`) never runs here in the same dispatch, whatever its
+  kind (`Entitlement::queues`). It ends with `End::Returned`: proven files
+  settle, the others are queued again with their request and batch, and with
+  local placement until their key changes (`Work::here`). So the rules above
+  cover them as files that never left, and the lane does not send a refused
+  file twice. An edit's tier is `Unleased`, counted here from the start, so
+  it falls back at once. A tier with local allocation that the lane sends
+  anyway (a machine that came back) is also counted here all along.
 - Difference: the stable cuts any cancellable tier an edit supersedes. Here a
   named batch goes on when one of its members is edited, and the edit runs
   beside it. The batch's report of that member is not accepted (its key

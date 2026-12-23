@@ -122,6 +122,15 @@ pub type TierSizer<'a> = Box<dyn Fn(&Value, usize) -> usize + 'a>;
 pub trait Permits: Send + Sync {
     fn away(&self);
     fn back(&self, run: &RunRequest) -> Option<usize>;
+    /// The planner counts this run as remote. What the lane would run here
+    /// goes back to its queue instead (`returned` in the report, 032-551).
+    fn queues(&self) -> bool {
+        false
+    }
+    /// The planner starts files here that came back so. Do not send them.
+    fn here(&self) -> bool {
+        false
+    }
     /// Whether this run's remote grant sizes the next remote backlog tier,
     /// with background runs (TS `lane.ts`: leased named batches, not edits).
     fn sizes_remote_grant(&self) -> bool {

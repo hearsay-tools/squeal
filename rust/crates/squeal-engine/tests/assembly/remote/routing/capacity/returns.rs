@@ -6,13 +6,15 @@ use squeal_engine::assembly::Handover;
 
 const NODE: [&str; 3] = ["a.test.mjs", "b.test.mjs", "c.test.mjs"];
 
-struct Lost {
-    t: Scratch,
-    o: Owner,
-    e: WorktreeEngine,
+pub(super) struct Lost {
+    pub(super) t: Scratch,
+    pub(super) o: Owner,
+    pub(super) e: WorktreeEngine,
     batches: Vec<ResultBatch>,
     /// The most local slots that background runs held at once.
     most: usize,
+    /// As `most`, with the runs that have no permit.
+    pub(super) load: usize,
 }
 impl Lost {
     /// Every file's run waits on the remote machine, in slots of node:test
@@ -22,7 +24,14 @@ impl Lost {
     }
     /// The remote machine fails the `refused` files as outside Git.
     fn with(name: &str, files: &[&str], tier_size: usize, refused: Value) -> Self {
-        let t = both(name, &format!(r#","runner":{{"tierSize":{tier_size}}}"#));
+        let settings = format!(r#","runner":{{"tierSize":{tier_size}}}"#);
+        let mut w = Self::start(name, files, &settings, refused);
+        w.until("the remote runs", |w| w.opened().len() == files.len());
+        assert_eq!(w.o.usage(), usage(0, 0));
+        w
+    }
+    pub(super) fn start(name: &str, files: &[&str], settings: &str, refused: Value) -> Self {
+        let t = both(name, settings);
         fs::write(t.0.join("local-peer"), "").unwrap();
         for path in files {
             t.write(path, "export default 1;");
@@ -33,22 +42,28 @@ impl Lost {
         let peer = object! {"split"=>true,"files"=>listed,"notRepo"=>refused};
         let e = with_capacity(&t, lane("box", "local"), peer, Some(&o.seat));
         e.wake_remote(true).unwrap();
-        let mut w = Self {
+        Self {
             t,
             o,
             e,
             batches: vec![],
             most: 0,
-        };
-        w.until("the remote runs", |w| w.opened().len() == files.len());
-        assert_eq!(w.o.usage(), usage(0, 0));
-        w
+            load: 0,
+        }
+    }
+    pub(super) fn most(&self) -> usize {
+        self.most
+    }
+    pub(super) fn batches(&self) -> &[ResultBatch] {
+        &self.batches
     }
     fn step(&mut self) {
         self.batches.extend(self.o.step(&mut self.e));
-        self.most = self.most.max(self.o.usage().local);
+        let now = self.o.usage();
+        self.most = self.most.max(now.local);
+        self.load = self.load.max(now.local + now.unleased);
     }
-    fn until(&mut self, what: &str, mut done: impl FnMut(&Self) -> bool) {
+    pub(super) fn until(&mut self, what: &str, mut done: impl FnMut(&Self) -> bool) {
         let end = std::time::Instant::now() + Duration::from_secs(20);
         while !done(self) {
             self.step();
@@ -62,20 +77,20 @@ impl Lost {
         }
     }
     /// Long enough for a run that must not start to show itself.
-    fn stays(&mut self) {
+    pub(super) fn stays(&mut self) {
         let end = std::time::Instant::now() + Duration::from_millis(500);
         while std::time::Instant::now() < end {
             self.step();
         }
     }
     /// The process and the file of each run that was held, in order.
-    fn opened(&self) -> Vec<(String, String)> {
+    pub(super) fn opened(&self) -> Vec<(String, String)> {
         let calls = calls(&self.t);
         let open = calls.lines().filter_map(|l| l.split_once(" open "));
         open.map(|(pid, f)| (pid.into(), f.into())).collect()
     }
     /// The machine goes, and with it each connection.
-    fn lose(&mut self) -> usize {
+    pub(super) fn lose(&mut self) -> usize {
         fs::write(self.t.0.join("fail-pass"), "").unwrap();
         let opened = self.opened();
         let peers: std::collections::BTreeSet<_> = opened.iter().map(|(p, _)| p).collect();
@@ -85,7 +100,7 @@ impl Lost {
         }
         opened.len()
     }
-    fn release(&self, path: &str) {
+    pub(super) fn release(&self, path: &str) {
         fs::remove_file(self.t.0.join(format!("hold-run-{path}"))).unwrap();
     }
     /// The file of the last held run, which goes on now until its result.
@@ -95,7 +110,7 @@ impl Lost {
         self.until("its result", |w| w.said(&path).contains(&PASS));
         path
     }
-    fn said(&self, path: &str) -> Vec<(Decision, Option<Outcome>)> {
+    pub(super) fn said(&self, path: &str) -> Vec<(Decision, Option<Outcome>)> {
         let files = self.batches.iter().flat_map(|b| &b.files);
         files
             .filter(|f| f.file.path == path && f.decision != Decision::Cancelled)
@@ -103,7 +118,7 @@ impl Lost {
             .collect()
     }
     /// The status shows no run for it, and a restart would owe it.
-    fn waits(&self, path: &str) {
+    pub(super) fn waits(&self, path: &str) {
         let view = self.e.status_view();
         let row = view.file_details().find(|f| f.file.path == path).unwrap();
         assert!(row.tier.is_none(), "{path} is not running");
@@ -111,7 +126,7 @@ impl Lost {
         let owed = queued.iter().filter(|(f, _)| f.path == path).count();
         assert_eq!(owed, 1, "{path} is queued");
     }
-    fn end(mut self, slots: usize) {
+    pub(super) fn end(mut self, slots: usize) {
         self.until("settled", |w| {
             let c = w.e.control();
             c.ready && !c.running && w.e.status().files.iter().all(|f| f.current)

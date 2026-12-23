@@ -30,6 +30,36 @@ fn partial_report_preserves_only_proven_complete_files() {
     }
 }
 
+/// 032-551: one report of a lane that kept a result, left a file for a run
+/// here and could not run the third at all. Each keeps its own fate.
+#[test]
+fn a_returned_file_is_queued_whatever_stopped_its_siblings() {
+    let mut t = Tree::new("returned");
+    let named = |name: &str| TestFileRef::new(name, "test.js");
+    let reasons = array![
+        object! {"kind"=>"cancelled"},
+        object! {"kind"=>"remote-refused"}
+    ];
+    let outage = object! {"kind"=>"several","reasons"=>reasons};
+    for (seq, (reason, lost)) in [
+        (object! {"kind"=>"cancelled"}, Decision::Cancelled),
+        (outage, Decision::Unknown),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let seq = seq as u64;
+        let mut files = vec![t.select()];
+        files.extend(["back", "refused"].map(|n| Selection::new(named(n), "key", t.inputs())));
+        t.out.start(seq, "returned", &t.ledger, files).unwrap();
+        let report = with(pass(), "returned", array![named("back").json()]);
+        let report = with(report, "notRun", reason);
+        let batch = t.finish(seq, Completion::Cancelled(Some(&report)));
+        let decisions: Vec<_> = batch.files.iter().map(|f| f.decision).collect();
+        assert_eq!(decisions, [Decision::Accepted, Decision::Cancelled, lost]);
+    }
+}
+
 #[test]
 fn a_completed_envelope_never_proves_a_missing_check_or_an_incomplete_file() {
     let mut t = Tree::new("missing");

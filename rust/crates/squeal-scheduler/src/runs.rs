@@ -214,7 +214,7 @@ impl Scheduler {
                 entry.batch = None;
             } else {
                 entry.cut |= f.cancelled == Some(Cancel::Yield);
-                entry.here |= end == End::Returned;
+                entry.work.here |= end == End::Returned;
             }
         }
         true

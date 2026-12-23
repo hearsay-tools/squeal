@@ -64,6 +64,9 @@ impl Lane {
         }
         let mut request = run.clone();
         if let Some(permits) = request.permits.take() {
+            if permits.queues() {
+                return Ok(returned(files));
+            }
             let Some(width) = permits.back(run) else {
                 run.abort_before_launch();
                 return Ok(cancelled());
@@ -94,7 +97,11 @@ impl Lane {
         if self.abort_launch(run) {
             return Ok(cancelled());
         }
-        if files.is_empty() || !self.o.config.lanes.contains(&remote_tier_of(&run.options)) {
+        let here = run.permits.as_ref().is_some_and(|p| p.here());
+        if files.is_empty()
+            || here
+            || !(self.o.config.lanes).contains(&remote_tier_of(&run.options))
+        {
             return self.local(files, run, "");
         }
         // The machine owner can itself be inside the sleep callback. Only

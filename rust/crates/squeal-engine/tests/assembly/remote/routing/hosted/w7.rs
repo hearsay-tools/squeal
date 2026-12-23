@@ -82,9 +82,10 @@ fn a_table_change_after_launch_sizes_the_destination_ask() {
     e.shutdown().unwrap();
 }
 
-/// The same change, then the destination is lost: the return keeps the
-/// width staged at launch (2/2 on two free host slots), whole and once.
-/// Its `workers` option stays 2 under the new floor 3; what a real Vitest
+/// The same change, then the destination is lost: the files are queued and
+/// planned again at the width they were queued with (2/2 on two free host
+/// slots), whole and once, as the stable's return keeps its staged width.
+/// The `workers` option stays 2 under the new floor 3; what a real Vitest
 /// run starts there is outside this fake (W1, W6).
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
@@ -98,19 +99,14 @@ fn a_return_after_a_table_change_keeps_its_launch_width() {
         Allocation::Remote(None)
     );
     change_and_release(&t);
+    o.returned(&t, &mut e);
     let batches = o.all(&t, &mut e);
     uncancelled(&t, &batches);
     consumed_before_the_ask(&t);
     let calls = calls(&t);
     assert_eq!(admits(&t), ["background want=3 least=3"], "{calls}");
-    let returned = |d: &(Purpose, usize, usize, host::Kind)| {
-        matches!(d, (Purpose::Return(_), 2, 2, host::Kind::Backlog))
-    };
-    assert!(
-        o.agent.demands.len() == 1 && returned(&o.agent.demands[0]),
-        "{:?}",
-        o.agent.demands
-    );
+    let planned = [(Purpose::Planner, 2, 2, host::Kind::Backlog)];
+    assert_eq!(o.agent.demands, planned);
     let ran = format!("here fast workers=2 {}", FILES.join(","));
     assert_eq!(runs(&t), [ran], "{calls}");
     assert_eq!(o.at_result, Some((local(2), 2)));

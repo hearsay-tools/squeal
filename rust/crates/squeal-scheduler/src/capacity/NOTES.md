@@ -90,8 +90,9 @@ runner width and floor, as `width.rs` asks, for `Remote`).
   and touches nothing, before or after its turn settles (TS
   `TierPermits.back` with `#gaveBack === null`).
 - An unleased dispatch returns unleased at once, never waiting on slots.
-- A background slot sent away (`queues()`) never calls `back()`: the engine
-  ends its dispatch and the planner starts its files again (032-551).
+- A `Remote` dispatch (`queues()`) never calls `back()`: the engine ends it
+  and the planner starts its files again (032-551). What is below is for a
+  dispatch with a local lease or charge that gave it back with `away()`.
 - A leased return asks for the last grant it gave back (the entitlement
   at first), never below `least.min(want)`, and only as the head of the
   clone queue in its class (Edit and Batch first). `Busy` is a wait; a

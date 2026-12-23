@@ -133,6 +133,7 @@ pub fn merge_reports(parts: &[(&str, Value)]) -> Value {
         "environmentObserved",
         "skippedFiles",
         "withheld",
+        "returned",
         "focused",
         "remoteRuntimeUnmade",
     ] {

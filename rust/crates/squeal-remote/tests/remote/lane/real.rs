@@ -203,6 +203,65 @@ fn ignored_input_runs_here_and_only_the_proven_sibling_carries_remote_provenance
     );
     lane.close().unwrap();
 }
+/// 032-551: how the engine's planner counts the run that it sent.
+struct Counted {
+    queues: bool,
+}
+impl Permits for Counted {
+    fn away(&self) {}
+    fn back(&self, _: &RunRequest) -> Option<usize> {
+        assert!(!self.queues, "a run counted as remote started here");
+        Some(1)
+    }
+    fn queues(&self) -> bool {
+        self.queues
+    }
+    fn here(&self) -> bool {
+        !self.queues
+    }
+}
+#[test]
+fn a_run_counted_as_remote_names_what_it_leaves_for_the_queue() {
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    fs::write(env.root().join(".gitignore"), "private\n").unwrap();
+    fs::write(env.root().join("private"), "secret").unwrap();
+    fs::copy(env.root().join("a.test.mjs"), env.root().join("b.test.mjs")).unwrap();
+    let mut o = lane_options(&env);
+    o.hooks.declared_inputs =
+        Arc::new(|f, _| (f["path"] == "b.test.mjs").then(|| vec!["private".into()]));
+    let lane = Lane::new(o);
+    let b = object! {"project"=>"unit","path"=>"b.test.mjs"};
+    let counted = |id: &str, queues| {
+        let mut run = request(&env, id);
+        run.permits = Some(Arc::new(Counted { queues }));
+        run
+    };
+    // Its proven sibling stays. No failure is told: nothing went wrong.
+    let out = lane
+        .run(&[file(), b.clone()], &counted("split", true))
+        .unwrap();
+    assert_eq!(out["completedFiles"], array![file()], "{out}");
+    assert_eq!(out["returned"], array![b.clone()], "{out}");
+    assert_eq!(out["notRun"]["kind"], "cancelled", "{out}");
+    assert_eq!(out["failure"], squeal_json::Value::Null, "{out}");
+    // Alone it is not a refusal by the remote machine, whatever `whenLost` is.
+    let out = lane
+        .run(std::slice::from_ref(&b), &counted("alone", true))
+        .unwrap();
+    assert_eq!(out["returned"], array![b.clone()], "{out}");
+    assert_eq!(out["notRun"]["kind"], "cancelled", "{out}");
+    // The planner then starts it here, and the lane does not send it again.
+    let out = lane
+        .run(&[file(), b.clone()], &counted("here", false))
+        .unwrap();
+    assert_eq!(out["completedFiles"], array![file(), b], "{out}");
+    assert!(
+        out.get("remote").is_none() && out.get("fileRemotes").is_none(),
+        "{out}"
+    );
+    lane.close().unwrap();
+}
 #[test]
 fn relists_until_first_listing_and_checks_node_pins_again_after_a_proven_run() {
     let d = tempfile::tempdir().unwrap();

@@ -7,6 +7,8 @@ use squeal_scheduler::{Allocation, FileId, Kind, Lane, RunId, Tier};
 
 #[path = "capacity/returns.rs"]
 mod returns;
+#[path = "capacity/slow_returns.rs"]
+mod slow_returns;
 
 struct Owner {
     pool: Capacity,

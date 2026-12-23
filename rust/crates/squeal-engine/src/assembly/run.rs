@@ -150,6 +150,7 @@ impl WorktreeEngine {
             self.remote.inputs.lock().unwrap().release(&f.run);
             self.remote.remember(f.valid_report(), batch);
         }
+        let returned = f.returned();
         if let Some(kit) = &mut self.kit {
             kit.run = Some(kit::KitRun {
                 delivered: f.delivered(),
@@ -162,7 +163,7 @@ impl WorktreeEngine {
             End::NotStarted if f.not_started => Finish::NotStarted,
             End::Completed => Finish::Completed,
             End::TimedOut => Finish::TimedOut,
-            End::Cancelled if f.returned => Finish::Returned,
+            End::Cancelled if returned => Finish::Returned,
             End::Cancelled => Finish::Cancelled,
             _ => Finish::Lost,
         };

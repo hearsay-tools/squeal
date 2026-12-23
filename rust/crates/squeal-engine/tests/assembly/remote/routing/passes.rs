@@ -182,6 +182,12 @@ fn local_and_fallback_own_capacity_through_ack() {
             };
             let done = if let Write::Results(b) = write {
                 assert_eq!(b.files[0].remote, None, "{b:?}");
+                if b.end == End::Cancelled {
+                    // Sent away and back: queued, and nothing asked for yet.
+                    assert!(!local && !asked && pool.usage().local == 0, "{b:?}");
+                    e.ack(token).unwrap();
+                    return false;
+                }
                 assert_eq!(b.files[0].decision, Decision::Accepted, "{b:?}");
                 assert_eq!(pool.usage().local, 1);
                 true
@@ -191,7 +197,7 @@ fn local_and_fallback_own_capacity_through_ack() {
             e.ack(token).unwrap();
             done
         });
-        assert_eq!(asked, local);
+        assert!(asked, "the planner's own offer, both ways");
         assert!(t.0.join("local").exists());
         seat.turn(now).finish(e.active_tiers());
         assert_eq!(pool.usage().local, 0);

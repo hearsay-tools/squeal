@@ -12,8 +12,6 @@ pub(super) struct DispatchEvidence {
     pub(super) current: Option<Pending<Value>>,
     pub(super) native: Option<Reply<Value>>,
     delivered: Option<bool>,
-    /// Its files go back to the queue instead of a run here.
-    pub(super) returned: bool,
 }
 impl DispatchEvidence {
     pub(super) fn start() -> Self {
@@ -100,10 +98,8 @@ impl DispatchEvidence {
             }
         }
     }
-    /// Whether a cut was delivered, and whether the run came back.
-    pub(super) fn handoff(&mut self) -> (Option<bool>, bool) {
-        let state = std::mem::take(self);
-        (state.delivered, state.returned)
+    pub(super) fn handoff(&mut self) -> Option<bool> {
+        std::mem::take(self).delivered
     }
 }
 
@@ -418,18 +414,18 @@ mod tests {
     fn delivery_is_monotone_until_handoff_or_loss() {
         let mut state = DispatchEvidence::start();
         state.record_delivery(false);
-        assert_eq!(state.handoff(), (Some(false), false));
+        assert_eq!(state.handoff(), Some(false));
         let mut state = DispatchEvidence::start();
         state.record_delivery(false);
         state.record_delivery(true);
         state.begin().unwrap();
         state.record_delivery(false);
-        assert_eq!(state.handoff(), (Some(true), false));
+        assert_eq!(state.handoff(), Some(true));
         let mut state = DispatchEvidence::start();
         state.record_delivery(true);
         state.retire();
         state.record_delivery(true);
-        assert_eq!(state.handoff(), (None, false));
+        assert_eq!(state.handoff(), None);
     }
 
     #[test]
@@ -438,8 +434,8 @@ mod tests {
         state.receive(leg("a")).unwrap();
         state.record_delivery(true);
         state.complete(&leg("a"));
-        assert_eq!(state.handoff(), (Some(true), false));
-        assert_eq!(state.handoff(), (None, false));
+        assert_eq!(state.handoff(), Some(true));
+        assert_eq!(state.handoff(), None);
         state.record_delivery(true);
         state.complete(&leg("late"));
         assert_eq!(state.delivered, None);

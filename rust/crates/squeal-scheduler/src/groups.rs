@@ -178,15 +178,12 @@ impl Scheduler {
     ) -> Option<Candidate> {
         let fast = self.pending().any(|e| e.work.group.is_none())
             || self.flights.values().any(|f| f.group().is_none());
-        // An asked slow file goes beside the backlog, as in the stable, but this
-        // machine does not take both: see NOTES, "Lanes and slots" (032-551).
-        let local = |group| {
-            self.flights.values().any(|f| {
-                f.group().is_some() == group && !matches!(f.tier.allocation, Allocation::Remote(_))
-            })
-        };
-        // Nor an asked one beside another group's: it runs without a permit.
-        let (here, grouped) = (local(false), local(true));
+        // An asked group starts without a permit. The stable starts it beside
+        // anything, this machine only when it runs nothing else, and then no
+        // other group: see NOTES, "Lanes and slots" (032-551).
+        let here = (self.running()).any(|t| !matches!(t.allocation, Allocation::Remote(_)));
+        let asked =
+            (self.running()).any(|t| t.kind == Kind::Slow && t.allocation == Allocation::Unleased);
         let edits = self.pending().any(|e| e.work.group.is_none() && e.first())
             || self
                 .running()
@@ -214,16 +211,16 @@ impl Scheduler {
                 continue;
             }
             queue.retain(|e| {
-                let waits = edits || (fast && !e.requested) || (here && !e.work.remote());
+                let waits = edits || (fast && !e.requested);
                 e.ready_at <= now && !(group.policy.after_fast && waits)
             });
             if queue.is_empty() {
                 continue;
             }
             let explicit = queue.iter().any(|e| e.requested);
-            if explicit {
-                queue.retain(|e| e.requested && (!grouped || e.work.remote()));
-            } else if !group.moment(now, self.idle, self.revision_at, wake) {
+            let held = if explicit { here } else { asked };
+            queue.retain(|e| (e.requested || !explicit) && (!held || e.work.remote()));
+            if !explicit && !group.moment(now, self.idle, self.revision_at, wake) {
                 queue.retain(|e| e.commit_asked);
             }
             queue.sort_unstable_by_key(|e| e.order());

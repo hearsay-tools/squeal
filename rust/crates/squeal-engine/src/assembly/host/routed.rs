@@ -234,9 +234,8 @@ impl Routed {
         self.staged.take(Some(run)); // A run that never left keeps no claim.
         self.evidence.end(run)?.lock().unwrap().retire()
     }
-    pub(in crate::assembly) fn handoff(&self, run: &str) -> (Option<bool>, bool) {
-        let ended = self.evidence.end(run);
-        ended.map_or((None, false), |e| e.lock().unwrap().handoff())
+    pub(in crate::assembly) fn handoff(&self, run: &str) -> Option<bool> {
+        self.evidence.end(run)?.lock().unwrap().handoff()
     }
     pub(super) fn run(
         &self,
@@ -247,7 +246,7 @@ impl Routed {
         let entitlement = self.staged.take(options["runId"].as_str());
         let permit = match (&self.handoff, entitlement) {
             (None, _) => None,
-            (Some(h), Some(entitlement)) => Some(h.flight(entitlement)),
+            (Some(h), Some(entitlement)) => Some(ReturnPermit(h.flight(entitlement))),
             (Some(_), None) => {
                 let e = "routed dispatch without its local entitlement".to_owned();
                 return Err(ClientError::Invalid(e));
@@ -262,8 +261,7 @@ impl Routed {
             receipts.lock().unwrap().record_delivery(delivered);
         }));
         if let Some(permit) = permit {
-            let evidence = evidence.clone();
-            run.permits = Some(Arc::new(ReturnPermit { permit, evidence }));
+            run.permits = Some(Arc::new(permit));
         }
         let cancel = run.stop.clone();
         let owned = self.owned;

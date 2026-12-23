@@ -366,26 +366,28 @@ fn the_entitlement_keeps_the_original_kind_and_lease() {
     }
 }
 
-/// 032-551: two tiers of one registration, each with its own lease and return.
-/// Only what the planner counted as remote and may not have here twice.
+/// 032-551: a run that the planner counts as remote never starts here in its
+/// own dispatch, whatever its kind. An edit's tier is never `Remote`.
 #[test]
-fn only_a_background_slot_sent_away_queues_again() {
-    let mut slot = files(1, 1, 1);
-    slot[0].slot = Some(1);
-    let any = files(1, 1, 1);
+fn only_what_the_planner_counts_as_remote_queues_again() {
+    let mut works = files(2, 1, 1);
     let away = Allocation::Remote(None);
-    for (kind, allocation, works, queues) in [
-        (Kind::Backlog, away, &slot, true),
-        (Kind::Turn, away, &slot, true),
-        (Kind::Edit, away, &slot, false),
-        (Kind::Slow, away, &slot, false),
-        (Kind::Backlog, Allocation::Local(1), &slot, false),
-        (Kind::Backlog, away, &any, false),
-    ] {
-        let tier = tier(1, kind, allocation, works);
-        let works: Vec<_> = works.iter().collect();
-        let queued = Entitlement::of(&tier, &works).queues();
-        assert_eq!(queued, queues, "{kind:?} {allocation:?}");
+    for kind in [Kind::Batch, Kind::Turn, Kind::Backlog, Kind::Slow] {
+        for (allocation, queues) in [
+            (away, true),
+            (Allocation::Remote(Some(2)), true),
+            (Allocation::Local(1), false),
+            (Allocation::Unleased, false),
+        ] {
+            for (first, second) in [(false, false), (true, false), (true, true)] {
+                (works[0].here, works[1].here) = (first, second);
+                let e =
+                    Entitlement::of(&tier(1, kind, allocation, &works), &[&works[0], &works[1]]);
+                assert_eq!(e.queues(), queues, "{kind:?} {allocation:?}");
+                // Planned here because it all came back: it is not sent again.
+                assert_eq!(e.here(), !queues && first && second);
+            }
+        }
     }
 }
 
