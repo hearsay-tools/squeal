@@ -282,7 +282,7 @@ fn stopped_after_plugin_removal(installer: bool) {
             .arg(dist.join("cli/squeal.mjs"));
         cmd
     };
-    fixture::release(home, if installer { "0.2.0-beta.25" } else { "0.2.0" });
+    fixture::release(home, if installer { "0.2.0-beta.26" } else { "0.2.0" });
     ok(ts().arg("start"));
     repo.pass(&mut ts());
     repo.wait_for_store();
