@@ -204,7 +204,16 @@ impl Service {
             Request::Native { settings, op, hook } => {
                 let settings = self.hook_inputs(settings, op.engine(), end)?;
                 if matches!(op, Operation::Preflight | Operation::EnginePreflight(_)) {
-                    return in_turn(end, || self.native(&settings, &op, &hook, end));
+                    // A start revokes its session in every worktree, which
+                    // moves this read's mark too. Read again, but only once:
+                    // different settings stay a Conflict.
+                    let mut moved = false;
+                    return in_turn(end, || match self.native(&settings, &op, &hook, end) {
+                        Err(Refusal::Conflict) if !std::mem::replace(&mut moved, true) => {
+                            Err(Refusal::Busy)
+                        }
+                        reply => reply,
+                    });
                 }
                 self.native(&settings, &op, &hook, end)
             }

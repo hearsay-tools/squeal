@@ -85,6 +85,10 @@ impl Launch {
             return Err(Refusal::Conflict);
         }
         entry.check(call.scratch)?;
+        #[cfg(test)]
+        if let Some(probe) = crate::lifecycle::PIN_ENTER.take() {
+            probe();
+        }
         call.recheck()?;
         let evidence = match source {
             Source::Engine(e) if std::ptr::eq(&e.book, call.book) => return Ok(false),

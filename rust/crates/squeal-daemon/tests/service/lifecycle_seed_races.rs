@@ -162,6 +162,30 @@ fn a_start_waits_for_another_worktrees_start_and_change() {
     s.registry.lock().unwrap().release_change();
 }
 
+/// 032-546: another worktree's start moves the mark of every binding while
+/// this one's Preflight reads. The first Conflict is not the answer.
+#[test]
+fn a_preflight_reads_again_after_another_worktrees_start() {
+    let f = Fixture::new();
+    let s = &f.service;
+    let preflight = || Request::Native {
+        settings: f.settings.clone(),
+        op: Operation::Preflight,
+        hook: prepare("main", None),
+    };
+    assert!(s.dispatch(preflight(), end()).is_ok());
+    let Some(hooks::Active::History(binding)) = s.registry.lock().unwrap().bindings().pop() else {
+        panic!("a preflight leaves its binding");
+    };
+    lifecycle::PIN_ENTER.set(Some(Box::new(move || {
+        binding
+            .changes
+            .fetch_add(1, std::sync::atomic::Ordering::Release);
+    })));
+    assert!(s.dispatch(preflight(), end()).is_ok());
+    assert!(lifecycle::PIN_ENTER.take().is_none());
+}
+
 #[test]
 fn stop_arriving_during_peer_drain_prevents_the_seed_submission() {
     let f = Fixture::new();

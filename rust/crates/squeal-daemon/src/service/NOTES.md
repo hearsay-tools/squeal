@@ -233,7 +233,8 @@ repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
   current `ready` (conservative during reconciliation). No separate feed,
   rest or shortfall evidence here. Neither this nor a last snapshot proves
   validation. See [105 limits](../context/NOTES.md).
-* Foreground lifecycle admission is fail-fast. A logical transition excludes
+* Foreground lifecycle admission is fail-fast (a start's three calls wait,
+  see the last section). A logical transition excludes
   register, replacement, unregister and supervisor retirement even for other
   roots, so linked-session revocation cannot miss a draining writer. No map
   lock spans SQL, OS probes, waits or joins. Revoke before draining and
@@ -333,3 +334,8 @@ its reservation. This is not a replayed mutation: their `Busy` comes before
 any write (reservation, lifecycle exclusion, or a writer queue that took no
 job), except from a side seed after Main committed, and then the checked prior
 of tag 11 answers `Conflict`. All other calls keep the refusal at once.
+
+A session-wide Open also moves the revocation mark of every binding in the
+clone, so a Preflight that another worktree reads at that moment ends in
+`Conflict`. It wrote nothing: `dispatch` reads it once more, and a second
+`Conflict` (other settings, another engine) is the answer.
