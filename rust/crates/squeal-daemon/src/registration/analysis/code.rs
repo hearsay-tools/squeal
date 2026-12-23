@@ -10,6 +10,7 @@ use std::{
     io::Read as _,
     path::Path,
     sync::atomic::{AtomicU64, Ordering},
+    time::Instant,
 };
 
 /// One cursor per owner, sampled before queuing the lane, never on reply.
@@ -42,6 +43,35 @@ pub(super) struct Code {
     sources: sources::Sources,
     disabled: bool,
     retry_at: Option<i64>,
+    rest: Rest,
+}
+
+/// Judging coverage reads every record and every test file's imports again,
+/// however little moved. In a large repository that takes seconds, and each
+/// batch of tests asks for it, so it took more of the machine than the tests
+/// (032-552). It rests four times as long as it took: at most a fifth of one
+/// core, and no wait anyone sees where it takes milliseconds.
+#[derive(Default)]
+struct Rest {
+    until: i64,
+    ms: i64,
+}
+impl Rest {
+    const TIMES: i64 = 4;
+    const MOST: i64 = 30_000;
+
+    fn after(took: Duration, now: i64) -> Self {
+        let ms = i64::try_from(took.as_millis()).unwrap_or(Self::MOST);
+        let ms = ms.saturating_mul(Self::TIMES).min(Self::MOST);
+        Self {
+            until: now + ms,
+            ms,
+        }
+    }
+    /// A clock set back does not make it any longer.
+    fn ends(&self, now: i64) -> Option<i64> {
+        (now < self.until && self.until - now <= self.ms).then_some(self.until)
+    }
 }
 
 // Pin each ancestor, not just the leaf. The size limit still applies if the
@@ -154,7 +184,16 @@ impl Consumer for Code {
         } else {
             self.sources.ack();
         }
-        let batch = coverage(db, input, at, policy.coverage_exclude)?;
+        if let Some(until) = self.rest.ends(epoch()?) {
+            let mut status = db.read(|tx| Progress::code(tx, &db.id))?;
+            status.pending = true;
+            status.wake_at = Some(self.retry_at.map_or(until, |at| at.min(until)));
+            return Ok(status);
+        }
+        let started = Instant::now();
+        let batch = coverage(db, input, at, policy.coverage_exclude);
+        self.rest = Rest::after(started.elapsed(), epoch()?);
+        let batch = batch?;
         let mut status = db.read(|tx| Progress::code(tx, &db.id))?;
         status.wake_at = self.retry_at;
         status.pending |= batch.report().counting || status.wake_at.is_some();
@@ -251,6 +290,20 @@ fn coverage(
     let b = batch.clone();
     db.write(move |tx| b.publish(tx))?;
     Ok(batch)
+}
+
+#[test]
+fn a_rest_follows_from_the_time_it_took_and_ends() {
+    let rest = Rest::after(Duration::from_millis(500), 10_000);
+    assert_eq!(rest.ends(10_000), Some(12_000));
+    assert_eq!(rest.ends(11_999), Some(12_000));
+    assert_eq!(rest.ends(12_000), None);
+    // The clock was set back.
+    assert_eq!(rest.ends(9_000), None);
+    let long = Rest::after(Duration::from_secs(600), 0);
+    assert_eq!(long.ends(0), Some(30_000));
+    assert_eq!(Rest::default().ends(0), None);
+    assert_eq!(Rest::after(Duration::ZERO, 5).ends(5), None);
 }
 
 #[test]
