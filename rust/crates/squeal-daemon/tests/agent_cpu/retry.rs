@@ -63,13 +63,13 @@ fn a_retry_after_a_long_failure_activating_known_work_reads_no_pre_gap_host() {
 fn a_retry_after_a_long_refusal_looking_at_once_reads_no_pre_gap_host() {
     let rt = Runtime::new("ac-retry-closed");
     let runtime = rt.0.join("runtime");
-    // A file where the pool directory goes: refused (Closed).
+    // A file where the pool directory goes: refused.
     usable(&runtime);
     fs::write(runtime.join("squeal"), b"not a directory").unwrap();
     let mut rig = Rig::new(Src::Both, 0.0, 0.0);
     let mut a = rig.admit();
     let standing = rig.register_at(&a, &runtime, config("a"));
-    assert!(matches!(standing, Standing::Closed(_)), "{standing:?}");
+    assert!(matches!(standing, Standing::Failed(_)), "{standing:?}");
     wait_two_minutes(&mut rig, &a, || {
         fs::remove_file(runtime.join("squeal")).unwrap();
     });

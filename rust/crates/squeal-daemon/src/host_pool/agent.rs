@@ -44,12 +44,11 @@ pub enum Standing {
     /// settings. Its demands stay pending, never Busy or Failed; it
     /// registers again after a retirement and every `RECHECK_MS`.
     Conflict,
-    /// The directory is refused (not this user's private directory) or now
-    /// resolves elsewhere. Its demands stay pending: no ungranted access on
-    /// an identity conflict. Looked at again every `RECHECK_MS`.
+    /// The driver lost its incarnation or found the id live with other
+    /// settings. Its demands stay pending, looked at every `RECHECK_MS`.
     Closed(String),
-    /// The directory failed with I/O at registration: its demands run on
-    /// clone accounting (C10). Registers again every `RECHECK_MS`.
+    /// The directory could not be used at registration (I/O, or not this
+    /// user's private directory): its demands run on the clone's own count. Registers again every `RECHECK_MS`.
     Failed(String),
 }
 
@@ -74,7 +73,7 @@ pub struct Counts {
     pub busy: u64,
     /// Pool I/O failures answered `Failed`.
     pub failed: u64,
-    /// Looks that stayed pending: a moved or refused directory.
+    /// Looks that stayed pending (`Standing::Closed`).
     pub closed: u64,
     /// Stages whose demand ended during the look: released at once.
     pub stale_stages: u64,

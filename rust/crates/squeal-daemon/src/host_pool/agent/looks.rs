@@ -4,24 +4,16 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use squeal_presence::host::pool::PoolError;
 use squeal_scheduler::capacity::{Answer, Reply, Root};
 
 use super::super::{Acquired, Failed};
 use super::{Agent, RECHECK_MS, Reg, Standing, Token, Wait};
 
-/// A look that must stay pending: the directory's identity or safety is in
-/// question, or the driver no longer knows the incarnation. Not pool I/O,
-/// so never `Answer::Failed` (no ungranted access) and never `Busy`.
+/// A look that must stay pending: the driver no longer knows the
+/// incarnation, or its id is live with other settings until the older one
+/// retires. Not the pool's files, so never `Answer::Failed`.
 fn closed(f: &Failed) -> bool {
-    matches!(
-        f,
-        Failed::Moved { .. }
-            | Failed::Retired
-            | Failed::Mismatch { .. }
-            | Failed::Dir(PoolError::Refused(_))
-            | Failed::Permits(PoolError::Refused(_))
-    )
+    matches!(f, Failed::Retired | Failed::Mismatch { .. })
 }
 
 impl Agent {
@@ -102,6 +94,7 @@ impl Agent {
                     served.last_busy = None;
                 }
                 served.standing = Standing::Served;
+                self.exchange.report(root, self.pools.gate(inc), None);
                 self.next_token += 1;
                 let token = self.next_token;
                 match (self.exchange).staged(after, root, generation, token, grant) {
@@ -129,6 +122,7 @@ impl Agent {
                 served.unanswered.remove(&generation);
                 served.last_busy = Some(generation);
                 served.standing = Standing::Served;
+                self.exchange.report(root, self.pools.gate(inc), None);
                 match (self.exchange).refused(after, root, generation, Answer::Busy) {
                     Reply::Installed => {
                         let due = after.saturating_add(RECHECK_MS);
@@ -145,7 +139,7 @@ impl Agent {
             }
             Acquired::Failed(f) if closed(&f) => {
                 self.counts.closed += 1;
-                served.standing = Standing::Closed(format!("{f:?}"));
+                served.standing = Standing::Closed(f.to_string());
                 let due = after.saturating_add(RECHECK_MS);
                 let held = (served.unanswered.get_mut(&generation))
                     .or(served.refused.get_mut(&generation));
@@ -153,11 +147,12 @@ impl Agent {
                     w.due = due;
                 }
             }
-            Acquired::Failed(_) => {
+            Acquired::Failed(f) => {
                 self.counts.failed += 1;
                 served.unanswered.remove(&generation);
                 served.refused.remove(&generation);
                 // Nothing is held and the driver's wait is unchanged.
+                self.exchange.report(root, None, Some(f.to_string()));
                 (self.exchange).refused(after, root, generation, Answer::Failed);
                 self.unwait(root);
             }

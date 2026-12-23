@@ -62,7 +62,7 @@ fn busy_permits_wait_while_a_failed_permit_runs_on_clone_accounting() {
 }
 
 #[test]
-fn a_moved_or_refused_directory_keeps_demands_pending_without_ungranted_access() {
+fn a_moved_or_refused_directory_leaves_the_clone_on_its_own_limits_until_it_works() {
     let rt = Runtime::new("ag-moved");
     let (one, two) = (rt.0.join("one"), rt.0.join("two"));
     private_dir(&one);
@@ -78,30 +78,24 @@ fn a_moved_or_refused_directory_keeps_demands_pending_without_ungranted_access()
     symlink(&two, &link).unwrap();
     offer(&mut a, rig.now(), backlog(2));
     rig.round();
-    assert!(matches!(
-        rig.agent.standing(a.root()),
-        Some(Standing::Closed(_))
-    ));
-    rig.hold(1_000, |now| {
-        let grant = offer(&mut a, now, backlog(2)).unwrap();
-        assert!(grant.wait && grant.workers == 0, "pending: {grant:?}");
-    });
+    let moved = trouble(&mut a, rig.now()).expect("status can say why");
+    assert!(moved.contains("one/squeal") && moved.contains("two/squeal"));
+    let ran = launch(&mut a, rig.now(), backlog(2), 2).expect("its own limits");
+    assert_eq!(ran.allocation, squeal_scheduler::Allocation::Local(2));
+    ack(&mut a, rig.now());
     // Back where it was registered, but the pool is now a file: refused.
     fs::remove_file(&link).unwrap();
     symlink(&one, &link).unwrap();
     let (pool, aside) = (one.join("squeal"), one.join("aside"));
     fs::rename(&pool, &aside).unwrap();
     fs::write(&pool, b"not a directory").unwrap();
-    rig.hold(2_000, |now| {
-        assert!(offer(&mut a, now, backlog(2)).unwrap().wait);
-    });
+    offer(&mut a, rig.now(), backlog(2));
+    rig.round();
+    assert!(launch(&mut a, rig.now(), backlog(2), 2).is_some());
+    ack(&mut a, rig.now());
     let (c, stats) = (rig.agent.counts(), rig.agent.stats());
-    assert_eq!(
-        (c.closed, c.busy, c.failed, stats.failures),
-        (2, 0, 0, 0),
-        "{c:?}"
-    );
-    // The directory again: the next recheck stages it.
+    assert_eq!((c.closed, c.busy, stats.failures), (0, 0, 2), "{c:?}");
+    // The directory again: the next look stages it, and nothing is wrong.
     fs::remove_file(&pool).unwrap();
     fs::rename(&aside, &pool).unwrap();
     let mut ran = None;
@@ -113,6 +107,13 @@ fn a_moved_or_refused_directory_keeps_demands_pending_without_ungranted_access()
     assert!(ran.is_some());
     assert_eq!(rig.agent.standing(a.root()), Some(Standing::Served));
     assert_eq!(rig.agent.weights()[0].workers, 2);
+    assert_eq!(trouble(&mut a, rig.now()), None);
+}
+
+/// Why the pool cannot be used, as the owner's next step reads it.
+fn trouble(a: &mut squeal_scheduler::capacity::Admission, now: u64) -> Option<String> {
+    let decision = a.turn(now).interrupted(None);
+    decision.trouble.map(|t| t.to_string())
 }
 
 #[test]
