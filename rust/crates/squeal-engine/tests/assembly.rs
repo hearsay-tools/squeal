@@ -260,6 +260,8 @@ mod failed_runner;
 mod groups;
 #[path = "assembly/ignored_seed.rs"]
 mod ignored_seed;
+#[path = "assembly/lanes.rs"]
+mod lanes;
 #[path = "assembly/listings.rs"]
 mod listings;
 #[path = "assembly/lost_root.rs"]

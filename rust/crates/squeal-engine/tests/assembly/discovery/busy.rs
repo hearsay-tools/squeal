@@ -35,7 +35,7 @@ while(existsSync('../gate')) await new Promise(r=>setTimeout(r,10));});"#,
 }
 
 // Native hints debounce on the engine clock, so it must advance.
-pub(super) fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
@@ -84,7 +84,7 @@ pub(super) fn settle(e: &mut WorktreeEngine, after: i64) {
     }
 }
 
-pub(super) fn alive(pid: i64) -> bool {
+pub(crate) fn alive(pid: i64) -> bool {
     std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
 
