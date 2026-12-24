@@ -16,7 +16,7 @@ mod told;
 use crate::consumers::{Entry, Pin, View};
 #[cfg(test)]
 pub(crate) use budget::LATE;
-pub(crate) use budget::{Budget, FILES};
+pub(crate) use budget::{Budget, FILES, within};
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use concerned::nothing;
 use rusqlite::{Error, Result, Transaction};

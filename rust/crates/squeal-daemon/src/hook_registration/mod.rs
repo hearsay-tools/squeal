@@ -17,7 +17,11 @@ use squeal_hooks::{Harness, Hook, Lifecycle, LifecycleReply, Process};
 use squeal_keys::volatile::VtPattern;
 use squeal_policy::{Kind, LoadedPolicy};
 use squeal_worktree::WorktreeEnv;
-use std::{io, path::Path, time::Instant};
+use std::{
+    io,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 /// Supplied by the owner after validating the selected root and registration.
 /// Neither a greeting nor a registration proves that the engine is current.
@@ -150,7 +154,14 @@ struct Header {
     harness: Harness,
     stop: bool,
     guard: Option<MainGuard>,
+    /// When the registration has to be stored, so that its hook can tell it.
+    by: Option<Instant>,
 }
+
+/// Of the hook's time, for what follows its registration: the commit, the side
+/// stores and the answer. Up to 0.2 s of it on a cold disk.
+const TELL: Duration = Duration::from_millis(600);
+
 impl Header {
     fn acquire(
         inputs: Inputs<'_>,
@@ -179,6 +190,7 @@ impl Header {
             harness,
             stop,
             guard: None,
+            by: deadline.checked_sub(TELL).filter(|_| !stop),
         })
     }
 
@@ -206,7 +218,8 @@ impl Seed for Header {
         {
             return Err(rusqlite::Error::InvalidQuery);
         }
-        self.external.read(tx, key, self.harness)
+        let (facts, seed) = self.external.read(tx, key, self.harness)?;
+        Ok((facts, seed.by(self.by)))
     }
 
     fn save(&self, tx: &Transaction<'_>, opened: &Opened, seed: &Self::Data) -> Sql<()> {

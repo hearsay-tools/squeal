@@ -1,10 +1,11 @@
 //! The seed is history. An ensure, including one in a different process, cannot
 //! turn a previously observed result into a current claim.
 use super::*;
-use crate::consumers::Opened;
+use crate::{consumers::Opened, test_news::within};
 use sha2::{Digest, Sha256};
 use squeal_json::to_string;
 use squeal_text::detail::config::{ConfigView, ignored_config_lines};
+use std::time::Instant;
 
 const MAX_BYTES: usize = 1 << 20;
 pub struct Seed {
@@ -15,6 +16,7 @@ pub struct Seed {
     fingerprint: std::sync::Arc<states::FingerprintRules>,
     policy: [u8; 32],
     rules: Vec<Value>,
+    by: Option<Instant>,
 }
 
 /// Only an opened seed has attribution for the consumer's actual registration.
@@ -72,6 +74,7 @@ impl External {
                 fingerprint: self.rules.clone(),
                 policy: confirmation::policy(self),
                 rules,
+                by: None,
             },
         ))
     }
@@ -83,6 +86,13 @@ fn name(key: &Key) -> String {
     format!("dev.hook-seed:{}", squeal_keys::digest::hex(&digest))
 }
 impl Seed {
+    /// Save what is recorded without its proof when `by` comes first. The proof
+    /// reads every check again, 0.4 s for 46,000 of them and three times that
+    /// from a cold disk. A hook that ended meanwhile tells nothing (032-604).
+    pub(crate) fn by(self, by: Option<Instant>) -> Self {
+        Self { by, ..self }
+    }
+
     fn has_debt(&self, tx: &Transaction<'_>, opened: &Opened) -> Result<bool> {
         let pin = &opened.consumer;
         if opened.kept
@@ -96,18 +106,14 @@ impl Seed {
     }
 
     fn record(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<String> {
-        let read = crate::test_news::read(tx, pin, self.at, None)?;
-        let failures = producer::annotate(
-            tx,
-            pin,
-            &read,
-            self.capture.failures.iter(),
-            &self.fingerprint,
-        )?;
-        let witness =
-            confirmation::witness(tx, pin, self.policy, read.registration_digest(pin, false))?;
+        let proven = within(self.by, || self.proven(tx, pin))?;
+        let short = proven.is_none();
+        let (failures, witness) = match proven {
+            Some(proven) => proven,
+            None => (self.plain(tx, pin)?, None),
+        };
         let data = object! {
-            "witness"=>witness,
+            "witness"=>witness, "short"=>short,
             "v"=>2, "runtime"=>crate::VERSION, "at"=>self.at,
             "recorded"=>self.capture.header.clone(), "origins"=>recorded::origins(&self.capture.failures),
             "header"=>self.header.clone(), "failures"=>failures, "ignoredConfig"=>self.rules.clone()
@@ -117,6 +123,28 @@ impl Seed {
             return Err(Error::InvalidQuery);
         }
         Ok(raw)
+    }
+
+    fn proven(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<(Vec<Value>, Option<String>)> {
+        let read = crate::test_news::read(tx, pin, self.at, None)?;
+        let known = self.capture.failures.iter();
+        let failures = producer::annotate(tx, pin, &read, known, &self.fingerprint)?;
+        let tests = read.registration_digest(pin, false);
+        let witness = confirmation::witness(tx, pin, self.policy, tests)?;
+        Ok((failures, witness))
+    }
+
+    /// The recorded failures alone, without who else has or had them.
+    fn plain(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<Vec<Value>> {
+        let revision = self.header["revision"]
+            .as_i64()
+            .ok_or(Error::InvalidQuery)?;
+        let known = self.capture.failures.iter();
+        let mut failures: Vec<_> = known
+            .map(|state| Value::Object(states::known_failure(state, revision)))
+            .collect();
+        paths::annotate(tx, pin, &mut failures)?;
+        Ok(failures)
     }
 
     /// In the same transaction as a missing main's open at Stop. Capture

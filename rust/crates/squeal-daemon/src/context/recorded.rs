@@ -17,6 +17,8 @@ pub struct Recorded {
     /// In failure order. Unknown is not evidence that a result was local.
     pub origins: Vec<Option<Origin>>,
     pub(super) witness: Option<String>,
+    /// There was no time for the proof (032-604). Say so.
+    pub short: bool,
     pub(super) failures: String,
 }
 
@@ -103,6 +105,7 @@ impl Recorded {
         };
         Ok(Self {
             witness,
+            short: matches!(data.get("short"), Some(Value::Bool(true))),
             failures: squeal_keys::digest::sha256_text(&to_string(&data["failures"])),
             header: header.clone(),
             known: decode(failures)?,

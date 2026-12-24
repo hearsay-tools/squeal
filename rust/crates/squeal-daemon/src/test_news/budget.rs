@@ -6,6 +6,7 @@ use crate::sql_budget::{ROWS, SqlBudget};
 use rusqlite::{Error, Result, Row, Transaction};
 use sha2::{Digest, Sha256};
 use squeal_json::{Value, parse};
+use std::{cell::Cell, time::Instant};
 
 pub(crate) struct Budget {
     hash: Sha256,
@@ -13,12 +14,41 @@ pub(crate) struct Budget {
     recording: Option<Rows>,
     /// The caller compares the walks itself: `hook_read::owner`'s mark.
     pub(super) marked: bool,
+    by: Option<Instant>,
 }
 
-#[cfg(test)]
 thread_local! {
+    static BY: Cell<Option<Instant>> = const { Cell::new(None) };
     /// The time of every limited read on this thread is over.
-    pub(crate) static LATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    #[cfg(test)]
+    pub(crate) static LATE: Cell<bool> = const { Cell::new(false) };
+}
+
+fn over(by: Option<Instant>) -> bool {
+    #[cfg(test)]
+    if LATE.get() {
+        return by.is_some();
+    }
+    by.is_some_and(|by| Instant::now() >= by)
+}
+
+/// A read that has no use after `by`, and refuses its rows from then on:
+/// `None`. Without `by` it is not limited.
+pub(crate) fn within<T>(
+    by: Option<Instant>,
+    read: impl FnOnce() -> Result<T>,
+) -> Result<Option<T>> {
+    struct Reset(Option<Instant>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            BY.set(self.0);
+        }
+    }
+    let _reset = Reset(BY.replace(by));
+    match read() {
+        _ if over(by) => Ok(None),
+        read => read.map(Some),
+    }
 }
 
 impl Default for Budget {
@@ -28,6 +58,7 @@ impl Default for Budget {
             budget: SqlBudget::guard(ROWS),
             recording: None,
             marked: false,
+            by: BY.get(),
         }
     }
 }
@@ -43,6 +74,9 @@ impl Budget {
         self.budget.charge(n)
     }
     pub fn row(&mut self, row: &Row<'_>) -> Result<()> {
+        if over(self.by) {
+            return Err(Error::InvalidQuery);
+        }
         let Some(rows) = &mut self.recording else {
             return self.budget.row(&mut self.hash, row);
         };
