@@ -5375,7 +5375,13 @@ Done when: such a remote run is saved under the same two conditions, taken on th
 
 In the used-store checks (about 46,000 recorded checks) the tool hooks after an edit took 1.15 s at the median in beta.29, 1.80 s in beta.30 and beta.31, where 1.8 s is the limit after which a hook says nothing. The stable takes 0.1 s on the same store. The fix of a test was told 30, 82 and 139 s after its result was saved; stable 12 to 15 s. Nearly all slow hooks fall into the time in which another run of the worktree is active. Other agents loaded the host in beta.30's check, and tests of our own ran beside a part of beta.31's.
 
-First reading of the code: a hook projects all recorded checks of the worktree, and keeps that projection only until the next write to the store (549). An active run writes all the time.
+Cause, measured by @6524.27 on `0e7a43507c` with 46,949 checks and 87 other worktrees in the store. A hook of worktree a took 0.84 s at the median with no run, 1.10 s with a run of its own, and 1.81 s with a run of another worktree, where 14 of 15 were cut.
+
+- A result that another worktree saves drops this worktree's cached rows. Reading them again takes 0.85 s, and commits come every 0.35 to 0.7 s, so the new image belongs to an epoch that is already gone: once cold, cold until the run ends.
+- After any commit the guard makes a cold digest of all rows (480 ms), up to twice per hook, once inside the writer transaction, which holds the store for 400 ms.
+- The wait for the engine is only 75 to 85 ms.
+
+Agreed: keep one image per worktree over commits with the list of files each commit touched, and let the guard use it.
 
 Done when: what a hook reads depends on what changed since the last one, and the answer is the same as that of a full read.
 
