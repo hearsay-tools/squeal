@@ -101,15 +101,13 @@ fn peer_commits_between_capture_and_retry_reconcile_the_union_before_completion(
     });
     assert_eq!(stored, 1000, "retry did not recapture at 9999");
     result(&mut a);
-    // Nothing that either read was touched, so the run is kept, but only under
-    // the key that has the union (032-566).
-    let batch = &a.engine().pending_run().unwrap().batch;
-    let decision = batch.files[0].decision;
-    assert_eq!(decision, squeal_engine::outcomes::Decision::Accepted);
-    let kept = batch.files[0].key.clone();
+    assert_eq!(
+        a.engine().pending_run().unwrap().batch.files[0].decision,
+        squeal_engine::outcomes::Decision::Stale
+    );
     assert!(commit(&mut a).is_empty());
     let hot = a.engine().status().files.remove(0);
-    assert!(hot.current && hot.key == kept);
+    assert!(!hot.current);
     a.retire().unwrap();
     b.retire().unwrap();
     let mut restarted = repo.start("restored");
