@@ -94,3 +94,133 @@ fn a_read_that_the_engine_overtook_leaves_the_image() {
     assert!(refused.is_err());
     assert_eq!(fetched(&s, &pin), 0);
 }
+
+fn built(s: &Scratch, pin: &Pin) -> (usize, Read) {
+    cache::BUILT.take();
+    let read = snapshot(s, pin);
+    (cache::BUILT.take(), read)
+}
+
+fn write(writers: &Writers, root: &str, sql: &'static str, effect: fn() -> Effect) {
+    let job = Job::journal(root, Priority::Edit, move |tx, _| {
+        tx.execute_batch(sql)?;
+        Ok(((), effect()))
+    });
+    let done = (writers.writer(Main).submit(job).unwrap()).wait_until(deadline());
+    assert!(matches!(done, Completion::Committed(())), "{done:?}");
+}
+
+const SEEN: &str = "UPDATE consumers SET last_seen_at=last_seen_at+1";
+
+/// A hook that tells nothing writes only that its session was there (032-577).
+#[test]
+fn a_contact_leaves_the_finished_read_to_the_next_hook() {
+    let (_tmp, s, writers, _db, pin, _) = fixture();
+    let (first, before) = built(&s, &pin);
+    assert_eq!(first, 1);
+    for _ in 0..3 {
+        write(&writers, "w", SEEN, || Effect::Settlement);
+        let (again, after) = built(&s, &pin);
+        assert_eq!(again, 0);
+        assert!(after.guard().same_digest(before.guard()));
+        writer::snapshot(&s, Main, |tx| {
+            // It is a read of this snapshot, not of the one before the write.
+            assert!(after.guard().unchanged(tx) && !before.guard().unchanged(tx));
+            assert!(after.guard().revalidate(tx)?);
+            Ok(())
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn every_other_write_ends_the_finished_read() {
+    let (_tmp, s, writers, db, pin, peer) = fixture();
+    let contact = || write(&writers, "w", SEEN, || Effect::Settlement);
+    let own = "UPDATE consumer_views SET told_at=told_at+1 WHERE session_id='a'";
+    db.execute_batch("INSERT INTO consumer_views VALUES ('w','a','main',1,'fail',NULL,2)")
+        .unwrap();
+    let none = Effect::no_result;
+    for (what, root, sql, effect) in [
+        (
+            "a told time",
+            "w",
+            own,
+            (|| Effect::Settlement) as fn() -> Effect,
+        ),
+        (
+            "a told check",
+            "w",
+            "UPDATE consumer_views SET outcome='pass'",
+            || Effect::Settlement,
+        ),
+        ("a slot", "w", "INSERT INTO meta VALUES ('n','1')", none),
+        (
+            "a peer's result",
+            "peer",
+            "UPDATE checks SET first_seen_at=2",
+            none,
+        ),
+        (
+            "a peer's edit",
+            "peer",
+            "UPDATE checks SET first_seen_at=3",
+            || Effect::Worktree,
+        ),
+        (
+            "anything",
+            "w",
+            "UPDATE known_states SET outcome='fail'",
+            || Effect::Unknown,
+        ),
+    ] {
+        built(&s, &pin);
+        contact();
+        assert_eq!(built(&s, &pin).0, 0, "{what}");
+        write(&writers, root, sql, effect);
+        // A contact after it does not bring the old read back.
+        contact();
+        let (again, read) = built(&s, &pin);
+        assert_eq!(again, 1, "{what}");
+        writer::snapshot(&s, Main, |tx| {
+            let (_, cold) = cache::scan(tx, &pin, None)?;
+            assert!(read.guard().same_digest(&cold.guard), "{what}");
+            Ok(())
+        })
+        .unwrap();
+    }
+    // Another process, another consumer.
+    db.execute_batch(SEEN).unwrap();
+    assert_eq!(built(&s, &pin).0, 1);
+    contact();
+    assert_eq!(built(&s, &peer).0, 1);
+}
+
+/// The engine can publish without a write to this store.
+#[test]
+fn other_engine_evidence_ends_the_finished_read() {
+    use crate::registration::evidence::Evidence;
+    let (tmp, s, writers, db, pin, _) = fixture();
+    db.execute_batch("DELETE FROM known_states; DELETE FROM test_file_keys")
+        .unwrap();
+    let policy = Arc::new(squeal_policy::load_bounded_policy(tmp.path()).unwrap());
+    let read = |withdrawals| {
+        writer::snapshot(&s, Main, |tx| {
+            let mut e = Evidence::new("w", "reg", policy.clone(), 0);
+            (e.fresh, e.withdrawals) = (true, withdrawals);
+            e.growth = Some(crate::inventory::stamp(tx)?);
+            cache::BUILT.take();
+            cache::live(tx, &pin, 1, &Arc::new(e), true)?;
+            Ok(cache::BUILT.take())
+        })
+        .unwrap()
+    };
+    let contact = || write(&writers, "w", SEEN, || Effect::Settlement);
+    for (withdrawals, builds) in [(0, 1), (0, 0), (1, 1), (1, 0), (0, 1)] {
+        contact();
+        assert_eq!(read(withdrawals), builds);
+    }
+    // Nor does it serve a read without an engine.
+    contact();
+    assert_eq!(built(&s, &pin).0, 1);
+}

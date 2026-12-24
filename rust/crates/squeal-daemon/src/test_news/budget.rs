@@ -30,6 +30,9 @@ impl Budget {
     pub fn finish(self) -> [u8; 32] {
         self.hash.finalize().into()
     }
+    pub fn so_far(&self) -> [u8; 32] {
+        self.hash.clone().finalize().into()
+    }
     pub fn charge(&mut self, n: usize) -> Result<()> {
         self.budget.charge(n)
     }

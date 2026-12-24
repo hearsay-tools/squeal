@@ -10,14 +10,33 @@ pub(crate) struct Epoch {
     commit: u64,
     images: Arc<Images>,
     base: OnceLock<Arc<Base>>,
-    news: OnceLock<Cached>,
+    news: OnceLock<Arc<Cached>>,
+    /// The finished read of an epoch before this one, with only writes to
+    /// consumer rows between them (032-577). A newer read replaces it.
+    carried: Mutex<Option<Arc<Cached>>>,
     pub(super) durable: OnceLock<(String, Arc<evidence::Durable>, Arc<budget::Rows>)>,
     pub(crate) current: OnceLock<Arc<Evidence>>,
     pub(crate) context: OnceLock<(String, Arc<crate::context::Inventory>)>,
 }
 struct Cached {
     rows: Arc<Collected>,
+    guard: Guard,
     evidence: Option<Arc<Evidence>>,
+}
+impl Cached {
+    fn answers(&self, pin: &Pin, proof: Option<&Evidence>, marked: bool) -> bool {
+        self.guard.pin == *pin && self.guard.marked == marked && self.evidence.as_deref() == proof
+    }
+
+    fn read(&self, prior: View, at: i64) -> Read {
+        Read {
+            prior,
+            installed: self.rows.installed,
+            rows: self.rows.clone(),
+            guard: self.guard.clone(),
+            at,
+        }
+    }
 }
 
 pub(crate) fn live(
@@ -40,16 +59,14 @@ pub(super) fn project(
 ) -> Result<Read> {
     let epoch = crate::writer::epoch(tx);
     if let Some(cached) = epoch.as_ref().and_then(|e| e.news.get())
-        && cached.rows.guard.pin == *pin
-        && cached.evidence.as_deref() == proof
-        && cached.rows.guard.marked == marked
+        && cached.answers(pin, proof, marked)
     {
-        return Ok(Read {
-            prior: pin.view(tx)?,
-            installed: cached.rows.installed,
-            rows: cached.rows.clone(),
-            at,
-        });
+        return Ok(cached.read(pin.view(tx)?, at));
+    }
+    if let Some(epoch) = &epoch
+        && let Some((prior, cached)) = epoch.carried(tx, pin, proof, marked)?
+    {
+        return Ok(cached.read(prior, at));
     }
     let wt = &pin.key().identity().worktree_id;
     let (prior, mut read) = if let Some(e) = &epoch {
@@ -63,21 +80,18 @@ pub(super) fn project(
     if let Some(epoch) = &epoch {
         read.guard.epoch = Arc::downgrade(epoch);
     }
-    let rows = Arc::new(read);
+    let cached = Arc::new(Cached {
+        guard: read.guard.clone(),
+        rows: Arc::new(read),
+        evidence: owned.cloned(),
+    });
     if let Some(epoch) = epoch
         && (proof.is_none() || owned.is_some())
     {
-        let _ = epoch.news.set(Cached {
-            rows: rows.clone(),
-            evidence: owned.cloned(),
-        });
+        let _ = epoch.news.set(cached.clone());
+        epoch.carried.lock().unwrap().take();
     }
-    Ok(Read {
-        prior,
-        installed: rows.installed,
-        rows,
-        at,
-    })
+    Ok(cached.read(prior, at))
 }
 
 /// The guard digest of this snapshot, from the image where one is pinned.
@@ -106,11 +120,14 @@ fn project_rows(
     base: Option<&Base>,
     marked: bool,
 ) -> Result<(View, Collected)> {
+    #[cfg(test)]
+    BUILT.set(BUILT.get() + 1);
     let mut budget = Budget::default();
     budget.marked = marked;
     let wt = &pin.key().identity().worktree_id;
     let (prior, mark, revision) = rows::prior(tx, pin, &mut budget)?;
     let mut read = Collected {
+        told: budget.so_far(),
         mark,
         revision,
         view: vec![],
@@ -162,7 +179,11 @@ impl Epoch {
         match effect {
             // Nothing carries over an arbitrary write.
             Effect::Unknown | Effect::Unchanged => return Self::default(),
-            Effect::Settlement => next.durable.clone_from(&self.durable),
+            Effect::Settlement => {
+                next.durable.clone_from(&self.durable);
+                let last = || self.carried.lock().unwrap().clone();
+                next.carried = Mutex::new(self.news.get().cloned().or_else(last));
+            }
             Effect::Files { dirty, inventory } => {
                 self.images.touch(root, next.commit, dirty, inventory);
             }
@@ -181,6 +202,39 @@ impl Epoch {
             }
         }
         next
+    }
+
+    /// The carried read, when this consumer was told nothing since. From here on
+    /// it is the read of this epoch. The write that ended the epoch before said
+    /// that it touched consumer rows only, and those are compared here.
+    fn carried(
+        self: &Arc<Self>,
+        tx: &Transaction<'_>,
+        pin: &Pin,
+        proof: Option<&Evidence>,
+        marked: bool,
+    ) -> Result<Option<(View, Arc<Cached>)>> {
+        let old = self.carried.lock().unwrap().clone();
+        let Some(old) = old.filter(|c| c.answers(pin, proof, marked)) else {
+            return Ok(None);
+        };
+        let mut told = Budget::default();
+        let (prior, ..) = rows::prior(tx, pin, &mut told)?;
+        if told.finish() != old.rows.told {
+            return Ok(None);
+        }
+        self.images.used(&pin.key().identity().worktree_id);
+        let cached = Arc::new(Cached {
+            rows: old.rows.clone(),
+            guard: Guard {
+                epoch: Arc::downgrade(self),
+                ..old.guard.clone()
+            },
+            evidence: old.evidence.clone(),
+        });
+        let _ = self.news.set(cached.clone());
+        self.carried.lock().unwrap().take();
+        Ok(Some((prior, cached)))
     }
 
     fn base(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<Arc<Base>> {
@@ -217,7 +271,7 @@ impl Epoch {
     pub(crate) fn admitted(&self, wt: &str) -> bool {
         self.news
             .get()
-            .is_some_and(|c| c.rows.guard.pin.key().identity().worktree_id == wt)
+            .is_some_and(|c| c.guard.pin.key().identity().worktree_id == wt)
     }
 }
 
@@ -246,6 +300,8 @@ thread_local! {
     pub(super) static FETCHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Guards compared by their digest on this thread.
     pub(super) static DIGESTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Projections built from every check of a worktree on this thread.
+    pub(crate) static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// One immutable worktree image, as one consumer read it.
