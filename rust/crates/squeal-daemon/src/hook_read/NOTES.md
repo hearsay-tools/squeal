@@ -119,6 +119,31 @@ missing is not silence or a pass. No cross-store atomicity.
 The 101, 102, 105, 110, 111 and 115 bounds still apply. No live stores,
 production side writers, service routing, callback acceptance or launch proof.
 
+## A message that names test files (032-584)
+
+The proof covers what the message says. `Plan::Told(news)` is `Plan::News` for
+a caller that ends with `step.settle()?`, not `step.recheck()?`. It has no
+`step.delta`: `settle` reads the sides, looks at the disk, finishes the message
+and returns it with the guard. Only the tool and prompt news use it.
+
+- **Tests are news:** the look is the same whole comparison with the disk, but
+  only the files of the message have to match: same key, still current, same
+  result of each check, no new input found by another worktree. The policy,
+  the revision and the engine have to match too, so any edit refuses. Then the
+  store is asked for just those files and checks. `Guard::revalidate` repeats
+  that. Other results, keys and listings, a walk that is written again under
+  its key, another run that has the same results: none of these refuses.
+- **A file that moved** is left out, and the same read is planned again
+  without it (`delivery/told.rs`). Nothing marks it as told, so the next hook
+  has its news. When no file is left the read is refused as before. A file
+  whose old result waits for a new key (032-525) is left out from the start.
+- A count of current files in the header is a claim about the others: when one
+  of them lost its current result, the message is refused.
+- **Silence, a commit, a side line alone, a start and a Stop** keep the proof
+  of the whole worktree.
+
+Counts of queued files in the header are those of the read, some ms old.
+
 ## Slow result handoff (032-173)
 
 `tests/service/slow/movement.rs::pending_result_published_before_fresh_keeps_the_same_poll`

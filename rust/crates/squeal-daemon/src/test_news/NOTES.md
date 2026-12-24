@@ -171,8 +171,9 @@ then about 370 MB, as it was for one worktree of that size.
 **What still costs a tool hook its news (032-571).** Measured beside another
 worktree that edits each 0.7 s, 47,000 checks:
 
-- The first hook after a result often finds this worktree's own engine busy, or
-  that it published during the read. The next hook tells it.
+- The first hook after a result often finds this worktree's own engine busy. The
+  next hook tells it. A publication during the read costs it only the news of
+  the files that this publication moved (032-584).
 - About 0.5 s of a hook does not depend on what changed: the replay of the kept
   checks, the status after a commit of this worktree, the comparison of files.
 - A commit that checks a whole inventory ends the image of its own worktree.

@@ -122,6 +122,7 @@ fn project_rows(
         history_keys: vec![],
         fresh: proof.is_some(),
         installed: None,
+        withheld: HashSet::new(),
         guard: Guard {
             pin: pin.clone(),
             digest: [0; 32],

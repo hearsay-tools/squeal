@@ -109,6 +109,8 @@ pub struct News<'a> {
 pub enum Plan<'a> {
     Facts,
     News(News<'a>),
+    /// News for a caller that ends with `Step::settle`.
+    Told(News<'a>),
     Both(News<'a>),
 }
 
@@ -126,6 +128,8 @@ pub struct Step<'a> {
     at: i64,
     existing: Option<&'a Existing>,
     pending: Option<Evidence>,
+    draft: Option<(delivery::Draft<'a>, delivery::Reads)>,
+    edited: bool,
 }
 
 struct Setup {
@@ -176,7 +180,7 @@ impl Request<'_> {
         let env = mode.environment();
         let news = match &plan {
             Plan::Facts => None,
-            Plan::News(n) | Plan::Both(n) => Some(n),
+            Plan::News(n) | Plan::Told(n) | Plan::Both(n) => Some(n),
         };
         if matches!(mode, Mode::Pending(_)) && news.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -206,7 +210,7 @@ impl Request<'_> {
         let before = |ext: &External| -> io::Result<_> {
             let sides =
                 hook_registration::sides(ext.policy()).map_err(|_| io::ErrorKind::InvalidData)?;
-            let policy = (!matches!(plan, Plan::News(_)))
+            let policy = (!matches!(plan, Plan::News(_) | Plan::Told(_)))
                 .then(|| Policy::read(env, ext, &sides))
                 .transpose()
                 .map_err(io::Error::other)?;
@@ -255,6 +259,7 @@ impl Request<'_> {
             }
             let (mut cut, stop) = owner.observe(self.end)?;
             cut.allow_foreign_walks = plan.allows_foreign_walks();
+            cut.allow_withheld = matches!(plan, Plan::Told(_));
             Some((owner, cut, !stop && news.is_none()))
         } else {
             None
@@ -340,21 +345,25 @@ impl Request<'_> {
         if let Some(f) = &mut facts {
             f.probe_sides(scratch, self.at, command);
         }
-        let delta = main
-            .draft
-            .map(|d| {
+        let mut draft = None;
+        let mut delta = None;
+        if let Some(d) = main.draft {
+            if matches!(plan, Plan::Told(_)) {
+                let sides = d.sides(scratch)?;
+                draft = Some((d, sides));
+            } else {
                 // RecordedStop permits a draft only for Stop/Both. Keep its basis
                 // paired with this read, even for side-only news.
                 let basis = facts.as_ref().and_then(|f| f.recorded.as_ref());
                 if recorded != basis.is_some() {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
-                d.finish_with_basis(scratch, basis)
-            })
-            .transpose()?;
+                delta = Some(d.finish_with_basis(scratch, basis)?);
+            }
+        }
         self.check_time()?;
         if let (Some(guard), Some(delta)) = (&mut fresh, &delta) {
-            guard.allow_edit_launch = plan.allows_edit_launch(delta);
+            guard.allow_edit_launch = plan.edited() && guard::holds(delta);
         }
         let guard = Guard::new(self, mode, fresh, external, main.check);
         let step = Step {
@@ -370,6 +379,8 @@ impl Request<'_> {
             mode,
             at: self.at,
             pending,
+            draft,
+            edited: plan.edited(),
         };
         decide(step, context).map(Ok)
     }

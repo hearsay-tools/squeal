@@ -224,7 +224,7 @@ fn read(
             mode = hook_read::Mode::Unanswered(ctx.env);
         }
     }
-    let plan = hook_read::Plan::News(hook_read::News {
+    let plan = hook_read::Plan::Told(hook_read::News {
         event,
         edited,
         at_revision: None,
@@ -237,8 +237,8 @@ fn read(
         plan,
         Miss::news,
         |view, started| {
-            view.recheck()?;
-            Ok((view.delta.expect("news plan"), view.guard, started))
+            let (delta, guard) = view.settle()?;
+            Ok((delta, guard, started))
         },
     )?;
     // A heartbeat may advance, but the same scanned engine must remain

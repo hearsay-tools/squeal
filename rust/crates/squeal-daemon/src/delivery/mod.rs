@@ -4,11 +4,13 @@ mod registration;
 mod render;
 mod scope;
 mod sides;
+mod told;
 
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use registration::saved;
 pub use registration::{Admission, Budget, Debt, debt};
 pub use render::status;
+pub(crate) use sides::Reads;
 
 use crate::{
     consumers::{Patch, Pin, Slot},
@@ -29,7 +31,7 @@ use squeal_hooks::{
     news,
 };
 use squeal_json::JsString as J;
-use squeal_store::repos::Registration;
+use squeal_store::repos::{Registration, TestFileRef};
 use std::{collections::HashMap, io, sync::Arc};
 
 fn invalid<T>(_: T) -> Error {
@@ -71,6 +73,7 @@ pub struct Draft<'a> {
     since: Option<Registration>,
     loaders: Option<HashMap<String, usize>>,
     entries: bool,
+    told: Option<test_news::Told>,
 }
 struct Projection {
     context: Delivery,
@@ -99,6 +102,16 @@ pub fn read<'a>(
     let read = test_news::read(tx, req.pin, req.at, fresh)?;
     let status = ext.status(tx, req.pin, fresh)?;
     from_read(tx, req, ext, fresh, walks, since, (read, status))
+}
+
+/// The files of the entries, and whether one of them fails.
+fn report(plan: &news::Plan<'_>) -> Result<(Vec<TestFileRef>, bool)> {
+    let files = plan.entries.iter().map(|e| scope::file(e.check));
+    let failed = plan.entries.iter().any(|e| {
+        e.state
+            .is_some_and(|s| s.seen.outcome == news::Outcome::Fail)
+    });
+    Ok((files.collect::<Result<_>>()?, failed))
 }
 
 pub(crate) fn from_read<'a>(
@@ -150,15 +163,10 @@ pub(crate) fn from_read<'a>(
     let scope = Scope::capture(tx, req, ext, fresh, &read)?;
     let plan = scope.plan(&snapshot);
     let entries = !plan.entries.is_empty();
-    let files = plan
-        .entries
-        .iter()
-        .map(|e| scope::file(e.check))
-        .collect::<Result<Vec<_>>>()?;
-    let failed = plan.entries.iter().any(|e| {
-        e.state
-            .is_some_and(|s| s.seen.outcome == news::Outcome::Fail)
-    });
+    if plan.entries.is_empty() && !read.withheld().is_empty() {
+        return Err(test_news::changed()); // Silence would claim that there is no news.
+    }
+    let (files, failed) = report(&plan)?;
     let project = |side| -> Result<Projection> {
         let report = context::Report {
             transitions: entries,
@@ -206,6 +214,7 @@ pub(crate) fn from_read<'a>(
         Event::Stop => bundle.heard_at_stop(tx, speaks)?,
         _ => bundle.heard(tx, speaks)?,
     };
+    let told = told::named(req, fresh, &read, &plan)?;
     status.header.installed = plan.dependencies_installed(read.installed);
     Ok(Draft {
         status: Arc::new(status),
@@ -219,6 +228,7 @@ pub(crate) fn from_read<'a>(
         since,
         loaders: sides::loaders(req, fresh, walks)?,
         entries,
+        told,
     })
 }
 
@@ -235,7 +245,16 @@ impl Draft<'_> {
         scratch: &Scratch,
         recorded: Option<&Recorded>,
     ) -> io::Result<Delta> {
-        let (mut code, mut lint, missing) = self.sides(scratch)?;
+        let sides = self.sides(scratch)?;
+        self.complete(sides, recorded)
+    }
+
+    /// In memory only.
+    pub(crate) fn complete(
+        self,
+        (mut code, mut lint, missing): Reads,
+        recorded: Option<&Recorded>,
+    ) -> io::Result<Delta> {
         let req = self.request;
         let side = !code.lines.is_empty() || !lint.lines.is_empty();
         let Projection {

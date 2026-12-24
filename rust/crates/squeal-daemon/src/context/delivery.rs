@@ -54,6 +54,12 @@ impl Delivery {
         }
     }
 }
+impl Delivery {
+    /// The header says how many files are current, not only those with news.
+    pub(crate) fn counts_others(&self) -> bool {
+        self.counts || self.slow || !self.groups.is_empty()
+    }
+}
 impl External {
     pub fn delivery(
         &self,

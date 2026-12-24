@@ -173,9 +173,9 @@ pub(super) fn verify(
                 .remove(&TestFileRef::new(&live.project, &live.path))
                 .ok_or(Error::InvalidQuery)?;
             f.verify(live, &mut read.states, b)?;
-            // Its next key decides if that result is still true. Wait for it.
             if live.grown && f.states.values().any(|&i| untold(read, i)) {
-                return Err(Error::InvalidQuery);
+                read.withheld
+                    .insert(TestFileRef::new(&live.project, &live.path));
             }
         }
     } else {

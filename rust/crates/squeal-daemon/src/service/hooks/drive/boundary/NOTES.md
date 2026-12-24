@@ -52,6 +52,10 @@ publication, presence, projection and both comparisons, none of them weaker.
   read refuses at once, and a second read never tells what is only recorded.
   An offer that finds a publication leaves its news for the next batch.
 
+- A message about test files needs the proof of those files only (032-584, see
+  [hook_read](../../../../hook_read/NOTES.md)). Runs that end one after another
+  then cost no second read, which a large store has no time for.
+
 - Fast Stop too since 032-556, first and registered: the rule is
   `drive/reread.rs`.
 
