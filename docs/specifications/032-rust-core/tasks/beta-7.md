@@ -5319,6 +5319,8 @@ Repeated alone by @6524.26, 2026-12-24: `results::cutover::real_typescript_store
 
 Beta.52's first build, 2026-12-24, once each: `handover.test.ts:66` (setup hook over 10 s, second time) and `serve-before-lookup.test.ts:183` (the dormant listing's 10 s, fifth time in ten candidates).
 
+Beta.53's first build, 2026-12-24, once: `lifecycle::leaving::a_stop_after_the_registration_wins_and_nothing_is_launched` (`leaving.rs:219`, x64: the lifetime lock answered WouldBlock right after the fake owner had ended; probably a child that another test forked at that moment still had the file open). `private_waiter_trims_a_rekey_then_reselects_for_timeout_seen` again (floor-first, SQLITE_BUSY for 250 ms).
+
 `install-sh-removed-worktree.test.ts` (or its `unpruned` twin) leaves native daemons behind when a debug build is there: 32 on one host in 30 minutes, 3 to 4 inotify instances each, until new watchers failed with EMFILE. @6524.25 repairs the test and measures whether a daemon ends when its clone is deleted.
 
 Done when: each named test waits for its event and passes 100 times beside other work.
