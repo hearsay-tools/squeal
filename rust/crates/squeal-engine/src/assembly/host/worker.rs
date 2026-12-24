@@ -1,6 +1,10 @@
 mod retirement;
 use super::*;
 use std::{
+    os::{
+        fd::{AsFd, BorrowedFd},
+        unix::net::UnixStream,
+    },
     sync::{
         Weak,
         mpsc::{self, Receiver, Sender, TryRecvError},
@@ -71,6 +75,8 @@ pub(in crate::assembly) struct Worker {
     /// Of every run that has not ended.
     cancels: Vec<Weak<AtomicBool>>,
     stop: Arc<AtomicBool>,
+    /// The thread holds the other side until it ends.
+    end: UnixStream,
 }
 impl Worker {
     pub(super) fn start(
@@ -80,9 +86,11 @@ impl Worker {
         let stop = Arc::<AtomicBool>::default();
         let token = stop.clone();
         let (finished, done) = mpsc::channel();
+        let (end, held) = UnixStream::pair()?;
         let thread = thread::Builder::new()
             .name("native runner".into())
             .spawn(move || {
+                let _held = held;
                 let _ = finished.send(serve(rx, token));
             })?;
         Ok(Self {
@@ -93,6 +101,7 @@ impl Worker {
             logs: vec![],
             cancels: vec![],
             stop,
+            end,
         })
     }
     fn send<T>(
@@ -146,6 +155,10 @@ impl Worker {
     }
     pub(in crate::assembly) fn finished(&self) -> bool {
         self.thread.as_ref().unwrap().is_finished()
+    }
+    /// Readable when `finished` answers, or is just about to.
+    pub(in crate::assembly) fn ended(&self) -> BorrowedFd<'_> {
+        self.end.as_fd()
     }
     fn collect(&mut self) -> io::Result<()> {
         let result = self

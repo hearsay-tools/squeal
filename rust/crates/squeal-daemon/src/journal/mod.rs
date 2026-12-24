@@ -368,6 +368,18 @@ impl Journal {
         Ok(changed || restore.is_some())
     }
 
+    /// No write is under way, and the shared inputs are read for as long as
+    /// the writer gets no new job. It rings the owner's bell after each.
+    pub(crate) fn still(&self) -> bool {
+        !self.failed
+            && self.pending.is_none()
+            && self.code.is_none()
+            && self.local_save.is_none()
+            && self.sweep.is_none()
+            && !self.mapper.stats.pending
+            && self.checked.is_some()
+    }
+
     /// Consume every retry and ticket before fencing. Only Ok proves safe teardown.
     pub fn retire(self) -> io::Result<()> {
         let id = self.engine.worktree().to_owned();

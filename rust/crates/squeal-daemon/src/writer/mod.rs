@@ -377,6 +377,11 @@ impl Writer {
         })
     }
 
+    /// Rings after each job of any worktree, for as long as the bell lives.
+    pub(crate) fn attach(&self, bell: &Arc<crate::bell::Bell>) {
+        self.0.attach(bell);
+    }
+
     /// Moves with each job that gets the store and while a statement works.
     pub(crate) fn beats(&self) -> u64 {
         self.0.beats().load(Ordering::Relaxed)

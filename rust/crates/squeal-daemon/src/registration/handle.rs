@@ -1,7 +1,11 @@
 mod mailbox;
 mod observation;
+#[cfg(test)]
+#[path = "../../tests/registration/rests.rs"]
+pub(super) mod rests;
 
 use super::*;
+use crate::bell::Bell;
 pub(super) use observation::Counters;
 pub use observation::Observation;
 use projection::Projected;
@@ -80,8 +84,8 @@ impl Published {
         self.changed.notify_all();
     }
 }
-#[derive(Default)]
 struct Shared {
+    bell: Arc<Bell>,
     seen: Arc<Published>,
     stopped: AtomicBool,
     last: Mutex<Option<Observation>>,
@@ -92,6 +96,14 @@ struct Shared {
     /// Waits that an answer of the test pool ended.
     #[cfg(test)]
     answers: AtomicU64,
+    #[cfg(test)]
+    pub(super) rests: rests::Rests,
+}
+impl Shared {
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::Release);
+        self.bell.ring();
+    }
 }
 use mailbox::Mail;
 pub(super) use mailbox::Mailbox;
@@ -111,17 +123,33 @@ struct Endpoint {
 }
 impl Drop for Endpoint {
     fn drop(&mut self) {
-        self.shared.stopped.store(true, Ordering::Release);
+        self.shared.stop();
     }
 }
 /// Never redirected to another registration. Keep one until retire returns Ok.
 #[derive(Clone)]
 pub struct Handle(Arc<Endpoint>);
 impl Handle {
-    pub(super) fn channel(temp: &Temp, settings: &Settings, origin: Instant) -> (Self, Mailbox) {
-        let shared = Arc::new(Shared::default());
+    pub(super) fn channel(
+        temp: &Temp,
+        settings: &Settings,
+        origin: Instant,
+    ) -> io::Result<(Self, Mailbox)> {
+        let (bell, sleeper) = Bell::new()?;
+        let shared = Arc::new(Shared {
+            bell,
+            seen: Default::default(),
+            stopped: Default::default(),
+            last: Default::default(),
+            compared: Default::default(),
+            late: Default::default(),
+            #[cfg(test)]
+            answers: Default::default(),
+            #[cfg(test)]
+            rests: Default::default(),
+        });
         let trace = Arc::new(trace::Trace::new(origin));
-        let (tx, mail) = Mailbox::new(shared.clone(), trace.clone());
+        let (tx, mail) = Mailbox::new(shared.clone(), trace.clone(), sleeper);
         let handle = Self(Arc::new(Endpoint {
             trace: trace.clone(),
             settings: settings.clone(),
@@ -131,7 +159,7 @@ impl Handle {
             tx,
             thread: Mutex::new(Thread::Done(Err(io::ErrorKind::NotConnected))),
         }));
-        (handle, mail)
+        Ok((handle, mail))
     }
     pub(super) fn attach(self, join: thread::JoinHandle<io::Result<Exit>>) -> Self {
         *self.0.thread.lock().unwrap() = Thread::Running(join);
@@ -178,6 +206,7 @@ impl Handle {
     #[cfg(test)]
     pub(crate) fn answered(&self) {
         self.0.tx.try_send(Mail::Answered).unwrap();
+        self.0.shared.bell.knock();
     }
     /// Full internal history. Service requests must use the projected methods instead.
     pub fn status(&self, files: bool, deadline: Instant) -> io::Result<Snapshot> {
@@ -311,6 +340,7 @@ impl Handle {
                 TrySendError::Full(_) => io::ErrorKind::WouldBlock,
                 TrySendError::Disconnected(_) => io::ErrorKind::BrokenPipe,
             })?;
+        self.0.shared.bell.knock();
         #[cfg(test)]
         if groups && let Some(after) = AFTER_GROUPS_SENT.take() {
             after();
@@ -335,7 +365,7 @@ impl Handle {
         }
     }
     pub fn stop(&self) {
-        self.0.shared.stopped.store(true, Ordering::Release);
+        self.0.shared.stop();
     }
     pub fn finished(&self) -> bool {
         match &*self.0.thread.lock().unwrap() {

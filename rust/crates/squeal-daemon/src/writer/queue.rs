@@ -1,8 +1,9 @@
 use super::{Completion, Priority, Rejected, transaction::Worker};
+use crate::bell::Bell;
 use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Condvar, Mutex, atomic::AtomicU64};
+use std::sync::{Arc, Condvar, Mutex, Weak, atomic::AtomicU64};
 use std::time::{Duration, Instant};
 
 pub const CAPACITY: usize = 64;
@@ -89,6 +90,8 @@ pub(super) struct Queue {
     state: Mutex<State>,
     wake: Condvar,
     beats: Arc<AtomicU64>,
+    /// Of the worktrees that look at this store after each job (032-591).
+    bells: Mutex<Vec<Weak<Bell>>>,
 }
 
 impl Queue {
@@ -122,6 +125,17 @@ impl Queue {
 
     pub fn beats(&self) -> Arc<AtomicU64> {
         self.beats.clone()
+    }
+
+    pub fn attach(&self, bell: &Arc<Bell>) {
+        self.bells.lock().unwrap().push(Arc::downgrade(bell));
+    }
+
+    fn ring(&self) {
+        self.bells.lock().unwrap().retain(|bell| {
+            let bell = bell.upgrade();
+            bell.inspect(|b| b.ring()).is_some()
+        });
     }
 
     pub fn stats(&self) -> Stats {
@@ -201,6 +215,8 @@ impl Queue {
                         )));
                     }
                 }
+                // After `active` ended, so that a worktree can keep what it reads.
+                self.ring();
                 quiet = Instant::now();
                 state = self.state.lock().unwrap();
             } else if state.stats.closed {

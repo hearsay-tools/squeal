@@ -1,6 +1,7 @@
 //! What the owner waits on between two steps.
 use super::*;
-use std::sync::mpsc::RecvTimeoutError;
+use crate::bell::Sleeper;
+use std::{os::fd::BorrowedFd, sync::mpsc::RecvTimeoutError};
 
 pub(super) enum Mail {
     Call(Call),
@@ -14,10 +15,15 @@ pub(in crate::registration) struct Mailbox {
     rx: Receiver<Mail>,
     tx: SyncSender<Mail>,
     answered: Arc<AtomicBool>,
+    sleeper: Sleeper,
 }
 
 impl Mailbox {
-    pub(super) fn new(shared: Arc<Shared>, trace: Arc<trace::Trace>) -> (SyncSender<Mail>, Self) {
+    pub(super) fn new(
+        shared: Arc<Shared>,
+        trace: Arc<trace::Trace>,
+        sleeper: Sleeper,
+    ) -> (SyncSender<Mail>, Self) {
         let (tx, rx) = mpsc::sync_channel(16);
         let mail = Self {
             trace,
@@ -25,6 +31,7 @@ impl Mailbox {
             rx,
             tx: tx.clone(),
             answered: Arc::default(),
+            sleeper,
         };
         (tx, mail)
     }
@@ -34,26 +41,66 @@ impl Mailbox {
     /// one needs none.
     pub fn alarm(&self) -> impl Fn() + Send + Sync + 'static {
         let (tx, answered) = (self.tx.clone(), self.answered.clone());
+        let bell = self.shared.bell.clone();
         move || {
             if !answered.swap(true, Ordering::AcqRel) && tx.try_send(Mail::Answered).is_err() {
                 answered.store(false, Ordering::Release);
             }
+            bell.knock();
         }
     }
     /// The next request, None after `delay` or an answer of the pool.
     /// `stopped` tells the end: this mailbox keeps a sender of its own.
     pub fn next(&self, delay: Duration) -> Option<Call> {
+        // What rang before the step is seen by the step.
+        self.sleeper.rang();
         match self.rx.recv_timeout(delay) {
-            Ok(Mail::Call(call)) => Some(call),
-            Ok(Mail::Answered) => {
+            Ok(mail) => self.open(mail),
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => None,
+        }
+    }
+    /// `next` for a worktree with nothing under way (032-591): also ends at
+    /// input on one of `inputs` and at each ring of the bell.
+    pub fn rest(&self, inputs: &[BorrowedFd<'_>], at_most: Duration) -> Option<Call> {
+        #[cfg(test)]
+        let inputs = &self.shared.rests.heard(inputs);
+        let mut mail = None;
+        let slept = self.sleeper.sleep(inputs, at_most, || {
+            #[cfg(test)]
+            if self.shared.bell.deaf.load(Ordering::SeqCst) {
+                return false;
+            }
+            mail = self.rx.try_recv().ok();
+            mail.is_some()
+        });
+        #[cfg(test)]
+        self.shared.rests.slept(matches!(slept, Ok(true)));
+        self.sleeper.rang();
+        if slept.is_err() {
+            return self.next(at_most.min(Duration::from_millis(25)));
+        }
+        let mail = mail.or_else(|| self.rx.try_recv().ok());
+        mail.and_then(|mail| self.open(mail))
+    }
+    fn open(&self, mail: Mail) -> Option<Call> {
+        match mail {
+            Mail::Call(call) => Some(call),
+            Mail::Answered => {
                 // Before the step: an answer after this one wakes again.
                 self.answered.store(false, Ordering::Release);
                 #[cfg(test)]
                 self.shared.answers.fetch_add(1, Ordering::Relaxed);
                 None
             }
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => None,
         }
+    }
+    #[cfg(test)]
+    pub fn turned(&self) {
+        self.shared.rests.turned();
+    }
+    /// Ends `rest`. For what is not a request and not an answer of the pool.
+    pub fn bell(&self) -> &Arc<Bell> {
+        &self.shared.bell
     }
     pub fn seen(&self) -> Arc<Published> {
         self.shared.seen.clone()

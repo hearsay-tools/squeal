@@ -1,6 +1,7 @@
 //! Submit whole lines in order. A wake byte interrupts poll, even when the host
 //! stopped reading stdin. The bytes do not carry the commands themselves.
 use std::io::{self, Write};
+use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::process::Command;
 use std::sync::mpsc;
@@ -45,6 +46,12 @@ impl Channel {
             },
             output,
         ))
+    }
+
+    /// Readable once `end` is set: the pump holds the other side until then
+    /// and never writes.
+    pub fn ended(&self) -> BorrowedFd<'_> {
+        self.wake.as_fd()
     }
 
     pub fn request(

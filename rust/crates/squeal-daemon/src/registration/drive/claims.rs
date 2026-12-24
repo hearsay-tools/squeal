@@ -10,6 +10,9 @@ use crate::{
 pub(super) struct Claims(Option<(u64, Request<bool>)>);
 
 impl Claims {
+    pub fn still(&self) -> bool {
+        self.0.is_none()
+    }
     pub fn tick(&mut self, pool: &Pool, e: &mut WorktreeEngine) -> io::Result<()> {
         // Never rotate a sibling into a pending journal token.
         if e.pending().is_some() {

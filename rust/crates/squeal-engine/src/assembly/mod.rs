@@ -21,6 +21,8 @@ pub use owed::{Claimed, Handover};
 mod plan;
 mod quiet;
 mod remote;
+mod rest;
+pub use rest::Rest;
 mod run;
 pub use remote::heals;
 mod scan;

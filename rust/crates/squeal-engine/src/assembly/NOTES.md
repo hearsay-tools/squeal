@@ -127,7 +127,9 @@ There is no store connection, socket, shared capacity manager or runtime here.
   Quiet does not reset idle clocks, release a tier, or retire the owner.
 * Keep calling `step_with` on input, writer ack and returned absolute wake.
   Keep polling during writer waits. Native polls (25 ms) and full passes
-  (30 s) continue. Ack even unchanged `Write::Revision` passes. These can
+  (30 s) continue. With nothing under way `rest()` names what to wait for
+  instead of the native poll (032-591). Ack even unchanged
+  `Write::Revision` passes. These can
   advance the ledger epoch without publishing inventory. The engine retains
   the old index for impact and key comparisons only. Named hints, changes,
   touches, moved listings, HEAD state changes, watch loss and project command
