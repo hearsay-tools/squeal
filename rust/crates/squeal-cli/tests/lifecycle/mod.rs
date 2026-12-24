@@ -19,6 +19,7 @@ mod leaving;
 mod leaving_run;
 mod native_lock;
 mod overlap;
+mod ready_meanwhile;
 
 struct Repo {
     temp: tempfile::TempDir,
