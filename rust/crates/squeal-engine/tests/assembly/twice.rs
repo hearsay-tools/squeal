@@ -8,7 +8,8 @@ const LOCK: &str = "node_modules/.package-lock.json";
 
 /// `grow` reads a file that no key holds, so its run ends with new keys. The
 /// other two ran beside it.
-fn project(name: &str) -> Scratch {
+/// With `exclude` the settings leave a fourth file out on purpose (032-583).
+fn project(name: &str, exclude: bool) -> Scratch {
     let t = Scratch::new(name);
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
     super::discovery::install(&t);
@@ -17,6 +18,13 @@ fn project(name: &str) -> Scratch {
         "squeal.config.json",
         r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"inputs":["declared-*"]}"#,
     );
+    if exclude {
+        t.write("out.test.mjs", "import {it} from 'vitest';it('t',()=>{});");
+        t.write(
+            "squeal.config.json",
+            r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"inputs":["declared-*"],"vitest":{"exclude":["out.test.mjs"]}}"#,
+        );
+    }
     t.write(
         "vitest.config.mjs",
         "export default {test:{cache:false,include:['*.test.mjs'],maxWorkers:1}};",
@@ -89,10 +97,15 @@ fn edit(t: &Scratch) {
 }
 
 /// The first decision on each file, and how often the engine keyed.
-fn change(name: &str, make: Option<fn(&Path)>) -> (Scratch, Vec<(String, Decision)>, u64) {
-    let t = project(name);
+fn change(
+    name: &str,
+    exclude: bool,
+    make: Option<fn(&Path)>,
+) -> (Scratch, Vec<(String, Decision)>, u64) {
+    let t = project(name, exclude);
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
     settle(&mut e, |_| ());
+    assert_eq!(e.status_view().omitted(), Some(usize::from(exclude)));
     let before = e.status().revision;
     edit(&t);
     until(|| {
@@ -132,10 +145,12 @@ fn seen(t: &Scratch) -> [String; 2] {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn an_unchanged_worktree_is_keyed_once_after_a_run() {
-    let (t, said, keyed) = change("once", None);
-    assert!(said.iter().all(|s| s.1 == Decision::Accepted), "{said:?}");
-    assert_eq!(keyed, 0);
-    assert_eq!(seen(&t), [r#"{"./parts/out/one.mjs":1}"#, "[1,1]"]);
+    for exclude in [false, true] {
+        let (t, said, keyed) = change(&format!("once{exclude}"), exclude, None);
+        assert!(said.iter().all(|s| s.1 == Decision::Accepted), "{said:?}");
+        assert_eq!(keyed, 0, "{exclude}");
+        assert_eq!(seen(&t), [r#"{"./parts/out/one.mjs":1}"#, "[1,1]"]);
+    }
 }
 
 /// What changed, the tests whose result may not stand, and what both see in
@@ -225,7 +240,7 @@ fn a_change_while_the_keys_are_saved_takes_no_result() {
         ),
     ];
     for (n, (what, make, stale, last)) in rows.into_iter().enumerate() {
-        let (t, said, _) = change(&format!("save{n}"), Some(make));
+        let (t, said, _) = change(&format!("save{n}"), n % 2 == 1, Some(make));
         for name in stale {
             let path = format!("{name}.test.mjs");
             let (_, d) = said.iter().find(|s| s.0 == path).unwrap();
