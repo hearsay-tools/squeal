@@ -60,7 +60,7 @@ fn only_dirty_witnesses_are_rechecked_until_lineage_breaks() {
             let (_, cold) = cache::scan(tx, &pin, None)?;
             assert_eq!(REHASHES.take(), 2);
             assert!(warm.guard().same_digest(&cold.guard));
-            assert_eq!(warm.guard().digest, proof::digest(tx, &pin)?);
+            assert_eq!(warm.guard().digest, proof::digest(tx, &pin, None)?);
             Ok(())
         })
         .unwrap()

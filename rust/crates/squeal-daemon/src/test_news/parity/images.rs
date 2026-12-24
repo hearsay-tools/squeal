@@ -269,10 +269,12 @@ impl Bed {
                 self.touched.insert(root, Some(BTreeSet::new()));
             }
             cache::FETCHED.take();
+            let digest = cache::digest(tx, &pin)?;
             let warm = read(tx, &pin, 5, None)?;
             let fetched = cache::FETCHED.take();
             let (_, cold) = cache::scan(tx, &pin, None)?;
-            assert_eq!(proof::digest(tx, &pin)?, cold.guard.digest);
+            assert_eq!(digest, cold.guard.digest);
+            assert_eq!(proof::digest(tx, &pin, None)?, cold.guard.digest);
             same(&warm.rows, &cold);
             for guard in self.guards.iter().filter(|g| g.pin == pin) {
                 assert_eq!(

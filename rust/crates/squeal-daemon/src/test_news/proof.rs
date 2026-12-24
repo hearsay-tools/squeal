@@ -62,10 +62,7 @@ pub(super) fn verify(
     let mut files = if let Some(base) = cached {
         let mut files = HashMap::with_capacity(base.witnesses.len());
         for row in &base.witnesses {
-            row.feed.replay(b, base.revision)?;
-            if let Some((key, value)) = &row.witness {
-                b.replay_witness(key, value)?;
-            }
+            row.replay(b, base.revision)?;
             files.insert(
                 row.file.clone(),
                 File {
@@ -263,7 +260,11 @@ impl File {
 // A history-only replay. Both cursors use SQLite's binary project/path order.
 // Keep only check identities and observations, not the presentation or its
 // indexes. Frame rows follow *all* inventory rows in the original digest.
-pub(super) fn digest(tx: &Transaction<'_>, pin: &crate::consumers::Pin) -> Result<[u8; 32]> {
+pub(super) fn digest(
+    tx: &Transaction<'_>,
+    pin: &crate::consumers::Pin,
+    base: Option<&super::cache::Base>,
+) -> Result<[u8; 32]> {
     use super::rows;
     let mut b = Budget::default();
     let (prior, _, _) = rows::prior(tx, pin, &mut b)?;
@@ -272,18 +273,15 @@ pub(super) fn digest(tx: &Transaction<'_>, pin: &crate::consumers::Pin) -> Resul
         tx,
         pin,
         rows::Target::Guard(&prior, &mut checks),
-        None,
+        base.map(|v| &v.records),
         &mut b,
     )?;
-    let wt = &pin.key().identity().worktree_id;
     let mut remaining = checks.as_slice();
     let mut frames = vec![];
     let mut copies = 0usize;
-    b.inventory(tx, wt, |row, file, k| {
-        row.get_ref(2)?.as_str_or_null()?;
-        row.get_ref(3)?.as_str_or_null()?;
+    let mut visit = |file: &TestFileRef, k: Option<&Known>| {
         let Some(k) = k else { return Ok(()) };
-        let compare = |s: &rows::Checked| {
+        let compare = |s: &rows::Checked<'_>| {
             (&s.check.project, &s.check.test_path).cmp(&(&file.project, &file.path))
         };
         remaining = &remaining[remaining.partition_point(|s| compare(s).is_lt())..];
@@ -313,7 +311,7 @@ pub(super) fn digest(tx: &Transaction<'_>, pin: &crate::consumers::Pin) -> Resul
                 return Err(Error::InvalidQuery);
             }
         }
-        if let Some(key) = k.key {
+        if let Some(key) = &k.key {
             copies = copies.saturating_add(key.len().saturating_mul(k.states.len()));
             let mut failed = group
                 .iter()
@@ -325,11 +323,23 @@ pub(super) fn digest(tx: &Transaction<'_>, pin: &crate::consumers::Pin) -> Resul
                 })
                 .peekable();
             if failed.peek().is_some() {
-                frames.push((failed, key, k.run));
+                frames.push((failed, key.clone(), k.run.clone()));
             }
         }
         Ok(())
-    })?;
+    };
+    if let Some(base) = base {
+        for row in &base.witnesses {
+            row.replay(&mut b, base.revision)?;
+            visit(&row.file, row.known.as_deref())?;
+        }
+    } else {
+        b.inventory(tx, &pin.key().identity().worktree_id, |row, file, k| {
+            row.get_ref(2)?.as_str_or_null()?;
+            row.get_ref(3)?.as_str_or_null()?;
+            visit(&file, k.as_ref())
+        })?;
+    }
     for (failed, key, run) in frames {
         for s in failed {
             attribution::frame(tx, s.id, &s.check, &key, Some(&run), &mut b)?;

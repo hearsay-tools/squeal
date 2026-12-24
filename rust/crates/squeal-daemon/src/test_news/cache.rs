@@ -1,7 +1,7 @@
 //! One bounded, successful news projection per Main epoch. Never cache an
 //! effect, the observation time, consumer authority or any external probes.
 use super::{images::Images, *};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 #[derive(Default)]
 pub(crate) struct Epoch {
@@ -77,6 +77,16 @@ pub(super) fn project(
     })
 }
 
+/// The guard digest of this snapshot, from the image where one is pinned.
+pub(super) fn digest(tx: &Transaction<'_>, pin: &Pin) -> Result<[u8; 32]> {
+    #[cfg(test)]
+    DIGESTS.set(DIGESTS.get() + 1);
+    let base = crate::writer::epoch(tx)
+        .map(|e| e.base(tx, pin))
+        .transpose()?;
+    proof::digest(tx, pin, base.as_deref())
+}
+
 pub(super) fn scan(
     tx: &Transaction<'_>,
     pin: &Pin,
@@ -110,6 +120,7 @@ fn project_rows(
             pin: pin.clone(),
             digest: [0; 32],
             epoch: Default::default(),
+            equal: Default::default(),
         },
     };
     rows::collect(
@@ -208,10 +219,22 @@ pub(super) struct Witness {
     pub known: Option<Arc<squeal_engine::outcomes::Known>>,
 }
 
+impl Witness {
+    pub fn replay(&self, b: &mut Budget, revision: Option<i64>) -> Result<()> {
+        self.feed.replay(b, revision)?;
+        if let Some((key, value)) = &self.witness {
+            b.replay_witness(key, value)?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 thread_local! {
     /// Files read from the store for images on this thread.
     pub(super) static FETCHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Guards compared by their digest on this thread.
+    pub(super) static DIGESTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// One immutable worktree image, as one consumer read it.

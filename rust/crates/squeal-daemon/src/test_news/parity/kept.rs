@@ -28,6 +28,34 @@ fn fetched(s: &Scratch, pin: &Pin) -> usize {
 }
 
 #[test]
+fn a_guard_checked_before_the_writer_is_not_read_again_in_it() {
+    let (_tmp, s, writers, _db, pin, _) = fixture();
+    let guard = snapshot(&s, &pin).guard().clone();
+    peer_result(&writers);
+    writer::snapshot(&s, Main, |tx| {
+        cache::FETCHED.take();
+        assert!(!guard.unchanged(tx));
+        assert!(guard.revalidate(tx)?);
+        assert_eq!(cache::FETCHED.take(), 0);
+        // Equal results are no proof of the other facts of that read.
+        assert!(!guard.unchanged(tx));
+        Ok(())
+    })
+    .unwrap();
+    let job = Job::guarded(
+        "w",
+        Priority::Edit,
+        move |tx| {
+            cache::DIGESTS.take();
+            Ok(Some(guard.revalidate(tx)? && cache::DIGESTS.take() == 0))
+        },
+        |_| Ok(false),
+    );
+    let done = (writers.writer(Main).submit(job).unwrap()).wait_until(deadline());
+    assert!(matches!(done, Completion::Committed(true)), "{done:?}");
+}
+
+#[test]
 fn a_reader_during_a_commit_does_not_take_it_for_another_process() {
     let (_tmp, s, writers, _db, pin, _) = fixture();
     assert_eq!(fetched(&s, &pin), 1);

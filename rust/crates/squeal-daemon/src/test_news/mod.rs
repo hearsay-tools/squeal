@@ -19,6 +19,7 @@ use squeal_hooks::news::{self, CheckId, Mark};
 use squeal_json::JsString;
 use squeal_store::repos::TestFileRef;
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, Weak};
 
 use crate::registration::evidence::Evidence;
 
@@ -81,13 +82,16 @@ pub struct Prepared {
 pub struct Guard {
     pin: Pin,
     digest: [u8; 32],
-    epoch: std::sync::Weak<cache::Epoch>,
+    /// Where it was read. There every fact of the read still holds.
+    epoch: Weak<cache::Epoch>,
+    /// Where the digest was found equal last. That says nothing of the facts
+    /// that other guards of the same read compare.
+    equal: Arc<Mutex<Weak<cache::Epoch>>>,
 }
 
 impl Guard {
     pub(crate) fn unchanged(&self, tx: &Transaction<'_>) -> bool {
-        crate::writer::epoch(tx)
-            .is_some_and(|e| std::sync::Weak::ptr_eq(&self.epoch, &std::sync::Arc::downgrade(&e)))
+        crate::writer::epoch(tx).is_some_and(|e| Weak::ptr_eq(&self.epoch, &Arc::downgrade(&e)))
     }
 
     #[cfg(test)]
@@ -98,11 +102,20 @@ impl Guard {
     /// For an immediate action, inside its writer job, before any changes. The
     /// caller separately fences the engine projection, turn and other stores.
     pub fn revalidate(&self, tx: &Transaction<'_>) -> Result<bool> {
-        if self.unchanged(tx) {
+        let epoch = crate::writer::epoch(tx).map(|e| Arc::downgrade(&e));
+        let mut equal = self.equal.lock().unwrap();
+        if let Some(e) = &epoch
+            && (Weak::ptr_eq(&self.epoch, e) || Weak::ptr_eq(&equal, e))
+        {
             return Ok(true);
         }
-        match proof::digest(tx, &self.pin) {
-            Ok(now) => Ok(now == self.digest),
+        match cache::digest(tx, &self.pin) {
+            Ok(now) if now == self.digest => {
+                // The writer that follows then need not hold the store for it.
+                *equal = epoch.unwrap_or_default();
+                Ok(true)
+            }
+            Ok(_) => Ok(false),
             Err(Error::QueryReturnedNoRows) => Ok(false), // Pin replaced or removed.
             Err(e) => Err(e),
         }
