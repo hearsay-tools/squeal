@@ -20,8 +20,9 @@ impl Index {
     /// `read` is what made this index, and the caller has just compared the
     /// ledger with the disk. What is left is what `build` reads beside the
     /// ledger: `.git`, the install, and the paths that the ledger holds as
-    /// absent, which may only be outside git's scope. False when in doubt.
-    pub(crate) fn stands(
+    /// absent, which may only be outside git's scope. `Keying::stands` has the
+    /// git names. False when in doubt.
+    pub(in crate::keying) fn stands(
         &self,
         ledger: &Ledger,
         root: &Path,

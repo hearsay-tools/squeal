@@ -15,7 +15,7 @@ fn project(name: &str) -> Scratch {
     t.write(".gitignore", "node_modules/\nout/\n");
     t.write(
         "squeal.config.json",
-        r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#,
+        r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"inputs":["declared-*"]}"#,
     );
     t.write(
         "vitest.config.mjs",

@@ -333,7 +333,7 @@ impl WorktreeEngine {
                 self.scan.incomplete.get(&f).map(String::as_str) == self.inventory.incomplete(id)
             })
             && matches!(
-                index.stands(&self.ledger, self.reg.env.root(), &observation),
+                (self.keying).stands(index, &self.ledger, &self.listing, &observation),
                 Ok(true)
             )
     }
