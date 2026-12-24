@@ -5262,6 +5262,8 @@ After an upgrade, in a new worktree or after a restart the first edit has its re
 
 Main cause, found on 2026-12-24: after the first listing the engine looks for the first time at the folders its keys need. If one of them belongs to a glob, it starts the runners again and asks for every walk a second time (52 to 96 s in a sandbox). Agreed order, each its own beta: (0) do not list twice; (3) run the edited file first when a start finds many changed files; (1) ask all runners at once; (2) reuse stored walks. (1) and (2) need a new decision.
 
+Part 0 in a sandbox with 2,471 test files and a used store, three paired starts: the first run began 49, 105 and 76 s earlier, with the same saved results.
+
 Done when: the first edit takes no longer than with the stable on the same store.
 
 ## 561. The first ignored file in a folder no listing names
@@ -5283,3 +5285,21 @@ Done when: the end-of-turn hook reads again as the stop hook does (row 556), and
 When the thread that talks to the shared pool dies and is started again, it forgets whom to wake (`capacity/bridge/lost.rs`). The next run then starts up to 25 ms later than it could. Nothing is lost. Found in the same review (N4).
 
 Done when: the wake survives the restart, with a test.
+
+## 564. A start refused with "unsafe clone layout: .git"
+
+Two starts in a sandbox ended with this message (2026-12-24, a fresh store, clone mode 775, umask 002). Later starts with the same modes worked, and no log was kept. `scratch/mod.rs` raises it for several checks of the `.git` folder: owner, mode, real path, a `commondir` file, or a HEAD that cannot be read.
+
+Done when: the message names the check that failed, and the cause is found or shown to be outside Squeal.
+
+## 565. A runner that stopped answering is asked every second
+
+A Vitest host on a remote machine gave no sign of life for 30 s and was stopped, as intended. After that the engine asked for the list of tests again about every 1.2 s for at least 30 s (`assembly/drive.rs`, `retry_discovery`: a fixed wait of 1 s with no end). Seen once in a sandbox with two open runs and two quick edits.
+
+Done when: the wait grows, the worktree recovers when the runner is back, and `squeal status` names the lost runner.
+
+## 566. The first run in a new worktree is made twice
+
+In the fresh-clone checks of beta.27 and beta.28 the first run was not accepted ("observed runtime inputs grew") and was made again 27 to 40 s later. The first run shows which files a test reads; its result is dropped because the key did not name them.
+
+Done when: such a first run gives a saved result if nothing it read has changed since it started, or the reason why that is not safe is written down here.
