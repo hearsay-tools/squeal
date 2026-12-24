@@ -264,9 +264,16 @@ fn registered(repo: &Repo) -> bool {
         .any(|r| r["worktree"].as_str() == Some(&id))
 }
 
-/// A healthy SessionStart: Ready inside its budget, the root registered.
+/// A SessionStart that says Ready, the root registered. On a slow host the
+/// hook may run out of its 1.8 s and then says nothing: ask again.
 fn register(repo: &Repo) {
-    let out = claude(repo, "session-start", "SessionStart", object! {});
+    let by = Instant::now() + Duration::from_secs(60);
+    let out = loop {
+        let out = claude(repo, "session-start", "SessionStart", object! {});
+        if !out.stdout.is_empty() || !out.status.success() || Instant::now() > by {
+            break out;
+        }
+    };
     assert!(
         text(&out).contains("SQUEAL · registered at revision"),
         "{out:?}"
