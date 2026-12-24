@@ -5443,3 +5443,9 @@ New order, each its own beta with review and checks: 34 row 574; 35 row 571; 36 
 While the daemon runs, status and hooks read the queue from the store, and the queue is written there only when the daemon stops. After an edit they say "Squeal has not queued them" about manual files, and "nothing queued them" about files left for the background, though both are queued. After a restart the text is right. Found by @6524.26 beside row 574.
 
 Done when: status and hooks tell the queue as the running daemon has it.
+
+## 576. A failure is never told after a lost vote
+
+A hook printed "recovered" at 1,807 ms, just as its 1.8 s ran out. Its vote (the record that this session was told) never reached the store. The next failure of the same check then looked already told, and no hook reported it in 30 hooks. Seen once in 10 tries by @6524.27 on row 571's test bed. Not a change of row 571.
+
+Done when: a failure that comes after a proven pass is told, also when the "recovered" before it was never confirmed; a failure without a pass between is still told once.
