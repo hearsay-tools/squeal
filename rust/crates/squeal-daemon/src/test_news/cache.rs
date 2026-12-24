@@ -291,6 +291,14 @@ fn project_rows(
 }
 
 impl Epoch {
+    /// Without all that was read. The rows are as they were.
+    pub(crate) fn rested(&self) -> Self {
+        Self {
+            verified: self.verified.clone(),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn successor(&self, root: &Arc<str>, effect: crate::writer::Effect) -> Self {
         use crate::writer::Effect;
         let mut next = Self {
