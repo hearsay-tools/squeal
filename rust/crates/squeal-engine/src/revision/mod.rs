@@ -239,16 +239,21 @@ impl Staged {
         let old = cached.and_then(|e| e.record.as_ref());
         let (record, racy) = match observation {
             Observation::Reused => return,
-            Observation::Absent if cached.is_some_and(|e| e.verified) && old.is_none() => return,
+            Observation::Absent
+                if cached.is_some_and(|e| e.verified) && old.is_none() && !candidate.turned =>
+            {
+                return;
+            }
             Observation::Absent => (None, false),
             Observation::Set(record, racy) => (Some(record), racy),
         };
         let new = record.as_ref();
         let changed = old.map(|r| &r.hash) != new.map(|r| &r.hash);
         let touched = !changed
-            && old
-                .zip(new)
-                .is_some_and(|(a, b)| a.stat != b.stat || a.stat.ctime_ms < 0.0);
+            && match old.zip(new) {
+                Some((a, b)) => a.stat != b.stat || a.stat.ctime_ms < 0.0,
+                None => candidate.turned && cached.is_some_and(|e| e.verified),
+            };
         let initial_seed = cached.is_none() && candidate.kind == Kind::Seed;
         if changed && !initial_seed {
             self.changes.push(Change {

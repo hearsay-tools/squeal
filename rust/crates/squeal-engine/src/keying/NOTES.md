@@ -191,6 +191,25 @@ catch-up. Without kept walks the lane is asked after its listing. As in
 TypeScript, no answer leaves the edit uncut, and no answer for the sources
 without a namesake keeps every direct importer.
 
+## A directory where a read found nothing (032-609)
+
+The ledger holds files, so a directory at an input's path is `Absent` like
+nothing at all. To a test that looked it is a difference: Vitest looks for
+`__mocks__` before it makes a mock of a package itself, and a test can expect
+that a folder does not exist. `Listing::stands` says which exact inputs have a
+directory now, from the look every pass takes at them anyway. Their segment is
+`squeal-directory`, they have no view, and coming or going is a touch of the
+path: the readers rekey and a run meanwhile is not accepted. No other key
+moves. The runner leaves out a path that is a directory at the end of the run
+(`observe/inputs.ts`), so a folder that a test found and that goes away later is
+still not seen.
+
+An import that found no file is a read of every path that would resolve it. For
+a specifier the test computes, the Vitest adapter says so
+(`src/runners/vitest/failed-imports.ts`): no transform names it, and Vite looks
+for it where no recorder sees. A computed import that did find its file is known
+from the coverage only, so not with coverage off.
+
 ## Observed hard links (032-51, Wave 5 R4 B1)
 
 `DiskInstall` records the inode from the open file that supplied patch bytes.

@@ -3,6 +3,7 @@
 //! worktree, so one of them must never stop a listing.
 use super::*;
 use squeal_engine::keying::{FileKey, Index};
+use std::fs;
 
 fn learn(t: &mut Fixture, paths: &[&str], directories: &[&str]) {
     let row = object! {
@@ -64,6 +65,42 @@ fn a_read_no_closure_can_hold_is_named_in_the_key_instead() {
     never_reused(&t, &made, "\\home\\cache");
     assert_ne!(t.key(&after, "a"), t.key(&made, "a"));
     assert_eq!(t.key(&after, "b"), t.key(&made, "b"));
+}
+
+/// 032-609. Vitest looks for `__mocks__` before it mocks a package itself.
+#[test]
+fn a_directory_where_a_read_found_nothing_moves_its_key() {
+    for made in ["found/file", "kept/ignored/file", "empty/"] {
+        let read = made.rsplit_once('/').unwrap().0;
+        let (mut t, _) = pair();
+        t.write(".gitignore", "kept/\n");
+        learn(&mut t, &[read], &[]);
+        t.pass();
+        let absent = t.index();
+        let epoch = t.ledger.epoch();
+        fs::create_dir_all(t.env.root().join(read)).unwrap();
+        if !made.ends_with('/') {
+            t.write(made, "new");
+        }
+        let pass = t.stage();
+        let affected = absent.impact(&t.ledger, &pass).unwrap().affected;
+        assert_eq!(affected, [file("a")], "{made}");
+        t.accept(pass);
+        // What ran meanwhile may have seen either.
+        assert!(t.ledger.moved_at(t.id(read)).unwrap() > epoch, "{made}");
+        let present = t.index();
+        assert_ne!(t.key(&absent, "a"), t.key(&present, "a"), "{made}");
+        assert_eq!(t.key(&absent, "b"), t.key(&present, "b"), "{made}");
+        // No hash of a file says it, so no record of a walk may match it.
+        assert_eq!(row(&t, &present).view, None, "{made}");
+        t.pass();
+        let still = t.index();
+        assert_eq!(t.key(&present, "a"), t.key(&still, "a"), "{made}");
+        fs::remove_dir_all(t.env.root().join(read)).unwrap();
+        t.pass();
+        let gone = t.index();
+        assert_eq!(t.key(&absent, "a"), t.key(&gone, "a"), "{made}");
+    }
 }
 
 #[test]
