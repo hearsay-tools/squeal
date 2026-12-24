@@ -76,8 +76,9 @@ impl Owner {
         self.closed.load(Ordering::Acquire)
     }
 
-    /// Serialize only live requester snapshots and binds, before attempting
-    /// lifecycle exclusion once. A mutation or a Busy from work still wins.
+    /// Serialize only live requester snapshots and binds. Then wait for the
+    /// mutation that runs, such as another session's start (032-593): this
+    /// hook has read nothing yet. A Busy from work still wins.
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn live_requester<T>(
         &self,
@@ -98,7 +99,15 @@ impl Owner {
         }
         *active = true;
         drop(active);
-        let result = self.exclusive(deadline, work);
+        let result = loop {
+            match self.enter(deadline) {
+                Err(Refusal::Busy) if Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                Err(refusal) => break Err(refusal),
+                Ok(()) => break self.leave(deadline, work()),
+            }
+        };
         *reading.lock().unwrap() = false;
         ready.notify_all();
         result
@@ -111,6 +120,11 @@ impl Owner {
         deadline: Instant,
         work: impl FnOnce() -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
+        self.enter(deadline)?;
+        self.leave(deadline, work())
+    }
+
+    fn enter(&self, deadline: Instant) -> Result<(), Refusal> {
         timely(deadline)?;
         if self.busy.swap(true, Ordering::Acquire) {
             return Err(Refusal::Busy);
@@ -119,7 +133,10 @@ impl Owner {
             self.busy.store(false, Ordering::Release);
             return Err(Refusal::Unavailable);
         }
-        let result = work();
+        Ok(())
+    }
+
+    fn leave<T>(&self, deadline: Instant, result: Result<T, Refusal>) -> Result<T, Refusal> {
         self.busy.store(false, Ordering::Release);
         timely(deadline)?;
         result
