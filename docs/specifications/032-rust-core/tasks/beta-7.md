@@ -5296,7 +5296,7 @@ Done when: each named test waits for its event and passes 100 times beside other
 
 Before and after every run the daemon asks the runner again for the walks that carry a folder glob (`import.meta.glob`), some 260 files in Cezar: 3 to 4 s each time. `Part::keep` in `scan/cache.rs` refuses to keep them. Measured on boat.dev with one warm edit per version: run opens after 15.5 s (stable 11.0), result after 23.9 s (stable 14.7).
 
-A second part is in the stable too: Vitest 4 walks the whole import tree once for each test file to say which tests an edit reaches, 8 to 10 s there. A prototype in `related.ts` needs 0.2 s with the same answer for four edits. Not started: the rule is to leave TypeScript alone for now; the human is asked.
+A second part is in the stable too: Vitest 4 walks the whole import tree once for each test file to say which tests an edit reaches, 8 to 10 s there. A prototype in `related.ts` needs 0.2 s with the same answer for four edits. The human allowed the change on 2026-12-24; it is row 580.
 
 Second part, beta.35 candidate `7fbbeced24` (author's `7176f08251`, @6524.25): the packed import graph of a test with a glob was packed again at every save, and the remote settings were read twice for each queued file. In the daemon's own timers, five warm edits each with 2,471 test files: packing 1,927 to 19 ms and routing 826 to 10 ms per edit. End to end the median result came 0.5 s (unit) and 1.2 s (web) sooner; one of three rounds showed no gain.
 
@@ -5401,9 +5401,9 @@ Left: a hook killed between print and vote is told again, and so is a write that
 
 Row 526 saves a test that makes and removes its own files in the repository: nothing had the name at the start, and nothing has it at the end. For a run on a remote machine no evidence of the start is taken, so nothing is excused there. This is why `test-task-env.test.ts` never got a saved result in the used-store checks ("inputs changed during 3 runs in a row").
 
-Not in this row: a file that the test leaves behind. The [proposed card](../../../board/proposed/scratch-left-behind.md) gives that choice to the human.
+Not in this row: a file that the test leaves behind. The human decided that on 2026-12-24: row 581.
 
-Today's messages cannot prove it: the guest leaves these paths out of its proof, no request lists names, and the sync before a run does not remove what an earlier run left. It needs one optional field each way, about 90 lines of TypeScript on the guest and 60 lines of Rust (estimate, @6524.26). Changing TypeScript now needs the human's yes.
+Today's messages cannot prove it: the guest leaves these paths out of its proof, no request lists names, and the sync before a run does not remove what an earlier run left. It needs one optional field each way, about 90 lines of TypeScript on the guest and 60 lines of Rust (estimate, @6524.26). The human allowed it on 2026-12-24.
 
 Done when: such a remote run is saved under the same two conditions, taken on the machine where it ran; a file left behind, a name that stood there before, an edit during the run and a guest without evidence are still refused. The crashed run seen in the same experiment, with 56 s until the next one, is explained.
 
@@ -5478,3 +5478,28 @@ Done when: in the used-store check a tool hook with nothing to tell and no run a
 The test `settings_that_no_longer_load_end_an_older_clean_checkpoint` ended with "daemon refused the request (Unavailable)" in 7 of 37 runs on the base and 6 of 36 with row 575 (@6524.26). The likely cause is a run that meets a daemon that is still stopping; it is not proven.
 
 Done when: the cause is proven. If a user can meet it, the command waits for or starts the next daemon within its normal start limit; a daemon that cannot serve gives its reason.
+
+## Answers of the human, 2026-12-24
+
+- A Claude Opus reviewer may finish a review when the other provider's safety filter stops it, only in that case. First used for row 566.
+- `src/runners/vitest/related.ts` may be changed (row 580). In general: shared TypeScript may be changed, but not the parts that Rust has replaced. A speed-up of the current stable by the same change is welcome as long as it does not distract; no time goes into making a shared change work in only one of the two.
+- The remote machine's part of row 570 may be written in TypeScript.
+- A test that leaves its file behind gets one extra run with the file in place (row 581).
+
+## 579. The last look before a result is saved can still drop all runs
+
+Row 573 repeats a look when a file is written during it. The last look inside `finish_after` (`run.rs`) does not go through that path: a run's input written at that moment still drops all runs and runners. Found by reading (@6524.25), not reproduced; no wrong result can come from it.
+
+Done when: a test that writes an input at that moment loses no run.
+
+## 580. Which tests an edit reaches is found in seconds
+
+Vitest 4 walks the import tree once for each test file to say which tests an edit reaches: 6 to 10 s after every edit with 2,471 test files. A prototype needed 0.2 s with the same answer for four edits.
+
+Done when: one walk serves all test files, the answer equals Vitest's own for source, test, setup and config edits, cycles, deleted files, `import.meta.glob`, dynamic imports and workspaces with different aliases, in every supported Vitest version, and the original walk stays as the fallback.
+
+## 581. A test that leaves its file in the repository
+
+Row 526 saves a test that removes its own files. One that leaves a file is refused: measured on 2026-12-24, five runs in 129 s and no result, where the stable saves the first pass. The human chose one extra run with the file in place.
+
+Done when: if the second run passes, the result is saved with the file as an input and goes stale when the file changes; if it fails, that failure is the result; a test that leaves a new random name each time stops after the extra run and the user is told why. The stable's rule that excuses an ignored file from before the run is not copied.
