@@ -6,6 +6,8 @@ Under the clone lifetime guard, call `Writers::open(&scratch)?` **once**.
 Use `writers.writer(StoreKind::Main)` (or `Code`, `Lint`) for a cloneable
 `Writer`. All handles for one database share one queue, thread and write
 connection. No ordering or atomicity across databases. Startup is synchronous.
+`open_while` also waits for another process's lock (032-592,
+[service](../service/NOTES.md)).
 It can initialize one file before a later file fails. A failed startup joins
 the threads it already started. Do not serve on partial success.
 

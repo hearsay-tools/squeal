@@ -373,3 +373,19 @@ clone, so a Preflight that another worktree reads at that moment ends in
 - The leaving daemon finds no valid layout, so it writes nothing at the path.
   It unlinks its socket while it still listens: the lifetime lock of the new
   clone is another file and would not keep the two apart.
+
+## A start beside another process that writes (032-592)
+
+- The rule is stable's (task 001-161, `src/core/daemon/open.ts`): a start waits
+  up to 120 s for a store that another process writes to. `squeal hold`, a
+  stable daemon beside this one, a backup and a checkpoint all take that lock.
+  Before this, one look at a locked store ended the daemon, and Squeal was off,
+  silently, until a later hook launched it again.
+- `Writers::open_while` tries again every 20 ms and only on `BUSY` or `LOCKED`.
+  Each attempt opens the store by its path again, so a deleted clone ends the
+  wait. Only the daemon's start waits: `Writers::open` and the writers of a
+  daemon that serves keep their short retries.
+- Meanwhile the socket greets as starting. A hook leaves its intent and returns
+  at its own deadline, `start` says after 30 s that the daemon is still starting.
+- An intent lives 30 s. After a longer wait the worktree registers at its next
+  hook.

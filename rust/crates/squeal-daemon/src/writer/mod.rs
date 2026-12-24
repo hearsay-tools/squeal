@@ -404,13 +404,31 @@ pub struct Writers(Vec<Owner>);
 
 impl Writers {
     pub fn open(scratch: &Scratch) -> io::Result<Self> {
+        Self::open_while(scratch, || false)
+    }
+
+    /// Tries again while another process holds a store's lock and `wait` says
+    /// so (032-592). Each attempt checks the path anew, so it ends with the
+    /// clone.
+    pub(crate) fn open_while(scratch: &Scratch, wait: impl Fn() -> bool) -> io::Result<Self> {
         let mut owners = Self(Vec::new());
         for kind in StoreKind::ALL {
             let store = Database::new(scratch, kind)?;
-            let db = store
-                .writer(true)
-                .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", kind.file_name())))?;
-            let fence = transaction::Fence::register(scratch, &store)?;
+            let open = || {
+                let db = store.writer(true)?;
+                Ok((db, transaction::Fence::register(scratch, &store)?))
+            };
+            let (db, fence) = loop {
+                match open() {
+                    Err(e) if database::busy(&e) && wait() => {
+                        thread::sleep(Duration::from_millis(20))
+                    }
+                    opened => break opened,
+                }
+            }
+            .map_err(|e: io::Error| {
+                io::Error::new(e.kind(), format!("{}: {e}", kind.file_name()))
+            })?;
             let writer = Writer(Arc::default(), None);
             let queue = writer.0.clone();
             let thread = thread::Builder::new()

@@ -65,18 +65,23 @@ impl Repo {
         assert_eq!(out.status.code(), Some(code), "{args:?} {out:?}");
         out
     }
-    /// The hook of a session that starts here.
-    fn session_start(&self) {
+    /// A hook of the session `s` here.
+    fn hook(&self, event: &str) {
+        let name = match event {
+            "SessionStart" => "session-start",
+            _ => "post-tool-use",
+        };
         let mut hook = self
             .cli()
-            .args(["hook", "claude-code", "session-start"])
+            .args(["hook", "claude-code", name])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .spawn()
             .unwrap();
         let input = squeal_json::to_string(&squeal_json::object! {
-            "hook_event_name" => "SessionStart", "source" => "startup",
-            "session_id" => "s", "cwd" => self.root.to_str().unwrap()
+            "hook_event_name" => event, "source" => "startup", "session_id" => "s",
+            "tool_name" => "Bash", "tool_input" => squeal_json::object! {"command" => "true"},
+            "cwd" => self.root.to_str().unwrap()
         });
         let mut stdin = hook.stdin.take().unwrap();
         stdin.write_all(input.as_bytes()).unwrap();
