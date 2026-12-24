@@ -5130,6 +5130,15 @@ message. On beta.20 it fails with the Cezar store at the first session start.
   and 19.2 s (stable 10.7 and 12.3), rollback and second upgrade passed; `test-task-env.test.ts` as before. Published because
   every beta from 24 on is late in the same phase; named in the notes. Fresh clone, all steps passed: first failures after
   145.8, 107.1 and 99.9 s (stable 52.7 and 53.3), fixes after 22.2, 14.1 and 21.6 s (stable 9.0 and 12.7).
+  Found after publishing, in the same used-store check: after the second upgrade one file's background run ended as crashed
+  after 0.3 s and was repeated every 20 s, eight times (row 574, in every beta). The coordinator had overlooked this second FAIL line.
+- beta.33, 2026-12-24 06:01Z, `8f82718278`: row 560, part 0. Review [PASS](../reviews/row-560.md); Linux Rust and packages
+  passed, the TypeScript tests lost one timing test in each of two runs, a different one. Used store: first failures after
+  246.7, 74.6 and 73.8 s (stable 60.0 and 90.3), fixes after 33.9, 17.2 and 19.2 s (stable 10.6 and 11.3), alerts once, 12 to
+  27 s after their results (stable 11 to 12), rollback and second upgrade passed. Known: `test-task-env.test.ts`, the
+  background run of row 574, and two tests of `card-decision.test.tsx`, which also failed in the checks of beta.24 and beta.28.
+  Fresh clone, all steps passed: first failures after 109.6, 69.5 and 67.6 s (stable 51.0 and 53.7), fixes after 21.3, 14.1
+  and 21.6 s (stable 8.6 and 14.2).
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
@@ -5304,7 +5313,9 @@ Part 2, measured before any code (@6524.25; three paired starts on the beta.35 b
 
 Next instead: walk the edited test first, publish its key with all others marked as not listed yet, run it, then list the rest. Estimate: about 30 s sooner. It matters for every new worktree and every return after an idle exit, since with a remote pool the listing starts at the first edit and not at the session start. A throwaway build is measured first (@6524.25).
 
-Measured, three paired starts each, 2,471 test files, remote pool dormant: the edited test's result came after 4.4 s instead of 50.9 s at the median when the edit came 12 s after the start, and after 5.7 s instead of 78.1 s when it came after 3 minutes. The rest of the files is listed 6 to 21 s later in the first case. The gate of 15 s is met; @6524.25 builds it on beta.36.
+Measured, three paired starts each, 2,471 test files, remote pool dormant: the edited test's result came after 4.4 s instead of 50.9 s at the median when the edit came 12 s after the start, and after 5.7 s instead of 78.1 s when it came after 3 minutes. The rest of the files is listed 6 to 21 s later in the first case. The gate of 15 s is met.
+
+Built by @6524.25 as `02f1e3848b` (about 390 product lines): an edit's own test files, and the tests named after an edited source, are listed and run first; then everything else as before. Five pairs of the built bundle against beta.36, edit 12 s after the start: the edited test's result after 5.5 s instead of 68.7 s at the median, the rest listed after 67.2 instead of 62.2 s. Until then status, start message, hooks and `squeal checks` say that the revision is not completely listed. Kept strict: `status --wait <edited test>` shows the result at once but gives its verdict only when everything is listed, because a test that imports the edited one can still be unknown. A runner with at most 200 test files is always listed whole.
 
 Done when: the first edit takes no longer than with the stable on the same store.
 
@@ -5408,3 +5419,23 @@ Done when: what a hook reads depends on what changed since the last one, and the
 Found while row 566 was repaired, on the rule that every beta has. The key of a test holds a name as absent. The file is created during the run, the test reads it, and it is removed before the run ends, all between two looks of the daemon: the pass is saved. The same when a folder above an input is renamed away, another one takes its place and the first comes back. A file that is changed in place and put back is refused. Not checked in the stable.
 
 Done when: both runs are refused, with the same launch evidence as in row 566, also for the names that the key had before; a remote run is judged by the evidence of its own machine.
+
+## 573. A file written during a look drops all runs
+
+A test writes a file just while the engine looks at the disk. The look fails with "size changed while hashing", and `assembly/drive.rs` answers every error of a step the same way: it drops all runs, closes the runners and lists everything again, which takes about a minute in a large repository. The runs table then says "crashed", and the reason is written nowhere. Reproduced with a probe on `0e7a43507c`; how often users meet it is not known.
+
+Done when: such a look keeps runs and runners and is made again after a short pause, a limited number of times; and the reason of a dropped run can be read.
+
+## 574. Background runs never finish while manual files are queued
+
+Beta.32's used-store check: a background run ended as "crashed" after 0.3 s and was repeated every 20 s, eight times. Cause (@6524.26): 140 files of a manual check were queued as edit work in the same lane. `Scheduler::preempt` counts them as waiting edits and cancels the background run before it is sent; the start rule ignores them, so the run starts again after the 20 s of quiet that follow a cancel. It repeats until someone runs the manual check. The lines are from row 032-47, so every beta has them; a scheduler test is red on `0e7a43507c`. Earlier checks ended before the 120 s after which background work starts.
+
+Done when: files that Squeal does not start by itself do not count as waiting edits; a real edit still comes first.
+
+Repaired in `60ab20fddb` on 0e7a43507c: one list of what a run may start by itself, used by the start rule, the lane check and both cancel rules. With 7 manual files queued and 3 files left for the background, beta.32 cancelled that run at 120, 140, 160 and 181 s and saved nothing; the repair ran it once at 120.2 s and saved it at 120.5 s. The scheduler test is red on the sources of beta.31 and beta.32.
+
+## 575. Status says that queued files are not queued
+
+While the daemon runs, status and hooks read the queue from the store, and the queue is written there only when the daemon stops. After an edit they say "Squeal has not queued them" about manual files, and "nothing queued them" about files left for the background, though both are queued. After a restart the text is right. Found by @6524.26 beside row 574.
+
+Done when: status and hooks tell the queue as the running daemon has it.
