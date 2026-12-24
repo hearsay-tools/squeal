@@ -5785,6 +5785,15 @@ Found in the benchmark of beta.46, 2026-12-24, cell `size-l`: one worktree, 2,00
 
 Find the cause first: where the time goes between the edit and the saved result, step by step, on both sides, with 500 and 2,000 files.
 
+Cause (@6524.26, 2026-12-24, `5500db21b0`, one sandbox with 4 processors, 23 edits per leg, all verdicts right). Edit to verdict, median of the 15 benign edits: 2,000 files 3.47 s, stable 2.40; 500 files 2.60, stable 1.94. Edits read by 25 test files: 12.5 against 7.3 s with 2,000 files.
+
+1. Every edit keys all test files again (105 ms with 500 files, 390 with 2,000), and the check after a run does it once more (230 ms). The kept keys are found; the time goes into working out each file's installed packages again and into hashing every module and test file twice.
+2. A question (`status --wait`) that comes during a run starts the listing over: 0.6 to 0.9 s with 2,000 files, 7 of 23 edits there, 17 of 23 with 500.
+3. `status --wait` looks once a second on both sides, so a result is seen about 1 s after it is saved. No part of the gap.
+4. By reading, not proven: the hook write that begins a turn makes a revision write all rows twice (23 of 23 edits with 500 files). Goes to row 577's worker after 577.
+
+Decided, coordinator, 2026-12-24: A, keep the package answer per set of imports and a file's hash while its ledger record stands (keys stay byte for byte the same); B, a question during a run compares instead of starting over. In a trial of both, one leg: benign edits 2.22 s, saved result 1.10 s (stable 1.02), 25-file edits 7.8 s. Not measured apart. C, a cheaper look while `status --wait` waits (about 0.3 s, estimated), stays open for later.
+
 Done when: the typical edit in `size-l` is no slower than the stable's of the same day, with no wrong result.
 
 ## 601. Local test runners run at normal priority
