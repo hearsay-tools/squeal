@@ -425,6 +425,11 @@ impl WorktreeEngine {
         if let Some(edit) = self.kit.as_deref_mut().and_then(kit::KitTrace::pending) {
             edit.include(&mut self.invalidations);
         }
+        // An eager lane has started before this, and was noted then.
+        let eager = self.began.is_some() && !self.remote.prepared.is_empty();
+        if self.hosts.is_empty() && self.inventory.index.is_none() && !eager {
+            self.note_began();
+        }
         self.begin_scan();
         self.state = State::Discover;
         Ok(())

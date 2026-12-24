@@ -6,7 +6,7 @@ pub(super) struct PendingPass {
     pass: Pass,
     impact: Option<Impact>,
     lost: bool,
-    /// Only listings that a run read were looked at, for the first time.
+    /// Some listings were looked at for the first time, and nothing else.
     first: bool,
     preserve_index: bool,
     pub(super) environment_confirmed: bool,
@@ -304,10 +304,13 @@ impl WorktreeEngine {
         let pass =
             self.listing
                 .stage_attached(&mut self.ledger, &mut self.watch, batch, self.now, at)?;
-        let impact = self.inventory.index.as_ref().map_or_else(
-            || Ok(self.first_edit(&pass)),
-            |i| i.impact(&self.ledger, &pass).map(Some),
-        );
+        let impact = match &self.inventory.index {
+            Some(i) => i.impact(&self.ledger, &pass).map(Some),
+            None => {
+                let look = !pass.moved().is_empty() && self.first_look(&pass).unwrap_or(false);
+                Ok(self.first_edit(&pass, look))
+            }
+        };
         let mut impact = match impact {
             // Do not lose the byte-named revision or keep a partially invalidated
             // JS graph. A whole-host barrier subsumes every individual reader.
@@ -337,7 +340,7 @@ impl WorktreeEngine {
         // The list and the walks of this scan hold: it goes on to its keys.
         let first = self.state == State::Key
             && pass.first_seen()
-            && self.keying.awaits_reads(&self.ledger)
+            && self.keying.awaits_own_look(&self.ledger)
             && impact
                 .as_ref()
                 .is_some_and(|i| !i.patches && i.invalidations.is_empty());
@@ -353,10 +356,12 @@ impl WorktreeEngine {
         })
     }
     /// An edit during the first listing: no key names a reader yet, but the
-    /// hosts can be told. Anything else than new bytes starts them again.
-    fn first_edit(&self, pass: &Pass) -> Option<Impact> {
+    /// hosts can be told. Anything else than new bytes starts them again, but
+    /// not the first look at a directory.
+    fn first_edit(&self, pass: &Pass, look: bool) -> Option<Impact> {
         let rev = pass.revision();
-        if !pass.moved().is_empty() || !rev.touched().is_empty() || rev.changes().is_empty() {
+        let moved = !pass.moved().is_empty();
+        if moved != look || !rev.touched().is_empty() || !look && rev.changes().is_empty() {
             return None;
         }
         let invalidations = rev

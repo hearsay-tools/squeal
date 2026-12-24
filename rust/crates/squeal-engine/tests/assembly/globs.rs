@@ -7,6 +7,8 @@ use std::{collections::BTreeMap, path::Path};
 
 #[path = "globs/changes.rs"]
 mod changes;
+#[path = "globs/first_look.rs"]
+mod first_look;
 
 const GLOB: &str = "import.meta.glob('./parts/**/*.mjs',{eager:true,import:'default'})";
 const TESTS: usize = 6;

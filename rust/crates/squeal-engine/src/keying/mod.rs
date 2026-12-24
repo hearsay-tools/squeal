@@ -47,8 +47,8 @@ pub struct Keying {
     declared: BTreeSet<PathId>,
     extras: BTreeSet<PathId>,
     waiting: Option<u64>,
-    /// Every listing `waiting` asked for is one that only a run has read.
-    read_only: bool,
+    /// An environment or a walk names a listing that `waiting` asked for.
+    answered: bool,
     observed: Observed,
     names: names::Names,
     selection: policy::Selection,
@@ -112,10 +112,12 @@ impl Keying {
             .is_some_and(|reads| reads.paths.contains(&path))
     }
 
-    /// The first look at a directory that only a run has read says nothing
-    /// about a walk or a list of files made before it (032-525).
-    pub fn awaits_reads(&self, ledger: &Ledger) -> bool {
-        self.waiting == Some(ledger.epoch()) && self.read_only
+    /// The pass now due looks at some directories for the first time, and no
+    /// runner named one of them itself. That look says nothing about a walk or
+    /// a list of files made before it (032-525). A glob is a reason to ask for
+    /// the walks with it: see `globbing`.
+    pub fn awaits_own_look(&self, ledger: &Ledger) -> bool {
+        self.waiting == Some(ledger.epoch()) && !self.answered
     }
 
     /// Retire the last selection on host loss, policy replacement or failed reads.
@@ -154,7 +156,7 @@ impl Keying {
         )?;
         let mut extras = BTreeSet::new();
         let mut unobserved = false;
-        let mut read_only = true;
+        let mut answered = false;
         let declared = plan.policy.members(ledger)?;
         for input in plan.inputs(&self.names) {
             let name = self.names.text(input);
@@ -162,7 +164,7 @@ impl Keying {
                 // What a tree reaches is observed as long as it is there.
                 if !listing.followed(ledger, name) && listing.name(ledger, name)? {
                     unobserved = true;
-                    read_only &= !plan.named.contains(input);
+                    answered |= plan.answered.contains(input);
                 }
             } else if name != ".git" {
                 extras.insert(ledger.intern(name.as_bytes())?);
@@ -176,7 +178,7 @@ impl Keying {
             self.declared = declared;
             self.extras = extras;
             self.waiting = Some(ledger.epoch());
-            self.read_only = read_only;
+            self.answered = answered;
             return Ok(None);
         }
         self.waiting = None;

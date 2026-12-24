@@ -5,6 +5,7 @@ mod confirm;
 mod drive;
 mod edit;
 mod executable;
+mod first_look;
 mod gap;
 pub use gap::{FailedRunner, NoRunner, Withheld};
 mod groups;
@@ -211,6 +212,8 @@ pub struct WorktreeEngine {
     retry_at: u64,
     events: u64,
     restart: bool,
+    /// None if it could not be read, so nothing is known of it.
+    began: Option<first_look::Began>,
 }
 
 impl WorktreeEngine {
@@ -318,6 +321,7 @@ impl WorktreeEngine {
             retry_at: 0,
             events: 0,
             restart: false,
+            began: None,
         })
     }
     pub fn worktree(&self) -> &str {

@@ -144,6 +144,9 @@ impl WorktreeEngine {
         self.remote.initial = true;
         let (handle, eager) = create_daemon_remote_deferred(options).map_err(io::Error::other)?;
         self.remote.handle = handle.map(Arc::new);
+        if eager {
+            self.note_began();
+        }
         if let Some(handle) = &self.remote.handle {
             for (id, spec) in self.config.hosts.iter().enumerate() {
                 if (matches!(spec, Spec::Js(..))
