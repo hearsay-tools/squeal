@@ -60,9 +60,12 @@ pub(super) fn open(path: &Path, create: bool, timeout: Duration) -> Result<Conne
     db.busy_timeout(timeout)?;
     Ok(db)
 }
+/// The exclusive mode, which keeps the lock past a commit, comes second: in that
+/// mode a `BEGIN` that waits keeps its shared lock, and two of them each wait for
+/// the other's until both give up (032-596).
 pub(crate) fn lock(path: &Path, create: bool, wait: Duration) -> Result<Connection> {
     let db = open(path, create, wait)?;
-    db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE")?;
+    db.execute_batch("BEGIN EXCLUSIVE; PRAGMA locking_mode=EXCLUSIVE")?;
     Ok(db)
 }
 pub(super) fn free(repo: &Repo) -> Result<bool> {
@@ -214,6 +217,30 @@ pub(super) fn busy(error: &(dyn std::error::Error + 'static)) -> bool {
         .downcast_ref::<rusqlite::Error>()
         .and_then(|e| e.sqlite_error_code())
         == Some(rusqlite::ErrorCode::DatabaseBusy)
+}
+
+/// 032-596, with 032-542's use of the lock: it outlives a commit.
+#[cfg(test)]
+#[test]
+fn everyone_who_waits_for_a_lock_gets_it_and_a_commit_keeps_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("mark.lock");
+    let held = std::sync::Mutex::new(());
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for _ in 0..25 {
+                    let db = lock(&path, true, Duration::from_secs(20)).unwrap();
+                    let alone = held.try_lock().expect("two holders");
+                    db.execute_batch("CREATE TABLE IF NOT EXISTS t(v); COMMIT")
+                        .unwrap();
+                    let next = lock(&path, true, Duration::ZERO);
+                    assert!(busy(next.unwrap_err().as_ref()));
+                    drop(alone);
+                }
+            });
+        }
+    });
 }
 
 #[cfg(test)]
