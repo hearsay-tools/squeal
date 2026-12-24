@@ -18,6 +18,7 @@ import {
   diagnose,
   type FixtureRepo,
   ping,
+  SLOW,
   type SpawnedProcess,
   spawnCli,
   stopProcess,
@@ -40,10 +41,13 @@ export function stepDownKit(suite: DaemonSuite) {
   const spawned: SpawnedProcess[] = [];
   /** Sockets of detached daemons a hook spawned, stopped over their socket. */
   const sockets: string[] = [];
+  // Each stop waits for a daemon's end, SIGKILL only after 60 s. One that has just begun to serve
+  // ends once its runner host has loaded: 6 s at 0.4 CPU, past the 10 s hook default at 0.2 (row
+  // 032-558), as in `daemonSuite`.
   afterEach(async () => {
     for (const socketPath of sockets.splice(0)) await stopDetached(socketPath);
     for (const process of spawned.splice(0)) await stopProcess(process);
-  });
+  }, SLOW.timeout);
 
   /** Under `node_modules/.cache`, so a CLI there resolves `vitest` and `chokidar`. */
   function cacheDir(): string {
