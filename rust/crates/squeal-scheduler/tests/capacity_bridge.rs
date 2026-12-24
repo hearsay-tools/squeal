@@ -11,6 +11,8 @@ use squeal_scheduler::*;
 mod agent;
 #[path = "capacity_bridge/analysis.rs"]
 mod analysis;
+#[path = "capacity_bridge/answers.rs"]
+mod answers;
 #[path = "capacity_bridge/expiry.rs"]
 mod expiry;
 #[path = "capacity_bridge/fallback.rs"]

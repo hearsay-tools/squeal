@@ -69,7 +69,10 @@ struct RootState {
     gate: Option<host::Gate>,
     /// Why the root's pool cannot be used now.
     trouble: Option<Arc<str>>,
+    /// Told of each answer to the planner.
+    alarm: Option<Alarm>,
 }
+type Alarm = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Default)]
 pub(super) struct Bridge {
@@ -137,6 +140,22 @@ impl Bridge {
                 Prepared::Fresh
             }
         }
+    }
+
+    pub(super) fn on_answer(&mut self, owner: u64, alarm: Alarm) {
+        if let Some(root) = self.roots.get_mut(&owner) {
+            root.alarm = Some(alarm);
+        }
+    }
+
+    /// Whom to tell that `generation` was answered: only a planner waits
+    /// between its steps. A return or a lint part asks from its own thread.
+    fn alarm(&self, owner: u64, generation: u64) -> Option<Alarm> {
+        let root = self.roots.get(&owner)?;
+        let asked = |w: &&Wanted| w.generation == generation;
+        (root.wanted.iter().find(asked)?.flight == 0)
+            .then(|| root.alarm.clone())
+            .flatten()
     }
 
     fn live(&self, owner: u64) -> bool {

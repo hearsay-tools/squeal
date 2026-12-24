@@ -114,3 +114,44 @@ fn a_first_stop_whose_every_read_moves_ends_in_time_and_opens_nothing() {
     assert!(id.is_none());
     assert_eq!(c.turn("main").unwrap().0.holds, 1);
 }
+
+/// Each run starts with the pool's answer. The owner looked for it every 25 ms.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn the_pools_answer_starts_each_run() {
+    const RUNS: u64 = 4;
+    let c = Case::configure(
+        Harness::Codex,
+        r#""baseline":{"onStart":"lookup-then-run-missing"},"runner":{"tierSize":1}"#,
+        RED,
+        |s| {
+            for i in 1..RUNS {
+                let text = format!("{RED}//{i}");
+                fs::write(s.root.join(format!("{i}.test.mjs")), text).unwrap();
+            }
+        },
+    );
+    let h = c.handle();
+    wait(|| {
+        h.last()
+            .is_ok_and(|o| o.notifications >= RUNS && !o.running && !o.pending)
+    });
+    assert!(h.answers() >= RUNS, "{}", h.answers());
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_answer_that_starts_nothing_writes_and_publishes_nothing() {
+    let c = Case::new(Harness::Codex, REQUIRED, RED);
+    c.wait_code();
+    let h = c.handle();
+    let before = h.fresh(end()).unwrap();
+    let writes = || [0, 1, 2].map(|i| c.f.service.writers[i].stats().submitted);
+    let (submitted, answers) = (writes(), h.answers());
+    for n in 1..=20 {
+        h.answered();
+        wait(|| h.answers() == answers + n);
+    }
+    assert!(h.confirm(&before, end()).unwrap());
+    assert_eq!(writes(), submitted);
+}

@@ -71,6 +71,14 @@ the root's mark is not held past the incarnation; the clone's own
 
 ## Answers
 
+- **The owner is told** (032-556). `Admission::on_answer` runs on the agent's
+  thread after each installed answer to the planner, outside the mutex, never
+  for a stale one, a return or a lint part. The daemon's alarm ends the
+  owner's wait between two steps (`registration/handle/mailbox.rs`), with at
+  most one in its mailbox. Looking every 25 ms put
+  25 to 60 ms between a result and the next run, in which hooks met an engine
+  that was about to change. The 25 ms look stays, for clone room and for an
+  answer that got lost. The turn after an answer writes nothing by itself.
 - **Pending** (no answer yet) is not a refusal. `Grant { wait: true }`:
   the planner starts nothing on that ask and retries at 25 ms. No slow
   file passes it either: a requested one needs no grant, so it would run

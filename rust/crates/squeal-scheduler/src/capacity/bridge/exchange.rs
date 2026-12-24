@@ -4,7 +4,7 @@
 
 use super::super::{Admission, State, host::Gate};
 use super::{Answer, Limits, Notice, Prepared, Purpose, Reply, Root, Stage, Stats};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 /// The host agent's handle. Not cloneable: one agent per clone.
@@ -118,11 +118,10 @@ impl Exchange {
         let Some(bridge) = state.bridge.as_mut() else {
             return Reply::Stale;
         };
-        if bridge.install(root.0, generation, token, grant) {
-            Reply::Installed
-        } else {
-            Reply::Stale
+        if !bridge.install(root.0, generation, token, grant) {
+            return Reply::Stale;
         }
+        tell(state, root, generation)
     }
 
     /// The agent's look for `generation` took nothing. `Stale`: the demand
@@ -148,7 +147,7 @@ impl Exchange {
             r.failed = true;
             bridge.stats.failures += 1;
         }
-        Reply::Installed
+        tell(state, root, generation)
     }
 
     /// What the last look of `root` read, for a wait's status, and why its
@@ -235,6 +234,16 @@ impl Exchange {
             .as_ref()
             .map_or_else(Stats::default, |b| b.stats)
     }
+}
+
+/// An answer is in place: let go of the lock, then wake who asked.
+fn tell(state: MutexGuard<'_, State>, root: Root, generation: u64) -> Reply {
+    let alarm = (state.bridge.as_ref()).and_then(|b| b.alarm(root.0, generation));
+    drop(state);
+    if let Some(alarm) = alarm {
+        alarm();
+    }
+    Reply::Installed
 }
 
 /// The submitter's side of the agent's thread (032-389): states a root's
