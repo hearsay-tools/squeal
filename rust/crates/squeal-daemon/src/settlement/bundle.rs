@@ -43,6 +43,9 @@ pub struct Bundle {
     pub(super) unmarked_end: bool,
     pub(super) child: Option<Box<ChildStop>>,
     pub(super) cleanup: Option<Cleanup>,
+    /// News of a hook in the middle of a turn. A Stop does not wait for its
+    /// vote and tells the message again (032-569).
+    pub(crate) yields: bool,
 }
 
 impl Bundle {
@@ -58,6 +61,7 @@ impl Bundle {
             unmarked_end: false,
             child: None,
             cleanup: None,
+            yields: false,
         }
     }
     /// Only the driver that decided departure can attach it to a held answer.

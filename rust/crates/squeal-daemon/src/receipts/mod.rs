@@ -25,7 +25,7 @@ use rusqlite::Transaction;
 use squeal_hooks::{Generation, Hook, MAX_WAIT_MS};
 use squeal_store::{StoreKind, layout};
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak, atomic::AtomicBool};
 use std::time::{Duration, Instant};
 
 pub const MAX_CONSUMERS: usize = 256;
@@ -71,6 +71,8 @@ struct Slot<E, P> {
     waits: Vec<waits::Wait<P>>,
     /// A report of this enrollment was handed out, in any turn.
     offered: bool,
+    /// The accepted vote that a Stop may withdraw, while it is being written.
+    vote: Weak<AtomicBool>,
 }
 
 impl<E, P> Slot<E, P> {
@@ -89,6 +91,7 @@ impl<E, P> Slot<E, P> {
             report: None,
             waits: vec![],
             offered: false,
+            vote: Weak::new(),
         }
     }
 }
@@ -200,6 +203,7 @@ impl<E, P> Authority<E, P> {
             report: None,
             waits: vec![],
             offered: false,
+            vote: Weak::new(),
         };
         let next = fresh.pin.clone();
         let _old = self.with_slot(pin, |slot| {

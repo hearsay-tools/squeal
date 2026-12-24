@@ -33,7 +33,7 @@ use crate::{
 };
 pub(super) use drive::drive;
 use fence::{EventFence, LiveFence};
-use squeal_hooks::{Action, Harness, Hook};
+use squeal_hooks::{Action, Event, Harness, Hook};
 use squeal_store::StoreKind;
 use squeal_worktree::WorktreeEnv;
 use std::sync::Arc;
@@ -180,6 +180,21 @@ fn resolve(
         .map_err(refusal)
 }
 
+/// A Stop. No later hook of the turn can tell what it leaves out.
+fn tells_last(hook: &Hook) -> bool {
+    let (Action::Prepare(p) | Action::PrepareHanded(p) | Action::PrepareKept(p)) = &hook.action
+    else {
+        return false;
+    };
+    matches!(
+        p.event,
+        Event::Stop { guarded: false, .. }
+            | Event::StopSlow { guarded: false }
+            | Event::SubagentStop { .. }
+            | Event::Settle
+    )
+}
+
 /// Resolve the requester, never the token owner. Both admission paths call
 /// this under lifecycle exclusion. Besides unpaired Prepare, only the live
 /// engine can receive controls for a wait on an absent registration.
@@ -278,7 +293,14 @@ impl Service {
             hook.agent.as_str().ok_or(Refusal::Invalid)?,
         )
         .map_err(|_| Refusal::Invalid)?;
-        let (pins, changes) = self.live_pins(&engine, &key, hook, prior, end)?;
+        let mut found = self.live_pins(&engine, &key, hook, prior, end)?;
+        if tells_last(hook)
+            && let Some((_, pin)) = &found.0
+            && engine.book.withdraw_vote(pin)
+        {
+            found = self.live_pins(&engine, &key, hook, prior, end)?;
+        }
+        let (pins, changes) = found;
         let env =
             hook_registration::environment(&self.scratch, &engine.settings, engine.handle.temp())?;
         let source = Active::Engine(engine.clone());

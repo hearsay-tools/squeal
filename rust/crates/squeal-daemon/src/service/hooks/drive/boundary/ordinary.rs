@@ -173,12 +173,12 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
         .needs_policy()
         .then(|| wait_ms(guard.external().policy()))
         .transpose()?;
-    let prepared = delta.prepared;
+    let mut prepared = delta.prepared;
     let answer = step.answer(prepared.text, wait);
     let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     let generation = c.generation().clone();
     if prepared.vote {
-        time_to_vote(ctx)?;
+        time_to_vote(ctx, &mut prepared.bundle)?;
         lease.offer(ctx, prepared.bundle, |report| {
             response(generation, Some(report), answer, prepared.pi)
         })

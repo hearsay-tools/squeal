@@ -245,9 +245,16 @@ repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
   reseeding. Before reuse, close the receipt gate and fence all three shared
   FIFOs in addition to the owner's retirement. No replay. No cross-store
   atomicity.
-* An accepted vote moves `ctx.deadline` to 5 s after its arrival, for its write
-  and for the end of a child. The hook may be gone by then. Until the write
-  answers, the next hook of that consumer gets `Busy` and says nothing.
+* An accepted vote moves `ctx.deadline` to 2.5 s after its arrival, for its
+  write and for the end of a child. The hook may be gone by then. Until the
+  write answers, the next hook of that consumer gets `Busy`: its preflight asks
+  again, and it can end without a word. A Stop does not wait. No later hook may
+  come to tell what the vote's message left out. So it withdraws the vote of a
+  hook in the middle of a turn (`Bundle::yields`), unless its write has begun,
+  and tells that message again. The vote of a Stop stays: the slow Stop of the
+  same turn would tell the same twice. A refusal of a tool waits: it must write
+  to the same store before it can refuse. Each vote that waits holds one of the
+  eight requests that the socket serves at a time, those of all sessions.
 * A hook's deadline never stops the service (032-545). A lifecycle write still
   queued then is withdrawn: nothing is stored and the next hook registers.
   One that has begun keeps its exclusion until it answers, and a committed

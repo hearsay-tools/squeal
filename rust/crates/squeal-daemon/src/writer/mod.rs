@@ -295,6 +295,25 @@ impl<T> Ticket<T> {
         }
     }
 
+    /// `settle`, for a caller whose deadline another thread can bring forward.
+    pub(crate) fn settle_unless(
+        self,
+        over: &AtomicBool,
+        deadline: Instant,
+    ) -> Option<Completion<T>> {
+        const LOOK: Duration = Duration::from_millis(5);
+        while !over.load(Ordering::Acquire) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.0.recv_timeout(left.min(LOOK)) {
+                Ok(value) => return Some(value),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Some(Self::lost()),
+                Err(_) if left.is_zero() => break,
+                Err(_) => (),
+            }
+        }
+        self.settle(Instant::now())
+    }
+
     fn lost() -> Completion<T> {
         Completion::Ambiguous(io::Error::other("writer reply lost"))
     }

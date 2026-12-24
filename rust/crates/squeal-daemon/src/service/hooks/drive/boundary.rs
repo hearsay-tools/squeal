@@ -71,10 +71,10 @@ impl Step<'_> {
         let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
         let presentation = hook_read::Presentation::new(ctx.env).map_err(unavailable)?;
         let display = presentation.display(&self.prepare().command);
-        let (prepared, wait) = self.present(ctx, c, &display, saved)?;
+        let (mut prepared, wait) = self.present(ctx, c, &display, saved)?;
         let answer = self.answer(prepared.text, wait);
         let generation = c.generation().clone();
-        time_to_vote(ctx)?;
+        time_to_vote(ctx, &mut prepared.bundle)?;
         lease.offer(ctx, prepared.bundle, |report| match prior {
             Some(prior) => Reply::Renewed {
                 prior,

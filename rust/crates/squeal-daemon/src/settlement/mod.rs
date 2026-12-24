@@ -60,9 +60,13 @@ pub struct Settled {
 }
 
 fn await_result<T>(ticket: Ticket<T>, by: Instant) -> Result<T> {
+    stored(ticket.settle(by))
+}
+
+fn stored<T>(completion: Option<Completion<T>>) -> Result<T> {
     // A withdrawn write stored nothing either: its slot is free again and what
     // it would have paid stays owed to the next hook (032-545).
-    match ticket.settle(by) {
+    match completion {
         Some(Completion::Committed(value)) => Ok(value),
         Some(Completion::RolledBack { .. }) => Err(Error::RolledBack),
         None => Err(Error::Expired),
@@ -105,7 +109,7 @@ impl<P> Authority<Held, P> {
             self.vote(pin, report, false)?;
             return Ok(None);
         }
-        let (submission, Held(bundle)) = self.accepted(pin, report, by)?;
+        let (submission, Held(bundle)) = self.accepted(pin, report, by, |held| held.0.yields)?;
         submission.settle(bundle, at, |_| Ok(true), false).map(Some)
     }
 
@@ -159,7 +163,7 @@ impl<P> Submission<'_, Held, P> {
                 move |tx| bundle.commit(tx, at),
             )
             .map_err(Error::from)
-            .and_then(|t| await_result(t, self.deadline()));
+            .and_then(|t| self.answer(t));
         match main {
             Err(Error::Ambiguous) => {
                 if ordinary_live && !advance {
@@ -184,12 +188,14 @@ impl<P> Submission<'_, Held, P> {
             lint,
         })
     }
+    fn answer<T>(&self, ticket: Ticket<T>) -> Result<T> {
+        stored(ticket.settle_unless(self.withdrawn(), self.deadline()))
+    }
+
     fn ack(&self, patch: Option<surfaces::Patch>) -> Result<Option<Result<bool>>> {
         let Some(patch) = patch else { return Ok(None) };
         let ticket = self.side(patch);
-        let result = ticket
-            .map_err(Error::from)
-            .and_then(|t| await_result(t, self.deadline()));
+        let result = ticket.map_err(Error::from).and_then(|t| self.answer(t));
         if result == Err(Error::Ambiguous) {
             return Err(Error::Ambiguous);
         }

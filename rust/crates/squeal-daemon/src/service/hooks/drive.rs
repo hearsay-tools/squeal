@@ -22,9 +22,10 @@ use std::time::{Duration, Instant};
 pub(crate) use step::Parked;
 pub(in crate::service) use step::*;
 
-/// How long a vote may wait for the store after its hook has ended. It waited
-/// up to 1.3 s beside a long write (032-569).
-const VOTE_STORED: Duration = Duration::from_secs(5);
+/// How long a vote may wait for the store, also after its hook has ended. It
+/// waited up to 1.3 s beside a long write. Each one that waits holds one of the
+/// clone's eight request slots (032-569).
+const VOTE_STORED: Duration = Duration::from_millis(2500);
 
 fn pin<'a>(ctx: &'a Live<'_>) -> Result<&'a receipts::Pin> {
     Ok(&ctx.pins.as_ref().ok_or(Refusal::Conflict)?.1)

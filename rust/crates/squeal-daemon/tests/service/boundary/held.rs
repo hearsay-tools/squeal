@@ -355,16 +355,16 @@ fn vote_behind(hold: Duration) -> (Fixture, String, bool) {
 }
 
 #[test]
-fn a_vote_behind_a_write_of_3_s_counts() {
-    let (f, _, counts) = vote_behind(Duration::from_secs(3));
+fn a_vote_behind_a_write_of_2_s_counts() {
+    let (f, _, counts) = vote_behind(Duration::from_secs(2));
     assert!(counts);
     assert_eq!(owed(&f, "main"), None);
 }
 
 /// Longer than a vote waits: the session is not muted, the news is owed.
 #[test]
-fn a_vote_behind_a_write_of_6_s_is_withdrawn_and_its_news_told_again() {
-    let (f, id, counts) = vote_behind(Duration::from_secs(6));
+fn a_vote_behind_a_write_of_4_s_is_withdrawn_and_its_news_told_again() {
+    let (f, id, counts) = vote_behind(Duration::from_secs(4));
     assert!(!counts);
     assert_eq!(owed(&f, "main"), Some(false));
     told_once(&f, &id);

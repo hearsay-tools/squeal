@@ -132,10 +132,12 @@ const VOTE_SENT: Duration = Duration::from_millis(200);
 
 /// For news that a next hook can tell: a message without its vote is told
 /// again, and a fix after it is not (032-569). Not for a Stop or a refusal.
-pub(super) fn time_to_vote(ctx: &Live<'_>) -> Result<()> {
+/// A Stop does not wait for the vote of such news either.
+pub(super) fn time_to_vote(ctx: &Live<'_>, bundle: &mut Bundle) -> Result<()> {
     if ctx.deadline.saturating_duration_since(Instant::now()) < VOTE_SENT {
         return Err(Refusal::Unavailable);
     }
+    bundle.yields = true;
     Ok(())
 }
 
