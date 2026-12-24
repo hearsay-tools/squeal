@@ -36,6 +36,11 @@ use std::{
 
 const CONSUMER_EXPIRY: Duration = Duration::from_secs(3);
 const QUIET_AFTER: Duration = Duration::from_secs(120);
+/// Until it is ready the daemon waits this long for a store that another
+/// process holds, as stable does (001-161). A start that gives up leaves
+/// Squeal off until the next hook, and recording a large run was seen to hold
+/// the lock for a minute.
+const STORE_WAIT: Duration = Duration::from_secs(120);
 const TICK: Duration = Duration::from_millis(25);
 
 struct Service {
@@ -424,7 +429,16 @@ fn serve_layout(
     let server = Server::bind(&scratch, guard.lifetime_file(), desk.clone())?;
     after_bind();
     let temp = temp::prepare(&scratch, anchor)?;
-    let writers = Writers::open(&scratch)?;
+    let end = Instant::now() + STORE_WAIT;
+    let starting = || server.lifecycle() == Lifecycle::Starting && !server.finished();
+    let writers = match Writers::open_while(&scratch, || starting() && Instant::now() < end) {
+        // Stopped while it waited.
+        Err(_) if !starting() => {
+            server.close()?;
+            return fs::remove_dir(&temp);
+        }
+        opened => opened?,
+    };
     let service = Service::new(
         &scratch,
         server.incarnation(),

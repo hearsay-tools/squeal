@@ -102,7 +102,7 @@ fn a_hook_in_a_new_clone_at_the_path_starts_its_daemon() {
     let (r, old) = served();
     deleted(&r);
     cloned(&r);
-    r.session_start();
+    r.hook("SessionStart");
     assert_ne!(owner(&r), old.name);
     passes(&r);
 }
