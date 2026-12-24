@@ -5818,6 +5818,8 @@ A throwaway build without 1 and 2 saves 7.5 files a second. Agreed: repair 1 and
 
 Done when: with no edits, waiting node:test files run side by side as far as the pool grants, two worktrees together never start more than the pool allows, and an edit has its result as soon as before.
 
+Waiting of tool hooks during the first catch-up (@6524.25, 2026-12-24, 2,000 node:test files, two rounds, one sandbox whose speed changes by up to 2): row 602 alone ends 5.3 to 5.6 test files a second (row 601: 1.7 to 1.9), but one of six edits was told only after 6.3 s in both rounds (row 601: 1.8 s at most). Together with both parts of row 600 it is 4.0 to 4.4 files a second and 2.2 s. **Row 602 goes out only together with row 600 or after it.** The engine takes a question within 80 ms; the time goes into the answer, which needs a finished listing, and every ended run begins the next one. With 500 files no question was given up in any build, and with a Vitest project of 2,000 files 601 and 602 do not differ.
+
 ## 603. No test runs when node_modules is a link out of the worktree
 
 Found by @6524.25, 2026-12-24. In a project of 20 test files whose `node_modules` is a link to a folder outside the worktree, the stable tests all 20 within 14 s. Beta.59 tests none, also not after 75 s: it starts its runner again and again, and the status says only "still starting". The log names the cause, "install path escapes worktree" (`squeal-engine/src/install/root.rs`). Worktrees that share the main checkout's packages are set up this way, so all betas have a fault here that stops normal use.
