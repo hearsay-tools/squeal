@@ -444,6 +444,7 @@ impl Writers {
                         store,
                         db: Some(db),
                         queue: &queue,
+                        rested: None,
                     })
                 })?;
             owners.0.push(Owner {
