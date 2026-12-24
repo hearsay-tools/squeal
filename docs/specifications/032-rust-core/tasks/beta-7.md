@@ -6041,3 +6041,11 @@ Done when: after a rest of the runners the engine proves that the installed pack
 Found in row 616. An edit that reaches one test still writes 7,640 rows and 29 to 38 MB at 2,471 test files: the revision number in the row of each test file, which a trigger counts twice more. As in beta.56.
 
 Done when: the rows a narrow edit writes grow with the tests it reaches and not with the repository, or the reason they cannot is written down.
+
+## 620. With a remote runner every edit rewrites every key
+
+Found by @6524.27 while on row 618 (2026-12-24), read in the code: the check that allows a narrow answer (`can_confirm_refresh`) accepts only runners on this machine. With a live remote runner every ordinary edit therefore withdraws and writes every key again, also without any pause. A repository that runs its tests on a remote machine, as in the Cezar checks, pays the cost of row 616 at each edit.
+
+An edit says nothing new about the remote machine, and what it can change is on the local disk, so the same facts can carry the narrow answer. The remote Node, platform and install are reported again at the next listing or start; another answer must replace every key before a result of that run is saved, also with row 594, which saves a remote run without a new listing. Python on a remote machine and containers stay as they are.
+
+Done when: with a live remote runner one ordinary edit withdraws only the keys it reaches; another remote Node or install, a reconnect in the middle of a run and a changed set of sent files still withdraw all, each with a test that fails without its check; the time from the edit to its result and of the next hooks is measured before and after at 2,471 files.
