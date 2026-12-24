@@ -427,13 +427,31 @@ fn serve(repo: &Repo, s: &Scratch, owner: &Pong, ours: &mut bool, end: Instant) 
     }
 }
 
-/// The registration under which a daemon serves this root now, if any.
-/// Asked under the mark lock, so for less than its other users wait for it.
+/// The registration under which a daemon serves this root now. `None` is
+/// proof: no owner answers here, it is not ready, or its inventory has no
+/// active row of this root. Any other answer is asked again, and is an error
+/// at the end. Asked under the mark lock, so for less than its other users
+/// wait for it.
 pub(super) fn registered(repo: &Repo) -> Result<Option<String>> {
-    let s = Scratch::open_live(&repo.root)?;
+    let s = match Scratch::open_live(&repo.root) {
+        Err(_) if !held(repo)? => return Ok(None),
+        s => s?,
+    };
     let end = Instant::now() + SOCKET / 2;
-    let owner = socket::ping(&s, end)?;
-    let stats = ask(&s, &owner, &Request::Stats, end)?
+    loop {
+        match registered_once(repo, &s, end) {
+            Err(e) if e.downcast_ref::<io::Error>().is_some_and(absent) => return Ok(None),
+            Err(_) if Instant::now() + POLL < end => thread::sleep(POLL),
+            answer => return answer,
+        }
+    }
+}
+fn registered_once(repo: &Repo, s: &Scratch, end: Instant) -> Result<Option<String>> {
+    let owner = socket::ping(s, end)?;
+    if owner.lifecycle != Lifecycle::Ready {
+        return Ok(None);
+    }
+    let stats = ask(s, &owner, &Request::Stats, end)?
         .map_err(|why| refused("daemon refused request", why))?;
     match launch::target_state(&stats, &owner.incarnation, &repo.id)? {
         Target::Settled(Registration::Active(id)) => Ok(Some(id)),

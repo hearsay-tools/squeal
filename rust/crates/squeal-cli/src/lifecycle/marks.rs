@@ -1,4 +1,4 @@
-use super::{Io, Repo, Result, SOCKET, command, native, now, stat, store};
+use super::{Io, POLL, Repo, Result, SOCKET, command, native, now, stat, store};
 use squeal_daemon::{hook_presence, launch::ServerGuard, scratch::Scratch, writer::Writers};
 use squeal_json::{Value, object};
 use squeal_presence::host::{HarnessProcess, harness_gone, pid_namespace};
@@ -106,7 +106,9 @@ pub(super) fn served(repo: &Repo, registration: &str) -> Result<()> {
 }
 /// Whether the stop holds until a start. `None`: a daemon that came after its
 /// target serves this root. A plain mark is void then. `--until-start` gives
-/// way only to a start (`served`), never to a hook.
+/// way only to a start (`served`), never to a hook. While nobody can say
+/// whether such a daemon serves, the lock is freed and the question put again.
+/// Without an answer there is no mark: it could block the hooks of a start.
 pub(super) fn leave(
     repo: &Repo,
     tree: Option<String>,
@@ -125,16 +127,31 @@ pub(super) fn leave(
     if until && let Value::Object(o) = &mut mark {
         o.insert("untilStart", true);
     }
-    let mut lost = false;
-    let held = edit(repo, Some(mark), |db| {
-        let Some(id) = native::registered(repo).ok().flatten() else {
-            return Ok(true);
-        };
-        lost = true;
-        let start = db.query_row("SELECT v FROM served", [], |r| r.get::<_, String>(0));
-        Ok(until && start.ok() != Some(id))
-    })?;
-    Ok((!lost).then_some(held))
+    let end = Instant::now() + SOCKET * 2;
+    loop {
+        let mut lost = false;
+        let mut unknown = None;
+        let held = edit(repo, Some(mark.clone()), |db| {
+            let id = match native::registered(repo) {
+                Ok(Some(id)) => id,
+                Ok(None) => return Ok(true),
+                Err(e) => {
+                    unknown = Some(e);
+                    return Ok(false);
+                }
+            };
+            lost = true;
+            let start = db.query_row("SELECT v FROM served", [], |r| r.get::<_, String>(0));
+            Ok(until && start.ok() != Some(id))
+        })?;
+        match unknown {
+            None => return Ok((!lost).then_some(held)),
+            Some(e) if Instant::now() >= end => {
+                return Err(format!("cannot tell whether a new daemon serves here: {e}").into());
+            }
+            Some(_) => std::thread::sleep(POLL),
+        }
+    }
 }
 
 pub(super) fn clear(repo: &Repo, io: &mut Io<'_>) -> Result<()> {
