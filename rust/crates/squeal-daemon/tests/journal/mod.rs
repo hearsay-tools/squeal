@@ -46,6 +46,8 @@ mod handover;
 
 mod refined;
 
+mod rested;
+
 mod revision;
 
 mod serving;
