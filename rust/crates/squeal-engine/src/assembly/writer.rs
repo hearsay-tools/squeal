@@ -66,6 +66,7 @@ impl WorktreeEngine {
             || !self.hosts.iter().all(Host::healthy)
             || !index.fresh(&self.ledger)
             || self.tentative_inventory()
+            || self.inventory.partial
             || self.restart
             || self.held()
             || batch.lost
@@ -414,6 +415,7 @@ impl WorktreeEngine {
             self.note_remote_edit(rev);
             let changes = || rev.changes().iter().map(|c| c.path);
             self.changed.extend(changes());
+            self.first.note_edit();
             self.earlier.note(self.ledger.head().is_none(), changes());
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;

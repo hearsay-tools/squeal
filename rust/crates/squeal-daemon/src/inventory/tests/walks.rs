@@ -38,6 +38,7 @@ pub(super) fn view(worktree: &str, key: &str, target: &str) -> Inventory {
     };
     Inventory {
         tentative: false,
+        partial: false,
         worktree: worktree.into(),
         revision: 42,
         at: 777,

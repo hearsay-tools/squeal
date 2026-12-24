@@ -122,6 +122,7 @@ impl Journal {
                 let (shared, root) = (inventory.clone(), id.clone());
                 let applied = self.stamp;
                 let revision = engine.ledger().number();
+                let partial = engine.partial_inventory();
                 let last = Arc::new(move |tx: &Transaction<'_>, verified, end: Instant| {
                     let (removed, mut dirty) = inventory.replace_tracked(tx)?;
                     let growth = shared::publish(tx, &id, &delta, Some(applied))?;
@@ -131,9 +132,13 @@ impl Journal {
                         dirty.extend(inherited.keys().cloned());
                         results::reclassify_files(tx, &id, &removed, &dirty)?;
                         dirty.extend(removed);
-                        Effect::Files {
-                            dirty,
-                            inventory: Some(revision),
+                        if partial {
+                            Effect::Verified
+                        } else {
+                            Effect::Files {
+                                dirty,
+                                inventory: Some(revision),
+                            }
                         }
                     } else {
                         results::reclassify(tx, &id, &removed)?;
@@ -141,7 +146,11 @@ impl Journal {
                     };
                     let cursor = ledger::replace_exact(tx, &exact)?;
                     // Row 032-448: the same transaction lists this checked revision.
-                    ledger::refined::applied(tx, &cursor)?;
+                    if partial {
+                        ledger::refined::pending(tx, &cursor)?;
+                    } else {
+                        ledger::refined::applied(tx, &cursor)?;
+                    }
                     let sweep = inventory.sweep(tx)?;
                     Ok((
                         Commit {

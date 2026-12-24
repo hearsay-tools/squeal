@@ -34,7 +34,9 @@ with db:
                    (worktree, str(root), str(root / '.git')))
     if mode == 'old':
         db.execute('PRAGMA user_version=0')
-    if mode in ('full', 'one', 'listed'):
+    if mode == 'part':
+        db.execute("INSERT INTO meta VALUES ('refined.' || ?, '3')", (worktree,))
+    if mode in ('full', 'one', 'part', 'listed'):
         db.execute("INSERT INTO revisions VALUES (?,4,1,NULL,0,'watch','[]')", (worktree,))
         file('unit/a.ts')
         state('', 'unit/a.ts', 'pass')

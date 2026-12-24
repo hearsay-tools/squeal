@@ -62,6 +62,7 @@ impl WorktreeEngine {
             .min(self.gap_wake()))
     }
     fn retry_discovery(&mut self) -> u64 {
+        self.close_first();
         self.keying.invalidate();
         self.stands = None;
         self.scan = Scan::default();
@@ -308,6 +309,9 @@ impl WorktreeEngine {
                                 }
                             }
                             self.remote.listing = None;
+                            if !self.scanned_first() {
+                                return Ok(now);
+                            }
                             self.invalidations.clear();
                             self.state = State::Fence;
                         }
@@ -348,7 +352,12 @@ impl WorktreeEngine {
                 self.complete(at)?;
             }
             State::Ready | State::Quiet => {
-                return self.schedule(wake, grant, at, sample);
+                let wake = self.schedule(wake, grant, at, sample)?;
+                if self.inventory.partial && self.flights.is_empty() {
+                    self.close_first();
+                    return Ok(now);
+                }
+                return Ok(wake);
             }
         }
         Ok(now)
@@ -418,6 +427,7 @@ impl WorktreeEngine {
             if self.flights.iter().any(|f| f.active() && f.owned.is_none()) {
                 return Ok(());
             }
+            self.close_first();
             self.retire_hosts()?;
             self.invalidations.clear();
             self.restart = false;
@@ -431,6 +441,7 @@ impl WorktreeEngine {
             self.note_began();
         }
         self.begin_scan();
+        self.begin_first();
         self.state = State::Discover;
         Ok(())
     }
