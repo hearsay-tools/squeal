@@ -185,6 +185,7 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
     } else {
         let reply = || response(generation.clone(), None, answer.clone(), prepared.pi);
         let check = move |tx: &rusqlite::Transaction<'_>| guard.revalidate(tx);
+        let begins = prepared.bundle.beginning();
         let settled = lease
             .ordinary()
             .silent(ctx, prepared.bundle, check, reply());
@@ -192,6 +193,16 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
             // The engine published since this read. Nothing was to be told and
             // nothing counts as told: the next hook reads again.
             ctx.recheck()?;
+            // But the agent works again. Say so, or the session stays idle and
+            // the waiter of the ended turn still speaks for it.
+            if let Some(turn) = begins {
+                let stored = reserve(ctx)
+                    .and_then(|lease| lease.ordinary().silent(ctx, turn, |_| Ok(true), reply()));
+                match stored {
+                    Err(Refusal::Conflict) => {}
+                    other => return other,
+                }
+            }
             return Ok(reply());
         }
         settled

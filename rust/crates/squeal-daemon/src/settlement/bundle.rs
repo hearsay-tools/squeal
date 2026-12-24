@@ -159,6 +159,20 @@ impl Bundle {
         }
         Ok(self)
     }
+    /// Only that this hook begins a turn, without its results. Compares the
+    /// same ended turn, so a Stop or a wake that came between them wins.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn beginning(&self) -> Option<Self> {
+        let turn = self.turn.clone().filter(|_| self.advance)?;
+        let leaving = |p: &&Patch| p.retained().1 == Slot::Leaving;
+        Some(Self {
+            patches: self.patches.iter().filter(leaving).cloned().collect(),
+            contact: Contact::Seen,
+            advance: true,
+            turn: Some(turn),
+            ..Self::new(&self.consumer)
+        })
+    }
     pub(super) fn validate(&self, pin: &Pin, root: &str, silent: bool) -> Result<()> {
         let c = &self.consumer;
         if !matches(pin, root, c) || (silent && self.contact == Contact::Delivered) {

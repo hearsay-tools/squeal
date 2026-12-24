@@ -250,3 +250,37 @@ fn stop(f: &Fixture, t: &Tree) -> Option<String> {
         _ => None,
     }
 }
+
+/// A tool call after a Stop, without a prompt between them, begins a turn. The hook that has
+/// nothing to tell says so in the store also when a publication came beside its read.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_hook_without_news_begins_its_turn_beside_a_publication() {
+    let (f, t) = start(peer_config());
+    all(&f, &t, &[B], false, "listed");
+    t.silent(&f);
+    assert_eq!(stop(&f, &t), None);
+    let turn = || {
+        writer::snapshot(&f.service.scratch, StoreKind::Main, |tx| {
+            let c = main_of(&f, &t).resolve(tx)?.unwrap();
+            let idle = c.turn(tx)?.idle.is_some();
+            Ok((idle, c.turn_stamp(tx)?.stamp(None).turn))
+        })
+        .unwrap()
+    };
+    let (idle, ended) = turn();
+    assert!(idle);
+    let (news, looks) = beside(&f, &t, || {
+        fails(&t, &[B]);
+        t.force(&f, B);
+        t.settled(&f, B, "fail");
+    });
+    assert_eq!((news, looks), (Ok(None), 1));
+    assert_eq!(turn(), (false, ended + 1));
+    told(t.batch(&f), FAILED, ENTRY_B);
+}
+
+fn main_of(f: &Fixture, t: &Tree) -> Key {
+    let id = squeal_store::layout::worktree_id_of_real_path(f.settings.root.to_str().unwrap());
+    Key::new(&id, &t.session, "main").unwrap()
+}
