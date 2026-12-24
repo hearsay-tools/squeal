@@ -5471,3 +5471,9 @@ Left: when a printed failure misses its vote and the check then passes, no "reco
 In beta.35's used-store check (46,000 recorded checks, 2,471 test files) a tool hook took 0.59, 0.76 and 0.77 s (min, median, max of 7) with no run active, and 1.23 s at the median beside another worktree's run, where 6 of 21 were cut at 1.8 s. Stable takes 0.09 s in the same check. Row 571 removed the repeated reads after another worktree's commit; @6524.27 measured there that about 0.5 s of a hook does not depend on what changed. The user waits that long at every tool call.
 
 Done when: in the used-store check a tool hook with nothing to tell and no run active takes 0.2 s or less at the median, no hook is cut beside one other run, and every message still has the proofs it has today.
+
+## 578. `run --all` is refused by a daemon that is not available
+
+The test `settings_that_no_longer_load_end_an_older_clean_checkpoint` ended with "daemon refused the request (Unavailable)" in 7 of 37 runs on the base and 6 of 36 with row 575 (@6524.26). The likely cause is a run that meets a daemon that is still stopping; it is not proven.
+
+Done when: the cause is proven. If a user can meet it, the command waits for or starts the next daemon within its normal start limit; a daemon that cannot serve gives its reason.
