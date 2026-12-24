@@ -5694,3 +5694,7 @@ Found through a test of `squeal hold` that failed about half the time, 2026-12-2
 The repair is stable's rule: only the starting daemon tries again every 20 ms for up to 120 s; `squeal stop` and a deleted clone still end it. Red tests: `ef33a221d8` on `cez/60735288-busy-start`. It goes out alone.
 
 Later: `squeal start` should name the reason when a daemon ends at its start. `squeal start` right beside `squeal stop --until-start` failed 2 of 20 with "No such file or directory"; the cause is not known.
+
+## 593. One of two sessions that start together gets no start message
+
+Found while repairing row 540, 2026-12-24. When two agent sessions start in one worktree at the same moment, one of them is refused in 39 of 40 runs (beta.58, no lock held): "session-start hook: registration unavailable", exit 0, no word from Squeal. A hook reads "not registered, latest mark X"; the other session registers and moves the mark; the service then refuses the first one's claim as out of date (`consumers/absence.rs`). Open: whether the refused session is registered at its next tool call, and what stable does. Preferred repair: read and submit again until the hook's deadline, without new stored state.
