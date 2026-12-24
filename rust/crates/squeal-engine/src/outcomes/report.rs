@@ -253,9 +253,22 @@ impl<'a> Report<'a> {
             0 => format!(" ({})", shown.join(", ")),
             more => format!(" ({} and {more} more)", shown.join(", ")),
         };
-        let s = rest.until.div_euclid(1000).rem_euclid(86_400);
-        let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
-        format!("{reason}{named}; next run not before {h:02}:{m:02}:{s:02} UTC")
+        let next = match &rest.next {
+            Next::At(until) => {
+                let s = until.div_euclid(1000).rem_euclid(86_400);
+                let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+                format!("next run not before {h:02}:{m:02}:{s:02} UTC")
+            }
+            Next::Group { name, commit } => {
+                let moment = if *commit {
+                    "at the next commit or "
+                } else {
+                    ""
+                };
+                format!("it runs again only {moment}when you ask (`squeal run {name}`)")
+            }
+        };
+        format!("{reason}{named}; {next}")
     }
 
     pub fn decide(

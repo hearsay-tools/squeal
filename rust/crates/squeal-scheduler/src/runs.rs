@@ -173,6 +173,7 @@ impl Scheduler {
         let timeout = end == End::TimedOut || f.cancelled == Some(Cancel::Timeout);
         let split = timeout && f.tier.files.len() > 1 && f.tier.kind != Kind::Slow;
         for id in f.tier.files {
+            let asked = (self.files.get(&id)).is_some_and(|e| self.asked_only(&e.work));
             let Some(entry) = self.files.get_mut(&id) else {
                 continue;
             };
@@ -181,7 +182,7 @@ impl Scheduler {
             }
             let refused = results.get(&id) == Some(&Report::Unstable);
             if refused && end != End::NotStarted {
-                entry.refuse();
+                entry.refuse(asked);
             }
             entry.phase = match results.get(&id) {
                 _ if end == End::NotStarted => Phase::Queued,

@@ -86,6 +86,11 @@ cannot be told apart is run after that rest at the latest.
 - The row starts again, with a run at once: the key moves while no run of the
   file is open, `Work::edited` (its code or configuration changed, also during
   a run), an accepted run, a request or a forced one.
+- A manual or commit group has no moment of its own, so there the file rests
+  until somebody asks (three runs again) or, in a commit group, until the next
+  commit (one run). `Resting::wait_ms` is None then. A key that moves during a
+  run also ends the ask, as always, so a test that moves its own key gets one
+  run per ask there.
 - One absolute wake per file. No polling. A new scheduler starts new rows.
 - What is code (`Keying::is_code`): the test file, its imports, the modules a
   run reports, configuration. node:test and pytest report nothing else, and

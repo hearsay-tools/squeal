@@ -1,7 +1,7 @@
 //! The terminal report is evidence only after a new, full observation.
 use super::*;
 use crate::{
-    outcomes::{Completion, Decision, End, Rest},
+    outcomes::{Completion, Decision, End, Next, Rest},
     revision::Disk,
 };
 use host::Run;
@@ -75,7 +75,16 @@ impl WorktreeEngine {
             let key = inv.index.as_ref().and_then(|i| i.get(&self.ledger, file));
             let rest = Rest {
                 runs: rest.runs,
-                until: at.saturating_add(rest.wait_ms as i64),
+                next: match rest.wait_ms {
+                    Some(ms) => Next::At(at.saturating_add(ms as i64)),
+                    None => {
+                        let group = &self.config.facts.groups()[inv.owner(id)];
+                        Next::Group {
+                            name: group.name.to_string(),
+                            commit: group.at == "commit",
+                        }
+                    }
+                },
                 listings: key.map(|key| key.listings.clone()).unwrap_or_default(),
             };
             Some((file.clone(), rest))

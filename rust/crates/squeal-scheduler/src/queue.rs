@@ -207,6 +207,7 @@ impl Scheduler {
         }
         let seq = self.sequence();
         let open = self.runs(work.id);
+        let asked = self.asked_only(&work);
         let old = self.files.get_mut(&work.id);
         if let Some(e) = old.as_deref()
             && e.work.revision > work.revision
@@ -219,7 +220,7 @@ impl Scheduler {
             let same = old.work.key == entry.work.key;
             // Without a run of the file somebody else moved the key: an edit.
             if !same && open && !entry.work.forced && !entry.work.edited {
-                entry.carry(old);
+                entry.carry(old, asked);
                 if entry.rest.is_some() {
                     self.files.insert(entry.work.id, entry);
                     return;

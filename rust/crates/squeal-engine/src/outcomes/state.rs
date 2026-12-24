@@ -84,13 +84,21 @@ pub struct Transition {
     pub to_fingerprint: Option<JsString>,
 }
 
+/// When a file that rests runs again.
+#[derive(Debug, Clone)]
+pub enum Next {
+    /// Epoch milliseconds.
+    At(i64),
+    /// When somebody runs its group, or, if so said, at a commit.
+    Group { name: String, commit: bool },
+}
+
 /// A file whose next run waits if this one is refused.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Rest {
     /// Refused runs in a row, with this one.
     pub runs: u32,
-    /// Epoch milliseconds of the next run.
-    pub until: i64,
+    pub next: Next,
     /// The directories of its key as they are now.
     pub listings: Vec<(Option<PathId>, String)>,
 }

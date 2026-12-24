@@ -227,7 +227,7 @@ fn a_refusal_before_a_rest_names_the_file_why_and_until_when() {
         t.start(seq);
         let rest = Rest {
             runs: seq as u32,
-            until: 86_400_000 + 45_296_789,
+            next: Next::At(86_400_000 + 45_296_789),
             listings: vec![],
         };
         t.out.rests(seq, [(file(), rest)].into());
@@ -269,6 +269,29 @@ fn a_refusal_before_a_rest_names_the_file_why_and_until_when() {
             assert_eq!(state.summary.as_ref().unwrap().to_string_lossy(), reason);
         }
         assert_eq!(t.known().key, None);
+        assert_eq!(t.run(seq + 1, &pass()).decision, Decision::Accepted);
+    }
+    for (seq, commit, moment) in [(12, false, ""), (14, true, "at the next commit or ")] {
+        t.start(seq);
+        let next = Next::Group {
+            name: "suite".into(),
+            commit,
+        };
+        let rest = Rest {
+            runs: 3,
+            next,
+            listings: vec![],
+        };
+        t.out.rests(seq, [(file(), rest)].into());
+        let out = t.finish(seq, Completion::Report(&rewrote)).files.remove(0);
+        let told = out.states[0].summary.as_ref().unwrap().to_string_lossy();
+        assert_eq!(
+            told,
+            format!(
+                "inputs changed during 3 runs in a row (helper); \
+                 it runs again only {moment}when you ask (`squeal run suite`)"
+            )
+        );
         assert_eq!(t.run(seq + 1, &pass()).decision, Decision::Accepted);
     }
 }

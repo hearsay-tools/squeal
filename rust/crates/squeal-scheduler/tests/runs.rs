@@ -144,7 +144,7 @@ fn refused_runs_follow_at_once_three_times_and_then_after_a_growing_rest() {
             let wait = next(&mut s, now);
             assert_eq!(
                 told.map(|r| (r.runs, r.wait_ms)),
-                (n > 2).then_some((n, wait))
+                (n > 2).then_some((n, Some(wait)))
             );
             waits.push(wait / 1000);
             now += wait;

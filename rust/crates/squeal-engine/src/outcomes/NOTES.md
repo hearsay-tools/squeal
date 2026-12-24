@@ -149,5 +149,7 @@ moved during the run: no old result stands for the new key. Its summary names
 at most three paths, why, and when: "inputs changed during 3 runs in a row
 (...)" or "3 runs in a row read paths no earlier run had read (...)", both as
 in the stable, or "3 runs in a row left files behind that they had made (...)",
-each with "; next run not before 12:34:56 UTC". The decision stays `Unstable`
+each with "; next run not before 12:34:56 UTC" or, in a manual or commit group,
+"; it runs again only [at the next commit or ]when you ask (`squeal run
+<group>`)". The decision stays `Unstable`
 or `Stale`.
