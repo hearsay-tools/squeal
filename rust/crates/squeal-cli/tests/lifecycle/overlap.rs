@@ -24,7 +24,7 @@ fn active(r: &Repo, owner: &Owner, letter: &str) -> String {
     )
 }
 
-fn root_lock(r: &Repo) -> Connection {
+pub(super) fn root_lock(r: &Repo) -> Connection {
     let db = Connection::open(r.dir.join(format!("locks/{}.sqlite", r.id))).unwrap();
     db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE")
         .unwrap();
