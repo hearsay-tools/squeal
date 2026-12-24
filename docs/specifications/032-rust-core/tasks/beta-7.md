@@ -5296,7 +5296,7 @@ TypeScript, once each in beta.33's two CI runs, on code that differs from beta.3
 
 In beta.46's and beta.47's CI, Node 22, first shard, once each, with TypeScript that differs from beta.45 only in version numbers: `dormant-listing-host.test.ts:75` (a listing not done in 10 s) and the cleanup of `handover.test.ts:66` (10 s). Each passed on the other two builds. The race of `install-sh-native-stop.test.ts` is repaired in `141380184d` (beta.48): the fake server now closes before it answers.
 
-`endings::claude::private_waiter_trims_a_rekey_then_reselects_for_timeout_seen` failed once in the parity run of `99220e8d91`: the test's own read of the store (`poll_snapshot`) asks again on "busy" (5) but not on "busy while another process recovers the log" (261).
+`endings::claude::private_waiter_trims_a_rekey_then_reselects_for_timeout_seen` failed once in the parity run of `99220e8d91`: the test's own read of the store (`poll_snapshot`) asks again on "busy" (5) but not on "busy while another process recovers the log" (261). `state_poll_only_retries_plain_busy_and_reports_exhaustion` wants it so; the repair has to keep the recovery out of the read, not retry it.
 
 In the CI of the same commit, Node 22, on TypeScript product code equal to beta.47, which passed both: `serve-before-lookup.test.ts:243` again ("dormant listing: none, the deadline of 10000 ms passed", the same limit as in `dormant-listing-host.test.ts:75`), and two cases of `hold-code-wait.test.ts:149,160` (the daemon found the store busy once or twice where none is allowed).
 
