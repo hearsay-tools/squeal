@@ -9,6 +9,11 @@ use squeal_keys::environment::{
     CoreEnvironment, KEY_FORMAT_VERSION, RunnerEnvironment, environment_record,
 };
 
+/// The adapter version of a run Vitest keys, as `src/runners/vitest/version.ts`
+/// and `observe/runtime.ts` give it: a part under another one is refused.
+pub(super) const VITEST: &str = "4";
+pub(super) const OBSERVED_VITEST: &str = "4+observe.8";
+
 fn config(root: &Path, project: &Value) -> Value {
     let config = &project["config"];
     let keep = |v: &Value, skip: &[&str]| {
@@ -49,7 +54,7 @@ pub(super) fn project(
         project: name.to_string_lossy().into_owned(),
         runner_name: "vitest".into(),
         runner_version: text(&run["vitest"]).into(),
-        adapter_version: if observing { "3+observe.8" } else { "3" }.into(),
+        adapter_version: if observing { OBSERVED_VITEST } else { VITEST }.into(),
         resolved_config: to_string(&config),
         files: vec![],
     };
