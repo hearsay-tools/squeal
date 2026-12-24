@@ -104,6 +104,9 @@ impl RetireOps for Script {
     fn shutdown(&mut self, _: &Pong, _: Instant) -> Reply {
         panic!("a worktree stop never shuts the clone down")
     }
+    fn abandon(&mut self, _: &Pong, _: Instant) -> Reply {
+        panic!("unexpected end of a start")
+    }
     fn held(&mut self) -> Result<bool> {
         Ok(Self::next(&mut self.held))
     }
