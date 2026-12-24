@@ -5600,3 +5600,13 @@ Found in the review of row 583 (N2, [row-583.md](../reviews/row-583.md)): the ho
 N1 of the same review: when `vitest.exclude` matches every test file, `status --wait <file>` waits to its deadline and says "unlisted" in place of "Squeal does not run it".
 
 Done when: a remote list with an unexplained missing file is refused like a local one, a list whose missing files all have a reason is accepted on both, and N1 answers at once.
+
+## 588. A remote run is refused when our own work touched the tree
+
+Row 570 kept the names of the paths that our own processes wrote on the remote machine, in logs that later processes removed. Its second review round showed a run that missed such a removal and saved a false failure (2 of 24 runs without aiming at the gap), so 570 is dropped.
+
+This row uses no names and no logs: each of our own writers (sync, invalidate, files from git, the clean-up of an exec, install, setup) leaves a new random value in one small file of the tree before and after its work and marks that it is at work. A run compares the value at its start and end; a new value or a writer at work means that all paths stay inputs, refused as today.
+
+Limits named by the reviewer (@6524.31): two writers must not read and raise a number, a change could be lost; an exec command or an install can outlive its host, so the tree's `dirty` mark counts as a writer at work; any synced edit refuses every open run with scratch files. Before building, count how often that overlap happens in a normal session: if long tests would rarely be saved, the row is not worth it.
+
+Done when: that count is known, and either the row is dropped or round 1 and round 2 probes of row 570 are refused and the ordinary case is saved, on both Nodes.
