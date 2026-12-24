@@ -326,3 +326,6 @@ fn settling_fresh_refuses_withdrawal_during_discovery() {
 
 #[path = "movement/groups.rs"]
 mod groups;
+
+#[path = "movement/starts.rs"]
+mod starts;
