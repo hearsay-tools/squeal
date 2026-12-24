@@ -5258,6 +5258,10 @@ Also: `test_news::parity::witnesses::only_dirty_witnesses_are_rechecked_until_li
 
 `daemon::restart::waiter::contender_cannot_follow_a_prompt_or_reopened_generation` failed once on Linux x64 in beta.33's CI (`waiter.rs:297`, turn 0 where 1 was expected): the hook ran out of its 1.8 seconds. Beta.32 and beta.33 at the same moment beside other work: 39 and 40 passes of 40. In alternating runs beta.33 failed 2 of 25, both in one jump of the load, beta.32 none. `daemon::restart::advice::a_held_stop_status_names_no_hook_remedy_beside_a_live_sibling` failed the same way on arm64 in beta.35's CI. Both go through the test helper `register` (`tests/daemon/restart.rs:270`), which expects a session start to answer within its 1.8 seconds at the first try. Repairing that helper repairs a whole group.
 
+The helper behind that second test (`register` in `tests/daemon/restart.rs`, 21 callers) also failed `a_first_scan_runs_misses_when_the_policy_asks` on arm64 in beta.36's CI. It now asks again when the hook ran out of time and said nothing (`956b00d239`, for the next candidate). With a first answer that is always dropped 53 of 56 tests pass; the three in `restart/notice.rs` need the first start itself and can still fail on a slow runner.
+
+TypeScript, once each in beta.33's two CI runs, on code that differs from beta.32 only in version numbers: `pi-silence.test.ts:91` and `spec-026-slice2-wait.test.ts:77` ("waiting for a lease" was not in the answer yet).
+
 Done when: each named test waits for its event and passes 100 times beside other work.
 
 ## 559. A warm edit asks for import walks it already has
