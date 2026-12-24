@@ -8,6 +8,16 @@ impl Entry {
         self.origin == Origin::Edit || self.batch.is_some()
     }
 
+    /// Changed before the daemon started, and no named wait moved it up.
+    fn older(&self) -> bool {
+        self.work.older && self.batch.is_none()
+    }
+
+    /// Runs only in a fair turn while files like `lead` keep coming.
+    fn behind(&self, lead: &Entry) -> bool {
+        !self.first() || (self.older() && !lead.older())
+    }
+
     pub(super) fn order(&self) -> (Origin, u64, bool, bool, Priority, u64, u64) {
         let catch_up = self.origin == Origin::CatchUp && !self.first();
         let edited = self.work.priority == Priority::Edited;
@@ -24,7 +34,7 @@ impl Entry {
                 self.origin
             },
             self.batch.unwrap_or(u64::MAX),
-            self.work.older && self.batch.is_none(),
+            self.older(),
             self.cut,
             priority,
             self.work.duration_ms.unwrap_or(unknown),
@@ -85,7 +95,7 @@ pub(super) struct Candidate {
     kind: Kind,
     allocation: Allocation,
     slot: bool,
-    took_backlog: bool,
+    took_turn: bool,
     estimate: f64,
     pub(super) pool: PoolAsk,
 }
@@ -103,7 +113,7 @@ impl Candidate {
             kind,
             allocation,
             estimate: estimate_ms(files, workers),
-            took_backlog: files.iter().any(|e| !e.first()),
+            took_turn: files.iter().any(|e| e.behind(files[0])),
             pool: pool_of(kind, files),
             files: files.iter().map(|e| e.work.id).collect(),
         }
@@ -299,7 +309,13 @@ impl Scheduler {
             .copied()
             .filter(|e| e.batch.is_some() && e.work.slot.is_none())
             .collect();
-        let first = queue[0].first();
+        let lead = queue[0];
+        let first = lead.first();
+        // While edits keep coming, the catch-up of new ones and the older one
+        // take turns. Without an edit the new one just goes first.
+        if first && self.turns.older {
+            queue.sort_by_key(|e| (!e.first(), !e.first() && !e.work.older));
+        }
         let mut try_kind = |kind, files: Vec<&Entry>| {
             let mut eligible: Vec<_> = files
                 .into_iter()
@@ -320,14 +336,17 @@ impl Scheduler {
             None
         };
         if self.turns.batch_turn || (self.turns.recent_tiers >= 4 && first && batches.is_empty()) {
-            let turn = try_kind(
-                Kind::Turn,
-                queue.iter().copied().filter(|e| !e.first()).collect(),
-            );
+            let files: Vec<_> = queue.iter().copied().filter(|e| e.behind(lead)).collect();
+            // An older edit is still an edit's work, so no permit can hold it.
+            let edit = files.first().is_some_and(|e| e.first());
+            let turn = try_kind(if edit { Kind::Edit } else { Kind::Turn }, files);
             // A refusal only falls through for first-group work, not a
             // second ask of the same pool for the same backlog files.
             if turn.is_some() || !first {
-                return turn;
+                return turn.map(|t| Candidate {
+                    took_turn: true,
+                    ..t
+                });
             }
         }
         if !batches.is_empty() {
@@ -361,10 +380,16 @@ impl Scheduler {
         }
         if !beside && next.kind != Kind::Slow {
             self.before_start = Some((id, self.turns));
-            let waiting = self.pending().any(|e| e.work.group.is_none() && !e.first());
-            if !waiting || next.took_backlog {
+            let lead = &self.files[&tier.files[0]];
+            let waiting = self
+                .pending()
+                .any(|e| e.work.group.is_none() && e.behind(lead));
+            if !waiting || next.took_turn {
                 self.turns.batch_turn = false;
                 self.turns.recent_tiers = 0;
+                if next.took_turn {
+                    self.turns.older = !tier.files.iter().any(|f| self.files[f].work.older);
+                }
             } else if next.kind == Kind::Batch {
                 self.turns.batch_turn = true;
             } else {

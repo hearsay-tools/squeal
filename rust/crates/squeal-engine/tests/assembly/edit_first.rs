@@ -20,8 +20,9 @@ fn stopped(name: &str, moved: usize) -> (Scratch, Seed) {
     let t = Scratch::new(name);
     t.write(
         "squeal.config.json",
-        r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false},"runner":{"tierSize":2}}"#,
+        r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"inputs":{"t13.test.mjs":["data.txt"]},"coverage":{"enabled":false},"runner":{"tierSize":2}}"#,
     );
+    t.write("data.txt", "1");
     for n in 0..FILES {
         t.write(&format!("s{n:02}.mjs"), "export default 1;");
         t.write(
@@ -100,18 +101,29 @@ fn edit(t: &Scratch, e: &mut WorktreeEngine, name: &str) {
     e.reconcile();
 }
 
-/// The kind and the files of each tier in the order they start, until all rest.
+/// Adds the kind and the files of each tier that started since. Was there one?
+fn new_tiers(
+    e: &WorktreeEngine,
+    seen: &mut BTreeSet<squeal_scheduler::RunId>,
+    tiers: &mut Vec<(Kind, Vec<String>)>,
+) -> bool {
+    let (s, before) = (e.status(), tiers.len());
+    for tier in e.active_tiers().filter(|tier| seen.insert(tier.id)) {
+        let mine = |f: &&FileStatus| f.phase == Some(Phase::Running(tier.id));
+        let files = s.files.iter().filter(mine).map(|f| f.file.path.clone());
+        tiers.push((tier.kind, files.collect()));
+    }
+    tiers.len() > before
+}
+
+/// The same for each tier in the order they start, until all rest.
 fn tiers(e: &mut WorktreeEngine) -> Vec<(Kind, Vec<String>)> {
     let mut seen = BTreeSet::new();
     let mut tiers = vec![];
     until(|| {
         pump(e, 0);
+        new_tiers(e, &mut seen, &mut tiers);
         let s = e.status();
-        for tier in e.active_tiers().filter(|tier| seen.insert(tier.id)) {
-            let mine = |f: &&FileStatus| f.phase == Some(Phase::Running(tier.id));
-            let files = s.files.iter().filter(mine).map(|f| f.file.path.clone());
-            tiers.push((tier.kind, files.collect()));
-        }
         s.ready && !s.running && s.files.iter().all(|f| f.phase != Some(Phase::Queued))
     });
     tiers
@@ -174,6 +186,59 @@ fn an_edit_after_the_first_listing_comes_before_what_still_waits() {
         assert_eq!(ran(&tiers), (0..moved).chain([13]).map(test).collect());
         e.shutdown().unwrap();
     }
+}
+
+/// 032-560: edits come faster than a round ends, so one always waits. What
+/// changed before the start runs all the same, in the fifth tier at the latest.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn edits_that_never_stop_leave_a_turn_to_what_changed_earlier() {
+    let (t, seed) = stopped("never", 1);
+    let mut e = restart(&t, seed);
+    begun(&mut e);
+    // Slow enough for the next edits to be listed while it runs.
+    let mut edits = 0;
+    let mut edit = |e: &mut WorktreeEngine| {
+        for _ in 0..4 {
+            edits += 1;
+            let slow = "new Promise(r=>setTimeout(r,300))";
+            let text = format!("import test from 'node:test';test('{edits}',()=>{slow});");
+            t.write(&test(1 + edits % (FILES - 1)), &text);
+        }
+        e.reconcile();
+    };
+    edit(&mut e);
+    let (mut seen, mut tiers) = (BTreeSet::new(), vec![]);
+    while !ran(&tiers).contains(&test(0)) {
+        assert!(tiers.len() < 5, "{tiers:?}");
+        until(|| {
+            pump(&mut e, 0);
+            new_tiers(&e, &mut seen, &mut tiers)
+        });
+        edit(&mut e);
+    }
+    assert_eq!(tiers.len(), 5, "the newer edits lead: {tiers:?}");
+    e.shutdown().unwrap();
+}
+
+/// 032-560: a file names what it reads as an input, so an edit there is
+/// catch-up. It still comes before the catch-up from before the start.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_file_far_from_a_new_edit_comes_before_what_changed_earlier() {
+    let (t, seed) = stopped("far", 12);
+    let mut e = restart(&t, seed);
+    until(|| {
+        pump(&mut e, 0);
+        e.active_tier().is_some()
+    });
+    t.write("data.txt", "2");
+    e.reconcile();
+    let tiers = tiers(&mut e);
+    let at = tiers.iter().position(|t| t.1.contains(&test(13))).unwrap();
+    assert!(at <= 2, "{tiers:?}");
+    assert_eq!(ran(&tiers), (0..12).chain([13]).map(test).collect());
+    e.shutdown().unwrap();
 }
 
 /// An edit reaches a file that the start had reached already.
