@@ -35,9 +35,12 @@ use std::{
 };
 
 const MISS: Fault = Fault("hook unavailable");
+/// The longest a hook looks for its daemon, whatever its own deadline.
+pub(super) const CONNECT: Duration = Duration::from_secs(2);
 /// SessionStart's reserve inside its unchanged deadline for one intent to a
-/// clone still Starting (032 D16). A healthy launch never reaches it.
-const HANDOFF: Duration = Duration::from_millis(150);
+/// clone still Starting (032 D16). A healthy launch never reaches it. Also what
+/// a hook keeps for its answer when it waits to store its route (032-540).
+pub(super) const HANDOFF: Duration = Duration::from_millis(150);
 type Result<T> = std::result::Result<T, Fault>;
 
 pub(super) struct Client<'a> {
@@ -116,7 +119,7 @@ struct Session {
 
 impl Session {
     fn connect(scratch: Scratch, request: &Admission<'_>) -> Result<Self> {
-        let end = request.by().min(Instant::now() + Duration::from_secs(2));
+        let end = request.by().min(Instant::now() + CONNECT);
         Self::connect_at(scratch, &request.call().at.root, end)
     }
     fn connect_at(scratch: Scratch, root: &str, end: Instant) -> Result<Self> {
@@ -128,7 +131,7 @@ impl Session {
     /// Starting near the deadline gets one validation intent instead of a
     /// silent miss. `None` means accepted: no consumer, output or vote.
     fn start(scratch: Scratch, request: &Admission<'_>) -> Result<Option<Self>> {
-        let end = request.by().min(Instant::now() + Duration::from_secs(2));
+        let end = request.by().min(Instant::now() + CONNECT);
         let root = &request.call().at.root;
         let settings = settings(Path::new(root)).map_err(|_| MISS)?;
         let at = end.checked_sub(HANDOFF).unwrap_or(end);

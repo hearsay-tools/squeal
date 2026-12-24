@@ -16,7 +16,7 @@ use std::{
     cell::RefCell,
     collections::HashMap,
     sync::atomic::AtomicBool,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
@@ -73,6 +73,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         &io.cwd,
         harness,
         options.project_dir.as_ref(),
+        route_by(io.origin, entry.deadline),
     ));
     let mut client = provider::Client {
         roots: &roots,
@@ -114,6 +115,13 @@ fn budget(harness: Harness, name: &str) -> Duration {
     } else {
         limit
     }
+}
+
+/// Until when a hook waits to store its session's route: its own deadline less what it then
+/// needs to answer. An hour-long hook waits as long as it does for a daemon.
+fn route_by(origin: Instant, deadline: Instant) -> Instant {
+    let end = deadline.min(origin + provider::CONNECT);
+    end.checked_sub(provider::HANDOFF).unwrap_or(end)
 }
 
 // Release the route borrow before entering any daemon exchange.
