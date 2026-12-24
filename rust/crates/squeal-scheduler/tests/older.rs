@@ -225,3 +225,40 @@ fn the_older_files_finish_in_one_run_beside_waiting_group_files() {
     assert!(s.finish(run.id, End::Completed, files));
     assert!(s.queued().all(|w| w.group.is_some()));
 }
+
+/// 032-585: one that rests holds nothing, and comes back in its turn, not
+/// before its time and not ahead of a newer edit.
+#[test]
+fn an_older_test_that_rests_comes_back_behind_newer_edits() {
+    let mut s = Scheduler::new(Policy::new(1, 1, None));
+    for path in 0..2 {
+        let (w, origin) = older(path, Origin::Edit);
+        s.enqueue(0, w, origin);
+    }
+    for _ in 0..3 {
+        let run = start(&mut s, 0);
+        assert_eq!(run.files, [work(0).id]);
+        s.finish(run.id, End::Completed, [(run.files[0], Report::Unstable)]);
+    }
+    assert!(s.rests(work(0).id));
+    let mut fresh = 100;
+    let mut order = |s: &mut Scheduler, now, n: u32| {
+        (0..n)
+            .map(|_| {
+                fresh += 1;
+                s.enqueue(now, work(fresh), Origin::Edit);
+                let run = start(s, now);
+                s.finish(run.id, End::Completed, [(run.files[0], Report::Accepted)]);
+                run.files[0].path.min(100)
+            })
+            .collect::<Vec<_>>()
+    };
+    // The other one takes the turn, and then nothing older is left.
+    let first = order(&mut s, 0, 10);
+    assert_eq!(first.iter().filter(|&&f| f == 1).count(), 1);
+    assert_eq!(first.iter().filter(|&&f| f == 0).count(), 0);
+    assert_eq!(order(&mut s, 29_999, 10), [100; 10]);
+    let back = order(&mut s, 30_000, 10);
+    assert_ne!(back[0], 0);
+    assert_eq!(back.iter().filter(|&&f| f == 0).count(), 1);
+}
