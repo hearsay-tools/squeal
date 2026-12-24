@@ -195,3 +195,33 @@ fn older_catch_up_shares_the_free_places_with_that_of_new_edits() {
     }
     assert_eq!(fill, [200, 0, 201, 1]);
 }
+
+/// 032-574: a manual group's queued files cut each run of the older files, and
+/// the next one, without an end.
+#[test]
+fn the_older_files_finish_in_one_run_beside_waiting_group_files() {
+    let mut s = Scheduler::new(Policy::new(4, 32, None));
+    s.configure_group(1, Group::slow(Moment::Manual, 1));
+    for path in 0..32 {
+        let id = FileId { project: 0, path };
+        let mut w = Work::new(id, format!("k{path}"), 1, Lane(0));
+        w.older = true;
+        s.enqueue(0, w, Origin::CatchUp);
+    }
+    for path in 100..240 {
+        let id = FileId { project: 0, path };
+        let mut w = Work::new(id, format!("k{path}"), 1, Lane(0));
+        (w.older, w.group) = (true, Some(1));
+        s.enqueue(0, w, Origin::Edit);
+    }
+    let Step::Start(run) = s.step(0, |_| Some(Grant::local(4))) else {
+        panic!("nothing starts")
+    };
+    assert_eq!((run.kind, run.files.len()), (Kind::Backlog, 32));
+    for now in [1, 5_000, 28_000, 200_000] {
+        assert!(matches!(s.step(now, |_| None), Step::Idle(_)), "at {now}");
+    }
+    let files = run.files.iter().map(|&id| (id, Report::Accepted));
+    assert!(s.finish(run.id, End::Completed, files));
+    assert!(s.queued().all(|w| w.group.is_some()));
+}
