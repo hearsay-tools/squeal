@@ -38,6 +38,9 @@ struct Inputs<'a> {
     listing: &'a Listing,
     names: &'a Names,
     facts: Each<Fact>,
+    /// `.git` is a directory. Read once, so that each key and `Index::stands`
+    /// speak of the same moment.
+    git: Option<bool>,
 }
 /// One name of a closure in this pass.
 struct Fact {
@@ -78,8 +81,10 @@ impl Inputs<'_> {
                 .ok_or_else(|| invalid(format!("unknown listing {p}")));
         }
         if p == ".git" {
-            let meta = self.listing.root().join(p).symlink_metadata()?;
-            return Ok(git_entry_hash(Some(if meta.is_dir() {
+            let directory = self
+                .git
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, ".git is missing"))?;
+            return Ok(git_entry_hash(Some(if directory {
                 GitEntry::Directory
             } else {
                 GitEntry::File

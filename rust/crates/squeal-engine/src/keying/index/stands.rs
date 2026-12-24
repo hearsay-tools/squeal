@@ -11,8 +11,10 @@ fn git_kind(root: &Path) -> Option<bool> {
 }
 
 impl Index {
-    pub(in crate::keying) fn observe_git(&mut self, root: &Path) {
+    /// Once for each `build`, whose keys all take this answer.
+    pub(in crate::keying) fn observe_git(&mut self, root: &Path) -> Option<bool> {
         self.git = git_kind(root);
+        self.git
     }
 
     /// `read` is what made this index, and the caller has just compared the
