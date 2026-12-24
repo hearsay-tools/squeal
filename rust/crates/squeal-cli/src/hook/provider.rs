@@ -26,6 +26,7 @@ use squeal_hooks::{
 use squeal_store::layout::worktree_id_of_real_path;
 use std::{
     cell::RefCell,
+    io,
     ops::ControlFlow,
     path::Path,
     sync::atomic::Ordering,
@@ -88,11 +89,29 @@ pub(super) fn bind(
     Ok((session.owner, bound))
 }
 
+/// The daemon serves a few calls of a kind at a time and refuses the next one
+/// as Busy without a look at it. Sessions that start together are more than
+/// that (032-593): ask again. Only for a call that is safe to send twice.
+fn when_free<T>(
+    end: Instant,
+    mut call: impl FnMut() -> io::Result<std::result::Result<T, socket::Refusal>>,
+) -> io::Result<std::result::Result<T, socket::Refusal>> {
+    const AGAIN: Duration = Duration::from_millis(5);
+    loop {
+        match call() {
+            Ok(Err(socket::Refusal::Busy)) if Instant::now() + AGAIN < end => thread::sleep(AGAIN),
+            reply => return reply,
+        }
+    }
+}
+
 struct Session {
     scratch: Scratch,
     owner: Pong,
     settings: Settings,
     engine: Option<String>,
+    /// The prior that the last Open was refused for.
+    refused: Option<OpenPrior>,
 }
 
 impl Session {
@@ -150,7 +169,7 @@ impl Session {
         owner: Pong,
         end: Instant,
     ) -> Result<Self> {
-        let stats = socket::call(&scratch, &owner, &Request::Stats, end)
+        let stats = when_free(end, || socket::call(&scratch, &owner, &Request::Stats, end))
             .map_err(|_| MISS)?
             .map_err(|_| MISS)?;
         let engine =
@@ -161,6 +180,7 @@ impl Session {
             owner,
             settings,
             engine,
+            refused: None,
         })
     }
     fn client(&self, deadline: Instant) -> native::Client {
@@ -208,12 +228,13 @@ impl Session {
         self.engine = Some(id.into());
         Ok(())
     }
+    /// None: a conflict, usually because the prior no longer holds.
     fn open(
         &self,
         request: &Admission<'_>,
         origin: Origin,
         prior: OpenPrior,
-    ) -> Result<(Generation, bool)> {
+    ) -> Result<Option<(Generation, bool)>> {
         let target = self
             .engine
             .as_deref()
@@ -228,18 +249,18 @@ impl Session {
                 origin,
             },
         };
-        let (_, reply) = lifecycle::open_seeded(
-            &self.scratch,
-            &self.settings,
-            Some(&self.owner),
-            OpenCheck::new(target, prior),
-            hook,
-            request.by(),
-        )
-        .map_err(|_| MISS)?;
-        match reply {
-            Ok(LifecycleReply::Opened(g)) => Ok((g, false)),
-            Ok(LifecycleReply::Kept(g)) => Ok((g, true)),
+        // Safe to send again: its prior refuses a second registration.
+        let reply = when_free(request.by(), || {
+            let check = OpenCheck::new(target, prior.clone());
+            let owner = Some(&self.owner);
+            let (hook, by) = (hook.clone(), request.by());
+            lifecycle::open_seeded(&self.scratch, &self.settings, owner, check, hook, by)
+                .map(|(_, reply)| reply)
+        });
+        match reply.map_err(|_| MISS)? {
+            Ok(LifecycleReply::Opened(g)) => Ok(Some((g, false))),
+            Ok(LifecycleReply::Kept(g)) => Ok(Some((g, true))),
+            Err(socket::Refusal::Conflict) => Ok(None),
             _ => Err(Fault("registration unavailable")),
         }
     }
@@ -257,7 +278,18 @@ impl Session {
                 if stamp.as_ref() != expected {
                     return Err(MISS);
                 }
-                paired = Some(self.open(&request, origin, prior)?);
+                // Any registration in this worktree moves what a prior compares,
+                // so sessions that start together refuse each other (032-593).
+                // Each time one of them got in: read again, until the deadline.
+                // The same prior twice is another conflict, and that one stays.
+                if self.refused.as_ref() == Some(&prior) {
+                    return Err(Fault("registration unavailable"));
+                }
+                paired = self.open(&request, origin, prior.clone())?;
+                if paired.is_none() {
+                    self.refused = Some(prior);
+                    return self.prepare(request);
+                }
                 (eligible, Prior::Paired)
             }
             Some(Plan::Open(_, None)) => return Err(MISS),
