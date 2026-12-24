@@ -134,7 +134,7 @@ fn removed_sibling(home: &Path) -> (Clone<'_>, PathBuf, PathBuf, PathBuf) {
     );
     fs::write(&launcher, &ts).unwrap();
     fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
-    fixture::release(home, "0.2.0-beta.39");
+    fixture::release(home, "0.2.0-beta.40");
     ok(isolated(home, "sh")
         .arg(root().join("install.sh"))
         .args(["--prerelease", "--yes"]));
