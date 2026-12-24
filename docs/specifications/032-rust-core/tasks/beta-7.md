@@ -5794,6 +5794,8 @@ Built (@6524.34, 2026-12-24, `5ae0428f1c`, about 440 product lines). Seconds unt
 
 Replayed on main's history, 32 of 80 joins one hour apart ask for more than a third of the unchanged tests. Open before the review: a tsconfig base whose path has no `config` in it, and a plugin with its own import rules, can give an old result until the lists are confirmed after 120 s of quiet.
 
+**Second hand-over, `1e0e691a43` (2026-12-24).** The chain of `extends` and `references` is followed from every tsconfig and jsconfig that git lists; every file in it decides like a config file. The previous head said pass for all of 20 s with a differing base, the new one says fail after 2.9 s. Import plugin (`virtual:x` through a table file that differs in the new worktree, 21 test files, one run each): stable is wrong for more than 11 minutes, this row until 122 s, beta.65 is right after 3.2 s. That is a new wrong pass beside the last beta, so it blocks: a file whose graph holds an edge that the standard resolution does not explain must not be lent.
+
 ## 599. A working session is taken for an idle one
 
 The cause of the test `contender_cannot_follow_a_prompt_or_reopened_generation` that fails now and then (15 of 290 alone on beta.58), found by @6524.26, 2026-12-24, with a trace of 100 runs: 14 failed, and exactly 14 took this path. The session is idle and its waiter is parked. Its first tool hook reads the results and has nothing to tell; the engine publishes between that read and the hook's write; the write is refused, rightly for the results, but the same write also says that the agent works again. So the session stays idle for Squeal until the next tool hook that meets no publication. Older than row 551.
@@ -5972,3 +5974,9 @@ Repair: such an answer is read like no answer. Recorded failures are told, passe
 ## 613. A package linked to a folder outside the worktree
 
 `npm install` with `file:../folder` and `npm link` make a link to the folder. Nothing in the worktree changes when a file there changes, and the rule of spec 001 ("Installed dependencies") leaves entries outside the worktree out. The old pass stays, in the stable too (measured 2026-12-24, row 611). Row 603 follows a linked `node_modules`; whether its watch can carry this case is the first question.
+
+## 614. An edited tsconfig base keeps the old pass
+
+Found by @6524.34 in row 598 (2026-12-24), in one worktree and without that row: a tsconfig extends a base whose name has no `config` in it (for example `strict.json`), and an edit of that base leads an alias to another file. The old pass stays; beta.65 and the stable 0.1.812 were watched for 60 s each. Row 598 brings the reader for the chain, so this row stands on it.
+
+Done when: a red test on the current beta, and the edit makes the results old that it can reach.
