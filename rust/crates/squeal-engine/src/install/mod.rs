@@ -1,6 +1,7 @@
 //! A fresh disk observation for one project's install and its lazy scans.
 #[cfg(test)]
 mod faults;
+mod folder;
 mod root;
 
 use crate::revision::FileStat;
@@ -228,6 +229,19 @@ impl InstallSource for DiskInstall {
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
         });
         self.observe("readlink", path, result)
+    }
+
+    fn folder(&self, path: &str) -> io::Result<String> {
+        let result = self.root.at(path, true, |dir, name, stat| {
+            if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
+                return Err(io::ErrorKind::NotADirectory.into());
+            }
+            folder::digest(dir, name).map_err(changed)
+        });
+        match result {
+            Err(e) if is_absent(&e) => Err(e),
+            result => self.observe("folder", path, result),
+        }
     }
 }
 

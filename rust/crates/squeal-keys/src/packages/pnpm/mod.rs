@@ -3,13 +3,14 @@
 mod graph;
 mod lock;
 
+use super::copied::Copied;
 use super::folders::{Stale, fingerprint, folders, names};
 use super::scans::Scans;
 use super::segments::Ids;
 use super::{EntryKind, Install, PNPM, Reading};
 use crate::digest::sha256_text;
 use crate::js::sorted_unique;
-use graph::{child, name_of};
+use graph::{child, name_of, without_peers};
 use lock::{Edges, Lock};
 use squeal_json::{JsString, Value, parse};
 use std::collections::{HashMap, HashSet};
@@ -27,28 +28,60 @@ struct Pnpm<'a> {
     private: Edges,
     scans: Scans,
     closures: HashMap<String, Ids>,
+    copied: Copied,
 }
 
-pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<Reading<'a>> {
-    let Some(graph) = Pnpm::isolated(install, text) else {
-        return Ok(Reading::Normalized(
-            lock::without_linked_specifiers(text),
-            None,
-        ));
+pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<(Reading<'a>, Copied)> {
+    let normalized = |graph| Reading::Normalized(lock::without_linked_specifiers(text), graph);
+    let Some((lock, order)) = lock::parse(text) else {
+        return Ok((normalized(None), Copied::default()));
     };
+    let path = install.path("node_modules/.modules.yaml");
+    let layout = (install.source.read(&path).ok().flatten())
+        .and_then(|bytes| parse(&String::from_utf8_lossy(&bytes)).ok())
+        .unwrap_or(Value::Null);
+    if layout["nodeLinker"] != "isolated"
+        || layout["virtualStoreDir"] != ".pnpm"
+        || layout["enableGlobalVirtualStore"].as_bool() == Some(true)
+    {
+        let copied = flat(install, &lock, &layout)?;
+        return Ok((normalized(None), copied));
+    }
+    let mut graph = Pnpm::isolated(install, lock, order, &layout);
+    let mut copied = Copied::default();
+    for id in graph.lock.snapshots.keys() {
+        if graph.lock.directories.contains(without_peers(id)) {
+            copied.add(install, id, &graph.folder(id))?;
+        }
+    }
     if let Some(reason) = graph.stale()? {
         let roots = graph.roots();
         let folders = folders(install, roots, true)?;
-        return Ok(Reading::Stale {
+        let stale = Reading::Stale {
             manager: "pnpm",
             reason,
             folders: fingerprint(install, "squeal-pnpm-package-folders/1", folders)?,
-        });
+        };
+        return Ok((stale, copied));
     }
-    Ok(Reading::Normalized(
-        lock::without_linked_specifiers(text),
-        Some(Box::new(graph)),
-    ))
+    graph.copied = copied.clone();
+    Ok((normalized(Some(Box::new(graph))), copied))
+}
+
+/// Without a graph the whole install is one key, with the packages in it that
+/// came from a folder.
+fn flat(install: &Install, lock: &Lock, layout: &Value) -> io::Result<Copied> {
+    let mut copied = Copied::default();
+    let places = layout["hoistedLocations"].as_object();
+    for (id, places) in places.into_iter().flat_map(|all| all.iter()) {
+        let Some(id) = id.as_str() else { continue };
+        if lock.directories.contains(without_peers(id)) {
+            for place in places.as_array().into_iter().flatten() {
+                copied.add(install, id, place.as_str().unwrap_or_default())?;
+            }
+        }
+    }
+    Ok(copied)
 }
 
 fn modules(importer: &str) -> String {
@@ -85,19 +118,12 @@ fn folder_name(id: &str, max: f64) -> String {
 }
 
 impl<'a> Pnpm<'a> {
-    fn isolated(install: &Install<'a>, text: &str) -> Option<Self> {
-        let bytes = install
-            .source
-            .read(&install.path("node_modules/.modules.yaml"))
-            .ok()??;
-        let layout = parse(&String::from_utf8_lossy(&bytes)).ok()?;
-        if layout["nodeLinker"] != "isolated"
-            || layout["virtualStoreDir"] != ".pnpm"
-            || layout["enableGlobalVirtualStore"].as_bool() == Some(true)
-        {
-            return None;
-        }
-        let (lock, snapshot_order) = lock::parse(text)?;
+    fn isolated(
+        install: &Install<'a>,
+        lock: Lock,
+        snapshot_order: Vec<String>,
+        layout: &Value,
+    ) -> Self {
         let max = match layout["virtualStoreDirMaxLength"] {
             Value::Int(n) => n as f64,
             Value::Real(n) => n,
@@ -139,7 +165,7 @@ impl<'a> Pnpm<'a> {
                 }
             }
         }
-        Some(Self {
+        Self {
             install: install.clone(),
             lock,
             folders,
@@ -149,7 +175,8 @@ impl<'a> Pnpm<'a> {
             private,
             scans: Scans::default(),
             closures: HashMap::new(),
-        })
+            copied: Copied::default(),
+        }
     }
 
     fn roots(&self) -> Vec<JsString> {

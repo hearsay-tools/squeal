@@ -1,7 +1,7 @@
 //! The subset of pnpm 9-format YAML accepted by `pnpm-lockfile.ts`. An
 //! unknown layout must key by the whole install, not a partial graph.
 use crate::js::{is_js_whitespace, js_trim};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(super) type Edges = HashMap<String, String>;
 
@@ -10,6 +10,8 @@ pub(super) struct Lock {
     pub importers: HashMap<String, Edges>,
     pub snapshots: HashMap<String, Edges>,
     pub integrity: HashMap<String, String>,
+    /// Packages whose files come from a folder.
+    pub directories: HashSet<String>,
 }
 
 pub(super) fn without_linked_specifiers(text: &str) -> String {
@@ -126,6 +128,13 @@ impl Reader {
                 self.lock
                     .integrity
                     .insert(self.current.clone().unwrap_or_default(), hash.to_owned());
+            } else if fields
+                .trim_end_matches('}')
+                .split(", ")
+                .any(|field| field == "type: directory")
+            {
+                let id = self.current.clone().unwrap_or_default();
+                self.lock.directories.insert(id);
             }
         } else if !matches!(
             key.as_str(),

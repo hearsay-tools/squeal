@@ -301,3 +301,62 @@ fn parent_links_are_checked_before_a_missing_leaf() -> io::Result<()> {
     );
     Ok(())
 }
+
+/// The same disk with the trait's own reader, as CI's export has it.
+struct Plain(DiskInstall);
+impl InstallSource for Plain {
+    fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
+        self.0.read(path)
+    }
+    fn entries(&self, dir: &str) -> io::Result<Vec<(String, EntryKind)>> {
+        self.0.entries(dir)
+    }
+    fn patch_directory_id(&self, path: &str) -> io::Result<Option<String>> {
+        self.0.patch_directory_id(path)
+    }
+    fn modified(&self, path: &str) -> io::Result<Option<f64>> {
+        self.0.modified(path)
+    }
+    fn read_link(&self, path: &str) -> io::Result<String> {
+        self.0.read_link(path)
+    }
+}
+
+/// 032-611: a saved result travels, so every reader makes the same digest.
+#[test]
+fn a_package_folder_has_one_digest_for_every_reader() -> io::Result<()> {
+    let t = Tree::new("folder");
+    for name in ["index.js", "😀", "\u{e000}", "a/b/deep.js", "a-b", "empty"] {
+        t.write(&format!("p/{name}"), name.trim_end_matches("empty"));
+    }
+    t.write("p/node_modules/x/index.js", "1");
+    t.write("p/a/node_modules/x/index.js", "1");
+    t.link("p/a/up", "../..");
+    t.link("p/nowhere", "/no/such/file");
+    let both = || -> io::Result<String> {
+        let digest = t.observe().folder("p")?;
+        assert_eq!(digest, Plain(t.observe()).folder("p")?);
+        // Asked again, without a read.
+        assert_eq!(digest, t.observe().folder("p")?);
+        Ok(digest)
+    };
+    let first = both()?;
+    // Its stats are remembered only once they are old enough to be believed.
+    std::thread::sleep(Duration::from_millis(3_100));
+    assert_eq!(both()?, first);
+    t.write("p/node_modules/x/index.js", "2");
+    assert_eq!(both()?, first);
+    // As many bytes, and the file's old time again.
+    let deep = t.0.join("p/a/b/deep.js");
+    let time = fs::metadata(&deep)?.modified()?;
+    fs::write(&deep, "a/b/DEEP.js")?;
+    fs::File::open(&deep)?.set_modified(time)?;
+    let second = both()?;
+    assert_ne!(second, first);
+    fs::remove_file(t.0.join("p/a/up"))?;
+    t.link("p/a/up", "..");
+    assert_ne!(both()?, second);
+    let missing = t.observe().folder("q").unwrap_err();
+    assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+    Ok(())
+}

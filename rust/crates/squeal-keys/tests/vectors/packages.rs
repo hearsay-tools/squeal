@@ -72,9 +72,11 @@ fn npm_nested_install_links_cycles_and_binary_patches() {
         "packages/w":{"name":"w","version":"2"},"../other":{"version":"5"}}}"#);
     let read = installed_dependencies(&tree, "app/test").unwrap();
     assert_eq!(read.note, None);
+    // Not Node's values where @s/a counts: npm copied it from ../other, and
+    // since 032-611 its files are in the keys.
     assert_eq!(
         read.fingerprint,
-        "32800f91d2aba3ec3f7a045f9fc43623f8f72256c0196fc3737e1f79436c1f23"
+        "9887ccafe2b683034ba532c7ce5679494aafc56581ec586a901e140b99fe4f39"
     );
     assert_eq!(
         read.patches,
@@ -87,13 +89,13 @@ fn npm_nested_install_links_cycles_and_binary_patches() {
     );
     assert_eq!(
         keys.of(Some(&test)),
-        "a8aea530eed32d92f43a9a06f93c552574973711436f5c60c883a18132e8e038"
+        "45fa3b4ee6460535795e07fcbe6ca0248dcf13dc3cfa088d5a5b24887eefb7d1"
     );
     let mut manifest = packages(&["@s/a"]);
     manifest.imports[0].manifest = true;
     assert_eq!(
         keys.of(Some(&manifest)),
-        "311b6094207f549721557d5ca74e12041d82d45c4a7635b964e02bfb410b6b4f"
+        "839d0ed7b19e99118f7fea81499eb09fe2058f4ca34da5088d47fa67a86a5786"
     );
     let whole = format!("whole:{}", keys.installed);
     assert_eq!(keys.of(Some(&packages(&["pub"]))), whole);
@@ -101,7 +103,10 @@ fn npm_nested_install_links_cycles_and_binary_patches() {
     drop(keys);
     tree.newer = Some("app/node_modules/t".into());
     let stale = installed_dependencies(&tree, "app/test").unwrap();
-    assert_eq!(stale.fingerprint, fallback);
+    assert_eq!(
+        stale.fingerprint,
+        "10e6bc5fcebaa49526345ee4db24ebc083b86b66f56e208e96f048f1ea003eff"
+    );
     assert!(
         stale
             .note

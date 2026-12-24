@@ -364,6 +364,10 @@ impl InstallSource for ReplaySource {
     fn read_link(&self, path: &str) -> io::Result<String> {
         self.disk.read_link(path)
     }
+
+    fn folder(&self, dir: &str) -> io::Result<String> {
+        self.disk.folder(dir)
+    }
 }
 
 impl Index {

@@ -53,3 +53,14 @@ git row. The remaining suffix may leave the prefix through `..` or another
 link, including a suffix pending from a previous hop. Never resolve past the
 obstruction. The depth check only rejects escapes. These facts feed
 `Index::impact`, not logical names, digest bytes or additional file rows.
+
+## Package folders (032-611)
+
+`folder.rs` answers `InstallSource::folder`. No cheaper sign than each file's
+own stat exists: pnpm hard-links the files of a `file:` folder, so an edit there
+changes the installed file with no install, and neither the folder's time nor
+the lockfile moves. Every look stats every file. The files are read again
+only when a stat moved (device, inode, size, mtime, ctime). Stats younger than
+two seconds are not remembered: the next look reads again. Measured on a
+sandbox, release build, files of 8 kB: 1,000 files 19 ms once, then 1 ms a look;
+50,000 files 0.9 s once, then 0.1 s a look.
