@@ -209,7 +209,7 @@ impl Permit {
                 }
             })
             .unwrap_or(Back::Retired);
-        self.handoff.pool.signal.notify_all();
+        self.handoff.pool.rouse();
         answer
     }
 

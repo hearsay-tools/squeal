@@ -141,3 +141,60 @@ fn an_untimed_wait_sleeps_until_a_kick() {
     assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(true));
     assert!(started.elapsed() < Duration::from_secs(1));
 }
+
+/// 032-591: each step of each owner settles a turn and states its catch-up,
+/// also when nothing changed. That was two wakes of the agent for a step.
+#[test]
+fn a_step_that_changes_nothing_does_not_wake_the_agent() {
+    let (capacity, mut ex) = hosted(4);
+    let mut a = capacity.register().unwrap();
+    let wake = ex.wake();
+    ex.poll(0);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let woke = ex.wait(Duration::MAX);
+        tx.send((woke, ex.stats().empty_wakes)).unwrap();
+    });
+    for now in 1..=50 {
+        a.expect_backlog(0);
+        a.turn(now).finish(None);
+        // Time for the agent to wake and sleep again.
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    wake.kick();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok((true, 0)));
+}
+
+/// The agent sleeps with no timer, so a change that did not wake it would
+/// wait for ever.
+#[test]
+fn every_change_of_an_owner_ends_the_agents_sleep() {
+    type Change = fn(&mut Option<Admission>);
+    let changes: [(&str, Change); 5] = [
+        ("a demand", |a| {
+            most(a.as_mut().unwrap(), 1);
+        }),
+        ("catch-up that comes soon", |a| {
+            a.as_ref().unwrap().expect_backlog(3)
+        }),
+        ("a lint demand", |a| {
+            a.as_ref().unwrap().analysis().offer(1);
+        }),
+        ("a lint worker without a permit", |a| {
+            drop(a.as_ref().unwrap().analysis().running_edit())
+        }),
+        ("the end of the owner", |a| drop(a.take())),
+    ];
+    for (name, change) in changes {
+        let (capacity, mut ex) = hosted(4);
+        let mut a = capacity.register();
+        ex.limits(a.as_ref().unwrap().root(), LIMITS);
+        ex.poll(0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(ex.wait(Duration::MAX)));
+        assert!(rx.recv_timeout(Duration::from_millis(50)).is_err());
+        change(&mut a);
+        let woke = rx.recv_timeout(Duration::from_secs(5));
+        assert_eq!(woke, Ok(true), "{name}");
+    }
+}
