@@ -16,6 +16,8 @@ use std::{
 pub(super) struct Selection {
     inputs: Option<Value>,
     rules: HashMap<String, Box<[usize]>>,
+    /// The git names of the last key step, if a rule selects from them.
+    listed: Option<Vec<u8>>,
     #[cfg(test)]
     pub(super) matched: usize,
 }
@@ -61,6 +63,16 @@ fn matcher(globs: &Value) -> io::Result<InputMatcher> {
         .collect::<io::Result<Vec<&JsString>>>()?;
     InputMatcher::new(globs).map_err(|_| bad())
 }
+impl Selection {
+    /// Whether the last key step would now read the same names. A new name
+    /// is not in the ledger, so only a new listing shows it (032-559).
+    pub fn stands(&self, listing: &Listing) -> io::Result<bool> {
+        match &self.listed {
+            None => Ok(true),
+            Some(names) => Ok(*names == listing.raw_paths()?),
+        }
+    }
+}
 impl<'a> Policy<'a> {
     pub fn read(
         read: &Observation<'a>,
@@ -84,6 +96,7 @@ impl<'a> Policy<'a> {
             });
         }
         let mut selected = vec![vec![]; rules.len()];
+        known.listed = None;
         if !rules.is_empty() {
             let raw = listing.raw_paths()?;
             if !raw.is_empty() && !raw.ends_with(&[0]) {
@@ -117,6 +130,7 @@ impl<'a> Policy<'a> {
                 }
                 known.rules.insert(name, hits);
             }
+            known.listed = Some(raw);
         }
         let mut runtime = vec![];
         for r in list(field("runtimeFiles")?)? {
