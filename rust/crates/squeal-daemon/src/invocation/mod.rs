@@ -12,7 +12,7 @@ pub use exchange::Prepared;
 use exchange::Report;
 pub use late::LateEnd;
 use squeal_hooks::{
-    Answer, Generation, Harness, Hook, Process,
+    Answer, Event, Generation, Harness, Hook, Process,
     shell::{self, Call, Fault, Input, Location, Options, Port, Roots, Stream},
 };
 use squeal_json::JsString;
@@ -105,6 +105,12 @@ pub trait Provider {
     /// must neither ask for a wake nor tell one, but keeps waiting (032-510).
     fn went_on(&self, _call: &Call<'_>) -> bool {
         false
+    }
+
+    /// Why a session start that got no answer has no Squeal, when the session
+    /// can act on it (032-597). No daemon took part, so nothing is settled.
+    fn absent(&mut self) -> Option<JsString> {
+        None
     }
 
     /// Lifecycle only, no launch. Locations are in shell order, one per clone.
@@ -260,7 +266,13 @@ impl Port for Driver<'_> {
     }
 
     fn decide(&mut self, call: &Call) -> (Result<Answer, Fault>, Option<Report>) {
-        let result = exchange::decide(self.provider, call, self.entry, self.by);
+        let mut result = exchange::decide(self.provider, call, self.entry, self.by);
+        if let (Err(_), None) = &result
+            && matches!(call.event, Event::Start { .. })
+            && let Some(why) = self.provider.absent()
+        {
+            result.0 = Ok(Answer::Context(why));
+        }
         self.outcome.decision = match result.0 {
             Ok(Answer::Silent) => Decision::Silent,
             Ok(_) => {

@@ -80,6 +80,7 @@ pub(super) fn run(args: &[String], io: &mut Io<'_>) -> u8 {
         cwd: &io.cwd,
         origin: io.origin,
         waiter: None,
+        other: None,
     };
     invocation::stdio(&entry, &mut Routes(&roots), &mut client, |_| true).exit
 }

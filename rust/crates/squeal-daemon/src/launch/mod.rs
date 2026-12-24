@@ -9,7 +9,11 @@ pub use spawn::{Launch, Mode};
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use witness::Witness;
 
-use crate::{VERSION, scratch::Scratch, socket::lower_hex as hex};
+use crate::{
+    VERSION,
+    scratch::Scratch,
+    socket::{OtherVersion, lower_hex as hex},
+};
 use squeal_json::Value;
 use std::fs::File;
 use std::io::{self, ErrorKind};
@@ -137,7 +141,11 @@ fn observe(
         Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
             Ok(None)
         }
-        Err(e) => Err(e),
+        // 032-597: one that leaves is waited for, whatever its version.
+        Err(e) => match OtherVersion::of(&e) {
+            Some(OtherVersion(p)) if p.lifecycle == Lifecycle::Stopping => Ok(Some(p.clone())),
+            _ => Err(e),
+        },
     }
 }
 

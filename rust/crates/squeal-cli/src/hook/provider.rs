@@ -14,7 +14,8 @@ use squeal_daemon::{
     scratch::Scratch,
     session_roots::LiveRoots,
     socket::{
-        self, BindPhase, Intended, Lifecycle as Greeting, OpenCheck, Pong, Request, Settings,
+        self, BindPhase, Intended, Lifecycle as Greeting, OpenCheck, OtherVersion, Pong, Request,
+        Settings,
         native::{Operation, Prior, Stamp},
     },
     waiter_lock,
@@ -23,6 +24,7 @@ use squeal_hooks::{
     Event, Generation, Harness, Hook, Lifecycle, LifecycleReply, Origin,
     shell::{Call, Fault, Input, Location},
 };
+use squeal_json::JsString;
 use squeal_store::layout::worktree_id_of_real_path;
 use std::{
     cell::RefCell,
@@ -48,6 +50,8 @@ pub(super) struct Client<'a> {
     pub cwd: &'a Path,
     pub origin: Instant,
     pub waiter: Option<handoff::Waiter>,
+    /// The daemon of another version that a session start met.
+    pub other: Option<String>,
 }
 
 /// A JS host's binding: an engine, or this server's exact History epoch.
@@ -130,12 +134,19 @@ impl Session {
     /// SessionStart: the normal launch or join, except that a clone still
     /// Starting near the deadline gets one validation intent instead of a
     /// silent miss. `None` means accepted: no consumer, output or vote.
-    fn start(scratch: Scratch, request: &Admission<'_>) -> Result<Option<Self>> {
+    fn start(
+        scratch: Scratch,
+        request: &Admission<'_>,
+        other: &mut Option<String>,
+    ) -> Result<Option<Self>> {
         let end = request.by().min(Instant::now() + CONNECT);
         let root = &request.call().at.root;
         let settings = settings(Path::new(root)).map_err(|_| MISS)?;
         let at = end.checked_sub(HANDOFF).unwrap_or(end);
-        let owner = match launch::ensure_live_or_starting(&scratch, end, at).map_err(|_| MISS)? {
+        let owner = match launch::ensure_live_or_starting(&scratch, end, at).map_err(|e| {
+            *other = OtherVersion::of(&e).map(ToString::to_string);
+            MISS
+        })? {
             Ok(owner) => owner,
             Err(starting) => {
                 let intent = Request::Intend {
@@ -356,7 +367,7 @@ impl Client<'_> {
             }
             Event::StopSlow { .. } => Duration::ZERO,
             Event::Start { .. } => {
-                let Some(session) = Session::start(layout, &request)? else {
+                let Some(session) = Session::start(layout, &request, &mut self.other)? else {
                     return Ok(None);
                 };
                 return session.prepare(request);
@@ -444,6 +455,10 @@ impl Provider for Client<'_> {
     }
     fn resume(&mut self, request: Admission<'_>) -> Result<Option<Prepared>> {
         self.resume_wait(request)
+    }
+    fn absent(&mut self) -> Option<JsString> {
+        let why = self.other.take()?;
+        Some(format!("SQUEAL · not running: {why}").into())
     }
     fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {
         if input.agent.is_some() {
