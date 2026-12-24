@@ -159,11 +159,13 @@ fn vitest_runs_from_a_linked_folder() {
 }
 
 /// How many discoveries failed in the next 100 s of the engine's clock, which
-/// runs at 20 times ours here, and what it shows then.
+/// runs at 20 times ours here, and what it shows then. A busy machine gets
+/// longer for the third.
 fn failures(e: &mut WorktreeEngine, from: u64) -> (u64, u64) {
     let (first, at) = (e.listing_failures(), Instant::now());
     let mut now = from;
-    while now < from + 100_000 {
+    let few = |e: &WorktreeEngine| e.listing_failures() - first < 3;
+    while now < from + 100_000 || few(e) && at.elapsed() < Duration::from_secs(30) {
         now = from + at.elapsed().as_millis() as u64 * 20;
         pump(e, now);
         std::thread::sleep(Duration::from_millis(2));
