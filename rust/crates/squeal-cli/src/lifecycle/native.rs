@@ -568,6 +568,9 @@ fn stats_of(ops: &mut impl RetireOps, owner: &Pong, end: Instant) -> Result<Valu
         .map_err(|why| format!("daemon refused request: {why:?}"))?)
 }
 
+const SUCCEEDED: &str =
+    "daemon refused request: Busy; a new registration for this checkout is starting";
+
 /// The stop protocol against one clone: `Ok(Ok(stopped))` is an answer,
 /// `Ok(Err(_))` means the wait ran out while the lifetime lock may be held.
 fn stop_with(
@@ -586,12 +589,16 @@ fn stop_with(
     // target: another one, or none, is no answer.
     let mut watched: Option<String> = None;
     let mut stalled = Instant::now() + STALLED;
+    // The registration that this daemon could not end yet: a session's start
+    // still writes, for a second or more on a large store (032-604). Ask
+    // again for this one, and never for one that came after it.
+    let mut refused: Option<String> = None;
     loop {
         let owner = match ops.ping(end) {
             Ok(owner) => Some(owner),
             Err(e)
                 if absent(&e)
-                    || (stopping.is_some()
+                    || ((stopping.is_some() || refused.is_some())
                         && matches!(
                             e.kind(),
                             io::ErrorKind::ConnectionReset | io::ErrorKind::UnexpectedEof
@@ -621,12 +628,29 @@ fn stop_with(
                 stopping = Some(owner.incarnation);
                 stopped = true;
             } else if owner.lifecycle == Lifecycle::Ready && stopping.is_none() {
-                let stats = stats_of(ops, &owner, end)?;
+                let stats = match stats_of(ops, &owner, end) {
+                    // It leaves meanwhile. The next ping tells.
+                    Err(_) if refused.is_some() && Instant::now() < end => {
+                        thread::sleep(POLL);
+                        continue;
+                    }
+                    stats => stats?,
+                };
                 let state = if all {
                     Target::Settled(Registration::Absent)
                 } else {
                     launch::target_state(&stats, &owner.incarnation, id)?
                 };
+                if let Some(old) = &refused {
+                    match &state {
+                        Target::Settled(Registration::Absent) => return Ok(Ok(true)),
+                        Target::Settled(Registration::Active(now)) if now != old => {
+                            return Err(SUCCEEDED.into());
+                        }
+                        Target::Starting => return Err(SUCCEEDED.into()),
+                        Target::Settled(_) => (),
+                    }
+                }
                 // 032-369: the target's own row is still being registered
                 // (a Register or a startup intent holds it). Not absent and
                 // nothing to unregister yet: observe again, same deadline.
@@ -663,8 +687,8 @@ fn stop_with(
                     }
                     let reply = if all {
                         ops.shutdown(&owner, end)
-                    } else if let Some(registration) = reg {
-                        ops.unregister(&owner, registration, end)
+                    } else if let Some(registration) = &reg {
+                        ops.unregister(&owner, registration.clone(), end)
                     } else {
                         return Ok(Ok(false));
                     };
@@ -691,17 +715,22 @@ fn stop_with(
                                     stopping = Some(owner.incarnation);
                                 }
                                 Target::Settled(Registration::Absent) => return Ok(Ok(stopped)),
-                                Target::Settled(Registration::Active(_)) => {
-                                    return Err("daemon refused request: Busy".into());
+                                Target::Settled(Registration::Active(now)) => {
+                                    if Some(&now) != reg.as_ref() {
+                                        return Err(SUCCEEDED.into());
+                                    }
+                                    refused = reg;
                                 }
                                 // Our target is gone and a successor is being
                                 // registered. Never adopt it, never report it
                                 // absent (that would record a stop it ignores).
                                 Target::Starting => {
-                                    return Err("daemon refused request: Busy; a new registration for this checkout is starting".into());
+                                    return Err(SUCCEEDED.into());
                                 }
                             }
                         }
+                        // It ends as a whole. The next ping tells.
+                        Ok(Err(Refusal::Unavailable)) if refused.is_some() => (),
                         Ok(Err(why)) => {
                             return Err(format!("daemon refused request: {why:?}").into());
                         }
@@ -737,7 +766,7 @@ fn stop_with(
                         .into(),
                 );
             }
-            return Ok(Ok(stopped));
+            return Ok(Ok(stopped || refused.is_some()));
         }
         if Instant::now() >= end {
             break;
