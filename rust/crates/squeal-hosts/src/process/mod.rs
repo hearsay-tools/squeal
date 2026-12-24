@@ -3,7 +3,7 @@ pub mod group;
 pub mod pool;
 pub mod split;
 
-const DEFAULT_NICE: u8 = 10;
+pub const DEFAULT_NICE: u8 = 10;
 
 /// The settled `runner.nice` is an integer from 0 to 19. Keep it with the
 /// worktree, not a process-global setting shared by unrelated hosts.

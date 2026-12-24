@@ -100,6 +100,7 @@ impl WorktreeEngine {
                 env: env.vars().clone(),
                 cwd: env.temp().into(),
                 temp: env.temp().into(),
+                nice: squeal_hosts::process::runner_nice(&self.config.loaded),
             };
             let probe = squeal_wire::Client::start(
                 launch,

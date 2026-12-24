@@ -68,6 +68,7 @@ fn wait<T>(mut call: Pending<T>, end: Instant, stop: &AtomicBool) -> io::Result<
 pub(super) struct Job {
     pub env: Arc<WorktreeEnv>,
     pub cli: PathBuf,
+    pub nice: u8,
     pub specs: Vec<Spec>,
     pub policy: Value,
     pub machine: Option<MachineCore>,
@@ -102,6 +103,7 @@ impl Job {
                             env: env.vars().clone(),
                             cwd: env.root().into(),
                             temp: env.temp().into(),
+                            nice: self.nice,
                         },
                         *kind,
                         options.clone(),

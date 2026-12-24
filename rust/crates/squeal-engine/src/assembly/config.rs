@@ -1,5 +1,6 @@
 //! Translate an ordinary settled project policy, never a caller-built wire frame.
 use super::*;
+use squeal_hosts::process::runner_nice;
 use squeal_policy::{Kind, LoadedPolicy, facts::PolicyFacts};
 use squeal_scheduler::{Group, Moment, Policy};
 use squeal_wire::{HostRunner, Launch};
@@ -142,7 +143,7 @@ impl Config {
                 project.clone(),
                 self.policy.clone(),
                 remote,
-                squeal_hosts::process::runner_nice(&self.loaded),
+                runner_nice(&self.loaded),
             );
         }
         let Spec::Js(kind, options) = &self.hosts[id] else {
@@ -150,7 +151,7 @@ impl Config {
                 reg,
                 self.hosts[id].clone(),
                 &self.policy,
-                squeal_hosts::process::runner_nice(&self.loaded),
+                runner_nice(&self.loaded),
             );
         };
         let launch = self.launch(reg);
@@ -184,6 +185,7 @@ impl Config {
             temp: reg.env.temp().into(),
             env: self.effective.vars().clone(),
             cli: reg.cli.clone(),
+            nice: runner_nice(&self.loaded),
         }
     }
 
@@ -202,7 +204,7 @@ impl Config {
                 reg.call_timeout,
             );
         }
-        let nice = squeal_hosts::process::runner_nice(&self.loaded);
+        let nice = runner_nice(&self.loaded);
         let host = Host::native(reg, spec.clone(), &self.policy, nice)?;
         host::Attempt::native(host, reg.call_timeout)
     }
