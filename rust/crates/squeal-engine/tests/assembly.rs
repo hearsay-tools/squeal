@@ -256,6 +256,8 @@ mod beyond_boundary;
 mod cancel;
 #[path = "assembly/failed_runner.rs"]
 mod failed_runner;
+#[path = "assembly/globs.rs"]
+mod globs;
 #[path = "assembly/groups.rs"]
 mod groups;
 #[path = "assembly/ignored_seed.rs"]

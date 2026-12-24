@@ -308,7 +308,7 @@ impl WorktreeEngine {
             || Ok(self.first_edit(&pass)),
             |i| i.impact(&self.ledger, &pass).map(Some),
         );
-        let impact = match impact {
+        let mut impact = match impact {
             // Do not lose the byte-named revision or keep a partially invalidated
             // JS graph. A whole-host barrier subsumes every individual reader.
             Err(e)
@@ -320,6 +320,20 @@ impl WorktreeEngine {
             }
             other => other?,
         };
+        // A runner expands a glob when it transforms the module and never again
+        // by itself. For an added file it looks at every glob. Another entry,
+        // such as an ignored file, is no file edit, so name the modules.
+        let added = |c: &crate::revision::Change| c.old_hash.is_none();
+        if let Some(impact) = &mut impact
+            && !pass.revision().changes().iter().any(added)
+        {
+            let modules = self.keying.globbing(&self.ledger, pass.moved())?;
+            let edited = modules.into_iter().map(|path| InvalidatedPath {
+                path,
+                kind: squeal_wire::runner::Change::Change,
+            });
+            impact.invalidations.extend(edited);
+        }
         // The list and the walks of this scan hold: it goes on to its keys.
         let first = self.state == State::Key
             && pass.first_seen()
