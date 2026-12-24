@@ -5315,6 +5315,10 @@ Rust, once each on 2026-12-24: `history::waiting::private_during_record` (`waiti
 
 Beta.38 and beta.39, 2026-12-24, once each: `fixture::start::expired_after_prepare_cannot_claim_an_active_registration` (`start.rs:330`: the hook was stopped at 1.85 s, before the step the test names; beta.38, floor-first); `test/cli/install-sh-rust.test.ts:938` (the TypeScript store's socket was not there in time) and `test/cli/status-at-now-daemon.test.ts:150` (a TypeScript daemon had no result yet), both on TypeScript that beta.39 does not change. `registration::faults::publication::a_hook_does_not_wait_for_a_dormant_lane` (`publication.rs:320`, beta.39, floor-first; an answer where none was expected) is a fault of the test (@6524.28): `slow_listing` leaves `y.test.mjs` and the config uncommitted, so the lane is woken at the start, as it should be for a changed worktree, and a late caller gets the true listing. Beta.38 failed 1 of 400, beta.39 0 of 400; with a delay of 2 s both fail 3 of 3, and with the files committed both pass. To do: commit the files in the fixture.
 
+Repeated alone by @6524.26, 2026-12-24: `results::cutover::real_typescript_store` fails 1 of 3 on Node 22 at its 15 s deadline, on row 585 and on plain beta.47 alike.
+
+`install-sh-removed-worktree.test.ts` (or its `unpruned` twin) leaves native daemons behind when a debug build is there: 32 on one host in 30 minutes, 3 to 4 inotify instances each, until new watchers failed with EMFILE. @6524.25 repairs the test and measures whether a daemon ends when its clone is deleted.
+
 Done when: each named test waits for its event and passes 100 times beside other work.
 
 ## 559. A warm edit asks for import walks it already has
