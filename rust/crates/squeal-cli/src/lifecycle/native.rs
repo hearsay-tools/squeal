@@ -39,6 +39,12 @@ trait RetireOps {
         owner: &Pong,
         end: Instant,
     ) -> io::Result<std::result::Result<Value, Refusal>>;
+    /// Ends an owner that still starts, and never one that serves.
+    fn abandon(
+        &mut self,
+        owner: &Pong,
+        end: Instant,
+    ) -> io::Result<std::result::Result<Value, Refusal>>;
     fn held(&mut self) -> Result<bool>;
 }
 
@@ -76,6 +82,13 @@ impl RetireOps for LiveRetireOps<'_> {
         end: Instant,
     ) -> io::Result<std::result::Result<Value, Refusal>> {
         socket::call(&self.scratch, owner, &Request::Shutdown, end)
+    }
+    fn abandon(
+        &mut self,
+        owner: &Pong,
+        end: Instant,
+    ) -> io::Result<std::result::Result<Value, Refusal>> {
+        socket::call(&self.scratch, owner, &Request::Abandon, end)
     }
     fn held(&mut self) -> Result<bool> {
         held(self.repo)
@@ -700,12 +713,13 @@ fn stop_with(
                 && stopping.is_none()
                 && Instant::now() >= stalled
             {
-                match ops.shutdown(&owner, end) {
+                match ops.abandon(&owner, end) {
                     Ok(Ok(_)) => {
                         stopped = true;
                         stopping = Some(owner.incarnation);
                     }
-                    // Ready meanwhile, gone, or one of before 032-592.
+                    // It serves by now, left, or is from before 032-592. The
+                    // next look decides, and a served worktree is unregistered.
                     _ => stalled = Instant::now() + STALLED,
                 }
             } else if owner.lifecycle == Lifecycle::Ready
@@ -832,6 +846,13 @@ mod retire_tests {
             _: Instant,
         ) -> io::Result<std::result::Result<Value, Refusal>> {
             panic!("unexpected shutdown")
+        }
+        fn abandon(
+            &mut self,
+            _: &Pong,
+            _: Instant,
+        ) -> io::Result<std::result::Result<Value, Refusal>> {
+            panic!("unexpected end of a start")
         }
         fn held(&mut self) -> Result<bool> {
             Ok(self.held)

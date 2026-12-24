@@ -37,8 +37,9 @@ temp directory or server log in this layer.
   `Request::Shutdown` sets Stopping before replying: acknowledge **acceptance**
   with `Ok(object! {})`, not completed teardown. 69 must serialize shutdown
   against registration and cancel/wake outstanding service waits. While
-  `Starting` the desk itself takes `Shutdown`, the only request beside an
-  intent that a client sends then (032-592). No new
+  `Starting` the desk itself takes `Abandon` (tag 20), the only request beside
+  an intent that a client sends then. It ends the start, and a Ready desk
+  refuses it with `Conflict` (032-592). No new
   dispatch after the desk observes Stopping. Drain the service, then call
   `server.close()?` to stop accepting, drain remaining socket workers (2 s
   total) and remove only the same still-validated inode. Drop is best effort.
@@ -91,7 +92,8 @@ drops its registration buffers after use. This is not memory zeroization.
   escaping. Add `promote_ms` (1 to 120,000) to the **engine** clock for
   `engine.request(&files, until)`, not to an epoch timestamp.
   `Unregister { root, registration }` retires only that root. `Stats` requests clone-wide
-  telemetry. `Shutdown` is clone-wide.
+  telemetry. `Shutdown` is clone-wide, and so is `Abandon`, which ends only an
+  owner that is still `Starting`.
 * 69: `replace: None` (wire null) creates or joins identical settings.
   An explicit replacement requires the expected registration id. All
   existing-owner operations take that id just after root, even status.

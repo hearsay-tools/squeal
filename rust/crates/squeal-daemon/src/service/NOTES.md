@@ -387,9 +387,14 @@ clone, so a Preflight that another worktree reads at that moment ends in
   daemon that serves keep their short retries.
 - Meanwhile the socket greets as starting. A hook leaves its intent and returns
   at its own deadline, `start` says after 30 s that the daemon is still starting.
-- A stop reaches a starting daemon: `Shutdown` is answered before Ready
-  (`Intake::abandon`), under the lock that also decides Ready, so it either
-  ends the wait or goes to the service. `squeal stop` sends it only when the
+- A stop reaches a starting daemon with its own request, `Abandon`. The desk
+  decides it (`Intake::abandon`) under the lock that also decides Ready: it
+  ends the wait, or is refused because the daemon serves by now, perhaps other
+  worktrees too. The condition is the request's and not the client's, whose
+  look is old by the time the request arrives. A daemon that does not know the
+  request hangs up. After any refusal `squeal stop` looks again and stops its
+  own worktree only. `Shutdown` stays unconditional, and only a daemon that
+  serves takes it. `squeal stop` sends `Abandon` only when the
   start has lasted 1 s, since a normal one takes about 0.1 s and is then stopped
   as before. It ends the start for every worktree of the clone: no worktree is
   registered yet. Their next hook launches a daemon again.

@@ -137,7 +137,7 @@ impl Intake {
     }
 
     /// A stop that comes while the start still waits for a store (032-592).
-    /// `false`: it is over, and the service answers.
+    /// `false`: it is over.
     pub fn abandon(&self) -> bool {
         let mut q = self.queue.lock().unwrap();
         let starting = Lifecycle::load(&self.state) == Lifecycle::Starting;

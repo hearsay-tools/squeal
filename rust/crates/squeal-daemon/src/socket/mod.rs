@@ -207,7 +207,11 @@ pub enum Request {
         query: Checkpoint,
     },
     Stats,
+    /// Clone-wide, whoever is registered.
     Shutdown,
+    /// 032-592: ends an owner that is still Starting (tag 20). One that serves
+    /// refuses with `Conflict`, one that does not know the tag hangs up.
+    Abandon,
     /// 032 D16: SessionStart's validation-only intent, accepted only while
     /// Starting. The hook is the original Prepare, for the existing Preflight.
     Intend {
