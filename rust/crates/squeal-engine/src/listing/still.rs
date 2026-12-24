@@ -7,7 +7,7 @@ use super::{
 };
 use rustix::fs::{Stat, fstat};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io,
     os::fd::AsFd,
     path::{Path, PathBuf},
@@ -17,6 +17,14 @@ use std::{
 pub(crate) struct Still {
     root: PathBuf,
     dirs: HashMap<PathBuf, Stamp>,
+}
+
+/// What to ask about, as paths below the root.
+#[derive(Default)]
+pub(crate) struct Names<'a> {
+    pub files: Vec<&'a [u8]>,
+    pub absent: Vec<&'a [u8]>,
+    pub folders: Vec<&'a [u8]>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -60,18 +68,46 @@ impl Still {
         Ok(())
     }
 
-    /// From the launch until now nothing had any of the `absent` names, and
-    /// each of the `folders` had the same names, or was not there.
-    pub fn holds(&self, absent: Vec<&[u8]>, folders: Vec<&[u8]>) -> io::Result<bool> {
+    /// Did all of this stand like it does now ever since the launch: each of
+    /// the `files` in the same folder, no file or folder at the `absent` names,
+    /// and the same names in the `folders`, or no such folder? What is in a
+    /// file its own times must say.
+    pub fn holds(&self, added: Names) -> io::Result<bool> {
         let root = Root::open(&self.root)?;
-        for name in absent {
-            if !self.missing(&root, path(name))? {
+        let mut found = HashSet::from([PathBuf::new()]);
+        let mut whole = HashSet::new();
+        for name in added.absent {
+            let Some(dir) = missing(&root, path(name), &mut found)? else {
+                return Ok(false);
+            };
+            whole.insert(dir);
+        }
+        for name in added.folders {
+            // Missing or not, what is there now must have been there.
+            let dir = path(name);
+            let dir = missing(&root, dir, &mut found)?.unwrap_or(dir.to_owned());
+            whole.insert(dir);
+        }
+        let mut above: HashSet<_> = added
+            .files
+            .iter()
+            .filter_map(|file| path(file).parent().map(Path::to_owned))
+            .collect();
+        // Look at the directories last. If one is as it was, so were its names.
+        let mut looks = HashMap::new();
+        for dir in &whole {
+            if !self.same(&root, dir, &mut looks)? {
                 return Ok(false);
             }
         }
-        for name in folders {
-            let dir = path(name);
-            if !self.same(&root, dir)? && !self.missing(&root, dir)? {
+        // Another folder may have stood in the place of this one for a while.
+        // Neither the files in it nor their times know. It was moved away and
+        // back, so its times changed and those of the one above it.
+        above.extend(whole);
+        let dirs: HashSet<_> = above.iter().flat_map(|dir| dir.ancestors()).collect();
+        for dir in dirs {
+            let Some(parent) = dir.parent() else { continue };
+            if !self.same(&root, parent, &mut looks)? && !self.same(&root, dir, &mut looks)? {
                 return Ok(false);
             }
         }
@@ -79,29 +115,39 @@ impl Still {
         Ok(true)
     }
 
-    fn missing(&self, root: &Root, name: &Path) -> io::Result<bool> {
-        let mut dir = PathBuf::new();
-        for part in name {
-            let next = dir.join(part);
-            match root.inspect(&next)? {
-                Entry::Directory(_) => dir = next,
-                // Look at the directory last. If it is as it was, so was this.
-                Entry::Missing => return self.same(root, &dir),
-                _ => return Ok(false),
-            }
+    fn same(
+        &self,
+        root: &Root,
+        dir: &Path,
+        looks: &mut HashMap<PathBuf, bool>,
+    ) -> io::Result<bool> {
+        if let Some(&same) = looks.get(dir) {
+            return Ok(same);
         }
-        Ok(false)
-    }
-
-    fn same(&self, root: &Root, dir: &Path) -> io::Result<bool> {
-        let Some(before) = self.dirs.get(dir) else {
-            return Ok(false);
-        };
-        Ok(match root.inspect(dir)? {
-            Entry::Directory(fd) => Stamp::of(&fstat(fd)?) == *before,
+        let same = match (self.dirs.get(dir), root.inspect(dir)?) {
+            (Some(before), Entry::Directory(fd)) => Stamp::of(&fstat(fd)?) == *before,
             _ => false,
-        })
+        };
+        looks.insert(dir.to_owned(), same);
+        Ok(same)
     }
+}
+
+/// The directory this name is missing in, if it is. `found` are known ones.
+fn missing(root: &Root, name: &Path, found: &mut HashSet<PathBuf>) -> io::Result<Option<PathBuf>> {
+    let mut dir = PathBuf::new();
+    for part in name {
+        let next = dir.join(part);
+        if !found.contains(&next) {
+            match root.inspect(&next)? {
+                Entry::Directory(_) => found.insert(next.clone()),
+                Entry::Missing => return Ok(Some(dir)),
+                _ => return Ok(None),
+            };
+        }
+        dir = next;
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -125,6 +171,8 @@ mod tests {
                 let dir = fs::File::open(self.0.join(rel)).unwrap();
                 still.note(Path::new(rel), dir).unwrap();
             }
+            // The disk's clock ticks every few ms. See "A run that read more".
+            std::thread::sleep(std::time::Duration::from_millis(20));
             still
         }
     }
@@ -135,14 +183,25 @@ mod tests {
     }
 
     fn absent(still: &Still, names: &[&[u8]]) -> io::Result<bool> {
-        still.holds(names.to_vec(), vec![])
+        still.holds(Names {
+            absent: names.to_vec(),
+            ..Names::default()
+        })
     }
 
     #[test]
     fn a_folder_kept_its_names_only_if_it_is_as_it_was() {
         let t = Tree::new("folders");
         let still = t.still();
-        let same = |names: &[&[u8]]| still.holds(vec![], names.to_vec()).unwrap();
+        let same = |names: &[&[u8]]| {
+            let folders = names.to_vec();
+            still
+                .holds(Names {
+                    folders,
+                    ..Names::default()
+                })
+                .unwrap()
+        };
         assert!(same(&[b"", b"dir", b"dir/none"]));
         fs::write(t.0.join("dir/f"), "1").unwrap();
         assert!(!same(&[b"dir"]));
@@ -167,6 +226,30 @@ mod tests {
         // Nobody looked at a directory that was made since.
         fs::create_dir(t.0.join("dir/new")).unwrap();
         assert!(!absent(&still, &[b"dir/new/f"]).unwrap());
+    }
+
+    #[test]
+    fn a_file_stood_there_only_if_no_folder_above_it_was_moved() {
+        let t = Tree::new("above");
+        fs::write(t.0.join("dir/f"), "").unwrap();
+        let stood = |still: &Still| {
+            let files = vec![&b"dir/f"[..]];
+            let names = Names {
+                files,
+                ..Names::default()
+            };
+            still.holds(names).unwrap()
+        };
+        // New names beside it, or beside its folder, do not move the folder.
+        for beside in ["dir/g", "g"] {
+            let still = t.still();
+            fs::write(t.0.join(beside), "").unwrap();
+            assert!(stood(&still), "{beside}");
+        }
+        let still = t.still();
+        fs::rename(t.0.join("dir"), t.0.join("aside")).unwrap();
+        fs::rename(t.0.join("aside"), t.0.join("dir")).unwrap();
+        assert!(!stood(&still));
     }
 
     #[test]

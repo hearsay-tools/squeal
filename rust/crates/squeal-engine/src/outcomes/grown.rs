@@ -3,7 +3,7 @@
 //! selected one, if each of them stood unchanged since before the run. See
 //! "A run that read more" in NOTES.md.
 use super::{Current, Flight, Ledger, PathId, Selection};
-use crate::revision::Content;
+use crate::{listing::Names, revision::Content};
 use std::collections::HashSet;
 
 /// What a key says beside the files and folders it names.
@@ -35,30 +35,33 @@ pub(super) fn added(selected: &Selection, now: &Current) -> Option<Added> {
     (all && !(files.is_empty() && folders.is_empty())).then_some(Added { files, folders })
 }
 
-/// Did all of it stand like this from before the launch until now? The ledger
-/// can say so of a file it knew by then. It never knew a name that nobody had
-/// asked for: of an absent one, only the directory without it can say so. So
-/// can a folder of its own names.
+/// Did all of it stand like this from before the launch until now? Nobody
+/// looked while the run was on, so only what the disk says of itself counts
+/// (`Still`), also for a name the ledger knew as absent. Of the bytes of a
+/// file it knew, the look before this one has compared times and inode.
 pub(super) fn unchanged(added: &Added, ledger: &Ledger, flight: &Flight) -> bool {
-    let known = |id: &&PathId| ledger.moved_at(**id).is_some_and(|at| at <= flight.epoch);
-    let new: Vec<_> = added.files.iter().filter(|id| !known(id)).collect();
-    if new.is_empty() && added.folders.is_empty() {
-        return true;
-    }
-    if new.iter().any(|&&id| ledger.hash(id) != Content::Absent) {
-        return false;
-    }
-    let name = |id| ledger.paths().require(id);
-    let absent = new.iter().map(|&&id| name(id)).collect::<Result<_, _>>();
-    let folders = added
-        .folders
-        .iter()
-        .map(|dir| dir.map_or(Ok(&b""[..]), name));
-    let (Ok(absent), Ok(folders)) = (absent, folders.collect::<Result<_, _>>()) else {
+    let Some(still) = &flight.still else {
         return false;
     };
-    let still = flight.still.as_ref();
-    still.is_some_and(|still| still.holds(absent, folders).unwrap_or(false))
+    let mut names = Names::default();
+    for &id in &added.files {
+        let known = ledger.moved_at(id).is_some_and(|at| at <= flight.epoch);
+        let Ok(name) = ledger.paths().require(id) else {
+            return false;
+        };
+        match ledger.hash(id) {
+            Content::Absent => names.absent.push(name),
+            Content::Present(_) if known => names.files.push(name),
+            _ => return false,
+        }
+    }
+    for dir in &added.folders {
+        let Ok(name) = dir.map_or(Ok(&b""[..]), |id| ledger.paths().require(id)) else {
+            return false;
+        };
+        names.folders.push(name);
+    }
+    still.holds(names).unwrap_or(false)
 }
 
 impl Selection {
