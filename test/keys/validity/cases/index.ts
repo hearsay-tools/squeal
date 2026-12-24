@@ -11,6 +11,7 @@ import { OWN_COMPILE_CACHE } from "./adapter/compile-cache.js";
 import { VITEST_ENVIRONMENT } from "./adapter/environment.js";
 import { NODE_TEST_RUNS } from "./adapter/node-test.js";
 import { NODE_TEST_NAMED } from "./adapter/node-test-named.js";
+import { NODE_TEST_PROMISES } from "./adapter/node-test-promises.js";
 import { PYTEST_RUNS } from "./adapter/pytest.js";
 import { PYTEST_EDITABLE } from "./adapter/pytest-editable.js";
 import { PYTEST_NAMED } from "./adapter/pytest-named.js";
@@ -53,6 +54,7 @@ import { RECURSIVE_LISTING } from "./listing/recursive.js";
 import { REWRITTEN_SCRATCH } from "./listing/rewritten.js";
 import { TOOL_ARTIFACTS } from "./listing/tool-artifacts.js";
 import { FAILED_IMPORTS } from "./observe/failed-import.js";
+import { OBSERVED_PROMISES } from "./observe/promises.js";
 import { OBSERVED_READS } from "./observe/reads.js";
 import { OBSERVED_RESET } from "./observe/reset.js";
 import { OBSERVED_REWRITES } from "./observe/rewrites.js";
@@ -79,6 +81,7 @@ export const CASES: readonly Case[] = [
   ...GOLDEN_ROWS,
   ...OBSERVED_READS,
   ...OBSERVED_WRITTEN,
+  ...OBSERVED_PROMISES,
   ...OBSERVED_REWRITES,
   ...OBSERVED_STARTED,
   ...FAILED_IMPORTS,
@@ -125,6 +128,7 @@ export const CASES: readonly Case[] = [
   ...PYTEST_EDITABLE,
   ...NODE_TEST_RUNS,
   ...NODE_TEST_NAMED,
+  ...NODE_TEST_PROMISES,
   ...OWN_COMPILE_CACHE,
   ...LEAVING_LISTING,
   ...RECURSIVE_LISTING,
