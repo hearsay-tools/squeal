@@ -3,6 +3,7 @@
 mod faults;
 mod root;
 
+use crate::revision::FileStat;
 use root::{DIRECTORY, READ, Root};
 use rustix::fs::{AtFlags, Dir, FileType, Mode, Stat, openat, readlinkat, statat};
 use squeal_keys::{
@@ -104,6 +105,12 @@ impl DiskInstall {
             Ok(FileType::from_raw_mode(s.st_mode) == FileType::Directory)
         });
         Ok(self.observe("directory", path, optional(result))? == Some(true))
+    }
+
+    /// The times of a file, not of what a link at its place leads to.
+    pub(crate) fn stat(&self, path: &str) -> io::Result<Option<FileStat>> {
+        let result = (self.root).at(path, false, |_, _, s| FileStat::from_disk(&s));
+        self.observe("lstat", path, optional(result))
     }
 
     /// Something a read of this path would find. The listing records a path

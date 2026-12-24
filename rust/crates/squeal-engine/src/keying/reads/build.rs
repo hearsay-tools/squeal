@@ -13,6 +13,7 @@ pub(in crate::keying) fn build(
     let local = others.iter().all(|map| map.is_empty());
     let mut next = Memo::default();
     let (mut known, mut graphs) = (std::mem::take(&mut memo.graphs), Graphs::default());
+    let sums = std::mem::take(&mut memo.sums);
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
     let git = index.observe_git(listing.root());
     let mut checked = BTreeSet::new();
@@ -24,6 +25,7 @@ pub(in crate::keying) fn build(
             names,
             facts: names.each(),
             git,
+            sums: &sums,
         };
         let source = DiskInstall::new(listing.root())?;
         // 52 drops old members at scope boundaries. That is not proof of
@@ -196,6 +198,8 @@ pub(in crate::keying) fn build(
         index.projects.insert(name, project);
     }
     next.graphs = graphs;
+    sums.retain(|id| matches!(ledger.hash(id), Content::Present(_)));
+    next.sums = sums;
     *memo = next;
     Ok(index)
 }
