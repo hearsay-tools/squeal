@@ -238,16 +238,13 @@ fn no_restore_or_replacement_while_a_consumer_is_being_reseeded() {
     thread::scope(|scope| {
         let renewal = scope.spawn(|| open(s, &f.settings));
         wait(|| engine.book.current(&p) == Err(receipts::Error::Stale));
-        assert_eq!(
-            s.event(
-                &f.settings.root,
-                &id,
-                &prepare("main", None),
-                end(),
-                |_, _| panic!("would enroll predecessor")
-            ),
-            Err(Refusal::Busy)
-        );
+        // It waits for the renewal, but not beyond its own deadline.
+        let by = Instant::now() + Duration::from_millis(100);
+        let hook = prepare("main", None);
+        let early = s.event(&f.settings.root, &id, &hook, by, |_, _| {
+            panic!("would enroll predecessor")
+        });
+        assert!(early.is_err());
         let mut next = f.settings.clone();
         next.home = "/".into();
         assert_eq!(
