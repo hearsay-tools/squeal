@@ -5258,6 +5258,10 @@ Also: `test_news::parity::witnesses::only_dirty_witnesses_are_rechecked_until_li
 
 `daemon::restart::waiter::contender_cannot_follow_a_prompt_or_reopened_generation` failed once on Linux x64 in beta.33's CI (`waiter.rs:297`, turn 0 where 1 was expected): the hook ran out of its 1.8 seconds. Beta.32 and beta.33 at the same moment beside other work: 39 and 40 passes of 40. In alternating runs beta.33 failed 2 of 25, both in one jump of the load, beta.32 none. `daemon::restart::advice::a_held_stop_status_names_no_hook_remedy_beside_a_live_sibling` failed the same way on arm64 in beta.35's CI. Both go through the test helper `register` (`tests/daemon/restart.rs:270`), which expects a session start to answer within its 1.8 seconds at the first try. Repairing that helper repairs a whole group.
 
+The helper behind that second test (`register` in `tests/daemon/restart.rs`, 21 callers) also failed `a_first_scan_runs_misses_when_the_policy_asks` on arm64 in beta.36's CI. It now asks again when the hook ran out of time and said nothing (`956b00d239`, for the next candidate). With a first answer that is always dropped 53 of 56 tests pass; the three in `restart/notice.rs` need the first start itself and can still fail on a slow runner.
+
+TypeScript, once each in beta.33's two CI runs, on code that differs from beta.32 only in version numbers: `pi-silence.test.ts:91` and `spec-026-slice2-wait.test.ts:77` ("waiting for a lease" was not in the answer yet).
+
 Done when: each named test waits for its event and passes 100 times beside other work.
 
 ## 559. A warm edit asks for import walks it already has
@@ -5282,7 +5286,9 @@ Main cause, found on 2026-12-24: after the first listing the engine looks for th
 
 Part 0 in a sandbox with 2,471 test files and a used store, three paired starts: the first run began 49, 105 and 76 s earlier, with the same saved results.
 
-Part 2, measured before any code (@6524.25; three paired starts on the beta.35 bundle, recorded walks answered for): the result of an edit about 12 s after the start came after 26, 18 and 17 s instead of 42, 52 and 56 s. The walks of 2,471 test files take 0.84 MB per worktree, in a file beside the store, since every beta refuses a store with an unknown table. Dropped in this form: a stored walk needs a proof that nothing can resolve differently now. Rust cannot see plugins or aliases, so any added, deleted or unnamed changed file must ask everything again. In Cezar the file would have been usable after at most 6 of 95 pulls, merges and checkouts, never in the main checkout (ignored names change every few minutes) and never in a new worktree; only after an upgrade or a pause without changes. A per-file proof needs the adapter to report plugins and aliases, which is a TypeScript change. Open question to the author: stored walks as a hint for what runs first, with nothing saved before the real walk.
+Part 2, measured before any code (@6524.25; three paired starts on the beta.35 bundle, recorded walks answered for): the result of an edit about 12 s after the start came after 26, 18 and 17 s instead of 42, 52 and 56 s. The walks of 2,471 test files take 0.84 MB per worktree, in a file beside the store, since every beta refuses a store with an unknown table. Dropped in this form: a stored walk needs a proof that nothing can resolve differently now. Rust cannot see plugins or aliases, so any added, deleted or unnamed changed file must ask everything again. In Cezar the file would have been usable after at most 6 of 95 pulls, merges and checkouts, never in the main checkout (ignored names change every few minutes) and never in a new worktree; only after an upgrade or a pause without changes. A per-file proof needs the adapter to report plugins and aliases, which is a TypeScript change. As a mere hint for what runs first they would save only the run itself (6 to 10 s), because no run may start before the whole listing is published.
+
+Next instead: walk the edited test first, publish its key with all others marked as not listed yet, run it, then list the rest. Estimate: about 30 s sooner. It matters for every new worktree and every return after an idle exit, since with a remote pool the listing starts at the first edit and not at the session start. A throwaway build is measured first (@6524.25).
 
 Done when: the first edit takes no longer than with the stable on the same store.
 
@@ -5362,3 +5368,11 @@ Not in this row: a file that the test leaves behind. The [proposed card](../../.
 Today's messages cannot prove it: the guest leaves these paths out of its proof, no request lists names, and the sync before a run does not remove what an earlier run left. It needs one optional field each way, about 90 lines of TypeScript on the guest and 60 lines of Rust (estimate, @6524.26). Changing TypeScript now needs the human's yes.
 
 Done when: such a remote run is saved under the same two conditions, taken on the machine where it ran; a file left behind, a name that stood there before, an edit during the run and a guest without evidence are still refused. The crashed run seen in the same experiment, with 56 s until the next one, is explained.
+
+## 571. Tool hooks are slow while tests run
+
+In the used-store checks (about 46,000 recorded checks) the tool hooks after an edit took 1.15 s at the median in beta.29, 1.80 s in beta.30 and beta.31, where 1.8 s is the limit after which a hook says nothing. The stable takes 0.1 s on the same store. The fix of a test was told 30, 82 and 139 s after its result was saved; stable 12 to 15 s. Nearly all slow hooks fall into the time in which another run of the worktree is active. Other agents loaded the host in beta.30's check, and tests of our own ran beside a part of beta.31's.
+
+First reading of the code: a hook projects all recorded checks of the worktree, and keeps that projection only until the next write to the store (549). An active run writes all the time.
+
+Done when: what a hook reads depends on what changed since the last one, and the answer is the same as that of a full read.
