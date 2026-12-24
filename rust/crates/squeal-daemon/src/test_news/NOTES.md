@@ -177,10 +177,13 @@ worktree that edits each 0.7 s, 47,000 checks:
   checks, the status after a commit of this worktree, the comparison of files.
 - A commit that checks a whole inventory ends the image of its own worktree.
   The next read is cold, 0.8 s.
-- A hook that prints at the end of its 1.8 s can miss its vote. The message
-  then does not count as told, and the next hook tells it again. A failure
-  after a pass is new also when that pass never counted as told (032-576).
-  A fix is not: when the printed failure missed its vote, the check still
-  counts as passing, and nothing tells that it passes again.
+- A hook that has news with less than 200 ms left says nothing, and the next
+  hook tells it (032-569). A vote needs that time to reach the daemon.
+- A vote that came in time counts, also when its write waits for the store
+  after the hook's end. It waited up to 1.3 s.
+- A hook that is killed between its output and its vote leaves the message
+  untold, and the next hook tells it again. A failure after a pass is new also
+  when that pass never counted as told (032-576). A fix is not: nothing tells
+  that the check passes again when the printed failure has no vote.
 
 `parity/images.rs` compares random commits and reads with whole reads.

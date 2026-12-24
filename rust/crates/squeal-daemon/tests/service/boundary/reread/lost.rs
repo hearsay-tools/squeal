@@ -1,5 +1,5 @@
-//! 032-576: a printed message whose vote never counts. A hook that prints at
-//! its limit ends before its vote, so the check keeps what was told before.
+//! A hook that ends between its print and its vote, or that has no time left
+//! for one (032-569, 032-576).
 use super::*;
 
 #[derive(Clone, Copy, Debug)]
@@ -104,5 +104,99 @@ fn a_failure_after_a_fix_that_never_counted_as_told_is_told_once() {
         run(&p.f, &p.id, PASS);
     }
     assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+    p.silent();
+}
+
+impl Pair {
+    /// Prints the news and ends right after its vote, which the daemon got in
+    /// time. Another job holds the store until the hook is gone.
+    fn vote_beside_a_long_write(&self) -> String {
+        let hook = after_a_tool(false);
+        let Reply::Answer {
+            report: Some(report),
+            answer: Answer::Context(text),
+            ..
+        } = call(&self.f, &self.id, hook.clone()).unwrap()
+        else {
+            panic!("no news")
+        };
+        let (go, held) = std::sync::mpsc::channel::<()>();
+        let held = std::sync::Mutex::new(held);
+        let job = Job::new("peer", Priority::Edit, move |_| {
+            let _ = held.lock().unwrap().recv();
+            Ok(())
+        });
+        let writer = self.f.writers.as_ref().unwrap().writer(StoreKind::Main);
+        let long = writer.submit(job).unwrap();
+        let action = Action::Verdict {
+            report,
+            accepted: true,
+        };
+        let request = Request::Hook {
+            registration: self.id.clone(),
+            root: self.f.settings.root.clone(),
+            hook: Hook { action, ..hook },
+        };
+        let gone = Instant::now() + BUDGET / 6;
+        thread::scope(|scope| {
+            let vote = scope.spawn(move || self.f.service.dispatch(request, gone));
+            crate::poll::until(end(), 2, || Instant::now() > gone + BUDGET / 6);
+            go.send(()).unwrap();
+            // Nobody reads this reply.
+            let _ = vote.join().unwrap();
+        });
+        assert!(matches!(
+            long.wait_until(end()),
+            writer::Completion::Committed(())
+        ));
+        text.as_str().unwrap().into()
+    }
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_vote_that_waits_for_the_store_when_the_hook_ends_still_counts() {
+    let p = Pair::new();
+    fixed(&p);
+    assert!(p.vote_beside_a_long_write().contains("FAIL -> PASS"));
+    p.silent();
+    run(&p.f, &p.id, FAIL);
+    assert!(p.vote_beside_a_long_write().contains("PASS -> FAIL"));
+    p.silent();
+    // Known as told, so its fix is news.
+    run(&p.f, &p.id, PASS);
+    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+    p.silent();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_hook_without_time_for_its_vote_leaves_the_news_to_the_next() {
+    let p = Pair::new();
+    fixed(&p);
+    p.compared();
+    let began = Instant::now();
+    let held = p.calls() + 3;
+    let (reply, _) = p.run(&after_a_tool(false), &[held], |_| {
+        crate::poll::until(end(), 2, || began.elapsed() > BUDGET - BUDGET / 18);
+    });
+    assert_eq!(reply.ok().and_then(news), None);
+    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+    p.silent();
+}
+
+/// Killed between its print and its vote: rather told twice than never.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_failure_without_any_vote_is_told_again() {
+    let p = Pair::new();
+    fixed(&p);
+    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+    run(&p.f, &p.id, FAIL);
+    let over = Instant::now() + BUDGET;
+    let (reply, _) = p.run(&after_a_tool(false), &[], |_| ());
+    assert!(news(reply.unwrap()).unwrap().contains("PASS -> FAIL"));
+    crate::poll::until(end(), 2, || Instant::now() > over + BUDGET / 10);
+    assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
     p.silent();
 }

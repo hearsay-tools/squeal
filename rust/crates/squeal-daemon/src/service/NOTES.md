@@ -245,6 +245,9 @@ repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
   reseeding. Before reuse, close the receipt gate and fence all three shared
   FIFOs in addition to the owner's retirement. No replay. No cross-store
   atomicity.
+* An accepted vote moves `ctx.deadline` to 5 s after its arrival, for its write
+  and for the end of a child. The hook may be gone by then. Until the write
+  answers, the next hook of that consumer gets `Busy` and says nothing.
 * A hook's deadline never stops the service (032-545). A lifecycle write still
   queued then is withdrawn: nothing is stored and the next hook registers.
   One that has begun keeps its exclusion until it answers, and a committed

@@ -35,6 +35,8 @@ impl<E, P> Authority<E, P> {
         &self.worktree
     }
 
+    /// A vote counts when it comes before the report's deadline. `by` bounds
+    /// only its write, which can wait for the store longer than the hook does.
     pub(crate) fn accepted<'a>(
         &'a self,
         pin: &'a Pin,
@@ -44,16 +46,14 @@ impl<E, P> Authority<E, P> {
         self.with_slot(pin, |slot| {
             timely(by)?;
             let effects = slot.accept(id)?;
-            let report = slot.report.take().unwrap();
+            slot.report = None;
             slot.write = Write::Busy;
-            Ok((
-                Submission {
-                    book: self,
-                    pin,
-                    by: by.min(report.deadline),
-                },
-                effects,
-            ))
+            let submission = Submission {
+                book: self,
+                pin,
+                by,
+            };
+            Ok((submission, effects))
         })
     }
 
