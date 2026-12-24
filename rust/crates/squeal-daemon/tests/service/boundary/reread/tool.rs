@@ -150,3 +150,24 @@ fn an_own_key_that_moves_beside_a_failure_withholds_it() {
     assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
     p.silent();
 }
+
+/// 032-577: each hook writes that its session was there. That is no reason for
+/// the next one to read every recorded result again.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_second_hook_with_nothing_changed_rebuilds_nothing() {
+    use crate::test_news::cache::BUILT;
+    let p = Pair::new();
+    fixed(&p);
+    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+    // What it told is in the store now.
+    assert!(news(p.batch()).is_none());
+    BUILT.take();
+    for _ in 0..3 {
+        assert!(news(p.batch()).is_none());
+    }
+    assert_eq!(BUILT.take(), 0);
+    run(&p.f, &p.id, FAIL);
+    assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
+    assert_ne!(BUILT.take(), 0);
+}

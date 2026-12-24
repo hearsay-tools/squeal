@@ -51,6 +51,7 @@ struct Member {
 pub struct Read {
     prior: View,
     rows: std::sync::Arc<Collected>,
+    guard: Guard,
     at: i64,
     pub installed: Option<bool>,
 }
@@ -67,6 +68,10 @@ struct Collected {
     history_keys: Vec<(TestFileRef, Option<String>)>,
     fresh: bool,
     revision: i64,
+    /// The digest of `rows::prior` alone: all of the read that a write to
+    /// consumer rows can change.
+    told: [u8; 32],
+    /// As built. A `Read` has its own, for the epoch it was read in.
     guard: Guard,
     pub installed: Option<bool>,
     withheld: HashSet<TestFileRef>,
@@ -177,7 +182,7 @@ impl Read {
     /// A history read must have verified every claimed match before saving.
     /// The digest includes the prior consumer, ledger, keys and local runs.
     pub(crate) fn registration_digest(&self, pin: &Pin, live: bool) -> Option<[u8; 32]> {
-        let guard = &self.rows.guard;
+        let guard = &self.guard;
         if self.rows.fresh != live || guard.pin != *pin || guard.marked {
             return None;
         }
@@ -237,7 +242,7 @@ impl Read {
     }
 
     pub fn guard(&self) -> &Guard {
-        &self.rows.guard
+        &self.guard
     }
 
     /// Translate the planner's exact effects, not a second plan at vote time.
@@ -321,7 +326,7 @@ impl Read {
             view: self.prior,
             updates,
             advance: patch.advance.map(|m| m.at),
-            guard: self.rows.guard.clone(),
+            guard: self.guard,
         })
     }
 }

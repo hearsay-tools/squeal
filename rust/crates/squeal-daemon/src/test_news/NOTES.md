@@ -98,6 +98,16 @@ receipt, side-store read or writes here. No consumer means no plan.
   durable inventory comparison. Context shares the unmodified SQL tallies
   and keys, and can reuse a successful current-set comparison for the same
   evidence. It still applies phases, policy, host facts and slots anew.
+- A hook with nothing to tell writes that its session was there. That write
+  would end the projection of each hook before the next one can use it. So an
+  epoch hands its projection to the next one over `Effect::Settlement`, the
+  effect of writes to consumer rows alone, and over nothing else (032-577). It
+  serves the same pin and the same engine evidence, after the rows of
+  `rows::prior` were read again and give the same digest: what this consumer
+  was told, its mark and its registration. The read then belongs to the new
+  epoch, so its guard compares like that of a new read. All of 47,000 checks
+  is about 0.24 s of a hook, this comparison about 0.02 s. Only one projection
+  is held: two agents that take turns in one daemon still build each time.
 - `images.rs` keeps the decoded rows of a worktree over later commits. See
   "Kept images".
 - No disk or engine check, side check, deadline, immediate action or held vote
