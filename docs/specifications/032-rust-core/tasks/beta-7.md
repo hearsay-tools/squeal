@@ -5132,6 +5132,13 @@ message. On beta.20 it fails with the Cezar store at the first session start.
   145.8, 107.1 and 99.9 s (stable 52.7 and 53.3), fixes after 22.2, 14.1 and 21.6 s (stable 9.0 and 12.7).
   Found after publishing, in the same used-store check: after the second upgrade one file's background run ended as crashed
   after 0.3 s and was repeated every 20 s, eight times (row 574, in every beta). The coordinator had overlooked this second FAIL line.
+- beta.33, 2026-12-24 06:01Z, `8f82718278`: row 560, part 0. Review [PASS](../reviews/row-560.md); Linux Rust and packages
+  passed, the TypeScript tests lost one timing test in each of two runs, a different one. Used store: first failures after
+  246.7, 74.6 and 73.8 s (stable 60.0 and 90.3), fixes after 33.9, 17.2 and 19.2 s (stable 10.6 and 11.3), alerts once, 12 to
+  27 s after their results (stable 11 to 12), rollback and second upgrade passed. Known: `test-task-env.test.ts`, the
+  background run of row 574, and two tests of `card-decision.test.tsx`, which also failed in the checks of beta.24 and beta.28.
+  Fresh clone, all steps passed: first failures after 109.6, 69.5 and 67.6 s (stable 51.0 and 53.7), fixes after 21.3, 14.1
+  and 21.6 s (stable 8.6 and 14.2).
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
