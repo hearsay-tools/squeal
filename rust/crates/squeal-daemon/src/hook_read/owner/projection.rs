@@ -75,6 +75,7 @@ impl Projection {
             end: self.end,
             worktree: wt.into(),
             allow_edit_launch: false,
+            allow_foreign_walks: false,
             tests: read.guard().clone(),
             mark,
         };
@@ -135,7 +136,7 @@ impl Opening {
                 Error::ToSqlConversionFailure(m) if m.is::<Moved>() => Error::InvalidQuery,
                 e => e,
             })?;
-        if guard.mark != self.mark || guard.handle.live().is_err() {
+        if !self.mark.same(&guard.mark) || guard.handle.live().is_err() {
             return Err(Error::InvalidQuery);
         }
         Ok(value)

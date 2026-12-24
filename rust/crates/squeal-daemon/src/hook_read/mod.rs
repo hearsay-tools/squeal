@@ -352,6 +352,9 @@ impl Request<'_> {
             })
             .transpose()?;
         self.check_time()?;
+        if let Some(guard) = &mut fresh {
+            guard.allow_foreign_walks = plan.allows_foreign_walks();
+        }
         if let (Some(guard), Some(delta)) = (&mut fresh, &delta) {
             guard.allow_edit_launch = plan.allows_edit_launch(delta);
         }

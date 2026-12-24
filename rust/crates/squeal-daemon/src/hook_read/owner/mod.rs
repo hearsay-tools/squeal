@@ -94,6 +94,7 @@ pub struct Guard {
     end: Instant,
     worktree: String,
     pub(super) allow_edit_launch: bool,
+    pub(super) allow_foreign_walks: bool,
     tests: test_news::Guard,
     mark: durable::Mark,
 }
@@ -339,10 +340,18 @@ impl Guard {
     }
 
     pub(super) fn revalidate_inventory(&self, tx: &Transaction<'_>) -> Result<bool> {
+        let same = if self.allow_foreign_walks {
+            durable::Mark::same_but_foreign
+        } else {
+            durable::Mark::same
+        };
         Ok(Instant::now() < self.end
             && self.handle.live().is_ok()
             && (self.tests.unchanged(tx)
-                || durable::mark(tx, &self.worktree, &self.evidence)? == self.mark)
+                || same(
+                    &self.mark,
+                    &durable::mark(tx, &self.worktree, &self.evidence)?,
+                ))
             && Instant::now() < self.end)
     }
 }
