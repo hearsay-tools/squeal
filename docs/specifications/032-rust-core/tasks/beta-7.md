@@ -5306,7 +5306,9 @@ Part 2, measured before any code (@6524.25; three paired starts on the beta.35 b
 
 Next instead: walk the edited test first, publish its key with all others marked as not listed yet, run it, then list the rest. Estimate: about 30 s sooner. It matters for every new worktree and every return after an idle exit, since with a remote pool the listing starts at the first edit and not at the session start. A throwaway build is measured first (@6524.25).
 
-Measured, three paired starts each, 2,471 test files, remote pool dormant: the edited test's result came after 4.4 s instead of 50.9 s at the median when the edit came 12 s after the start, and after 5.7 s instead of 78.1 s when it came after 3 minutes. The rest of the files is listed 6 to 21 s later in the first case. The gate of 15 s is met; @6524.25 builds it on beta.36.
+Measured, three paired starts each, 2,471 test files, remote pool dormant: the edited test's result came after 4.4 s instead of 50.9 s at the median when the edit came 12 s after the start, and after 5.7 s instead of 78.1 s when it came after 3 minutes. The rest of the files is listed 6 to 21 s later in the first case. The gate of 15 s is met.
+
+Built by @6524.25 as `02f1e3848b` (about 390 product lines): an edit's own test files, and the tests named after an edited source, are listed and run first; then everything else as before. Five pairs of the built bundle against beta.36, edit 12 s after the start: the edited test's result after 5.5 s instead of 68.7 s at the median, the rest listed after 67.2 instead of 62.2 s. Until then status, start message, hooks and `squeal checks` say that the revision is not completely listed. Kept strict: `status --wait <edited test>` shows the result at once but gives its verdict only when everything is listed, because a test that imports the edited one can still be unknown. A runner with at most 200 test files is always listed whole.
 
 Done when: the first edit takes no longer than with the stable on the same store.
 
