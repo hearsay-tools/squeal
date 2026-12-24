@@ -173,6 +173,14 @@ fn private_waiter_trims_a_rekey_then_reselects_for_timeout_seen() {
         gate.once();
         pair.roots[0].edit("good", "new key");
         pair.produced(&d, 0, 2, 0);
+        // With the daemon gone, the reads below and the waiter would each be the store's last
+        // connection in turn. The last one to close folds the log back under an exclusive lock,
+        // and the next one recovers it: a read beside either is refused. This one stays.
+        let kept =
+            rusqlite::Connection::open(pair.scratch.database(StoreKind::Main).unwrap()).unwrap();
+        // A connection belongs to the store from its first read on.
+        kept.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))
+            .unwrap();
         pair.shutdown(d);
         let launches = pair.launcher.launches();
         assert!(state(pair, &pin) == before);
@@ -197,5 +205,6 @@ fn private_waiter_trims_a_rekey_then_reselects_for_timeout_seen() {
         assert_eq!(after.delivered, before.delivered);
         assert!(!after.told_failure && after.turn == trimmed.turn);
         assert_eq!(pair.launcher.launches(), launches);
+        drop(kept);
     });
 }
