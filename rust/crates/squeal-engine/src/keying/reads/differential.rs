@@ -1,4 +1,5 @@
 //! Exercise the private completion entry point with and without a remote key.
+use super::{Index, Inputs, Names};
 use crate::keying::{Identity, Keying, Observation, OtherMachine, Others, Producer};
 use crate::{listing::Listing, revision::Ledger};
 use squeal_keys::environment::RunnerEnvironment;
@@ -150,5 +151,54 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
         prior = Some(warm.0.key);
     }
     drop(watch);
+    fs::remove_dir_all(tmp)
+}
+
+/// `.git` can change while keys are made. A key and the comparison after the
+/// run must then speak of the same moment (032-559).
+#[test]
+fn a_key_takes_the_git_kind_that_is_compared_later() -> io::Result<()> {
+    let tmp = std::env::temp_dir()
+        .canonicalize()?
+        .join(format!("squeal-git-kind-{}", std::process::id()));
+    let root = tmp.join("root");
+    fs::DirBuilder::new().mode(0o700).create(&tmp)?;
+    fs::DirBuilder::new().mode(0o700).create(&root)?;
+    let init = Command::new("/usr/bin/git")
+        .env_clear()
+        .current_dir(&root)
+        .args(["init", "-q"])
+        .status()?;
+    assert!(init.success());
+    let env = WorktreeEnv::new(
+        root.clone(),
+        tmp.clone(),
+        tmp.clone(),
+        "/usr/bin/git".into(),
+        None,
+        Default::default(),
+    )?;
+    let listing = Listing::new(&env, Duration::from_secs(5))?;
+    let (ledger, names) = (Ledger::default(), Default::default());
+    let mut index = Index::new(Default::default(), 0, Default::default());
+    let read = |git| {
+        let facts = Names::each(&names);
+        Inputs {
+            ledger: &ledger,
+            listing: &listing,
+            names: &names,
+            facts,
+            git,
+        }
+        .hash(".git")
+    };
+    let git = index.observe_git(&root);
+    let before = read(git)?;
+    fs::rename(root.join(".git"), tmp.join("metadata"))?;
+    fs::write(root.join(".git"), "gitdir: ../metadata\n")?;
+    assert_eq!(read(git)?, before, "a key took a later kind");
+    assert_ne!(read(index.observe_git(&root))?, before);
+    fs::remove_file(root.join(".git"))?;
+    assert!(read(index.observe_git(&root)).is_err());
     fs::remove_dir_all(tmp)
 }
