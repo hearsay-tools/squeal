@@ -29,6 +29,12 @@ fallback to history here. Registration text itself is always historical.
   that never offered a report (`Authority::offered`), a complete record and an
   age under 5 minutes. A prompt still resets first. After an offer the text may
   have been seen, so open again as above.
+- A start that has less than twice the time its own registration took tells
+  that record, as history, and does not read a second time (032-604). A hook
+  that ends inside that read tells nothing.
+- Known limit: the code store's write follows the registration. On a disk that
+  is saturated it alone can take 0.6 s; the start is then silent and the next
+  hook tells the record.
 
 ## A read whose evidence moved (032-521)
 

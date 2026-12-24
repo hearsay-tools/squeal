@@ -60,6 +60,11 @@ refused and the next publication writes every row.
   version, time, historical and recorded headers including original holds,
   annotated failures, origins, comparison digest and ignored-config facts. No display command, primer, skill,
   environment, wire packet or receipt. Oversize refuses the registration job.
+- The proof (`witness`) reads every check of the worktree again: 0.4 to 0.5 s
+  for 46,000 of them, more on a cold disk or a busy computer. `Seed::by` ends
+  that read when its hook needs the time (032-604). The row then has no witness
+  and `short: true`, and its text says "Recorded at revision N; workspace not
+  confirmed." with no count of matches. Never for a Stop, which needs the proof.
 - After ensure, even with a new lifetime owner, use the **same pin** in
   `context::owed(tx, &pin)?`. `None` means no debt. Missing or incompatible
   evidence on a debt errors. Render `Owed { seed, primer, clear }` through

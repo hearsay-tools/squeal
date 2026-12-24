@@ -259,7 +259,9 @@ repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
   queued then is withdrawn: nothing is stored and the next hook registers.
   One that has begun keeps its exclusion until it answers, and a committed
   registration is finished for up to 10 s, so its start message stays owed to
-  the next hook. Meanwhile other lifecycle calls of the clone get `Busy`. A
+  the next hook. Meanwhile other lifecycle calls of the clone get `Busy`:
+  `squeal stop` asks for the same registration again until its deadline, never
+  for a newer one (032-604). A
   drain that misses the deadline leaves its barriers with the book of that
   worktree, which admits no consumer before they are reached. The service
   stops only for a write without an answer for 30 s or a lost reply. The
