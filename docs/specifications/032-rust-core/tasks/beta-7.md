@@ -5862,6 +5862,8 @@ What it cannot see until the engine reads it: a new file that changes how an imp
 
 Done when: a saved fix is told by the next tool hook while the engine is held, an unread edit of any input keeps it silent, the fix is told once, and the used-store check tells every fix.
 
+Trial on 2026-12-24, not for publishing (beta.59 to 66 with rows 577 and 600 on top, `0c0ec328a2`, used-store check): the fix in the used worktree is told once, 89 s after its result was saved (beta.59: never in 30 tool calls; stable 12 to 15 s). 21 tool calls took 0.04/1.53/1.81 s (min, median, max), 3 of 19 were cut at 1.8 s. So faster hook work alone is not enough, and the speed part of beta.59 waits for this row.
+
 ## 608. A Stop waiter can end silently beside another Stop
 
 Under suspicion, not proven. `history::waiting::private_during_record` failed three times in CI (beta.35, an older candidate, beta.65). @6524.37 looped it on 2026-12-24 (`7dab5780cd`, one sandbox, 16 at once on 8 processors): 2 of 74 runs failed, at `waiting.rs:215` with epoch 2 in place of 3 and no hold. The slow Stop hook had written its record, a fast Stop came, and the slow hook ended with exit code 0, no error text and without holding the Stop. The path is the native hook without an engine.
