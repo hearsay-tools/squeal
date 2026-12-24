@@ -5,8 +5,8 @@
 Use one `Keying::default()` with one `Ledger` and `Listing` for the whole
 registration. The keyer owns `set_extras`, which **replaces** the set. Do not
 swap tables or roots, register another set behind its back or pass a different
-worktree's ids. No store, process environment, clock, parser or runner call
-lives here. `tests/keying/fixture.rs` is the synchronous driver.
+worktree's ids. No store, process environment, parser or runner call lives
+here, and the clock only says how old a file was when its bytes were read. `tests/keying/fixture.rs` is the synchronous driver.
 
 1. Start watch and reconcile as in `listing/NOTES.md`. Read the settled
    `squeal_policy::LoadedPolicy` per worktree. A host failure or a partial
@@ -138,8 +138,16 @@ clone, sort or match the text of each place.
   again in every pass (a glob, `.git`, a remote machine's selection), because
   the graph is compared itself, not taken from a kept key (032-559).
 
-None of these is proof. Absence, installs, runtime reads and import bytes are
-still read in each pass.
+- `Sums` keeps the SHA-1 of a module or runtime input (032-600). It stands in for
+  the bytes only while the file has the same mtime, ctime, size and inode **in
+  this key step**, these are those of the ledger's record, and both times were
+  two seconds old when the bytes were read.
+- `DependencyKeys` keeps the segment of each list of packages, for one project in
+  one step. An answer about a manifest alone depends on the lookups before it
+  and is never kept.
+
+None but `Sums` is proof. Absence and installs are still read in each pass, and
+so is each file whose times do not prove its bytes.
 
 An edit during a listing ends that scan, not the runners. `invalidations`
 collects every edit since the last complete scan and the next scan sends them

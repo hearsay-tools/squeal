@@ -189,6 +189,7 @@ fn a_key_takes_the_git_kind_that_is_compared_later() -> io::Result<()> {
             names: &names,
             facts,
             git,
+            sums: &Default::default(),
         }
         .hash(".git")
     };

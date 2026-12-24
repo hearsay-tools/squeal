@@ -24,6 +24,7 @@ use squeal_keys::{
 };
 mod imports;
 mod memo;
+mod sums;
 use memo::Graphs;
 pub(super) use memo::Memo;
 use std::{
@@ -32,6 +33,7 @@ use std::{
     io,
     sync::Arc,
 };
+use sums::Sums;
 
 struct Inputs<'a> {
     ledger: &'a Ledger,
@@ -41,6 +43,7 @@ struct Inputs<'a> {
     /// `.git` is a directory. Read once, so that each key and `Index::stands`
     /// speak of the same moment.
     git: Option<bool>,
+    sums: &'a Sums,
 }
 /// One name of a closure in this pass.
 struct Fact {

@@ -1,5 +1,5 @@
 //! Cache only the pure part. Every attempt still validates absence, installs,
-//! runtime reads and import bytes. Never share the live-index capability.
+//! runtime reads and import bytes, the bytes by the times of the file (`sums`). Never share the live-index capability.
 use super::*;
 use crate::keying::{Imports, Pack};
 use squeal_store::repos::TestFileRef;
@@ -11,6 +11,7 @@ pub(in crate::keying) struct Memo {
     projects: HashMap<String, Common>,
     files: HashMap<TestFileRef, Saved>,
     pub(super) graphs: Graphs,
+    pub(super) sums: Sums,
 }
 
 /// The import graph of each test, with its pack (032-548). New content seldom
