@@ -5106,6 +5106,11 @@ message. On beta.20 it fails with the Cezar store at the first session start.
   failed; and one test that an edit reaches only indirectly was not yet run after 117 s, because such tests start after
   120 s without an edit. The check now waits for them. Fresh clone: all steps passed, results 20.3, 18.9 and 21.3 s
   after a fix, stable 9.2 and 13.8 s.
+- beta.29, 2026-12-24 02:37Z, `ffd52e80a2`: row 557. Review [PASS](../reviews/row-557.md). Linux CI, parity and packages
+  passed. Used store: `status --full` after 7 to 23 s (beta.28: 63 to 87; stable: 11 to 14), first failures after 246.7,
+  109.6 and 170.1 s, fixes after 39.1, 21.2 and 29.5 s (stable 10.8 and 24.5), rollback and second upgrade passed. Known
+  findings: one alert told twice (row 569), `test-task-env.test.ts` without a saved result (row 570). Fresh clone: fixes
+  after 22.3, 18.6 and 21.1 s (stable 10.1 and 13.3).
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
@@ -5244,6 +5249,8 @@ Added on 2026-12-24, each failed once: `serve-before-lookup.test.ts:243`; `daemo
 
 Also: `test_news::parity::witnesses::only_dirty_witnesses_are_rechecked_until_lineage_breaks` (once on arm64, two checks where it expects one); `a_change_before_the_one_comparison_withholds_the_fix`; `the_old_failure_of_the_finished_run_itself_is_not_told`; `private_to_peer_to_engine` ("hook already gone"); and `install-sh-native-stop.test.ts:285` on Node 22: its fake server closes while the installer connects, so the refusal says `read ECONNRESET` in place of "no socket". The installer refuses in both cases.
 
+`daemon::restart::waiter::contender_cannot_follow_a_prompt_or_reopened_generation` failed once on Linux x64 in beta.33's CI (`waiter.rs:297`, turn 0 where 1 was expected): the hook ran out of its 1.8 seconds. Beta.32 and beta.33 at the same moment beside other work: 39 and 40 passes of 40. In alternating runs beta.33 failed 2 of 25, both in one jump of the load, beta.32 none.
+
 Done when: each named test waits for its event and passes 100 times beside other work.
 
 ## 559. A warm edit asks for import walks it already has
@@ -5302,6 +5309,10 @@ Done when: the wait grows, the worktree recovers when the runner is back, and `s
 
 In the fresh-clone checks of beta.27 and beta.28 the first run was not accepted ("observed runtime inputs grew") and was made again 27 to 40 s later. The first run shows which files a test reads; its result is dropped because the key did not name them.
 
+Answer (2026-12-24, one run per arm on a public sample repository with 2,471 test files): the rule comes from row 032-53. It prevents one real danger: a file appears after the test looked for it, and the pass is then saved as if the file had been there. But it refuses more than that needs, and more than the stable and spec 001 D5 ("its first run neither runs twice"). In a fresh clone 29 of 31 first runs were made again with both versions; in the stable because it cannot prove that a file was absent before the run. Rust lists the folders just before a run, so it can. An edit after which a test reads a new tracked file ran twice in Rust (3 to 15 s later) and once in the stable.
+
+The repair: accept the run and save it under the grown key only if the old inputs did not move, the content or absence of each added file is known from before the start and did not move, the final check on disk covers the added files too, and nothing else in the key changed. Still refused: a file the test rewrote, a listed folder that is ignored or too large to compare, an absence nobody can prove, any edit during the run, a remote run with other hashes. Two commits: files and absence, then folders.
+
 Done when: such a first run gives a saved result if nothing it read has changed since it started, or the reason why that is not safe is written down here.
 
 ## 567. A missing import that appears later
@@ -5318,3 +5329,21 @@ Done when: both give what a new daemon gives, with a real Vitest test each.
 `squeal stop` of beta.28 against a daemon of the beta.33 code closed the socket and then ended with exit 1 after 30 s: the daemon still held its lock. The daemon's own version stopped it in 0.5 s. Seen twice in a review sandbox; the cause is not known. The installer does not use this command for a switch.
 
 Done when: the cause is known, and an older stop ends as fast as the daemon's own or says why not.
+
+## 569. An alert can be told twice on a busy computer
+
+In the used-store check of beta.29 the same failure came twice, 1.4 s apart. The first hook took 1.802 s, its whole budget. It printed the alert and had no time left for the vote that confirms the delivery (`drive/boundary/reread.rs`: `ROOM`, 300 ms). So the debt stayed and the next hook told it again. Both messages came from the recorded view ("workspace not confirmed"). Beta.29 changes nothing in this path; ten earlier checks had no repeat.
+
+Losing an alert is worse than telling it twice, so the order (print, then confirm) stays.
+
+Done when: the hook starts no output it cannot confirm in time, or the confirmation is finished after the hook's end without a new process. A real-daemon test with a slow vote shows one alert; a test with lost output shows that it is told again.
+
+## 570. Scratch files of a remote run
+
+Row 526 saves a test that makes and removes its own files in the repository: nothing had the name at the start, and nothing has it at the end. For a run on a remote machine no evidence of the start is taken, so nothing is excused there. This is why `test-task-env.test.ts` never got a saved result in the used-store checks ("inputs changed during 3 runs in a row").
+
+Not in this row: a file that the test leaves behind. The [proposed card](../../../board/proposed/scratch-left-behind.md) gives that choice to the human.
+
+Today's messages cannot prove it: the guest leaves these paths out of its proof, no request lists names, and the sync before a run does not remove what an earlier run left. It needs one optional field each way, about 90 lines of TypeScript on the guest and 60 lines of Rust (estimate, @6524.26). Changing TypeScript now needs the human's yes.
+
+Done when: such a remote run is saved under the same two conditions, taken on the machine where it ran; a file left behind, a name that stood there before, an edit during the run and a guest without evidence are still refused. The crashed run seen in the same experiment, with 56 s until the next one, is explained.
