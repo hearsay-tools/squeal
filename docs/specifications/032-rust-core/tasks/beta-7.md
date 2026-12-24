@@ -5130,6 +5130,8 @@ message. On beta.20 it fails with the Cezar store at the first session start.
   and 19.2 s (stable 10.7 and 12.3), rollback and second upgrade passed; `test-task-env.test.ts` as before. Published because
   every beta from 24 on is late in the same phase; named in the notes. Fresh clone, all steps passed: first failures after
   145.8, 107.1 and 99.9 s (stable 52.7 and 53.3), fixes after 22.2, 14.1 and 21.6 s (stable 9.0 and 12.7).
+  Found after publishing, in the same used-store check: after the second upgrade one file's background run ended as crashed
+  after 0.3 s and was repeated every 20 s, eight times (row 573). The coordinator had overlooked this second FAIL line.
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
@@ -5408,3 +5410,12 @@ Done when: what a hook reads depends on what changed since the last one, and the
 Found while row 566 was repaired, on the rule that every beta has. The key of a test holds a name as absent. The file is created during the run, the test reads it, and it is removed before the run ends, all between two looks of the daemon: the pass is saved. The same when a folder above an input is renamed away, another one takes its place and the first comes back. A file that is changed in place and put back is refused. Not checked in the stable.
 
 Done when: both runs are refused, with the same launch evidence as in row 566, also for the names that the key had before; a remote run is judged by the evidence of its own machine.
+
+## 573. Runs that the engine drops
+
+"Crashed" in the runs table also stands for runs that the engine drops itself. Two cases, perhaps two defects:
+
+- A background run that started 97 s after the last run, tests on a remote machine, ended as crashed after 0.3 s, and again every 20 s, eight times (beta.32, used-store check). No other check so far had a background run after such a pause, so older betas are not cleared. @6524.26 looks for the cause and whether beta.32's own change plays a part; if it does, beta.32 is withdrawn.
+- A test writes a file just while the engine looks at the disk. The look fails with "size changed while hashing", and `assembly/drive.rs` answers every error of a step the same way: it drops all runs, closes the runners and lists everything again, which takes about a minute in a large repository. Reproduced with a probe on `0e7a43507c`; how often users meet it is not known.
+
+Done when: a look that fails because a file is being written keeps runs and runners and is made again; a background run after a long pause gives a result; and the reason of a dropped run can be read somewhere.
