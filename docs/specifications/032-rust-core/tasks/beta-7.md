@@ -5287,9 +5287,15 @@ Also: `test_news::parity::witnesses::only_dirty_witnesses_are_rechecked_until_li
 
 The helper behind that second test (`register` in `tests/daemon/restart.rs`, 21 callers) also failed `a_first_scan_runs_misses_when_the_policy_asks` on arm64 in beta.36's CI. It now asks again when the hook ran out of time and said nothing (`956b00d239`, for the next candidate). With a first answer that is always dropped 53 of 56 tests pass; the three in `restart/notice.rs` need the first start itself and can still fail on a slow runner.
 
+`test/cli/install-sh-removed-worktree.test.ts` (TypeScript) is flaky: the daemon's `logs` folder sometimes appears between its two reads of the store's file list (first seen 2026-12-23).
+
 `hold_exec::admission::daemon_starts_held_and_prunes_a_dead_wrapper_only_once_its_child_exits` failed once on x64 in beta.36's second CI run (`fixture.rs:20`, a wait of 12 s); 12 of 12 passes on this host.
 
 TypeScript, once each in beta.33's two CI runs, on code that differs from beta.32 only in version numbers: `pi-silence.test.ts:91` and `spec-026-slice2-wait.test.ts:77` ("waiting for a lease" was not in the answer yet). The same in beta.35's two CI runs, again on version-only changes: `spec-026-slice2-wait.test.ts` (the same answer) and `serve-before-lookup.test.ts:243` ("the apply turn not met in 60000 ms"; the start had given up on its listing after 10 s). Beta.36 and beta.37 passed both.
+
+`service::lifecycle::crash_after_lost_open_preserves_the_debt_not_the_server_pin` failed once beside a full suite (@6524.27, row 569's repair): the daemon started right after the kill exited without a message. 132 more runs with the repair and 132 without it passed; cause unknown.
+
+Beta.43's code, 2026-12-24, two CI runs, the second with `--no-fail-fast`: x64 failed `status_wait::pace::a_result_in_the_last_second_settles_the_wait` once and then passed everything; arm64 passed everything and then failed `status_at::live::regressions::cap_wait_times_out_cleanly_during_concurrent_retirement_overlap` (`regressions.rs:339`) once.
 
 Rust, once each on 2026-12-24: `history::waiting::private_during_record` (`waiting.rs:182`, "hook already gone", beta.35, dev-first; seen before in an older candidate) and `registration::evidence::required_groups_request_lookup_misses_not_named_batches_or_unrelated_files` (`evidence.rs:216`, a second start, in the review of row 571; passed alone).
 
@@ -5514,6 +5520,8 @@ Vitest 4 walks the import tree once for each test file to say which tests an edi
 
 Done when: one walk serves all test files, the answer equals Vitest's own for source, test, setup and config edits, cycles, deleted files, `import.meta.glob`, dynamic imports and workspaces with different aliases, in every supported Vitest version, and the original walk stays as the fallback.
 
+Built by @6524.25 as `b19e77893c`. Sixty files spread over a public repository with 2,300 Vitest test files (Vitest 4.1.10): the same answer as Vitest's own walk for all 60, 176 ms at the median and 334 ms at most, before 6,795 and 11,766 ms. Two files edited together in a daemon of beta.42, three times each, one round: the walk 0.1 s instead of 10 s, edit to result 3.9 to 8.7 s instead of 15.7 to 35.3 s (an order of size only). Since row 559 a local edit of one file no longer needs this walk; every edit on a remote machine, some edits of several files and every edit in the stable do. Not covered: for a deleted file, and while a test file has a syntax error, the import closure still runs once per test file.
+
 ## 581. A test that leaves its file in the repository
 
 Row 526 saves a test that removes its own files. One that leaves a file is refused: measured on 2026-12-24, five runs in 129 s and no result, where the stable saves the first pass. The human chose one extra run with the file in place.
@@ -5528,8 +5536,30 @@ Measured on beta.42 with real Vitest (@6524.26): a test that writes new content 
 
 Done when: the limit counts per test file as long as only the run itself changes the inputs, an edit from outside starts the count again, and status names the file and the reason.
 
+Built by @6524.26 as `915b2da4c0`: refused runs in a row count per test file, over the keys. The count ends after 3 when the run itself reports the write or git ignores the file, after 10 when nothing proves whose change it was. With a real daemon: 5 runs, then status names the file and `squeal retry`. Not covered: two tests that each write a file the other reads. The TypeScript stable has the same loop when a child process writes the file (136 runs in 25 s, `src/core/scheduler/ledger.ts:706`); not changed there.
+
+Review round 1 (@6524.32) found a blocker in `915b2da4c0`: at the tenth refusal the limit also applies when an imported module changed in the same run, so a real edit at that moment never runs. In repair.
+
 ## 583. No result at all when a setting leaves out a test file
 
 Measured on beta.42 (@6524.25) in a repository with two test files: with `"vitest": {"exclude": ["test/b.test.js"]}` in `squeal.config.json` the daemon never stores a result for any file. `status --wait` ends with "the daemon has not stored its pass over the latest edits", and the log repeats "host omitted test files". Without the setting the same edit is answered in 1.8 s. By reading: the Vitest adapter counts a file left out by the setting as omitted, and the engine refuses every list with an omitted file. Typecheck test files may do the same.
 
 Done when: files left out by a setting do not stop the others, status says which files are left out and why, a list that is really incomplete is still refused, and typecheck test files are tried.
+
+Built by @6524.25 as `0ab6985220` on beta.43, to be put on beta.45: the runner now also says why it left a file out, by the setting or because it is a typecheck file; a list is refused only while it lacks a file that no reason explains. Typecheck files had the same fault. `squeal status <excluded file>` says, as the stable does, that Squeal does not run it.
+
+## 584. A pass is not told while other tests still run
+
+Beta.40's used-store check, 2026-12-24 (`86b3071334`): the edited test failed and that was told; its fix was saved as a pass 28 s after the edit, and 30 tool hooks in the next 145 s did not tell it. Ten were cut at 1.8 s, twenty answered in time and were empty. The session's view in the store stayed `fail`. Three to five runs of the rest of that edit were open at any moment, in beta.37 one or two; there the pass was told on the fourth hook. Beta.40 is not published for this reason, and betas 38 and 39 are checked alone.
+
+By reading (@6524.28): when the engine does not answer within the hook's short first timeout, the hook speaks as `Mode::Unanswered`, and `Scope::Failures` (`delivery/scope.rs`) then holds back a FAIL -> PASS. A second path refuses a proof that another run's completion has moved, and the bounded second read can give up. Both exist before beta.40. Which one explains the check is being reproduced.
+
+First half proven (@6524.28), worktree B of the same check: the fix had its result 3.9 s after the edit and was told after 94.6 s (beta.37: 18.7 and 34 s). While the rest of the test files is still being listed (`afd2239ff3`, only in beta.40), the whole-worktree proof says no, so each hook asks, runs out of its first 0.3 s and holds the pass back. With a held second project 5 of 5 hooks were silent in 313 to 315 ms; the first hook after its release told the pass once. 
+
+Second half reproduced (@6524.28), worktree A: a store with 45,627 recorded checks and 24 short completions; 23 of 24 hooks of beta.40 refused without text. `Handle::compare` sees that the whole evidence has changed when any other run ends, and a first read of 0.55 to 1.34 s leaves no time for a second one. Open runs alone do no harm (small store: 24 of 24 told). The code is the same in beta.37, which has fewer completions per edit.
+
+Both halves have one cause: a message about one test needs a proof of the whole worktree. Repair by @6524.27: the proof covers what the message says.
+
+Done when: the cause is proven by a focused test, a fix is told within a few tool calls while many short runs end, no pass is told that is not current, and the used-store check passes.
+
+The whole used-store check of `86b3071334`, 2026-12-24, FAIL: the pass in worktree A never told; two files without a saved result (`test-task-env.test.ts`, row 570, and once `project-migration/engine.test.ts`); in worktree B only the first part was listed when the check looked, as this change means it. Results: first failures 123.5, 32.0 and 18.5 s, fixes 28.2, 3.9 and 27.2 s (beta.37: 275.0, 82.4 and 75.1; 36.1, 18.7 and 19.9; stable in this check 62.9 and 102.7, 10.9 and 19.4). Told 28.6, 3.0 and 36.5 s after the failures and never, 90.7 and 24.8 s after the fixes (stable 11.6 to 13.5). Tool hooks 0.61 s with no run and 1.59 s beside one, 17 of 86 cut (beta.37 0.84 and 1.15 s, 9 of 59). So the results come much sooner and the messages later: betas 38 to 41 wait for this repair, and rows 580, 542, 578, 579 and 582 go out before them, on beta.37.
