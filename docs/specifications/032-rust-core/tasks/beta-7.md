@@ -5298,6 +5298,8 @@ Part 2, measured before any code (@6524.25; three paired starts on the beta.35 b
 
 Next instead: walk the edited test first, publish its key with all others marked as not listed yet, run it, then list the rest. Estimate: about 30 s sooner. It matters for every new worktree and every return after an idle exit, since with a remote pool the listing starts at the first edit and not at the session start. A throwaway build is measured first (@6524.25).
 
+Measured, three paired starts each, 2,471 test files, remote pool dormant: the edited test's result came after 4.4 s instead of 50.9 s at the median when the edit came 12 s after the start, and after 5.7 s instead of 78.1 s when it came after 3 minutes. The rest of the files is listed 6 to 21 s later in the first case. The gate of 15 s is met; @6524.25 builds it on beta.36.
+
 Done when: the first edit takes no longer than with the stable on the same store.
 
 ## 561. The first ignored file in a folder no listing names
@@ -5390,6 +5392,8 @@ Cause, measured by @6524.27 on `0e7a43507c` with 46,949 checks and 87 other work
 - The wait for the engine is only 75 to 85 ms.
 
 Agreed: keep one image per worktree over commits with the list of files each commit touched, and let the guard use it.
+
+In beta.32's used-store check the message about a fixed test was never told: 29 hooks after the result was saved, over 138 s, 11 of them cut and the others silent after 0.6 to 1.7 s. In the same phase it was told at hook 5 to 9 in beta.24 to beta.29, at hook 14 in beta.30 and at hook 26 in beta.31. Reading of the code, being confirmed by @6524.27: a commit lands during the read, the read counts as moved, no time is left for another one, and the hook says nothing. Beta.32 is published with this named, since every beta from 24 on has it. The acceptance therefore also counts how many hooks and seconds pass until a saved result is told while another worktree's run publishes; a commit that touches only other worktrees must not make this worktree's read count as moved.
 
 Done when: what a hook reads depends on what changed since the last one, and the answer is the same as that of a full read.
 
