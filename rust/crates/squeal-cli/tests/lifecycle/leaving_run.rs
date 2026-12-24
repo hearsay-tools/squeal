@@ -97,13 +97,9 @@ fn an_owner_that_never_serves_is_named_at_the_deadline() {
                 continue;
             };
             stream.set_nonblocking(false).unwrap();
-            if let Some((mut stream, STATS)) = o.request(stream) {
-                let inventory = o.holds(&r, "retiring");
-                send(
-                    &mut stream,
-                    &format!(r#"[1,"{}",true,{inventory}]"#, o.token),
-                );
-            }
+            o.serve(stream, |tag| {
+                (tag == STATS).then(|| format!("true,{}", o.holds(&r, "retiring")))
+            });
         }
     });
     let text = String::from_utf8(out.stdout).unwrap();

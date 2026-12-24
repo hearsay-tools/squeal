@@ -2,7 +2,7 @@
 //! clone's lifetime lock and leaves at one exact step of the start.
 use super::*;
 use std::{
-    io::{Read, Write},
+    io::{self, Read, Write},
     os::unix::{
         fs::PermissionsExt,
         net::{UnixListener, UnixStream},
@@ -56,12 +56,12 @@ impl Owner {
     }
 
     pub(super) fn greet(&self, stream: &mut UnixStream, phase: &str) {
+        send(stream, &self.greeting(phase));
+    }
+    fn greeting(&self, phase: &str) -> String {
         let version = env!("SQUEAL_VERSION");
         let (id, token) = (self.layout.clone_id(), &self.token);
-        send(
-            stream,
-            &format!(r#"[1,"{version}","{id}","{token}","{phase}"]"#),
-        );
+        format!(r#"[1,"{version}","{id}","{token}","{phase}"]"#)
     }
 
     /// The start's own look, before the launcher's.
@@ -77,13 +77,22 @@ impl Owner {
             }
         }
     }
-    pub(super) fn request(&self, mut stream: UnixStream) -> Option<(UnixStream, u8)> {
+    fn request(&self, mut stream: UnixStream) -> Option<(UnixStream, u8)> {
         self.greet(&mut stream, "ready");
-        let mut len = [0; 4];
-        stream.read_exact(&mut len).ok()?;
-        let mut body = vec![0; u32::from_be_bytes(len) as usize];
-        stream.read_exact(&mut body).unwrap();
-        Some((stream, body[0]))
+        read(&mut stream).map(|tag| (stream, tag))
+    }
+
+    /// One turn of a stand-in that serves for longer than any one client waits.
+    /// `reply` has the answer to a tag, if any. False: the client got none.
+    pub(super) fn serve(
+        &self,
+        mut stream: UnixStream,
+        reply: impl FnOnce(u8) -> Option<String>,
+    ) -> bool {
+        delivered(&mut stream, &self.greeting("ready"))
+            && read(&mut stream).and_then(reply).is_some_and(|reply| {
+                delivered(&mut stream, &format!(r#"[1,"{}",{reply}]"#, self.token))
+            })
     }
 
     pub(super) fn answers(&self, tag: u8, value: &str) {
@@ -113,11 +122,39 @@ impl Owner {
     }
 }
 
+/// The tag of a request. `None`: the client hung up without one.
+fn read(stream: &mut UnixStream) -> Option<u8> {
+    let mut len = [0; 4];
+    stream.read_exact(&mut len).ok()?;
+    let mut body = vec![0; u32::from_be_bytes(len) as usize];
+    stream.read_exact(&mut body).unwrap();
+    Some(body[0])
+}
+
+fn write(stream: &mut UnixStream, text: &str) -> io::Result<()> {
+    stream.write_all(&(text.len() as u32).to_be_bytes())?;
+    stream.write_all(text.as_bytes())
+}
+
+/// To a client that must still be there.
 pub(super) fn send(stream: &mut UnixStream, text: &str) {
-    stream
-        .write_all(&(text.len() as u32).to_be_bytes())
-        .unwrap();
-    stream.write_all(text.as_bytes()).unwrap();
+    write(stream, text).unwrap();
+}
+
+/// Whether the client was still there. Any other error is the test's fault.
+fn delivered(stream: &mut UnixStream, text: &str) -> bool {
+    match write(stream, text) {
+        Ok(()) => true,
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+            ) =>
+        {
+            false
+        }
+        Err(e) => panic!("{e}"),
+    }
 }
 
 /// `start` beside `owner`, which plays its part and then leaves.
