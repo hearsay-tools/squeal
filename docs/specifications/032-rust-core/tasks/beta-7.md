@@ -5284,7 +5284,9 @@ The helper behind that second test (`register` in `tests/daemon/restart.rs`, 21 
 
 `hold_exec::admission::daemon_starts_held_and_prunes_a_dead_wrapper_only_once_its_child_exits` failed once on x64 in beta.36's second CI run (`fixture.rs:20`, a wait of 12 s); 12 of 12 passes on this host.
 
-TypeScript, once each in beta.33's two CI runs, on code that differs from beta.32 only in version numbers: `pi-silence.test.ts:91` and `spec-026-slice2-wait.test.ts:77` ("waiting for a lease" was not in the answer yet).
+TypeScript, once each in beta.33's two CI runs, on code that differs from beta.32 only in version numbers: `pi-silence.test.ts:91` and `spec-026-slice2-wait.test.ts:77` ("waiting for a lease" was not in the answer yet). The same in beta.35's two CI runs, again on version-only changes: `spec-026-slice2-wait.test.ts` (the same answer) and `serve-before-lookup.test.ts:243` ("the apply turn not met in 60000 ms"; the start had given up on its listing after 10 s). Beta.36 and beta.37 passed both.
+
+Rust, once each on 2026-12-24: `history::waiting::private_during_record` (`waiting.rs:182`, "hook already gone", beta.35, dev-first; seen before in an older candidate) and `registration::evidence::required_groups_request_lookup_misses_not_named_batches_or_unrelated_files` (`evidence.rs:216`, a second start, in the review of row 571; passed alone).
 
 Done when: each named test waits for its event and passes 100 times beside other work.
 
