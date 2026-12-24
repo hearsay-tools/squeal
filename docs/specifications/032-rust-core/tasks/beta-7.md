@@ -5943,8 +5943,10 @@ Measured, 2026-12-24 (@6524.35; one worktree, real `node_modules`, pnpm 12.15.0 
 | registry, new patch version, `pnpm update` and `npm update` | right, the test runs again and fails |
 | packed tarball, new version, `pnpm install` and `npm install` | right |
 | `file:` folder, `pnpm install` | the old pass stays |
+| `file:` folder with npm (a link to the folder outside the worktree) | the old pass stays, also without an install |
+| `file:` folder with `npm ci --install-links` (a copy) | the old pass stays; the stable gave no answer, its daemon had ended |
 
-So users of registry packages are not affected, and the fault is not row 603's.
+So users of registry packages are not affected, and the fault is not row 603's. The linked folder is a second fault: nothing looks outside the worktree there.
 
 ## 612. A tool hook says nothing while the engine is not ready
 
