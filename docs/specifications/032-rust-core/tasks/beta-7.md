@@ -5775,3 +5775,21 @@ Found in the benchmark of beta.46, 2026-12-24, cell `size-l`: one worktree, 2,00
 Find the cause first: where the time goes between the edit and the saved result, step by step, on both sides, with 500 and 2,000 files.
 
 Done when: the typical edit in `size-l` is no slower than the stable's of the same day, with no wrong result.
+
+## 601. Local test runners run at normal priority
+
+Found by @6524.25, 2026-12-24. The stable starts its local Vitest and node:test runners at nice 10 (`runner.nice`). Rust never passes the value (`squeal-wire/src/client/launch.rs`); only pytest and container runners get it. So the setting has no effect, and background tests compete with the person's own work. It goes out before row 602, which adds load.
+
+Done when: a local runner and its worker processes have the nice value of `runner.nice`, 10 by default, and a run that a person asks for behaves as in the stable.
+
+## 602. Waiting node:test files run one at a time
+
+Measured by @6524.25, 2026-12-24, 500 small test files, eight processors, no edits: with node:test beta.59 saves 2.9 files a second, the stable 16.6. With Vitest there is no gap (batches of 200 files, 7.7 against 7.3 s each). Three causes:
+
+1. The scheduler opens one node:test file at a time (`Busy::holds`, set by row 551 while there was no shared pool; the pool is there since row 556).
+2. The engine withdraws a waiting request for a pool place at the next step that does not repeat it, so the pool can hardly ever answer a second one.
+3. Each ended run costs about 115 ms of listing and publishing during which nothing starts, more in a larger repository. This belongs to row 594.
+
+A throwaway build without 1 and 2 saves 7.5 files a second. Agreed: repair 1 and 2 together, with the shared pool as the only limit; 3 waits for the report on row 594.
+
+Done when: with no edits, waiting node:test files run side by side as far as the pool grants, two worktrees together never start more than the pool allows, and an edit has its result as soon as before.
