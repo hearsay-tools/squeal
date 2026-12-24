@@ -5880,6 +5880,8 @@ If that is the product, a session that ends its turn is left without a waiter an
 
 Done when: the cause is shown with the hook's output and the refusal it met, the case is repaired or shown to be the test's, and the loop passes 300 times.
 
+Proven for the shipped package (@6524.37, 2026-12-24): Claude's waiter and the slow Stop read the store once and without a second try before they connect to a daemon. When that read meets "database is locked", the waiter ends with exit code 0 and says nothing: an idle session is not woken by a later failure, and only the next prompt tells it. Forced with a lock of 0.2 s at the Stop. With a running daemon 0 of 23,615 reads were locked; around `squeal start` after a stop it was 2 of 12 starts. So it needs a daemon that starts at the moment of the Stop. Repair: try again within the hook's time, and never end without a word.
+
 ## 609. Two ways to a wrong pass that every beta has
 
 Found by @6524.34 while building row 598 (2026-12-24), without that change: (1) a test that calls `import()` with a computed name, when a file of that name appears later; (2) a new `__mocks__` file for a package. In both the old pass stays although the test would now read the new file. The stable 0.1.812 has both too (@6524.34, 2026-12-24: 8 runs, stable and Rust, one worktree and a second one, each once, all the same), so this is no regression of the Rust version and does not go before row 598. One worktree is enough: the test passes, the new file appears, `vitest run` exits 1 and `squeal status --wait 20000 value.test.ts` exits 0 with "no known failures".
