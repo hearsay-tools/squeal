@@ -5904,3 +5904,9 @@ Found by @6524.34 while building row 598 (2026-12-24), without that change: (1) 
 - Package mock: the test calls `vi.mock("vite")` and there is no mock file; then `__mocks__/vite.ts` appears at the root and Vitest uses it.
 
 Done when: for both, a red test on the current beta, the stable's behaviour written down, and either the result becomes old when the file appears or the limit is in the notes with the reason.
+
+## 610. A config file that is empty for an instant ends a starting engine
+
+Found by @6524.35 on 2026-12-24 while repairing a test; from the code and a forced test, not yet with a real daemon. An editor or a tool that writes `squeal.config.json` in place empties it first. An engine that starts at that moment reads it empty, fails and ends. `squeal status` then names a config problem that is already gone, until the next hook or command starts another engine.
+
+Done when: tried with the packaged daemon and with the stable; if it happens, the start reads the file again after a short moment before it gives up, a file that stays broken is named as before, and a red test holds it.
