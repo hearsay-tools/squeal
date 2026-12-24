@@ -305,3 +305,35 @@ fn unbound_refusal_distinguishes_an_owed_request() {
         "remote waiting; the request runs once a lease is claimed"
     );
 }
+
+/// 032-560: what changed before the daemon started is an edit's work, behind
+/// each newer edit and before the backlog. A named wait still moves it up.
+#[test]
+fn older_edits_wait_for_newer_ones() {
+    let queue = |named: bool| {
+        let mut s = Scheduler::new(Policy::new(3, 10, None));
+        for i in 0..4 {
+            let mut w = work(i);
+            w.older = i < 2;
+            w.priority = if w.older {
+                Priority::Failing
+            } else {
+                Priority::Transitive
+            };
+            s.enqueue(0, w, Origin::Edit);
+        }
+        s.enqueue(0, work(4), Origin::Backlog);
+        if named {
+            s.promote(0, &[work(1).id], 1_000);
+        }
+        let mut order = vec![];
+        while let Step::Start(run) = s.step(0, |ask| Some(Grant::local(ask.want))) {
+            order.push(run.files.iter().map(|f| f.path).collect::<Vec<_>>());
+            let files = run.files.iter().map(|f| (*f, Report::Accepted));
+            assert!(s.finish(run.id, End::Completed, files));
+        }
+        order
+    };
+    assert_eq!(queue(false), [vec![2, 3, 0], vec![1, 4]]);
+    assert_eq!(queue(true)[0], [1]);
+}
