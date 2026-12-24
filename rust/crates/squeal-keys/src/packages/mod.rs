@@ -21,7 +21,7 @@ use std::io;
 const NPM: &str = "node_modules/.package-lock.json";
 const PNPM: &str = "node_modules/.pnpm/lock.yaml";
 // In Vitest's search order. A format without a graph still keys by its bytes.
-const LOCKFILES: &[(&str, Option<&str>)] = &[
+pub const LOCKFILES: &[(&str, Option<&str>)] = &[
     (NPM, Some("patches")),
     ("node_modules/.yarn-state.yml", None),
     (".pnp.cjs", Some(".yarn/patches")),

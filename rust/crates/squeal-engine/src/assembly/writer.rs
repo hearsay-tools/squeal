@@ -201,6 +201,7 @@ impl WorktreeEngine {
             } else {
                 self.state = State::Ready;
                 self.problem = None;
+                self.failures = 0;
             }
             return Ok(());
         }

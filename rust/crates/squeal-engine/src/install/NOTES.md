@@ -27,8 +27,13 @@ stale fallback or opaque segment is valid. `faults.rs` covers the pnpm scope
 and virtual-store holes (Q2), and a fault first seen by `of`.
 
 Paths resolve one component at a time from the pinned root fd. Absolute link
-targets must use that root's spelling. Links may pop pinned directories, never
-leave the root, and have a 40-hop bound. `modified`, `read_link` and dirent
+targets must use that root's spelling. Links may pop pinned directories and
+have a 40-hop bound. They may leave the root only at or below a `node_modules`
+(032-603): people link a worktree's packages from elsewhere. The walk then goes
+on from `/`, still without a followed open, and only reads. A patch directory or
+any other link that leaves is an error. The target's content makes the
+fingerprint, so its place is in no key. A link to nothing is no install.
+`modified`, `read_link` and dirent
 kinds do not follow the leaf. Patch ids are device/inode pairs, never digest
 inputs. `squeal-keys` owns traversal, logical names and every digest. A name
 or raw link spelling that the string interface cannot represent fails the
@@ -38,6 +43,11 @@ Local filesystem calls are synchronous, not deadlines on a stalled disk.
 Only regular files are read, at most their opened size plus one byte. A size
 mismatch requires retry. Completeness is not an atomic snapshot or proof of
 stability across a run. Reobserve after changes and at acceptance.
+
+The listing never looks behind a link, so the ledger holds a lockfile there as
+absent. `lockfile` exempts exactly those names from the proofs of absence: the
+fingerprint is compared before each acceptance. `unreadable` and `dangling`
+word a fault for a person. The runner's gap carries them to every status.
 
 ## Patch invalidation (032-51, Wave 5 R3 B1)
 

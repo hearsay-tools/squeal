@@ -8,7 +8,7 @@ use super::{
     plan::{File, Plan, Project},
 };
 use crate::{
-    install::DiskInstall,
+    install::{DiskInstall, lockfile},
     listing::Listing,
     paths::PathId,
     revision::{Content, Ledger},

@@ -39,7 +39,10 @@ pub(in crate::keying) fn build(
                 inputs.unlisted(p) || listing.hash(ledger, p).is_some()
             } else {
                 let id = inputs.id(p)?;
-                ledger.hash(id) != Content::Absent || !checked.insert(id) || !source.holds(p)?
+                ledger.hash(id) != Content::Absent
+                    || lockfile(p)
+                    || !checked.insert(id)
+                    || !source.holds(p)?
             };
             if !known {
                 unproved.insert(name);

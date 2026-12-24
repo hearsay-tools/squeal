@@ -177,12 +177,22 @@ impl WorktreeEngine {
         e
     }
 
+    /// No runner can be keyed without its packages.
+    pub(super) fn note_unreadable(&mut self, e: &io::Error) {
+        if let Some(why) = crate::install::unreadable(e) {
+            for part in 0..self.config.hosts.len() {
+                self.record_gap(part, &why);
+            }
+        }
+    }
+
     /// Try the failed runners again now, not at their next backoff.
     pub fn retry_failed(&mut self) {
         let now = self.now;
         for gap in self.gaps.values_mut().filter(|g| g.attempt.is_none()) {
             gap.due = gap.due.min(now);
         }
+        self.retry_at = self.retry_at.min(self.retry_from);
     }
     /// New code can repair a runner, so its backoff starts over too.
     pub(super) fn note_gap_edit(&mut self) {
@@ -264,6 +274,10 @@ impl WorktreeEngine {
     }
     pub(super) fn record_gap(&mut self, part: usize, error: &str) {
         let now = self.now;
+        // The runner says only that it, or a package, is not there.
+        let js = matches!(self.config.hosts.get(part), Some(Spec::Js(..)));
+        let why = js.then(|| crate::install::dangling(self.reg.env.root()));
+        let why = why.flatten();
         let gap = self
             .gaps
             .entry(part)
@@ -276,7 +290,7 @@ impl WorktreeEngine {
                 old: None,
                 recovering: false,
             });
-        gap.reason = reason(error);
+        gap.reason = reason(why.as_deref().unwrap_or(error));
         gap.recovering = false;
         gap.due = now.saturating_add(gap.delay);
     }

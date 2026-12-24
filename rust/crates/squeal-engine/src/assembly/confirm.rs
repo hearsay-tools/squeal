@@ -1,7 +1,10 @@
 //! Compare a published selection before spending a denial. No store reads or
 //! writes while waiting for the producer. Keep the final disk pass for ack.
 use super::*;
-use crate::{install::DiskInstall, listing::Pass};
+use crate::{
+    install::{DiskInstall, lockfile},
+    listing::Pass,
+};
 use std::time::Instant;
 
 impl WorktreeEngine {
@@ -140,7 +143,7 @@ impl WorktreeEngine {
             let Ok(path) = str::from_utf8(self.ledger.paths().require(id)?) else {
                 continue;
             };
-            if source.holds(path).unwrap_or(true) {
+            if !lockfile(path) && source.holds(path).unwrap_or(true) {
                 return Ok(true);
             }
         }

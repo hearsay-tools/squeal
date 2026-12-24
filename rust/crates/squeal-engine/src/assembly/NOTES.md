@@ -59,7 +59,9 @@ There is no store connection, socket, shared capacity manager or runtime here.
   Inspect the states: accepted includes failures and skips. `phase == None`
   includes not-yet-requested misses. `running` includes verification and
   pending result ack; `executing` is a still outstanding runner call.
-  `problem` means uncertain recovery (retry after 1 s); `last_loss` survives
+  `problem` means uncertain recovery (retry after 1 s, from
+  the third failure in a row after 2 s, doubled up to 30 s; an edit or
+  `retry_failed` ends the pause); `last_loss` survives
   recovery. `conflict` holds dispatch. Native hints may not have arrived or
   finished debouncing. For a fresh observation call `reconcile()` then drive
   through writes to ready. There is no atomic git/filesystem snapshot.

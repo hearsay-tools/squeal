@@ -150,7 +150,7 @@ impl Disk {
             self.probes.borrow_mut().push(probe)
         }
     }
-    // Never cache through a symlink. Follow internal links only when reading
+    // Never cache through a symlink. Follow links only when reading
     // bytes, not when testing package folder times or reading a link target.
     fn resolve(&self, path: &str, follow: bool) -> io::Result<PathBuf> {
         let mut at = self.root.clone();
@@ -163,7 +163,9 @@ impl Disk {
             if (follow || parts.peek().is_some()) && fs::symlink_metadata(&at)?.is_symlink() {
                 self.cacheable.set(false);
                 at = at.canonicalize()?;
-                if !at.starts_with(&self.root) {
+                // Packages may be a link to anywhere, as for Node (032-603).
+                let packages = path.split('/').any(|part| part == "node_modules");
+                if !packages && !at.starts_with(&self.root) {
                     return Err(io::Error::other(format!(
                         "install path escapes worktree: {path}"
                     )));

@@ -60,7 +60,10 @@ OS registration. It is not a fallback backend.
   a UTF-8 root. The callback copies at most 4,096 names to a bounded 4,096-slot
   channel with `try_send`; loss has a separate atomic flag. Kqueue supplements
   FSEvents for external hard-link writes (one fd per supplied alias, up to 64
-  ready notifications per drain). Neither backend follows directory symlinks.
+  ready notifications per drain). Neither backend follows directory symlinks,
+  but for one case (032-603): on Linux, when a link at or below `node_modules`
+  leads to an exact input, the input's folder there is watched, and only the
+  exact inputs in it give a hint. macOS finds such a change in the full pass.
 - Start and update can fail, including while holding two subscriptions during
   replacement. Do not treat a failed watch as a healthy empty tree. Ordinary
   Cargo tests exercise real OS notifications; macOS execution requires the

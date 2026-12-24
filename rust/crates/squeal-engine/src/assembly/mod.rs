@@ -222,6 +222,10 @@ pub struct WorktreeEngine {
     unlisted: Option<String>,
     listing_failures: u64,
     retry_at: u64,
+    /// The earliest next try when something asks for one.
+    retry_from: u64,
+    /// Discoveries that failed one after another.
+    failures: u32,
     looks: look::Looks,
     events: u64,
     restart: bool,
@@ -334,6 +338,8 @@ impl WorktreeEngine {
             unlisted: None,
             listing_failures: 0,
             retry_at: 0,
+            retry_from: 0,
+            failures: 0,
             looks: look::Looks::default(),
             events: 0,
             restart: false,

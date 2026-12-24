@@ -103,6 +103,8 @@ impl Watch {
             match native.root.directory(parent, false) {
                 Ok(dir) => dir.is_some(),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+                // An input behind a link to packages (032-603).
+                Err(e) if e.kind() == io::ErrorKind::NotADirectory => self.feed.spec.extra(path),
                 Err(e) => {
                     batch.lost.get_or_insert(Loss::Watch(e));
                     batch.reconcile = true;
