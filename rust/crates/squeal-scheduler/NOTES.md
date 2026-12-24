@@ -107,8 +107,11 @@ and `finish`, in any order of ending.
   file starts that would be in its way, in any lane, and an open backlog tier
   is cancelled if the group can start right after. A group that waits for
   anything else (its claim, a group in `after`, edits, the width of the remote
-  machine) holds and cancels nothing, nor does one whose start was lost three
-  times (`End::NotStarted`) since it was asked for. Edits, named waits and
+  machine) holds and cancels nothing, nor does a file that three starts left
+  queued since it was asked for. One function (`next_asked`) picks the group's
+  next run, and the room is made for that run only: a file that cannot start
+  is passed over, a lost one goes last, and an asked group that background
+  work waits for goes before every other group. Edits, named waits and
   files that were asked for too (`run --all`) keep their place before it. A
   slot tier, a fair turn and an edit's tier are not cut; it waits for that one.
   Remote work and work here are not in each other's way, except on a host that

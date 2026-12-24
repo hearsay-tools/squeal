@@ -187,10 +187,7 @@ impl Scheduler {
                 continue;
             }
             entry.phase = match results.get(&id) {
-                _ if end == End::NotStarted => {
-                    entry.lost_starts = entry.lost_starts.saturating_add(1);
-                    Phase::Queued
-                }
+                _ if end == End::NotStarted => Phase::Queued,
                 Some(Report::Accepted) => Phase::Settled,
                 Some(Report::Unstable) => {
                     entry.discards += 1;
@@ -216,6 +213,7 @@ impl Scheduler {
             if entry.phase != Phase::Queued {
                 entry.batch = None;
             } else {
+                entry.lost_starts = entry.lost_starts.saturating_add(1);
                 entry.cut |= f.cancelled == Some(Cancel::Yield);
                 entry.work.here |= end == End::Returned;
             }

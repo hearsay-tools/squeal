@@ -170,23 +170,24 @@ impl Scheduler {
             })
     }
 
+    /// Does a group that it comes after still have work?
+    fn follows(&self, id: u32) -> bool {
+        let after = &self.groups[&id].policy.after;
+        after.iter().any(|&other| self.holds_followers(other))
+    }
+
     /// The group's queued files that only its trigger, a permit or a run in
     /// flight can still hold up. What an asked group may expect reads the
     /// same list.
     pub(super) fn ready(&self, id: u32, now: u64) -> Vec<&Entry> {
-        let policy = &self.groups[&id].policy;
-        if policy
-            .after
-            .iter()
-            .any(|&other| self.holds_followers(other))
-        {
+        if self.follows(id) {
             return vec![];
         }
         let mut queue: Vec<_> = self
             .pending()
             .filter(|e| e.work.group == Some(id) && e.ready_at <= now)
             .collect();
-        if policy.after_fast && !queue.is_empty() {
+        if self.groups[&id].policy.after_fast && !queue.is_empty() {
             let edits = self.pending().any(|e| e.work.group.is_none() && e.first())
                 || (self.running()).any(|t| matches!(t.kind, Kind::Edit | Kind::Batch));
             let fast = self.fast_open();
@@ -201,24 +202,38 @@ impl Scheduler {
             || self.flights.values().any(|f| f.group().is_none())
     }
 
+    /// The most files one run of the group takes now.
+    pub(super) fn group_limit(&self, id: u32) -> usize {
+        let group = &self.groups[&id];
+        if group.overloaded || self.fast_open() {
+            1
+        } else {
+            group.policy.max_parallel
+        }
+    }
+
     pub(super) fn slow(
         &mut self,
         now: u64,
         grant: &mut impl FnMut(Ask) -> Option<Grant>,
         wake: &mut Wake,
     ) -> Option<Candidate> {
-        let fast = self.fast_open();
         // An asked group starts without a permit. The stable starts it beside
         // anything, this machine only when it runs nothing else, and then no
         // other group: see NOTES, "Lanes and slots" (032-551).
         let here = (self.running()).any(|t| !matches!(t.allocation, Allocation::Remote(_)));
         let asked =
             (self.running()).any(|t| t.kind == Kind::Slow && t.allocation == Allocation::Unleased);
-        for id in self.groups.keys().copied().collect::<Vec<_>>() {
+        // Background work waits for these groups, so no other one goes before.
+        let waited = self.asked(now);
+        let mut ids: Vec<_> = self.groups.keys().copied().collect();
+        ids.sort_by_key(|&id| !waited.has(id));
+        for id in ids {
             if self.flights.values().any(|f| f.group() == Some(id)) {
                 continue;
             }
-            if !self.pending().any(|e| e.work.group == Some(id)) {
+            let none = !self.pending().any(|e| e.work.group == Some(id));
+            if none && !self.follows(id) {
                 self.groups.get_mut(&id).unwrap().spent = 0;
                 continue;
             }
@@ -229,11 +244,20 @@ impl Scheduler {
             let group = &self.groups[&id];
             let explicit = queue.iter().any(|e| e.requested);
             let held = if explicit { here } else { asked };
-            queue.retain(|e| (e.requested || !explicit) && (!held || e.work.remote()));
-            if !explicit && !group.moment(now, self.idle, self.revision_at, wake) {
-                queue.retain(|e| e.commit_asked);
+            queue.retain(|e| !held || e.work.remote());
+            if explicit {
+                queue.retain(|e| !self.occupied(&e.work));
+                let next = self.next_asked(id, &queue);
+                if next.is_empty() && !queue.is_empty() {
+                    wake.at(now.saturating_add(RECHECK));
+                }
+                queue = next;
+            } else {
+                if !group.moment(now, self.idle, self.revision_at, wake) {
+                    queue.retain(|e| e.commit_asked);
+                }
+                queue.sort_unstable_by_key(|e| e.order());
             }
-            queue.sort_unstable_by_key(|e| e.order());
             let Some(first) = queue.first() else {
                 continue;
             };
@@ -252,13 +276,8 @@ impl Scheduler {
                 wake.at(now.saturating_add(RECHECK.min(left)));
                 continue;
             }
-            let limit = if fast || group.overloaded {
-                1
-            } else {
-                group.policy.max_parallel
-            };
             queue.retain(|e| e.work.lane == lane && e.work.part == part);
-            queue.truncate(limit);
+            queue.truncate(self.group_limit(id));
             let least = group.policy.workers_per_file;
             // 365: the host lane and exemption ride with the tier to a
             // return. Width inputs (`workers_per_file` as a floor) unchanged.
@@ -273,11 +292,7 @@ impl Scheduler {
                 ..PoolAsk::of(Kind::Slow)
             };
             let want = queue.len().saturating_mul(least);
-            let allocation = if let Placement::Remote(width) = queue[0].work.placement
-                && queue
-                    .iter()
-                    .all(|e| e.work.placement == Placement::Remote(width))
-            {
+            let allocation = if let Some(width) = asked::remote_width(&queue) {
                 if let Some(workers) = width {
                     if workers < least {
                         wake.at(now.saturating_add(RECHECK));

@@ -3,11 +3,11 @@
 //! once and stays away until the group had its turn (032-574).
 use super::*;
 
-/// Starts of one request that never ran before background work stops waiting
+/// Starts of one request without a result before background work stops waiting
 /// for it. Another worktree can hold its claim again and again.
 const LOST_STARTS: u8 = 3;
 
-/// What asked files of one group need before they can start.
+/// What the next run of an asked group needs before it can start.
 #[derive(Eq, Ord, PartialEq, PartialOrd)]
 struct Need {
     group: u32,
@@ -37,6 +37,10 @@ impl Need {
 pub(super) struct Asked(BTreeSet<Need>);
 
 impl Asked {
+    pub fn has(&self, group: u32) -> bool {
+        self.0.iter().any(|n| n.group == group)
+    }
+
     /// Would this file's run take the room? Work that somebody waits for goes
     /// first in any case.
     pub fn holds(&self, e: &Entry) -> bool {
@@ -44,7 +48,22 @@ impl Asked {
     }
 }
 
+/// The width of a run that goes to the remote machine as a whole.
+pub(super) fn remote_width(files: &[&Entry]) -> Option<Option<usize>> {
+    match files.first()?.work.placement {
+        place @ Placement::Remote(width) => files
+            .iter()
+            .all(|e| e.work.placement == place)
+            .then_some(width),
+        Placement::Local => None,
+    }
+}
+
 impl Entry {
+    fn lost(&self) -> bool {
+        self.lost_starts >= LOST_STARTS
+    }
+
     /// An edit's work, or asked for by a named wait or `run --all`.
     fn ahead(&self) -> bool {
         self.first() || self.requested
@@ -58,25 +77,42 @@ impl Entry {
 
 impl Scheduler {
     pub(super) fn asked(&self, now: u64) -> Asked {
-        let open = |e: &Entry| e.requested && e.lost_starts < LOST_STARTS;
-        let groups: BTreeSet<_> = (self.pending().filter(|e| open(e)))
+        let groups: BTreeSet<_> = (self.pending().filter(|e| e.requested && !e.lost()))
             .filter_map(|e| e.work.group)
             .collect();
-        let mut needs = BTreeSet::new();
-        for group in groups {
-            let least = self.groups[&group].policy.workers_per_file;
-            for e in self.ready(group, now) {
-                let narrow = matches!(e.work.placement, Placement::Remote(Some(n)) if n < least);
-                if open(e) && !narrow {
-                    needs.insert(Need {
-                        group,
-                        here: !e.work.remote(),
-                        part: e.work.alone.then_some(e.work.part),
-                    });
-                }
-            }
-        }
-        Asked(needs)
+        let need = |group| {
+            // As if every run in flight had ended.
+            let next = self.next_asked(group, &self.ready(group, now));
+            let first = next.first().filter(|e| !e.lost())?;
+            Some(Need {
+                group,
+                here: !next.iter().all(|e| e.work.remote()),
+                part: first.work.alone.then_some(first.work.part),
+            })
+        };
+        Asked(groups.into_iter().filter_map(need).collect())
+    }
+
+    /// The asked files among `free` that the group's next run takes. The start
+    /// and the room that background work makes for it both ask here, so
+    /// nothing waits for a file that will not be next. A file that cannot
+    /// start does not keep the next one back, and one whose starts were lost
+    /// goes last.
+    pub(super) fn next_asked<'a>(&self, group: u32, free: &[&'a Entry]) -> Vec<&'a Entry> {
+        let mut queue: Vec<_> = free.iter().copied().filter(|e| e.requested).collect();
+        // Of the lost ones, the one tried least goes first.
+        queue.sort_unstable_by_key(|e| (e.lost_starts.max(LOST_STARTS - 1), e.order()));
+        let least = self.groups[&group].policy.workers_per_file;
+        let limit = self.group_limit(group);
+        (0..queue.len())
+            .map(|at| {
+                let first = &queue[at].work;
+                let same = |e: &&Entry| e.work.lane == first.lane && e.work.part == first.part;
+                let files = queue[at..].iter().copied().filter(same);
+                files.take(limit).collect::<Vec<_>>()
+            })
+            .find(|files| remote_width(files).is_none_or(|w| w.is_none_or(|n| n >= least)))
+            .unwrap_or_default()
     }
 
     /// Would an asked group start if this background run, and others like it,

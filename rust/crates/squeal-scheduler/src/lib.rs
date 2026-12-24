@@ -260,7 +260,7 @@ struct Entry {
     batch: Option<u64>,
     cut: bool,
     requested: bool,
-    /// Starts since it was asked for that ended before it ran.
+    /// Starts since it was asked for that left it queued, without a result.
     lost_starts: u8,
     commit_asked: bool,
     ready_at: u64,
