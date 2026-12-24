@@ -5591,7 +5591,9 @@ Contract, 2026-12-24: a request that names the test (`status --wait <file>`, `sq
 
 `squeal status --at <commit> --run` can end with exit 3 and "unsafe store path .../checkouts.lock-journal" while another Squeal process closes the same lock file. In the tests of `status_at::live`: 1 of 4 group runs with row 583, 2 of 4 on `683757161c`. Beta.6 has it too. By the message, not traced: the journal vanishes between two looks.
 
-Done when: the cause is traced, a test forces the moment, a journal that vanished is not an error, and a symlink or a foreign owner is still refused.
+Done when: the cause is traced, a test forces the moment, a journal that vanished is not an error, and a symlink is still refused.
+
+Traced and repaired by @6524.25 in `8a5cb3a679` on beta.47: every call that takes the lock makes and unlinks a journal; the check looked twice and refused the same file without a link both times. Such a file now counts as absent; different ones in a row get up to five looks, 1 ms apart. The check has never looked at the owner.
 
 ## 587. A remote runner's list can miss a file and nobody notices
 
