@@ -91,6 +91,15 @@ function inHook(entered: string, root: string): boolean {
   return roots.some((line) => existsSync(line) && realpathSync(line) === own);
 }
 
+/**
+ * A daemon that serves already, as `squeal daemon` exits 0 beside one. The
+ * call takes a daemon that does not answer in 100 ms for none and starts it
+ * again, and these two share the test's thread, which loads two Vitests once
+ * the hook ends (row 032-558).
+ */
+const servedAlready = (daemon: Awaited<ReturnType<typeof startDaemon>>): boolean =>
+  "reason" in daemon && daemon.reason === "lost-lock";
+
 /** Both real daemons, in this process: the commit daemon with the fixture's install, and the worktree's. */
 function bothDaemons(release: string): {
   daemons: AtDaemons;
@@ -117,6 +126,7 @@ function bothDaemons(release: string): {
         env: childEnv(runtime),
         commitWorktrees: { ...COMMIT_WORKTREES, install },
       });
+      if (servedAlready(daemon)) return { lives: async () => true };
       if ("reason" in daemon) return daemon.message;
       running.push(daemon);
       let exited = false;
@@ -129,6 +139,7 @@ function bothDaemons(release: string): {
     startWorktree: async (root) => {
       worktreeStarts.push(root);
       const daemon = await startDaemon({ root, env: childEnv(runtime) });
+      if (servedAlready(daemon)) return null;
       if ("reason" in daemon) return daemon.message;
       running.push(daemon);
       return null;
@@ -216,8 +227,12 @@ describe("status --at --run asks the working tree's daemon (review wave-23-third
     );
     for (const path of paths) {
       const row = rowOf(second.out, path);
-      expect(row?.now, `${path} now: ${second.err}`).toMatchObject({ state: "pass" });
-      expect(row?.at, `${path} at the commit: ${second.err}`).toMatchObject({ state: "pass" });
+      expect(row?.now, `${path} now: ${JSON.stringify(row)} ${second.err}`).toMatchObject({
+        state: "pass",
+      });
+      expect(row?.at, `${path} at the commit: ${JSON.stringify(row)} ${second.err}`).toMatchObject({
+        state: "pass",
+      });
     }
     expect(JSON.parse(second.out).now.kind).toBe("daemon");
     expect(second.code).toBe(0);
