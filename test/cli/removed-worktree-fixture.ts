@@ -2,24 +2,15 @@
 // isolated HOME with a packed release, and a census through the shipped
 // installer with an emulated Darwin process table and a fake native daemon
 // answering Stats. No process is signalled.
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { expect, onTestFinished } from "vitest";
+import { madeHome } from "../helpers/made-home.js";
 
 export const version = "0.2.0-beta.68";
 export const script = resolve("install.sh");
@@ -28,55 +19,9 @@ const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
 const target = `${process.arch === "x64" ? "x86_64" : "aarch64"}-${os}`;
 export const id = (path: string) => createHash("sha256").update(path).digest("hex").slice(0, 16);
 
-// The processes that name `home` in their command or environment.
-function processesOf(home: string) {
-  const all = execFileSync("ps", PS, { encoding: "utf8", maxBuffer: 1 << 28 });
-  return all
-    .split("\n")
-    .filter((line) => line.includes(home))
-    .map((line) => ({ pid: Number.parseInt(line, 10), command: line.trim().slice(0, 200) }));
-}
-const PS = ["axeww", "-o", "pid=,command="];
-
-// Waits until nothing runs in `home`. What still runs after 10 s it ends and
-// answers, so the test that left it can fail.
-export async function leftIn(home: string) {
-  for (let i = 0; i < 100 && processesOf(home).length > 0; i++) await delay(100);
-  const left = processesOf(home);
-  for (const { pid } of left)
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {}
-  return left;
-}
-
-// Squeal kills a run whose files change, and no cleanup runs then. The guard
-// sees the pipe close with the worker and ends what `home` still runs. It
-// reads the path from the pipe, so it does not name `home` itself, and acts on
-// a whole path only: an empty one would match every process.
-function guarded(home: string) {
-  const guard = spawn(
-    "/bin/sh",
-    [
-      "-c",
-      `read -r home; cat >/dev/null
-case $home in */sq-427-??????) ;; *) exit 1 ;; esac
-for i in 1 2 3; do
-  ps ${PS.join(" ")} | grep -F "$home" | while read -r pid _; do kill -9 "$pid"; done
-  sleep 1
-done
-rm -rf "$home"`,
-    ],
-    { detached: true, stdio: ["pipe", "ignore", "ignore"], env: { PATH: "/usr/bin:/bin" } },
-  );
-  guard.unref();
-  guard.stdin.write(`${home}\n`);
-  return guard.stdin;
-}
-
 // An isolated HOME with a packed release to install.
 export function base() {
-  const home = realpathSync(mkdtempSync("/tmp/sq-427-"));
+  const { home, runtime, close } = madeHome("sq-427-");
   const tools = join(home, "tools");
   const env = {
     HOME: home,
@@ -84,7 +29,7 @@ export function base() {
     XDG_STATE_HOME: join(home, "state"),
     XDG_CONFIG_HOME: join(home, "config"),
     XDG_CACHE_HOME: join(home, "cache"),
-    XDG_RUNTIME_DIR: join(home, "run"),
+    XDG_RUNTIME_DIR: runtime,
     TMPDIR: join(home, "tmp"),
     SQUEAL_BIN_DIR: join(home, "bin"),
     SQUEAL_NATIVE_HOME: join(home, "native"),
@@ -129,16 +74,12 @@ export function base() {
   // Stop what a test started before its HOME goes. Its processes run on when
   // no `stop` reached them, so one that is left ends here and fails the test.
   const cleanups: (() => void)[] = [];
-  const guard = guarded(home);
   onTestFinished(async () => {
     for (const cleanup of cleanups)
       try {
         cleanup();
       } catch {}
-    const left = await leftIn(home);
-    rmSync(home, { recursive: true, force: true });
-    guard.end();
-    expect(left, "processes that outlived their test").toEqual([]);
+    expect(await close(), "processes that outlived their test").toEqual([]);
   }, 60000);
   return { home, env, tools, assets, launcher, run, cleanups };
 }

@@ -7,18 +7,15 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
-  realpathSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
-import { leftIn } from "./removed-worktree-fixture.js";
+import { madeHome } from "../helpers/made-home.js";
 
 const script = resolve("install.sh");
 const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
@@ -57,11 +54,9 @@ PATH=/usr/bin:/bin exec ps "$@"
 `;
 
 function fixture() {
-  const home = realpathSync(mkdtempSync("/tmp/sq-446-"));
+  const { home, runtime, close } = madeHome("sq-446-");
   onTestFinished(async () => {
-    const left = await leftIn(home);
-    rmSync(home, { recursive: true, force: true });
-    expect(left, "processes that outlived their test").toEqual([]);
+    expect(await close(), "processes that outlived their test").toEqual([]);
   }, 60000);
   const tools = join(home, "tools");
   const env: NodeJS.ProcessEnv = {
@@ -70,7 +65,7 @@ function fixture() {
     XDG_STATE_HOME: join(home, "state"),
     XDG_CONFIG_HOME: join(home, "config"),
     XDG_CACHE_HOME: join(home, "cache"),
-    XDG_RUNTIME_DIR: join(home, "run"),
+    XDG_RUNTIME_DIR: runtime,
     TMPDIR: join(home, "tmp"),
     SQUEAL_BIN_DIR: join(home, "bin"),
     SQUEAL_NATIVE_HOME: join(home, "native"),
