@@ -1,6 +1,6 @@
 //! Clone protocol: every action is fenced by the greeting, and every
 //! worktree action by its registration. Only remove asks the clone to exit.
-use super::{Instant, POLL, Repo, Result, SOCKET, absent, stat};
+use super::{Duration, Instant, POLL, Repo, Result, SOCKET, absent, stat};
 use squeal_daemon::{
     launch::{self, LiveLaunch, Registration, Target},
     scratch::Scratch,
@@ -489,6 +489,11 @@ pub(super) fn held(repo: &Repo) -> Result<bool> {
     }
 }
 
+/// A start takes about 0.1 s. One that takes this long waits for a store that
+/// another process holds, up to two minutes, and serves no worktree yet: the
+/// stop ends it as a whole (032-592).
+const STALLED: Duration = Duration::from_secs(1);
+
 /// Where `stop_with`'s loop ended without an answer: its wait ran out.
 #[derive(Debug)]
 struct Lingering {
@@ -567,6 +572,7 @@ fn stop_with(
     // on (032-369). Until that resolves there, only that clone is the
     // target: another one, or none, is no answer.
     let mut watched: Option<String> = None;
+    let mut stalled = Instant::now() + STALLED;
     loop {
         let owner = match ops.ping(end) {
             Ok(owner) => Some(owner),
@@ -689,6 +695,18 @@ fn stop_with(
                         Err(_) if Instant::now() >= end => break,
                         Err(e) => return Err(e.into()),
                     }
+                }
+            } else if owner.lifecycle == Lifecycle::Starting
+                && stopping.is_none()
+                && Instant::now() >= stalled
+            {
+                match ops.shutdown(&owner, end) {
+                    Ok(Ok(_)) => {
+                        stopped = true;
+                        stopping = Some(owner.incarnation);
+                    }
+                    // Ready meanwhile, gone, or one of before 032-592.
+                    _ => stalled = Instant::now() + STALLED,
                 }
             } else if owner.lifecycle == Lifecycle::Ready
                 && !all
