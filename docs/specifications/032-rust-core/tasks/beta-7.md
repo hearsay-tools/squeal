@@ -5434,6 +5434,10 @@ Done when: files that Squeal does not start by itself do not count as waiting ed
 
 Repaired in `60ab20fddb` on 0e7a43507c: one list of what a run may start by itself, used by the start rule, the lane check and both cancel rules. With 7 manual files queued and 3 files left for the background, beta.32 cancelled that run at 120, 140, 160 and 181 s and saved nothing; the repair ran it once at 120.2 s and saved it at 120.5 s. The scheduler test is red on the sources of beta.31 and beta.32.
 
+Beta.34's first candidate `69b936421f` (row 560 part 3) failed the used-store check on this row, 2026-12-24, and is not published. Its order makes files that changed before the start catch-up work, so they went into background runs of 32 files; each was cancelled after about 5 s and repeated about every 28 s. After 200 s 20 files had no result, runs never stopped, and the message about a fixed test was never told (row 571). In beta.33 the same files were an edit's work and finished.
+
+New order, each its own beta with review and checks: 34 row 574; 35 row 571; 36 row 560 part 3; 37 row 559 second part; 38 row 559 third part; 39 row 560, the edited test listed first; then rows 566 and 573. The candidates that exist (`69b936421f`, `7fbbeced24`, `0e7a43507c`, `9b9781addf`) are rebased; their reviews are repeated only for the rebased ranges.
+
 ## 575. Status says that queued files are not queued
 
 While the daemon runs, status and hooks read the queue from the store, and the queue is written there only when the daemon stops. After an edit they say "Squeal has not queued them" about manual files, and "nothing queued them" about files left for the background, though both are queued. After a restart the text is right. Found by @6524.26 beside row 574.
