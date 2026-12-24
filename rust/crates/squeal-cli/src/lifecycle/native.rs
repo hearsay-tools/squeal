@@ -55,7 +55,7 @@ struct LiveRetireOps<'a> {
 
 impl RetireOps for LiveRetireOps<'_> {
     fn ping(&mut self, end: Instant) -> io::Result<Pong> {
-        socket::ping(&self.scratch, end.min(Instant::now() + SOCKET))
+        socket::ping_any(&self.scratch, end.min(Instant::now() + SOCKET))
     }
     fn stats(
         &mut self,
@@ -460,7 +460,7 @@ pub(super) fn registered(repo: &Repo) -> Result<Option<String>> {
     }
 }
 fn registered_once(repo: &Repo, s: &Scratch, end: Instant) -> Result<Option<String>> {
-    let owner = socket::ping(s, end)?;
+    let owner = socket::ping_any(s, end)?;
     if owner.lifecycle != Lifecycle::Ready {
         return Ok(None);
     }
