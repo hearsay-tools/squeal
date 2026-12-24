@@ -5899,6 +5899,8 @@ Neither beta.56 nor beta.60 changes the telling. A tool call has to meet the eng
 
 A hook skips its first check only when the last check took 0.2 to 0.8 s (row 549), so one slow check switches that off. With this row the hook proves the pass itself, and the bound stays.
 
+Measured in the used store, 2026-12-24. The check of `e4cba32868` (rows 577 and 607 on beta.56): the fix is told 13 s after its result, by the first tool call after it (beta.56: 111 s); in the new worktree also 13 s. Every message once. Tool calls in that step 0.04/0.84/1.30 s, none cut. In a sandbox with 2,471 files and an edit every 0.7 s in both worktrees (@6524.27): 0 of 5 fixes told within ten hooks before, 4 of 5 after, 6 to 21 s after the save.
+
 ## 608. A Stop waiter can end silently beside another Stop
 
 Under suspicion, not proven. `history::waiting::private_during_record` failed three times in CI (beta.35, an older candidate, beta.65). @6524.37 looped it on 2026-12-24 (`7dab5780cd`, one sandbox, 16 at once on 8 processors): 2 of 74 runs failed, at `waiting.rs:215` with epoch 2 in place of 3 and no hold. The slow Stop hook had written its record, a fast Stop came, and the slow hook ended with exit code 0, no error text and without holding the Stop. The path is the native hook without an engine.
@@ -5943,3 +5945,9 @@ Measured, 2026-12-24 (@6524.35; one worktree, real `node_modules`, pnpm 12.15.0 
 | `file:` folder, `pnpm install` | the old pass stays |
 
 So users of registry packages are not affected, and the fault is not row 603's.
+
+## 612. A tool hook says nothing while the engine is not ready
+
+Found by @6524.27, 2026-12-24, beside the measurements of row 607. After an edit of 400 files the engine answers a hook in 0.05 s, but with "not ready" (`Busy` or `Unavailable`), and an older rule lets such an answer silence the hook: failures and fixes wait for a later one, 3 to 11 s in the sandbox. Row 607 covers only an engine that does not answer in time. In the used-store trial of 2026-12-24 it was 3 of about 20 held hooks.
+
+Repair: such an answer is read like no answer. Recorded failures are told, passes only by the hook's own proof. Refusals that mean something else (a clone that is gone, another store version, a worktree being removed, a stop) keep their silence.
