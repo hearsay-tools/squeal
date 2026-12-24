@@ -54,7 +54,8 @@ publication, presence, projection and both comparisons, none of them weaker.
 
 - A message about test files needs the proof of those files only (032-584, see
   [hook_read](../../../../hook_read/NOTES.md)). Runs that end one after another
-  then cost no second read, which a large store has no time for.
+  then cost no second read, which a large store has no time for. A hook with
+  nothing to tell does not read again either: it ends silent and marks nothing.
 
 - Fast Stop too since 032-556, first and registered: the rule is
   `drive/reread.rs`.

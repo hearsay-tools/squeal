@@ -146,6 +146,9 @@ and returns it with the guard. Only the tool and prompt news use it.
   marked, so it stays owed for a later hook.
 - **Silence, a commit, a side line alone, a start and a Stop** keep the proof
   of the whole worktree.
+- **A silent hook whose evidence moved** is not read again. `settle` returns a
+  guard that refuses, so the settlement marks nothing and the hook ends silent
+  (032-551). What came in between is news of the next hook or of the Stop.
 
 ## Slow result handoff (032-173)
 
