@@ -13,11 +13,11 @@ pub(super) struct Gap {
     reason: String,
     delay: u64,
     due: u64,
-    attempt: Option<Attempt>,
+    pub(super) attempt: Option<Attempt>,
     /// The session that failed, until it has ended.
-    old: Option<Worker>,
+    pub(super) old: Option<Worker>,
     /// The retry listed, and the next discovery scans it with the others.
-    recovering: bool,
+    pub(super) recovering: bool,
 }
 
 pub use squeal_store::failed_runners::FailedRunner;

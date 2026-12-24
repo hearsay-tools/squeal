@@ -10,6 +10,8 @@
    in the minimum of the engine's deadlines. Both times are absolute `u64`
    milliseconds from the same caller-supplied monotonic clock. At most 25 ms
    to the next native queue check. This does not poll the filesystem for edits.
+   A caller that can wait on descriptors sleeps on `input()` until `due()`
+   instead (032-591). `input()` is None on macOS and in a commit checkout.
 3. `Batch.paths` are sorted, unique, **root-relative** `PathBuf` hints. Use
    `OsStrExt::as_bytes`, not lossy strings. Resolve current membership, expand
    directory hints including prior descendants on removal, and re-stat. A file
