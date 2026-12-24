@@ -36,7 +36,9 @@ temp directory or server log in this layer.
   `server.finished()` before close signals an early desk exit. Successful
   `Request::Shutdown` sets Stopping before replying: acknowledge **acceptance**
   with `Ok(object! {})`, not completed teardown. 69 must serialize shutdown
-  against registration and cancel/wake outstanding service waits. No new
+  against registration and cancel/wake outstanding service waits. While
+  `Starting` the desk itself takes `Shutdown`, the only request beside an
+  intent that a client sends then (032-592). No new
   dispatch after the desk observes Stopping. Drain the service, then call
   `server.close()?` to stop accepting, drain remaining socket workers (2 s
   total) and remove only the same still-validated inode. Drop is best effort.

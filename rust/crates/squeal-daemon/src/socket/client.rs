@@ -64,13 +64,7 @@ pub fn call(
                 e
             }
         })?;
-    checked_exchange(
-        scratch,
-        owner,
-        &data,
-        Expected::for_request(request),
-        deadline,
-    )
+    checked_exchange(scratch, owner, &data, request, deadline)
 }
 
 /// 032 D16: what a Starting daemon answered SessionStart's intent.
@@ -128,7 +122,7 @@ pub(super) fn checked_exchange(
     scratch: &Scratch,
     owner: &Pong,
     data: &[u8],
-    expected: Expected,
+    request: &Request,
     deadline: Instant,
 ) -> io::Result<Reply> {
     let (stream, current) = open(scratch, deadline)?;
@@ -138,9 +132,16 @@ pub(super) fn checked_exchange(
     {
         return Err(invalid());
     }
-    if current.lifecycle != Lifecycle::Ready {
+    let asks = match current.lifecycle {
+        Lifecycle::Ready => true,
+        // A stop also ends a start that waits for a store (032-592).
+        Lifecycle::Starting => matches!(request, Request::Shutdown),
+        Lifecycle::Stopping => false,
+    };
+    if !asks {
         return Ok(Err(Refusal::Unavailable));
     }
+    let expected = Expected::for_request(request);
     exchange(stream, &current.incarnation, data, expected, deadline)
 }
 
