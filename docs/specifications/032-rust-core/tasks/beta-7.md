@@ -5279,6 +5279,8 @@ A test lists `src/parts/**/*.mjs`. The git-ignored folder `src/parts/out/in/` ha
 
 Row 559 repaired the nearer case, a new ignored file in a folder that is already listed. Before that repair the test ran with the old list of files and the result was saved as current. The stable has that fault too and keeps it: nothing in TypeScript changes.
 
+Two attempts failed, so the change is out of the betas (process.md, 6d). Round 1 (`7d0e14eecc`): a test that writes output below a glob never settled. Round 2 (`9b014e6af1`): both of those cases pass, but a folder that has one matching name still puts all its names into the key. With an ignored `src/parts/out/coverage/anchor.mjs` and a run that writes `coverage/run-*/coverage.json`, three glob readers stay stale for four runs and end unknown; beta.34 is current after one. A next attempt starts there: put only the names that the pattern can match into the new evidence (`matches.rs`, `observed.rs`, `plan.rs`, `views.rs`), and leave beta.31's key parts alone.
+
 Done when: the test runs again with the current list for each of these cases, against a real Vitest, and a tree that Squeal cannot see completely gives unknown, not a pass.
 
 ## 562. An idle session can lose the alert for its last edit
