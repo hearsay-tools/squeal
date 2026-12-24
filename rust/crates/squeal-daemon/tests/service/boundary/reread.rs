@@ -3,7 +3,8 @@
 //! target's configured git: it holds the numbered calls the test names, so
 //! the peer publishes between a read's projection and its last comparison.
 use super::*;
-use std::{os::unix::fs::PermissionsExt, path::PathBuf};
+use crate::{hook_read::BEFORE_FRESH, registration::BEFORE_CONFIRM};
+use std::{os::unix::fs::PermissionsExt, path::PathBuf, sync::mpsc};
 
 #[path = "reread/lost.rs"]
 mod lost;
@@ -377,17 +378,36 @@ fn results_that_catch_up_with_the_publication_are_read_again() {
 #[ignore = "requires paired Node executables"]
 fn another_turn_ends_the_start_even_when_the_evidence_moved() {
     let p = Pair::new();
-    let hook = p.start();
-    let (reply, _) = p.run(&hook, &[3], |n| {
-        p.publish(n);
+    let request = Request::Hook {
+        registration: p.id.clone(),
+        root: p.f.settings.root.clone(),
+        hook: p.start(),
+    };
+    let (looks, look) = mpsc::channel();
+    let (go, gone) = mpsc::channel();
+    let looked_again = thread::scope(|scope| {
+        let start = scope.spawn(|| {
+            BEFORE_CONFIRM.set(Some(Box::new(move || {
+                BEFORE_CONFIRM.set(Some(Box::new(|| ())));
+                BEFORE_FRESH.set(Some(Box::new(|| ())));
+                looks.send(()).unwrap();
+                gone.recv().unwrap();
+            })));
+            // Not the time of a hook: a slow machine has none for two reads.
+            assert!(p.f.service.dispatch(request, end()).is_err());
+            assert!(BEFORE_FRESH.take().is_none(), "no second read");
+            BEFORE_CONFIRM.take().is_none()
+        });
+        look.recv().unwrap();
+        p.publish(3);
         let root = p.f.settings.root.to_str().unwrap();
         let wt = squeal_store::layout::worktree_id_of_real_path(root);
         let key = Key::new(&wt, "s", "main").unwrap();
         p.sql(move |tx| key.resolve(tx)?.unwrap().advance_turn(tx).map(|_| 1));
+        go.send(()).unwrap();
+        start.join().unwrap()
     });
-    assert!(reply.is_err());
-    // The second read stopped at its projection, before any recheck.
-    assert_eq!(p.calls(), READ + READ / 2);
+    assert!(!looked_again, "the second read ends at its projection");
     assert_eq!(owed(&p.f, "main"), Some(true));
 }
 
@@ -446,7 +466,7 @@ fn a_change_before_the_one_comparison_withholds_the_fix() {
         fs::write(p.file(".slow"), "").unwrap();
         p.compared();
         let file = root.join("x.test.mjs");
-        crate::hook_read::BEFORE_FRESH.set(Some(Box::new(move || {
+        BEFORE_FRESH.set(Some(Box::new(move || {
             if install {
                 fs::write(manifest, r#"{"name":"pkg","version":"2.0.0"}"#).unwrap();
             } else {
@@ -454,7 +474,7 @@ fn a_change_before_the_one_comparison_withholds_the_fix() {
             }
         })));
         let reply = call(&p.f, &p.id, after_a_tool(false));
-        assert!(crate::hook_read::BEFORE_FRESH.take().is_none());
+        assert!(BEFORE_FRESH.take().is_none());
         let text = reply.ok().and_then(news);
         assert_eq!(text, None, "an older pass, install: {install}");
         fs::remove_file(p.file(".slow")).unwrap();

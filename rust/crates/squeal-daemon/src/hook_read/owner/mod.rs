@@ -245,6 +245,10 @@ impl Owner<'_> {
     /// failed registration. Compare the saved seed inside `Cut::project` and
     /// discard the projection on any error, including the final recheck.
     pub fn published(&self, end: Instant) -> io::Result<Option<Cut<'_>>> {
+        #[cfg(test)]
+        if let Some(run) = super::BEFORE_FRESH.take() {
+            run();
+        }
         self.scratch.validate_root(self.env.root())?;
         if Instant::now() >= end {
             return Err(io::ErrorKind::TimedOut.into());
