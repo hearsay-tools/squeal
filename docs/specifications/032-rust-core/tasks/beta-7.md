@@ -5480,6 +5480,10 @@ In beta.35's used-store check (46,000 recorded checks, 2,471 test files) a tool 
 
 Done when: in the used-store check a tool hook with nothing to tell and no run active takes 0.2 s or less at the median, no hook is cut beside one other run, and every message still has the proofs it has today.
 
+Step 1 (@6524.27, 2026-12-24, `28851a6242`): with 46,949 checks on a test machine a hook took 497 ms, about 245 of it for the read of all recorded checks. That read was thrown away by the small write each hook ends with. Now it is kept over a write that touched consumer rows only, and used when the consumer's own rows and the engine's evidence are the same: 263 ms with nothing changed, 241 after an edit and its run. Beside a run and beside another worktree's edits nothing is gained yet.
+
+Next steps, each alone: (a) one look at the disk instead of two, about 70 ms; (b) keep the read also over another worktree's writes; (c) a cheaper look, 55 ms for 4,949 files. To measure: the daemon drops its kept reads 30 s after the last write, and agents often think longer than that.
+
 ## 578. `run --all` is refused by a daemon that is not available
 
 The test `settings_that_no_longer_load_end_an_older_clean_checkpoint` ended with "daemon refused the request (Unavailable)" in 7 of 37 runs on the base and 6 of 36 with row 575 (@6524.26). The likely cause is a run that meets a daemon that is still stopping; it is not proven.
