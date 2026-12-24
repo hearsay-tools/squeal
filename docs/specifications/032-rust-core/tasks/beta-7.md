@@ -5708,6 +5708,8 @@ The repair is stable's rule: only the starting daemon tries again every 20 ms fo
 
 Later: `squeal start` should name the reason when a daemon ends at its start. `squeal start` right beside `squeal stop --until-start` failed 2 of 20 with "No such file or directory"; the cause is not known.
 
+Built by @6524.25 as `b7a6d45313` on `cez/60735288-busy-start` (base `10aa2f7244`): the starting daemon tries every 20 ms for up to 120 s, only when SQLite answers BUSY or LOCKED; a deleted clone ends the wait, and `squeal stop` now asks a daemon that has been starting for 1 s to end. A lock held over the whole start, from 0 to 260 ms after it began: a daemon every time, where before there was none up to about 130 ms. Handover from another beta, from stable and from the same version: never two Rust daemons, no run lost, not worse than beta.59. `start` beside an older beta still says "invalid data" in 3 of 10 (beta.59: 9 of 12). `start` beside a later `stop --until-start` ends rightly but with the raw error of a lost connection; one sentence replaces it with row 595.
+
 ## 593. One of two sessions that start together gets no start message
 
 Found while repairing row 540, 2026-12-24. When two agent sessions start in one worktree at the same moment, one of them is refused in 39 of 40 runs (beta.58, no lock held): "session-start hook: registration unavailable", exit 0, no word from Squeal. A hook reads "not registered, latest mark X"; the other session registers and moves the mark; the service then refuses the first one's claim as out of date (`consumers/absence.rs`). Open: whether the refused session is registered at its next tool call, and what stable does. Preferred repair: read and submit again until the hook's deadline, without new stored state.
@@ -5717,3 +5719,7 @@ Measured by @6524.26, 2026-12-24: the refused session is registered and told at 
 ## 594. No result is saved while edits come faster than one a second
 
 Found by @6524.27 while measuring row 577, 2026-12-24, on beta.58: with an edit every 0.7 s in one worktree, no result was saved in about 65 s, in every run; stable saved about 6,000 in the same state. With an edit every 5 s both saved 684. The cause is not known. A person does not edit that fast; a tool that rewrites many files one by one can.
+
+## 595. A session start gets a daemon but its worktree is not registered
+
+Found by @6524.25 while repairing row 592, 2026-12-24. When another process writes to the store just after the starting daemon has opened it (130 to 200 ms into a start), the session start gets its daemon, but the worktree is often not registered, so no start message comes. The daemon tries the registration once, the store's writer gives up after 63 ms, and the result is dropped. The next tool call repairs it. Beta.56 does the same. The repair repeats that one registration while the store is busy, within the 30 s a session's intent lives.
