@@ -347,7 +347,8 @@ Open and Register. The startup intent waits the same way for its Preflight and
 its reservation. This is not a replayed mutation: their `Busy` comes before
 any write (reservation, lifecycle exclusion, or a writer queue that took no
 job), except from a side seed after Main committed, and then the checked prior
-of tag 11 answers `Conflict`. All other calls keep the refusal at once.
+of tag 11 answers `Conflict`. A session's end waits in the same way for the
+start it ends (032-595). All other calls keep the refusal at once.
 
 A session-wide Open also moves the revocation mark of every binding in the
 clone, so a Preflight that another worktree reads at that moment ends in
@@ -400,3 +401,22 @@ clone, so a Preflight that another worktree reads at that moment ends in
   registered yet. Their next hook launches a daemon again.
 - An intent lives 30 s. After a longer wait the worktree registers at its next
   hook.
+
+## A session that starts beside another process that writes (032-595)
+
+- Here the daemon serves already, for another worktree. The writer gives up on a
+  locked store after 63 ms. A SessionStart's Open then failed, its hook never
+  sent Register, and the worktree stayed without an engine until its next hook.
+- `Owner::persist` submits a start's own writes again until the caller's
+  deadline. Only a job that came back with `WouldBlock` is repeated: it never
+  began. The other lifecycle writes keep one submission.
+- When that Open ends, stored or not, with less than `TO_REGISTER` left, the
+  daemon registers the worktree itself (`start_unattended`), as from a
+  startup intent: only if absent, and only if no stop holds it. This writes no
+  session, so a session that ended or was replaced cannot come back. The next
+  hook registers its own session. The hook does not wait for it: it ends at its
+  own deadline as before.
+- An Open refused earlier than that failed for another reason, such as a legacy
+  daemon that still beats, and nothing is registered for it.
+- The retry holds the worktree's lifecycle reservation for as long as the hook
+  lives. An end that comes meanwhile waits (above) and wins.

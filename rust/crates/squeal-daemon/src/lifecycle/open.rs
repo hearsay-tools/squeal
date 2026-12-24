@@ -305,7 +305,7 @@ impl Owner {
                 }
                 Ok(result)
             });
-            let Some(result) = self.submit(&self.main, job, end)? else {
+            let Some(result) = self.persist(&self.main, job, end)? else {
                 if let Some(pin) = old {
                     fence.bind(&pin)?;
                 }
