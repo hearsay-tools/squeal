@@ -303,11 +303,15 @@ fn cap_wait_times_out_cleanly_during_concurrent_retirement_overlap() {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    // Hold main-store write lock for 180 ms spanning the waiter's 500 ms
-    // deadline while confirming checkouts.lock (SQLite EXCLUSIVE) stays acquirable.
+    // Hold the main store's write lock across the waiter's 500 ms deadline.
+    // The waiter may keep checkouts.lock until then, counted from its own
+    // start, so a busy machine moves that moment. It must be free while the
+    // store is still held.
     let mut lock_free = false;
-    let hold_until = std::time::Instant::now() + Duration::from_millis(180);
-    while std::time::Instant::now() < hold_until {
+    let held = std::time::Instant::now();
+    while held.elapsed() < Duration::from_millis(180)
+        || !lock_free && held.elapsed() < Duration::from_secs(3)
+    {
         if let Ok(lock_db) = rusqlite::Connection::open(&lock_path)
             && lock_db.busy_timeout(Duration::ZERO).is_ok()
             && lock_db
