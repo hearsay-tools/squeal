@@ -5553,6 +5553,8 @@ Done when: if the second run passes, the result is saved with the file as an inp
 
 Decided on the way (2026-12-24): when the extra run leaves other content than it found, nothing is saved and the reason names the file, since the pass was proved for the old content. A file from before Squeal's first run that the test writes again with the same bytes follows the same rule and stays an input.
 
+Decision, coordinator, 2026-12-24: dropped from the betas after two failed review rounds. The extra run itself works; what fails is the proof that the file's content was the test's own. To give that proof, the recorder read files again and wrapped promises inside every recorded test, and this changed what tests see: a wrong pass, a used-up mock, a changed access time. The review's seven points say what a new attempt must cover. The simplest one reads no bytes in the test's process at all and gives such a test no saved result when the proof is missing. Until then such a test runs again after each edit that reaches it, as in every beta before.
+
 ## 582. A test that changes its own input runs without end
 
 Measured on beta.42 with real Vitest (@6524.26): a test that writes new content into an ignored file on every run and reads it back was run 9 times in a few seconds and would go on. Each run makes a new key, and the limit of three runs counts per key.
@@ -5642,3 +5644,9 @@ Found by @6524.25 on 2026-12-24 while looking for the origin of leftover test pr
 Measured by the same worker in a sandbox: 0.1.812 looks every 5 s for the root and the store file's device and inode. With nothing at the path the native daemon still ran after 6 minutes, with one inotify instance and about 3% of a CPU. With a new clone at the path it ended 58 and 68 s after the deletion; `squeal stop` and `squeal start` help at once.
 
 Done when: a daemon whose clone is gone or replaced ends by itself within about 10 s, releases its watchers, waiters and lease, and writes and deletes nothing in the new clone; `start`, a hook, `status` and `run` in the new clone get a working daemon without the user's help, also within those 10 s; a clone that is only briefly unreadable, an update, a rollback, `remove` and `git worktree remove` of a linked tree end nothing; an idle daemon costs no more CPU than before.
+
+## 590. A forgotten `await` on a failed file call is saved as a pass
+
+Found by @6524.31 in the second review of row 581, on its base `e678d3fdf3`: the recorder looks at the promise of `fs.promises.open` and `mkdtemp` with `result.then?.(…, …)` (`src/runners/observe/fs.cjs:211` and `:247`) and hands the original to the test. That marks a rejection as handled, so a test that forgets `await` on such a call, and whose call fails, is saved as a pass. Without Squeal, Vitest reports the unhandled rejection and fails. Stable 0.1.812 has the same two places. The file is shared code, so the repair reaches both.
+
+Done when: for both calls, on both Nodes, in Vitest and Jest, a rejection that the test does not handle is reported once, as without Squeal; one that it handles is not reported; the value, the kind of promise and the order in which handlers run stay as without the recorder as far as a test can see; a check goes over every other place in the recorder and the runner that looks at a promise of the test.
