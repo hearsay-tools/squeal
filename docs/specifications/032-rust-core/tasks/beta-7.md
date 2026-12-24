@@ -5133,13 +5133,13 @@ message. On beta.20 it fails with the Cezar store at the first session start.
   Found after publishing, in the same used-store check: after the second upgrade one file's background run ended as crashed
   after 0.3 s and was repeated every 20 s, eight times (row 574, in every beta). The coordinator had overlooked this second FAIL line.
 - beta.33, 2026-12-24 06:01Z, `8f82718278`: row 560, part 0. Review [PASS](../reviews/row-560.md); Linux Rust and packages
-- beta.34, 2026-12-24 07:43Z: `5ad8603ab9865321cf2057fd9fd54ec2f7e807d5`, row 574 (a background run ends while manual files are queued). [Review](../reviews/row-574-r3.md) PASS in round 3; rounds 1 and 2 failed before any check ran, and the second repair went into this build. Used store: one FAIL line, `test-task-env.test.ts` (row 570); `cli-references.test.ts`, never saved in the checks of beta.32 and beta.33, was saved. First failures 255.5, 77.8 and 70.9 s, fixes 34.8, 17.4 and 18.7 s (stable 60.4 and 91.5, 10.1 and 12.8); one message 104 s after its result (row 571). Fresh clone: PASS, first failures 110.1, 71.7 and 67.6 s, fixes 21.1, 14.3 and 21.5 s (stable 52.6 and 56.9, 10.6 and 13.0). Linux CI passed; the parity engine step first reached its limit of 15 minutes with all tests green.
   passed, the TypeScript tests lost one timing test in each of two runs, a different one. Used store: first failures after
   246.7, 74.6 and 73.8 s (stable 60.0 and 90.3), fixes after 33.9, 17.2 and 19.2 s (stable 10.6 and 11.3), alerts once, 12 to
   27 s after their results (stable 11 to 12), rollback and second upgrade passed. Known: `test-task-env.test.ts`, the
   background run of row 574, and two tests of `card-decision.test.tsx`, which also failed in the checks of beta.24 and beta.28.
   Fresh clone, all steps passed: first failures after 109.6, 69.5 and 67.6 s (stable 51.0 and 53.7), fixes after 21.3, 14.1
   and 21.6 s (stable 8.6 and 14.2).
+- beta.34, 2026-12-24 07:43Z: `5ad8603ab9865321cf2057fd9fd54ec2f7e807d5`, row 574 (a background run ends while manual files are queued). [Review](../reviews/row-574-r3.md) PASS in round 3; rounds 1 and 2 failed before any check ran, and the second repair went into this build. Used store: one FAIL line, `test-task-env.test.ts` (row 570); `cli-references.test.ts`, never saved in the checks of beta.32 and beta.33, was saved. First failures 255.5, 77.8 and 70.9 s, fixes 34.8, 17.4 and 18.7 s (stable 60.4 and 91.5, 10.1 and 12.8); one message 104 s after its result (row 571). Fresh clone: PASS, first failures 110.1, 71.7 and 67.6 s, fixes 21.1, 14.3 and 21.5 s (stable 52.6 and 56.9, 10.6 and 13.0). Linux CI passed; the parity engine step first reached its limit of 15 minutes with all tests green.
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
