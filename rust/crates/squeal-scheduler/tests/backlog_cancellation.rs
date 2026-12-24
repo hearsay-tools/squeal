@@ -202,3 +202,27 @@ fn an_edit_cuts_the_backlog_tier_beside_waiting_group_files() {
     s.enqueue(1, work(5), Origin::Edit);
     assert_eq!(cut(&mut s, 1), Some(Cancel::Backlog));
 }
+
+/// The used-store check of beta.34: the files that changed before the start
+/// are catch-up work, and the 140 files of a manual group are queued too.
+#[test]
+fn catch_up_beside_many_waiting_group_files_finishes_in_one_run() {
+    let mut s = Scheduler::new(Policy::new(4, 32, None));
+    s.configure_group(1, Group::slow(Moment::Manual, 1));
+    for n in 0..32 {
+        s.enqueue(0, work(n), Origin::CatchUp);
+    }
+    for n in 100..240 {
+        let mut manual = work(n);
+        manual.group = Some(1);
+        s.enqueue(0, manual, Origin::Edit);
+    }
+    let run = start(&mut s, 0);
+    assert_eq!((run.kind, run.files.len()), (Kind::Backlog, 32));
+    for now in [1, 5_000, 28_000, 200_000] {
+        assert_eq!(cut(&mut s, now), None, "at {now}");
+    }
+    complete(&mut s, &run);
+    assert!(matches!(s.step(200_001, |_| None), Step::Idle(None)));
+    assert!(s.queued().all(|w| w.group.is_some()));
+}
