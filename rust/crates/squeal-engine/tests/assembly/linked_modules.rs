@@ -28,14 +28,14 @@ fn install(at: &Path, n: u8) {
         format!(r#"{{"packages":{{"node_modules/dep":{{"version":"{n}.0.0"}}}}}}"#),
     );
 }
-fn node_test(name: &str) -> Scratch {
+pub(super) fn node_test(name: &str) -> Scratch {
     let t = Scratch::new(name);
     t.write("squeal.config.json", NODE);
     t.write(".gitignore", "node_modules\n");
     t.write("a.test.mjs", TEST);
     t
 }
-fn vitest(name: &str) -> Scratch {
+pub(super) fn vitest(name: &str) -> Scratch {
     let t = Scratch::new(name);
     t.write("squeal.config.json", VITEST);
     t.write(".gitignore", "node_modules\n");
@@ -51,7 +51,7 @@ fn vitest(name: &str) -> Scratch {
     t
 }
 /// The last outcome when every listed file has a current result.
-fn outcome(e: &WorktreeEngine) -> Option<Outcome> {
+pub(super) fn outcome(e: &WorktreeEngine) -> Option<Outcome> {
     let c = e.control();
     let status = e.status();
     let [file] = status.files.as_slice() else {
@@ -60,20 +60,20 @@ fn outcome(e: &WorktreeEngine) -> Option<Outcome> {
     let known = file.known.as_ref()?;
     (c.ready && !c.running && file.current).then(|| known.states[0].outcome)
 }
-struct Clock(Instant, u64);
+pub(super) struct Clock(pub(super) Instant, pub(super) u64);
 impl Clock {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self(Instant::now(), 0)
     }
-    fn now(&self) -> u64 {
+    pub(super) fn now(&self) -> u64 {
         self.0.elapsed().as_millis() as u64 + self.1
     }
     /// To the next look at the whole worktree, which git-ignored files need.
-    fn pass(&mut self) {
+    pub(super) fn pass(&mut self) {
         self.1 += 31_000;
     }
     #[track_caller]
-    fn ends(&self, e: &mut WorktreeEngine, wanted: &Outcome) {
+    pub(super) fn ends(&self, e: &mut WorktreeEngine, wanted: &Outcome) {
         let start = Instant::now();
         until(|| {
             pump(e, self.now());

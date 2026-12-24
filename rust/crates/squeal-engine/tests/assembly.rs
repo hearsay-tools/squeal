@@ -308,6 +308,8 @@ mod later_names;
 mod left_out;
 #[path = "assembly/leftovers.rs"]
 mod leftovers;
+#[path = "assembly/linked_folders.rs"]
+mod linked_folders;
 #[path = "assembly/linked_modules.rs"]
 mod linked_modules;
 #[path = "assembly/linked_python.rs"]
