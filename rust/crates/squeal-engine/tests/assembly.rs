@@ -314,6 +314,8 @@ fn separate_tiers_cannot_learn_one_anothers_graphs() {
 mod python;
 #[path = "assembly/python_kit.rs"]
 mod python_kit;
+#[path = "assembly/twice.rs"]
+mod twice;
 use python::python;
 #[path = "assembly/container.rs"]
 mod container;
