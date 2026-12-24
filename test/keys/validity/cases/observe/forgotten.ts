@@ -67,7 +67,7 @@ export const VITEST_FORGOTTEN: readonly Case[] = [
   {
     kind: "adapter:vitest",
     name: "observed tests that forget to await an open and a mkdtemp that fail",
-    why: "032-590, stands for a raise of RECORDER_VERSION, which Vitest's and Jest's keys hold: the last release stored two passes, the candidate stores the error Vitest reports on each file by itself",
+    why: "032-590, stands for a raise of RECORDER_VERSION, which Vitest's and Jest's observed keys hold, and of VITEST_ADAPTER_VERSION, since `squeal ci record` watches these calls without `observe.runtimeInputs` too: the last release stored two passes, the candidate stores the error Vitest reports on each file by itself",
     input: {
       observe: true,
       files: {
