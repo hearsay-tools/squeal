@@ -18,7 +18,7 @@ use crate::consumers::{Entry, Pin, View};
 pub(crate) use budget::LATE;
 pub(crate) use budget::{Budget, FILES, within};
 #[cfg(feature = "daemon-allocator")]
-pub(crate) use concerned::nothing;
+pub(crate) use concerned::{Silence, silence};
 use rusqlite::{Error, Result, Transaction};
 use squeal_engine::outcomes::Outcome;
 use squeal_hooks::news::{self, CheckId, Mark};
@@ -104,6 +104,8 @@ pub struct Guard {
     marked: bool,
     /// The files that were read, where it is not all of them (032-577).
     files: Option<Arc<HashSet<TestFileRef>>>,
+    /// Beside `files`, what a message counts of all others.
+    others: bool,
     /// Where it was read. There every fact of the read still holds.
     epoch: Weak<cache::Epoch>,
     /// Where the digest was found equal last. That says nothing of the facts
@@ -112,6 +114,14 @@ pub struct Guard {
 }
 
 impl Guard {
+    /// As `revalidate`. Results that no reader could take are other results.
+    pub(crate) fn holds(&self, tx: &Transaction<'_>) -> Result<bool> {
+        match self.revalidate(tx) {
+            Err(Error::InvalidQuery) => Ok(false),
+            held => held,
+        }
+    }
+
     pub(crate) fn unchanged(&self, tx: &Transaction<'_>) -> bool {
         crate::writer::epoch(tx).is_some_and(|e| Weak::ptr_eq(&self.epoch, &Arc::downgrade(&e)))
     }
@@ -131,7 +141,7 @@ impl Guard {
         {
             return Ok(true);
         }
-        match cache::digest(tx, &self.pin, self.marked, self.files.as_deref()) {
+        match cache::digest(tx, self) {
             Ok(now) if now == self.digest => {
                 // The writer that follows then need not hold the store for it.
                 *equal = epoch.unwrap_or_default();

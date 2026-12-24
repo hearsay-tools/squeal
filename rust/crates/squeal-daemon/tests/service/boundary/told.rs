@@ -33,7 +33,7 @@ pub(super) fn beside(
 }
 
 /// `quiet`: between the read and the write of a hook that asks the store alone.
-fn beside_at(
+pub(super) fn beside_at(
     f: &Fixture,
     t: &Tree,
     quiet: bool,
@@ -81,7 +81,7 @@ pub(super) fn all(f: &Fixture, t: &Tree, names: &[&str], fail: bool, text: &str)
     wait(|| changed(&t.status(f)));
 }
 
-fn fails(t: &Tree, names: &[&str]) {
+pub(super) fn fails(t: &Tree, names: &[&str]) {
     fs::write(t.home.join("fails"), names.join("\n")).unwrap();
 }
 

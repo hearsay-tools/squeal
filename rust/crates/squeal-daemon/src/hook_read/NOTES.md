@@ -258,10 +258,19 @@ It runs before the ordinary read, and any doubt or error goes on to that read.
 - *All else.* `context/quiet.rs` stands for each other source of a message:
   the daemon's state, holds, the commit, the consumer's own edits, code that no
   test reads. `delivery::sides` is the ordinary read of lint and code.
-- *What it claims.* Nothing. The bundle has the contact and what the side
-  stores mark in silence. So its writer compares the consumer and no result: a
-  result that lands meanwhile is news for the next hook, as it was before when
-  the last comparison found one.
+- *What it claims.* Of the tests only their first passes, which the mark alone
+  tells (032-623). A pass that no hook has marked left the hook to the ordinary
+  read. There a slow comparison with the disk was cut, nothing was marked, and
+  each next hook lost the same time again. The mark needs no such comparison: it
+  says that this consumer was told of a recorded pass, not that the pass is of
+  today's files. A failure of newer content is news after it, as after any told
+  pass. `Bundle::passes` holds it with the guard of the files that the hook
+  read. The writer compares their rows and sets the mark only where they are the
+  same. Else it stores the rest, and the next hook looks again. So a result
+  that lands meanwhile is news for the next hook.
+- *What stays a doubt.* Every entry of the plan (also a pass after a told failure
+  and an UNKNOWN after a told pass) and every other silent mark: a first skip or
+  UNKNOWN, a check that is gone.
 - *An edit that the engine has not read.* The hook of that edit cannot know it.
   "Squeal saw your edit" comes with a later hook in any case. That no test reads
   a file is said only by a hook after an edit, so `Handle::edit` keeps the
