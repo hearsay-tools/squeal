@@ -141,3 +141,64 @@ fn only_a_running_backlog_tier() {
     complete(&mut s, &turn);
     assert_eq!(cut(&mut s, 0), None);
 }
+
+/// 032-574: a manual group's file waits in the lane, queued by an edit, asked
+/// for by a named wait or neither. Only its group starts it, so cancelling the
+/// run makes no room for it: the run was cut again at each start.
+#[test]
+fn a_waiting_group_file_does_not_cancel_or_cut_a_fast_run() {
+    for case in 0..16 {
+        let [named, early, away, edit] = [1, 2, 4, 8].map(|bit| case & bit != 0);
+        let case = format!("named {named}, early {early}, away {away}, edit {edit}");
+        let mut s = Scheduler::new(Policy::new(1, 10, None));
+        s.configure_group(1, Group::slow(Moment::Manual, 1));
+        let place = |mut w: Work| {
+            if away {
+                w.placement = Placement::Remote(None);
+            }
+            w
+        };
+        let mut manual = place(work(9));
+        manual.group = Some(1);
+        let queue = |s: &mut Scheduler| {
+            s.enqueue(0, manual.clone(), Origin::Edit);
+            if named {
+                s.promote(0, &[manual.id], u64::MAX);
+            }
+        };
+        if early {
+            queue(&mut s);
+        }
+        let mut long = place(work(1));
+        long.duration_ms = Some(100_000);
+        s.enqueue(0, long, if edit { Origin::Edit } else { Origin::Backlog });
+        let run = start(&mut s, 0);
+        assert_eq!(run.files, [work(1).id], "{case}");
+        if !early {
+            queue(&mut s);
+        }
+        for now in [1, 1_000, 200_000] {
+            assert_eq!(cut(&mut s, now), None, "{case}, at {now}");
+        }
+        complete(&mut s, &run);
+        // The group's own request still starts it, and nothing else does.
+        assert_eq!(cut(&mut s, 200_001), None);
+        assert_eq!(s.running().count(), 0, "{case}");
+        assert!(s.request(manual.id, &manual.key));
+        let asked = start(&mut s, 200_002);
+        assert_eq!((asked.kind, asked.files), (Kind::Slow, vec![manual.id]));
+    }
+}
+
+#[test]
+fn an_edit_cuts_the_backlog_tier_beside_waiting_group_files() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    s.configure_group(1, Group::slow(Moment::Manual, 1));
+    let mut manual = work(9);
+    manual.group = Some(1);
+    s.enqueue(0, manual, Origin::Edit);
+    backlog(&mut s);
+    assert_eq!(cut(&mut s, 1), None);
+    s.enqueue(1, work(5), Origin::Edit);
+    assert_eq!(cut(&mut s, 1), Some(Cancel::Backlog));
+}

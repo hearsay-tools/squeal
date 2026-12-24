@@ -79,7 +79,8 @@ The rules are the stable's (001 "Order", `slots.ts`, `beside.ts`,
 `Idle`. Any number of tiers can be open, each with its own run id, deadline
 and `finish`, in any order of ending.
 
-- A lane holds up only its own files. A group's tier has a lane of its own.
+- A lane holds up only its own files. A group's tier has a lane of its own,
+  so a group's waiting files never cancel or cut a fast tier.
 - A runner that can cancel (`slot: None`, Vitest) has one fast tier per lane.
   `start_beside` opens a second one, on an instance the engine must supply,
   beside a named batch, or beside a tier that is **hung**: no file ended for
