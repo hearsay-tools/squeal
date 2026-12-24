@@ -5628,3 +5628,13 @@ This row uses no names and no logs: each of our own writers (sync, invalidate, f
 Limits named by the reviewer (@6524.31): two writers must not read and raise a number, a change could be lost; an exec command or an install can outlive its host, so the tree's `dirty` mark counts as a writer at work; any synced edit refuses every open run with scratch files. Before building, count how often that overlap happens in a normal session: if long tests would rarely be saved, the row is not worth it.
 
 Done when: that count is known, and either the row is dropped or round 1 and round 2 probes of row 570 are refused and the ordinary case is saved, on both Nodes.
+
+Counted by @6524.26, 2026-12-24: twelve simulated sessions of 15 minutes (real daemon and runner host behind a fake ssh, one edit a minute on average). Remote runs with one of our syncs inside, refused: tests of 5 s 2 of 62, 30 s 15 of 47, 120 s 13 of 21. Every write seen was the sync of an edited file. The edit pattern is assumed, and the 120 s numbers are small.
+
+Decision, coordinator, 2026-12-24: on hold. In the release check's repository one file of 2,471 ends without a saved result, and the longest tests, which cost most to repeat, would profit least. Take it up when a user's repository has many remote tests that leave files.
+
+## 589. A deleted clone keeps its daemon, and a new clone at the same path does not work
+
+Found by @6524.25 on 2026-12-24 while looking for the origin of leftover test processes. After the whole clone is deleted, stable 0.1.812 ends within 10 s; the native daemon stays (32 of them lived up to 30 minutes on one host, with 3 to 4 inotify instances each). A new clone at the same path then does not work: `squeal start` says "alive", `status` says "store schema 0 is older than supported 1", exit 3. All betas have it.
+
+Done when: a daemon whose clone is gone or replaced ends by itself within about 10 s, releases its watchers, waiters and lease, and writes and deletes nothing in the new clone; `start`, a hook, `status` and `run` in the new clone get a working daemon without the user's help, also within those 10 s; a clone that is only briefly unreadable, an update, a rollback, `remove` and `git worktree remove` of a linked tree end nothing; an idle daemon costs no more CPU than before.
