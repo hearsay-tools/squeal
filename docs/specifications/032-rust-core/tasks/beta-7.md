@@ -5525,3 +5525,9 @@ Decided on the way (2026-12-24): when the extra run leaves other content than it
 Measured on beta.42 with real Vitest (@6524.26): a test that writes new content into an ignored file on every run and reads it back was run 9 times in a few seconds and would go on. Each run makes a new key, and the limit of three runs counts per key.
 
 Done when: the limit counts per test file as long as only the run itself changes the inputs, an edit from outside starts the count again, and status names the file and the reason.
+
+## 583. No result at all when a setting leaves out a test file
+
+Measured on beta.42 (@6524.25) in a repository with two test files: with `"vitest": {"exclude": ["test/b.test.js"]}` in `squeal.config.json` the daemon never stores a result for any file. `status --wait` ends with "the daemon has not stored its pass over the latest edits", and the log repeats "host omitted test files". Without the setting the same edit is answered in 1.8 s. By reading: the Vitest adapter counts a file left out by the setting as omitted, and the engine refuses every list with an omitted file. Typecheck test files may do the same.
+
+Done when: files left out by a setting do not stop the others, status says which files are left out and why, a list that is really incomplete is still refused, and typecheck test files are tried.
