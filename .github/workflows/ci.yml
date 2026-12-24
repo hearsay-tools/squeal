@@ -93,6 +93,7 @@ env:
     --exclude test/runners/node-test/ci-record-reporter-faults.test.ts
     --exclude test/runners/node-test/ci-record-stdout.test.ts
     --exclude test/runners/node-test/ci-record.test.ts
+    --exclude test/runners/observe/promises.test.ts
     --exclude test/runners/vitest/ci-evidence-arguments.test.ts
     --exclude test/runners/vitest/ci-evidence-children.test.ts
     --exclude test/runners/vitest/ci-evidence-clock.test.ts
@@ -171,6 +172,7 @@ env:
     test/runners/node-test/ci-record-reporter-faults.test.ts
     test/runners/node-test/ci-record-stdout.test.ts
     test/runners/node-test/ci-record.test.ts
+    test/runners/observe/promises.test.ts
     test/runners/vitest/ci-evidence-arguments.test.ts
     test/runners/vitest/ci-evidence-children.test.ts
     test/runners/vitest/ci-evidence-clock.test.ts
@@ -383,7 +385,7 @@ jobs:
       # Row 018-103: the files in `UNRECORDED` run unrecorded, after the shard's files, and are in
       # no shard's recorded list (`--exclude`). `scripts/ci-shard.mjs` splits them across the six
       # shards by duration, apart from the recorded files: each runs in one shard. Two kinds:
-      # - 69 files that start a recording of their own: Squeal's tests of `ci record`, `ci export`,
+      # - 70 files that start a recording of their own: Squeal's tests of `ci record`, `ci export`,
       #   the gate's `--parts` and the CI hooks start a child or Worker whose env names another
       #   recording. The outer hook cannot follow that child, so it withholds every path (spec 018
       #   D8, row 018-23): one such file anywhere in a shard's command left the shard's part
