@@ -160,6 +160,11 @@ impl Service {
                 registration,
                 hook,
             } => self.event(&root, &registration, &hook, end, hooks::drive),
+            // An end waits for the start it ends, which can take as long as its
+            // hook lives while another process writes to the store (032-595).
+            Request::HookLifecycle { root, hook } if intake::ends(&hook) => {
+                in_turn(end, || self.lifecycle(&root, None, &hook, end))
+            }
             Request::HookLifecycle { root, hook } => self.lifecycle(&root, None, &hook, end),
             // 032-384 (dispatch only, agreed with 369's owner via the parent).
             Request::Bind {
@@ -191,10 +196,22 @@ impl Service {
                         Refusal::NotRegistered => Refusal::Conflict,
                         other => other,
                     })?;
+                let starts = engine.is_none() && intake::starts(&hook);
                 let check = Some((target, &check.prior));
-                in_turn(end, || {
+                let reply = in_turn(end, || {
                     self.lifecycle_with(&settings.root, Some(&settings), &hook, check, end)
-                })
+                });
+                // The hook registers its worktree only after this answer. One
+                // refused with time left failed for another reason than a write.
+                let late = Instant::now() + intake::TO_REGISTER > end;
+                let lost = match &reply {
+                    Ok(_) => true,
+                    Err(e) => matches!(e, Refusal::Busy | Refusal::Unavailable | Refusal::Failed),
+                };
+                if starts && late && lost {
+                    let _ = self.start_unattended(settings);
+                }
+                reply
             }
             Request::Native { settings, op, hook } => {
                 let settings = self.hook_inputs(settings, op.engine(), end)?;

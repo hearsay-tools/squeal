@@ -2,7 +2,7 @@
 //! daemon that serves already. The worktree is registered without another hook.
 use super::busy_store::{Writing, owner};
 use super::*;
-use squeal_daemon::launch::{self, Registration};
+use squeal_daemon::launch::{self, Registration, Target};
 
 /// A daemon serves a linked worktree. `r` itself is not registered.
 fn served_elsewhere() -> Repo {
@@ -28,8 +28,8 @@ fn registration(r: &Repo) -> Option<String> {
     let stats = socket::call(&s, &owner, &Request::Stats, end)
         .unwrap()
         .unwrap();
-    match launch::registration_state(&stats, &owner.incarnation, &r.id) {
-        Ok(Registration::Active(id)) => Some(id),
+    match launch::target_state(&stats, &owner.incarnation, &r.id).unwrap() {
+        Target::Settled(Registration::Active(id)) => Some(id),
         _ => None,
     }
 }
@@ -65,33 +65,51 @@ fn a_session_that_starts_beside_a_long_write_registers_its_worktree() {
     let r = served_elsewhere();
     let writing = Writing::to(&r, "store.sqlite");
     r.hook("SessionStart");
+    // Meanwhile already.
+    let id = registered(&r);
     drop(writing);
-    registered(&r);
     // Only the worktree: its next hook registers the session.
     assert_eq!(sessions(&r), [""; 0]);
     r.hook("PostToolUse");
+    assert_eq!(registration(&r), Some(id));
     assert_eq!(sessions(&r), ["s"]);
 }
 
-/// Nothing of the first session comes back later, over none or a newer one.
+/// The first session ended, or a newer one took its place, before the write
+/// ended. The late registration is the worktree's, once, and no session's.
 #[test]
 fn a_late_registration_brings_no_session_back() {
-    for newer in [false, true] {
+    for next in ["SessionEnd", "SessionStart"] {
         let r = served_elsewhere();
         let writing = Writing::to(&r, "store.sqlite");
         r.hook_of("old", "SessionStart");
-        r.hook_of("old", "SessionEnd");
-        drop(writing);
-        if newer {
-            r.hook_of("new", "SessionStart");
-        }
         let id = registered(&r);
+        let session = if next == "SessionEnd" { "old" } else { "new" };
+        r.hook_of(session, next);
+        drop(writing);
+        assert!(!sessions(&r).contains(&"old".into()), "{next}");
+        r.hook_of("new", "PostToolUse");
         // Longer than a hook and its writes live.
         std::thread::sleep(Duration::from_secs(3));
-        let now: &[&str] = if newer { &["new"] } else { &[] };
-        assert_eq!(sessions(&r), now);
+        assert_eq!(sessions(&r), ["new"], "{next}");
         assert_eq!(registration(&r), Some(id));
     }
+}
+
+/// The end comes while the start still tries to store the session.
+#[test]
+fn a_session_that_ends_while_its_start_waits_is_not_left_registered() {
+    let r = served_elsewhere();
+    let writing = Writing::to(&r, "store.sqlite");
+    std::thread::scope(|scope| {
+        scope.spawn(|| r.hook("SessionStart"));
+        std::thread::sleep(Duration::from_millis(600));
+        scope.spawn(|| r.hook("SessionEnd"));
+        std::thread::sleep(Duration::from_millis(400));
+        drop(writing);
+    });
+    registered(&r);
+    assert_eq!(sessions(&r), [""; 0]);
 }
 
 #[test]
