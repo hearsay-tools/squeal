@@ -328,7 +328,7 @@ impl WorktreeEngine {
         self.settled_inventory()
             && !self.scan.asked_again
             && !self.tentative_inventory()
-            && self.hosts.iter().all(|h| h.omitted() == 0)
+            && self.hosts.iter().all(|h| h.omitted().is_some())
             && (self.flights.iter())
                 .filter(|f| !f.active())
                 .all(|f| f.others.values().all(|o| o.key.is_some()))
