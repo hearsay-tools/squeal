@@ -256,6 +256,18 @@ impl Bed {
         let _ = epoch.context.set((root.into(), cold(root).into()));
     }
 
+    /// The decode beside the hooks, also one that commits pass.
+    fn decode(&mut self, r: &mut Random, overtaken: usize) {
+        let pin = self.pins[r.below(self.pins.len())].clone();
+        writer::snapshot(&self.s.clone(), Main, |tx| {
+            for _ in 0..overtaken {
+                self.commit(r);
+            }
+            cache::decode(tx, &pin)
+        })
+        .unwrap();
+    }
+
     /// A read whose snapshot `overtaken` commits pass before it reads.
     fn read(&mut self, r: &mut Random, overtaken: usize) {
         let pin = self.pins[r.below(self.pins.len())].clone();
@@ -344,6 +356,10 @@ fn an_image_reads_as_the_store_after_any_commits() {
         for _ in 0..40 {
             for _ in 0..r.below(3) {
                 bed.commit(&mut r);
+            }
+            if r.below(3) == 0 {
+                let overtaken = r.below(3);
+                bed.decode(&mut r, overtaken);
             }
             let overtaken = r.below(3).saturating_sub(1);
             bed.read(&mut r, overtaken);

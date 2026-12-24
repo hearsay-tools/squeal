@@ -187,7 +187,8 @@ worktree that edits each 0.7 s, 47,000 checks:
 - A hook with news reads the files of `concerned.rs` alone (032-577). The status
   that goes with the news still counts every check, about 0.1 s.
 - A commit that checks a whole inventory ends the image of its own worktree.
-  The next read is cold, 0.8 s.
+  The next whole read is cold, 0.8 s. No tool hook does it: `decode_beside` does,
+  for the Stop (`hook_read/NOTES.md`, 032-577).
 - A hook that has news with less than 200 ms left says nothing, and the next
   hook tells it (032-569). A vote needs that time to reach the daemon.
 - A vote that came in time counts, also when its write waits for the store
@@ -198,3 +199,7 @@ worktree that edits each 0.7 s, 47,000 checks:
   that the check passes again when the printed failure has no vote.
 
 `parity/images.rs` compares random commits and reads with whole reads.
+
+**A decode beside the hooks (032-577).** `Images::begin` notes the commit that a
+thread decodes. `seed` waits for it where the reader's snapshot is not older.
+`end` clears the note and wakes the reader, and so does a decode that failed.

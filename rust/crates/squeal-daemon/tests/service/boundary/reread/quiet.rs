@@ -1,6 +1,7 @@
 //! 032-577: a tool hook with nothing to tell asks the store and no one else,
 //! and what it could not know yet is told by the next hook.
 use super::*;
+use crate::test_news::cache::{DECODING, FETCHED};
 
 impl Pair {
     fn asked(&self, edited: bool) -> (Option<String>, usize) {
@@ -50,15 +51,7 @@ fn a_file_that_no_test_reads_is_named_by_the_hook_after_its_edit_is_known() {
     let p = Pair::new();
     fixed(&p);
     assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
-    let write = |name: &str| {
-        fs::write(p.f.settings.root.join(name), "export default 1;").unwrap();
-        let request = Request::Refresh {
-            root: p.f.settings.root.clone(),
-            registration: p.id.clone(),
-            files: true,
-        };
-        p.f.service.dispatch(request, end()).unwrap();
-    };
+    let write = |name: &str| p.edit(name, "export default 1;");
     assert_eq!(p.asked(true).0, None);
     write("other.mjs");
     let told = p.asked(false).0.unwrap();
@@ -70,4 +63,104 @@ fn a_file_that_no_test_reads_is_named_by_the_hook_after_its_edit_is_known() {
     let told = p.asked(true).0.unwrap();
     assert!(told.contains("No result for third.mjs"), "{told}");
     p.silent();
+}
+
+impl Pair {
+    /// A Stop within a hook's time, on this thread, and its vote.
+    fn ends(&self) -> Result<Option<String>, Refusal> {
+        let at_end = Event::Stop {
+            active: false,
+            guarded: false,
+        };
+        let hook = event(Harness::ClaudeCode, "main", None, at_end);
+        let request = Request::Hook {
+            registration: self.id.clone(),
+            root: self.f.settings.root.clone(),
+            hook: hook.clone(),
+        };
+        let reply = self.f.service.dispatch(request, Instant::now() + BUDGET)?;
+        let Reply::Answer { answer, report, .. } = Reply::decode(&reply).unwrap() else {
+            panic!("expected an answer")
+        };
+        if let Some(report) = report {
+            vote(&self.f, &self.id, &hook, report, true);
+        }
+        Ok(match answer {
+            Answer::Context(text) | Answer::Block(text) => Some(text.as_str().unwrap().into()),
+            _ => None,
+        })
+    }
+
+    /// The engine knows of this edit, and nothing has run it yet.
+    fn edit(&self, name: &str, text: &str) {
+        fs::write(self.f.settings.root.join(name), text).unwrap();
+        let request = Request::Refresh {
+            root: self.f.settings.root.clone(),
+            registration: self.id.clone(),
+            files: true,
+        };
+        self.f.service.dispatch(request, end()).unwrap();
+    }
+
+    /// `during` runs in the decode that a quiet hook starts here, after an
+    /// edit. A result does not make this decode worthless, an edit would.
+    fn decoding(during: impl FnOnce() + Send + 'static) -> Self {
+        let p = Self::new();
+        fixed(&p);
+        assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+        p.edit("x.test.mjs", FAIL);
+        let (reached, reaches) = std::sync::mpsc::channel();
+        DECODING.set(Some(Box::new(move || {
+            reached.send(()).unwrap();
+            during();
+        })));
+        assert!(news(p.batch()).is_none());
+        reaches.recv().unwrap();
+        p
+    }
+}
+
+/// The first quiet hook after an edit is listed leaves the results decoded.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_stop_after_a_quiet_hook_decodes_no_result() {
+    let p = Pair::decoding(|| ());
+    FETCHED.take();
+    assert_eq!(p.ends(), Ok(None));
+    assert_eq!(FETCHED.take(), 0);
+}
+
+/// A decode that never ends costs that Stop its answer, and no news.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_stop_that_a_decode_holds_to_its_end_leaves_its_news_to_the_next_hook() {
+    let (go, gone) = std::sync::mpsc::channel::<()>();
+    let p = Pair::decoding(move || _ = gone.recv());
+    run(&p.f, &p.id, FAIL);
+    assert!(p.ends().is_err());
+    // No tool hook waits for it.
+    assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
+    p.silent();
+    drop(go);
+}
+
+/// A failure that is recorded while the decode runs is told by the Stop, once,
+/// also where the decode fails: the Stop then reads for itself, in its time.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_stop_tells_what_came_beside_the_decode() {
+    for fails in [false, true] {
+        let (go, gone) = std::sync::mpsc::channel::<()>();
+        let p = Pair::decoding(move || {
+            gone.recv().unwrap();
+            // The Stop has come meanwhile.
+            thread::sleep(Duration::from_millis(200));
+            assert!(!fails, "on purpose");
+        });
+        run(&p.f, &p.id, FAIL);
+        go.send(()).unwrap();
+        let told = p.ends().unwrap().expect("a failure");
+        assert_eq!(told.matches("PASS -> FAIL").count(), 1, "{told}");
+        p.silent();
+    }
 }

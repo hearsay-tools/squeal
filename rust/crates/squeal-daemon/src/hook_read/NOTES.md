@@ -264,3 +264,15 @@ replays the rows of these files and, of every other check, the outcome, the
 validity and the pending phase: a message counts them. `Epoch.told` holds the
 evidence that admitted it, since no whole projection does. A start, a Stop, an
 answer to a status and every consumer without a mark read the whole worktree.
+
+## The results for the next Stop (032-577)
+
+A Stop reads every result and counts them for its status. The commits of an
+edit and of a result end what is kept of that, and no quiet hook builds it
+again. So a quiet hook that finds one of them gone starts `cache::decode_beside`
+after its own answer. There is at most one for a worktree, and none without a
+hook. It holds no lock of a hook or the engine. A Stop that comes meanwhile
+waits for it, since a second decode would end later. It waits no longer than a
+hook lives: then it is cut as any slow Stop, and the next hook tells its news.
+A commit of the same files makes the decode worthless, and one that fails has no
+result: the Stop then stops waiting and reads for itself.

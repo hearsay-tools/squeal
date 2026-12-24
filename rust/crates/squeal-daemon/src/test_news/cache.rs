@@ -121,6 +121,59 @@ pub(crate) fn told(
     Ok(read)
 }
 
+/// Decodes and counts a worktree's results beside its hooks, for its next Stop
+/// (032-577). A commit of the same files meanwhile makes that worthless, never
+/// wrong: `Images` counts them. A failure only leaves the work to the Stop.
+#[cfg(feature = "daemon-allocator")]
+pub(crate) fn decode_beside(scratch: &crate::scratch::Scratch, pin: &Pin) {
+    let (scratch, pin) = (scratch.clone(), pin.clone());
+    #[cfg(test)]
+    let run = DECODING.take();
+    let decode = move || {
+        #[cfg(test)]
+        DECODING.set(run);
+        crate::writer::snapshot(&scratch, squeal_store::StoreKind::Main, |tx| {
+            decode(tx, &pin)
+        })
+    };
+    let _ = std::thread::Builder::new()
+        .name("decode".into())
+        .spawn(decode);
+}
+
+#[cfg(feature = "daemon-allocator")]
+pub(super) fn decode(tx: &Transaction<'_>, pin: &Pin) -> Result<()> {
+    let wt = &pin.key().identity().worktree_id;
+    let Some(epoch) = crate::writer::epoch(tx) else {
+        return Ok(());
+    };
+    let kept = epoch.images.seed(wt, epoch.commit);
+    let Some(_until_kept) = epoch.images.begin(wt, epoch.commit) else {
+        return Ok(());
+    };
+    #[cfg(test)]
+    if let Some(run) = DECODING.take() {
+        run();
+    }
+    if kept.is_none() {
+        let base = Arc::new(Base::load(tx, pin, None)?);
+        epoch.images.keep(wt, epoch.commit, &base);
+    }
+    if epoch.context.get().is_none() {
+        let store = squeal_store::Snapshot::borrowed(tx, squeal_store::StoreKind::Main);
+        let facts = crate::context::facts(&store, wt).map_err(|_| Error::InvalidQuery)?;
+        let _ = epoch.context.set((wt.clone(), facts.into()));
+    }
+    Ok(())
+}
+
+/// Whether the next Stop would have to decode or to count every result.
+#[cfg(feature = "daemon-allocator")]
+pub(crate) fn cold(tx: &Transaction<'_>, pin: &Pin) -> bool {
+    let wt = &pin.key().identity().worktree_id;
+    crate::writer::epoch(tx).is_some_and(|e| e.images.missing(wt, e.context.get().is_none()))
+}
+
 /// The recorded results of these files alone, for the planner. No other read
 /// may take it for a whole one.
 pub(super) fn limited(
@@ -375,7 +428,9 @@ impl Witness {
 #[cfg(test)]
 thread_local! {
     /// Files read from the store for images on this thread.
-    pub(super) static FETCHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static FETCHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// In the next decode that a hook of this thread starts.
+    pub(crate) static DECODING: std::cell::Cell<Option<Box<dyn FnOnce() + Send>>> = const { std::cell::Cell::new(None) };
     /// Guards compared by their digest on this thread.
     pub(super) static DIGESTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Projections built from every check of a worktree on this thread.
