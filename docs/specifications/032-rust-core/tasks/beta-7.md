@@ -5755,3 +5755,9 @@ Answered by @6524.35, 2026-12-24, with the published packages and Claude Code 2.
 ## 598. A worktree that joins a clone waits for its first result
 
 Seen in the `wt-3` benchmark cell, 2026-12-24 (@6524.34): the first result of a worktree that joins a running clone comes after 11.7 s with the build of row 591, against 1.8 s in stable. Seven earlier Rust runs of the cell, from 21 December to beta.46, had 3.7 to 13.9 s, so it is not new. The first result of the first worktree is 34.7 against 26.1 s (earlier runs 23.7 to 36.7 s). A joining worktree at the same commit should find the results of its siblings without running anything. The cause is not known.
+
+## 599. A working session is taken for an idle one
+
+The cause of the test `contender_cannot_follow_a_prompt_or_reopened_generation` that fails now and then (15 of 290 alone on beta.58), found by @6524.26, 2026-12-24, with a trace of 100 runs: 14 failed, and exactly 14 took this path. The session is idle and its waiter is parked. Its first tool hook reads the results and has nothing to tell; the engine publishes between that read and the hook's write; the write is refused, rightly for the results, but the same write also says that the agent works again. So the session stays idle for Squeal until the next tool hook that meets no publication. Older than row 551.
+
+What a user can see, from the code: only when an agent works again without a prompt and without a wake by Squeal, for example after another plugin blocked its stop. The old waiter can then interrupt it with a failure that its next tool call would have told, and at a new stop the old waiter can stay in place of the new one and end earlier. No failure is lost or told twice. Repair, approved: after such a refusal, write only the turn, the contact and the cleared leaving mark, compared with the exact ended turn; no result is marked as told.
