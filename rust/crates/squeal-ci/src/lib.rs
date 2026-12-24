@@ -14,4 +14,5 @@ pub mod publish;
 pub mod record;
 pub mod select;
 pub mod transfer;
+pub mod versions;
 pub mod withheld;

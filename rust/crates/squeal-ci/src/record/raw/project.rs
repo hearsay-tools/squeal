@@ -4,15 +4,11 @@ use super::*;
 use crate::{
     parts::{saw_ci, snapshot_fields},
     select::patterns::Patterns,
+    versions::{OBSERVED_VITEST, VITEST},
 };
 use squeal_keys::environment::{
     CoreEnvironment, KEY_FORMAT_VERSION, RunnerEnvironment, environment_record,
 };
-
-/// The adapter version of a run Vitest keys, as `src/runners/vitest/version.ts`
-/// and `observe/runtime.ts` give it: a part under another one is refused.
-pub(super) const VITEST: &str = "4";
-pub(super) const OBSERVED_VITEST: &str = "4+observe.8";
 
 fn config(root: &Path, project: &Value) -> Value {
     let config = &project["config"];
