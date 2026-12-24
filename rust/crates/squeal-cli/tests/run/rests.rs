@@ -62,6 +62,7 @@ fn rests(r: &Repo) -> bool {
 }
 
 #[test]
+#[ignore = "requires pnpm install"]
 fn run_all_takes_a_resting_file_as_unknown_and_names_it() {
     let r = repo("", CHANGES);
     r.cli(&["start"], 0);
@@ -92,6 +93,7 @@ fn run_all_takes_a_resting_file_as_unknown_and_names_it() {
 }
 
 #[test]
+#[ignore = "requires pnpm install"]
 fn a_file_of_a_manual_group_runs_again_only_when_asked() {
     let r = repo(
         r#""checks":[{"name":"suite","runner":"vitest","tests":["a.test.mjs"],"at":"manual"}],"#,
@@ -128,6 +130,7 @@ fn a_file_of_a_manual_group_runs_again_only_when_asked() {
 
 /// The commit moves no key and no path that the test reads.
 #[test]
+#[ignore = "requires pnpm install"]
 fn a_file_of_a_commit_group_gets_one_run_at_each_new_commit() {
     let r = repo(
         r#""checks":[{"name":"suite","runner":"vitest","tests":["a.test.mjs"],"at":"commit"}],"#,

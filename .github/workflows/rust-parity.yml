@@ -149,7 +149,7 @@ jobs:
           for runtime in "$FLOOR_NODE" "$dev"; do
             "$runtime" --version
             PATH="${runtime%/*}:$PATH" cargo test --locked -j 2 -p squeal-cli \
-              --test cli -- status_wait::readers:: --ignored --test-threads=1
+              --test cli -- status_wait::readers:: run::rests:: --ignored --test-threads=1
           done
       - &uv
         uses: astral-sh/setup-uv@v10.3.0
