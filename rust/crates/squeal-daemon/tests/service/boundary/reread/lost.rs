@@ -174,12 +174,18 @@ fn a_vote_that_waits_for_the_store_when_the_hook_ends_still_counts() {
 fn a_hook_without_time_for_its_vote_leaves_the_news_to_the_next() {
     let p = Pair::new();
     fixed(&p);
-    p.compared();
-    let began = Instant::now();
-    let held = p.calls() + 3;
-    let (reply, _) = p.run(&after_a_tool(false), &[held], |_| {
-        crate::poll::until(end(), 2, || began.elapsed() > BUDGET - BUDGET / 18);
-    });
+    let request = Request::Hook {
+        registration: p.id.clone(),
+        root: p.f.settings.root.clone(),
+        hook: after_a_tool(false),
+    };
+    let by = Instant::now() + BUDGET;
+    BEFORE_CONFIRM.set(Some(Box::new(move || {
+        crate::poll::until(end(), 2, || Instant::now() > by - BUDGET / 18);
+    })));
+    let reply = p.f.service.dispatch(request, by);
+    BEFORE_CONFIRM.take();
+    let reply = reply.map(|v| Reply::decode(&v).unwrap());
     assert_eq!(reply.ok().and_then(news), None);
     assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
     p.silent();
