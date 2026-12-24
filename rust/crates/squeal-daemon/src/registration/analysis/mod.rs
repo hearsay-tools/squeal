@@ -126,6 +126,15 @@ impl Analysis {
             self.dirty = true;
         }
     }
+    /// The two lanes tell the owner what they did. The rest of the work here
+    /// follows a commit of the engine, and what a quiet worktree leaves undone
+    /// waits for that worktree to wake.
+    pub fn still(&self, quiet: bool) -> bool {
+        self.token.is_none()
+            && !self.held
+            && !self.preparing()
+            && (quiet || !(self.dirty || self.refresh || self.rejudge))
+    }
     pub fn before_poll(&mut self, e: &WorktreeEngine) -> io::Result<()> {
         let held = e.control().hold_until.is_some()
             || e.control().conflict
@@ -328,7 +337,7 @@ impl Analysis {
             self.dirty = false;
             self.rejudge = false;
         }
-        // The driver caps even a quiet mailbox wait at 25ms. Wake only the Code
+        // The Code writer rings for a peer's commit. Wake only the Code
         // lane, using the last acknowledged keys (quiet hosts are unkeyed).
         // Let an in-flight pass finish: commits during it coalesce into one
         // follow-up rather than repeatedly cancelling the running reader.

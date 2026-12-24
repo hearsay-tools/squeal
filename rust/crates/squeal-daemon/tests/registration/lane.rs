@@ -27,6 +27,7 @@ fn superseded_analysis_rolls_back_without_failing_or_reopening_the_writer() {
             shared: Default::default(),
             active: Default::default(),
             broken: Default::default(),
+            bell: crate::bell::Bell::new().unwrap().0,
         };
         db.write(|tx| tx.execute_batch("CREATE TEMP TABLE probe(x)"))
             .unwrap();

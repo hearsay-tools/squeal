@@ -134,6 +134,15 @@ impl Desk {
         self.actions.push_back(a);
         Ok(reply)
     }
+    /// Only a request can give it work.
+    pub fn still(&self) -> bool {
+        self.draining.is_empty() && self.checked_holds && self.next_check.is_none()
+    }
+    /// As after the first `tick` of a worktree that no command holds.
+    #[cfg(test)]
+    pub fn checked(&mut self) {
+        self.checked_holds = true;
+    }
     pub fn tick(&mut self, owner: &Owner, e: &mut WorktreeEngine) -> io::Result<()> {
         if !self.draining.is_empty() && !e.control().executing {
             for tx in self.draining.drain(..) {

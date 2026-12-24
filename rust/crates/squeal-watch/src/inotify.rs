@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::io;
 use std::mem::MaybeUninit;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
@@ -21,6 +21,11 @@ pub(super) struct Native {
 }
 
 impl Native {
+    /// Readable while the kernel has events for `pump`.
+    pub fn input(&self) -> Option<BorrowedFd<'_>> {
+        Some(self.fd.as_fd())
+    }
+
     pub fn new(path: &Path, spec: &Rules) -> io::Result<Self> {
         let mut native = Self {
             root: Root::open(path)?,

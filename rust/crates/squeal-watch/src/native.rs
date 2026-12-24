@@ -2,7 +2,7 @@ use super::{Batch, Feed, Loss, Rules, WatchSpec, backend::Native};
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags};
 use rustix::io::Errno;
 use std::io;
-use std::os::fd::OwnedFd;
+use std::os::fd::{BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 pub struct Watch {
@@ -68,6 +68,17 @@ impl Watch {
     /// Check the native queue at least every 25ms, not the contents of the tree.
     pub fn next_wake(&self) -> u64 {
         self.pump.min(self.feed.next_wake())
+    }
+
+    /// Between two drains nothing can come but input on this descriptor and
+    /// the moment `due` (032-591). None: only `next_wake` tells.
+    pub fn input(&self) -> Option<BorrowedFd<'_>> {
+        self.native.as_ref()?.input()
+    }
+
+    /// The next debounce, held temporary file or full pass.
+    pub fn due(&self) -> u64 {
+        self.feed.next_wake()
     }
 
     pub fn drain(&mut self, now: u64) -> Option<Batch> {
