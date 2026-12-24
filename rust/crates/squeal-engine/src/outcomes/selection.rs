@@ -15,8 +15,22 @@ pub(super) struct Listings {
 }
 
 impl Listings {
-    pub(super) fn same_reads(&self, other: &Self) -> bool {
-        self.reads == other.reads
+    /// The folders `now` lists more, if it has all of these and unchanged.
+    pub(super) fn added(&self, now: &Self) -> Option<Vec<Option<PathId>>> {
+        let old: HashMap<_, _> = self.reads.iter().map(|(dir, hash)| (dir, hash)).collect();
+        let new: HashMap<_, _> = now.reads.iter().map(|(dir, hash)| (dir, hash)).collect();
+        old.iter()
+            .all(|(dir, hash)| new.get(dir) == Some(hash))
+            .then(|| {
+                let more = new.keys().filter(|dir| !old.contains_key(*dir));
+                more.map(|dir| **dir).collect()
+            })
+    }
+
+    /// The later listings, in the state of the launch: proved the same.
+    pub(super) fn grow(&mut self, now: &Self) {
+        self.reads.clone_from(&now.reads);
+        self.trees.clone_from(&now.trees);
     }
 
     fn of(epoch: u64, key: &FileKey) -> Self {

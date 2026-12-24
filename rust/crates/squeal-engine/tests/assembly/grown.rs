@@ -145,3 +145,43 @@ fn an_ignored_file_read_for_the_first_time_runs_again() {
     );
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_folder_listed_for_the_first_time_needs_no_second_run() {
+    let t = Scratch::new("grown-folder");
+    let body = "if(fs.readdirSync('dir').join()!=='f,sub'||
+fs.readdirSync('dir',{recursive:true}).length!==3||fs.readdirSync('.').length<4)throw Error('names');";
+    let mut e = start(&t, "", &["dir/f", "dir/sub/g"], &[], body);
+    let key = once(&mut e);
+    // Its names are in the key now.
+    t.write("dir/sub/h", "");
+    e.reconcile();
+    let seen = runs(&mut e);
+    assert_ne!(seen[0].files[0].key, key);
+    let state = &e.status().files[0].known.as_ref().unwrap().states[0].clone();
+    assert_eq!(state.outcome, Outcome::Fail);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_listed_folder_that_got_a_name_during_the_run_runs_again() {
+    for back in [false, true] {
+        let name = if back {
+            "grown-dirback"
+        } else {
+            "grown-diredit"
+        };
+        let t = Scratch::new(name);
+        let body = "fs.readdirSync('dir');await pause();";
+        let mut e = start(&t, "", &["dir/f"], &[], body);
+        again(&t, &mut e, || {
+            t.write("dir/new", "");
+            if back {
+                fs::remove_file(t.0.join("repo/dir/new")).unwrap();
+            }
+        });
+        e.shutdown().unwrap();
+    }
+}

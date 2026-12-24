@@ -228,7 +228,7 @@ impl Outcomes {
         ledger: &Ledger,
         at: i64,
         mut current: impl FnMut(&TestFileRef) -> Option<Current>,
-        observe: impl FnOnce(&Flight, &[Option<Vec<PathId>>]) -> io::Result<HashSet<PathId>>,
+        observe: impl FnOnce(&Flight, &[Option<grown::Added>]) -> io::Result<HashSet<PathId>>,
     ) -> io::Result<&ResultBatch> {
         self.ready()?;
         let flight = self
@@ -259,10 +259,10 @@ impl Outcomes {
         let kept: Vec<_> = added
             .iter()
             .map(|added| {
-                let added = added.as_deref().filter(|_| reply.has_results());
-                added.is_some_and(|ids| {
-                    !ids.iter().any(|id| moved.contains(id))
-                        && grown::unchanged(ids, ledger, flight)
+                let added = added.as_ref().filter(|_| reply.has_results());
+                added.is_some_and(|more| {
+                    !more.files.iter().any(|id| moved.contains(id))
+                        && grown::unchanged(more, ledger, flight)
                 })
             })
             .collect();
@@ -359,7 +359,7 @@ impl Outcomes {
 fn reobserve(
     ledger: &Ledger,
     flight: &Flight,
-    added: &[Option<Vec<PathId>>],
+    added: &[Option<grown::Added>],
     source: &mut impl Source,
     at: i64,
 ) -> io::Result<HashSet<PathId>> {
@@ -367,7 +367,12 @@ fn reobserve(
         .files
         .iter()
         .flat_map(|s| s.inputs.iter().copied())
-        .chain(added.iter().flatten().flatten().copied())
+        .chain(
+            added
+                .iter()
+                .flatten()
+                .flat_map(|more| more.files.iter().copied()),
+        )
         .collect();
     let staged = ledger.stage(
         source,

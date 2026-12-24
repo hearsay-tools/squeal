@@ -60,11 +60,18 @@ impl Still {
         Ok(())
     }
 
-    /// Nothing had any of these names, from the launch until now.
-    pub fn absent(&self, names: &[&[u8]]) -> io::Result<bool> {
+    /// From the launch until now nothing had any of the `absent` names, and
+    /// each of the `folders` had the same names, or was not there.
+    pub fn holds(&self, absent: Vec<&[u8]>, folders: Vec<&[u8]>) -> io::Result<bool> {
         let root = Root::open(&self.root)?;
-        for name in names {
+        for name in absent {
             if !self.missing(&root, path(name))? {
+                return Ok(false);
+            }
+        }
+        for name in folders {
+            let dir = path(name);
+            if !self.same(&root, dir)? && !self.missing(&root, dir)? {
                 return Ok(false);
             }
         }
@@ -127,21 +134,39 @@ mod tests {
         }
     }
 
+    fn absent(still: &Still, names: &[&[u8]]) -> io::Result<bool> {
+        still.holds(names.to_vec(), vec![])
+    }
+
+    #[test]
+    fn a_folder_kept_its_names_only_if_it_is_as_it_was() {
+        let t = Tree::new("folders");
+        let still = t.still();
+        let same = |names: &[&[u8]]| still.holds(vec![], names.to_vec()).unwrap();
+        assert!(same(&[b"", b"dir", b"dir/none"]));
+        fs::write(t.0.join("dir/f"), "1").unwrap();
+        assert!(!same(&[b"dir"]));
+        assert!(same(&[b""]), "it still has the same names");
+        assert!(!same(&[b"dir/f"]), "a file is no folder");
+        fs::remove_dir_all(t.0.join("dir")).unwrap();
+        assert!(!same(&[b"dir"]));
+    }
+
     #[test]
     fn a_name_was_absent_only_if_its_directory_is_as_it_was() {
         let t = Tree::new("names");
         let still = t.still();
-        assert!(still.absent(&[b"dir/f", b"f", b"no/such/f"]).unwrap());
-        assert!(!still.absent(&[b"dir"]).unwrap(), "it is there");
+        assert!(absent(&still, &[b"dir/f", b"f", b"no/such/f"]).unwrap());
+        assert!(!absent(&still, &[b"dir"]).unwrap(), "it is there");
         // A file that came and went. Only `dir` says so.
         fs::write(t.0.join("dir/f"), "").unwrap();
         fs::remove_file(t.0.join("dir/f")).unwrap();
-        assert!(!still.absent(&[b"dir/f"]).unwrap());
-        assert!(!still.absent(&[b"f", b"dir/other"]).unwrap());
-        assert!(still.absent(&[b"f"]).unwrap());
+        assert!(!absent(&still, &[b"dir/f"]).unwrap());
+        assert!(!absent(&still, &[b"f", b"dir/other"]).unwrap());
+        assert!(absent(&still, &[b"f"]).unwrap());
         // Nobody looked at a directory that was made since.
         fs::create_dir(t.0.join("dir/new")).unwrap();
-        assert!(!still.absent(&[b"dir/new/f"]).unwrap());
+        assert!(!absent(&still, &[b"dir/new/f"]).unwrap());
     }
 
     #[test]
@@ -150,8 +175,8 @@ mod tests {
         fs::create_dir_all(t.0.join("dir/nested/.git")).unwrap();
         symlink("dir", t.0.join("link")).unwrap();
         let still = t.still();
-        assert!(!still.absent(&[b"link/f"]).unwrap());
-        assert!(!still.absent(&[b"dir/nested/f"]).unwrap());
+        assert!(!absent(&still, &[b"link/f"]).unwrap());
+        assert!(!absent(&still, &[b"dir/nested/f"]).unwrap());
     }
 
     #[test]
@@ -174,6 +199,6 @@ mod tests {
         fs::remove_file(t.0.join("dir/f")).unwrap();
         let dir = fs::File::open(t.0.join("dir")).unwrap();
         dir.set_modified(UNIX_EPOCH).unwrap();
-        assert!(!still.absent(&[b"dir/f"]).unwrap());
+        assert!(!absent(&still, &[b"dir/f"]).unwrap());
     }
 }

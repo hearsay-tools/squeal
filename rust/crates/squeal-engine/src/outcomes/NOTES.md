@@ -116,12 +116,17 @@ cannot tell that a file came and went. The directory it is missing in can:
 its times and inode are as they were when the run was launched
 (`listing::Still`). Times in whole seconds prove nothing.
 
+A folder the run listed for the first time is judged by the same evidence: the
+newer key has its names now, and the folder is as it was at the launch. A
+recursive read adds every folder below it, each judged on its own. A folder
+that was not there is judged as an absent name.
+
 Any doubt means `Stale` or `Unstable` and another run, as before. That is so
 for a file git ignores, an edit during the run, also one that is taken back, a
-file that appears after the look (001 wave 12d, B1), and an absent name read on
-a remote machine or by node:test, for which nobody looks at the launch. The
-scheduler has the file in its queue for the newer key; `settle_grown` takes it
-out.
+file that appears after the look (001 wave 12d, B1), and an absent name or a new
+folder read on a remote machine or by node:test, for which nobody looks at the
+launch. The scheduler has the file in its queue for the newer key;
+`settle_grown` takes it out.
 
 ## Local directory evidence (032-51 integration)
 

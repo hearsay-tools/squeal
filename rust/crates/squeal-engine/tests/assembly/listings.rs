@@ -22,7 +22,24 @@ pub(super) fn project(t: &Scratch) {
     t.write(".git/info/exclude", "*.out\n");
 }
 
+/// The first key has what an earlier run listed.
+fn seen(recursive: bool) -> Seed {
+    let deep = if recursive { array!["data"] } else { array![] };
+    Seed {
+        observed: Some(
+            object! {"observed"=>array![object!{"testFile"=>object!{"project"=>"","path"=>"a.test.mjs"},"paths"=>array![],"directories"=>array!["data"],"recursive"=>deep}]},
+        ),
+        ..Seed::default()
+    }
+}
+
 fn local(t: &Scratch, recursive: bool) -> WorktreeEngine {
+    local_from(t, recursive, Seed::default())
+}
+fn knowing(t: &Scratch, recursive: bool) -> WorktreeEngine {
+    local_from(t, recursive, seen(recursive))
+}
+fn local_from(t: &Scratch, recursive: bool, seed: Seed) -> WorktreeEngine {
     project(t);
     t.write(".gitignore", "node_modules/\n");
     fs::create_dir(t.0.join("repo/node_modules")).unwrap();
@@ -40,7 +57,7 @@ fn local(t: &Scratch, recursive: bool) -> WorktreeEngine {
         "a.test.mjs",
         &LISTS.replace("RECURSIVE", &recursive.to_string()),
     );
-    WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap()
+    WorktreeEngine::start(t.reg(), seed, 0).unwrap()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -75,12 +92,17 @@ pub(super) const UNNAMED: [(&str, Edit); 7] = [
     ("data/cache/deep", Edit::Ignored),
 ];
 
-/// Change a listed directory while the second run, whose key already holds
-/// it, is open. The watch clock stands still and nothing steps the engine
-/// meanwhile, so only the pass at the end of the run can see the change.
+/// The same with the second run, whose key already holds the directory.
 pub(super) fn refuses(t: &Scratch, mut e: WorktreeEngine, dir: &str, edit: Edit) {
     assert_eq!(result(&mut e, 0).files[0].decision, Decision::Stale);
     let _ = fs::remove_file(t.0.join("entered"));
+    refuses_next(t, e, dir, edit, true);
+}
+
+/// Change a listed directory while a run is open. The watch clock stands still
+/// and nothing steps the engine meanwhile, so only the pass at the end of the
+/// run can see the change. `held`: the key it was selected with has the directory.
+fn refuses_next(t: &Scratch, mut e: WorktreeEngine, dir: &str, edit: Edit, held: bool) {
     fs::write(t.0.join("gate"), "").unwrap();
     until(|| {
         assert!(pump(&mut e, 0).is_none());
@@ -97,7 +119,7 @@ pub(super) fn refuses(t: &Scratch, mut e: WorktreeEngine, dir: &str, edit: Edit)
     let status = e.status();
     assert!(!status.files[0].current && status.files[0].known.is_none());
     let reverted = matches!(edit, Edit::Reverted);
-    assert_eq!(status.files[0].key == key, reverted);
+    assert_eq!(status.files[0].key == key, reverted && held);
     // Neither an empty directory nor an ignored file is a revision.
     let numbered = matches!(edit, Edit::Added | Edit::Link);
     assert_eq!(status.revision != revision, numbered);
@@ -116,10 +138,18 @@ fn decisions(e: &mut WorktreeEngine) -> Vec<Decision> {
     seen
 }
 
-/// The first run may teach the key its listings. The next one must be kept.
-pub(super) fn saves(mut e: WorktreeEngine, remote: Option<&str>) {
-    let seen = decisions(&mut e);
-    assert_eq!(seen, [Decision::Stale, Decision::Accepted]);
+/// The first run teaches the key its listings, and the next one is kept.
+pub(super) fn saves(e: WorktreeEngine, remote: Option<&str>) {
+    saves_after(e, remote, &[Decision::Stale, Decision::Accepted]);
+}
+
+/// On this disk nothing moved since the launch, so the first is (032-566).
+fn saves_first(e: WorktreeEngine, remote: Option<&str>) {
+    saves_after(e, remote, &[Decision::Accepted]);
+}
+
+fn saves_after(mut e: WorktreeEngine, remote: Option<&str>, expected: &[Decision]) {
+    assert_eq!(decisions(&mut e), expected);
     let file = &e.status().files[0];
     assert!(file.current);
     let known = file.known.as_ref().unwrap();
@@ -132,14 +162,14 @@ pub(super) fn saves(mut e: WorktreeEngine, remote: Option<&str>) {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn local_flat_listing_is_saved() {
     let t = Scratch::new("flat");
-    saves(local(&t, false), None);
+    saves_first(local(&t, false), None);
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn local_recursive_listing_is_saved() {
     let t = Scratch::new("recursive");
-    saves(local(&t, true), None);
+    saves_first(local(&t, true), None);
 }
 
 #[test]
@@ -148,7 +178,9 @@ fn local_listing_moved_during_a_quiet_run_is_refused() {
     for edit in [Edit::Added, Edit::Reverted] {
         for (recursive, dir) in [(false, "data"), (true, "data"), (true, "data/sub/deep")] {
             let t = Scratch::new("moved");
-            refuses(&t, local(&t, recursive), dir, edit);
+            refuses_next(&t, local(&t, recursive), dir, edit, false);
+            let t = Scratch::new("moved-held");
+            refuses_next(&t, knowing(&t, recursive), dir, edit, true);
         }
     }
 }
@@ -158,7 +190,9 @@ fn local_listing_moved_during_a_quiet_run_is_refused() {
 fn a_change_in_an_unnamed_directory_during_a_quiet_run_is_refused() {
     for (dir, edit) in UNNAMED {
         let t = Scratch::new("unnamed");
-        refuses(&t, local(&t, true), dir, edit);
+        refuses_next(&t, local(&t, true), dir, edit, false);
+        let t = Scratch::new("unnamed-held");
+        refuses_next(&t, knowing(&t, true), dir, edit, true);
     }
 }
 
@@ -167,7 +201,7 @@ fn a_change_in_an_unnamed_directory_during_a_quiet_run_is_refused() {
 fn a_change_in_an_unnamed_directory_while_idle_is_not_current() {
     let t = Scratch::new("idle");
     let mut e = local(&t, true);
-    assert_eq!(decisions(&mut e), [Decision::Stale, Decision::Accepted]);
+    assert_eq!(decisions(&mut e), [Decision::Accepted]);
     for (n, (dir, edit)) in UNNAMED.into_iter().enumerate() {
         let before = e.status();
         assert!(before.files[0].current && !before.running);
@@ -230,9 +264,7 @@ fn given_up(e: &mut WorktreeEngine) {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_restart_during_the_run_keeps_nothing_of_it() {
     let t = Scratch::new("restart");
-    let mut e = local(&t, true);
-    assert_eq!(result(&mut e, 0).files[0].decision, Decision::Stale);
-    let _ = fs::remove_file(t.0.join("entered"));
+    let mut e = knowing(&t, true);
     fs::write(t.0.join("gate"), "").unwrap();
     until(|| {
         assert!(pump(&mut e, 0).is_none());
@@ -242,13 +274,7 @@ fn a_restart_during_the_run_keeps_nothing_of_it() {
     fs::create_dir(t.0.join("repo/data/empty/new")).unwrap();
     fs::remove_file(t.0.join("gate")).unwrap();
     e.shutdown().unwrap();
-    let seed = Seed {
-        observed: Some(
-            object! {"observed"=>array![object!{"testFile"=>object!{"project"=>"","path"=>"a.test.mjs"},"paths"=>array![],"directories"=>array!["data"],"recursive"=>array!["data"]}]},
-        ),
-        ..Seed::default()
-    };
-    let mut e = WorktreeEngine::start(t.reg(), seed, 0).unwrap();
+    let mut e = WorktreeEngine::start(t.reg(), seen(true), 0).unwrap();
     assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
     assert_ne!(e.status().files[0].key, key);
     e.shutdown().unwrap();
@@ -278,5 +304,5 @@ fn container_listing_is_saved() {
     let bin = js.env.session_node().unwrap().parent().unwrap();
     fs::write(t.0.join("js"), format!("{}\n", bin.display())).unwrap();
     let e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
-    saves(e, Some("container backend"));
+    saves_first(e, Some("container backend"));
 }
