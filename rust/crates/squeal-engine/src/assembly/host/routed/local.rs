@@ -159,6 +159,9 @@ pub(super) struct Local {
     pub(super) omitted: Arc<AtomicI64>,
     pub(super) widths: Widths,
 }
+fn left_out(v: &HostValues) -> i64 {
+    v.left_out().map_or(-1, |n| n as i64)
+}
 fn err(e: ClientError) -> Error {
     e.to_string().into()
 }
@@ -208,8 +211,7 @@ impl Local {
         }
         self.pid.store(host.pid, Ordering::Release);
         let values = &client.started().values;
-        self.omitted
-            .store(values.omitted_test_files, Ordering::Release);
+        self.omitted.store(left_out(values), Ordering::Release);
         self.widths.set(&values.widths);
         *number += 1;
         Ok(slot.insert(client))
@@ -268,7 +270,7 @@ impl Local {
                 client.notice(Notice::Forced(*run)).map_err(err)?;
             }
             if let Event::Values(v) = &event {
-                self.omitted.store(v.omitted_test_files, Ordering::Release);
+                self.omitted.store(left_out(v), Ordering::Release);
                 self.widths.set(&v.widths);
             }
             let _ = self.events.send(event);

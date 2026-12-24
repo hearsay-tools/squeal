@@ -9,7 +9,7 @@ use squeal_remote::{
     lane::{Adapter, RunRequest, TierSizer},
     settings::{REMOTE_RUNNERS, RemoteTier},
 };
-use squeal_wire::{Client, Event, Launch, Method, Notice};
+use squeal_wire::{Client, Event, HostValues, Launch, Method, Notice};
 use std::sync::{Mutex, atomic::AtomicI64, mpsc};
 use std::time::Instant;
 
@@ -37,6 +37,7 @@ pub(in crate::assembly) struct Routed {
     pub identity: Identity,
     pub pid: Arc<AtomicI64>,
     pub events: mpsc::Receiver<Event>,
+    /// Of `Host::omitted`, with -1 for None.
     pub omitted: Arc<AtomicI64>,
     pub native: Option<Arc<Native>>,
     evidence: Arc<Dispatches>,

@@ -72,7 +72,32 @@ pub struct Adapter {
 #[derive(Clone, Debug, PartialEq)]
 pub struct HostValues {
     pub omitted_test_files: i64,
+    pub left_out: Option<LeftOut>,
     pub widths: Value,
+}
+
+/// How many of the omitted files are left out for a reason, by reason.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeftOut {
+    /// By the policy, `vitest.exclude`.
+    pub excluded: i64,
+    /// Typecheck files, which Squeal does not run.
+    pub typecheck: i64,
+}
+
+impl HostValues {
+    /// How many files the listing leaves out, all for a reason. None when it
+    /// also lacks files that no reason explains: that listing is not whole.
+    pub fn left_out(&self) -> Option<usize> {
+        let known = self.left_out.map_or(Some(0), |l| {
+            (l.excluded >= 0 && l.typecheck >= 0)
+                .then(|| l.excluded.checked_add(l.typecheck))
+                .flatten()
+        });
+        known
+            .filter(|n| *n == self.omitted_test_files)
+            .and_then(|n| n.try_into().ok())
+    }
 }
 
 /// Node stat numbers may be larger than MAX_SAFE_INTEGER.
@@ -88,6 +113,13 @@ impl TryFrom<&Value> for HostValues {
     fn try_from(v: &Value) -> Result<Self, WireError> {
         Ok(Self {
             omitted_test_files: integer(&v["omittedTestFiles"], "values.omittedTestFiles")?,
+            left_out: match v.get("leftOut") {
+                None => None,
+                Some(l) => Some(LeftOut {
+                    excluded: integer(&l["excluded"], "values.leftOut.excluded")?,
+                    typecheck: integer(&l["typecheck"], "values.leftOut.typecheck")?,
+                }),
+            },
             widths: v.get("widths").ok_or(Invalid("values.widths"))?.clone(),
         })
     }
@@ -95,7 +127,14 @@ impl TryFrom<&Value> for HostValues {
 
 impl From<HostValues> for Value {
     fn from(v: HostValues) -> Self {
-        object! {"omittedTestFiles" => v.omitted_test_files, "widths" => v.widths}
+        let Some(l) = v.left_out else {
+            return object! {"omittedTestFiles" => v.omitted_test_files, "widths" => v.widths};
+        };
+        object! {
+            "omittedTestFiles" => v.omitted_test_files,
+            "leftOut" => object! {"excluded" => l.excluded, "typecheck" => l.typecheck},
+            "widths" => v.widths,
+        }
     }
 }
 

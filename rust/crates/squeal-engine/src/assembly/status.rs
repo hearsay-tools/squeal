@@ -264,6 +264,7 @@ impl<'a> StatusView<'a> {
                 || e.restart
                 || !matches!(e.state, State::Ready | State::Quiet))
     }
+    /// How many files the listing leaves out on purpose. None without a whole listing.
     pub fn omitted(&self) -> Option<usize> {
         let e = self.engine;
         if self.control.ready && e.tentative_inventory() {
@@ -274,7 +275,7 @@ impl<'a> StatusView<'a> {
         }
         e.hosts
             .iter()
-            .try_fold(0usize, |n, h| n.checked_add(h.omitted().try_into().ok()?))
+            .try_fold(0usize, |n, h| n.checked_add(h.omitted()?))
     }
     pub fn groups(&self) -> &'a [squeal_policy::ResolvedGroup] {
         self.engine.config.facts.groups()

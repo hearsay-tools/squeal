@@ -303,7 +303,7 @@ D15 exception or resolution of the D14 patch exception.
    reconciliation until it ends. Use bounded polls under the original budget.
 2. For current claims `let proof = handle.evidence(deadline)?;` takes the
    same refresh slot as `refresh`. Requires ready, nonquiet, nonrefining,
-   `omitted == Some(0)`. `proof.policy()` borrows the settled `squeal_json::Object`
+   `omitted` present (a whole listing, whatever it leaves out on purpose). `proof.policy()` borrows the settled `squeal_json::Object`
    pinned with these rows. Never log it. `files` are in SQLite `(project,path)`
    order. `keyed` validates the inventory key, `current` also requires settled
    history at that key. Current **includes failures**. `known` can be old:

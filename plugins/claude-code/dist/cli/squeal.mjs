@@ -67812,8 +67812,8 @@ var init_adapter2 = __esm({
       #reload = false;
       #node;
       #collector = null;
-      /** The typecheck files the last listing left out (task 005-26). */
-      #omitted = 0;
+      /** What the last listing left out (task 005-26, row 032-583). */
+      #leftOut = { excluded: 0, typecheck: 0 };
       /** Bumped per instance, so hooks from an abandoned instance never reach a later run. */
       #generation = 0;
       #gate = new Gate();
@@ -68149,14 +68149,21 @@ var init_adapter2 = __esm({
       testFiles() {
         return this.#part(async (vitest) => {
           const specs = await vitest.globTestSpecifications();
-          const covered = this.#covered(supported(specs));
-          this.#omitted = specs.length - covered.length;
+          const run8 = supported(specs);
+          const covered = this.#covered(run8);
+          this.#leftOut = {
+            excluded: run8.length - covered.length,
+            typecheck: specs.length - run8.length
+          };
           return covered.map((s) => this.#ref(s)).sort(compareRefs);
         });
       }
       /** The files the last listing left out, which Vitest's traits answer from (`index.ts`). */
       omittedTestFiles() {
-        return this.#omitted;
+        return this.#leftOut.excluded + this.#leftOut.typecheck;
+      }
+      leftOutFiles() {
+        return this.#leftOut;
       }
       /** Spec 020 D14.4: read from each project's resolved config; nothing runs. */
       globalSetups() {
@@ -162978,6 +162985,7 @@ async function serveRunnerHost(options) {
   const kept6 = options.tree === void 0 ? null : remoteCoverage(ownPath(coverageProvider()), hostLog);
   const valuesOf = (current2) => ({
     omittedTestFiles: current2.traits.omittedTestFiles(),
+    ...current2.leftOutFiles === void 0 ? {} : { leftOut: current2.leftOutFiles() },
     widths: current2.widthValues?.() ?? null
   });
   const tellValues = () => {

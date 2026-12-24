@@ -51,7 +51,7 @@ fn routed_remote_planning_runs_the_bundle_in_an_isolated_tree() {
     t.write("squeal.config.json", r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"inputs":["data.txt"],"runtimeFiles":[{"project":"app","tests":["a.test.mjs"],"paths":["made"],"createdByRun":true}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
     t.write("data.txt", "ok");
     t.write("a.test.mjs", "import test from 'node:test';import fs from 'node:fs';test('works',()=>fs.writeFileSync('made',fs.readFileSync('data.txt')));");
-    let mut e = loopback(&t, "node-test");
+    let mut e = loopback(&t, "node-test", "remote");
     let b = result(&mut e, 0);
     assert_eq!(b.files[0].decision, Decision::Accepted, "{b:?}");
     assert_eq!(b.files[0].remote.as_deref(), Some("fake"));
@@ -63,7 +63,7 @@ fn routed_remote_planning_runs_the_bundle_in_an_isolated_tree() {
 #[path = "remote/routing.rs"]
 mod routing;
 
-fn loopback(t: &Scratch, runner: &str) -> WorktreeEngine {
+pub(super) fn loopback(t: &Scratch, runner: &str, planning: &str) -> WorktreeEngine {
     use std::{io::Write, process::Stdio};
     let ssh = t.0.join("ssh");
     let mut child = Command::new("/bin/sh")
@@ -92,7 +92,7 @@ exec sh -c "$cmd"
     assert!(child.wait().unwrap().success());
     fs::create_dir_all(t.0.join(".config/squeal")).unwrap();
     let settings = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{
-        "target"=>"fake", "runners"=>array![runner], "lanes"=>"all", "start"=>"on-demand", "planning"=>"remote", "environmentMode"=>"remote-key", "whenLost"=>"not-run", "diskCheck"=>object!{"enabled"=>false}
+        "target"=>"fake", "runners"=>array![runner], "lanes"=>"all", "start"=>"on-demand", "planning"=>planning, "environmentMode"=>"remote-key", "whenLost"=>"not-run", "diskCheck"=>object!{"enabled"=>false}
     }}};
     fs::write(
         t.0.join(".config/squeal/pools.json"),
@@ -134,7 +134,7 @@ fn live_pytest_peer_withdraws_before_quiet_when_only_its_install_changes() {
     let config = object! {"pytest"=>array![object!{"name"=>"py","python"=>python.to_str().unwrap(),"include"=>array!["test_sample.py"]}],"baseline"=>object!{"onStart"=>"lookup-then-run-missing"}};
     t.write("squeal.config.json", &squeal_json::to_string(&config));
     t.write("test_sample.py", "from importlib.metadata import version\ndef test_sample(): assert version('demo') == '1'\n");
-    let mut e = loopback(&t, "pytest");
+    let mut e = loopback(&t, "pytest", "remote");
     let before = result(&mut e, 0);
     assert_eq!(before.files[0].decision, Decision::Accepted);
     assert_eq!(before.files[0].remote.as_deref(), Some("fake"));

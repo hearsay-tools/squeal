@@ -373,5 +373,5 @@ test('holds', async () => {{
             Value::from(t.0.join("done").to_str().unwrap()),
         ),
     );
-    crate::cancel::routed::held_node_test(&t, loopback(&t, "node-test"));
+    crate::cancel::routed::held_node_test(&t, loopback(&t, "node-test", "remote"));
 }

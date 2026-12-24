@@ -28,7 +28,7 @@ fn install(env: &WorktreeEnv) -> io::Result<Install> {
 }
 struct Listed {
     scan: Scan,
-    omitted: usize,
+    omitted: Option<usize>,
     install: Install,
 }
 #[derive(Default)]
@@ -188,7 +188,7 @@ impl WorktreeEngine {
                 return Ok(());
             }
             d.install = Some(answer.install);
-            d.omitted = Some(answer.omitted);
+            d.omitted = answer.omitted;
             self.scan = answer.scan;
             d.provisional = true;
             self.watch.request_reconcile();

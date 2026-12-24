@@ -44,6 +44,16 @@ impl Scratch {
         self.reg_with("/usr/bin/git".into())
     }
     fn reg_with(&self, git: PathBuf) -> Registration {
+        self.reg_cli(
+            git,
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../plugins/claude-code/dist/cli/squeal.mjs"
+            )
+            .into(),
+        )
+    }
+    fn reg_cli(&self, git: PathBuf, cli: PathBuf) -> Registration {
         let node =
             PathBuf::from(std::env::var_os("SQUEAL_NODE").unwrap_or_else(|| "/no/node".into()));
         let env = WorktreeEnv::new(
@@ -59,15 +69,7 @@ impl Scratch {
             .into(),
         )
         .unwrap();
-        Registration::new(
-            env,
-            concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../plugins/claude-code/dist/cli/squeal.mjs"
-            )
-            .into(),
-            "test".into(),
-        )
+        Registration::new(env, cli, "test".into())
     }
 }
 
@@ -267,6 +269,8 @@ mod groups;
 mod ignored_seed;
 #[path = "assembly/lanes.rs"]
 mod lanes;
+#[path = "assembly/left_out.rs"]
+mod left_out;
 #[path = "assembly/listings.rs"]
 mod listings;
 #[path = "assembly/look_again.rs"]

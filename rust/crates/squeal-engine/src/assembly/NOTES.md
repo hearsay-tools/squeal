@@ -393,8 +393,9 @@ the file's own run.
 Discovery records a u32 policy owner slot in the inventory. Both the planner
 and daemon use it. Ownership is unavailable while not ready, including reload.
 `view.policy()` shares the immutable settled `LoadedPolicy`. `view.omitted()`
-is unknown without a ready live listing. Hosts reporting omissions already
-block publication. `view.withdrawals()` is registration-local, not a revision:
+is unknown without a ready live listing. It counts what the listing leaves out
+on purpose: `vitest.exclude` and typecheck files (032-583). A host that omits a
+file and gives no reason has no whole listing and blocks publication. `view.withdrawals()` is registration-local, not a revision:
 accepted invalidations (including listing movement, stat and head changes)
 and relevant peer merges can invalidate an older view even after a revert.
 

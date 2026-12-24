@@ -4,7 +4,7 @@ impl WorktreeEngine {
         if self.hosts.is_empty() && !self.tentative_inventory() {
             return Err(io::Error::other("no runner host"));
         }
-        if self.hosts.iter().any(|h| h.omitted() != 0) {
+        if self.hosts.iter().any(|h| h.omitted().is_none()) {
             return Err(io::Error::other("host omitted test files"));
         }
         let observation = Observation {
@@ -206,7 +206,7 @@ impl WorktreeEngine {
         match &f.owned {
             None => !f.beside,
             Some(host @ Host::Js(_)) if f.beside_batch() => {
-                host.healthy() && host.omitted() == 0 && host.pid() != self.hosts[f.part].pid()
+                host.healthy() && host.omitted().is_some() && host.pid() != self.hosts[f.part].pid()
             }
             _ => false,
         }

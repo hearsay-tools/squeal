@@ -1,5 +1,6 @@
 //! Resolve names at this worktree's keys, not another checkout's last walk.
 use super::*;
+use squeal_policy::InputMatcher;
 use squeal_states::{
     model::{KeyRow, Outcome, Validity},
     states::{class_of, read_worktree_states},
@@ -29,6 +30,8 @@ pub(super) struct Selection {
     pub focus: Option<Value>,
     pub paths: Vec<Value>,
     pub unmatched: Vec<String>,
+    /// Files that `vitest.exclude` leaves out. Their readers' verdict is not theirs.
+    pub not_run: Vec<String>,
     marker: Option<String>,
     listed: i64,
     /// A runner that failed may own a path that no listed file holds (003-52).
@@ -43,15 +46,23 @@ impl Selection {
             focus: None,
             paths: vec![],
             unmatched: vec![],
+            not_run: vec![],
             marker: None,
             listed: 0,
             failed: false,
         }
     }
+    /// The paths that select nothing, but for those that `not_run` explains.
+    pub fn unexplained(&self) -> Vec<&str> {
+        let paths = self.unmatched.iter().map(String::as_str);
+        paths
+            .filter(|p| !self.not_run.iter().any(|n| n == p))
+            .collect()
+    }
     /// Only a failed runner's retry can still answer for these paths.
     pub fn awaits_runner(&self, obs: &Value) -> bool {
         yes(&obs["failedRetrying"])
-            && (!self.unmatched.is_empty() || self.files.iter().any(|f| f.row.key.is_none()))
+            && (!self.unexplained().is_empty() || self.files.iter().any(|f| f.row.key.is_none()))
     }
     /// A non-current file the store cannot show as pending may be queued in
     /// the clone's memory. Ask for its live phase only then.
@@ -89,6 +100,7 @@ impl Selection {
 }
 
 pub(super) struct Store {
+    root: std::path::PathBuf,
     pub paths: StorePaths,
     pub id: String,
     pub names: Vec<(String, bool)>,
@@ -111,11 +123,19 @@ impl Store {
             })
             .collect();
         Some(Self {
+            root: root.into(),
             paths,
             id,
             names,
             checks: opts.checks.clone(),
         })
+    }
+    /// What `vitest.exclude` matches now, to name a file that no runner lists.
+    fn excludes(&self) -> Option<InputMatcher> {
+        let loaded = squeal_policy::load_bounded_policy(&self.root).ok()?;
+        let policy = Value::Object(loaded.policy);
+        let globs = list(&policy["vitest"]["exclude"]);
+        InputMatcher::new(globs.iter().filter_map(Value::as_js_str)).ok()
     }
     fn marker(&self, db: &Snapshot<'_>) -> Result<Option<String>, StoreError> {
         db.meta(&format!("states-marker.{}", self.id))
@@ -184,6 +204,8 @@ impl Store {
         let mut files = vec![];
         let mut paths = vec![];
         let mut unmatched = vec![];
+        let mut not_run = vec![];
+        let mut excludes = None;
         let mut seen = HashMap::new();
         for (path, dir) in &self.names {
             let own = listed.contains(path.as_str());
@@ -242,6 +264,12 @@ impl Store {
                 "directory"
             } else if own {
                 "test-file"
+            } else if self.root.join(path).is_file()
+                && (excludes.get_or_insert_with(|| self.excludes()).as_ref())
+                    .is_some_and(|m| m.matches(path))
+            {
+                not_run.push(path.clone());
+                "not-run"
             } else if count > 0 {
                 "source"
             } else {
@@ -254,6 +282,7 @@ impl Store {
             files,
             paths,
             unmatched,
+            not_run,
             // The daemon's listing does not hold a failed runner's files.
             listed: rows.len() as i64 - failed.files,
             failed: !failed.is_empty(),

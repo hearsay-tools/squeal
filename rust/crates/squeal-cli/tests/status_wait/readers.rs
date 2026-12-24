@@ -10,7 +10,7 @@ fn readers(r: &Repo, direct: usize, through: usize) {
     readers_with(r, direct, through, r#"{"coverage":{"enabled":false}}"#);
 }
 
-fn readers_with(r: &Repo, direct: usize, through: usize, config: &str) {
+pub(super) fn readers_with(r: &Repo, direct: usize, through: usize, config: &str) {
     fs::remove_file(r.root.join("x.test.mjs")).unwrap();
     fs::write(r.root.join(".gitignore"), "node_modules/\n").unwrap();
     std::os::unix::fs::symlink(

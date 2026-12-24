@@ -1,5 +1,6 @@
 mod boundary;
 mod guard;
+mod left_out;
 mod movement;
 mod pace;
 mod readers;

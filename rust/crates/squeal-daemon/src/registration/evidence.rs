@@ -302,7 +302,7 @@ pub(super) fn capture(view: &StatusView<'_>, refresh: bool) -> io::Result<Eviden
     let mut budget = budget::Budget::new(c.files, c.hosts, view.incarnation())?;
     let omitted = view.omitted();
     let refining = view.refining();
-    let fresh = refresh && c.ready && !c.quiet && !refining && omitted == Some(0);
+    let fresh = refresh && c.ready && !c.quiet && !refining && omitted.is_some();
     // No owned strings until the entire selection fits. No diagnostic copies.
     let mut rows = Vec::with_capacity(c.files);
     for row in view.file_details() {

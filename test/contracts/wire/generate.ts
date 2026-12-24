@@ -151,7 +151,14 @@ const replies: HostReply[] = [
 const events = {
   note: { ev: "note", text: "a\nb 🐷 \u0001squeal-runner-host \udfff", topic: "setup" },
   optimizer: { ev: "optimizer", projects: ["unit"] },
-  values: { ev: "values", values: { omittedTestFiles: 2, widths: { z: 1, a: 2 } } },
+  values: {
+    ev: "values",
+    values: {
+      omittedTestFiles: 2,
+      leftOut: { excluded: 1, typecheck: 1 },
+      widths: { z: 1, a: 2 },
+    },
+  },
   fileEnded: { ev: "fileEnded", run, testFile: file },
   beforeForce: { ev: "beforeForce", run, env: { Z: "z", 10: 10, 2: 2, A: "\ud800" } },
   coverage: {

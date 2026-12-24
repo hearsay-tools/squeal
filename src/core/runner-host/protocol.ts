@@ -158,6 +158,14 @@ export interface HostStart {
   readonly policy: HostPolicy;
 }
 
+/** The test files a listing left out on purpose, by reason (row 032-583). */
+export interface LeftOutFiles {
+  /** By the policy, `vitest.exclude`. */
+  readonly excluded: number;
+  /** Vitest's typecheck files, which Squeal does not run. */
+  readonly typecheck: number;
+}
+
 /**
  * The values the synchronous members answer from (spec 021 D6): sent in
  * `start`'s reply, and in a `values` event before any reply after which
@@ -166,6 +174,8 @@ export interface HostStart {
 export interface HostValues {
   /** `omittedTestFiles()`. */
   readonly omittedTestFiles: number;
+  /** Row 032-583: how many of them are left out for a reason. The Rust daemon reads the rest as gaps. */
+  readonly leftOut?: LeftOutFiles;
   /** Vitest's widths (`WidthTable`); `null` for a runner without, or before a start. */
   readonly widths: unknown;
 }
