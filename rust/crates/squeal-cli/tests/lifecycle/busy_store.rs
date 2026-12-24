@@ -9,9 +9,9 @@ use std::{process::Child, sync::mpsc, thread};
 const HELD: Duration = Duration::from_millis(400);
 
 /// Another connection that writes to `store` until this is dropped.
-struct Writing(Option<mpsc::Sender<()>>, Option<thread::JoinHandle<()>>);
+pub(super) struct Writing(Option<mpsc::Sender<()>>, Option<thread::JoinHandle<()>>);
 impl Writing {
-    fn to(r: &Repo, store: &str) -> Self {
+    pub(super) fn to(r: &Repo, store: &str) -> Self {
         let path = r.dir.join(store);
         let (locked, wait) = mpsc::channel();
         let (release, released) = mpsc::channel();
@@ -28,7 +28,7 @@ impl Writing {
         Self(Some(release), Some(thread))
     }
     /// Runs `during` and ends the write meanwhile.
-    fn a_moment(self, during: impl FnOnce()) {
+    pub(super) fn a_moment(self, during: impl FnOnce()) {
         thread::scope(|s| {
             s.spawn(|| {
                 thread::sleep(HELD);
@@ -63,7 +63,7 @@ fn idle() -> Repo {
     ends(&fs::File::open(s.lifetime_lock().unwrap()).unwrap());
     r
 }
-fn owner(r: &Repo) -> Option<socket::Pong> {
+pub(super) fn owner(r: &Repo) -> Option<socket::Pong> {
     socket::ping(&r.layout()?, Instant::now() + Duration::from_secs(5)).ok()
 }
 fn start(r: &Repo) -> Child {
