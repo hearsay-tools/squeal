@@ -5303,3 +5303,18 @@ Done when: the wait grows, the worktree recovers when the runner is back, and `s
 In the fresh-clone checks of beta.27 and beta.28 the first run was not accepted ("observed runtime inputs grew") and was made again 27 to 40 s later. The first run shows which files a test reads; its result is dropped because the key did not name them.
 
 Done when: such a first run gives a saved result if nothing it read has changed since it started, or the reason why that is not safe is written down here.
+
+## 567. A missing import that appears later
+
+Two faults with `observe.runtimeInputs` turned off, both on beta.31 and beta.33, from the [review of row 560](../reviews/row-560.md) (N1, N2). The default setting is on; there the first run repairs the first one.
+
+- A test imports an ignored file that is missing during the first listing. When it appears, Squeal does not follow what it imports. A later change in one of those files leaves an old pass current.
+- The configuration goes through an ignored link. When the link gets another target after the configuration was loaded, the listing stops with "stale import graph" and the worktree has no list of files.
+
+Done when: both give what a new daemon gives, with a real Vitest test each.
+
+## 568. An older `squeal stop` waits 30 s for a newer daemon
+
+`squeal stop` of beta.28 against a daemon of the beta.33 code closed the socket and then ended with exit 1 after 30 s: the daemon still held its lock. The daemon's own version stopped it in 0.5 s. Seen twice in a review sandbox; the cause is not known. The installer does not use this command for a switch.
+
+Done when: the cause is known, and an older stop ends as fast as the daemon's own or says why not.
