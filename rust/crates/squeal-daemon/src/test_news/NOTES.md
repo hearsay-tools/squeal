@@ -184,8 +184,8 @@ worktree that edits each 0.7 s, 47,000 checks:
 - The first hook after a result often finds this worktree's own engine busy. The
   next hook tells it. A publication during the read costs it only the news of
   the files that this publication moved (032-584).
-- About 0.5 s of a hook does not depend on what changed: the replay of the kept
-  checks, the status after a commit of this worktree, the comparison of files.
+- A hook with news reads the files of `concerned.rs` alone (032-577). The status
+  that goes with the news still counts every check, about 0.1 s.
 - A commit that checks a whole inventory ends the image of its own worktree.
   The next read is cold, 0.8 s.
 - A hook that has news with less than 200 ms left says nothing, and the next

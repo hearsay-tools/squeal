@@ -96,6 +96,8 @@ pub struct Guard {
     /// Without the walks of failing files, for the news of a tool hook. The
     /// mark that the same guard compares holds them (032-571).
     marked: bool,
+    /// The files that were read, where it is not all of them (032-577).
+    files: Option<Arc<HashSet<TestFileRef>>>,
     /// Where it was read. There every fact of the read still holds.
     epoch: Weak<cache::Epoch>,
     /// Where the digest was found equal last. That says nothing of the facts
@@ -123,7 +125,7 @@ impl Guard {
         {
             return Ok(true);
         }
-        match cache::digest(tx, &self.pin, self.marked) {
+        match cache::digest(tx, &self.pin, self.marked, self.files.as_deref()) {
             Ok(now) if now == self.digest => {
                 // The writer that follows then need not hold the store for it.
                 *equal = epoch.unwrap_or_default();
@@ -186,7 +188,7 @@ impl Read {
     /// The digest includes the prior consumer, ledger, keys and local runs.
     pub(crate) fn registration_digest(&self, pin: &Pin, live: bool) -> Option<[u8; 32]> {
         let guard = &self.guard;
-        if self.rows.fresh != live || guard.pin != *pin || guard.marked {
+        if self.rows.fresh != live || guard.pin != *pin || guard.marked || !self.whole() {
             return None;
         }
         if !live
@@ -242,6 +244,11 @@ impl Read {
     /// a message that leaves them out does not wait for that.
     pub(crate) fn withheld(&self) -> &HashSet<TestFileRef> {
         &self.rows.withheld
+    }
+
+    /// Read every file, not only those that a message can speak of.
+    pub(crate) fn whole(&self) -> bool {
+        self.guard.files.is_none()
     }
 
     pub fn guard(&self) -> &Guard {

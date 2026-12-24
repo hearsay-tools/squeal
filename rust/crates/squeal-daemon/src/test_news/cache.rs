@@ -1,6 +1,7 @@
 //! One bounded, successful news projection per Main epoch. Never cache an
 //! effect, the observation time, consumer authority or any external probes.
 use super::{images::Images, *};
+use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 
 #[derive(Default)]
@@ -15,6 +16,8 @@ pub(crate) struct Epoch {
     /// consumer rows between them (032-577). A newer read replaces it.
     carried: Mutex<Option<Arc<Cached>>>,
     pub(super) durable: OnceLock<(String, Arc<evidence::Durable>, Arc<budget::Rows>)>,
+    /// Of the last read for a message, which `news` never is.
+    told: OnceLock<Arc<Evidence>>,
     pub(crate) current: OnceLock<Arc<Evidence>>,
     pub(crate) context: OnceLock<(String, Arc<crate::context::Inventory>)>,
 }
@@ -49,7 +52,7 @@ pub(crate) fn live(
     project(tx, pin, at, Some(evidence), Some(evidence), marked)
 }
 
-pub(super) fn project(
+pub(crate) fn project(
     tx: &Transaction<'_>,
     pin: &Pin,
     at: i64,
@@ -94,21 +97,43 @@ pub(super) fn project(
     Ok(cached.read(prior, at))
 }
 
-/// The recorded results of these files alone, for the planner. No guard of it
-/// is ever compared, and no other read may take it for a whole one.
+/// For a message between tool calls: only the files that it can speak of are
+/// read and proven, where the store can name them (032-577).
+pub(crate) fn told(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    at: i64,
+    evidence: Option<&Arc<Evidence>>,
+    marked: bool,
+) -> Result<Read> {
+    let proof = evidence.map(AsRef::as_ref);
+    let Some(files) = concerned::files(tx, pin, false)? else {
+        return project(tx, pin, at, proof, evidence, marked);
+    };
+    let mut read = limited(tx, pin, at, files, proof, marked)?;
+    read.guard.digest = with_others(tx, pin, read.guard.digest)?;
+    if let Some(epoch) = crate::writer::epoch(tx) {
+        read.guard.epoch = Arc::downgrade(&epoch);
+        if let Some(evidence) = evidence {
+            let _ = epoch.told.set(evidence.clone());
+        }
+    }
+    Ok(read)
+}
+
+/// The recorded results of these files alone, for the planner. No other read
+/// may take it for a whole one.
 pub(super) fn limited(
     tx: &Transaction<'_>,
     pin: &Pin,
     at: i64,
     files: HashSet<TestFileRef>,
+    proof: Option<&Evidence>,
+    marked: bool,
 ) -> Result<Read> {
-    let seed = Seed {
-        base: Arc::new(Base::empty(pin)),
-        dirty: files,
-        revision: None,
-    };
-    let base = Base::load(tx, pin, Some(&seed))?;
-    let (prior, read) = project_rows(tx, pin, None, Some(&base), false)?;
+    let base = Base::of(tx, pin, &files)?;
+    let (prior, mut read) = project_rows(tx, pin, proof, Some(&base), marked)?;
+    read.guard.files = Some(files.into());
     Ok(Read {
         prior,
         installed: read.installed,
@@ -118,10 +143,35 @@ pub(super) fn limited(
     })
 }
 
+/// With what a message counts of the files that it did not read.
+fn with_others(tx: &Transaction<'_>, pin: &Pin, read: [u8; 32]) -> Result<[u8; 32]> {
+    let mut b = Budget::default();
+    for sql in [
+        "SELECT check_id,outcome,validity,pending_phase FROM known_states WHERE worktree_id=? ORDER BY check_id",
+        "SELECT project,path,key,pending FROM test_file_keys WHERE worktree_id=? ORDER BY project,path",
+    ] {
+        let mut q = tx.prepare(sql)?;
+        let mut rows = q.query([&pin.key().identity().worktree_id])?;
+        while let Some(row) = rows.next()? {
+            b.row(row)?;
+        }
+    }
+    Ok(Sha256::digest([read, b.finish()].concat()).into())
+}
+
 /// The guard digest of this snapshot, from the image where one is pinned.
-pub(super) fn digest(tx: &Transaction<'_>, pin: &Pin, marked: bool) -> Result<[u8; 32]> {
+pub(super) fn digest(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    marked: bool,
+    files: Option<&HashSet<TestFileRef>>,
+) -> Result<[u8; 32]> {
     #[cfg(test)]
     DIGESTS.set(DIGESTS.get() + 1);
+    if let Some(files) = files {
+        let base = Base::of(tx, pin, files)?;
+        return with_others(tx, pin, proof::digest(tx, pin, Some(&base), marked)?);
+    }
     let base = crate::writer::epoch(tx)
         .map(|e| e.base(tx, pin))
         .transpose()?;
@@ -168,6 +218,7 @@ fn project_rows(
             pin: pin.clone(),
             digest: [0; 32],
             marked,
+            files: None,
             epoch: Default::default(),
             equal: Default::default(),
         },
@@ -289,13 +340,16 @@ impl Epoch {
     }
 
     pub(crate) fn evidence(&self) -> Option<&Arc<Evidence>> {
-        self.news.get()?.evidence.as_ref()
+        let whole = self.news.get().and_then(|c| c.evidence.as_ref());
+        self.told.get().or(whole)
     }
 
     pub(crate) fn admitted(&self, wt: &str) -> bool {
-        self.news
-            .get()
-            .is_some_and(|c| c.guard.pin.key().identity().worktree_id == wt)
+        self.told.get().is_some_and(|e| e.worktree == wt)
+            || self
+                .news
+                .get()
+                .is_some_and(|c| c.guard.pin.key().identity().worktree_id == wt)
     }
 }
 
@@ -334,6 +388,8 @@ pub(super) struct Base {
     pub records: records::Records,
     pub witnesses: Vec<Arc<Witness>>,
     pub revision: Option<i64>,
+    /// Holds every file of the worktree.
+    pub whole: bool,
     #[cfg(test)]
     fetched: usize,
 }
@@ -343,15 +399,23 @@ pub(super) struct Seed {
     pub revision: Option<i64>,
 }
 impl Base {
-    fn empty(pin: &Pin) -> Self {
-        Self {
+    /// Only these files, and the checks that are gone.
+    fn of(tx: &Transaction<'_>, pin: &Pin, files: &HashSet<TestFileRef>) -> Result<Self> {
+        let nothing = Self {
             pin: pin.clone(),
             records: vec![],
             witnesses: vec![],
             revision: None,
+            whole: false,
             #[cfg(test)]
             fetched: 0,
-        }
+        };
+        let seed = Seed {
+            base: Arc::new(nothing),
+            dirty: files.clone(),
+            revision: None,
+        };
+        Self::load(tx, pin, Some(&seed))
     }
 
     fn load(tx: &Transaction<'_>, pin: &Pin, seed: Option<&Seed>) -> Result<Self> {
@@ -400,6 +464,7 @@ impl Base {
             records,
             witnesses,
             revision,
+            whole: seed.is_none_or(|s| s.base.whole),
             #[cfg(test)]
             fetched,
         })

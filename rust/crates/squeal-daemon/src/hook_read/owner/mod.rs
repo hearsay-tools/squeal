@@ -81,8 +81,8 @@ pub struct Cut<'a> {
     end: Instant,
     /// For the news of a tool hook, before the projection.
     pub(super) allow_foreign_walks: bool,
-    /// For a draft that leaves those files out.
-    pub(super) allow_withheld: bool,
+    /// `Plan::Told`: for a draft that names files, and leaves out the withheld.
+    pub(super) told: bool,
 }
 
 /// All borrowed from, or verified in, this one main read. The callback must not wait.
@@ -209,7 +209,7 @@ impl Owner<'_> {
                 end,
                 evidence,
                 allow_foreign_walks: false,
-                allow_withheld: false,
+                told: false,
             },
             true,
         ))
@@ -242,7 +242,7 @@ impl Owner<'_> {
             evidence: Arc::new(e),
             end,
             allow_foreign_walks: false,
-            allow_withheld: false,
+            told: false,
         })
     }
 }

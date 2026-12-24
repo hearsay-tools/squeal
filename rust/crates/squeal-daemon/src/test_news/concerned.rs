@@ -58,7 +58,7 @@ pub(crate) fn nothing(
     }
     // An unproved result, a withheld one or a fingerprint of older rules: the
     // planner decides.
-    let read = cache::limited(tx, pin, at, files)?;
+    let read = cache::limited(tx, pin, at, files, None, false)?;
     let plan = news::plan(&read.snapshot(roots), None);
     Ok(plan.entries.is_empty() && plan.patch == news::Patch::default())
 }

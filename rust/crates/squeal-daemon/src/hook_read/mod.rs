@@ -269,7 +269,7 @@ impl Request<'_> {
             }
             let (mut cut, stop) = owner.observe(self.end)?;
             cut.allow_foreign_walks = plan.allows_foreign_walks();
-            cut.allow_withheld = matches!(plan, Plan::Told(_));
+            cut.told = matches!(plan, Plan::Told(_));
             Some((owner, cut, !stop && news.is_none()))
         } else {
             None
@@ -334,7 +334,11 @@ impl Request<'_> {
                     if !self.pin.current(tx)? {
                         return Err(rusqlite::Error::InvalidQuery);
                     }
-                    let tests = test_news::read(tx, self.pin, self.at, None)?;
+                    let tests = if matches!(plan, Plan::Told(_)) {
+                        test_news::cache::told(tx, self.pin, self.at, None, false)?
+                    } else {
+                        test_news::read(tx, self.pin, self.at, None)?
+                    };
                     let status = if recorded && p.delivery.is_some() {
                         ext.recorded_status(tx, self.pin)?
                     } else {
