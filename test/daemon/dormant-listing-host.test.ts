@@ -5,6 +5,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import {
   createDormantListing,
   DORMANT_LISTING_BOUNDS,
+  type DormantListingClock,
 } from "../../src/core/daemon/dormant-listing.js";
 import { currentUid, preparePrivateDir } from "../../src/core/daemon/paths.js";
 import { squealVersion } from "../../src/core/daemon/version.js";
@@ -14,6 +15,7 @@ import { DORMANT_LISTING_LOCK_FILE } from "../../src/core/slow/slot-files.js";
 import type { WorktreeId } from "../../src/core/types/common.js";
 import { hostsOf, SOURCE_LAUNCH } from "../runner-host/process-helpers.js";
 import { ALL_TEST_FILES, SLOW } from "../runners/vitest/helpers.js";
+import { withoutDeadline } from "./dormant-listing-clock.js";
 import { permitDir, policyOf } from "./dormant-listing-fixture.js";
 
 /*
@@ -40,7 +42,7 @@ function fixture(config?: string): string {
   return root;
 }
 
-function listingOver(root: string, dir: string, log: string[]) {
+function listingOver(root: string, dir: string, log: string[], clock?: DormantListingClock) {
   return createDormantListing({
     policy: () => policyOf(),
     vitest: (signal) => createHostedVitest(SOURCE_LAUNCH, squealVersion(), { root }, {}, signal),
@@ -48,6 +50,7 @@ function listingOver(root: string, dir: string, log: string[]) {
     permitDir: dir,
     owner: { pid: process.pid, worktreeId: "wt-host" as WorktreeId },
     log: (line) => log.push(line),
+    ...(clock === undefined ? {} : { clock }),
   });
 }
 
@@ -76,7 +79,9 @@ describe("the dormant listing with a real hosted Vitest", SLOW, () => {
     const root = fixture();
     const before = hostsOf("vitest");
     const log: string[] = [];
-    const answer = await listingOver(root, permitDir(), log)(new AbortController().signal);
+    const clock = withoutDeadline(DORMANT_LISTING_BOUNDS.deadlineMs);
+    const list = listingOver(root, permitDir(), log, clock);
+    const answer = await list(new AbortController().signal);
     expect(answer?.testFiles.map((file) => file.path).sort(), log.join("\n")).toEqual(
       ALL_TEST_FILES,
     );
