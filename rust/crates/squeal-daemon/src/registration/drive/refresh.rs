@@ -47,7 +47,8 @@ impl Driver {
         // A terminal report goes through discovery and inventory ack before
         // result ack. Even a ready inventory here is intermediate. A hook
         // still has the publication from before that report to compare.
-        let mut stands = false;
+        let part = matches!(call.command, Command::Standing);
+        let mut stands = part && c.part;
         match c.standing {
             Standing::Yes if call.command.hook() => stands = true,
             Standing::Soon if call.command.hook() => return Ok(false),
@@ -172,13 +173,14 @@ impl Driver {
             Response::Full(s) => s.observation.ready && s.detail.as_ref().is_none_or(|d| d.ready),
             // Counts and observation use one status view, including its readiness.
             Response::Projected(s) => s.observation.ready,
-            Response::Evidence(Ok(s)) => s.fresh,
+            Response::Evidence(Ok(s)) => s.fresh || part && s.part,
             Response::Evidence(Err(_)) => true,
             Response::Checkpoint(_) | Response::Remote(_) | Response::Queued(_) => {
                 unreachable!("not a refresh")
             }
         };
-        if (c.ready || c.standing == Standing::Yes) && !c.quiet && ready {
+        let stands = c.ready || c.standing == Standing::Yes || part && c.part;
+        if stands && !c.quiet && ready {
             // A caller can read last() as soon as the reply arrives. Publish
             // the fenced control now; idle may still change it later this turn.
             mail.publish(self.counters.observe(c, pool.now()));

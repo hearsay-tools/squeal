@@ -322,13 +322,13 @@ impl Part {
         Some(found)
     }
 
-    pub(in crate::assembly) fn matches(&self, envs: &[Environment]) -> bool {
-        self.environments.len() == envs.len()
-            && self
-                .environments
-                .iter()
-                .zip(envs)
-                .all(|(a, b)| same_environment(a, b))
+    pub(in crate::assembly) fn matches<'a>(
+        &self,
+        envs: impl IntoIterator<Item = &'a Environment>,
+    ) -> bool {
+        let envs: Vec<_> = envs.into_iter().collect();
+        let mut both = self.environments.iter().zip(&envs);
+        self.environments.len() == envs.len() && both.all(|(a, b)| same_environment(a, b))
     }
 
     pub(in crate::assembly) fn matches_routed(&self, now: &[(Environment, Identity)]) -> bool {

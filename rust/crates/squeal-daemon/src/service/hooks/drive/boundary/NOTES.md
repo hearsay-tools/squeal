@@ -56,6 +56,8 @@ publication, presence, projection and both comparisons, none of them weaker.
   [hook_read](../../../../hook_read/NOTES.md)). Runs that end one after another
   then cost no second read, which a large store has no time for. A hook with
   nothing to tell does not read again either: it ends silent and marks nothing.
+  While a start still lists the rest, a fix of an edit's own test is told the
+  same way.
 
 - Fast Stop too since 032-556, first and registered: the rule is
   `drive/reread.rs`.

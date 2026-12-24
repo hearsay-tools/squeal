@@ -4,6 +4,7 @@ use super::*;
 use crate::hook_read::Moved;
 use crate::registration::evidence::File;
 use rusqlite::OptionalExtension;
+use squeal_engine::outcomes::Check;
 use squeal_hooks::news::{Observation, Validity};
 use squeal_scheduler::Phase;
 
@@ -14,6 +15,8 @@ pub(crate) struct Told {
 
 struct Claim {
     id: i64,
+    /// As the engine names it. None for a setup, which it does not.
+    check: Option<Check>,
     /// None for a failure whose check is gone.
     seen: Option<Observation>,
     current: bool,
@@ -31,7 +34,7 @@ impl Read {
     pub(crate) fn told(&self, plan: &news::Plan<'_>) -> Result<Told> {
         let mut files = HashMap::<_, Vec<_>>::new();
         for e in &plan.entries {
-            let (_, project, path, _) = identity(e.check);
+            let (_, project, path, name) = identity(e.check);
             let text = |s: &JsString| s.as_str().map(str::to_owned).ok_or(Error::InvalidQuery);
             let member = self.rows.ids.get(&identity(e.check));
             files
@@ -42,6 +45,11 @@ impl Read {
                 .or_default()
                 .push(Claim {
                     id: member.ok_or(Error::InvalidQuery)?.id,
+                    check: match e.check {
+                        CheckId::Test { .. } => name.map(Check::Test),
+                        CheckId::File { .. } => Some(Check::File),
+                        CheckId::Setup { .. } => None,
+                    },
                     seen: e.state.map(|s| s.seen.clone()),
                     current: e.state.is_some_and(|s| s.validity == Validity::Current),
                 });
@@ -79,6 +87,30 @@ impl Told {
             .collect();
         let whole = before.holds(after, edit_launch);
         Some(Movement { told, whole })
+    }
+
+    /// Its files whose passes, as read, the engine has now compared with the
+    /// disk. The caller also asks `replaced`, for the store.
+    pub(crate) fn proven(&self, now: &Evidence) -> HashSet<TestFileRef> {
+        let holds = |name: &TestFileRef, claims: &[Claim]| {
+            let run = find(now, name).filter(|f| f.current);
+            let run = run.and_then(|f| f.known.as_ref());
+            claims.iter().all(|claim| {
+                let mut checks = run.iter().flat_map(|r| &r.checks);
+                claim
+                    .seen
+                    .as_ref()
+                    .is_some_and(|s| s.outcome == news::Outcome::Pass)
+                    && checks.any(|r| {
+                        claim.check.as_ref() == Some(&r.check) && r.outcome == Outcome::Pass
+                    })
+            })
+        };
+        let files = self
+            .files
+            .iter()
+            .filter(|(name, claims)| holds(name, claims));
+        files.map(|(name, _)| name.clone()).collect()
     }
 
     /// Its files that the store no longer has as the read had them. Each lookup

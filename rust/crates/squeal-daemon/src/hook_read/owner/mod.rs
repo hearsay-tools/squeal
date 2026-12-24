@@ -179,6 +179,34 @@ impl Owner<'_> {
         }
     }
 
+    /// What the engine has published, compared with the disk now, for a hook
+    /// that has already read. None when it has nothing that stands, or no
+    /// answer in time for the hook to still print and settle its message.
+    #[cfg(feature = "daemon-allocator")]
+    pub(super) fn standing(
+        &self,
+        ext: &context::External,
+        end: Instant,
+    ) -> io::Result<Option<Evidence>> {
+        const ROOM: Duration = Duration::from_millis(300);
+        let by = end.checked_sub(ROOM).unwrap_or(end);
+        if Instant::now() >= by {
+            return Ok(None);
+        }
+        #[cfg(test)]
+        if let Some(run) = crate::registration::BEFORE_CONFIRM.take() {
+            run();
+        }
+        let Ok(now) = self.handle.standing(by) else {
+            self.handle.live()?;
+            return Ok(None);
+        };
+        let same = now.registration == self.handle.incarnation()
+            && now.worktree == ext.worktree()
+            && now.loaded() == ext.policy();
+        Ok(same.then_some(now))
+    }
+
     #[cfg(feature = "daemon-allocator")]
     fn pin_uncompared(&self, end: Instant) -> io::Result<()> {
         self.scratch.validate_root(self.env.root())?;

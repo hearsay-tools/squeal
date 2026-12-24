@@ -24,6 +24,8 @@ pub(super) struct First {
     invalidations: Vec<InvalidatedPath>,
     /// The walks of what is left out, for the listing that follows.
     aside: scan::Cache,
+    /// What each runner had answered when the last first part was closed.
+    listed: scan::Cache,
     /// No inventory at all came before the first part.
     cold: bool,
 }
@@ -165,9 +167,19 @@ impl WorktreeEngine {
     /// The first part has run, or cannot. List everything.
     pub(super) fn close_first(&mut self) {
         if self.first.open {
-            self.cache = self.restore_first();
+            let aside = self.restore_first();
+            self.first.listed = std::mem::replace(&mut self.cache, aside);
             self.scan = Scan::default();
             self.state = State::Dirty;
+        }
+    }
+    /// The listing that is under way contradicts the published first part. It
+    /// has more files of course, but names each environment again.
+    pub(super) fn first_moved(&self) -> bool {
+        if self.first.open {
+            self.scan.moved()
+        } else {
+            !self.scan.repeats(&self.first.listed)
         }
     }
     fn restore_first(&mut self) -> scan::Cache {

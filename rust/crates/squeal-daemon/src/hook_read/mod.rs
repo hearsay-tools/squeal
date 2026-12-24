@@ -79,15 +79,17 @@ pub enum Mode<'a> {
     /// Deliberately read recorded history, including before engine admission.
     History(&'a WorktreeEnv),
     /// History beside an engine that did not answer in time (032-545).
-    Unanswered(&'a WorktreeEnv),
+    Unanswered(&'a Owner<'a>),
     /// No engine proof. Use witnessed recorded validity for Stop decisions only.
     RecordedStop(&'a WorktreeEnv),
 }
 impl<'a> Mode<'a> {
     fn environment(self) -> &'a WorktreeEnv {
         match self {
-            Self::Fresh(owner) | Self::Pending(owner) => owner.environment(),
-            Self::History(env) | Self::Unanswered(env) | Self::RecordedStop(env) => env,
+            Self::Fresh(owner) | Self::Pending(owner) | Self::Unanswered(owner) => {
+                owner.environment()
+            }
+            Self::History(env) | Self::RecordedStop(env) => env,
         }
     }
 }

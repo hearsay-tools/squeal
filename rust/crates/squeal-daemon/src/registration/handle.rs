@@ -52,6 +52,8 @@ pub(super) enum Command {
     Confirm {
         pin_idle: bool,
     },
+    /// `Confirm` of whatever is published now, also of a first part (032-584).
+    Standing,
     Refresh(bool),
     Run(Vec<TestFileRef>, u32),
     Explicit(crate::socket::Explicit),
@@ -59,7 +61,10 @@ pub(super) enum Command {
 impl Command {
     /// A hook's bounded read, and its comparison before the answer leaves.
     pub fn hook(&self) -> bool {
-        matches!(self, Self::Fresh { .. } | Self::Confirm { .. })
+        matches!(
+            self,
+            Self::Fresh { .. } | Self::Confirm { .. } | Self::Standing
+        )
     }
 }
 pub(super) struct Call {

@@ -108,6 +108,15 @@ impl Scan {
         self.moved || matches!(&self.call, Call::Routed(d) if d.moved())
     }
 
+    /// Each environment that it has so far is the one in `listed`.
+    pub fn repeats(&self, listed: &Cache) -> bool {
+        self.parts.values().all(|part| {
+            let own = |e: &&Environment| self.parts.get(&e.runner.project) == Some(part);
+            let kept = listed.get(&(*part as usize));
+            kept.is_some_and(|kept| kept.matches(self.environments.iter().filter(own)))
+        })
+    }
+
     /// Kept walks of a long listing are not for a first part.
     fn put_aside(&mut self) {
         let kept = self.cache.remove(&self.part);

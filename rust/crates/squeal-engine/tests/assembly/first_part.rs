@@ -280,6 +280,36 @@ fn an_edit_while_the_first_part_runs_gets_its_own() {
     e.shutdown().unwrap();
 }
 
+/// Its own files can be compared with the disk, for a hook, while everything
+/// else is listed (032-584). To any other reader they are part of a listing.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_first_part_that_has_run_stands_until_a_file_of_it_moves() {
+    for moves in [false, true] {
+        let (t, mut e, mut log) = running(if moves { "moves" } else { "stands" });
+        release(&t);
+        // The run is judged, and the rest has not come yet.
+        log.until(&mut e, |log, e| !log.runs.is_empty() && e.control().part);
+        let current = |e: &WorktreeEngine| {
+            let view = e.hook_view();
+            let files = view.files().filter(|f| f.current);
+            files.map(|f| f.path.to_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(current(&e), [test(5)]);
+        assert!(e.status().files.iter().all(|f| !f.current));
+        if moves {
+            t.write("t05.mjs", "export default 'moved';");
+        }
+        assert_eq!(e.confirm_inputs(1000).unwrap(), !moves);
+        assert_eq!(e.control().part, !moves);
+        assert_eq!(current(&e).is_empty(), moves);
+        log.rest(&mut e);
+        assert!(!e.control().part);
+        assert_eq!(e.status().files.len(), 14);
+        e.shutdown().unwrap();
+    }
+}
+
 /// Not only its result: the row itself must go with the whole listing.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]

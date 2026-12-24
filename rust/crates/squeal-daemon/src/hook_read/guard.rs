@@ -149,6 +149,10 @@ impl Step<'_> {
             return Ok((draft.complete(sides, None)?, self.guard));
         }
         let fresh = matches!(self.mode, Mode::Fresh(_));
+        #[cfg(feature = "daemon-allocator")]
+        if let Mode::Unanswered(owner) = self.mode {
+            self.add_passes(owner, &mut draft)?;
+        }
         let delta = draft.complete(sides, None)?;
         if self.edited
             && let Some(g) = &mut self.guard.fresh
@@ -205,6 +209,30 @@ impl Step<'_> {
             return Err(io::ErrorKind::TimedOut.into());
         }
         Ok(())
+    }
+
+    /// Beside a listing that goes on. A saved pass can be older than the last
+    /// edit, so one look at the disk after the read decides which files it
+    /// still holds for (032-584). Without an answer the failures are told
+    /// alone, as before. Costs nothing when no pass is held back.
+    #[cfg(feature = "daemon-allocator")]
+    fn add_passes(&self, owner: &Owner<'_>, draft: &mut delivery::Draft<'_>) -> io::Result<()> {
+        let Some(passes) = draft.passes().map_err(io::Error::other)? else {
+            return Ok(());
+        };
+        let ext = &self.guard.external;
+        let Some(now) = owner.standing(ext, self.guard.end)? else {
+            return Ok(());
+        };
+        writer::snapshot(self.scratch, StoreKind::Main, |tx| {
+            let mut proven = passes.proven(&now);
+            let replaced = passes.replaced(tx, &now)?;
+            proven.retain(|file| !replaced.contains(file));
+            if proven.is_empty() {
+                return Ok(());
+            }
+            draft.add_passes(tx, ext, proven)
+        })
     }
 
     /// Only a successful comparison can report movement. A driver may discard

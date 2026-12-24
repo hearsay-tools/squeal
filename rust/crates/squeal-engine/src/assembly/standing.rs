@@ -72,8 +72,32 @@ impl WorktreeEngine {
         Standing::Soon
     }
 
+    /// A first part is no answer for the worktree, but its own files are
+    /// published like any other. While the rest is listed they can be compared
+    /// with the disk, each for itself (032-584). What moved since then has
+    /// withdrawn them. A run that has ended is judged first.
+    pub(super) fn part_stands(&self) -> bool {
+        let index = self.inventory.index.as_ref();
+        self.inventory.partial
+            && index.is_some_and(|i| i.fresh(&self.ledger))
+            && self.stands == Some(self.withdrawals)
+            && self.state != State::Quiet
+            && self.problem.is_none()
+            && !self.restart
+            && !self.withdraw_next
+            && !self.reconciling
+            && self.deferred.is_none()
+            && self.pending().is_none()
+            && !self.held()
+            && !self.tentative_inventory()
+            && !self.first_moved()
+            && self.flights.iter().all(Flight::active)
+            && self.hosts.len() == self.config.hosts.len()
+            && self.hosts.iter().all(Host::comparable)
+    }
+
     /// The view of a hook read. Only for a caller that compares it with disk.
     pub fn hook_view(&self) -> StatusView<'_> {
-        StatusView::new(self, self.standing() == Standing::Yes)
+        StatusView::of_hook(self)
     }
 }

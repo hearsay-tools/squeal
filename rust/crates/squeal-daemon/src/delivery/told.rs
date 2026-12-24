@@ -59,7 +59,57 @@ impl Draft<'_> {
         if plan.entries.is_empty() {
             return Err(test_news::changed());
         }
-        let (files, failed) = report(&plan)?;
+        self.alone(tx, ext, Some(fresh))?;
+        if self.loaders.is_some() {
+            *code = Default::default();
+        }
+        Ok(())
+    }
+
+    /// The passes that a read beside a busy engine holds back.
+    pub(crate) fn passes(&self) -> Result<Option<test_news::Told>> {
+        if !matches!(self.scope, Scope::Failures(_)) {
+            return Ok(None);
+        }
+        let snapshot = self.read.snapshot(self.request.roots);
+        let pass = |e: &news::Entry<'_>| {
+            let state = e.state;
+            state.is_some_and(|s| s.seen.outcome == news::Outcome::Pass)
+        };
+        let plan = news::plan(&snapshot, Some(&pass));
+        let any = !plan.entries.is_empty();
+        any.then(|| self.read.told(&plan)).transpose()
+    }
+
+    /// Tells those of `passes` that are proven now, with the failures.
+    pub(crate) fn add_passes(
+        &mut self,
+        tx: &Transaction<'_>,
+        ext: &External,
+        proven: HashSet<TestFileRef>,
+    ) -> Result<()> {
+        if !self.request.pin.current(tx)? {
+            return Err(Error::InvalidQuery);
+        }
+        self.scope = Scope::Failures(proven);
+        self.alone(tx, ext, None)?;
+        // The read alone may have had nothing to tell.
+        self.entries = true;
+        self.alongside = None;
+        self.bundle.contact = Contact::Delivered;
+        Ok(())
+    }
+
+    /// Of the entries that `scope` leaves, and nothing of other files.
+    fn alone(
+        &mut self,
+        tx: &Transaction<'_>,
+        ext: &External,
+        fresh: Option<&Evidence>,
+    ) -> Result<()> {
+        let req = self.request;
+        let snapshot = self.read.snapshot(req.roots);
+        let (files, failed) = report(&self.scope.plan(&snapshot))?;
         let report = context::Report {
             transitions: true,
             failed,
@@ -71,7 +121,7 @@ impl Draft<'_> {
             tx,
             req.pin,
             &self.status,
-            Some(fresh),
+            fresh,
             req.display,
             (req.event, report),
         )?;
@@ -80,9 +130,6 @@ impl Draft<'_> {
             context,
             warning: None,
         };
-        if self.loaders.is_some() {
-            *code = Default::default();
-        }
         Ok(())
     }
 }

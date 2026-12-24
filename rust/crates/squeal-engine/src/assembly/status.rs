@@ -8,6 +8,8 @@ pub struct Control<'a> {
     pub ready: bool,
     /// A hook can still compare the publication a finished run settles beside.
     pub standing: Standing,
+    /// The same of a first part, for its own files only.
+    pub part: bool,
     pub problem: Option<&'a str>,
     pub last_loss: Option<&'a str>,
     pub running: bool,
@@ -135,6 +137,7 @@ impl WorktreeEngine {
             revision: self.ledger.number(),
             ready: self.published() && !self.inventory.partial,
             standing: self.standing(),
+            part: self.part_stands(),
             problem: self.problem.as_deref(),
             last_loss: self.last_loss.as_deref(),
             running: !self.flights.is_empty(),
@@ -201,6 +204,8 @@ pub struct StatusView<'a> {
     control: Control<'a>,
     /// Shows the publication a finished run settles beside (`standing`).
     stands: bool,
+    /// Shows the files of a first part (`part_stands`). Not `ready`.
+    part: bool,
 }
 
 pub struct FileView<'a> {
@@ -241,7 +246,17 @@ impl<'a> StatusView<'a> {
             engine,
             control,
             stands,
+            part: false,
         }
+    }
+    pub(super) fn of_hook(engine: &'a WorktreeEngine) -> Self {
+        let mut view = Self::new(engine, engine.standing() == Standing::Yes);
+        view.part = view.control.part;
+        view
+    }
+    /// Only its own files are published, so none of its counts is the worktree's.
+    pub fn part(&self) -> bool {
+        self.part
     }
     pub fn control(&self) -> Control<'a> {
         self.control
@@ -310,7 +325,7 @@ impl<'a> StatusView<'a> {
                 owner: group,
                 tier: tier.map(|t| t.kind),
                 keyed,
-                grown: self.stands && e.grown.contains(&id),
+                grown: (self.stands || self.part) && e.grown.contains(&id),
                 dependencies: &key.dependencies,
                 runtime: &key.runtime,
                 view: key.view.as_deref(),
@@ -323,14 +338,14 @@ impl<'a> StatusView<'a> {
         &self,
     ) -> impl Iterator<Item = (FileId, &'a crate::keying::FileKey, bool, FileView<'a>)> {
         let e = self.engine;
-        let (control, stands) = (self.control, self.stands);
+        let (control, stands, part) = (self.control, self.stands, self.part);
         e.inventory.rows().map(move |(id, name, key)| {
             let known = e.outcomes.known_by_id(name);
             let phase = e.scheduler.state(id).map(|(_, phase)| phase);
-            let keyed = control.ready
+            let keyed = (control.ready || part)
                 && e.inventory.incomplete(id).is_none()
                 && !control.quiet
-                && !(stands && e.grown.contains(&id))
+                && !((stands || part) && e.grown.contains(&id))
                 && (stands || e.inventory.index.as_ref().unwrap().fresh(&e.ledger))
                 && (e.tentative_inventory()
                     || key.unmade.is_empty()

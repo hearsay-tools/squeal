@@ -320,6 +320,12 @@ most `whole_listing` test files, and with a kit or an analysis of a commit.
   the stored keys for all.
 - The changes, the hosts' invalidations and what `affected` still owes go back
   to the engine before the next listing. That one is the baseline.
+- Its own files can still be told of (032-584): `Control.part` says that the
+  publication stands (nothing withdrawn, pending or lost, no ended run that is
+  not judged), and `hook_view` then has their keys and results. A caller must
+  compare them with the disk (`poll_confirm_inputs`) and may say nothing of any
+  other file. `standing` stays `No`. An input that only the whole listing finds
+  can still withdraw such a result: that is a change like any other.
 - It ends when its tests have run or cannot, at a lost runner and at a new
   configuration. An edit meanwhile gets a first part of its own.
 - The next publication enqueues a file of the first part only if its key moved,

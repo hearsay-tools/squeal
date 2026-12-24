@@ -60,7 +60,11 @@ struct Refresh {
 
 impl Refresh {
     fn compares(&self) -> bool {
-        self.flight_withdrawals.is_some() || matches!(self.call.command, Command::Confirm { .. })
+        self.flight_withdrawals.is_some()
+            || matches!(
+                self.call.command,
+                Command::Confirm { .. } | Command::Standing
+            )
     }
 }
 
@@ -300,6 +304,7 @@ impl Driver {
             | Command::Evidence
             | Command::Fresh { .. }
             | Command::Confirm { .. }
+            | Command::Standing
                 if self.refresh.is_some() =>
             {
                 Err(io::ErrorKind::WouldBlock.into())
@@ -308,7 +313,8 @@ impl Driver {
             | Command::Refresh(_)
             | Command::Evidence
             | Command::Fresh { .. }
-            | Command::Confirm { .. } => {
+            | Command::Confirm { .. }
+            | Command::Standing => {
                 let view = e.status_view();
                 let c = view.control();
                 // A hook must not restart a remote walk or wait for a dormant
@@ -466,7 +472,11 @@ impl Driver {
         };
         if matches!(
             call.command,
-            Command::Evidence | Command::Fresh { .. } | Command::Confirm { .. } | Command::Inspect
+            Command::Evidence
+                | Command::Fresh { .. }
+                | Command::Confirm { .. }
+                | Command::Standing
+                | Command::Inspect
         ) {
             return Response::Evidence(evidence::capture(
                 &view,

@@ -27,6 +27,9 @@ pub struct Evidence {
     pub revision: i64,
     pub withdrawals: u64,
     pub fresh: bool,
+    /// Compared with the disk, but holds only the files of a first part. Each
+    /// of them is proven. Of the worktree it says nothing, so `fresh` is false.
+    pub part: bool,
     pub ready: bool,
     pub quiet: bool,
     pub refining: bool,
@@ -63,6 +66,7 @@ impl Evidence {
             quiet: false,
             refining: false,
             fresh: false,
+            part: false,
             omitted: None,
             hold_until: None,
             conflict: false,
@@ -250,6 +254,12 @@ impl Handle {
         }
         self.read_evidence(Command::Confirm { pin_idle: true }, deadline)
     }
+    /// Compares what is published now with the disk: the worktree, or a first
+    /// part of it. Refuses at once when neither stands.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn standing(&self, deadline: Instant) -> io::Result<Evidence> {
+        self.read_evidence(Command::Standing, deadline)
+    }
     /// Inspect pending work during discovery or a long flight. Never a current claim.
     pub fn hook_status(&self, deadline: Instant) -> io::Result<Evidence> {
         self.read_evidence(Command::Inspect, deadline)
@@ -328,6 +338,7 @@ pub(super) fn capture(view: &StatusView<'_>, refresh: bool) -> io::Result<Eviden
     let omitted = view.omitted();
     let refining = view.refining();
     let fresh = refresh && c.ready && !c.quiet && !refining && omitted.is_some();
+    let part = refresh && view.part() && !c.quiet;
     // No owned strings until the entire selection fits. No diagnostic copies.
     let mut rows = Vec::with_capacity(c.files);
     for row in view.file_details() {
@@ -344,9 +355,9 @@ pub(super) fn capture(view: &StatusView<'_>, refresh: bool) -> io::Result<Eviden
                 project: f.project.into(),
                 path: f.path.into(),
                 key: f.key.into(),
-                keyed: fresh && row.keyed,
+                keyed: (fresh || part) && row.keyed,
                 grown: row.grown,
-                current: fresh && f.current,
+                current: (fresh || part) && f.current,
                 phase: f.phase,
                 tier: row.tier,
                 owner: row.owner.and_then(|g| g.name.as_str()).map(str::to_owned),
@@ -367,6 +378,7 @@ pub(super) fn capture(view: &StatusView<'_>, refresh: bool) -> io::Result<Eviden
         quiet: c.quiet,
         refining,
         fresh,
+        part,
         omitted,
         hold_until: c.hold_until,
         conflict: c.conflict,

@@ -39,9 +39,10 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   retry it as inspection or history.** One exception, before the projection
   and never after it (032-545): when `Owner::answers` got no reply 1.2 s
   before the deadline of a tool or prompt hook (1.5 s during a listing), that hook reads
-  `Mode::Unanswered(env)`. It tells recorded failures only, labelled as not
-  confirmed. A pass waits for a fresh read, as it may be older than the last
-  edit. A reply that refuses (`WouldBlock`) still refuses the hook.
+  `Mode::Unanswered(&owner)`. It tells recorded failures only, labelled as not
+  confirmed. A pass waits for a proof, as it may be older than the last edit:
+  a fresh read, or the look of `settle` at its own file (below). A reply that
+  refuses (`WouldBlock`) still refuses the hook.
   032-549: where the last comparison with the disk took 0.2 to 0.8 s, a tool
   or prompt hook without an edit takes the publication uncompared, and only
   the guard's comparison after the read proves it. That one is never cut
@@ -144,6 +145,15 @@ and returns it with the guard. Only the tool and prompt news use it.
   for the whole read only when such a claim is there. If anything moved, the
   news goes out at once without all of that (`Report::alone`): no slot of it is
   marked, so it stays owed for a later hook.
+- **Beside a listing** (`Mode::Unanswered`) the read has no evidence, and tells
+  the failures. When it holds back a saved pass, `settle` asks the engine once
+  what stands now, compared with the disk after the read (`Owner::standing`):
+  the worktree, or the files of a first part (032-560). The passes of a file
+  join the message only if the engine calls the file current with these very
+  passes, and the store still has them at that key and revision. No answer 0.3 s
+  before the deadline, or any other error, leaves the failures alone, and the
+  passes stay news. A later withdrawal is told like any change. Such a message
+  is always alone: no look proves the other files, so it says nothing of them.
 - **Silence, a commit, a side line alone, a start and a Stop** keep the proof
   of the whole worktree.
 - **A silent hook whose evidence moved** is not read again. `settle` returns a

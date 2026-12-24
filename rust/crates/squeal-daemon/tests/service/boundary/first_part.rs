@@ -5,6 +5,9 @@
 use super::*;
 use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 
+#[path = "first_part/passes.rs"]
+mod passes;
+
 const NODE: &str = r#"#!/bin/sh
 case "$*" in *runner-host*)
     while [ -e "$0.hold" ]; do /bin/sleep 0.002; done
@@ -75,6 +78,9 @@ impl Repo {
     /// run waits for `end_run`. The hook read the store before the first part,
     /// and the rest is not listed before `list`.
     fn restarted(&mut self, x: &str) {
+        self.restarted_with(x, None);
+    }
+    fn restarted_with(&mut self, x: &str, y: Option<&str>) {
         let f = &self.f;
         let root = &f.settings.root;
         f.service.unregister(root, &self.id, end()).unwrap();
@@ -86,6 +92,9 @@ impl Repo {
             self.beside("done")
         );
         fs::write(root.join("x.test.mjs"), wait + x).unwrap();
+        if let Some(y) = y {
+            fs::write(root.join("y.test.mjs"), y).unwrap();
+        }
         self.id = f.register();
         // The start withdraws every key first.
         wait_for(|| self.keys() == 0);
@@ -93,7 +102,7 @@ impl Repo {
         fs::remove_file(self.beside("hold")).unwrap();
         wait_for(|| self.beside("started").exists());
         self.signal("-STOP");
-        assert_eq!(self.keys(), 1);
+        assert_eq!(self.keys(), 1 + usize::from(y.is_some()));
         // Beside a run a hook does not wait for a listing, and says nothing.
         assert_eq!(self.try_hook().err(), Some(Refusal::Busy));
         self.reads_as_stored();
@@ -165,7 +174,7 @@ impl Repo {
             let fails = f["known"]["fail"].as_i64();
             f["path"] == path.as_str()
                 && f["phase"] == "settled"
-                && fails.is_some_and(|n| (n > 0) == text.ends_with(FAIL))
+                && fails.is_some_and(|n| (n > 0) == text.contains("throw"))
         })
     }
     fn run(&self, name: &str, text: &str) {
@@ -236,6 +245,13 @@ impl Repo {
     fn silent(&self) {
         for _ in 0..2 {
             let reply = self.hook();
+            if let Reply::Answer {
+                answer: Answer::Context(text),
+                ..
+            } = &reply
+            {
+                panic!("told again: {text:?}");
+            }
             assert!(
                 matches!(
                     reply,
