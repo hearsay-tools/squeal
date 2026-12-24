@@ -111,7 +111,8 @@ fn a_hook_in_a_new_clone_at_the_path_starts_its_daemon() {
         .unwrap();
     let input = squeal_json::object! {
         "hook_event_name" => "SessionStart", "source" => "startup",
-        "session_id" => "s", "cwd" => r.root.to_str().unwrap()
+        "session_id" => "s",
+        "cwd" => r.root.to_str().unwrap()
     };
     let input = squeal_json::to_string(&input);
     hook.stdin
