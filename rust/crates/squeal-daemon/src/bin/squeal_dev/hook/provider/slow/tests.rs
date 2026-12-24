@@ -295,6 +295,10 @@ fn unregistered_guarded_and_child_stop_do_not_select_or_launch() {
 
 #[test]
 fn confirmed_absence_calls_only_the_ordinary_pair_even_on_loss() {
+    // It lets the lifetime lock go, and the hook takes it next.
+    if crate::hook::isolation::run_exact(Duration::from_secs(30), |_| {}) {
+        return;
+    }
     let (_tmp, mut f) = fixture();
     let scratch = &f.roots[0].scratch;
     let guard = ServerGuard::acquire(scratch).unwrap();

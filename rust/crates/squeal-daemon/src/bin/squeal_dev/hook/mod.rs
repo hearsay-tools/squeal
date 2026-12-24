@@ -1,6 +1,9 @@
 //! Explicit development-only shell process. No launcher selection or auto-init.
 mod engine;
 mod fixture;
+#[cfg(test)]
+#[path = "../../../../tests/common/isolation.rs"]
+mod isolation;
 mod provider;
 
 use fixture::Fixture;
