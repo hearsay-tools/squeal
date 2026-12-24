@@ -200,18 +200,11 @@ fn imported_python_file_is_learned_before_any_pass() {
     );
     t.write("helper.py", "ok=True\n");
     let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
-    let initial = result(&mut e, 0);
-    assert!(
-        matches!(
-            initial.files[0].decision,
-            Decision::Unstable | Decision::Stale
-        ),
-        "{initial:?}"
-    );
-    assert!(initial.files[0].states.is_empty());
     let pass = result(&mut e, 0);
     assert_eq!(pass.files[0].decision, Decision::Accepted, "{pass:?}");
-    assert_ne!(initial.files[0].key, pass.files[0].key);
+    // The key that was saved is one that names the import (032-566).
+    let file = e.status().files.pop().unwrap();
+    assert!(file.current && file.key == pass.files[0].key, "{file:?}");
     t.write("helper.py", "ok=False\n");
     e.reconcile();
     let fail = result(&mut e, 1);

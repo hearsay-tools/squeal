@@ -118,6 +118,21 @@ impl WorktreeEngine {
         }
         self.submit()
     }
+    /// 032-566. The run is kept under a key it was not selected with, so
+    /// the scheduler has the file in the queue for that key.
+    fn settle_grown(&mut self, accepted: &[(FileId, TestFileRef, String)]) {
+        for (id, file, key) in accepted {
+            let waits = self.scheduler.state(*id).is_some_and(|(work, phase)| {
+                work.key == *key && matches!(phase, Phase::Queued | Phase::Unknown)
+            });
+            if waits && self.inventory.contains(*id) {
+                let work = self.work(&self.inventory, *id, file);
+                if work.key == *key {
+                    self.scheduler.cached(work);
+                }
+            }
+        }
+    }
     pub(super) fn accept_results(&mut self) -> io::Result<()> {
         if let Err(e) = self.reap_finished() {
             self.last_loss = Some(format!("retirement: {e}"));
@@ -145,6 +160,11 @@ impl WorktreeEngine {
             self.last_loss = Some(format!("retiring {}: {e}", f.run));
         }
         let batch = self.outcomes.pending().unwrap();
+        let accepted = batch.files.iter().zip(&f.tier.files);
+        let accepted = accepted.filter(|(file, _)| file.decision == Decision::Accepted);
+        let grown: Vec<_> = accepted
+            .map(|(file, &id)| (id, file.file.clone(), file.key.clone()))
+            .collect();
         self.inventory.record_selection(&f, batch);
         if f.routed {
             self.remote.inputs.lock().unwrap().release(&f.run);
@@ -183,6 +203,7 @@ impl WorktreeEngine {
             });
         self.scheduler.finish(f.tier.id, end, reports);
         self.outcomes.ack(batch.seq)?;
+        self.settle_grown(&grown);
         if let Some((lane, _)) = &self.parked_beside
             && !self.scheduler.has_batch(*lane)
             && let Err(e) = self.close_beside()

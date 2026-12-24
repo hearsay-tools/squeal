@@ -4,12 +4,13 @@ use super::{
     Listing,
     inspect::{Entry, Root},
     path,
+    still::Stamp,
 };
 use crate::{
     paths::{PathId, validate},
     revision::{Content, Ledger, Staged},
 };
-use rustix::fs::{AtFlags, Dir, FileType, statat};
+use rustix::fs::{AtFlags, Dir, FileType, fstat, statat};
 use squeal_keys::{
     digest::hex,
     files::{ABSENT_LISTING, EMPTY_LISTING, names_hash},
@@ -20,7 +21,6 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,
     io,
-    os::unix::fs::MetadataExt,
     path::Path,
 };
 
@@ -31,7 +31,7 @@ pub(super) type Views = BTreeMap<Directory, Option<Read>>;
 pub(super) struct Read {
     names: Option<String>,
     view: ViewRead,
-    identity: Option<Identity>,
+    identity: Option<Stamp>,
 }
 
 impl Read {
@@ -172,23 +172,6 @@ impl Listing {
     }
 }
 
-#[derive(PartialEq, Eq)]
-struct Identity {
-    dev: u64,
-    ino: u64,
-    mtime: (i64, i64),
-    ctime: (i64, i64),
-}
-fn identity(dir: &File) -> io::Result<Identity> {
-    let m = dir.metadata()?;
-    Ok(Identity {
-        dev: m.dev(),
-        ino: m.ino(),
-        mtime: (m.mtime(), m.mtime_nsec()),
-        ctime: (m.ctime(), m.ctime_nsec()),
-    })
-}
-
 type Entries = Vec<(Vec<u8>, FileType)>;
 
 /// The view and the sorted entries behind it. An unreadable directory is one
@@ -218,7 +201,7 @@ fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
             return Ok((read, vec![]));
         }
     };
-    let before = identity(&dir)?;
+    let before = Stamp::of(&fstat(&dir)?);
     let mut entries = Vec::new();
     for item in Dir::read_from(&dir)? {
         let item = item?;
@@ -239,7 +222,7 @@ fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
     }
     // Reopen from the root as well: the original fd may be a moved directory.
     let after = match root.inspect(rel)? {
-        Entry::Directory(fd) => Some(identity(&File::from(fd))?),
+        Entry::Directory(fd) => Some(Stamp::of(&fstat(&fd)?)),
         _ => None,
     };
     if after.as_ref() != Some(&before) {

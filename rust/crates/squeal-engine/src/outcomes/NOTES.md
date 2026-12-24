@@ -37,8 +37,8 @@ and scheduler run numbers are local. Never replace just the ledger.
    (environment, install, policy, listings) and ownership of the selection.
    Return `None` for a gone, superseded or unproved selection. A different
    or missing key gives `Stale`. Feed growth in `observed` and
-   `environmentObserved` back to keying for another run. A new read outside
-   the selected inputs, a rewrite, a directory observation without a listing
+   `environmentObserved` back to keying first: see "A run that read more".
+   Another new read outside the selected inputs, a rewrite, a directory observation without a listing
    barrier or runner withholding gives `Unstable`, never a current result.
    The engine here checks every selected input's `moved_at` against the
    selection epoch and stages one additional disk pass over the union of
@@ -95,6 +95,33 @@ From `rust/`: `SQUEAL_NODE=$(command -v node) cargo test --locked -j 2
 -p squeal-engine --test outcomes -- --include-ignored` includes a real
 node:test failure from the checked-in host. The ordinary tests use scratch
 files, the real ledger and ordered reports with deterministic times.
+
+## A run that read more (032-566)
+
+A first run in a fresh clone nearly always reads more than its key names,
+mostly names that are absent. Keying learns them before the run is judged, so
+`Current` can hold a key that names them all. The run is then judged at that
+newer key and kept under it (`FileOutcome.key`), with no second run, if:
+
+- everything the selected key names is unmoved, as for every run;
+- the newer key names all of that and more, and says the same beside its files
+  (`Frame`: environment, installed packages, runtime files). An input of the
+  runner's own start is part of the environment, so it needs another run;
+- nothing the run read more has moved since before the launch: the ledger knew
+  its content by then, or its name was absent then and is absent now;
+- the last look at the disk covers these paths too.
+
+The ledger never knew an absent name nobody had asked for, and a later look
+cannot tell that a file came and went. The directory it is missing in can:
+its times and inode are as they were when the run was launched
+(`listing::Still`). Times in whole seconds prove nothing.
+
+Any doubt means `Stale` or `Unstable` and another run, as before. That is so
+for a file git ignores, an edit during the run, also one that is taken back, a
+file that appears after the look (001 wave 12d, B1), and an absent name read on
+a remote machine or by node:test, for which nobody looks at the launch. The
+scheduler has the file in its queue for the newer key; `settle_grown` takes it
+out.
 
 ## Local directory evidence (032-51 integration)
 

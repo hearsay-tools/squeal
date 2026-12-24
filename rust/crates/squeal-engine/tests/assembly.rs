@@ -266,6 +266,8 @@ mod first_part;
 mod globs;
 #[path = "assembly/groups.rs"]
 mod groups;
+#[path = "assembly/grown.rs"]
+mod grown;
 #[path = "assembly/ignored_seed.rs"]
 mod ignored_seed;
 #[path = "assembly/lanes.rs"]

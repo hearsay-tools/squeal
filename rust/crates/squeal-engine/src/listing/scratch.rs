@@ -2,7 +2,7 @@
 //! in the worktree at launch, or may have, never is: only the disk, read as the
 //! run starts, proves the opposite. See "The run's own scratch" in NOTES.md
 //! for what this does not prove.
-use super::{Listing, git, inspect::Entry, inspect::Root, path};
+use super::{Listing, Still, git, inspect::Entry, inspect::Root, path};
 use crate::{paths::validate, revision::Ledger};
 use rustix::fs::{self, Dir, FileType, Mode};
 use squeal_json::Value;
@@ -49,6 +49,7 @@ pub(crate) struct Launch {
     read: Vec<(PathBuf, Vec<u8>)>,
     /// Names an overlapping run says it wrote.
     shared: BTreeSet<PathBuf>,
+    still: Still,
 }
 
 /// Bounds of one launch: entries of one directory, entries in all, and depth.
@@ -66,11 +67,13 @@ struct Walk<'a> {
     opaque: &'a BTreeSet<PathBuf>,
     left: usize,
     read: Vec<(PathBuf, Vec<u8>)>,
+    still: Still,
 }
 
 impl Walk<'_> {
     /// Descend by open parent, never by name, so no link can redirect it.
     fn read(&mut self, rel: PathBuf, dir: OwnedFd, depth: usize) -> io::Result<()> {
+        self.still.note(&rel, &dir)?;
         let mut dir = Dir::new(dir)?;
         let mut names = vec![];
         let mut below = vec![];
@@ -113,6 +116,11 @@ impl Walk<'_> {
 }
 
 impl Launch {
+    /// The directories, without what was in them. Leaves none here.
+    pub fn take_still(&mut self) -> Still {
+        std::mem::take(&mut self.still)
+    }
+
     /// The run overlapped another that says it wrote `scratch`.
     pub fn share(&mut self, scratch: &Scratch) {
         let names = scratch.files.values().flat_map(HashMap::keys);
@@ -220,14 +228,16 @@ impl Listing {
             opaque: &names.opaque,
             left: total,
             read: vec![],
+            still: Still::new(&self.repo.root),
         };
         walk.read(PathBuf::new(), root.fd.try_clone()?, 0)?;
-        let read = walk.read;
+        let Walk { read, still, .. } = walk;
         root.verify(&self.repo.root)?;
         Ok(Some(Launch {
             names,
             read,
             shared: BTreeSet::new(),
+            still,
         }))
     }
 

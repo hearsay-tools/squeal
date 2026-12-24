@@ -2,10 +2,12 @@
 mod git;
 mod inspect;
 mod scratch;
+mod still;
 mod subscription;
 mod trees;
 mod views;
 pub(crate) use scratch::{Launch, Scratch, gone};
+pub(crate) use still::Still;
 use subscription::Synced;
 
 use crate::{

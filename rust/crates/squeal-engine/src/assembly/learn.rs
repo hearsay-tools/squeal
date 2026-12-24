@@ -1,6 +1,6 @@
 //! Validate local ownership before merging observations into the next selection.
 use super::*;
-use crate::listing::Scratch;
+use crate::listing::{Launch, Scratch};
 
 /// The row as evidence of inputs: without the paths that are the run's own.
 fn without(row: &Value, scratch: &Scratch) -> Value {
@@ -213,7 +213,8 @@ impl WorktreeEngine {
             self.stands = None; // an input of every file, not only of this run's
         }
         f.learned = Some(learned);
-        self.outcomes.own_scratch(f.sequence, scratch);
+        let still = f.launch.as_mut().map(Launch::take_still);
+        self.outcomes.own_scratch(f.sequence, scratch, still);
         if growth.any() && self.state == State::Ready {
             self.regrow();
         }

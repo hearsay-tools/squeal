@@ -172,9 +172,13 @@ it('a',()=>{readFileSync('data.txt')});",
     let before = row(&e);
     let file = std::slice::from_ref(&before.file);
     e.request_forced(file, 10000).unwrap();
-    // The selected key never held data.txt, so it cannot carry the result.
-    assert_ne!(result(&mut e, 0).files[0].decision, Decision::Accepted);
-    assert_ne!(row(&e).key, before.key);
+    // The selected key never held data.txt. The next one does, and nothing
+    // moved since the launch, so that one carries the result (032-566).
+    let batch = result(&mut e, 0);
+    assert_eq!(batch.files[0].decision, Decision::Accepted);
+    assert_ne!(batch.files[0].key, before.key);
+    assert_eq!(batch.files[0].key, row(&e).key);
+    assert!(row(&e).current);
     assert_eq!(calls(&t), ["a.test.mjs"]);
     assert_eq!(fs::read(&lists).unwrap(), b"");
     e.request_forced(file, 10000).unwrap();

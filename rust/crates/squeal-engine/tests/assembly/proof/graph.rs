@@ -226,7 +226,7 @@ fn dynamic(source: &str) {
             .any(|p| p == "hidden.py")
     );
     assert_incomplete(&e, &reason);
-    let observed = python_kit::learned(&mut e);
+    let observed = python_kit::learned(&mut e, false);
     assert_incomplete(&e, &reason);
     python_kit::assert_raw(&mut e, source, "pass");
     let key = e.status().files[0].key.clone();
@@ -271,13 +271,13 @@ def test_sample():
             .iter()
             .any(|p| p == "dep.py")
     );
-    let observed = python_kit::learned(&mut e);
+    let observed = python_kit::learned(&mut e, true);
     let run = e.take_kit_run().unwrap();
     assert_eq!(run.learned.as_ref(), Some(&observed));
     let file = &run.committed.files[0].file;
     assert_eq!(file.path, "test_sample.py");
     assert!(run.file(file).unwrap().direct.contains(&"dep.py"));
-    assert_pass(&mut e);
+    assert!(e.status().files[0].current);
     let key = e.status().files[0].key.clone();
     e.shutdown().unwrap();
     let mut e = python_kit::restart(&t, observed);

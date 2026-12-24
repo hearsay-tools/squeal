@@ -154,6 +154,7 @@ impl Inputs<'_> {
         let mut segments = vec![];
         let mut closure = Vec::with_capacity(file.paths.len());
         let mut listings = vec![];
+        let mut whole = !file.partial;
         for (name, hash) in &project.environment.descriptor.files {
             if name.ends_with('/') {
                 listings.push((
@@ -175,7 +176,7 @@ impl Inputs<'_> {
                 ClosurePath::File(id) => {
                     inputs.insert(id);
                 }
-                ClosurePath::Git => (),
+                ClosurePath::Git => whole = false,
             }
             closure.push(entry);
         }
@@ -238,6 +239,7 @@ impl Inputs<'_> {
             imports,
             pack: Default::default(),
             view,
+            whole,
             globs: file.closure.globs.is_some(),
             unmade,
             declared: file
