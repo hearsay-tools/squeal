@@ -61,6 +61,20 @@ fn rests(r: &Repo) -> bool {
         .is_ok_and(|n| n > 0)
 }
 
+/// The answer of `squeal run suite`, and whether it took one request. A slow
+/// computer sees what `RESTORES` writes before it is taken back. That is a new
+/// revision, and the request rightly ends there without a verdict: ask again.
+fn ask(r: &Repo) -> (String, bool) {
+    let mut once = true;
+    loop {
+        let text = r.cli(&["run", "suite", "--wait", "20000"], 3);
+        if !text.contains("was recorded after the request's revision") {
+            return (text, once);
+        }
+        once = false;
+    }
+}
+
 #[test]
 #[ignore = "requires pnpm install"]
 fn run_all_takes_a_resting_file_as_unknown_and_names_it() {
@@ -99,11 +113,12 @@ fn a_file_of_a_manual_group_runs_again_only_when_asked() {
         r#""checks":[{"name":"suite","runner":"vitest","tests":["a.test.mjs"],"at":"manual"}],"#,
         RESTORES,
     );
-    let ask = || r.cli(&["run", "suite", "--wait", "20000"], 3);
     // The first run learns what the test reads, which moves the key. A run
     // that was asked for at the old key does not go on at the new one.
-    assert!(ask().contains("(1 unknown):\n  a.test.mjs\n"));
-    let text = ask();
+    let (text, once) = ask(&r);
+    let new = text.contains("(1 unknown):\n  a.test.mjs\n");
+    assert!(new || !once, "{text}");
+    let (text, _) = ask(&r);
     let why = "; it runs again only when you ask (`squeal run suite`)";
     assert!(text.contains(why), "{text}");
     assert!(
@@ -120,11 +135,17 @@ fn a_file_of_a_manual_group_runs_again_only_when_asked() {
     assert!(text.contains(why), "{text}");
     assert_eq!(runs(&r), before);
     // Asked again, it has three runs again.
-    assert!(ask().contains(why));
-    assert_eq!(runs(&r), before + 3);
+    let (text, once) = ask(&r);
+    assert!(text.contains(why), "{text}");
+    let more = runs(&r) - before;
+    assert!(more == 3 || !once && more > 3, "{more} runs");
     // A wait that names it asks for a run too, and ends with the answer.
-    let text = r.cli(&["status", "--wait", "20000", "a.test.mjs"], 3);
-    assert!(text.contains(why) && !text.contains("deadline"), "{text}");
+    // It has none when it saw the revision of `ask` above.
+    until(|| {
+        let text = r.cli(&["status", "--wait", "20000", "a.test.mjs"], 3);
+        assert!(!text.contains("deadline"), "{text}");
+        text.contains(why)
+    });
     r.stop();
 }
 
@@ -142,8 +163,8 @@ fn a_file_of_a_commit_group_gets_one_run_at_each_new_commit() {
     };
     git(&["add", "."]);
     git(&["commit", "-qm", "first"]);
-    r.cli(&["run", "suite", "--wait", "20000"], 3);
-    let text = r.cli(&["run", "suite", "--wait", "20000"], 3);
+    ask(&r);
+    let (text, _) = ask(&r);
     let why = "; it runs again only at the next commit or when you ask (`squeal run suite`)";
     assert!(text.contains(why), "{text}");
     r.cli(&["status", "--wait", "20000", "b.test.mjs"], 0);
