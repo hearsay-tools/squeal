@@ -245,3 +245,31 @@ fn a_busy_successor_is_asked_again_and_never_taken_for_none() {
         }
     }
 }
+
+/// 032-596: both starts clear the same stop mark. One waits for the other, and
+/// a stop after them still wins.
+#[test]
+fn two_starts_after_a_stop_get_one_daemon() {
+    let r = Repo::new();
+    r.run(&["start"], 0);
+    for _ in 0..12 {
+        r.run(&["stop"], 0);
+        assert!(r.mark().exists());
+        let starts = [(); 2].map(|()| {
+            let mut start = r.cli();
+            start.arg("start").stdout(Stdio::piped());
+            start.stderr(Stdio::piped()).spawn().unwrap()
+        });
+        let outs = starts.map(|start| start.wait_with_output().unwrap());
+        assert!(outs.iter().all(|out| out.status.success()), "{outs:?}");
+        assert!(!r.mark().exists());
+        let end = Instant::now() + Duration::from_secs(5);
+        let (s, owner) = (r.layout().unwrap(), super::busy_store::owner(&r).unwrap());
+        let stats = socket::call(&s, &owner, &Request::Stats, end)
+            .unwrap()
+            .unwrap();
+        assert_eq!(stats["roots"].as_array().unwrap().len(), 1, "{stats:?}");
+    }
+    r.run(&["stop"], 0);
+    assert!(r.mark().exists() && super::busy_store::owner(&r).is_none());
+}
