@@ -5872,6 +5872,9 @@ Done when: the cause is shown with the hook's output and the refusal it met, the
 
 ## 609. Two ways to a wrong pass that every beta has
 
-Found by @6524.34 while building row 598 (2026-12-24), without that change: (1) a test that calls `import()` with a computed name, when a file of that name appears later; (2) a new `__mocks__` file for a package. In both the old pass stays although the test would now read the new file. Whether the stable has them too is open.
+Found by @6524.34 while building row 598 (2026-12-24), without that change: (1) a test that calls `import()` with a computed name, when a file of that name appears later; (2) a new `__mocks__` file for a package. In both the old pass stays although the test would now read the new file. The stable 0.1.812 has both too (@6524.34, 2026-12-24: 8 runs, stable and Rust, one worktree and a second one, each once, all the same), so this is no regression of the Rust version and does not go before row 598. One worktree is enough: the test passes, the new file appears, `vitest run` exits 1 and `squeal status --wait 20000 value.test.ts` exits 0 with "no known failures".
+
+- Computed name: the test expects `import(name)` to reject, with `name` joined from parts when it runs; then `src/value.ts` appears.
+- Package mock: the test calls `vi.mock("vite")` and there is no mock file; then `__mocks__/vite.ts` appears at the root and Vitest uses it.
 
 Done when: for both, a red test on the current beta, the stable's behaviour written down, and either the result becomes old when the file appears or the limit is in the notes with the reason.
