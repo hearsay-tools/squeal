@@ -66,20 +66,19 @@ export const NODE_TEST_FORGOTTEN: readonly Case[] = [
 export const VITEST_FORGOTTEN: readonly Case[] = [
   {
     kind: "adapter:vitest",
-    name: "observed tests that forget to await an open and a mkdtemp that fail",
-    why: "032-590, stands for a raise of RECORDER_VERSION, which Vitest's and Jest's observed keys hold, and of VITEST_ADAPTER_VERSION, since `squeal ci record` watches these calls without `observe.runtimeInputs` too: the last release stored two passes, the candidate stores the error Vitest reports on each file by itself",
+    name: "an observed test that forgets to await an open that fails",
+    why: "032-590, stands for a raise of RECORDER_VERSION, which Vitest's and Jest's observed keys hold, and of VITEST_ADAPTER_VERSION, since `squeal ci record` watches these calls without `observe.runtimeInputs` too: the last release stored a pass, the candidate stores the error Vitest reports on the file by itself; not a mkdtemp, whose error names random letters and so differs from itself",
     input: {
       observe: true,
       files: {
         "package.json": PACKAGE,
         "vitest.config.ts": 'export default { test: { include: ["*.test.ts"] } };\n',
         "open.test.ts": forgotten("vitest", "open"),
-        "mkdtemp.test.ts": forgotten("vitest", "mkdtemp"),
         "held.test.ts": HELD,
       },
       runs: [
         {
-          files: ["open", "mkdtemp", "held"].map((name) => ({
+          files: ["open", "held"].map((name) => ({
             project: "",
             path: `${name}.test.ts`,
           })),
