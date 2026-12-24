@@ -5761,3 +5761,13 @@ Seen in the `wt-3` benchmark cell, 2026-12-24 (@6524.34): the first result of a 
 The cause of the test `contender_cannot_follow_a_prompt_or_reopened_generation` that fails now and then (15 of 290 alone on beta.58), found by @6524.26, 2026-12-24, with a trace of 100 runs: 14 failed, and exactly 14 took this path. The session is idle and its waiter is parked. Its first tool hook reads the results and has nothing to tell; the engine publishes between that read and the hook's write; the write is refused, rightly for the results, but the same write also says that the agent works again. So the session stays idle for Squeal until the next tool hook that meets no publication. Older than row 551.
 
 What a user can see, from the code: only when an agent works again without a prompt and without a wake by Squeal, for example after another plugin blocked its stop. The old waiter can then interrupt it with a failure that its next tool call would have told, and at a new stop the old waiter can stay in place of the new one and end earlier. No failure is lost or told twice. Repair, approved: after such a refusal, write only the turn, the contact and the cleared leaving mark, compared with the exact ended turn; no result is marked as told.
+
+Built by @6524.26 as `7ba47963e6` on `cez/60735288-contender`, on top of row 540: after such a refusal, and only when the hook was to begin a turn, it writes just the turn, the contact and the cleared leaving mark. The contender test passes 200 of 200, before 24 of 290 failed. The quick path of row 577 does not have the loss; its fall back to the old read has it. Row 599 goes out before row 577.
+
+## 600. A typical edit in a large repository has its result later than in the stable
+
+Found in the benchmark of beta.46, 2026-12-24, cell `size-l`: one worktree, 2,000 test files, edit to verdict 3.8 s, stable code 2.5 s. With 500 files Rust is faster, 1.6 against 2.1 s, so the difference grows with the number of files. Beta.7 was 74% slower, beta.46 54%. Not measured since; rows 577 and 591 may already change it.
+
+Find the cause first: where the time goes between the edit and the saved result, step by step, on both sides, with 500 and 2,000 files.
+
+Done when: the typical edit in `size-l` is no slower than the stable's of the same day, with no wrong result.
