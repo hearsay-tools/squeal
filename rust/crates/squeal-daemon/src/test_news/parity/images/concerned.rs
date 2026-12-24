@@ -253,3 +253,72 @@ fn the_concerned_files_plan_as_the_whole_store() {
     assert_eq!(doubts, 0);
     assert!(files * 2 < whole);
 }
+
+/// A bed starts with one pass, the newest birth of all, that its session was
+/// told at the start.
+#[test]
+fn a_pass_is_news_only_after_the_mark_that_told_it() {
+    let bed = Bed::new();
+    let pin = &bed.pins[0];
+    let ask = || {
+        writer::snapshot(&bed.s, Main, |tx| {
+            let newest = "SELECT max(id) FROM state_born WHERE worktree_id='w'";
+            let newest: i64 = tx.query_row(newest, [], |r| r.get(0))?;
+            let files = concerned::files(tx, pin, true)?.unwrap();
+            Ok((newest - pin.told_up_to(tx)?.unwrap(), files.len()))
+        })
+        .unwrap()
+    };
+    assert_eq!(ask(), (0, 0));
+    bed.submit("w", |tx| {
+        tx.execute("UPDATE state_born SET id=id+1 WHERE worktree_id='w'", [])?;
+        Ok(Effect::Unknown)
+    });
+    assert_eq!(ask(), (1, 1));
+}
+
+/// Such a mark, as a replaced store leaves it, would call the next results told
+/// that nobody has heard of.
+#[test]
+fn a_mark_past_the_newest_birth_is_no_mark() {
+    let bed = Bed::new();
+    let pin = &bed.pins[0];
+    let ask = || writer::snapshot(&bed.s, Main, |tx| pin.told_up_to(tx)).unwrap();
+    assert!(ask().is_some());
+    bed.submit("w", |tx| {
+        let sql = "UPDATE sqlite_sequence SET seq=seq-1 WHERE name='state_born'";
+        tx.execute(sql, [])?;
+        Ok(Effect::Unknown)
+    });
+    assert_eq!(ask(), None);
+}
+
+/// The store also gives every write of a result or a key a new mark, which the
+/// guard compares (`states-marker`).
+#[test]
+fn a_guard_of_a_part_holds_until_what_it_counts_of_the_others_changes() {
+    for (sql, holds) in [
+        ("INSERT INTO meta VALUES('else','1')", true),
+        ("UPDATE known_states SET validity='current'", false),
+        ("UPDATE known_states SET pending_phase='queued'", false),
+        ("UPDATE test_file_keys SET pending='queued'", false),
+        ("UPDATE test_file_keys SET key='B'", false),
+    ] {
+        let bed = Bed::new();
+        let pin = &bed.pins[0];
+        let guard = writer::snapshot(&bed.s, Main, |tx| {
+            assert!(concerned::files(tx, pin, false)?.unwrap().is_empty());
+            Ok(cache::told(tx, pin, 2, None, false)?.guard)
+        });
+        let guard = guard.unwrap();
+        bed.submit("w", move |tx| {
+            assert_ne!(tx.execute(sql, [])?, 0);
+            Ok(Effect::Unknown)
+        });
+        let now = writer::snapshot(&bed.s, Main, |tx| {
+            assert!(!guard.unchanged(tx));
+            guard.revalidate(tx)
+        });
+        assert_eq!(now.unwrap(), holds, "{sql}");
+    }
+}
