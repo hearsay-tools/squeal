@@ -3,6 +3,7 @@ mod complete;
 mod config;
 mod confirm;
 mod drive;
+mod earlier;
 mod edit;
 mod executable;
 mod first_look;
@@ -179,6 +180,7 @@ pub struct WorktreeEngine {
     cache: scan::Cache,
     invalidations: Vec<InvalidatedPath>,
     changed: HashSet<PathId>,
+    earlier: earlier::Earlier,
     affected: HashSet<FileId>,
     // The front flight owns any pending result write. Another may finish
     // while it waits, but can move to the front only after that exact ack.
@@ -298,6 +300,7 @@ impl WorktreeEngine {
             cache: scan::Cache::default(),
             invalidations: vec![],
             changed: HashSet::new(),
+            earlier: Default::default(),
             affected: HashSet::new(),
             flights: vec![],
             parked_beside: None,
