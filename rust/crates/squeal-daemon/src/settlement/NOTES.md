@@ -165,7 +165,9 @@ not the service, process, suspension or full event sequence.
 - A writer in flight excludes new submissions for that consumer. Cancellation
   still works. A checked-out claim or defer losing to a write ends with Busy.
   No gate held during ticket waits. A write that has not begun at the
-  deadline is withdrawn: `Expired`, nothing stored, the slot is free. After it has
+  deadline is withdrawn: `Expired`, nothing stored, the slot is free. For a vote
+  that is the deadline of the call, not of the report: the service gives the
+  write 5 s from the vote's arrival (032-569). After it has
   begun, a lost completion or none for 30 s means `Ambiguous`, not cancellation. The slot stays quarantined
   even past expiry. Under lifecycle exclusion revoke the pin, drain **outside
   locks**, reread durable state before enrollment. For retirement use `retire`

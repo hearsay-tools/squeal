@@ -74,6 +74,7 @@ impl Step<'_> {
         let (prepared, wait) = self.present(ctx, c, &display, saved)?;
         let answer = self.answer(prepared.text, wait);
         let generation = c.generation().clone();
+        time_to_vote(ctx)?;
         lease.offer(ctx, prepared.bundle, |report| match prior {
             Some(prior) => Reply::Renewed {
                 prior,

@@ -22,6 +22,10 @@ use std::time::{Duration, Instant};
 pub(crate) use step::Parked;
 pub(in crate::service) use step::*;
 
+/// How long a vote may wait for the store after its hook has ended. It waited
+/// up to 1.3 s beside a long write (032-569).
+const VOTE_STORED: Duration = Duration::from_secs(5);
+
 fn pin<'a>(ctx: &'a Live<'_>) -> Result<&'a receipts::Pin> {
     Ok(&ctx.pins.as_ref().ok_or(Refusal::Conflict)?.1)
 }
@@ -48,6 +52,8 @@ pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply
             };
             checked(&reply)?;
             ctx.recheck()?;
+            // The message is out. Without its vote it would be told again.
+            ctx.deadline = ctx.deadline.max(Instant::now() + VOTE_STORED);
             let result = ctx
                 .book
                 .verdict(pin(ctx)?, report, *accepted, now()?, ctx.deadline)?;

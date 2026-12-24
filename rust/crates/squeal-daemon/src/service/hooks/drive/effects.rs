@@ -126,6 +126,19 @@ pub(super) fn report_by(ctx: &Live<'_>) -> Instant {
     ctx.deadline.min(Instant::now() + Duration::from_secs(5))
 }
 
+/// Kept for the host's output and the way of the vote to the daemon. Of 1,457
+/// votes the slowest came 178 ms after it was sent, beside a busy store.
+const VOTE_SENT: Duration = Duration::from_millis(200);
+
+/// For news that a next hook can tell: a message without its vote is told
+/// again, and a fix after it is not (032-569). Not for a Stop or a refusal.
+pub(super) fn time_to_vote(ctx: &Live<'_>) -> Result<()> {
+    if ctx.deadline.saturating_duration_since(Instant::now()) < VOTE_SENT {
+        return Err(Refusal::Unavailable);
+    }
+    Ok(())
+}
+
 pub(in crate::service) fn reserve<'a>(ctx: &Live<'a>) -> Result<Lease<'a>> {
     ctx.recheck()?;
     let lease = ctx
