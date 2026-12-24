@@ -37,7 +37,8 @@ pub(in crate::assembly) struct Routed {
     pub identity: Identity,
     pub pid: Arc<AtomicI64>,
     pub events: mpsc::Receiver<Event>,
-    /// Of `Host::omitted`, with -1 for None.
+    /// Of `Host::omitted`, with -1 for None. It belongs to the last list:
+    /// whichever host answered `testFiles` sets it, and no other call.
     pub omitted: Arc<AtomicI64>,
     pub native: Option<Arc<Native>>,
     evidence: Arc<Dispatches>,
@@ -77,6 +78,7 @@ impl Routed {
             close: reg.close_timeout,
             events: send.clone(),
             omitted: omitted.clone(),
+            left_out: AtomicI64::default(),
             widths: widths.clone(),
         });
         let runner = *REMOTE_RUNNERS
@@ -91,6 +93,10 @@ impl Routed {
         );
         spec.event = Arc::new(move |event| {
             let _ = send.send(event.clone());
+        });
+        let there = omitted.clone();
+        spec.listed = Arc::new(move |values| {
+            there.store(local::left_out(values), Ordering::Release);
         });
         let pass = if kind == HostRunner::Vitest {
             let template = spec.clone();

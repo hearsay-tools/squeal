@@ -96,7 +96,7 @@ fn the_setting_comes_and_goes_under_a_running_engine() {
     e.shutdown().unwrap();
 }
 
-/// The runner behind a remote lane, which carries the reasons by itself.
+/// The local runner behind a remote lane, which carries the reasons by itself.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_remote_lane_lists_the_others_too() {
@@ -133,5 +133,61 @@ process.argv[1]='REAL';await import('REAL');"#;
         e.status().problem.as_deref(),
         Some("host omitted test files")
     );
+    e.shutdown().unwrap();
+}
+
+/// 032-587. Three files without `b`, all of them listed by the real guest.
+/// `a` runs here, `c` there: neither run may change what the list said.
+fn there(name: &str, frames: &str) -> (Scratch, WorktreeEngine) {
+    let config = WITHOUT_B.strip_suffix('}').unwrap();
+    let config = format!(r#"{config},"remote":{{"alwaysLocal":["a.test.mjs"]}}}}"#);
+    let t = two(name, &config);
+    t.write("c.test.mjs", "import {it} from 'vitest';it('c',()=>{});");
+    if !frames.is_empty() {
+        fs::write(t.0.join("frames.sed"), frames).unwrap();
+    }
+    let e = remote::loopback(&t, "vitest", "remote");
+    (t, e)
+}
+/// The problem that the first list ends in. No file got a result.
+fn refused(e: &mut WorktreeEngine) -> String {
+    until(|| {
+        assert!(pump(e, 0).is_none());
+        assert!(!e.status().ready, "{:?}", listed(e));
+        e.status().problem.is_some()
+    });
+    e.status().problem.unwrap()
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_list_of_the_guest_names_what_the_setting_leaves_out() {
+    let (t, mut e) = there("guest", "");
+    assert_eq!(rest(&mut e), ["a.test.mjs", "c.test.mjs"]);
+    assert_eq!(e.status_view().omitted(), Some(1));
+    // The next edit runs `a` on the local runner, which has listed nothing.
+    t.write("a.test.mjs", "import {it} from 'vitest';it('d',()=>{});");
+    e.reconcile();
+    assert_eq!(rest(&mut e), ["a.test.mjs"]);
+    assert_eq!(e.status_view().omitted(), Some(1));
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_list_of_the_guest_without_a_file_for_no_reason_is_refused() {
+    let gone = r#"s/,{"project":"","path":"c\.test\.mjs"}//
+s/"omittedTestFiles":1/"omittedTestFiles":2/"#;
+    let (_t, mut e) = there("guest-gone", gone);
+    assert_eq!(refused(&mut e), "host omitted test files");
+    e.shutdown().unwrap();
+}
+
+/// A guest that counts what it left out, but says no reason.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_list_of_the_guest_without_reasons_is_refused() {
+    let (_t, mut e) = there("guest-silent", r#"s/"leftOut":{[^}]*},//"#);
+    assert_eq!(refused(&mut e), "host omitted test files");
     e.shutdown().unwrap();
 }

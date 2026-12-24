@@ -63,6 +63,7 @@ fn routed_remote_planning_runs_the_bundle_in_an_isolated_tree() {
 #[path = "remote/routing.rs"]
 mod routing;
 
+/// A `frames.sed` beside the repository edits what the real guest host sends.
 pub(super) fn loopback(t: &Scratch, runner: &str, planning: &str) -> WorktreeEngine {
     use std::{io::Write, process::Stdio};
     let ssh = t.0.join("ssh");
@@ -85,7 +86,8 @@ export HOME
 mkdir -p "$HOME"
 cd "$HOME"
 for cmd; do :; done
-exec sh -c "$cmd"
+[ -f "$HOME/../frames.sed" ] || exec sh -c "$cmd"
+sh -c "$cmd" | LC_ALL=C sed -u -f "$HOME/../frames.sed"
 "##,
         )
         .unwrap();

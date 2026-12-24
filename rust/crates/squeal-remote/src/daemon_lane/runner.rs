@@ -10,6 +10,7 @@ pub struct LaneSpec {
     pub options: Value,
     pub policy: Arc<dyn Fn() -> Value + Send + Sync>,
     pub event: connect::EventHook,
+    pub listed: crate::lane::Listed,
     pub before_force: connect::BeforeForceHook,
 }
 impl LaneSpec {
@@ -29,6 +30,7 @@ impl LaneSpec {
             tiers: None,
             per_pass: false,
             event: Arc::new(|_| {}),
+            listed: Arc::new(|_| {}),
             before_force: Arc::new(|_, _, done| done()),
         }
     }
@@ -119,6 +121,7 @@ impl Pool {
         l.here = spec.here();
         l.policy = self.o.policy.clone();
         l.host_policy = Some(spec.policy.clone());
+        l.listed = spec.listed.clone();
         l.share = Some(self.share.clone());
         l.slot = self.slot.clone();
         l.hooks = self.o.hooks.clone();
