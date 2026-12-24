@@ -127,6 +127,18 @@ impl Keying {
         self.live = Arc::new(());
     }
 
+    /// Whether a key step now would make `index` again. The caller has just
+    /// compared the ledger with the disk.
+    pub(crate) fn stands(
+        &self,
+        index: &Index,
+        ledger: &Ledger,
+        listing: &Listing,
+        read: &Observation<'_>,
+    ) -> io::Result<bool> {
+        Ok(self.selection.stands(listing)? && index.stands(ledger, listing.root(), read)?)
+    }
+
     /// None means register then run a full Listing pass and await its acknowledgement.
     /// Do not keep using the previous index on either None or error.
     pub fn refresh(
