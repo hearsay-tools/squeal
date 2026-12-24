@@ -1,7 +1,8 @@
 //! Engine observations kept out of the offline fixture shared with daemon_service.
 use super::*;
 
-pub(super) fn learned(e: &mut WorktreeEngine) -> squeal_json::Value {
+/// What a first run taught, `kept` under the key that names it or not.
+pub(super) fn learned(e: &mut WorktreeEngine, kept: bool) -> squeal_json::Value {
     let mut observation = None;
     until(|| {
         e.step(0, 1000).unwrap();
@@ -11,14 +12,9 @@ pub(super) fn learned(e: &mut WorktreeEngine) -> squeal_json::Value {
         };
         if let Write::Results(batch) = write {
             assert_eq!(batch.end, End::Completed, "{batch:?}");
-            assert!(
-                matches!(
-                    batch.files[0].decision,
-                    Decision::Unstable | Decision::Stale
-                ),
-                "{batch:?}"
-            );
-            assert!(batch.files[0].states.is_empty());
+            let accepted = batch.files[0].decision == Decision::Accepted;
+            assert_eq!(accepted, kept, "{batch:?}");
+            assert_eq!(batch.files[0].states.is_empty(), !kept);
             let raw = e.pending_kit_report().unwrap();
             assert_eq!(raw["end"], "completed");
             let learned = e.learned().unwrap();

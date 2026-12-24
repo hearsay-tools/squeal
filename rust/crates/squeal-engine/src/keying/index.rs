@@ -1,7 +1,7 @@
 use super::{Directory, Id, directory, invalid, path};
 use crate::{
     listing::Pass,
-    outcomes::{Current, Selection},
+    outcomes::{Current, Frame, Selection},
     paths::PathId,
     revision::{Ledger, Staged},
 };
@@ -90,6 +90,8 @@ pub struct FileKey {
     pub pack: Pack,
     pub view: Option<String>,
     pub(crate) globs: bool,
+    /// `inputs` and `listings` name all that the walk found.
+    pub(crate) whole: bool,
     pub unmade: Vec<PathId>,
     pub(crate) declared: Vec<PathId>,
     pub(crate) created: Vec<PathId>,
@@ -231,6 +233,7 @@ impl Index {
         (self.live.upgrade().is_some() && ledger.epoch() == self.epoch).then(|| {
             Selection::new(file.clone(), &key.key, key.inputs.clone())
                 .with_listings(self.epoch, key)
+                .framed(self.frame(file, key))
         })
     }
     pub(crate) fn rows(&self) -> &[(Id, FileKey)] {
@@ -254,14 +257,28 @@ impl Index {
         machine: &str,
     ) -> Option<Current> {
         let key = self.get(ledger, file)?;
-        (self.live.upgrade().is_some() && ledger.epoch() == self.epoch)
-            .then(|| Current::verified_remote(&key.key, machine).with_listings(self.epoch, key))
+        (self.live.upgrade().is_some() && ledger.epoch() == self.epoch).then(|| {
+            Current::verified_remote(&key.key, machine)
+                .with_listings(self.epoch, key)
+                .framed(self.frame(file, key), &key.inputs)
+        })
     }
     /// Only call on a newly revalidated index with no intervening listing barrier.
     pub fn current(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Current> {
         let key = self.get(ledger, file)?;
-        self.is_current(ledger, key)
-            .then(|| Current::local(&key.key).with_listings(self.epoch, key))
+        self.is_current(ledger, key).then(|| {
+            Current::local(&key.key)
+                .with_listings(self.epoch, key)
+                .framed(self.frame(file, key), &key.inputs)
+        })
+    }
+    /// What the key says beside its files and folders (032-566).
+    fn frame(&self, file: &TestFileRef, key: &FileKey) -> Option<Frame> {
+        key.whole.then(|| Frame {
+            environment: self.projects[&file.project].environment.hash.clone(),
+            dependencies: key.dependencies.clone(),
+            runtime: key.runtime.clone(),
+        })
     }
     fn refs(&self, ledger: &Ledger, slots: BTreeSet<u32>) -> io::Result<Vec<TestFileRef>> {
         let mut refs = vec![];

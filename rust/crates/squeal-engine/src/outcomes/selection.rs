@@ -1,4 +1,4 @@
-use super::{Ledger, PathId, TestFileRef, Value};
+use super::{Frame, Ledger, PathId, TestFileRef, Value};
 use crate::keying::FileKey;
 use std::{
     collections::{HashMap, HashSet},
@@ -15,6 +15,10 @@ pub(super) struct Listings {
 }
 
 impl Listings {
+    pub(super) fn same_reads(&self, other: &Self) -> bool {
+        self.reads == other.reads
+    }
+
     fn of(epoch: u64, key: &FileKey) -> Self {
         Self {
             epoch,
@@ -64,6 +68,7 @@ pub struct Selection {
     pub(super) scratch: HashSet<String>,
     /// Those of which something is left, with what is left.
     pub(super) left: HashMap<String, PathBuf>,
+    pub(super) frame: Option<Frame>,
 }
 
 impl Selection {
@@ -89,7 +94,13 @@ impl Selection {
             listings: Listings::default(),
             scratch: HashSet::new(),
             left: HashMap::new(),
+            frame: None,
         }
+    }
+
+    pub(crate) fn framed(mut self, frame: Option<Frame>) -> Self {
+        self.frame = frame;
+        self
     }
 
     pub(crate) fn with_listings(mut self, epoch: u64, key: &FileKey) -> Self {
@@ -108,6 +119,8 @@ pub struct Current {
     pub(super) key: String,
     pub(super) remote: Option<String>,
     pub(super) listings: Listings,
+    pub(super) frame: Option<Frame>,
+    pub(super) inputs: Vec<PathId>,
 }
 
 impl Current {
@@ -116,7 +129,15 @@ impl Current {
             key: key.into(),
             remote: None,
             listings: Listings::default(),
+            frame: None,
+            inputs: vec![],
         }
+    }
+
+    pub(crate) fn framed(mut self, frame: Option<Frame>, inputs: &[PathId]) -> Self {
+        self.frame = frame;
+        self.inputs = inputs.to_vec();
+        self
     }
 
     pub(crate) fn with_listings(mut self, epoch: u64, key: &FileKey) -> Self {

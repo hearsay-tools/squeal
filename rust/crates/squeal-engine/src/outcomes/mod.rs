@@ -1,16 +1,18 @@
 //! A per-registration result barrier. One successful write acknowledges one
 //! batch. Never feed unfiltered host results to the scheduler or the store.
 
+mod grown;
 mod other;
 mod project;
 mod report;
 mod selection;
 mod state;
+pub(crate) use grown::Frame;
 pub use selection::*;
 pub use state::*;
 
 use crate::{
-    listing::Scratch,
+    listing::{Scratch, Still},
     paths::PathId,
     revision::{Batch, Candidate, Content, Ledger, Source, Trigger},
 };
@@ -29,6 +31,8 @@ struct Flight {
     files: Vec<Selection>,
     /// Where to look for what the run left behind.
     root: PathBuf,
+    /// The directories as they stood at launch, if anybody looked.
+    still: Option<Still>,
     /// Files the scheduler offers no more if this run is refused too.
     last: HashSet<TestFileRef>,
 }
@@ -153,6 +157,7 @@ impl Outcomes {
                 epoch: ledger.epoch(),
                 files,
                 root: PathBuf::new(),
+                still: None,
                 last: HashSet::new(),
             },
         );
@@ -168,12 +173,13 @@ impl Outcomes {
 
     /// Only after the listing proved these paths absent at launch. `finish`
     /// looks if the run has left any of them behind.
-    pub(crate) fn own_scratch(&mut self, seq: u64, mut scratch: Scratch) {
+    pub(crate) fn own_scratch(&mut self, seq: u64, mut scratch: Scratch, still: Option<Still>) {
         let flight = self.active.get_mut(&seq).unwrap();
         for selected in &mut flight.files {
             selected.left = scratch.files.remove(&selected.file).unwrap_or_default();
         }
         flight.root = scratch.root;
+        flight.still = still;
     }
 
     /// The files whose refusal ends their runs (`Scheduler::last_try`). It must
@@ -195,8 +201,8 @@ impl Outcomes {
         at: i64,
         current: impl FnMut(&TestFileRef) -> Option<Current>,
     ) -> io::Result<&ResultBatch> {
-        self.finish_checked(seq, completion, ledger, at, current, |flight| {
-            reobserve(ledger, flight, source, at)
+        self.finish_checked(seq, completion, ledger, at, current, |flight, added| {
+            reobserve(ledger, flight, added, source, at)
         })
     }
 
@@ -210,8 +216,8 @@ impl Outcomes {
         at: i64,
         current: impl FnMut(&TestFileRef) -> Option<Current>,
     ) -> io::Result<&ResultBatch> {
-        self.finish_checked(seq, completion, ledger, at, current, |flight| {
-            reobserve(ledger, flight, &mut open()?, at)
+        self.finish_checked(seq, completion, ledger, at, current, |flight, added| {
+            reobserve(ledger, flight, added, &mut open()?, at)
         })
     }
 
@@ -222,7 +228,7 @@ impl Outcomes {
         ledger: &Ledger,
         at: i64,
         mut current: impl FnMut(&TestFileRef) -> Option<Current>,
-        observe: impl FnOnce(&Flight) -> io::Result<HashSet<PathId>>,
+        observe: impl FnOnce(&Flight, &[Option<Vec<PathId>>]) -> io::Result<HashSet<PathId>>,
     ) -> io::Result<&ResultBatch> {
         self.ready()?;
         let flight = self
@@ -236,29 +242,59 @@ impl Outcomes {
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| io::Error::other(format!("run {seq} does not belong to this ledger")))?;
         let reply = report::Report::read(completion, flight);
+        let now: Vec<_> = flight.files.iter().map(|s| current(&s.file)).collect();
+        // What each file read more than its key named, if nothing else differs.
+        let added: Vec<_> = flight
+            .files
+            .iter()
+            .zip(&now)
+            .map(|(s, now)| grown::added(s, now.as_ref()?))
+            .collect();
         let moved = if reply.has_results() {
-            observe(flight)?
+            observe(flight, &added)?
         } else {
             HashSet::new()
         };
-        let flight = self.active.remove(&seq).unwrap();
+        // After that look, so that nothing can have changed in between.
+        let kept: Vec<_> = added
+            .iter()
+            .map(|added| {
+                let added = added.as_deref().filter(|_| reply.has_results());
+                added.is_some_and(|ids| {
+                    !ids.iter().any(|id| moved.contains(id))
+                        && grown::unchanged(ids, ledger, flight)
+                })
+            })
+            .collect();
+        let mut flight = self.active.remove(&seq).unwrap();
         let mut files = Vec::new();
-        for (mut s, id) in flight.files.into_iter().zip(ids) {
+        let selected = std::mem::take(&mut flight.files).into_iter();
+        for (((mut s, id), now), kept) in selected.zip(ids).zip(now).zip(kept) {
             s.settle_scratch(&flight.root);
             let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);
             let mut out = FileOutcome::new(&s, id.1);
             if self.running.get(&id) == Some(&seq) {
                 self.running.remove(&id);
-                let now = current(&s.file);
                 let rekeyed = now.as_ref().is_some_and(|now| now.key != s.key);
-                if let Some(now) = now.filter(|now| now.key == s.key) {
-                    out.decision = if s.inputs.iter().any(|&p| {
-                        moved.contains(&p)
-                            || ledger.moved_at(p).is_none_or(|epoch| epoch > flight.epoch)
-                    }) {
-                        Decision::Unstable
-                    } else {
+                let steady = !s.inputs.iter().any(|&p| {
+                    moved.contains(&p)
+                        || ledger.moved_at(p).is_none_or(|epoch| epoch > flight.epoch)
+                });
+                if let Some(now) = now.as_ref().filter(|_| kept && steady) {
+                    s.grow(now);
+                    let mut whole = FileOutcome::new(&s, id.1);
+                    whole.decision =
+                        reply.decide(&mut whole, &s, now, ledger, previous, &self.roots);
+                    // Anything else is for the run at the newer key to say.
+                    if whole.decision == Decision::Accepted {
+                        out = whole;
+                        out.compare(previous, reply.failure.as_ref(), &self.roots);
+                    }
+                } else if let Some(now) = now.filter(|now| now.key == s.key) {
+                    out.decision = if steady {
                         reply.decide(&mut out, &s, &now, ledger, previous, &self.roots)
+                    } else {
+                        Decision::Unstable
                     };
                     out.compare(previous, reply.failure.as_ref(), &self.roots);
                     if reply.outage && out.decision == Decision::Unknown && out.states.is_empty() {
@@ -323,6 +359,7 @@ impl Outcomes {
 fn reobserve(
     ledger: &Ledger,
     flight: &Flight,
+    added: &[Option<Vec<PathId>>],
     source: &mut impl Source,
     at: i64,
 ) -> io::Result<HashSet<PathId>> {
@@ -330,6 +367,7 @@ fn reobserve(
         .files
         .iter()
         .flat_map(|s| s.inputs.iter().copied())
+        .chain(added.iter().flatten().flatten().copied())
         .collect();
     let staged = ledger.stage(
         source,

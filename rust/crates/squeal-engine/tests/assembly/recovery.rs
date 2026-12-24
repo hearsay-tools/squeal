@@ -11,15 +11,19 @@ fn learns_runtime_growth_then_restores_acknowledged_evidence() {
         e.step(0, 1000).unwrap();
         if let Some((id, w)) = e.pending() {
             if let Write::Results(r) = w {
-                assert_ne!(r.files[0].decision, Decision::Accepted, "{:?}", e.learned());
+                // Nothing moved, so the run that learned of it is enough (032-566).
+                assert_eq!(r.files[0].decision, Decision::Accepted, "{:?}", e.learned());
                 observed = e.learned().cloned();
             }
             e.ack(id).unwrap();
         }
         observed.is_some()
     });
-    assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
     let file = e.status().files.pop().unwrap();
+    assert!(
+        file.current && file.phase == Some(Phase::Settled),
+        "{file:?}"
+    );
     let ledger = e.ledger();
     let seed = Seed {
         revision: 42,

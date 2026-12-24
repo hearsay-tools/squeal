@@ -242,9 +242,14 @@ fn changed_or_unproven_beside_pass_requires_discovery() {
         fs::remove_file(t.0.join("b.gate")).unwrap();
         let report = result(&mut e, 0);
         assert_eq!(report.files[0].file.path, "b.test.mjs");
-        assert_ne!(report.files[0].decision, Decision::Accepted, "{change}");
+        // What the peer read of it nobody touched since the launch (032-566).
+        let kept = change == "peer";
+        let decision = report.files[0].decision;
+        assert_eq!(decision == Decision::Accepted, kept, "{change}");
         assert!(e.ledger().epoch() > epoch, "{change}");
-        assert!(!e.status().files.iter().any(|f| f.current));
+        let files = e.status().files;
+        let current = files.iter().filter(|f| f.current).count();
+        assert_eq!(current, usize::from(kept), "{change}");
         fs::remove_file(t.0.join("a.gate")).unwrap();
         e.shutdown().unwrap();
     }
