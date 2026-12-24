@@ -49,7 +49,7 @@ pub(super) fn project(
         project: name.to_string_lossy().into_owned(),
         runner_name: "vitest".into(),
         runner_version: text(&run["vitest"]).into(),
-        adapter_version: if observing { "3+observe.7" } else { "3" }.into(),
+        adapter_version: if observing { "3+observe.8" } else { "3" }.into(),
         resolved_config: to_string(&config),
         files: vec![],
     };
