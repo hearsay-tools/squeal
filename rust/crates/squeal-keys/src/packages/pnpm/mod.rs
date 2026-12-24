@@ -10,7 +10,7 @@ use super::segments::Ids;
 use super::{EntryKind, Install, PNPM, Reading};
 use crate::digest::sha256_text;
 use crate::js::sorted_unique;
-use graph::{child, name_of, without_peers};
+use graph::{child, name_of, without_peers, workspace};
 use lock::{Edges, Lock};
 use squeal_json::{JsString, Value, parse};
 use std::collections::{HashMap, HashSet};
@@ -44,7 +44,8 @@ pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<(Reading
         || layout["virtualStoreDir"] != ".pnpm"
         || layout["enableGlobalVirtualStore"].as_bool() == Some(true)
     {
-        let copied = flat(install, &lock, &layout)?;
+        let mut copied = flat(install, &lock, &layout)?;
+        importer_links(install, &lock, &mut copied)?;
         return Ok((normalized(None), copied));
     }
     let mut graph = Pnpm::isolated(install, lock, order, &layout);
@@ -53,10 +54,22 @@ pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<(Reading
         if graph.lock.directories.contains(without_peers(id)) {
             copied.add(install, id, &graph.folder(id))?;
         }
+        for (name, reference) in &graph.lock.snapshots[id] {
+            if reference.starts_with("link:") {
+                let path = format!("{STORE}/{}/node_modules/{name}", graph.folders[id]);
+                install.link(&mut copied, &child(name, reference), &path)?;
+            }
+        }
     }
+    importer_links(install, &graph.lock, &mut copied)?;
     if let Some(reason) = graph.stale()? {
         let roots = graph.roots();
         let folders = folders(install, roots, true)?;
+        // Also a link that was made by hand.
+        for folder in folders.iter().filter(|f| f.link) {
+            let path = folder.path.to_string_lossy();
+            install.link(&mut copied, &path, &path)?;
+        }
         let stale = Reading::Stale {
             manager: "pnpm",
             reason,
@@ -82,6 +95,19 @@ fn flat(install: &Install, lock: &Lock, layout: &Value) -> io::Result<Copied> {
         }
     }
     Ok(copied)
+}
+
+fn importer_links(install: &Install, lock: &Lock, copied: &mut Copied) -> io::Result<()> {
+    for (importer, declared) in &lock.importers {
+        let dir = if importer == "." { "" } else { importer };
+        for (name, reference) in declared {
+            if let Some(target) = reference.strip_prefix("link:") {
+                let path = format!("{}/{name}", modules(importer));
+                install.link(copied, &workspace(dir, target), &path)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn modules(importer: &str) -> String {

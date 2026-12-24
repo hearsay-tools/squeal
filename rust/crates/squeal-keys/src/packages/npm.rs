@@ -26,7 +26,7 @@ pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<(Reading
         .iter()
         .map(|(key, _)| key.clone())
         .collect();
-    let copied = copied(install, packages.unwrap_or(&empty))?;
+    let mut copied = copied(install, packages.unwrap_or(&empty))?;
     let mut roots = vec![JsString::from("node_modules")];
     for key in &listed {
         let path = key.to_string_lossy();
@@ -60,6 +60,13 @@ pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<(Reading
             .collect();
         stale.reason()
     };
+    for folder in folders.iter().filter(|f| f.link) {
+        // As `resolve` names it. A link made by hand is not listed.
+        let path = folder.path.to_string_lossy();
+        let entry = packages.and_then(|p| p.get(&path));
+        let id = entry.and_then(|e| e["resolved"].as_str()).unwrap_or(&path);
+        install.link(&mut copied, id, &path)?;
+    }
     if let Some(reason) = reason {
         let stale = Reading::Stale {
             manager: "npm",
@@ -209,6 +216,10 @@ impl Npm<'_> {
             let Some(entry) = self.entries.get(&location).filter(|_| installed(&path)) else {
                 let mut marker = JsString::from("workspace:");
                 marker.push_js(&location);
+                if let Some(files) = self.copied.get(&path) {
+                    marker.push_str("#");
+                    marker.push_str(files);
+                }
                 found.insert(marker);
                 continue;
             };

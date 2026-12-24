@@ -32,7 +32,7 @@ pub(super) fn child(name: &str, reference: &str) -> String {
 }
 
 // posix.normalize(posix.join(dir, target)), independent of the host cwd.
-fn workspace(dir: &str, target: &str) -> String {
+pub(super) fn workspace(dir: &str, target: &str) -> String {
     let joined = if dir.is_empty() {
         target.to_owned()
     } else if target.is_empty() {
@@ -187,7 +187,7 @@ impl Pnpm<'_> {
                 continue;
             }
             if marker(&id) {
-                found.insert(id.into());
+                found.insert(self.copied.marked(&id).into());
                 continue;
             }
             let base = match self.base(&id) {
@@ -226,7 +226,7 @@ impl Graph for Pnpm<'_> {
             }
             for id in targets {
                 if marker(&id) {
-                    found.insert(id.into());
+                    found.insert(self.copied.marked(&id).into());
                 } else if entry.manifest {
                     let identity = match self.base(&id) {
                         Ok(base) => self.identity(&id, base),

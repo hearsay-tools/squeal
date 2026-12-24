@@ -1,12 +1,17 @@
 //! The validity harness's writeTree, in memory. All lockfiles in this
 //! corpus are written last, so no folder has a later mtime.
-use squeal_keys::packages::{EntryKind, InstallSource};
+use squeal_keys::packages::{EntryKind, InstallSource, ReadLinked};
 use std::{collections::BTreeMap, io};
 
 #[derive(Default)]
 pub struct Tree {
     entries: BTreeMap<String, (EntryKind, Vec<u8>)>,
     pub newer: Option<String>,
+    /// The disk outside, by paths from its root. A link with an absolute
+    /// target leads there.
+    pub outside: Option<Box<Tree>>,
+    /// This is that disk.
+    pub whole: bool,
 }
 
 impl Tree {
@@ -97,6 +102,18 @@ impl InstallSource for Tree {
                 1.0
             }
         }))
+    }
+
+    fn linked(&self, path: &str, read: &mut ReadLinked<'_>) -> io::Result<()> {
+        let Some((EntryKind::Link, target)) = self.entries.get(path) else {
+            return Ok(());
+        };
+        let target = std::str::from_utf8(target).unwrap();
+        match (&self.outside, target.strip_prefix('/')) {
+            (Some(outside), Some(dir)) => read(dir, &**outside),
+            _ if self.whole => read(&self.follow(path)?, self),
+            _ => Ok(()),
+        }
     }
 
     fn read_link(&self, path: &str) -> io::Result<String> {

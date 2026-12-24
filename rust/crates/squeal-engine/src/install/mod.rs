@@ -11,7 +11,7 @@ use root::{DIRECTORY, READ, Root};
 use rustix::fs::{AtFlags, Dir, FileType, Mode, Stat, openat, readlinkat, statat};
 use squeal_keys::{
     js::stat_ms,
-    packages::{EntryKind, InstallSource, LOCKFILES},
+    packages::{EntryKind, InstallSource, LOCKFILES, ReadLinked},
 };
 use std::{
     cell::{OnceCell, RefCell},
@@ -54,8 +54,28 @@ pub struct DiskInstall {
     patches: RefCell<PatchPaths>,
     first_read: OnceCell<String>,
     patch_root: OnceCell<PathBuf>,
+    /// The worktree, for a source that reads from the file system's root.
+    worktree: Option<Worktree>,
     #[cfg(test)]
     fault: Option<(&'static str, rustix::io::Errno)>,
+}
+
+#[derive(Clone)]
+struct Worktree {
+    path: PathBuf,
+    /// Device and inode.
+    id: (u64, u64),
+}
+
+impl Worktree {
+    fn of(root: &Path) -> io::Result<Self> {
+        let path = root.canonicalize()?;
+        let meta = path.metadata()?;
+        Ok(Self {
+            path,
+            id: (meta.dev(), meta.ino()),
+        })
+    }
 }
 
 impl DiskInstall {
@@ -68,6 +88,7 @@ impl DiskInstall {
             patches: RefCell::default(),
             first_read: OnceCell::new(),
             patch_root: OnceCell::new(),
+            worktree: None,
             #[cfg(test)]
             fault: None,
         })
@@ -292,12 +313,34 @@ impl InstallSource for DiskInstall {
         self.observe("readlink", path, result)
     }
 
+    fn linked(&self, path: &str, read: &mut ReadLinked<'_>) -> io::Result<()> {
+        // Only a name: the reads below find a change that comes after it.
+        let real = match optional(self.root.join(path).canonicalize()) {
+            Ok(None) => return Ok(()),
+            real => self.observe("link", path, real)?.unwrap_or_default(),
+        };
+        let worktree = self
+            .worktree
+            .clone()
+            .map_or_else(|| Worktree::of(self.root.path()), Ok);
+        let worktree = self.observe("worktree", path, worktree)?;
+        if real.starts_with(&worktree.path) {
+            return Ok(());
+        }
+        let dir = real.to_str().ok_or(io::ErrorKind::InvalidData)?;
+        let mut outside = Self::new(Path::new("/"))?;
+        outside.worktree = Some(worktree);
+        let result = read(dir.trim_start_matches('/'), &outside);
+        self.observe("linked folder", path, outside.finish().and(result))
+    }
+
     fn folder(&self, path: &str) -> io::Result<String> {
         let result = self.root.at(path, true, |dir, name, stat| {
             if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
                 return Err(io::ErrorKind::NotADirectory.into());
             }
-            folder::digest(dir, name).map_err(changed)
+            let skip = self.worktree.as_ref().map(|w| w.id);
+            folder::digest(dir, name, skip).map_err(changed)
         });
         match result {
             Err(e) if is_absent(&e) => Err(e),

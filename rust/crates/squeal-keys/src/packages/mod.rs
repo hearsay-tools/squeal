@@ -3,6 +3,7 @@
 //! lazy scans made later by [`DependencyKeys::of`]. Nothing reads the host.
 mod copied;
 mod folders;
+mod linked;
 mod npm;
 mod pnpm;
 mod scans;
@@ -12,6 +13,7 @@ use crate::digest::hex;
 use crate::js::sort_utf16;
 use copied::Copied;
 pub use copied::FolderFiles;
+use linked::Linked;
 use segments::Graph;
 pub use segments::{DependencyKeys, PackageImport, RunnerPackages};
 use sha2::{Digest, Sha256};
@@ -41,6 +43,8 @@ pub enum EntryKind {
     Other,
 }
 
+pub type ReadLinked<'a> = dyn FnMut(&str, &dyn InstallSource) -> io::Result<()> + 'a;
+
 /// Worktree-relative paths with `/` separators. As with Node, distinguish
 /// a missing directory from an empty one: an unreadable package is opaque.
 pub trait InstallSource {
@@ -56,6 +60,12 @@ pub trait InstallSource {
     /// `lstat` mtime in milliseconds (`crate::js::stat_ms`), None if missing.
     fn modified(&self, path: &str) -> io::Result<Option<f64>>;
     fn read_link(&self, path: &str) -> io::Result<String>;
+    /// Calls `read` when `path` is a link that leads out of the worktree, with
+    /// the folder it leads to and a source for the paths from the file system's
+    /// root. A source that cannot read there leaves such a package out.
+    fn linked(&self, _path: &str, _read: &mut ReadLinked<'_>) -> io::Result<()> {
+        Ok(())
+    }
     /// The [`FolderFiles`] of an installed package, without any `node_modules`
     /// in it. Links count by their target's name. It is asked at every look:
     /// a source with cheap stats reads the files only when one of them moved.
@@ -81,6 +91,7 @@ pub struct InstalledDependencies<'a> {
 struct Install<'a> {
     source: &'a dyn InstallSource,
     base: String,
+    linked: Linked,
 }
 
 impl Install<'_> {
@@ -175,7 +186,7 @@ impl Fingerprints {
         {
             return Ok(known.clone());
         }
-        let fingerprint = read_install(source, found.as_ref())?.fingerprint;
+        let fingerprint = read_install(source, found.as_ref(), Linked::default())?.fingerprint;
         if let Some(f) = found {
             self.0.push((f, fingerprint.clone()));
         }
@@ -189,12 +200,13 @@ pub fn installed_dependencies<'a>(
     source: &'a dyn InstallSource,
     project: &str,
 ) -> io::Result<InstalledDependencies<'a>> {
-    read_install(source, find(source, project)?.as_ref())
+    read_install(source, find(source, project)?.as_ref(), Linked::default())
 }
 
 fn read_install<'a>(
     source: &'a dyn InstallSource,
     found: Option<&Found>,
+    linked: Linked,
 ) -> io::Result<InstalledDependencies<'a>> {
     let Some(Found {
         base,
@@ -213,6 +225,7 @@ fn read_install<'a>(
     let install = Install {
         source,
         base: base.to_owned(),
+        linked,
     };
     let (reading, copied) = match *path {
         NPM => npm::read(&install, &String::from_utf8_lossy(content))?,

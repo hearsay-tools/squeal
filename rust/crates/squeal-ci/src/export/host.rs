@@ -126,7 +126,7 @@ impl Job<'_> {
                 }
             }
         }
-        let disk = install::Disk(self.root);
+        let disk = install::Disk::new(self.root);
         let mut dependencies = installed_dependencies(&disk, env.root.as_deref().unwrap_or(""))
             .map_err(|e| e.to_string())?
             .dependency_keys(env.packages.as_ref());

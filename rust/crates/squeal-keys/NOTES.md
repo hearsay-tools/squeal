@@ -64,4 +64,11 @@ A manual run of the same check, 2026-12-11: `lineHash "plain"`'s output `e20f8fe
 - A lockfile names a `file:` folder (pnpm: `resolution: {directory: …, type: directory}`, also an injected workspace package; npm `--install-links`: `resolved: "file:…"` without an integrity) and says nothing of what is in it. `pnpm install` writes the same lockfile bytes after a change there. `packages/copied.rs` puts a digest of the installed files into the whole fingerprint, trusted or stale, and into the package's identity. This differs from TypeScript on purpose: the stable keeps the old pass.
 - An install without such packages keeps its keys. Registry packages, tarballs and git packages are not read.
 - `InstallSource::folder` leaves out every `node_modules`: what is there has its own lockfile entry. A link in the package counts by its target's name, not by what it leads to. Every source must give the same digest, since results travel.
-- Not covered: pnpm's global virtual store, a lockfile layout that `pnpm/lock.rs` does not know, yarn and bun (whole lockfile bytes only), and a link to a folder outside the worktree (npm's `file:` by default, `npm link`): no key names such files.
+- Not covered: pnpm's global virtual store, a lockfile layout that `pnpm/lock.rs` does not know, yarn and bun (whole lockfile bytes only). A link to a folder outside the worktree: next section.
+
+## Packages linked to a folder outside the worktree (032-613, 2026-12-24)
+
+- npm links a `file:` package by default and with `npm link`, pnpm with `link:`. The lockfile holds the path only. `packages/linked.rs` adds a digest for such a package, in the same places as for a copied one: the whole fingerprint and the package's identity. The stable differs on purpose.
+- The digest covers the folder's files, without `node_modules` and `.git`, and the fingerprint of the install that Node finds from there. Folders which that install links to outside count too, each once, however deep. No path is in a digest, so a checkout elsewhere gets the same key.
+- `InstallSource::linked` decides what leaves the worktree. A link that stays inside (a workspace package) adds nothing and its keys stay: `a_link_in_the_worktree_keeps_the_keys` pins digests of the version before.
+- Without a trusted graph every link found in the install counts in the whole fingerprint.

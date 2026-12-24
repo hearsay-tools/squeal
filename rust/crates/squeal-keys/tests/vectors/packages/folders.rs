@@ -19,7 +19,10 @@ fn import(name: &str) -> RunnerPackages {
 }
 
 /// The whole install, the environment, and the segment of a file per import.
-fn keys<const N: usize>(tree: &Tree, imports: [&str; N]) -> (String, String, [String; N]) {
+pub(super) fn keys<const N: usize>(
+    tree: &Tree,
+    imports: [&str; N],
+) -> (String, String, [String; N]) {
     let read = installed_dependencies(tree, "").unwrap();
     let mut keys = read.dependency_keys(Some(&RunnerPackages::default()));
     let segments = imports.map(|name| keys.of(Some(&import(name))));

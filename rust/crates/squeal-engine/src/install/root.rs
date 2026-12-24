@@ -106,6 +106,14 @@ impl Root {
         })
     }
 
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn join(&self, path: &str) -> PathBuf {
+        self.path.join(path)
+    }
+
     pub fn at<T>(
         &self,
         path: &str,
@@ -194,7 +202,8 @@ impl Root {
             } else if pending.is_empty() {
                 return action(parent, &name, stat);
             } else if kind == FileType::Directory {
-                let flags = if outside.is_some() { SEARCH } else { DIRECTORY };
+                let away = outside.is_some() || self.path == Path::new("/");
+                let flags = if away { SEARCH } else { DIRECTORY };
                 let dir =
                     openat(parent, &name, flags, Mode::empty()).map_err(|e| changed(e.into()))?;
                 if trace.is_some() {

@@ -1,18 +1,28 @@
 //! Read-only install adapter for the key crate. Never follow a patch tree outside this checkout.
 use squeal_keys::{
     js::stat_ms,
-    packages::{EntryKind, InstallSource},
+    packages::{EntryKind, InstallSource, ReadLinked},
 };
 use std::{
     fs, io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
-pub struct Disk<'a>(pub &'a Path);
-impl Disk<'_> {
+pub struct Disk<'a> {
+    root: &'a Path,
+    /// The checkout, also for a source that reads from the root of the disk.
+    checkout: &'a Path,
+}
+impl<'a> Disk<'a> {
+    pub fn new(checkout: &'a Path) -> Self {
+        Self {
+            root: checkout,
+            checkout,
+        }
+    }
     fn resolve(&self, p: &str) -> io::Result<Option<PathBuf>> {
-        match self.0.join(p).canonicalize() {
-            Ok(path) if path.starts_with(self.0) => Ok(Some(path)),
+        match self.root.join(p).canonicalize() {
+            Ok(path) if path.starts_with(self.root) => Ok(Some(path)),
             Ok(_) => Err(io::Error::other(format!("install escapes worktree: {p}"))),
             Err(e)
                 if matches!(
@@ -63,13 +73,28 @@ impl InstallSource for Disk<'_> {
             .map(|s| s.display().to_string()))
     }
     fn modified(&self, p: &str) -> io::Result<Option<f64>> {
-        match fs::symlink_metadata(self.0.join(p)) {
+        match fs::symlink_metadata(self.root.join(p)) {
             Ok(m) => Ok(Some(stat_ms(m.mtime(), m.mtime_nsec()))),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
         }
     }
     fn read_link(&self, p: &str) -> io::Result<String> {
-        Ok(fs::read_link(self.0.join(p))?.display().to_string())
+        Ok(fs::read_link(self.root.join(p))?.display().to_string())
+    }
+    fn linked(&self, p: &str, read: &mut ReadLinked<'_>) -> io::Result<()> {
+        let real = match self.root.join(p).canonicalize() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            real => real?,
+        };
+        if real.starts_with(self.checkout) {
+            return Ok(());
+        }
+        let dir = real.to_str().ok_or(io::ErrorKind::InvalidData)?;
+        let outside = Self {
+            root: Path::new("/"),
+            checkout: self.checkout,
+        };
+        read(dir.trim_start_matches('/'), &outside)
     }
 }

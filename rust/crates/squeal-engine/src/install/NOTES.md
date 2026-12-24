@@ -81,3 +81,14 @@ only when a stat moved (device, inode, size, mtime, ctime). Stats younger than
 two seconds are not remembered: the next look reads again. Measured on a
 sandbox, release build, files of 8 kB: 1,000 files 19 ms once, then 1 ms a look;
 50,000 files 0.9 s once, then 0.1 s a look.
+
+## Linked folders (032-613)
+
+`linked` follows a package's path and, if it ends outside the worktree, hands
+over a source rooted at `/`. That source takes paths without a leading slash and
+only reads. It leaves out the observed worktree itself, by device and inode: a
+linked folder can hold it. A file or directory without read permission counts
+as "denied" and is no fault: the tests cannot read it either. Files are hashed
+in a stream, as nothing limits their size. The remembered stats of `folder.rs`
+serve here too. No watch covers such a folder: a change is found at the next
+look at the install, at the latest after 30 seconds, or with the next edit.

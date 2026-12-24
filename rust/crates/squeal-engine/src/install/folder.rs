@@ -1,17 +1,19 @@
 //! What an installed package folder holds (032-611). Its files are read once.
 //! Later looks only stat them: an install, and an edit of a file that pnpm
 //! hard-linked, leave the times of the folder and the lockfile's bytes.
-use super::root::DIRECTORY;
-use super::{FileType, changed, read_file};
-use rustix::fs::{AtFlags, Dir, Mode, openat, readlinkat, statat};
+use super::root::{DIRECTORY, READ};
+use super::{FileType, changed};
+use rustix::fs::{AtFlags, Dir, Mode, Stat, openat, readlinkat, statat};
+use rustix::io::Errno;
 use squeal_keys::digest::sha256_text;
 use squeal_keys::packages::FolderFiles;
 use std::{
     collections::HashMap,
     ffi::OsStr,
     fmt::Write as _,
-    io,
-    os::fd::OwnedFd,
+    fs::File,
+    io::{self, Read as _},
+    os::{fd::OwnedFd, unix::ffi::OsStrExt},
     sync::{Mutex, PoisonError},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -30,14 +32,24 @@ struct Walk {
     newest: i64,
     /// Only a walk that reads fills it.
     files: Option<FolderFiles>,
+    skip: Option<(u64, u64)>,
 }
 
-pub(super) fn digest(parent: &OwnedFd, name: &OsStr) -> io::Result<String> {
+/// Without the directory `skip`: a linked folder can hold the worktree itself,
+/// whose files are sources of their own.
+pub(super) fn digest(
+    parent: &OwnedFd,
+    name: &OsStr,
+    skip: Option<(u64, u64)>,
+) -> io::Result<String> {
     let known = |stats: &str| {
         let known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
         known.as_ref()?.get(stats).cloned()
     };
-    let mut look = Walk::default();
+    let mut look = Walk {
+        skip,
+        ..Walk::default()
+    };
     look.directory(parent, name, "")?;
     if let Some(digest) = known(&sha256_text(&look.stats)) {
         return Ok(digest);
@@ -46,6 +58,7 @@ pub(super) fn digest(parent: &OwnedFd, name: &OsStr) -> io::Result<String> {
     let began = began.map_or(0, |at| at.as_secs() as i64);
     let mut read = Walk {
         files: Some(FolderFiles::default()),
+        skip,
         ..Walk::default()
     };
     read.directory(parent, name, "")?;
@@ -66,53 +79,80 @@ impl Walk {
         let fd = openat(parent, name, DIRECTORY, Mode::empty())?;
         let mut names = vec![];
         for entry in Dir::read_from(&fd)? {
-            let name = entry?.file_name().to_owned();
-            let name = name
-                .into_string()
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-            // Its packages are entries of the lockfile themselves.
-            if !matches!(&*name, "." | ".." | "node_modules") {
+            let name = OsStr::from_bytes(entry?.file_name().to_bytes()).to_owned();
+            // Its packages are entries of the lockfile themselves. A folder
+            // that is linked can be a repository (032-613).
+            if !matches!(name.as_bytes(), b"." | b".." | b"node_modules" | b".git") {
                 names.push(name);
             }
         }
         names.sort();
         for name in names {
+            // Only for the digest.
+            let shown = name.to_string_lossy();
             let path = if at.is_empty() {
-                name.clone()
+                shown.into_owned()
             } else {
-                format!("{at}/{name}")
+                format!("{at}/{shown}")
             };
-            let name = OsStr::new(&name);
-            let stat = statat(&fd, name, AtFlags::SYMLINK_NOFOLLOW)?;
+            let stat = statat(&fd, &name, AtFlags::SYMLINK_NOFOLLOW)?;
             let kind = FileType::from_raw_mode(stat.st_mode);
             if kind == FileType::Directory {
-                self.directory(&fd, name, &path)?;
+                if self.skip == Some((stat.st_dev as u64, stat.st_ino as u64)) {
+                    continue;
+                }
+                match self.directory(&fd, &name, &path) {
+                    Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                        self.stat(&path, kind, &stat)?;
+                        self.denied(path);
+                    }
+                    walked => walked?,
+                }
                 continue;
             }
-            self.newest = self.newest.max(stat.st_ctime);
-            writeln!(
-                self.stats,
-                "{path}\0{kind:?} {} {} {} {}.{} {}.{}",
-                stat.st_dev,
-                stat.st_ino,
-                stat.st_size,
-                stat.st_mtime,
-                stat.st_mtime_nsec,
-                stat.st_ctime,
-                stat.st_ctime_nsec,
-            )
-            .map_err(io::Error::other)?;
+            self.stat(&path, kind, &stat)?;
             let Some(files) = &mut self.files else {
                 continue;
             };
             if kind == FileType::Symlink {
-                let target = readlinkat(&fd, name, vec![])?.into_string();
-                let target = target.map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-                files.link(path, target);
-            } else if let Some((bytes, _)) = read_file(&fd, name, stat).map_err(changed)? {
-                files.file(path, &bytes);
+                let target = readlinkat(&fd, &name, vec![])?;
+                files.link(path, target.to_string_lossy().into_owned());
+            } else if kind == FileType::RegularFile {
+                let file = match openat(&fd, &name, READ, Mode::empty()) {
+                    Err(Errno::ACCESS) => {
+                        self.denied(path);
+                        continue;
+                    }
+                    file => File::from(file.map_err(|e| changed(e.into()))?),
+                };
+                let length = file.metadata()?.len();
+                if files.file(path, file.take(length.saturating_add(1)))? != length {
+                    return Err(io::ErrorKind::WouldBlock.into());
+                }
             }
         }
         Ok(())
+    }
+
+    fn stat(&mut self, path: &str, kind: FileType, stat: &Stat) -> io::Result<()> {
+        self.newest = self.newest.max(stat.st_ctime);
+        writeln!(
+            self.stats,
+            "{path}\0{kind:?} {} {} {} {}.{} {}.{}",
+            stat.st_dev,
+            stat.st_ino,
+            stat.st_size,
+            stat.st_mtime,
+            stat.st_mtime_nsec,
+            stat.st_ctime,
+            stat.st_ctime_nsec,
+        )
+        .map_err(io::Error::other)
+    }
+
+    fn denied(&mut self, path: String) {
+        if let Some(files) = &mut self.files {
+            files.denied(path);
+        }
     }
 }

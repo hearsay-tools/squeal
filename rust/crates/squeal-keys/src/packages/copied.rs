@@ -2,8 +2,9 @@
 //! (`file:`, an injected workspace package). The lockfile names only that
 //! folder, so what is in them is read from the installed files.
 use super::{EntryKind, Install};
-use crate::digest::{sha256_hex, sha256_text};
+use crate::digest::{hex, sha256_text};
 use crate::js::compare_utf16;
+use sha2::{Digest, Sha256};
 use squeal_json::{array, to_string};
 use std::collections::BTreeMap;
 use std::io;
@@ -24,6 +25,16 @@ impl Copied {
         Ok(())
     }
 
+    /// A package that is a link out of the worktree.
+    pub fn set(&mut self, id: &str, digest: String) {
+        self.0.insert(id.to_owned(), digest);
+    }
+
+    /// A marker of a workspace package, with the folder it links to.
+    pub fn marked(&self, marker: &str) -> String {
+        (self.0.get(marker)).map_or_else(|| marker.into(), |files| format!("{marker}#{files}"))
+    }
+
     pub fn get(&self, id: &str) -> Option<&String> {
         self.0.get(id)
     }
@@ -41,14 +52,33 @@ fn absent(e: &io::Error) -> bool {
     matches!(e.kind(), NotFound | NotADirectory)
 }
 
-/// What a package folder holds. Every source must give the same digest for
-/// the same files, on every machine.
+/// What a package folder holds, without `node_modules` and `.git`. Every
+/// source must give the same digest for the same files, on every machine.
 #[derive(Default)]
 pub struct FolderFiles(Vec<(String, &'static str, String)>);
 
 impl FolderFiles {
-    pub fn file(&mut self, path: String, bytes: &[u8]) {
-        self.0.push((path, "file", sha256_hex(&[bytes])));
+    /// The length that it read. A linked folder can hold large files.
+    pub fn file(&mut self, path: String, mut content: impl io::Read) -> io::Result<u64> {
+        let (mut hash, mut length) = (Sha256::new(), 0);
+        let mut block = vec![0; 1 << 16];
+        loop {
+            let read = match content.read(&mut block) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            hash.update(&block[..read]);
+            length += read as u64;
+        }
+        self.0.push((path, "file", hex(&hash.finalize())));
+        Ok(length)
+    }
+
+    /// No test that this user runs can read it either.
+    pub fn denied(&mut self, path: String) {
+        self.0.push((path, "denied", String::new()));
     }
 
     pub fn link(&mut self, path: String, target: String) {
@@ -74,8 +104,9 @@ pub(super) fn read_folder(
     let mut stack = vec![String::new()];
     while let Some(dir) = stack.pop() {
         for (name, kind) in entries(&super::under(top, &dir))? {
-            // Its packages are entries of the lockfile themselves.
-            if name == "node_modules" {
+            // Its packages are entries of the lockfile themselves. A folder
+            // that is linked can be a repository (032-613).
+            if matches!(&*name, "node_modules" | ".git") {
                 continue;
             }
             let path = super::under(&dir, &name);
@@ -84,7 +115,8 @@ pub(super) fn read_folder(
                 EntryKind::Directory => stack.push(path),
                 EntryKind::Link => files.link(path, read_link(&full)?),
                 EntryKind::File => {
-                    files.file(path, &read(&full)?.ok_or(io::ErrorKind::WouldBlock)?);
+                    let bytes = read(&full)?.ok_or(io::ErrorKind::WouldBlock)?;
+                    files.file(path, &*bytes)?;
                 }
                 EntryKind::Other => (),
             }

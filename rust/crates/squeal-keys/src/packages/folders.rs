@@ -78,7 +78,7 @@ pub(super) fn names(
 
 pub(super) struct Folder {
     pub path: JsString,
-    link: bool,
+    pub link: bool,
 }
 
 pub(super) fn folders(

@@ -19,7 +19,7 @@ use squeal_keys::{
     environment::{KEY_FORMAT_VERSION, environment_record},
     files::{ABSENT_LISTING, GitEntry, git_entry_hash},
     js::sort_utf16,
-    packages::{EntryKind, InstallSource, RunnerPackages, installed_dependencies},
+    packages::{EntryKind, InstallSource, ReadLinked, RunnerPackages, installed_dependencies},
     walk::{ViewRead, walk_view},
 };
 mod imports;
@@ -420,6 +420,10 @@ impl InstallSource for ReplaySource {
 
     fn read_link(&self, path: &str) -> io::Result<String> {
         self.disk.read_link(path)
+    }
+
+    fn linked(&self, path: &str, read: &mut ReadLinked<'_>) -> io::Result<()> {
+        self.disk.linked(path, read)
     }
 
     fn folder(&self, dir: &str) -> io::Result<String> {
