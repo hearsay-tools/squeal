@@ -5734,3 +5734,9 @@ Found by @6524.25 while repairing row 592, 2026-12-24. When another process writ
 ## 596. Two starts after a stop block each other
 
 Found by @6524.25 while testing row 592, 2026-12-24. Two `squeal start` at the same moment, after a `squeal stop`, both clear the stop mark. Each keeps a shared lock on the mark's file and waits for the other for 2 s; then one of them, sometimes both, says "could not clear the stop mark: database is locked; nothing started" and exits 1. 27 of 80 pairs on beta.59, 30 of 80 with row 592. When both fail, nothing runs until the next start or tool call.
+
+## 597. A beta cannot stop or replace the daemon of another beta
+
+Found by the review of row 592 (@6524.32), 2026-12-24, and measured with the published packages: `squeal stop` beside the ready daemon of another beta ends after 30 s with exit 1, "closed its socket but still holds its lock after 30 s; pid still runs" (51 to 52, 53, 54, 56 and 59; 52 to 53 and 59). `squeal start` ends after 30 s with "no daemon could be reached or started". Each version greets only a daemon of its own version. The same version works.
+
+The upgrade itself is not affected: the public installer of beta.52 over a running beta.51 stops the old daemon for both worktrees, and start, status and stop work afterwards. It greets the old daemon with the old version. The case is left for a daemon that comes back after the upgrade, for example from a session that was open during it and still calls the old version. Then new sessions in that clone hear nothing, and `squeal stop`, the obvious way out, fails. To find out first: whether an open Claude Code session really starts the old daemon again.
