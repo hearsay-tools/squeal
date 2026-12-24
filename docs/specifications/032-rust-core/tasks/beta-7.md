@@ -5847,6 +5847,16 @@ Found by @6524.25, 2026-12-24. In a project of 20 test files whose `node_modules
 
 Done when: in such a worktree tests run and are reported as in the stable; a changed install in the linked folder makes the results old; a link that leads nowhere is named by the status and does not start the runner again and again.
 
+**Second hand-over, `91fca4173b..334143c330` (@6524.35, 2026-12-24), on row 611.** With real pnpm and npm installs and Vitest the first version kept the old pass in the second worktree, for ordinary registry packages too: Vite gives a file's real path, which lies outside the worktree behind a linked `node_modules`, and the key left the package out. Repaired in `src/runners/vitest/packages.ts` (`022b907bb6`), so the bundles need a stamp.
+
+| Install in worktree 1 | before the Vitest repair | now, both worktrees |
+| --- | --- | --- |
+| nested `file:` folder, pnpm | worktree 2 keeps the old pass | the test fails |
+| registry patch version, pnpm | worktree 2 keeps the old pass | the test fails |
+| registry patch version, npm | worktree 2 keeps the old pass | the test fails |
+
+Saved results: beta.56 to this build runs all 20 again once, as 65r2 does; 65r2 to this build none. A folder package of 50,000 files behind the link: `status` answers within 0.8 s, an ordinary edit has its result after 3.3 s (100 files: 1.1 s), the first pass after an install after 13.6 s (1.1 s). When row 559 joins, `keying/index/stands.rs` needs the exemption for lockfiles behind a link (`8082573bd2`).
+
 ## 604. A session start right after a start says nothing
 
 Found in the fresh check of beta.54, 2026-12-24. A SessionStart hook that follows directly after `squeal start` sometimes takes its whole 1.8 s and prints nothing; `squeal stop` in that moment is refused, "daemon refused request: Busy". Every other start takes 0.7 to 0.8 s, also at load 30 of 16 processors, so it is a collision and not slowness. 1 of 14 starts with beta.53, 1 of 14 with beta.54, 2 of 44 with beta.64, which holds the repairs of rows 592, 593, 595 and 596. Large repository, two worktrees, the other one stopped.
@@ -5979,8 +5989,16 @@ Correction: all 2,471 keys go at nearly every edit of that test, and NOT because
 
 `npm install` with `file:../folder` and `npm link` make a link to the folder. Nothing in the worktree changes when a file there changes, and the rule of spec 001 ("Installed dependencies") leaves entries outside the worktree out. The old pass stays, in the stable too (measured 2026-12-24, row 611). Row 603 follows a linked `node_modules`; whether its watch can carry this case is the first question.
 
+**Proposal (@6524.35, 2026-12-24).** The installed lockfile names the folder for npm `file:`, `npm link` and pnpm `link:`. New rule in place of "an entry outside the worktree is left out": a package that the installed lockfile links to a folder outside is keyed by the files in that folder, without `node_modules` and `.git`, and by that folder's own install; any other outside path stays left out. A: whole folder, found at the full look within 30 s or at the next edit, 100 to 150 lines, no watch. B: A and a watch on the folder, about 1 s, one watch for each directory. C: only the files that a test loaded, by far the largest change. Recommended: A, without a size limit, in Rust only. Vitest needs a step like the one of row 603. The human decides (card of 2026-12-24).
+
 ## 614. An edited tsconfig base keeps the old pass
 
 Found by @6524.34 in row 598 (2026-12-24), in one worktree and without that row: a tsconfig extends a base whose name has no `config` in it (for example `strict.json`), and an edit of that base leads an alias to another file. The old pass stays; beta.65 and the stable 0.1.812 were watched for 60 s each. Row 598 brings the reader for the chain, so this row stands on it.
 
 Done when: a red test on the current beta, and the edit makes the results old that it can reach.
+
+## 615. A run beside an ending daemon names the wrong reason
+
+`leaving_run::an_owner_that_never_serves_is_named_at_the_deadline` failed 10 of 72 times on beta.67 with the deadline spread over 1.4 to 1.6 s, and 3 of 72 on 7096b4b704 (@6524.37, 2026-12-24): `squeal run --wait` then prints the general text 'the deadline passed before the daemon answered' and not that the daemon is ending its work. By reading, `serving.rs`, `opened()`, looks every 50 ms and forgets the end it met when the deadline falls inside a look. The verdict is the same, only the reason is missing, so it holds back no beta. It can fail the CI of any beta.
+
+Done when: the last end that was met is named, with a red test that places the deadline inside a look.
