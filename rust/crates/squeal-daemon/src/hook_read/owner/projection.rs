@@ -6,7 +6,7 @@ pub(super) struct Projection {
     evidence: Arc<Evidence>,
     end: Instant,
     allow_foreign_walks: bool,
-    allow_withheld: bool,
+    told: bool,
 }
 
 impl Cut<'_> {
@@ -16,7 +16,7 @@ impl Cut<'_> {
             evidence: self.evidence.clone(),
             end: self.end,
             allow_foreign_walks: self.allow_foreign_walks,
-            allow_withheld: self.allow_withheld,
+            told: self.told,
         }
     }
 }
@@ -82,12 +82,16 @@ impl Projection {
         // Outcomes and keys that contradict the publication: a run or a peer
         // committed after it. A lasting contradiction still refuses.
         let marked = self.allow_foreign_walks;
-        let live = test_news::cache::live(tx, pin, at, &self.evidence, marked);
-        let read = live.map_err(|e| match e {
+        let read = if self.told {
+            test_news::cache::told(tx, pin, at, Some(&self.evidence), marked)
+        } else {
+            test_news::cache::live(tx, pin, at, &self.evidence, marked)
+        };
+        let read = read.map_err(|e| match e {
             Error::InvalidQuery => Moved::sql("results changed"),
             e => e,
         })?;
-        if !read.withheld().is_empty() && !self.allow_withheld {
+        if !read.withheld().is_empty() && !self.told {
             return Err(Moved::sql("results changed"));
         }
         let status = external.status(tx, pin, Some(&self.evidence))?;

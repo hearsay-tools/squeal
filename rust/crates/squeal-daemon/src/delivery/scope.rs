@@ -48,7 +48,8 @@ impl Scope {
         if snapshot.fresh != fresh.is_some() {
             return Err(Error::InvalidQuery);
         }
-        if let Some(f) = fresh {
+        // Of a part, `proof::verify` compares each file and the status the rest.
+        if let Some(f) = fresh.filter(|_| read.whole()) {
             let current = snapshot
                 .states
                 .iter()

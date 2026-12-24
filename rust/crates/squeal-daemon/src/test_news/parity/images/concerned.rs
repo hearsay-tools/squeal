@@ -12,6 +12,15 @@ struct Count {
     unmarked: usize,
     files: usize,
     whole: usize,
+    /// Guards of a part that still held after the next commit.
+    held: usize,
+    refused: usize,
+}
+
+/// A read for a message, and all that it would say, to look at again later.
+struct Kept {
+    guard: Guard,
+    says: String,
 }
 
 const STEP: &str =
@@ -105,6 +114,49 @@ impl Bed {
         });
     }
 
+    /// Where the guard of a part holds, all that a message says does too.
+    fn keep(
+        &self,
+        tx: &Transaction<'_>,
+        pin: &Pin,
+        old: Option<Kept>,
+        count: &mut Count,
+    ) -> Result<Option<Kept>> {
+        let roots = news::TempRoots::new(&["/tmp"]);
+        let counts = "SELECT group_concat(n,' ') FROM (SELECT outcome||validity||coalesce(pending_phase,'')||count(*) AS n
+            FROM known_states WHERE worktree_id=? GROUP BY outcome,validity,pending_phase)";
+        let counts: Option<String> = tx.query_row(counts, [r_of(pin)], |r| r.get(0))?;
+        let (prior, rows) = cache::scan(tx, pin, None)?;
+        let whole = Read {
+            prior,
+            installed: rows.installed,
+            guard: rows.guard.clone(),
+            rows: std::sync::Arc::new(rows),
+            at: 2000,
+        };
+        let mut plan = news::plan(&whole.snapshot(&roots), None);
+        // Births of all worktrees count up the one mark.
+        if let Some(advance) = &mut plan.patch.advance {
+            advance.mark = 0;
+        }
+        let says = format!(
+            "{counts:?} {:?} {:?} {:?}",
+            shown(&plan),
+            plan.patch,
+            plan.still_failing
+        );
+        if let Some(old) = old.filter(|old| old.guard.pin == *pin) {
+            if old.guard.revalidate(tx)? {
+                count.held += 1;
+                assert_eq!(old.says, says);
+            } else {
+                count.refused += 1;
+            }
+        }
+        let guard = cache::told(tx, pin, 2000, None, false)?.guard;
+        Ok(Some(Kept { guard, says }))
+    }
+
     fn compare(&self, tx: &Transaction<'_>, pin: &Pin, count: &mut Count) -> Result<()> {
         let roots = news::TempRoots::new(&["/tmp"]);
         let at = 2000;
@@ -129,19 +181,11 @@ impl Bed {
             };
             count.files += files.len();
             count.whole += whole.history_keys().len();
-            let limited = cache::limited(tx, pin, at, files)?;
+            let limited = cache::limited(tx, pin, at, files, None, false)?;
             let limited = limited.snapshot(&roots);
             let part = news::plan(&limited, None);
             assert_eq!(part.patch, full.patch);
-            let text = |plan: &news::Plan<'_>| {
-                let show = |e: &news::Entry<'_>| {
-                    let state = e.state.map(|s| (&s.seen, &s.summary, s.observed_at));
-                    let of = (e.check, e.kind, e.from, e.observed_at, e.baseline);
-                    format!("{of:?} {state:?} {:?}", (e.retired_fingerprint, e.validity))
-                };
-                plan.entries.iter().map(show).collect::<Vec<_>>()
-            };
-            assert_eq!(text(&part), text(&full));
+            assert_eq!(shown(&part), shown(&full));
             if !changed_only {
                 assert_eq!(part.still_failing, full.still_failing);
             }
@@ -153,12 +197,22 @@ impl Bed {
     }
 }
 
+fn shown(plan: &news::Plan<'_>) -> Vec<String> {
+    let show = |e: &news::Entry<'_>| {
+        let state = e.state.map(|s| (&s.seen, &s.summary, s.observed_at));
+        let of = (e.check, e.kind, e.from, e.observed_at, e.baseline);
+        format!("{of:?} {state:?} {:?}", (e.retired_fingerprint, e.validity))
+    };
+    plan.entries.iter().map(show).collect()
+}
+
 #[test]
 fn the_concerned_files_plan_as_the_whole_store() {
     let mut count = Count::default();
     for seed in 1..=8u64 {
         let mut r = Random::seeded(seed);
         let mut bed = Bed::new();
+        let mut kept: Vec<Option<Kept>> = vec![];
         for step in 0..60 {
             if r.below(3) == 0 {
                 bed.commit(&mut r);
@@ -172,8 +226,12 @@ fn the_concerned_files_plan_as_the_whole_store() {
             }
             let s = bed.s.clone();
             writer::snapshot(&s, Main, |tx| {
-                let mut pins = bed.pins.iter();
-                pins.try_for_each(|pin| bed.compare(tx, pin, &mut count))
+                kept.resize_with(bed.pins.len(), || None);
+                for (pin, kept) in bed.pins.iter().zip(&mut kept) {
+                    bed.compare(tx, pin, &mut count)?;
+                    *kept = bed.keep(tx, pin, kept.take(), &mut count)?;
+                }
+                Ok(())
             })
             .unwrap();
         }
@@ -185,9 +243,13 @@ fn the_concerned_files_plan_as_the_whole_store() {
         unmarked,
         files,
         whole,
+        held,
+        refused,
     } = count;
     // Each case occurred often enough to mean something.
     assert!(nothing > 300 && news > 300 && unmarked > 50);
+    println!("held {held} refused {refused}");
+    assert!(held > 100 && refused > 100);
     assert_eq!(doubts, 0);
     assert!(files * 2 < whole);
 }

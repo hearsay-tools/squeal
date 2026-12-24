@@ -164,19 +164,25 @@ pub(super) fn verify(
         }
     }
     if let Some(p) = proof {
-        if p.files.len() != files.len() {
+        let whole = cached.is_none_or(|base| base.whole);
+        if whole && p.files.len() != files.len() {
             return Err(Error::InvalidQuery);
         }
         for live in &p.files {
             b.charge(live.project.len().saturating_add(live.path.len()))?;
-            let f = files
-                .remove(&TestFileRef::new(&live.project, &live.path))
-                .ok_or(Error::InvalidQuery)?;
+            let f = match files.remove(&TestFileRef::new(&live.project, &live.path)) {
+                Some(f) => f,
+                None if whole => return Err(Error::InvalidQuery),
+                None => continue,
+            };
             f.verify(live, &mut read.states, b)?;
             if live.grown && f.states.values().any(|&i| untold(read, i)) {
                 read.withheld
                     .insert(TestFileRef::new(&live.project, &live.path));
             }
+        }
+        if !files.is_empty() {
+            return Err(Error::InvalidQuery);
         }
     } else {
         // Move only the already charged evidence, not the result witnesses.

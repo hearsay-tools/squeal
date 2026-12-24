@@ -264,3 +264,13 @@ It runs before the ordinary read, and any doubt or error goes on to that read.
 `tests/hook_read/quiet.rs` and `test_news/parity/images/concerned.rs` compare
 it with the ordinary read over random stores. A new source of a message needs
 its part here and in the first of them.
+
+## A hook with news reads its files alone (032-577)
+
+The plan of a tool hook speaks and marks only of files that
+`concerned.rs` lists. `test_news::cache::told` then reads these files and not
+the whole worktree. Its `Read` is a part (`Read::whole` is false). Its guard
+replays the rows of these files and, of every other check, the outcome, the
+validity and the pending phase: a message counts them. `Epoch.told` holds the
+evidence that admitted it, since no whole projection does. A start, a Stop, an
+answer to a status and every consumer without a mark read the whole worktree.

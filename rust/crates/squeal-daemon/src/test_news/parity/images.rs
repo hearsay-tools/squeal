@@ -275,7 +275,7 @@ impl Bed {
                 self.touched.insert(root, Some(BTreeSet::new()));
             }
             cache::FETCHED.take();
-            let digest = cache::digest(tx, &pin, false)?;
+            let digest = cache::digest(tx, &pin, false, None)?;
             let warm = read(tx, &pin, 5, None)?;
             let fetched = cache::FETCHED.take();
             let (_, cold) = cache::scan(tx, &pin, None)?;

@@ -34,7 +34,7 @@ pub(super) struct Bed {
     pub log: Vec<String>,
 }
 
-fn known(r: &mut Random, key: &str) -> Known {
+fn known(r: &mut Random) -> Known {
     let run = Provenance {
         worktree: "third".into(),
         run_id: "run".into(),
@@ -62,7 +62,7 @@ fn known(r: &mut Random, key: &str) -> Known {
     Known {
         run,
         recorded_at: 10,
-        key: Some(key.into()),
+        key: None,
         remote: None,
         states: states.collect(),
     }
@@ -165,15 +165,18 @@ impl Bed {
     }
 
     /// A run ended: its results stand, and the edit is owed nothing of it.
-    fn result(&mut self, r: &mut Random) {
-        let (wt, path) = (self.r.root.clone(), r.of(&FILES));
-        let (known, own) = (known(r, ""), r.of(&[true, false]));
+    fn result(&mut self, r: &mut Random, path: &'static str, again: bool) {
+        let wt = self.r.root.clone();
+        let (known, own) = (known(r), again || r.of(&[true, false]));
         self.moved.get_mut(path).unwrap().0 = None;
         let rekeyed = self.rekeyed();
         self.r.write(move |tx| {
             let file = TestFileRef::new("p", path);
             let sql = "UPDATE test_file_keys SET pending=NULL WHERE worktree_id=? AND path=? RETURNING key";
             let mut known = known.clone();
+            if again && let Some((_, last)) = results::load(tx, &wt)?.into_iter().find(|(f, _)| *f == file) {
+                known.states = last.states;
+            }
             known.key = Some(tx.query_row(sql, [&wt, path], |row| row.get(0))?);
             let record = || {
                 results::reclassify_files(tx, &wt, std::slice::from_ref(&file), &[])?;
@@ -205,9 +208,18 @@ impl Bed {
         let what = r.below(22);
         self.log.push(format!("{} {what}", self.at));
         match what {
-            0..6 => {
+            0..3 => {
                 if self.listed {
-                    self.result(r);
+                    let path = r.of(&FILES);
+                    self.result(r, path, false);
+                }
+            }
+            // All that is owed to an edit ends, as it did before.
+            3..6 if self.listed => {
+                let owed = self.moved.iter().filter(|(_, (from, _))| from.is_some());
+                let owed: Vec<_> = owed.map(|(path, _)| *path).collect();
+                for path in owed {
+                    self.result(r, path, true);
                 }
             }
             // An edit, of code that tests read or of code that none reads. Its

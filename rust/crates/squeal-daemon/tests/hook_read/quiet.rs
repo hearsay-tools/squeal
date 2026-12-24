@@ -38,9 +38,29 @@ struct Whole {
     bundle: crate::settlement::Bundle,
 }
 
+impl Whole {
+    /// All that the hook would print and store.
+    fn settles(&self) -> String {
+        let tests = self.bundle.tests.as_ref().unwrap();
+        let slots = self.bundle.patches.iter().map(|p| p.retained());
+        let slots: Vec<_> = slots
+            .map(|(_, slot, prior, next)| (slot as u8, prior, next))
+            .collect();
+        let marks: Vec<_> = (tests.updates.iter())
+            .map(|(id, e)| {
+                (
+                    id,
+                    e.as_ref().map(|e| (e.outcome, &e.fingerprint, e.told_at)),
+                )
+            })
+            .collect();
+        format!("{} {marks:?} {:?} {slots:?}", self.text, tests.advance)
+    }
+}
+
 impl Bed {
     /// The engine's publication of just what the store has.
-    fn evidence(&self, tx: &Transaction<'_>, busy: bool) -> Result<Evidence> {
+    fn evidence(&self, tx: &Transaction<'_>, busy: bool, grown: bool) -> Result<Evidence> {
         let wt = &self.r.root;
         let known: BTreeMap<_, _> = results::load(tx, wt)?
             .into_iter()
@@ -69,6 +89,7 @@ impl Bed {
                 keyed: true,
                 current: holds && phase == Phase::Settled,
                 phase: Some(phase),
+                grown: grown && !holds,
                 known: known.map(Run::from),
                 ..File::default()
             });
@@ -102,6 +123,23 @@ impl Bed {
     /// Today's read. Before the files are listed the engine does not answer in
     /// time, and the hook speaks of recorded failures alone.
     fn whole(&self, agent: &Agent, edited: bool, busy: bool) -> io::Result<Whole> {
+        let whole = self.read(agent, edited, busy, false, false)?;
+        // The read of the concerned files alone, which the hook now makes.
+        let part = self.read(agent, edited, busy, true, false)?;
+        assert_eq!(part.settles(), whole.settles(), "{:#?}", self.log);
+        assert_eq!((part.says, part.marks), (whole.says, whole.marks));
+        assert!(part.bundle.contact == whole.bundle.contact);
+        Ok(whole)
+    }
+
+    fn read(
+        &self,
+        agent: &Agent,
+        edited: bool,
+        busy: bool,
+        part: bool,
+        grown: bool,
+    ) -> io::Result<Whole> {
         let (s, c) = (&self.r.scratch, &agent.consumer);
         let mut external = self.r.inputs(self.at, true);
         external.unanswered = !self.answers;
@@ -123,12 +161,22 @@ impl Bed {
             sides: &sides,
         };
         let draft = writer::snapshot(s, StoreKind::Main, |tx| {
-            if !self.answers {
-                return delivery::read(tx, &request, &external, None, None, None);
-            }
-            let fresh = self.evidence(tx, busy)?;
-            let walks = crate::hook_read::owner::closures(tx, &self.r.root, &fresh)?;
-            delivery::read(tx, &request, &external, Some(&fresh), Some(&walks), None)
+            let fresh = self
+                .answers
+                .then(|| self.evidence(tx, busy, grown))
+                .transpose()?;
+            let fresh = fresh.map(std::sync::Arc::new);
+            let walks = fresh
+                .as_ref()
+                .map(|e| crate::hook_read::owner::closures(tx, &self.r.root, e));
+            let (walks, proof) = (walks.transpose()?, fresh.as_deref());
+            let tests = if part {
+                test_news::cache::told(tx, c, self.at, fresh.as_ref(), false)?
+            } else {
+                test_news::cache::project(tx, c, self.at, proof, None, false)?
+            };
+            let read = (tests, external.status(tx, c, proof)?);
+            delivery::from_read(tx, &request, &external, proof, walks.as_deref(), None, read)
         })?;
         let prepared = draft.finish(s)?.prepared;
         let tests = prepared.bundle.tests.as_ref().unwrap();
@@ -183,6 +231,14 @@ impl Bed {
             self.r.header(&pin, &consumer, Harness::ClaudeCode, true);
             self.agents[i].owed = false;
             return;
+        }
+        if r.below(4) == 0 {
+            // Beside files whose inputs another worktree extended.
+            let grown = |part| {
+                let read = self.read(agent, edited, busy, part, true);
+                read.map_or_else(|e| e.to_string(), |read| read.settles())
+            };
+            assert_eq!(grown(true), grown(false), "{:#?}", self.log);
         }
         let whole = self.whole(agent, edited, busy).unwrap();
         if let Some(q) = &quiet {
