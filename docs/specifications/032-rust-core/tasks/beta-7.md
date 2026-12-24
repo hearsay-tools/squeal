@@ -5146,6 +5146,7 @@ message. On beta.20 it fails with the Cezar store at the first session start.
 
 - beta.37, 2026-12-24 09:51Z: `cacb71bd7cdf384da64ae396d134cc94ddac34bc`, row 576 (a failure after a proven pass is told, also when the "recovered" before it was never confirmed). [Review](../reviews/row-576-r2.md) PASS in round 2. Used store: one FAIL line, `test-task-env.test.ts` (row 570). First failures 275.0, 82.4 and 75.1 s, fixes 36.1, 18.7 and 19.9 s (stable 60.4 and 98.1, 10.1 and 13.3); messages told once 12 to 28 s after the results (stable 12 to 14); tool hooks 0.84 s with no run and 1.15 s beside one, 9 of 59 cut (stable 0.12, none). Fresh clone: PASS, first failures 113.5, 92.3 and 87.2 s, fixes 22.5, 15.4 and 24.7 s (stable 59.8 and 61.5, 10.3 and 15.9); tool hooks 0.42 and 0.70 s, 1 of 60 cut. Linux CI passed. Its notes name row 583.
 - beta.44, 2026-12-24 11:07Z, `abb9633ef0640a25bc0d9313f29fc90e31fb8678` (row 580: one Vitest walk for all related tests; CI goes on after a failed Rust test): checked used store: every failure and fix told once, 14 to 52 s after the result (stable 12 to 13), the 52 s one held back as in row 584; first failure 284.5 s in the used worktree, 84.5 in the other, 75.8 after the second upgrade (stable 63.6 and 101.1); fixes 27.7, 10.4 and 21.8 (11.4 and 13.8); one file without a saved result (row 570). Fresh clone PASS: failures 113.9, 73.2 and 72.0 s (60.0 and 57.8), fixes 15.1, 7.4 and 16.7 (10.7 and 15.4). Linux CI: one test fault on x64, repaired in beta.46. The numbers 38 to 43 are not published.
+- beta.45, 2026-12-24 11:54Z, `683757161ca20f60edb08afb69c914504d579895` (rows 542 and 578: `squeal run` and `squeal start` right after a stop, and the stop mark): used store: every failure and fix told once, 15 to 26 s after the result (stable 12 to 20); first failure 259.2 s in the used worktree, 80.1 in the other, 81.3 after the second upgrade (stable 65.3 and 119.3); fixes 29.6, 10.0 and 23.3 (12.0 and 15.9); tool hooks 1.01 s idle and 1.05 beside runs, 11 of 60 cut; one file without a saved result (row 570). Fresh clone PASS: failures 111.4, 74.1 and 73.0 s (66.9 and 76.3), fixes 15.3, 7.6 and 17.3 (11.5 and 16.2). Linux CI green.
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
@@ -5296,7 +5297,7 @@ TypeScript, once each in beta.33's two CI runs, on code that differs from beta.3
 
 In beta.46's and beta.47's CI, Node 22, first shard, once each, with TypeScript that differs from beta.45 only in version numbers: `dormant-listing-host.test.ts:75` (a listing not done in 10 s) and the cleanup of `handover.test.ts:66` (10 s). Each passed on the other two builds. The race of `install-sh-native-stop.test.ts` is repaired in `141380184d` (beta.48): the fake server now closes before it answers.
 
-`endings::claude::private_waiter_trims_a_rekey_then_reselects_for_timeout_seen` failed once in the parity run of `99220e8d91`: the test's own read of the store (`poll_snapshot`) asks again on "busy" (5) but not on "busy while another process recovers the log" (261).
+`endings::claude::private_waiter_trims_a_rekey_then_reselects_for_timeout_seen` failed once in the parity run of `99220e8d91`: the test's own read of the store (`poll_snapshot`) asks again on "busy" (5) but not on "busy while another process recovers the log" (261). `state_poll_only_retries_plain_busy_and_reports_exhaustion` wants it so; the repair has to keep the recovery out of the read, not retry it.
 
 In the CI of the same commit, Node 22, on TypeScript product code equal to beta.47, which passed both: `serve-before-lookup.test.ts:243` again ("dormant listing: none, the deadline of 10000 ms passed", the same limit as in `dormant-listing-host.test.ts:75`), and two cases of `hold-code-wait.test.ts:149,160` (the daemon found the store busy once or twice where none is allowed).
 
@@ -5590,6 +5591,8 @@ Row 582 ended such a test after 3 or 10 refused runs. Its two review rounds foun
 Done when: after three refused runs in a row the next run waits 30 s, then twice as long each time, at most 10 minutes; a known edit (an input while no run is open, known code or configuration at any time) runs at once, and so do `squeal retry` and `squeal run`; an edit that cannot be told apart runs after the pause at the latest; status names the file, the input and the next run, and `status --wait` ends with that. The probes of 582's reviews pass as "late, never lost".
 
 Contract, 2026-12-24: a request that names the test (`status --wait <file>`, `squeal run <file>`, `squeal retry`) runs a resting file at once. A manual group or a commit group does not start by itself after the rest; status then says to ask again and promises no time.
+
+Measured by @6524.26, 2026-12-24, ten minutes side by side in one sandbox, a Vitest test that rewrites a file it reads: beta.47 1,426 runs and still about 125 a minute, this row 7 runs.
 
 ## 586. `status --at` can refuse a lock file that is just being closed
 
