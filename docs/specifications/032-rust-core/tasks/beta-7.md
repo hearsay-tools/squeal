@@ -5517,3 +5517,11 @@ Done when: one walk serves all test files, the answer equals Vitest's own for so
 Row 526 saves a test that removes its own files. One that leaves a file is refused: measured on 2026-12-24, five runs in 129 s and no result, where the stable saves the first pass. The human chose one extra run with the file in place.
 
 Done when: if the second run passes, the result is saved with the file as an input and goes stale when the file changes; if it fails, that failure is the result; a test that leaves a new random name each time stops after the extra run and the user is told why. The stable's rule that excuses an ignored file from before the run is not copied.
+
+Decided on the way (2026-12-24): when the extra run leaves other content than it found, nothing is saved and the reason names the file, since the pass was proved for the old content. A file from before Squeal's first run that the test writes again with the same bytes follows the same rule and stays an input.
+
+## 582. A test that changes its own input runs without end
+
+Measured on beta.42 with real Vitest (@6524.26): a test that writes new content into an ignored file on every run and reads it back was run 9 times in a few seconds and would go on. Each run makes a new key, and the limit of three runs counts per key.
+
+Done when: the limit counts per test file as long as only the run itself changes the inputs, an edit from outside starts the count again, and status names the file and the reason.
