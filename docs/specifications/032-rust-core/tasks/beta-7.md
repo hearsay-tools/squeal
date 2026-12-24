@@ -5302,6 +5302,8 @@ In the CI of the same commit, Node 22, on TypeScript product code equal to beta.
 
 `cli/status-full-failures-in-src` of `cli.parity.test.ts` failed once in beta.50's parity run: both outputs name the load average of the moment (2.57), which changed between the two commands. The comparison should replace that number.
 
+Beta.49's and beta.50's CI, Node 22, once each, on the same TypeScript product code: `status-at-now-daemon.test.ts:150` (beta.49, "not determined" in place of a pass) and `serve-before-lookup.test.ts:243` (beta.50, the 10 s of the dormant listing, the fourth time in eight candidates; this one first).
+
 `service::lifecycle::crash_after_lost_open_preserves_the_debt_not_the_server_pin` failed once beside a full suite (@6524.27, row 569's repair): the daemon started right after the kill exited without a message. 132 more runs with the repair and 132 without it passed; cause unknown.
 
 `process::group::idle_io_uses_only_registered_path_and_falls_back_when_refused` (`squeal-hosts`) failed once on x64 in beta.44's CI: a parallel test's fork held the just written script open, so Linux refused to run it. A fault of the test, repaired in beta.46.
