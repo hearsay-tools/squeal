@@ -132,10 +132,13 @@ export async function compareTrees(options: CompareOptions): Promise<Comparison>
   const install = options.install === undefined ? installLock : options.install;
   const installed = install !== null && found.some((a) => a.dependencies !== null);
   if (installed) install(baseline);
-  // An adapter's cases run real runners: only when its own alarm fired.
+  // An adapter's cases run real runners: only when its own alarm fired, or when its version
+  // moved, whose reason can be another component's change (the recorder's, row 032-590).
+  const asked = (a: (typeof found)[number]) =>
+    a.fired || a.versions.baseline !== a.versions.candidate;
   const firedKind = (c: Case) =>
     !c.kind.startsWith("adapter:") ||
-    found.some((a) => a.fired && a.component === componentOf(c.kind));
+    found.some((a) => asked(a) && a.component === componentOf(c.kind));
   const cases = options.cases.filter(firedKind);
 
   const outfile = (name: SideName) => driverFile(join(work, name));
