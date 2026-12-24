@@ -5249,7 +5249,7 @@ Added on 2026-12-24, each failed once: `serve-before-lookup.test.ts:243`; `daemo
 
 Also: `test_news::parity::witnesses::only_dirty_witnesses_are_rechecked_until_lineage_breaks` (once on arm64, two checks where it expects one); `a_change_before_the_one_comparison_withholds_the_fix`; `the_old_failure_of_the_finished_run_itself_is_not_told`; `private_to_peer_to_engine` ("hook already gone"); and `install-sh-native-stop.test.ts:285` on Node 22: its fake server closes while the installer connects, so the refusal says `read ECONNRESET` in place of "no socket". The installer refuses in both cases.
 
-`daemon::restart::waiter::contender_cannot_follow_a_prompt_or_reopened_generation` failed once on Linux x64 in beta.33's CI (`waiter.rs:297`, turn 0 where 1 was expected): the hook ran out of its 1.8 seconds. Beta.32 and beta.33 at the same moment beside other work: 39 and 40 passes of 40. In alternating runs beta.33 failed 2 of 25, both in one jump of the load, beta.32 none.
+`daemon::restart::waiter::contender_cannot_follow_a_prompt_or_reopened_generation` failed once on Linux x64 in beta.33's CI (`waiter.rs:297`, turn 0 where 1 was expected): the hook ran out of its 1.8 seconds. Beta.32 and beta.33 at the same moment beside other work: 39 and 40 passes of 40. In alternating runs beta.33 failed 2 of 25, both in one jump of the load, beta.32 none. `daemon::restart::advice::a_held_stop_status_names_no_hook_remedy_beside_a_live_sibling` failed the same way on arm64 in beta.35's CI. Both go through the test helper `register` (`tests/daemon/restart.rs:270`), which expects a session start to answer within its 1.8 seconds at the first try. Repairing that helper repairs a whole group.
 
 Done when: each named test waits for its event and passes 100 times beside other work.
 
@@ -5258,6 +5258,10 @@ Done when: each named test waits for its event and passes 100 times beside other
 Before and after every run the daemon asks the runner again for the walks that carry a folder glob (`import.meta.glob`), some 260 files in Cezar: 3 to 4 s each time. `Part::keep` in `scan/cache.rs` refuses to keep them. Measured on boat.dev with one warm edit per version: run opens after 15.5 s (stable 11.0), result after 23.9 s (stable 14.7).
 
 A second part is in the stable too: Vitest 4 walks the whole import tree once for each test file to say which tests an edit reaches, 8 to 10 s there. A prototype in `related.ts` needs 0.2 s with the same answer for four edits. Not started: the rule is to leave TypeScript alone for now; the human is asked.
+
+Second part, beta.35 candidate `7fbbeced24` (author's `7176f08251`, @6524.25): the packed import graph of a test with a glob was packed again at every save, and the remote settings were read twice for each queued file. In the daemon's own timers, five warm edits each with 2,471 test files: packing 1,927 to 19 ms and routing 826 to 10 ms per edit. End to end the median result came 0.5 s (unit) and 1.2 s (web) sooner; one of three rounds showed no gain.
+
+Third part, beta.36 candidate `b7ede971cd` (author's `2b00794962`): after a run whose tests had to be keyed again, all keys were made a second time to see that nothing had moved. Now only what a key step reads beside the ledger is compared (`keying/index/stands.rs`). Seven warm edits per arm: completing runs took 1,126 ms per edit instead of 4,459; the edited web test had its result after 13.0 s instead of 14.8, a unit test after 10.3 instead of 10.5 (no clear gain); all work was done after 22.5 and 18.5 s instead of 25.7 and 21.1. A new disk read in the key step needs its comparison there.
 
 Done when: an edit and a run ask only for walks that the edit can have changed, also with globs, ignored files and new folders.
 
@@ -5278,6 +5282,8 @@ Done when: the first edit takes no longer than with the stable on the same store
 A test lists `src/parts/**/*.mjs`. The git-ignored folder `src/parts/out/in/` has no matching file. When the first one appears there, no listing that Squeal watches changes, and the old pass stays current. A test that uses only the names (`Object.keys(import.meta.glob(...))`) is missed also when the folder had a match. If the test itself is edited next, the live Vitest host still has the old list and the wrong pass is saved again. An edit of the module with the glob, or a restart, repairs it; in the stable a restart does not. The stable and all betas have it; found in the [review of row 559](../reviews/row-559.md) (N1).
 
 Row 559 repaired the nearer case, a new ignored file in a folder that is already listed. Before that repair the test ran with the old list of files and the result was saved as current. The stable has that fault too and keeps it: nothing in TypeScript changes.
+
+Two attempts failed, so the change is out of the betas (process.md, 6d). Round 1 (`7d0e14eecc`): a test that writes output below a glob never settled. Round 2 (`9b014e6af1`): both of those cases pass, but a folder that has one matching name still puts all its names into the key. With an ignored `src/parts/out/coverage/anchor.mjs` and a run that writes `coverage/run-*/coverage.json`, three glob readers stay stale for four runs and end unknown; beta.34 is current after one. A next attempt starts there: put only the names that the pattern can match into the new evidence (`matches.rs`, `observed.rs`, `plan.rs`, `views.rs`), and leave beta.31's key parts alone.
 
 Done when: the test runs again with the current list for each of these cases, against a real Vitest, and a tree that Squeal cannot see completely gives unknown, not a pass.
 
