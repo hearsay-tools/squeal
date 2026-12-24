@@ -53,7 +53,7 @@ fn replies(tree: &WorktreeEnv, path: &Path) -> io::Result<(HostStarted, Vec<Valu
             Message::Reply { id, result } if id == frames.len() as i64 + 1 => {
                 frames.push(result.map_err(|e| io::Error::other(e.message.to_string_lossy()))?)
             }
-            Message::Event(Event::Values(v)) if v.omitted_test_files != 0 => {
+            Message::Event(Event::Values(v)) if v.left_out().is_none() => {
                 return Err(io::Error::other("container host omitted files"));
             }
             Message::Event(_) => (),
@@ -65,7 +65,7 @@ fn replies(tree: &WorktreeEnv, path: &Path) -> io::Result<(HostStarted, Vec<Valu
     }
     let started = HostStarted::try_from(&frames.remove(0)).map_err(io::Error::other)?;
     let meta = tree.root().metadata()?;
-    if started.values.omitted_test_files != 0
+    if started.values.left_out().is_none()
         || !started
             .root_stat
             .as_ref()

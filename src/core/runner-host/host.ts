@@ -15,6 +15,7 @@ import {
   type HostStart,
   type HostStarted,
   type HostValues,
+  type LeftOutFiles,
   type RootStat,
   RUNNER_HOST_PROTOCOL,
   type WireRunOptions,
@@ -44,9 +45,10 @@ import type { RunAround } from "./workers.js";
  * keys drop (`lane-proof.ts`).
  */
 
-/** An adapter a host serves: a Vitest adapter also tells its widths. */
+/** An adapter a host serves: a Vitest adapter also tells its widths, and why it left files out. */
 export interface HostedAdapter extends RunnerAdapter {
   widthValues?(): unknown;
+  leftOutFiles?(): LeftOutFiles;
 }
 
 /** What the adapter's options call, which the host turns into events and policy reads. */
@@ -120,6 +122,7 @@ export async function serveRunnerHost(options: ServeOptions): Promise<void> {
 
   const valuesOf = (current: HostedAdapter): HostValues => ({
     omittedTestFiles: current.traits.omittedTestFiles(),
+    ...(current.leftOutFiles === undefined ? {} : { leftOut: current.leftOutFiles() }),
     widths: current.widthValues?.() ?? null,
   });
   /** A `values` event when they differ from the last sent. */

@@ -15,7 +15,7 @@ impl WorktreeEngine {
             // if none of its walks are reusable. Drift revokes that proof.
             && self.cache.len() == self.hosts.iter().filter(|h| !matches!(h, Host::Failed)).count()
             && self.hosts.iter().all(|h| match h {
-                Host::Js(_) => h.omitted() == 0,
+                Host::Js(_) => h.omitted().is_some(),
                 Host::Failed => true,
                 _ => false,
             })
@@ -52,7 +52,7 @@ impl WorktreeEngine {
             && self.hosts.iter().all(|h| {
                 matches!(h, Host::Routed(r) if r.native.is_none())
                     && h.healthy()
-                    && h.omitted() == 0
+                    && h.omitted().is_some()
             })
     }
 

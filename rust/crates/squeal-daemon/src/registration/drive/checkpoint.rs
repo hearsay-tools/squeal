@@ -134,7 +134,7 @@ impl Active {
             || c.quiet
             || c.settling
             || e.tentative_inventory()
-            || view.omitted() != Some(0)
+            || view.omitted().is_none()
         {
             return Check::Unpublished;
         }
@@ -229,7 +229,7 @@ impl Tracker {
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        if !c.ready || e.tentative_inventory() || view.omitted() != Some(0) {
+        if !c.ready || e.tentative_inventory() || view.omitted().is_none() {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         let mut covering = None;

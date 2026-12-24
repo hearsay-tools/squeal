@@ -141,7 +141,7 @@ impl Tracker {
                 || c.quiet
                 || c.running
                 || e.tentative_inventory()
-                || view.omitted() != Some(0)
+                || view.omitted().is_none()
                 || view.file_details().any(|row| stale(&row)))
         {
             return Ok(());

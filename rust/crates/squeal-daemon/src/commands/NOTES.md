@@ -22,7 +22,8 @@ caller's. No command, script, Jest configuration or Python interpreter is run.
    sorted by `(project, path)` as UTF-8 bytes (SQLite TEXT order, not engine
    ids). Call `source.select(&files, omitted, deadline)` **before** the SQL
    snapshot. `selection.indices()` indexes this exact listing. Use the recorded
-   `Option<usize>` omission count. Only Vitest requires `Some(0)` and empty
+   `Option<usize>` omission count. It is None without a whole
+   listing. Only Vitest requires `Some(0)` and empty
    exclusions. Never infer zero or invent files from command arguments.
 3. Inside `cut.command`, `selection.prepare(tx, &consumers_pin, i.evidence,
    &i.status.header)` borrows the same evidence as status and news. Require

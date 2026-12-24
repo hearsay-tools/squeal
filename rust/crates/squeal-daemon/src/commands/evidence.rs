@@ -34,7 +34,7 @@ impl Selection<'_> {
         header: &Header,
     ) -> Result<Option<Proposal<'a>>> {
         let complete =
-            view.fresh && view.ready && !view.quiet && !view.refining && view.omitted == Some(0);
+            view.fresh && view.ready && !view.quiet && !view.refining && view.omitted.is_some();
         if !complete || !header.listed || header.pending || header.awaiting
             || view.registration.is_empty()
             || view.worktree != pin.key().identity().worktree_id

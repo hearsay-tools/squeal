@@ -300,3 +300,40 @@ fn a_pathless_wait_does_not_get_a_named_deadline() {
     assert_eq!(json["wait"]["outcome"], "quiet");
     assert!(json["selection"].is_null());
 }
+
+#[test]
+fn an_excluded_file_is_named_as_not_run_beside_its_readers() {
+    let mut a = current(false);
+    a.selected.not_run.push("gone.test.mjs".into());
+    let (sel, text) = at(a, LIMIT - TICK);
+    assert_eq!(
+        (&sel["result"], &sel["reason"]),
+        (&"none".into(), &"not-run".into())
+    );
+    assert_eq!(sel["code"], 3);
+    let line = "Named test files have no verdict: Squeal does not run gone.test.mjs, which is not a test file any runner here lists; the test files selected at revision";
+    assert!(text.contains(line), "{text}");
+    // A failure among the readers is still the verdict.
+    let mut a = current(true);
+    a.selected.not_run.push("gone.test.mjs".into());
+    let (sel, text) = at(a, LIMIT - TICK);
+    assert_eq!(
+        (&sel["result"], &sel["code"]),
+        (&"fail".into(), &1i64.into())
+    );
+    assert!(
+        text.contains("; Squeal does not run gone.test.mjs, "),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_excluded_file_and_an_unknown_path_are_told_apart() {
+    let mut a = current(false);
+    a.selected.files.clear();
+    a.selected.unmatched = vec!["gone.test.mjs".into(), "other".into()];
+    a.selected.not_run.push("gone.test.mjs".into());
+    let (_, text) = at(a, LIMIT - TICK);
+    let line = "No verdict: Squeal does not run gone.test.mjs, which is not a test file any runner here lists; no test file's closure holds other";
+    assert!(text.contains(line), "{text}");
+}

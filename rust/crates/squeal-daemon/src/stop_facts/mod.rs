@@ -124,7 +124,7 @@ fn project<'a>(
                 && (!e.ready
                     || e.quiet
                     || e.refining
-                    || e.omitted != Some(0)
+                    || e.omitted.is_none()
                     || e.growth != Some(crate::inventory::stamp(tx)?))))
     {
         return Err(Error::InvalidQuery);

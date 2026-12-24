@@ -271,7 +271,7 @@ impl Analysis {
             } else {
                 vec![]
             };
-            let listed = view.omitted() == Some(0);
+            let listed = view.omitted().is_some();
             let code = changed
                 || self.rejudge
                 || old.is_none_or(|o| o.tests != tests || o.listed != listed);

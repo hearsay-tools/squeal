@@ -223,7 +223,7 @@ impl Analysis {
             && !c.conflict
             && !c.settling
             && !e.tentative_inventory()
-            && e.status_view().omitted() == Some(0);
+            && e.status_view().omitted().is_some();
         let mut counts = if ready {
             self.select(e, q)?
         } else {
