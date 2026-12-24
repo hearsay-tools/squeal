@@ -245,6 +245,9 @@ function run(a, reply, log, id) {
   for (const testFile of config.list ? files : [])
     observed.push({ testFile, paths: [], ...config.list });
   observed.push(...reads(files));
+  // 032-566: after the run this lane has what the worktree has.
+  for (const path of observed.slice(-files.length).flatMap((row) => row.proven ?? []))
+    proof[path] = blob(fs.readFileSync(`repo/${path}`));
   const record = require("node:zlib")
     .deflateRawSync(
       JSON.stringify({
