@@ -127,6 +127,23 @@ fn two_starts_beside_a_write_get_one_daemon() {
 }
 
 #[test]
+fn a_stop_ends_a_daemon_that_waits_for_a_store() {
+    let r = stopped();
+    let writing = Writing::to(&r, "store.sqlite");
+    let (start, lock) = waiting(&r);
+    let out = r.run(&["stop"], 0);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.starts_with("Squeal daemon stopped for "), "{text}");
+    ends(&lock);
+    assert!(!start.wait_with_output().unwrap().status.success());
+    drop(writing);
+    // Nothing came after it, and a later start serves.
+    assert!(owner(&r).is_none());
+    drop(lock);
+    r.run(&["start"], 0);
+}
+
+#[test]
 fn a_daemon_that_waits_for_a_store_leaves_a_deleted_clone() {
     let r = stopped();
     let writing = Writing::to(&r, "store.sqlite");
