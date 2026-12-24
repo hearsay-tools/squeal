@@ -8,6 +8,32 @@ fn fixture() -> tempfile::TempDir {
     tmp
 }
 
+/// A part's adapter version must be the one a local run is keyed with, or no
+/// result from CI is used; a raise on the TypeScript side has to reach here.
+#[test]
+fn vitest_versions_are_those_of_the_adapter_and_the_recorder() {
+    let named = |source: &str, name: &str| {
+        let from = source
+            .split_once(&format!("export const {name} = \""))
+            .unwrap()
+            .1;
+        from.split_once('"').unwrap().0.to_owned()
+    };
+    let vitest = named(
+        include_str!("../../../../../../src/runners/vitest/version.ts"),
+        "VITEST_ADAPTER_VERSION",
+    );
+    let recorder = named(
+        include_str!("../../../../../../src/runners/observe/runtime.ts"),
+        "RECORDER_VERSION",
+    );
+    assert_eq!(project::VITEST, vitest);
+    assert_eq!(
+        project::OBSERVED_VITEST,
+        format!("{vitest}+observe.{recorder}")
+    );
+}
+
 #[test]
 fn vitest_keeps_completed_modules_and_shared_names_and_observations() {
     let dir = fixture();
