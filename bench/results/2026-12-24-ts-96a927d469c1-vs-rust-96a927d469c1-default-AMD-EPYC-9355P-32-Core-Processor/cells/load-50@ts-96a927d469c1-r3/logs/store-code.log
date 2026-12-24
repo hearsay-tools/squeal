@@ -1,0 +1,12 @@
+2026-12-24T13:45:58.809Z [99771] store process: serving /home/user/results-pair-QZWxYV/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-QZWxYV/leg/run/squeal-code-3be734db6553c417.sock
+2026-12-24T13:46:58.809Z [99771] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 350 ms; record: 34 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 515 ms
+2026-12-24T13:47:58.809Z [99771] store process: last minute: record: 47 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 239 ms
+2026-12-24T13:48:58.809Z [99771] store process: last minute: edit: 3 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 17 ms; record: 5 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 8 ms
+2026-12-24T13:49:58.810Z [99771] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 102 ms; record: 71 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 444 ms
+2026-12-24T13:50:58.810Z [99771] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 155 ms; record: 73 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 964 ms
+2026-12-24T13:51:58.810Z [99771] store process: last minute: edit: 18 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 628 ms; record: 45 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 465 ms
+2026-12-24T13:52:58.810Z [99771] store process: last minute: edit: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 17 ms; record: 10 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 77 ms
+2026-12-24T13:53:58.809Z [99771] store process: last minute: record: 31 written, 0 failed, queue wait p50 0 ms max 7 ms, busy 367 ms
+2026-12-24T13:54:58.812Z [99771] store process: last minute: record: 17 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 173 ms
+2026-12-24T13:55:18.758Z [99771] store process: stopping (stopped): record: 12 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 164 ms
+2026-12-24T13:55:18.806Z [99771] store process: ended (stopped)

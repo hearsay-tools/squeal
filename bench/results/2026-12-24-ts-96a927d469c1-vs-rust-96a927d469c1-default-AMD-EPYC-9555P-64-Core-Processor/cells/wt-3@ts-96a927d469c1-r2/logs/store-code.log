@@ -1,0 +1,13 @@
+2026-12-24T13:57:29.219Z [118432] store process: serving /home/user/results-pair-9OtA7S/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-9OtA7S/leg/run/squeal-code-2a8c186dd411099e.sock
+2026-12-24T13:58:29.220Z [118432] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 217 ms; record: 75 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 382 ms
+2026-12-24T13:59:29.220Z [118432] store process: last minute: edit: 76 written, 0 failed, queue wait p50 0 ms max 24 ms, busy 367 ms; record: 18 written, 0 failed, queue wait p50 0 ms max 56 ms, busy 458 ms
+2026-12-24T14:00:29.222Z [118432] store process: last minute: edit: 42 written, 0 failed, queue wait p50 0 ms max 9 ms, busy 663 ms; record: 103 written, 0 failed, queue wait p50 0 ms max 52 ms, busy 612 ms
+2026-12-24T14:01:29.222Z [118432] store process: last minute: edit: 42 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 727 ms; record: 202 written, 0 failed, queue wait p50 0 ms max 203 ms, busy 2634 ms
+2026-12-24T14:02:29.223Z [118432] store process: last minute: edit: 51 written, 0 failed, queue wait p50 0 ms max 6 ms, busy 542 ms; record: 205 written, 0 failed, queue wait p50 0 ms max 3 ms, busy 1366 ms
+2026-12-24T14:02:58.108Z [118432] store process: long write: code.sqlite write lock held 478 ms by CheckpointingWriter.write < CheckpointingWriter.write < runJob; 2 rows written
+2026-12-24T14:03:29.222Z [118432] store process: last minute: edit: 36 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 948 ms; record: 90 written, 0 failed, queue wait p50 0 ms max 12 ms, busy 1322 ms
+2026-12-24T14:04:29.222Z [118432] store process: last minute: record: 25 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 200 ms
+2026-12-24T14:05:29.222Z [118432] store process: last minute: record: 75 written, 0 failed, queue wait p50 0 ms max 34 ms, busy 602 ms
+2026-12-24T14:06:29.222Z [118432] store process: last minute: record: 58 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 369 ms
+2026-12-24T14:13:24.434Z [118432] store process: stopping (stopped): no batches since the last line
+2026-12-24T14:13:24.592Z [118432] store process: ended (stopped)
