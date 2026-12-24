@@ -38,6 +38,10 @@ poll for jumps of the calendar. No sleep is needed in a test.
    a qualifying HEAD change covers later arrivals through `rev`. Use `None`
    for release without a watermark. Neither ends the separate 20 s wait after
    a backlog cancellation. `release_all()` ends both waits for `run --all`.
+   `Work.older` says that it changed before the daemon started. It waits
+   behind newer work of its origin. While newer edits keep coming it takes part
+   in the fair turn, one tier of five, and shares that with newer catch-up
+   (032-560).
 5. `promote(now, ids, until)` orders named batches, not a slow trigger.
    `request(id,key)` explicitly releases a queued group file at this key.
    `defer(id,key,until)` blocks admission (e.g. another worktree's claim);
