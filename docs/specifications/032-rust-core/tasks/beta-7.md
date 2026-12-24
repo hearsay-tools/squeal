@@ -5414,6 +5414,8 @@ At the end of a turn the hook reads the state once (`service/hooks/drive/idle.rs
 
 Done when: the end-of-turn hook reads again as the stop hook does (row 556), and a refused end of turn is tried again by its caller. A real-daemon test covers both.
 
+Built (@6524.35, 2026-12-24, `807ca1a85e..44aca83b65`, about 110 product lines). It is not rare in Pi and OpenCode: with an edit written directly before the end of the turn, the base lost the alert in 12 of 12 runs in each; with the repair in 0 of 12. The daemon reads again, at most five times, and the Pi and OpenCode hooks send an unanswered end of turn again, up to seven times over about 32 s; a new prompt, a new run or a shutdown stops that. Claude Code's waiter records a missed end already (row 510).
+
 ## 563. A restarted pool thread wakes nobody
 
 When the thread that talks to the shared pool dies and is started again, it forgets whom to wake (`capacity/bridge/lost.rs`). The next run then starts up to 25 ms later than it could. Nothing is lost. Found in the same review (N4).
