@@ -129,8 +129,9 @@ change of its own.
 
 Any doubt means `Stale` or `Unstable` and another run, as before. That is so
 for a file git ignores, an edit during the run, also one that is taken back, a
-file that appears after the look (001 wave 12d, B1), and all a run on a remote
-machine read more, as nobody looks at the directories when it is launched.
+file that appears after the look (001 wave 12d, B1), and all that a run on a
+remote machine or of node:test read more, as nobody looks at the directories
+when it is launched.
 
 The scheduler has the file in its queue for the newer key; `settle_grown` takes
 it out.
