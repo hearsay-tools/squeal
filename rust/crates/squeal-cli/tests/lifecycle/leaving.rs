@@ -105,7 +105,11 @@ impl Owner {
             fs::remove_file(self.layout.socket().unwrap()).unwrap();
         }
         self.listener = None;
-        self.lock = None;
+        // Unlocked, not only closed: a child that another test starts at this moment holds a copy
+        // of the descriptor until its exec, and the lock with it.
+        if let Some(lock) = self.lock.take() {
+            lock.unlock().unwrap();
+        }
     }
 }
 
