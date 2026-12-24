@@ -184,10 +184,10 @@ fn view_added_to_cached_rows_cannot_exceed_the_cold_byte_budget() {
             cache::scan(tx, &case.a, None),
             Err(Error::InvalidQuery)
         ));
-        assert_eq!(proof::digest(tx, &case.a), Err(Error::InvalidQuery));
+        assert_eq!(proof::digest(tx, &case.a, None), Err(Error::InvalidQuery));
         assert_eq!(guard.revalidate(tx), Err(Error::InvalidQuery));
         let peer = read(tx, &case.b, 5, None)?;
-        assert_eq!(peer.guard().digest, proof::digest(tx, &case.b)?);
+        assert_eq!(peer.guard().digest, proof::digest(tx, &case.b, None)?);
         assert_eq!(writer::epoch(tx).unwrap().refetched(), 0);
         Ok(())
     })

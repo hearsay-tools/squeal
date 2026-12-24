@@ -141,6 +141,14 @@ only read once more. So a missed touch is the one danger. Each case:
 
 In doubt a new `Effect` user declares `Unknown`. That costs one whole read.
 
+The guard uses the same rows. `revalidate` replays the digest from the image
+and the touched files. A guard found equal holds for that epoch, for the
+results only: `unchanged` still means the epoch of the read, since the
+inventory mark relies on it. The proof in the writer transaction is then a
+comparison of epochs, unless another commit came between. Then it replays too:
+one read of the touched files, not of all.
+The stage after the guard still uses SQL only.
+
 **Memory.** Images together hold at most 262,144 checks, the limit of one
 worktree. The one read last always stays. The oldest read goes first. An image
 that no hook read for 300 s goes with the next commit, and all go with the idle
