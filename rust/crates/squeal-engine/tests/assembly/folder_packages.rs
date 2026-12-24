@@ -84,28 +84,33 @@ fn start(t: &Scratch) -> (WorktreeEngine, Clock) {
     (e, clock)
 }
 
-#[test]
-#[ignore = "requires SQUEAL_NODE"]
-fn a_nested_folder_package_changes_below_the_same_lockfile() {
-    let t = setup("folder", "outer");
-    package(&t, INNER, "inner", "export default 1;");
+/// `outer`, which imports `inner`. Both came from a folder.
+fn nested(t: &Scratch) {
+    package(t, INNER, "inner", "export default 1;");
     package(
-        &t,
+        t,
         &format!("{OUTER}/outer"),
         "outer",
         "export {default} from 'inner';",
     );
     link(
-        &t,
+        t,
         "../../inner@file+..+inner/node_modules/inner",
         &format!("{OUTER}/inner"),
     );
     link(
-        &t,
+        t,
         ".pnpm/outer@file+..+outer/node_modules/outer",
         "node_modules/outer",
     );
-    copied(&t);
+    copied(t);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_nested_folder_package_changes_below_the_same_lockfile() {
+    let t = setup("folder", "outer");
+    nested(&t);
     // As pnpm does it by default: one file with two names.
     let source = t.0.join("inner.js");
     let index = t.0.join("repo").join(INNER).join("index.js");
@@ -149,6 +154,33 @@ fn a_nested_folder_package_changes_below_the_same_lockfile() {
     clock.look();
     clock.ends(&mut e, &Outcome::Fail);
     e.shutdown().unwrap();
+}
+
+/// The review of 032-603: two worktrees, and one's packages are a link to the
+/// other's.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_folder_package_changes_in_every_worktree_that_shares_the_install() {
+    let (one, two) = (setup("one", "outer"), setup("two", "outer"));
+    nested(&one);
+    let shared = one.0.join("repo/node_modules");
+    symlink(&shared, two.0.join("repo/node_modules")).unwrap();
+    let mut worktrees = [start(&one), start(&two)];
+    for (value, wanted) in [(2, Outcome::Fail), (1, Outcome::Pass)] {
+        // As `pnpm install` in the first worktree leaves it.
+        one.write(
+            &format!("{INNER}/index.js"),
+            &format!("export default {value};"),
+        );
+        copied(&one);
+        for (e, clock) in &mut worktrees {
+            clock.look();
+            clock.ends(e, &wanted);
+        }
+    }
+    for (e, _) in worktrees {
+        e.shutdown().unwrap();
+    }
 }
 
 /// A linked folder of this worktree is a source like any other: it needs no
