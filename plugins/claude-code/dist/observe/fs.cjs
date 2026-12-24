@@ -42,6 +42,20 @@ const FLAGS = {
 };
 
 /**
+ * What the caller gets for its promise `result`, once `see` has had its value.
+ * Never `result` with a handler beside it: that marks its rejection as handled,
+ * and a test that forgets an `await` on a failing call passes (row 032-590).
+ * The promise after it fails as it does, for its owner alone to handle.
+ */
+const after = (result, see) =>
+  typeof result?.then === "function"
+    ? result.then((value) => {
+        see(value);
+        return value;
+      })
+    : result;
+
+/**
  * Wraps `fs` and `fs.promises` for `api`: `scoped(p)` the absolute path of a
  * recordable `p`, or `null`; `record(kind, abs)` with kind `f` read, `l`
  * listed, `r` listed with `recursive: true` (also `l`), `w` written.
@@ -168,12 +182,13 @@ function wrapFs(api) {
           }
           if (abs === null) return original.call(this, p, ...rest);
           if (target === promises) {
-            const result = original.call(this, p, ...rest);
-            result.then?.(
-              (handle) => track(handle, abs),
-              () => {},
-            );
-            return result;
+            return after(original.call(this, p, ...rest), (handle) => {
+              try {
+                track(handle, abs);
+              } catch {
+                // never the test's failure
+              }
+            });
           }
           if (name === "openSync") {
             const fd = original.call(this, p, ...rest);
@@ -204,12 +219,7 @@ function wrapFs(api) {
       (original) =>
         function (...args) {
           if (target === promises) {
-            const result = original.apply(this, args);
-            result.then?.(
-              (dir) => record("w", dir),
-              () => {},
-            );
-            return result;
+            return after(original.apply(this, args), (dir) => record("w", dir));
           }
           if (name === "mkdtempSync") {
             const dir = original.apply(this, args);

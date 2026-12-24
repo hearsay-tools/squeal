@@ -34,7 +34,9 @@ const recursive = (options) =>
 /**
  * Calls `fn` as the caller did, then `after(value)` once the call's value is
  * there: at its return, first in its callback, or first on its promise. A
- * failed call calls nothing.
+ * failed call calls nothing. The caller of a promise gets the one after it: a
+ * handler beside its own would mark a failure it forgot to await as handled,
+ * and a test that fails without Squeal would pass (row 032-590).
  */
 function afterCall(fn, self, args, after) {
   const safe = (value) => {
@@ -52,8 +54,13 @@ function afterCall(fn, self, args, after) {
     return fn.apply(self, args);
   }
   const result = fn.apply(self, args);
-  if (typeof result?.then === "function") result.then(safe, () => {});
-  else safe(result);
+  if (typeof result?.then === "function") {
+    return result.then((value) => {
+      safe(value);
+      return value;
+    });
+  }
+  safe(result);
   return result;
 }
 
@@ -228,4 +235,4 @@ function wrapDescriptors(evidence, replace) {
   }
 }
 
-module.exports = { opensToWrite, wrapDescriptors };
+module.exports = { afterCall, opensToWrite, wrapDescriptors };

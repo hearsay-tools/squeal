@@ -12,8 +12,9 @@
 // script enters the key (011-60). A path reached through a symlink
 // is recorded with its target too, when the target is kept (task 001-135):
 // the link's spelling and the bytes read both key the file. Never changes a
-// call's arguments or result, except the env of a child: at every valid spawn,
-// sync or async, and every Worker, it puts itself into the child's
+// call's arguments or result, except two. A promise of `open` or `mkdtemp` is the
+// one after Node's own (`after` in `fs.cjs`). And the env of a child: at every
+// valid spawn, sync or async, and every Worker, it puts itself into the child's
 // `NODE_OPTIONS` and its settings into `SQUEAL_OBSERVE`, whatever env
 // the caller passed (`env: {}` too), so grandchildren are recorded
 // (`spawn.cjs`). Any error of its own is swallowed.
