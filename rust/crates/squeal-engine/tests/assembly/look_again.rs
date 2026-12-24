@@ -7,12 +7,15 @@ use std::sync::{
     atomic::{AtomicBool, Ordering::Relaxed},
 };
 
-/// Writes `made.txt` until dropped. It is so long that it grows during each read.
+/// Writes a file until dropped. It is so long that it grows during each read.
 struct Writer(Arc<AtomicBool>, Option<std::thread::JoinHandle<()>>);
 impl Writer {
     fn new(t: &Scratch) -> Self {
+        Self::of(&t.0.join("repo/made.txt"))
+    }
+    fn of(path: &std::path::Path) -> Self {
         use std::io::Write;
-        let mut file = fs::File::create(t.0.join("repo/made.txt")).unwrap();
+        let mut file = fs::File::create(path).unwrap();
         file.write_all(&vec![b'x'; 8 << 20]).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let seen = stop.clone();
@@ -147,4 +150,91 @@ fn a_comparison_during_a_disturbed_look_drops_no_run() {
         batch.is_some_and(|b| b.files[0].decision == Decision::Accepted)
     });
     e.shutdown().unwrap();
+}
+
+/// An input of the run is written from one moment on: at the first call of git
+/// after the new keys were saved, at the second, and so on. The last of them is
+/// between the full look and the one that judges the run (032-579).
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn no_look_before_a_result_drops_the_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut disturbed = 0;
+    for at in 1.. {
+        let t = Scratch::new(&format!("look-last-{at}"));
+        let body = "fs.readFileSync('n.txt');await pause();";
+        scratch::project(&t, "", &["n.txt"], &[], body);
+        // With declared inputs git is asked once more after the full look.
+        t.write(
+            "squeal.config.json",
+            r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"inputs":["n.*"]}"#,
+        );
+        let git = t.0.join("git");
+        let script = r#"#!/bin/sh
+/usr/bin/git "$@"
+code=$?
+[ -e DIR/at ] || exit $code
+read -r n < DIR/at
+echo $((n-1)) > DIR/at
+[ "$n" = 1 ] || exit $code
+: > DIR/write
+until [ -e DIR/written ]; do /bin/sleep 0.01; done
+exit $code
+"#;
+        fs::write(&git, script.replace("DIR", t.0.to_str().unwrap())).unwrap();
+        fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut e = WorktreeEngine::start(t.reg_with(git), Seed::default(), 0).unwrap();
+        let clock = Instant::now();
+        t.write("../gate", "");
+        paused(&t, &mut e);
+        let hosts = e.status().hosts;
+        fs::remove_file(t.0.join("gate")).unwrap();
+        until(|| {
+            e.step(ms(clock), 1000).unwrap();
+            let Some((token, write)) = e.pending() else {
+                return false;
+            };
+            let saved = matches!(write, Write::Inventory(_));
+            if saved {
+                fs::write(t.0.join("at"), at.to_string()).unwrap();
+            }
+            e.ack(token).unwrap();
+            saved
+        });
+        let ended = Arc::new(AtomicBool::new(false));
+        let (dir, stop) = (t.0.clone(), ended.clone());
+        let writer = std::thread::spawn(move || {
+            while !dir.join("write").exists() {
+                if stop.load(Relaxed) {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let writer = Writer::of(&dir.join("repo/n.txt"));
+            fs::write(dir.join("written"), "").unwrap();
+            std::thread::sleep(Duration::from_millis(400));
+            drop(writer);
+            true
+        });
+        let mut batch = None;
+        until(|| {
+            batch = pump(&mut e, ms(clock));
+            let s = e.status();
+            assert_eq!((s.last_loss, s.problem), (None, None), "at call {at}");
+            batch.is_some()
+        });
+        ended.store(true, Relaxed);
+        let wrote = writer.join().unwrap();
+        let batch = batch.unwrap();
+        assert_eq!(batch.end, End::Completed, "at call {at}");
+        // The file is another one now, so its key must be too.
+        assert_eq!(batch.files[0].decision == Decision::Accepted, !wrote);
+        assert_eq!(e.status().hosts, hosts);
+        e.shutdown().unwrap();
+        if !wrote {
+            break;
+        }
+        disturbed += 1;
+    }
+    assert!(disturbed > 1, "{disturbed}");
 }

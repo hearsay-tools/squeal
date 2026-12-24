@@ -13,6 +13,12 @@ pub(super) fn start(
     names: &[&str],
     body: &str,
 ) -> WorktreeEngine {
+    project(t, ignore, tracked, names, body);
+    WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap()
+}
+
+/// The same without an engine.
+pub(super) fn project(t: &Scratch, ignore: &str, tracked: &[&str], names: &[&str], body: &str) {
     t.write(
         "squeal.config.json",
         r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#,
@@ -37,7 +43,6 @@ pub(super) fn start(
     for name in names {
         put(t, name);
     }
-    WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap()
 }
 
 fn spec(t: &Scratch, name: &str, body: &str) {
