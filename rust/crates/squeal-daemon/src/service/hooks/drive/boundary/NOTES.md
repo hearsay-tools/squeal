@@ -81,7 +81,9 @@ stays silent, also beside an engine that answered (032-551). The 110, 122 and 12
   (`logs/daemon-<worktree>.log`) when such a hook was refused or held news back:
   its time, its reads, how long it asked the engine and whether that answered,
   the file and the reason. No line for a hook that had nothing to tell or told
-  all of it. The agent never sees it (032-577).
+  all of it. The agent never sees it. A thread of its own writes the line
+  (`Scratch::log_later`), so no answer waits for the disk. With 64 lines
+  waiting, further ones are dropped (032-577).
 
 `tests/service/boundary*` uses disposable writers and `Service::event`.
 Run `--lib service::faults::hooks_test::driver::boundary -- --include-ignored

@@ -47,6 +47,25 @@ fn batch_in(f: &Fixture, id: &str, session: &str, edited: bool) -> (Option<Strin
     }
 }
 
+/// The disk of the daemon's log takes no line until `hook` has its answer.
+fn beside_a_blocked_log<T>(hook: impl FnOnce() -> T) -> T {
+    let (tell, told) = mpsc::channel::<()>();
+    let (locked, lock) = mpsc::channel();
+    std::thread::scope(|s| {
+        // Ends the block also for a hook that waits for it. That one fails.
+        let watch = s.spawn(move || {
+            let _blocked = crate::scratch::BLOCKED.lock().unwrap();
+            locked.send(()).unwrap();
+            told.recv_timeout(Duration::from_secs(8)) == Err(mpsc::RecvTimeoutError::Disconnected)
+        });
+        lock.recv().unwrap();
+        let answer = hook();
+        drop(tell);
+        assert!(watch.join().unwrap(), "the answer waited for the log");
+        answer
+    })
+}
+
 /// What the hooks on this thread wrote to the daemon's log since the last call.
 fn logged() -> Vec<String> {
     crate::service::hooks::drive::LINES.take()
@@ -183,7 +202,7 @@ fn a_busy_engine_costs_no_failure_and_tells_no_old_pass() {
     fs::write(&busy, "").unwrap();
     fs::write(&test, format!("{}//", FAIL)).unwrap();
     logged();
-    let (text, took) = batch(&f, &id);
+    let (text, took) = beside_a_blocked_log(|| batch(&f, &id));
     assert_eq!(text, None);
     assert!(took < Duration::from_millis(1800), "{took:?}");
     // The daemon's log says why, and nothing of a hook without news.

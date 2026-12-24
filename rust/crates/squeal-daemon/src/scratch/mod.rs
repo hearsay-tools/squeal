@@ -7,6 +7,8 @@ mod live;
 mod log;
 use live::Namespace;
 pub(crate) use live::Place;
+#[cfg(test)]
+pub(crate) use log::BLOCKED;
 mod socket;
 
 use rustix::process::geteuid;

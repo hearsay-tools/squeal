@@ -43,9 +43,11 @@ impl Path {
         let Some(line) = self.line(reply) else {
             return;
         };
-        ctx.scratch.log(&ctx.key.identity().worktree_id, &line);
         #[cfg(test)]
-        LINES.with_borrow_mut(|lines| lines.push(line));
+        LINES.with_borrow_mut(|lines| lines.push(line.clone()));
+        // Not here: the answer has not gone yet.
+        let worktree = &ctx.key.identity().worktree_id;
+        ctx.scratch.log_later(worktree, line);
     }
 }
 
