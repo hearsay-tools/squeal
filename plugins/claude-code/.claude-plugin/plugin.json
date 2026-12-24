@@ -1,6 +1,6 @@
 {
   "name": "squeal",
-  "version": "0.2.0-beta.62",
+  "version": "0.2.0-beta.63",
   "description": "Continuous validation for coding agents: test transitions at tool boundaries, honest status on demand.",
   "author": {
     "name": "Hearsay"
