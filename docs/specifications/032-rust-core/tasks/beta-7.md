@@ -5514,6 +5514,8 @@ Vitest 4 walks the import tree once for each test file to say which tests an edi
 
 Done when: one walk serves all test files, the answer equals Vitest's own for source, test, setup and config edits, cycles, deleted files, `import.meta.glob`, dynamic imports and workspaces with different aliases, in every supported Vitest version, and the original walk stays as the fallback.
 
+Built by @6524.25 as `b19e77893c`. Sixty files spread over a public repository with 2,300 Vitest test files (Vitest 4.1.10): the same answer as Vitest's own walk for all 60, 176 ms at the median and 334 ms at most, before 6,795 and 11,766 ms. Two files edited together in a daemon of beta.42, three times each, one round: the walk 0.1 s instead of 10 s, edit to result 3.9 to 8.7 s instead of 15.7 to 35.3 s (an order of size only). Since row 559 a local edit of one file no longer needs this walk; every edit on a remote machine, some edits of several files and every edit in the stable do. Not covered: for a deleted file, and while a test file has a syntax error, the import closure still runs once per test file.
+
 ## 581. A test that leaves its file in the repository
 
 Row 526 saves a test that removes its own files. One that leaves a file is refused: measured on 2026-12-24, five runs in 129 s and no result, where the stable saves the first pass. The human chose one extra run with the file in place.
@@ -5527,6 +5529,8 @@ Decided on the way (2026-12-24): when the extra run leaves other content than it
 Measured on beta.42 with real Vitest (@6524.26): a test that writes new content into an ignored file on every run and reads it back was run 9 times in a few seconds and would go on. Each run makes a new key, and the limit of three runs counts per key.
 
 Done when: the limit counts per test file as long as only the run itself changes the inputs, an edit from outside starts the count again, and status names the file and the reason.
+
+Built by @6524.26 as `bd8ed10cab`: refused runs in a row count per test file, over the keys. The count ends after 3 when the run itself reports the write or git ignores the file, after 10 when nothing proves whose change it was. With a real daemon: 5 runs, then status names the file and `squeal retry`. Not covered: two tests that each write a file the other reads. The TypeScript stable has the same loop when a child process writes the file (136 runs in 25 s, `src/core/scheduler/ledger.ts:706`); not changed there.
 
 ## 583. No result at all when a setting leaves out a test file
 
