@@ -144,14 +144,17 @@ impl Epoch {
             images: self.images.clone(),
             ..Self::default()
         };
+        // Both are facts of one worktree's own results and keys.
+        if (self.context.get()).is_some_and(|(wt, _)| effect.spares(root, wt)) {
+            next.context.clone_from(&self.context);
+        }
+        if (self.current.get()).is_some_and(|e| effect.spares(root, &e.worktree)) {
+            next.current.clone_from(&self.current);
+        }
         match effect {
             // Nothing carries over an arbitrary write.
             Effect::Unknown | Effect::Unchanged => return Self::default(),
-            Effect::Settlement => {
-                next.context.clone_from(&self.context);
-                next.current.clone_from(&self.current);
-                next.durable.clone_from(&self.durable);
-            }
+            Effect::Settlement => next.durable.clone_from(&self.durable),
             Effect::Files { dirty, inventory } => {
                 self.images.touch(root, next.commit, dirty, inventory);
             }

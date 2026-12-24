@@ -154,7 +154,7 @@ impl<P> Submission<'_, Held, P> {
         let consumer = bundle.consumer.clone();
         let main = self
             .main(
-                bundle.view_only(),
+                bundle.touches(),
                 move |tx| Ok((!consumer.current(tx)? || !check(tx)?).then_some(false)),
                 move |tx| bundle.commit(tx, at),
             )

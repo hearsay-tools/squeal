@@ -1,7 +1,7 @@
 //! Transfer one slot to a submitter. No lock is held between enqueues. Losing
 //! the ticket leaves the slot quarantined, even after the report deadline.
 use super::{Authority, Error, Pin, Reservation, timely};
-use crate::writer::{Job, Priority, Ticket};
+use crate::writer::{Effect, Job, Priority, Ticket};
 use rusqlite::Transaction;
 use squeal_hooks::ReportId;
 use squeal_store::StoreKind;
@@ -89,15 +89,12 @@ impl<E, P> Authority<E, P> {
 impl<E, P> Submission<'_, E, P> {
     pub(crate) fn main<T: Send + 'static>(
         &self,
-        view_only: bool,
+        touches: fn() -> Effect,
         guard: impl Fn(&Transaction<'_>) -> rusqlite::Result<Option<T>> + Send + 'static,
         apply: impl Fn(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
     ) -> Result<Ticket<T>, Error> {
         let job = Job::guarded(self.book.worktree.clone(), Priority::Edit, guard, apply);
-        self.submit(
-            StoreKind::Main,
-            if view_only { job.settlement() } else { job },
-        )
+        self.submit(StoreKind::Main, job.declared(touches))
     }
     pub(crate) fn deadline(&self) -> Instant {
         self.by

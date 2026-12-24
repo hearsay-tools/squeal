@@ -34,6 +34,7 @@ struct Bed {
     revision: i64,
     /// Files fetched, and files that whole reads would have.
     fetched: (usize, usize),
+    kept: usize,
     _tmp: tempfile::TempDir,
 }
 
@@ -95,6 +96,7 @@ impl Bed {
             touched: ROOTS.map(|r| (r, None)).into(),
             revision: 1,
             fetched: (0, 0),
+            kept: 0,
             _tmp: tmp,
         }
     }
@@ -250,6 +252,21 @@ impl Bed {
         }
     }
 
+    /// What the status keeps of a worktree over the commits that spare it.
+    fn facts(&mut self, tx: &Transaction<'_>, root: &str) {
+        let epoch = writer::epoch(tx).unwrap();
+        let store = squeal_store::Snapshot::borrowed(tx, Main);
+        let cold = |wt: &str| crate::context::facts(&store, wt).unwrap();
+        let text = |(s, keys): &crate::context::Inventory| {
+            format!("{:?} {:?} {:?} {keys:?}", s.groups, s.files, s.notable)
+        };
+        if let Some((wt, kept)) = epoch.context.get() {
+            assert_eq!(text(kept), text(&cold(wt)));
+            self.kept += 1;
+        }
+        let _ = epoch.context.set((root.into(), cold(root).into()));
+    }
+
     /// A read whose snapshot `overtaken` commits pass before it reads.
     fn read(&mut self, r: &mut Random, overtaken: usize) {
         let pin = self.pins[r.below(self.pins.len())].clone();
@@ -275,6 +292,7 @@ impl Bed {
             let (_, cold) = cache::scan(tx, &pin, None)?;
             assert_eq!(digest, cold.guard.digest);
             assert_eq!(proof::digest(tx, &pin, None)?, cold.guard.digest);
+            self.facts(tx, root);
             same(&warm.rows, &cold);
             for guard in self.guards.iter().filter(|g| g.pin == pin) {
                 assert_eq!(
@@ -330,7 +348,7 @@ fn same(warm: &Collected, cold: &Collected) {
 
 #[test]
 fn an_image_reads_as_the_store_after_any_commits() {
-    let mut total = (0, 0);
+    let (mut total, mut kept) = ((0, 0), 0);
     for seed in 1..=15u64 {
         let mut r = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
         let mut bed = Bed::new();
@@ -343,7 +361,9 @@ fn an_image_reads_as_the_store_after_any_commits() {
         }
         total.0 += bed.fetched.0;
         total.1 += bed.fetched.1;
+        kept += bed.kept;
     }
     // Every other file or so: many of these commits withdraw a whole worktree.
     assert!(total.0 * 3 < total.1 * 2, "{total:?}");
+    assert!(kept > 100, "{kept}");
 }

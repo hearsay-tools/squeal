@@ -15,6 +15,8 @@ use crate::registration::evidence::Evidence;
 pub use confirmation::Confirmed;
 pub use delivery::{Delivery, Event, Report};
 pub(crate) use external::Inventory;
+#[cfg(test)]
+pub(crate) use external::facts;
 pub use external::{External, Presence};
 pub use recorded::Recorded;
 pub use seed::{Owed, Registration, Seed, forget, owed};
