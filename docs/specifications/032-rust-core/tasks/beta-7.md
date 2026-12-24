@@ -5319,6 +5319,8 @@ Beta.38 and beta.39, 2026-12-24, once each: `fixture::start::expired_after_prepa
 
 Beta.52 and the merge of beta.46 into main, 2026-12-24, once each: `expired_after_prepare_cannot_claim_an_active_registration` again (`start.rs:330`, stopped at 1.86 s, floor-first; dev-first passed), and `status_at::live::join_pending_does_not_repeat` (`status_at/mod.rs:46`: both answers are equal but for `estimate.seconds`, 2 in Rust and 3 in TypeScript, since each side ran the file itself and measured its own duration).
 
+Beta.54, 2026-12-24, once: `contender_cannot_follow_a_prompt_or_reopened_generation` again (`waiter.rs:297`, turn 0 for 1, Linux x64), as in beta.33. The merge of beta.46 on macOS, once each: `an_owner_that_never_serves_is_named_at_the_deadline` (`leaving_run.rs:113`), `a_busy_successor_is_asked_again_and_never_taken_for_none` (`leaving.rs:115`), `an_expensive_first_refresh_that_moves_still_leaves_a_whole_plain_pass` (`movement.rs:60`) and `a_removed_linked_worktree_is_named_and_retired_with_its_clone` (`removed.rs:173`).
+
 Repeated alone by @6524.26, 2026-12-24: `results::cutover::real_typescript_store` fails 1 of 3 on Node 22 at its 15 s deadline, on row 585 and on plain beta.47 alike.
 
 Beta.52's first build, 2026-12-24, once each: `handover.test.ts:66` (setup hook over 10 s, second time) and `serve-before-lookup.test.ts:183` (the dormant listing's 10 s, fifth time in ten candidates).
