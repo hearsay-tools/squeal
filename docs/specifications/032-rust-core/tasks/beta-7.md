@@ -5830,7 +5830,9 @@ Done when: 200 starts in that loop all have the start message, none takes the wh
 
 Cause proven by trace (@6524.37, 2026-12-24, 46,000 checks, 240 starts: 5 silent, 4 stops refused). The daemon stores a new session in one write transaction that reads every stored result three times: 0.55 to 0.85 s warm, 1.3 to 1.9 s with a cold disk cache or busy processors. Past the hook's 1.8 s nothing is printed, and until the write ends every `stop` gets "Busy". Second way: with a listed engine the start reads all results once more to confirm them (0.8 s) and has nothing to fall back on. The clearing of dead sessions is not the cause. The review of beta.65 also saw `stop` report "Busy" although it had worked.
 
-Repair: one read in place of three if that is small; `stop` asks again for the same registration while it is busy, and reports what happened; a start that runs short of time gives its message with recorded, unconfirmed results.
+One read in place of three does not work (measured): the counts take 60 to 90 ms, opening the reader 8 to 9 ms, the proof "matched recorded inputs" 390 to 520 ms, and the proof must cover what the opening has just written. A picture of the checks that the daemon keeps between starts would help; row 577's `decode_beside` could be its base, in a later row.
+
+Repair: `stop` asks again for the same registration while it is busy, and reports what happened; a start that runs short of time gives its message with recorded, unconfirmed results.
 
 ## 605. A first listing holds up small writes for two seconds
 
