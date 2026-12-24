@@ -44,6 +44,26 @@ export function takeRecorded(dir: AbsolutePath): Map<AbsolutePath, RecordedFile>
   return recorded;
 }
 
+/** The entry of `file`, a new empty one if it has none. */
+export function recordedFile(
+  recorded: Map<AbsolutePath, RecordedFile>,
+  file: AbsolutePath,
+): RecordedFile {
+  let entry = recorded.get(file);
+  if (entry === undefined) {
+    entry = {
+      paths: new Set(),
+      listed: new Set(),
+      recursive: new Set(),
+      written: new Set(),
+      direct: new Set(),
+      modules: new Set(),
+    };
+    recorded.set(file, entry);
+  }
+  return entry;
+}
+
 function addLine(recorded: Map<AbsolutePath, RecordedFile>, line: string): void {
   if (line.trim() === "") return;
   let value: {
@@ -61,18 +81,7 @@ function addLine(recorded: Map<AbsolutePath, RecordedFile>, line: string): void 
     return;
   }
   if (typeof value.t !== "string") return;
-  let entry = recorded.get(value.t);
-  if (entry === undefined) {
-    entry = {
-      paths: new Set(),
-      listed: new Set(),
-      recursive: new Set(),
-      written: new Set(),
-      direct: new Set(),
-      modules: new Set(),
-    };
-    recorded.set(value.t, entry);
-  }
+  const entry = recordedFile(recorded, value.t);
   addAll(entry.paths, value.f);
   addAll(entry.listed, value.l);
   addAll(entry.recursive, value.r);
