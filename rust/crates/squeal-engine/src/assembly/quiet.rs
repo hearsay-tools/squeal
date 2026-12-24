@@ -83,6 +83,7 @@ impl WorktreeEngine {
             return Step::Idle(Some(at));
         }
         self.refresh_routes();
+        self.asking.0 = false;
         let mut asked = false;
         let step = self.scheduler.step(self.now, |ask| {
             asked = true;
@@ -93,6 +94,13 @@ impl WorktreeEngine {
             _ => None,
         };
         step
+    }
+
+    /// The last step did not plan, because a refused plan still stands. It
+    /// asked for nothing, but the earlier request holds: without this, the
+    /// host would drop it before it can answer (032-602).
+    pub fn kept_ask(&self) -> bool {
+        self.asking.1
     }
 
     fn runnable(&mut self) -> bool {
@@ -161,6 +169,7 @@ impl WorktreeEngine {
         // Avoid a queue walk on every 5 ms poll. New inventory, a wait,
         // or either result ack invalidates the cached admission decision.
         if self.planner_wake.is_some_and(|at| at > self.now) || self.flights.iter().any(proving) {
+            self.asking.1 = self.asking.0;
             return None;
         }
         self.refresh_routes();
@@ -197,6 +206,7 @@ impl WorktreeEngine {
             let soon = denied.then(|| self.now.saturating_add(DENIED_MS));
             self.planner_wake = Some(earlier(wake, soon).unwrap_or(u64::MAX));
         }
+        self.asking.0 = denied && matches!(next, Step::Idle(_));
         Some(next)
     }
 

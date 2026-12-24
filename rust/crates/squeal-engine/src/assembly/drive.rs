@@ -33,6 +33,7 @@ impl WorktreeEngine {
             return Err(io::Error::other("engine monotonic clock went backwards"));
         }
         self.now = now;
+        self.asking.1 = false;
         let wake = match self.drive(at, grant, &mut event, sample) {
             Ok(next) => next,
             Err(e) => {

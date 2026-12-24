@@ -123,9 +123,8 @@ impl Candidate {
 /// What stands in one lane's way (TS `busyLanes`).
 #[derive(Default)]
 struct Held {
-    /// Backlog slots in flight, and those of them on this machine.
+    /// Backlog slots in flight, on any machine.
     slots: usize,
-    local: usize,
     /// Another fast tier is in flight.
     tier: bool,
     /// First-group work of a slot runner is due.
@@ -145,7 +144,6 @@ impl<'a> Busy<'a> {
             let held = lanes.entry(f.tier.lane).or_default();
             if f.slot {
                 held.slots += 1;
-                held.local += usize::from(!matches!(f.tier.allocation, Allocation::Remote(_)));
             } else {
                 held.tier = true;
             }
@@ -175,10 +173,8 @@ impl<'a> Busy<'a> {
             // An old run of this file still owns it.
             held.tier || self.scheduler.runs(e.work.id)
         } else {
-            // This machine takes one, unlike the stable: see NOTES, "Lanes and
-            // slots" (032-551).
+            // Here the pool bounds them too: one grant for each slot.
             held.edits
-                || (!e.work.remote() && (held.local > 0 || held.tier))
                 || held.slots >= self.scheduler.policy.tier_size
                 || self.scheduler.runs(e.work.id)
         }

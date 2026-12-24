@@ -264,8 +264,9 @@ impl Driver {
             },
         );
         let turn = std::mem::ManuallyDrop::into_inner(turn);
-        // A refused ask proves demand the pool never saw.
-        let planned = !refused && !unplanned(&e.control());
+        // A refused ask proves demand the pool never saw, and a kept plan
+        // demand that it did see.
+        let planned = !refused && !e.kept_ask() && !unplanned(&e.control());
         let decision = if !planned {
             turn.interrupted(e.active_tiers())
         } else {

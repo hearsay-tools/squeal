@@ -17,7 +17,8 @@ One turn per step, even with no asks or while waiting on the writer:
 ```rust
 let mut turn = admission.turn(now);
 let stepped = engine.step_with(now, epoch_ms, |ask| turn.offer(ask), event);
-// A step that returned before planning: `interrupted`, else `finish`.
+// A step that returned before planning, or kept a refused plan
+// (`engine.kept_ask()`): `interrupted`, else `finish`.
 let decision = turn.finish(engine.active_tiers()); // before ?, publish or wait
 let mut wake = stepped?;
 if let Some(retry) = decision.retry_at {
@@ -63,8 +64,10 @@ the registration removes all its accounting. This does not stop children.
   gives `retry_at = now + 25` (saturating). No release notification or
   sleep in the pool. Keep earlier engine wakes, including 5 ms runner polls.
   Bound same-time turns. A planned turn (`finish`) with no further
-  ask withdraws interest at once. A step that returned before planning, or
-  the observation after ack, calls `interrupted`: demand is unknown, so a
+  ask withdraws interest at once. A step that returned before planning, one
+  that kept a refused plan (`WorktreeEngine::kept_ask`, 032-602: it is polled
+  more often than it plans, and the agent answers in between), or the
+  observation after ack, calls `interrupted`: demand is unknown, so a
   waiter keeps its place without renewal or a retry wake, and a non-waiter
   gains none (032-353). Only an offer renews. After 250 ms without renewal
   another caller may bypass a stalled waiter, never a lease.

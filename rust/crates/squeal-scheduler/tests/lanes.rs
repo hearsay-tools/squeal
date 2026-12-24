@@ -140,7 +140,7 @@ fn a_local_slot_needs_a_grant_of_its_own() {
 }
 
 /// A group that somebody asked for has no grant, so it runs here alone: it
-/// waits for every slot, and none opens meanwhile or beside it.
+/// waits for every slot, and none opens meanwhile or before the next group.
 #[test]
 fn an_asked_group_waits_for_all_local_slots_and_runs_alone() {
     let mut s = Scheduler::new(Policy::new(3, 4, None));
@@ -153,26 +153,24 @@ fn an_asked_group_waits_for_all_local_slots_and_runs_alone() {
     let slots = [0; 3].map(|_| start(&mut s, 0));
     for (n, g) in [(20, 0), (21, 1)] {
         let mut w = slot(n, 1);
-        w.group = Some(g);
-        s.enqueue(1, w, Origin::Requested);
+        (w.group, w.lane) = (Some(g), Lane(10 + g));
+        s.enqueue(1, w.clone(), Origin::Backlog);
+        assert!(s.request(w.id, &w.key));
     }
     for (at, tier) in slots.iter().enumerate() {
         idle(&mut s, 2);
         assert_eq!(s.queued().count(), 4, "after {at} ended slots");
         s.finish(tier.id, End::Completed, [(tier.files[0], Report::Accepted)]);
     }
-    for _ in 0..2 {
-        let group = start(&mut s, 3);
-        assert_eq!(group.kind, Kind::Slow);
-        idle(&mut s, 3);
-        s.finish(
-            group.id,
-            End::Completed,
-            [(group.files[0], Report::Accepted)],
-        );
-    }
+    let group = start(&mut s, 3);
+    assert_eq!(group.kind, Kind::Slow);
+    idle(&mut s, 3);
+    s.finish(group.id, End::Completed, [(group.files[0], Report::Accepted)]);
+    assert_eq!(start(&mut s, 4).kind, Kind::Slow);
+    // Nothing more is asked for, so the backlog goes on beside the last one.
     assert_eq!(start(&mut s, 4).kind, Kind::Backlog);
     assert_eq!(start(&mut s, 4).kind, Kind::Backlog);
+    idle(&mut s, 4);
 }
 
 /// One lane with a project on each side: the slots of both count together.
