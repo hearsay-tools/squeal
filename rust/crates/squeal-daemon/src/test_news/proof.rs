@@ -264,9 +264,11 @@ pub(super) fn digest(
     tx: &Transaction<'_>,
     pin: &crate::consumers::Pin,
     base: Option<&super::cache::Base>,
+    marked: bool,
 ) -> Result<[u8; 32]> {
     use super::rows;
     let mut b = Budget::default();
+    b.marked = marked;
     let (prior, _, _) = rows::prior(tx, pin, &mut b)?;
     let mut checks = vec![];
     rows::collect(

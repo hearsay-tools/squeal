@@ -133,7 +133,7 @@ impl Case {
                     cold.history_keys.iter().collect::<HashSet<_>>()
                 );
                 assert!(warm.guard().same_digest(&cold.guard));
-                assert_eq!(warm.guard().digest, proof::digest(tx, pin, None)?);
+                assert_eq!(warm.guard().digest, proof::digest(tx, pin, None, false)?);
                 assert!(warm.guard().revalidate(tx)?);
                 if let Some(old) = prior {
                     assert_eq!(
