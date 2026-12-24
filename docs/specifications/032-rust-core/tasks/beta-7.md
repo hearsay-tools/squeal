@@ -5933,3 +5933,13 @@ Found in the review of row 603, 2026-12-24. A test imports a package that pnpm i
 Proposal: hash the installed files of each package that the lock file records as a folder, and put the hash into the package's identity. Projects without such packages keep their keys.
 
 Done when: a table shows stable, beta.56 and the new build for a folder package with pnpm and npm, a packed tarball with a new version and a registry package with a new patch version; the folder case runs again and fails; the cost per listing is measured.
+
+Measured, 2026-12-24 (@6524.35; one worktree, real `node_modules`, pnpm 12.15.0 and npm, Vitest 5.0.3, one run per cell; a test imports `outer`, which imports `inner`, and `inner` changes):
+
+| Change of the nested package | stable 0.1.812, beta.56, 65r2 and row 603 |
+| --- | --- |
+| registry, new patch version, `pnpm update` and `npm update` | right, the test runs again and fails |
+| packed tarball, new version, `pnpm install` and `npm install` | right |
+| `file:` folder, `pnpm install` | the old pass stays |
+
+So users of registry packages are not affected, and the fault is not row 603's.
