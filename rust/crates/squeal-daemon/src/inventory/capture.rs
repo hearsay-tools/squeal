@@ -144,6 +144,7 @@ impl Inventory {
         }
         Ok(Self {
             tentative: engine.tentative_inventory(),
+            partial: engine.partial_inventory(),
             worktree: engine.worktree().into(),
             revision: ledger.number(),
             at,

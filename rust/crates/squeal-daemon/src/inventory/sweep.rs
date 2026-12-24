@@ -37,7 +37,7 @@ impl Inventory {
     /// Only for the files that this worktree keys: delisting must leave the
     /// last walk alone.
     pub(crate) fn sweep(&self, tx: &Transaction<'_>) -> Result<Option<Sweep>> {
-        if self.tentative {
+        if self.tentative || self.partial {
             return Ok(None);
         }
         let mirror = Mirror::take(tx)?;

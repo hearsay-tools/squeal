@@ -22,6 +22,9 @@ impl Earlier {
             }
         }
     }
+    pub fn contains(&self, path: &PathId) -> bool {
+        self.0.contains(path)
+    }
     pub fn clear(&mut self) {
         self.0.clear();
     }

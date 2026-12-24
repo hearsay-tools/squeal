@@ -34,6 +34,10 @@ impl WorktreeEngine {
             keyed => keyed,
         }
     }
+    /// No inventory of this engine holds more than a first part.
+    fn no_whole_inventory(&self) -> bool {
+        self.inventory.index.is_none() || self.inventory.partial && self.first.is_cold()
+    }
     /// Reuse is a startup seed, never a replacement for a file already observed
     /// by this engine. Dormant listings have their own runtime-input proof.
     pub(super) fn peer_results(&self, index: &Index) -> io::Result<HashMap<TestFileRef, Known>> {
@@ -44,7 +48,7 @@ impl WorktreeEngine {
         for c in &self.scan.closures {
             let f = &c.test_file;
             // A runner that failed at start gets the same lookup when it returns.
-            if (self.inventory.index.is_some() && !self.returning(&f.project))
+            if (!self.no_whole_inventory() && !self.returning(&f.project))
                 || self.outcomes.known(&self.ledger, f).is_some()
                 || self.scan.incomplete.contains_key(f)
             {
@@ -98,15 +102,14 @@ impl WorktreeEngine {
             if let Some(kit) = &mut self.kit {
                 kit.capture(&self.ledger, &self.scan, &index, &self.inventory)?;
             }
-            if (self.inventory.index.is_none() || !self.gaps.is_empty())
-                && !self.tentative_inventory()
-            {
+            if (self.no_whole_inventory() || !self.gaps.is_empty()) && !self.tentative_inventory() {
                 self.remote.lookup.inherited = self.peer_results(&index)?;
             }
             let mut next =
                 self.inventory
                     .replace(&self.scan, index, &mut self.ledger, &self.config)?;
             next.cuts = std::mem::take(&mut self.scan.cuts);
+            next.partial = self.scan.left_out;
             self.publishing = Some(next);
             // It proves the runs that ended before it, and only those.
             if !self.flights.iter().any(|f| f.covered) {
@@ -123,7 +126,7 @@ impl WorktreeEngine {
     // before rediscovery changes its key. Never accept partial evidence this
     // way. The caller must withdraw readiness before staging the result.
     pub(super) fn can_record_empty_crash(&self) -> bool {
-        self.control().ready
+        self.published()
             && self.flights.len() == 1
             && self.flights.first().is_some_and(|f| {
                 !f.active()
@@ -157,7 +160,7 @@ impl WorktreeEngine {
 
     fn settled_inventory(&self) -> bool {
         self.state == State::Ready
-            && self.control().ready
+            && self.published()
             && self.changed.is_empty()
             && self.invalidations.is_empty()
             && !self.withdraw_next

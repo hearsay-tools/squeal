@@ -6,6 +6,7 @@ mod drive;
 mod earlier;
 mod edit;
 mod executable;
+mod first;
 mod first_look;
 mod gap;
 pub use gap::{FailedRunner, NoRunner, Withheld};
@@ -82,6 +83,10 @@ pub struct Registration {
     pub coverage_provider: Option<PathBuf>,
     pub background: Placement,
     pub promoted: Placement,
+    /// A runner with no more test files than this is always listed whole. The
+    /// first part of a longer listing costs a second round of its calls, about
+    /// the time of so many walks (032-560).
+    pub whole_listing: usize,
 }
 impl Registration {
     // Host teardown can outlive a Stop. Never give a missing receipt that
@@ -103,6 +108,7 @@ impl Registration {
             coverage_provider: None,
             background: Placement::Local,
             promoted: Placement::Local,
+            whole_listing: 200,
         }
     }
 }
@@ -181,6 +187,7 @@ pub struct WorktreeEngine {
     invalidations: Vec<InvalidatedPath>,
     changed: HashSet<PathId>,
     earlier: earlier::Earlier,
+    first: first::First,
     affected: HashSet<FileId>,
     // The front flight owns any pending result write. Another may finish
     // while it waits, but can move to the front only after that exact ack.
@@ -301,6 +308,7 @@ impl WorktreeEngine {
             invalidations: vec![],
             changed: HashSet::new(),
             earlier: Default::default(),
+            first: Default::default(),
             affected: HashSet::new(),
             flights: vec![],
             parked_beside: None,

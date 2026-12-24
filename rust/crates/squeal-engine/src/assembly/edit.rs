@@ -196,7 +196,7 @@ impl WorktreeEngine {
 
 // As in namesakes.ts, prefer siblings, __tests__ and mirrored src trees.
 // Only a unique name can match outside those directories.
-fn namesakes<'a>(tests: &HashSet<&'a str>) -> impl Fn(&str) -> Vec<&'a str> {
+pub(super) fn namesakes<'a>(tests: &HashSet<&'a str>) -> impl Fn(&str) -> Vec<&'a str> {
     fn split(path: &str) -> Option<(&str, bool)> {
         let (stem, ext) = path.rsplit('/').next()?.rsplit_once('.')?;
         match ext {
