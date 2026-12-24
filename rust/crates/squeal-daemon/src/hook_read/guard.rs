@@ -44,6 +44,8 @@ pub struct Guard {
     pin: Pin,
     end: Instant,
     check: Check,
+    /// Found by `settle` for a silent hook. It ends so, and marks nothing.
+    moved: bool,
 }
 impl Guard {
     pub(super) fn new(
@@ -64,6 +66,7 @@ impl Guard {
             pin: req.pin.clone(),
             end: req.end,
             check,
+            moved: false,
         }
     }
     pub fn external(&self) -> &External {
@@ -79,7 +82,8 @@ impl Guard {
 
     /// In the main writer, alongside the authority's original turn and lease checks.
     pub fn revalidate(&self, tx: &Transaction<'_>) -> Result<bool> {
-        if Instant::now() >= self.end
+        if self.moved
+            || Instant::now() >= self.end
             || self.pending.as_ref().is_some_and(|h| h.live().is_err())
             || !self.pin.current(tx)?
         {
@@ -135,20 +139,27 @@ impl Step<'_> {
     /// Ends `Plan::Told`, in place of `recheck`. A message that names test files
     /// needs the proof of those only. Other work of the worktree then costs
     /// no hook its news. Of several files, those that moved are left for the
-    /// next hook. Silence and all other text keep the whole proof (032-584).
+    /// next hook. Silence and all other text keep the whole proof (032-584),
+    /// but a silent hook whose evidence moved does not read again: its guard
+    /// refuses every mark, and the next hook has the news.
     pub(crate) fn settle(mut self) -> io::Result<(delivery::Delta, Guard)> {
         let (mut draft, mut sides) = self.draft.take().ok_or(io::ErrorKind::InvalidInput)?;
         if let (Mode::Fresh(owner), Some(told)) = (self.mode, draft.take_told()) {
             self.settle_told(owner, &told, &mut draft, &mut sides)?;
             return Ok((draft.complete(sides, None)?, self.guard));
         }
+        let fresh = matches!(self.mode, Mode::Fresh(_));
         let delta = draft.complete(sides, None)?;
         if self.edited
             && let Some(g) = &mut self.guard.fresh
         {
             g.allow_edit_launch = holds(&delta.prepared.bundle.patches);
         }
-        self.recheck()?;
+        match self.recheck() {
+            // Another read costs as much again, to say nothing in most cases.
+            Err(e) if fresh && !delta.prepared.vote && published(&e) => self.guard.moved = true,
+            result => result?,
+        }
         Ok((delta, self.guard))
     }
 

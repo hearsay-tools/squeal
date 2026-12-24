@@ -205,3 +205,48 @@ fn the_same_path_in_another_project_is_another_file() {
     assert!(text.contains("other"), "{text}");
     t.silent(&f);
 }
+
+/// It ends in silence, not with a second read, and nothing counts as told.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn what_comes_beside_a_hook_without_news_is_told_after_it() {
+    for at_stop in [false, true] {
+        let (f, t) = start(peer_config());
+        all(&f, &t, &[B], false, "listed");
+        t.silent(&f);
+        let (news, looks) = beside(&f, &t, || {
+            fails(&t, &[B]);
+            t.force(&f, B);
+            t.settled(&f, B, "fail");
+        });
+        assert_eq!((news, looks), (Ok(None), 1));
+        if at_stop {
+            let text = stop(&f, &t).expect("a Stop with a failure");
+            assert!(text.contains("b.test.mjs"), "{text}");
+        } else {
+            told(t.batch(&f), FAILED, ENTRY_B);
+        }
+        t.silent(&f);
+    }
+}
+
+fn stop(f: &Fixture, t: &Tree) -> Option<String> {
+    let at_end = Event::Stop {
+        active: false,
+        guarded: false,
+    };
+    let mut hook = event(Harness::ClaudeCode, "main", None, at_end);
+    hook.session = t.session.as_str().into();
+    let Reply::Answer { answer, report, .. } = t.hook(f, &hook).unwrap() else {
+        panic!("expected an answer")
+    };
+    if let Some(report) = report {
+        t.accept(f, &hook, report);
+    }
+    match answer {
+        Answer::Context(text) | Answer::Block(text) | Answer::Continue(text) => {
+            Some(text.as_str().unwrap().into())
+        }
+        _ => None,
+    }
+}
