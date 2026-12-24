@@ -40,6 +40,11 @@ impl Bell {
         });
         Ok((bell.clone(), Sleeper { bell, end }))
     }
+    /// A change from now on ends a sleep, or the timer finds it.
+    #[cfg(test)]
+    pub fn asleep(&self) -> bool {
+        self.asleep.load(SeqCst)
+    }
     /// Something changed. Never blocks.
     pub fn ring(&self) {
         #[cfg(test)]

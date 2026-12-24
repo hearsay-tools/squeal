@@ -98,6 +98,8 @@ impl Case {
         // Right after a timer ended, so that the next one is a second away.
         let tick = self.timed();
         wait(|| self.timed() > tick);
+        // Its turn after that sleep would see a stop before it sleeps again.
+        wait(|| self.h.0.shared.bell.asleep());
         *self.rests().first.lock().unwrap() = None;
         change();
         wait(&seen);
