@@ -5300,6 +5300,10 @@ In beta.46's and beta.47's CI, Node 22, first shard, once each, with TypeScript 
 
 In the CI of the same commit, Node 22, on TypeScript product code equal to beta.47, which passed both: `serve-before-lookup.test.ts:243` again ("dormant listing: none, the deadline of 10000 ms passed", the same limit as in `dormant-listing-host.test.ts:75`), and two cases of `hold-code-wait.test.ts:149,160` (the daemon found the store busy once or twice where none is allowed).
 
+`cli/status-full-failures-in-src` of `cli.parity.test.ts` failed once in beta.50's parity run: both outputs name the load average of the moment (2.57), which changed between the two commands. The comparison should replace that number.
+
+Beta.49's and beta.50's CI, Node 22, once each, on the same TypeScript product code: `status-at-now-daemon.test.ts:150` (beta.49, "not determined" in place of a pass) and `serve-before-lookup.test.ts:243` (beta.50, the 10 s of the dormant listing, the fourth time in eight candidates; this one first).
+
 `service::lifecycle::crash_after_lost_open_preserves_the_debt_not_the_server_pin` failed once beside a full suite (@6524.27, row 569's repair): the daemon started right after the kill exited without a message. 132 more runs with the repair and 132 without it passed; cause unknown.
 
 `process::group::idle_io_uses_only_registered_path_and_falls_back_when_refused` (`squeal-hosts`) failed once on x64 in beta.44's CI: a parallel test's fork held the just written script open, so Linux refused to run it. A fault of the test, repaired in beta.46.
@@ -5573,6 +5577,8 @@ Both halves have one cause: a message about one test needs a proof of the whole 
 
 Second half repaired in `f1193b6d16` (@6524.27), planned for beta.48: the last look asks for the policy, the revision, the engine and the files that the message names; a file that moved is left out and stays news for the next hook. With 45,627 checks and 24 runs that end during the read, 24 of 24 hooks told the fix (before 0 of 24), median 614 to 856 ms in the three forced cases. The first half (the first part of a listing stands) is built on `2336ae995f`, which has the changes of betas 38 to 41 on top.
 
+Review round 1 found that a line that counts other files ("2 of 4 test files are current") could be wrong; repaired in `9de3cb0de2`: such a line needs the proof of all files in the last snapshot, otherwise the news goes out without it and the line stays owed. Six of 22 older reread tests had failed once on the first run of the reviewer's sandbox; on a quiet one every test passed 10 of 10 on both commits. `another_turn_ends_the_start_even_when_the_evidence_moved` (three Git calls in place of six) and `a_hook_without_time_for_its_vote_leaves_the_news_to_the_next` judge the machine's speed: with a delay they fail the same way on the base. Their repair is a separate test commit. A hook with nothing to tell that ends in silence: `ce674ff00f`, suites green, in review.
+
 Done when: the cause is proven by a focused test, a fix is told within a few tool calls while many short runs end, no pass is told that is not current, and the used-store check passes.
 
 The whole used-store check of `86b3071334`, 2026-12-24, FAIL: the pass in worktree A never told; two files without a saved result (`test-task-env.test.ts`, row 570, and once `project-migration/engine.test.ts`); in worktree B only the first part was listed when the check looked, as this change means it. Results: first failures 123.5, 32.0 and 18.5 s, fixes 28.2, 3.9 and 27.2 s (beta.37: 275.0, 82.4 and 75.1; 36.1, 18.7 and 19.9; stable in this check 62.9 and 102.7, 10.9 and 19.4). Told 28.6, 3.0 and 36.5 s after the failures and never, 90.7 and 24.8 s after the fixes (stable 11.6 to 13.5). Tool hooks 0.61 s with no run and 1.59 s beside one, 17 of 86 cut (beta.37 0.84 and 1.15 s, 9 of 59). So the results come much sooner and the messages later: betas 38 to 41 wait for this repair, and rows 580, 542, 578, 579 and 582 go out before them, on beta.37.
@@ -5589,4 +5595,24 @@ Contract, 2026-12-24: a request that names the test (`status --wait <file>`, `sq
 
 `squeal status --at <commit> --run` can end with exit 3 and "unsafe store path .../checkouts.lock-journal" while another Squeal process closes the same lock file. In the tests of `status_at::live`: 1 of 4 group runs with row 583, 2 of 4 on `683757161c`. Beta.6 has it too. By the message, not traced: the journal vanishes between two looks.
 
-Done when: the cause is traced, a test forces the moment, a journal that vanished is not an error, and a symlink or a foreign owner is still refused.
+Done when: the cause is traced, a test forces the moment, a journal that vanished is not an error, and a symlink is still refused.
+
+Traced and repaired by @6524.25 in `8a5cb3a679` on beta.47: every call that takes the lock makes and unlinks a journal; the check looked twice and refused the same file without a link both times. Such a file now counts as absent; different ones in a row get up to five looks, 1 ms apart. The check has never looked at the owner.
+
+## 587. A remote runner's list can miss a file and nobody notices
+
+Found in the review of row 583 (N2, [row-583.md](../reviews/row-583.md)): the host on the remote machine reports how many test files its list left out, but the engine never reads that number for a remote list (`host/routed.rs:63,92`; `Host::omitted()` stays 0). In a probe with a changed frame the local list with an unexplained missing file was refused and the remote one accepted, so the missing test was not shown. The base has it too. When a real Vitest leaves a file out without a reason is not known.
+
+N1 of the same review: when `vitest.exclude` matches every test file, `status --wait <file>` waits to its deadline and says "unlisted" in place of "Squeal does not run it".
+
+Done when: a remote list with an unexplained missing file is refused like a local one, a list whose missing files all have a reason is accepted on both, and N1 answers at once.
+
+## 588. A remote run is refused when our own work touched the tree
+
+Row 570 kept the names of the paths that our own processes wrote on the remote machine, in logs that later processes removed. Its second review round showed a run that missed such a removal and saved a false failure (2 of 24 runs without aiming at the gap), so 570 is dropped.
+
+This row uses no names and no logs: each of our own writers (sync, invalidate, files from git, the clean-up of an exec, install, setup) leaves a new random value in one small file of the tree before and after its work and marks that it is at work. A run compares the value at its start and end; a new value or a writer at work means that all paths stay inputs, refused as today.
+
+Limits named by the reviewer (@6524.31): two writers must not read and raise a number, a change could be lost; an exec command or an install can outlive its host, so the tree's `dirty` mark counts as a writer at work; any synced edit refuses every open run with scratch files. Before building, count how often that overlap happens in a normal session: if long tests would rarely be saved, the row is not worth it.
+
+Done when: that count is known, and either the row is dropped or round 1 and round 2 probes of row 570 are refused and the ordinary case is saved, on both Nodes.
