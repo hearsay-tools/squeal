@@ -8,9 +8,9 @@ use std::sync::{
 };
 
 /// Writes `made.txt` until dropped. It is so long that it grows during each read.
-struct Writer(Arc<AtomicBool>, Option<std::thread::JoinHandle<()>>);
+pub(super) struct Writer(Arc<AtomicBool>, Option<std::thread::JoinHandle<()>>);
 impl Writer {
-    fn new(t: &Scratch) -> Self {
+    pub fn new(t: &Scratch) -> Self {
         use std::io::Write;
         let mut file = fs::File::create(t.0.join("repo/made.txt")).unwrap();
         file.write_all(&vec![b'x'; 8 << 20]).unwrap();

@@ -136,6 +136,11 @@ when it is launched.
 The scheduler has the file in its queue for the newer key; `settle_grown` takes
 it out.
 
+The same holds for a run of a first part (032-560): the next first part holds
+the newer key, and the listing of the rest makes that key again. A look that
+fails and is repeated (032-573) proves nothing. The directories at the launch
+stay with the flight until a look succeeds, so they answer for that time too.
+
 ## Local directory evidence (032-51 integration)
 
 Use `keying::Index::selection` and, on a fresh rekey after a full acknowledged

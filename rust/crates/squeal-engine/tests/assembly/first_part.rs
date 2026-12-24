@@ -9,18 +9,25 @@ use std::sync::{Arc, Mutex};
 
 /// What an engine published and ran since its start, in order.
 #[derive(Default)]
-struct Log {
+pub(super) struct Log {
     /// Whether the inventory was a first part, and its files.
-    lists: Vec<(bool, Vec<String>)>,
-    runs: Vec<Vec<String>>,
+    pub lists: Vec<(bool, Vec<String>)>,
+    pub runs: Vec<Vec<String>>,
+    /// The file, the decision and the key of each result.
+    pub said: Vec<(String, Decision, String)>,
+    /// How often the engine had keyed at each inventory and each result.
+    pub keyed: Vec<u64>,
     /// The engine's time goes on from here. It stands still without this.
-    clock: Option<Instant>,
+    pub clock: Option<Instant>,
 }
 impl Log {
-    fn step(&mut self, e: &mut WorktreeEngine) {
+    pub fn step(&mut self, e: &mut WorktreeEngine) {
         let now = self.clock.map_or(0, failed_runner::clock);
         e.step(now, 1000 + now as i64).unwrap();
         if let Some((token, write)) = e.pending() {
+            if !matches!(write, Write::Revision(_)) {
+                self.keyed.push(e.key_steps());
+            }
             match write {
                 Write::Inventory(_) => {
                     let mut files: Vec<_> = e.inventory_files().map(|f| f.path).collect();
@@ -30,6 +37,9 @@ impl Log {
                 Write::Results(r) => {
                     let files = r.files.iter().map(|f| f.file.path.clone());
                     self.runs.push(files.collect());
+                    let said = r.files.iter();
+                    self.said
+                        .extend(said.map(|f| (f.file.path.clone(), f.decision, f.key.clone())));
                 }
                 Write::Revision(_) => (),
             }
@@ -44,7 +54,7 @@ impl Log {
         }
     }
     #[track_caller]
-    fn until(
+    pub fn until(
         &mut self,
         e: &mut WorktreeEngine,
         mut done: impl FnMut(&Self, &WorktreeEngine) -> bool,
@@ -66,7 +76,7 @@ impl Log {
     }
     /// Until every file is listed and nothing runs or waits.
     #[track_caller]
-    fn rest(&mut self, e: &mut WorktreeEngine) {
+    pub fn rest(&mut self, e: &mut WorktreeEngine) {
         self.until(e, |_, e| {
             let s = e.status();
             s.ready && !s.running && s.files.iter().all(|f| f.phase != Some(Phase::Queued))
@@ -75,7 +85,7 @@ impl Log {
     fn ran(&self) -> BTreeSet<&str> {
         self.runs.iter().flatten().map(String::as_str).collect()
     }
-    fn first_parts(&self) -> Vec<&[String]> {
+    pub fn first_parts(&self) -> Vec<&[String]> {
         let parts = self.lists.iter().filter(|l| l.0);
         let mut parts: Vec<_> = parts.map(|l| l.1.as_slice()).collect();
         parts.dedup();
@@ -98,7 +108,7 @@ fn stopped(name: &str, moved: usize) -> (Scratch, Seed) {
 }
 
 /// A runner with more than three test files is a long listing here.
-fn restart(t: &Scratch, seed: Seed) -> WorktreeEngine {
+pub(super) fn restart(t: &Scratch, seed: Seed) -> WorktreeEngine {
     let mut reg = t.reg();
     reg.incarnation = "restart".into();
     reg.whole_listing = 3;

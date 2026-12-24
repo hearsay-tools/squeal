@@ -84,7 +84,7 @@ fn edit(t: &Scratch) {
     }
     t.write(
         "grow.test.mjs",
-        "import {it} from 'vitest';import {readFileSync} from 'node:fs';it('t',()=>{readFileSync('data.txt')});",
+        "import {it} from 'vitest';import {existsSync,readFileSync} from 'node:fs';it('t',()=>{readFileSync('data.txt');existsSync('parts/no.txt')});",
     );
 }
 
@@ -119,7 +119,7 @@ fn change(name: &str, make: Option<fn(&Path)>) -> (Scratch, Vec<(String, Decisio
         let d = files.find(|f| f.file.path == path).unwrap().decision;
         (path, d)
     };
-    let said = ["glob", "import"].map(|n| first(format!("{n}.test.mjs")));
+    let said = ["glob", "import", "grow"].map(|n| first(format!("{n}.test.mjs")));
     let keyed = e.key_steps() - keyed;
     e.shutdown().unwrap();
     (t, said.into(), keyed)
@@ -151,7 +151,22 @@ type Row = (
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_change_while_the_keys_are_saved_takes_no_result() {
     const GLOB: &str = r#"{"./parts/out/one.mjs":1}"#;
-    let rows: [Row; 7] = [
+    let rows: [Row; 9] = [
+        (
+            "what the run read for the first time",
+            |r| fs::write(r.join("data.txt"), "2").unwrap(),
+            &["grow"],
+            [GLOB, "[1,1]"],
+        ),
+        (
+            "a name that it found absent, for a moment",
+            |r| {
+                fs::write(r.join("parts/no.txt"), "").unwrap();
+                fs::remove_file(r.join("parts/no.txt")).unwrap();
+            },
+            &["grow"],
+            [GLOB, "[1,1]"],
+        ),
         (
             "edit",
             |r| {

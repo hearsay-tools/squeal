@@ -260,6 +260,8 @@ mod cancel;
 mod edit_first;
 #[path = "assembly/failed_runner.rs"]
 mod failed_runner;
+#[path = "assembly/first_kept.rs"]
+mod first_kept;
 #[path = "assembly/first_part.rs"]
 mod first_part;
 #[path = "assembly/globs.rs"]
