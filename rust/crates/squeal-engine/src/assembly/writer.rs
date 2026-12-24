@@ -430,7 +430,7 @@ impl WorktreeEngine {
             self.note_remote_edit(rev);
             let changes = || rev.changes().iter().map(|c| c.path);
             self.changed.extend(changes());
-            self.first.note_edit();
+            self.first.note_edit(changes());
             self.earlier.note(self.ledger.head().is_none(), changes());
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;

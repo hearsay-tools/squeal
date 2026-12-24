@@ -322,6 +322,9 @@ most `whole_listing` test files, and with a kit or an analysis of a commit.
   to the engine before the next listing. That one is the baseline.
 - It ends when its tests have run or cannot, at a lost runner and at a new
   configuration. An edit meanwhile gets a first part of its own.
+- The next publication enqueues a file of the first part only if its key moved,
+  and the edits of the first part are no new edits to it. So a file that rests
+  (032-585) keeps its rest and its count of refused runs.
 
 ## Several tiers at once (032-551)
 

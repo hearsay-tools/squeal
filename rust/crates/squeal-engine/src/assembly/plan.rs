@@ -272,6 +272,10 @@ impl WorktreeEngine {
                 .as_ref()
                 .and_then(|i| i.get(&self.ledger, &file))
                 .is_none_or(|before| before.key != key.key);
+            // The first part has queued it, or had it run or rest, at this key.
+            let decided = self.inventory.partial
+                && !moved
+                && (self.scheduler.state(id)).is_some_and(|(w, _)| w.key == key.key);
             let mut work = self.work(&next, id, &file);
             if self.hit(&next, id, &file, key) {
                 self.scheduler.cached(work);
@@ -280,7 +284,11 @@ impl WorktreeEngine {
             // Handed over by a predecessor: a proven miss runs once (011 C4, 011-33).
             let owed = self.owed_miss(&next, id, &file, key);
             if !self.tentative_inventory()
-                && (baseline || moved || changed_selection || owed || self.reschedule.contains(&id))
+                && ((baseline && !decided)
+                    || moved
+                    || changed_selection
+                    || owed
+                    || self.reschedule.contains(&id))
             {
                 // The scheduler otherwise coalesces a miss at a settled key.
                 if changed_selection
@@ -291,7 +299,9 @@ impl WorktreeEngine {
                 let mut edits_of = key.inputs.iter().filter(|p| self.changed.contains(p));
                 let edited = edits_of.clone().next().is_some();
                 let index = next.index.as_ref().unwrap();
-                let is_code = |&p: &PathId| self.keying.is_code(&self.ledger, &file, index, p);
+                let is_code = |&p: &PathId| {
+                    !self.first.told(&p) && self.keying.is_code(&self.ledger, &file, index, p)
+                };
                 work.edited = edits_of.any(is_code);
                 if baseline && !warm && !edited && !owed {
                     continue;
@@ -321,6 +331,7 @@ impl WorktreeEngine {
             if next.partial {
                 self.hold_first(&next);
             } else {
+                self.first.listed();
                 self.changed.clear();
                 self.earlier.clear();
             }
