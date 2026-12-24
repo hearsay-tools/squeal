@@ -5298,6 +5298,8 @@ In beta.46's and beta.47's CI, Node 22, first shard, once each, with TypeScript 
 
 `endings::claude::private_waiter_trims_a_rekey_then_reselects_for_timeout_seen` failed once in the parity run of `99220e8d91`: the test's own read of the store (`poll_snapshot`) asks again on "busy" (5) but not on "busy while another process recovers the log" (261).
 
+In the CI of the same commit, Node 22, on TypeScript product code equal to beta.47, which passed both: `serve-before-lookup.test.ts:243` again ("dormant listing: none, the deadline of 10000 ms passed", the same limit as in `dormant-listing-host.test.ts:75`), and two cases of `hold-code-wait.test.ts:149,160` (the daemon found the store busy once or twice where none is allowed).
+
 `service::lifecycle::crash_after_lost_open_preserves_the_debt_not_the_server_pin` failed once beside a full suite (@6524.27, row 569's repair): the daemon started right after the kill exited without a message. 132 more runs with the repair and 132 without it passed; cause unknown.
 
 `process::group::idle_io_uses_only_registered_path_and_falls_back_when_refused` (`squeal-hosts`) failed once on x64 in beta.44's CI: a parallel test's fork held the just written script open, so Linux refused to run it. A fault of the test, repaired in beta.46.
