@@ -94,9 +94,8 @@ impl Repo {
         wait_for(|| self.beside("started").exists());
         self.signal("-STOP");
         assert_eq!(self.keys(), 1);
-        // Beside a run a hook does not wait for a listing, and says nothing.
-        assert_eq!(self.try_hook().err(), Some(Refusal::Busy));
-        self.reads_as_stored();
+        // Beside a run a hook has nothing to tell, and says so (032-577).
+        self.silent();
     }
     fn end_run(&self) {
         fs::write(self.beside("done"), "").unwrap();
