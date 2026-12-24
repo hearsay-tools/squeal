@@ -20,7 +20,7 @@ pub(super) fn claim(ctx: &mut Live<'_>, mut step: Step<'_>, owner: &Owner<'_>) -
     let Some(State::Idle(machine)) = step.state_mut() else {
         return Err(Refusal::Invalid);
     };
-    let mode = if busy(owner, ctx.deadline)? {
+    let mode = if busy(owner, ctx.deadline).map_err(unavailable)? {
         Mode::History(owner.environment())
     } else {
         Mode::Fresh(owner)

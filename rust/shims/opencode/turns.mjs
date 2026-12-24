@@ -1,3 +1,4 @@
+import { sleep } from "../client/index.mjs";
 import { ask, deadline, within } from "./session.mjs";
 
 // During disposal OpenCode can route input to a newly evaluated instance
@@ -12,6 +13,9 @@ export const stored = (parts) =>
   parts.length > 0 && parts.every((p) => p?.synthetic === true && text(p)?.startsWith("SQUEAL · "));
 
 const WAIT_MS = 3540000;
+// The pauses before an end of turn without an answer is sent again (032-562).
+// No wait can wake a session whose end was not recorded.
+const AGAIN = [250, 500, 1000, 2000, 4000, 8000, 16000];
 
 export function turns(host) {
   const all = new Map();
@@ -107,29 +111,21 @@ export function turns(host) {
     return false;
   }
 
-  // One controller covers both the in-flight wait and each re-arm pause.
-  async function wait(c, turn, epoch) {
+  // One controller covers an end sent again, the wait and each re-arm pause.
+  async function wait(c, turn, epoch, owed) {
     cancel(turn);
     const waiter = new AbortController();
     turn.waiter = waiter;
     const { signal } = waiter;
+    for (const ms of owed && c.registered ? AGAIN : []) {
+      await sleep(ms, { signal, background: true });
+      if (signal.aborted) return;
+      if (await ask(c, owed, deadline(), signal)) break;
+    }
     for (let attempt = 0; attempt <= 3; attempt++) {
       // A history binding answers its one wait at once: no re-arm I/O (032-385).
       if (attempt && c.historic?.()) break;
-      if (attempt) {
-        await new Promise((resolve) => {
-          const timer = setTimeout(resolve, 1000);
-          timer.unref();
-          signal.addEventListener(
-            "abort",
-            () => {
-              clearTimeout(timer);
-              resolve();
-            },
-            { once: true },
-          );
-        });
-      }
+      if (attempt) await sleep(1000, { signal, background: true });
       if (signal.aborted) return;
       const limit = deadline(WAIT_MS);
       const answer = await ask(c, ["wait", WAIT_MS], limit, signal, ([, news]) => {
@@ -155,14 +151,17 @@ export function turns(host) {
     turn.open = false;
     turn.arrivals = arrivalsAtIdle;
     const { epoch } = turn;
+    let owed = ["endTurn", turn.continued];
     if (turn.aborted || turn.continued) {
       turn.aborted = false;
-      await ask(c, ["endTurn", turn.continued], limit);
+      if (await ask(c, owed, limit)) owed = null;
     } else {
-      const news = (await ask(c, ["stop", false, false], limit))?.[1];
+      const report = await ask(c, ["stop", false, false], limit);
+      if (report) owed = null;
+      const news = report?.[1];
       if (news != null && (await say(c, turn, epoch, news, limit))) return;
     }
-    if (!stopping && all.get(id) === turn && turn.epoch === epoch) void wait(c, turn, epoch);
+    if (!stopping && all.get(id) === turn && turn.epoch === epoch) void wait(c, turn, epoch, owed);
   }
 
   return {
