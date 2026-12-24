@@ -5747,6 +5747,8 @@ Cause, measured by @6524.25 on 2026-12-24 in a project of 2,471 test files: ever
 
 Repair, design first: an ended run is judged for each file, also while an edit elsewhere waits, and a listing that edits restarted once is finished for the files they do not reach. This should also remove most of the pause after each ended run (row 602, cause 3).
 
+**Changed, 2026-12-24.** With 600 A results are saved while edits come every second. The part-by-part listing (design B) would only help below 0.7 s between edits and is the change most able to save a wrong result: dropped. The row is now "fewer disk checks": (1) an ended run on a remote machine lists again and checks the disk twice; find out why and avoid it; (2) one check before a save, not two; (3) later, one check for all runs that ended before it began. In the sandbox the checks took about 60% of the engine's time (30% for ended runs, 31% for hooks that had already given up).
+
 ## 595. A session start gets a daemon but its worktree is not registered
 
 Found by @6524.25 while repairing row 592, 2026-12-24. When another process writes to the store just after the starting daemon has opened it (130 to 200 ms into a start), the session start gets its daemon, but the worktree is often not registered, so no start message comes. The next tool call repairs it. Beta.56 does the same. Cause: the hook's first request writes the session, that write gives up after 63 ms, the request is refused, and the hook never asks for the worktree. Repair: that write is tried again until the hook's own deadline; if it still fails, the daemon registers the worktree itself, never the session.
@@ -5885,6 +5887,17 @@ Trial on 2026-12-24, not for publishing (beta.59 to 66 with rows 577 and 600 on 
 | 60 (not published) | never |
 
 Neither beta.56 nor beta.60 changes the telling. A tool call has to meet the engine in a free moment while about ten to forty runs end one after another; that is luck, and since beta.56 it went wrong each time. So the fault is old, and this row goes out first, on beta.56, with row 577 below it. Betas 60 to 66 are rebuilt on top of it. The checks of 61 to 65 were stopped before they began.
+
+**Cause measured, 2026-12-24 (@6524.25).** The hook asks the engine whether a saved pass still holds. The engine answers after one check of the whole disk; when that takes longer than the hook waits (about 0.7 s), the answer is thrown away and the next hook begins again. Sandbox, 2,551 test files, 80 due, local tests, one run per row:
+
+| tracked files | one disk check | hook with news | fix told after the edit |
+|---|---|---|---|
+| 5,000 | 0.06 s | 0.33-0.37 s | 3.3 s |
+| 45,000 | 0.22 s | 0.54-0.73 s | 3.5 s |
+| 175,000 | 0.7 s | 0.74-1.13 s | 6.9 s |
+| 175,000 | 0.8 s | 1.52-1.62 s | not in 45 s |
+
+A hook skips its first check only when the last check took 0.2 to 0.8 s (row 549), so one slow check switches that off. With this row the hook proves the pass itself, and the bound stays.
 
 ## 608. A Stop waiter can end silently beside another Stop
 
