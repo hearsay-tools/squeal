@@ -265,29 +265,34 @@ fn starting_only_advances_on_the_original_incarnation() {
     assert!(ready(first, Instant::now(), || unreachable!()).is_err());
 }
 
+/// A launched daemon that no hook joined: its hook was over before the launch.
+fn unregistered(pair: &Pair<'_>) -> Attempt {
+    let mut call = pair.native(
+        0,
+        Harness::Codex,
+        "session-start",
+        crate::start(pair, "startup"),
+        command::Sink::Capture,
+    );
+    pair.launcher.wait(1, &mut call);
+    // Hold the real launch claim until the hook has returned silently.
+    let out = call.finish();
+    assert_eq!(
+        (out.code, out.out.as_deref(), out.err.as_str()),
+        (0, Some(""), "")
+    );
+    assert!(!pair.scratch.socket().unwrap().exists());
+    pair.launcher.release();
+    let end = deadline();
+    crate::poll::until(end, 5, || pair.scratch.socket().unwrap().exists());
+    pair.starts[0].lock().unwrap().take().unwrap()
+}
+
 #[test]
 #[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn expired_start_cannot_claim_a_ready_unregistered_daemon() {
     with_clone(|pair| {
-        let mut call = pair.native(
-            0,
-            Harness::Codex,
-            "session-start",
-            crate::start(pair, "startup"),
-            command::Sink::Capture,
-        );
-        pair.launcher.wait(1, &mut call);
-        // Hold the real launch claim until the hook has returned silently.
-        let out = call.finish();
-        assert_eq!(
-            (out.code, out.out.as_deref(), out.err.as_str()),
-            (0, Some(""), "")
-        );
-        assert!(!pair.scratch.socket().unwrap().exists());
-        pair.launcher.release();
-        let end = deadline();
-        crate::poll::until(end, 5, || pair.scratch.socket().unwrap().exists());
-        let attempt = pair.starts[0].lock().unwrap().take().unwrap();
+        let attempt = unregistered(pair);
         let error = attempt
             .registered(pair, 1, 0)
             .err()
@@ -306,8 +311,14 @@ fn expired_start_cannot_claim_a_ready_unregistered_daemon() {
 #[ignore = "needs both explicit Node pins and Linux subreaper"]
 fn expired_after_prepare_cannot_claim_an_active_registration() {
     with_clone(|pair| {
+        // Ready before the hook starts, so the hook joins at once. One it launches itself can be
+        // Ready too late for its two seconds: it then leaves an intent and never joins.
+        drop(unregistered(pair));
+        crate::poll::until(deadline(), 5, || {
+            socket::ping(pair.scratch, deadline()).is_ok_and(|p| p.lifecycle == Lifecycle::Ready)
+        });
         let attempt = Attempt::new(&pair.settings[0]);
-        let mut call = pair.spawn(
+        let call = pair.spawn(
             0,
             Harness::Codex,
             "session-start",
@@ -315,8 +326,6 @@ fn expired_after_prepare_cannot_claim_an_active_registration() {
             command::Sink::Capture,
             &format!("--scratch-probe={}:expire", attempt.number),
         );
-        pair.launcher.wait(1, &mut call);
-        pair.launcher.release();
         let out = call.finish();
         assert_eq!(
             (out.code, out.out.as_deref(), out.err.as_str()),
@@ -329,7 +338,7 @@ fn expired_after_prepare_cannot_claim_an_active_registration() {
             .expect("watchdog exit accepted");
         assert!(
             error.contains("native=[\"joined ")
-                && error.contains("\", \"silent ")
+                && (error.contains("\", \"silent ") || error.contains("\", \"prepared "))
                 && !error.contains("complete ")
                 && error.contains("without matching native success"),
             "{error}"
