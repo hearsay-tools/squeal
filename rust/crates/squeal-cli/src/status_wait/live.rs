@@ -22,22 +22,35 @@ pub(crate) struct Live {
     ours: bool,
 }
 
+/// A failed connection that a running daemon can cause: busy, starting, of
+/// another version. The others say that none listens here.
+pub(super) fn silent(e: &io::Error) -> bool {
+    use io::ErrorKind::*;
+    matches!(
+        e.kind(),
+        WouldBlock | TimedOut | InvalidData | UnexpectedEof | ConnectionReset | BrokenPipe
+    )
+}
+
 impl Live {
-    pub(super) fn discover(root: &Path, end: Instant) -> Option<Self> {
+    /// `Err`: whether a daemon that did not answer may still run.
+    pub(super) fn discover(root: &Path, end: Instant) -> Result<Self, bool> {
         let mut by = end.min(Instant::now() + super::SETTLE);
         loop {
+            let unanswered;
             match Self::connect(root, false, by) {
-                Ok((live, _)) => return Some(live),
+                Ok((live, _)) => return Ok(live),
                 // The socket answers before the writers and initial root
                 // are ready. Keep waiting while startup progresses, without
                 // waiting out a long --wait on a missing or stopped daemon.
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                     by = end.min(Instant::now() + super::SETTLE);
+                    unanswered = true;
                 }
-                Err(_) => (),
+                Err(e) => unanswered = silent(&e),
             }
             if Instant::now() >= by {
-                return None;
+                return Err(unanswered);
             }
             std::thread::sleep(
                 std::time::Duration::from_millis(40)

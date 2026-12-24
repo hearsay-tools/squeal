@@ -260,6 +260,7 @@ impl Request {
                     q.refresh,
                     q.selection,
                     q.analysis,
+                    q.queue,
                     q.files.iter().cloned().collect::<Vec<_>>()
                 ],
             ),
@@ -309,12 +310,13 @@ impl Request {
                     registration: registration(reg)?,
                     files: flag(files)?,
                 },
-                (CHECKPOINT, [root, reg, wait, refresh, selection, analysis, files]) => {
+                (CHECKPOINT, [root, reg, wait, refresh, selection, analysis, queue, files]) => {
                     let mut query = super::Checkpoint {
                         wait: flag(wait)?,
                         refresh: flag(refresh)?,
                         selection: flag(selection)?,
                         analysis: flag(analysis)?,
+                        queue: flag(queue)?,
                         ..Default::default()
                     };
                     for raw in args(files)? {

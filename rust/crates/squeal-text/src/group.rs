@@ -199,12 +199,14 @@ fn group_does(group: &GroupTier) -> JsString {
     } else if lane.not_run == 0.0 {
         js!["Squeal runs them ", when]
     } else if lane.pending == 0.0 {
-        "Squeal has not queued them".into()
+        js!["Squeal ", lane.not_queued(), " them"]
     } else {
         js![
             "Squeal runs the pending ones ",
             when,
-            " and has not queued the rest"
+            " and ",
+            lane.not_queued(),
+            " the rest"
         ]
     };
     let stop = lane.stop_wait_ms.map_or(String::new(), |ms| {
@@ -226,7 +228,7 @@ fn requested_does(group: &GroupTier, asked: f64, when: &JsString) -> JsString {
         return js!["Squeal ", now];
     }
     if rest == 0.0 {
-        return js!["Squeal ", now, " and has not queued the rest"];
+        return js!["Squeal ", now, " and ", lane.not_queued(), " the rest"];
     }
     let queued = js!["the other pending ones ", when];
     if lane.not_run == 0.0 {
@@ -237,7 +239,9 @@ fn requested_does(group: &GroupTier, asked: f64, when: &JsString) -> JsString {
             now,
             ", ",
             queued,
-            ", and has not queued the rest"
+            ", and ",
+            lane.not_queued(),
+            " the rest"
         ]
     }
 }

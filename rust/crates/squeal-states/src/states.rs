@@ -50,6 +50,8 @@ pub struct FileStates {
     pub current_up_to: Option<i64>,
     /// Pending states by check kind (`Kind::index`).
     pub pending: [PhaseCounts; 3],
+    /// Its stale and unknown states: the group each is in, and how many.
+    waiting: Vec<(usize, i64)>,
 }
 
 /// States counted alike (`StatesGroup`).
@@ -78,6 +80,65 @@ impl WorktreeStates {
     /// The file's states by `testFileId`.
     pub fn file(&self, id: &str) -> Option<&FileStates> {
         self.index.get(id).map(|&at| &self.files[at].1)
+    }
+
+    /// The stale and unknown states of `files`, by `testFileId`, as pending: as the store keeps
+    /// those of a queued file.
+    pub(crate) fn queue(&mut self, files: &HashMap<String, Phase>) {
+        for (id, phase) in files {
+            self.queue_file(id, *phase);
+        }
+        if files.is_empty() {
+            return;
+        }
+        for state in &mut self.notable {
+            if matches!(state.validity, Validity::Stale | Validity::Unknown)
+                && let Some(phase) = files.get(&state.check.test_file().id())
+            {
+                state.validity = Validity::Pending;
+                state.pending_phase = Some(*phase);
+            }
+        }
+    }
+
+    fn queue_file(&mut self, id: &str, phase: Phase) {
+        let Some(&at) = self.index.get(id) else {
+            return;
+        };
+        let file = &mut self.files[at].1;
+        for (from, n) in std::mem::take(&mut file.waiting) {
+            let StatesGroup {
+                kind,
+                validity,
+                outcome,
+                ..
+            } = self.groups[from];
+            self.groups[from].count -= n;
+            let same = |g: &StatesGroup| {
+                g.kind == kind && g.outcome == outcome && g.validity == Validity::Pending
+            };
+            match self.groups.iter_mut().find(|g| same(g)) {
+                Some(group) => group.count += n,
+                None => self.groups.push(StatesGroup {
+                    kind,
+                    validity: Validity::Pending,
+                    outcome,
+                    origin: None,
+                    count: n,
+                }),
+            }
+            let own = (kind != Kind::Setup).then_some(&mut file.checks);
+            for tally in [Some(&mut file.all), own].into_iter().flatten() {
+                tally.validity[validity.index()] -= n;
+                tally.validity[Validity::Pending.index()] += n;
+                tally.running |= phase == Phase::Running;
+            }
+            let counts = &mut file.pending[kind.index()];
+            match phase {
+                Phase::Queued => counts.queued += n,
+                Phase::Running => counts.running += n,
+            }
+        }
     }
 }
 
@@ -186,7 +247,7 @@ pub fn read_worktree_states(
         let n = c.int("n")?;
         states.groups[at].count += n;
         let group = states.groups[at].clone();
-        add_to_file(&mut states, c, &group, n)
+        add_to_file(&mut states, c, (at, &group), n)
     })?;
     states.notable = query(
         s,
@@ -205,7 +266,7 @@ pub fn read_worktree_states(
 fn add_to_file(
     states: &mut WorktreeStates,
     c: &crate::reads::Cols<'_, '_, '_>,
-    group: &StatesGroup,
+    (group_at, group): (usize, &StatesGroup),
     n: i64,
 ) -> Result<(), StoreError> {
     let test_file = TestFileRef::new(c.text("project")?, c.text("test_path")?);
@@ -222,6 +283,7 @@ fn add_to_file(
                     current_at: None,
                     current_up_to: None,
                     pending: [PhaseCounts::default(); 3],
+                    waiting: Vec::new(),
                 },
             ));
             states.index.insert(id, states.files.len() - 1);
@@ -239,6 +301,9 @@ fn add_to_file(
             Some(Phase::Running) => counts.running += n,
             None => counts.none += n,
         }
+    }
+    if matches!(group.validity, Validity::Stale | Validity::Unknown) {
+        file.waiting.push((group_at, n));
     }
     let running = phase == Some(Phase::Running);
     let add = |own: &mut Tally| {

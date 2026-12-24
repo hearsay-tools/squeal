@@ -331,6 +331,15 @@ impl Scheduler {
         self.pending().map(|e| &e.work)
     }
 
+    /// Queued and running work, with its phase.
+    pub fn unfinished(&self) -> impl Iterator<Item = (&Work, Phase)> {
+        let open = |p| matches!(p, Phase::Queued | Phase::Running(_));
+        self.files
+            .values()
+            .filter(move |e| open(e.phase))
+            .map(|e| (&e.work, e.phase))
+    }
+
     fn pending(&self) -> impl Iterator<Item = &Entry> {
         self.files.values().filter(|e| e.phase == Phase::Queued)
     }

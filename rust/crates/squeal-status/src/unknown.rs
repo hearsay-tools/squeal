@@ -19,7 +19,7 @@ pub fn unknown_files(
     wt: &str,
     states: &WorktreeStates,
     keys: &[TestFileKey],
-    lookup_only: bool,
+    (lookup_only, queue_known): (bool, bool),
     reads: &Reads<'_>,
 ) -> Result<Object, StoreError> {
     let files = states
@@ -59,6 +59,7 @@ pub fn unknown_files(
         states: &view,
         keys,
         lookup_only,
+        queue_known,
         claimant: &mut claimant,
         collation: reads.collation,
     };

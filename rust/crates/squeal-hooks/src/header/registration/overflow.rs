@@ -138,6 +138,7 @@ impl Header {
         self.open_groups()
             .filter_map(|g| {
                 let l = &g.lane;
+                let not_queued = if l.queue_unknown { "" } else { " (not queued)" };
                 // Preserve full live activity, dependencies, requested paths and alternatives.
                 if l.activity.is_some()
                     || requested_of(g) > 0.
@@ -170,7 +171,8 @@ impl Header {
                         plural(l.test_files, "manual test file"),
                         " not run at revision ",
                         self.revision(),
-                        " (not queued). Run and wait: `",
+                        not_queued,
+                        ". Run and wait: `",
                         d.command,
                         " run ",
                         g.name,
@@ -196,7 +198,7 @@ impl Header {
                         num(l.not_run),
                         " not run at revision ",
                         self.revision(),
-                        " (not queued)"
+                        not_queued
                     ]);
                 }
                 if let Some(ms) = l.stop_wait_ms {

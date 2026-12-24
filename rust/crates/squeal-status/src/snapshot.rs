@@ -15,7 +15,7 @@ use squeal_sections::lint::{LintInputs, lint_status_of};
 use squeal_sections::notes::notes;
 use squeal_sections::remote::{containers_of, remote_of};
 use squeal_sections::runtime::runtime_files;
-use squeal_states::{FingerprintRules, Inputs, StatesSections, states_sections};
+use squeal_states::{FingerprintRules, Inputs, Queue, StatesSections, states_sections};
 use squeal_store::layout::{StorePaths, worktree_id_for};
 use squeal_store::repos::{ShellSession, latest_revision, worktree};
 use squeal_store::{SCHEMA_VERSION, Snapshot, StoreError};
@@ -23,7 +23,7 @@ use squeal_store::{SCHEMA_VERSION, Snapshot, StoreError};
 mod shared;
 use crate::policy::Policies;
 use crate::unknown::unknown_files;
-use crate::{Source, Thrown};
+use crate::{Daemon, Source, Thrown};
 use shared::{Pending, Shared};
 
 /// `PAYLOAD_SCHEMA_VERSION`.
@@ -90,15 +90,17 @@ pub(super) fn snapshot(
     // Presence also determines standings and listing failures. Set it before
     // assembling those sections, not by patching the rendered daemon line.
     let view = match source {
-        Source::Live(Some(last_heartbeat_at)) | Source::Scratch(_, last_heartbeat_at) => {
-            squeal_presence::DaemonView::Alive {
-                last_heartbeat_at,
-                stopping: None,
-                short: None,
-                late: None,
-            }
-        }
-        Source::Live(None) => daemon_view(
+        Source::Live(&Daemon {
+            heartbeat: Some(last_heartbeat_at),
+            ..
+        })
+        | Source::Scratch(_, last_heartbeat_at) => squeal_presence::DaemonView::Alive {
+            last_heartbeat_at,
+            stopping: None,
+            short: None,
+            late: None,
+        },
+        Source::Live(_) => daemon_view(
             s,
             &wt,
             reads.now,
@@ -118,6 +120,10 @@ pub(super) fn snapshot(
         reads.uid,
     );
     let policy_of = |r: &str| reads.policies.view(r);
+    let queue = match source {
+        Source::Live(daemon) => &daemon.queue,
+        Source::Scratch(..) => &Queue::Stored,
+    };
     #[allow(clippy::cast_possible_truncation)]
     let inputs = Inputs {
         worktree_id: &wt,
@@ -126,6 +132,7 @@ pub(super) fn snapshot(
         root: &root,
         now: reads.now as i64,
         daemon: &daemon,
+        queue,
         load: &host_load,
         policy: &policy_of,
         probes: &probes,
@@ -135,6 +142,7 @@ pub(super) fn snapshot(
         json: states,
         states: worktree_states,
         keys,
+        queue_known,
     } = states_sections(s, &inputs, reads.collation)?;
     if let Some(error) = reads.policies.failed() {
         return Ok(Err(Thrown::Policy(error)));
@@ -236,7 +244,14 @@ pub(super) fn snapshot(
     copy(&states, &mut o, "pendingRetries");
     splice(
         &mut o,
-        unknown_files(s, &wt, &worktree_states, &keys, policy.lookup_only(), reads)?,
+        unknown_files(
+            s,
+            &wt,
+            &worktree_states,
+            &keys,
+            (policy.lookup_only(), queue_known),
+            reads,
+        )?,
     );
     copy(&states, &mut o, "runsOpen");
     copy(&states, &mut o, "outstanding");

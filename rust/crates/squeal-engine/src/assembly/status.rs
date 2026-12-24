@@ -150,6 +150,13 @@ impl WorktreeEngine {
                 && !pending,
         }
     }
+    /// The key and phase of each file queued or running, a group's that waits
+    /// for its moment too. Not a visit of the inventory.
+    pub fn unfinished(&self) -> impl Iterator<Item = (&str, Phase)> {
+        self.scheduler
+            .unfinished()
+            .map(|(w, phase)| (w.key.as_str(), phase))
+    }
     /// Sample readiness once. Inspect counts before asking for ordered row views.
     pub fn status_view(&self) -> StatusView<'_> {
         StatusView::new(self, false)

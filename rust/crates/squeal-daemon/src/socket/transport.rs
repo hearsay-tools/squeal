@@ -5,7 +5,7 @@ use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
 pub(super) const MAX_REQUEST: usize = 256 * 1024;
-pub(super) const MAX_REPLY: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_REPLY: usize = 2 * 1024 * 1024;
 
 pub(super) fn frame(value: &Value, max: usize) -> io::Result<Vec<u8>> {
     encode(None, value, max)

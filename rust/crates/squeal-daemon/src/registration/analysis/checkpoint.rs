@@ -5,9 +5,10 @@ use crate::registration::{
     Handle, Pool,
     handle::{Command, Counters, Response},
 };
-use crate::socket::Checkpoint;
+use crate::socket::{Checkpoint, MAX_REPLY};
 use sha2::{Digest, Sha256};
 use squeal_json::{Value, object};
+use squeal_scheduler::Phase;
 use std::time::Instant;
 
 impl Progress {
@@ -53,6 +54,27 @@ impl Handle {
 // should not ship the entire test inventory back over the socket.
 fn stamped(q: &Checkpoint) -> bool {
     q.selection || (q.refresh && !q.wait)
+}
+
+/// Half of what one answer may hold, in key text.
+const MAX_QUEUE: usize = MAX_REPLY / 2;
+
+/// What the scheduler holds, by key: the store has it only after a stop
+/// (032-575). `null` when it does not fit: a cut list would read as whole.
+fn queue<'a>(files: impl Iterator<Item = (&'a str, Phase)>, whole: bool, mut left: usize) -> Value {
+    let (mut queued, mut running) = (Vec::new(), Vec::new());
+    for (key, phase) in files {
+        // Its quotes and comma.
+        let Some(rest) = left.checked_sub(key.len() + 3) else {
+            return Value::Null;
+        };
+        left = rest;
+        match phase {
+            Phase::Queued => queued.push(Value::from(key)),
+            _ => running.push(Value::from(key)),
+        }
+    }
+    object! {"whole"=>whole,"queued"=>queued,"running"=>running}
 }
 
 #[derive(Default)]
@@ -218,6 +240,8 @@ impl Analysis {
     ) -> io::Result<Value> {
         let c = e.control();
         let revision = c.revision;
+        // Before the inventory is published its misses are not queued yet.
+        let whole = c.ready && !e.tentative_inventory();
         let ready = c.ready
             && !c.quiet
             && !c.conflict
@@ -280,11 +304,27 @@ impl Analysis {
         };
         counts.tests.sort();
         let stamp = stamped(q).then(|| squeal_keys::digest::hex(&counts.keys.finalize()));
-        Ok(
-            object! {"revision"=>revision,"total"=>total,"passed"=>counts.passed,"failed"=>counts.failed,"unknown"=>counts.unknown,
-            "inherited"=>counts.inherited,"executed"=>counts.executed,"pending"=>pending,"result"=>result,
-            "tests"=>counts.tests,"lintFiles"=>selected,"stamp"=>stamp,
-            "code"=>code.projection(),"lint"=>lint.projection()},
-        )
+        let mut reply = object! {"revision"=>revision,"total"=>total,"passed"=>counts.passed,"failed"=>counts.failed,"unknown"=>counts.unknown,
+        "inherited"=>counts.inherited,"executed"=>counts.executed,"pending"=>pending,"result"=>result,
+        "tests"=>counts.tests,"lintFiles"=>selected,"stamp"=>stamp,
+        "code"=>code.projection(),"lint"=>lint.projection()};
+        if q.queue
+            && let Value::Object(o) = &mut reply
+        {
+            o.insert("queue", queue(e.unfinished(), whole, MAX_QUEUE));
+        }
+        Ok(reply)
     }
+}
+
+#[test]
+fn a_queue_that_does_not_fit_is_not_told_at_all() {
+    let keys: Vec<_> = (0..100).map(|i| format!("{i:064}")).collect();
+    let files = || keys.iter().map(|k| (k.as_str(), Phase::Queued));
+    let all = queue(files(), true, 100 * 67);
+    assert_eq!(all["queued"].as_array().unwrap().len(), 100);
+    assert!(squeal_json::to_string(&all["queued"]).len() <= 100 * 67 + 2);
+    assert_eq!(queue(files(), true, 100 * 67 - 1), Value::Null);
+    // Thousands of files after a wide edit still fit.
+    const { assert!(MAX_QUEUE / 67 > 15_000) };
 }

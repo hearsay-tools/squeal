@@ -3,6 +3,7 @@ mod guard;
 mod left_out;
 mod movement;
 mod pace;
+mod queue;
 mod readers;
 mod relay;
 mod remote;
