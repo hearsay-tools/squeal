@@ -6,7 +6,7 @@ use std::path::Path;
 
 /// A Vitest file with `body` in it. `pause()` waits while `../gate` exists.
 /// `tracked` files and then `names` stand there before the engine starts.
-fn start(
+pub(super) fn start(
     t: &Scratch,
     ignore: &str,
     tracked: &[&str],
@@ -112,7 +112,7 @@ fn gives_up(e: &mut WorktreeEngine, reason: &str) {
 }
 
 /// Run until `../entered` exists: the test is in `pause()`.
-fn paused(t: &Scratch, e: &mut WorktreeEngine) {
+pub(super) fn paused(t: &Scratch, e: &mut WorktreeEngine) {
     until(|| {
         assert!(pump(e, 0).is_none());
         t.0.join("entered").exists()

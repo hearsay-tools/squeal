@@ -254,7 +254,10 @@ impl WorktreeEngine {
             return Ok(());
         }
         // Close the disk window after the environment and executable probes.
-        let check = self.full_pass(at)?;
+        let check = match self.full_pass(at) {
+            Err(e) if self.looks_again(&e) => return Ok(()),
+            check => check?,
+        };
         if check.withdraws(&self.ledger) {
             self.pass = Some(check);
             return self.submit();
