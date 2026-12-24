@@ -38,6 +38,7 @@ mod owed;
 mod owed_selection;
 mod repairs;
 mod repo;
+mod rests;
 use repo::Repo;
 use squeal_json::Value;
 use std::time::{Duration, Instant};

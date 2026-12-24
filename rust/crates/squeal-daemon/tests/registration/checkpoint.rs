@@ -42,6 +42,7 @@ impl Rig {
             key: row.key.to_owned(),
             requested: true,
             strict: true,
+            unknown: false,
             run: None,
         };
         let active = Active {

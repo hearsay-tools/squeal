@@ -208,6 +208,9 @@ pub struct FileView<'a> {
     pub phase: Option<Phase>,
     /// Queued for a group's moment that no request opened (`awaits_moment`).
     pub awaits_moment: bool,
+    /// Its runs were refused again and again, so it waits for its next one
+    /// (032-585). `known` says why.
+    pub rests: bool,
 }
 
 /// Borrowed scheduling and key details. Ownership is unavailable during reload.
@@ -344,6 +347,7 @@ impl<'a> StatusView<'a> {
                     known,
                     phase,
                     awaits_moment: e.scheduler.awaits_moment(id),
+                    rests: e.scheduler.rests(id),
                 },
             )
         })

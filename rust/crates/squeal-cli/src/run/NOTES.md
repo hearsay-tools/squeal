@@ -74,3 +74,14 @@ stored value is consumed. Joined lanes end as their owner does.
 - An older daemon ignores the field, resumes as it always did, and drops the
   field when it stops.
 - A killed daemon stores nothing; its row stays open and never completes.
+
+## A file that rests after refused runs (032-585)
+
+`squeal run --all` and `--fast` take a resting file (`Row.rests`, from
+`Scheduler::rests` at admission) as unknown: it gets no run, and its key may
+move, since no run of it is waited for. When all others are done, the row ends
+`abandoned`, because `completed` tells every reader that each covered file was
+current. The CLI knows from the rows that a file rests, reads the inventory
+itself and exits 3 with the file and the reason from the store. `--force` runs
+it like all others. A file that starts to rest while the checkpoint is open
+ends it in the same way, if its key stands.

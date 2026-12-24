@@ -41,6 +41,31 @@ impl Live {
         Ok(selection::Receipt { id, queued })
     }
 
+    fn resting(&self) -> io::Result<bool> {
+        let reply = whole(|| self.inventory(false), || self.pause())?;
+        let mut rows = reply["files"].as_array().into_iter().flatten();
+        Ok(rows.any(|row| row["rests"].as_bool() == Some(true)))
+    }
+
+    /// Why a file has no result, as its last run left it in the store.
+    pub(in crate::run) fn reason(&self, file: &TestFileRef) -> Option<String> {
+        let db = self.layout.database(StoreKind::Main).ok()?;
+        let worktree = worktree_id_for(&self.root).ok()?;
+        squeal_store::read(&db, StoreKind::Main, |s| {
+            s.connection()
+                .query_row(
+                    "SELECT s.summary FROM known_states s JOIN checks c ON c.id=s.check_id
+                     WHERE s.worktree_id=? AND c.project=? AND c.test_path=?
+                     AND (s.outcome='unknown' OR s.validity='unknown') AND s.summary<>''
+                     ORDER BY c.id LIMIT 1",
+                    (&worktree, &file.project, &file.path),
+                    |row| row.get(0),
+                )
+                .map_err(|e| s.error(e))
+        })
+        .ok()
+    }
+
     /// Completion is a committed writer fact, not a local count of current files.
     /// Its row keeps the request's revision until it completes, then names the
     /// one it was confirmed at. A final live refresh still has to corroborate the selected file keys.
@@ -49,6 +74,7 @@ impl Live {
         id: &str,
         revision: i64,
         fast: bool,
+        rests: bool,
     ) -> io::Result<()> {
         let db = self.layout.database(StoreKind::Main)?;
         let worktree = worktree_id_for(&self.root)?;
@@ -77,6 +103,8 @@ impl Live {
                 Some("completed") if row.completed_at.is_some() => return Ok(()),
                 // 003-52: the runners that listed are done. The verdict names the other.
                 Some(_) if obs["observation"]["failedRunners"].as_i64().is_some() => return Ok(()),
+                // 032-585: a file that rests got no run, and all others are done.
+                Some(_) if rests || self.resting()? => return Ok(()),
                 Some(end) => {
                     let mut why = format!("checkpoint ended {end}");
                     if let Ok(now) = self.revision()
