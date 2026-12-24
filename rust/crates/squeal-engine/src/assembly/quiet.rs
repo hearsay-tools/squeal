@@ -83,7 +83,7 @@ impl WorktreeEngine {
             return Step::Idle(Some(at));
         }
         self.refresh_routes();
-        self.asking.0 = false;
+        (self.asking, self.planned) = (false, true);
         let mut asked = false;
         let step = self.scheduler.step(self.now, |ask| {
             asked = true;
@@ -96,11 +96,11 @@ impl WorktreeEngine {
         step
     }
 
-    /// The last step did not plan, because a refused plan still stands. It
-    /// asked for nothing, but the earlier request holds: without this, the
-    /// host would drop it before it can answer (032-602).
+    /// The last step made no plan, and the one before was refused. It asked
+    /// for nothing, but the earlier request holds: without this, the host
+    /// would drop it before it can answer (032-602).
     pub fn kept_ask(&self) -> bool {
-        self.asking.1
+        self.asking && !self.planned
     }
 
     fn runnable(&mut self) -> bool {
@@ -135,6 +135,36 @@ impl WorktreeEngine {
         } else {
             return Ok(wake);
         };
+        self.follow(next, wake, at, sample)
+    }
+
+    /// Several slots can have ended, and each result is saved on its own. An
+    /// edit does not wait for that: it needs no grant (032-602).
+    pub(super) fn start_before_saving(
+        &mut self,
+        at: i64,
+        sample: impl FnOnce() -> Option<f64>,
+    ) -> io::Result<bool> {
+        let slot = self.flights.first().map(|f| f.tier.id);
+        if self.planner_wake.is_some_and(|at| at > self.now)
+            || !slot.is_some_and(|id| self.scheduler.in_slot(id))
+        {
+            return Ok(false);
+        }
+        self.refresh_routes();
+        match self.scheduler.step(self.now, |_| None) {
+            Step::Idle(_) => Ok(false),
+            next => self.follow(next, self.now, at, sample).map(|_| true),
+        }
+    }
+
+    fn follow(
+        &mut self,
+        next: Step,
+        wake: u64,
+        at: i64,
+        sample: impl FnOnce() -> Option<f64>,
+    ) -> io::Result<u64> {
         match next {
             Step::Start(tier) => {
                 let id = tier.id;
@@ -169,10 +199,10 @@ impl WorktreeEngine {
         // Avoid a queue walk on every 5 ms poll. New inventory, a wait,
         // or either result ack invalidates the cached admission decision.
         if self.planner_wake.is_some_and(|at| at > self.now) || self.flights.iter().any(proving) {
-            self.asking.1 = self.asking.0;
             return None;
         }
         self.refresh_routes();
+        self.planned = true;
         let mut denied = false;
         let mut ask = |ask| {
             let offer = grant(ask);
@@ -206,7 +236,7 @@ impl WorktreeEngine {
             let soon = denied.then(|| self.now.saturating_add(DENIED_MS));
             self.planner_wake = Some(earlier(wake, soon).unwrap_or(u64::MAX));
         }
-        self.asking.0 = denied && matches!(next, Step::Idle(_));
+        self.asking = denied && matches!(next, Step::Idle(_));
         Some(next)
     }
 

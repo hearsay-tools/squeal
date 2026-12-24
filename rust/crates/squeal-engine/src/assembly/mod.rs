@@ -184,9 +184,9 @@ pub struct WorktreeEngine {
     owed: HashMap<TestFileRef, owed::Debt>,
     scheduler: Scheduler,
     planner_wake: Option<u64>,
-    /// The plan that `planner_wake` keeps was refused a grant, and whether the
-    /// last step kept it (`kept_ask`).
-    asking: (bool, bool),
+    /// The last plan was refused a grant, and the last step made a plan.
+    asking: bool,
+    planned: bool,
     inventory: Inventory,
     state: State,
     scan: Scan,
@@ -313,7 +313,8 @@ impl WorktreeEngine {
             owed: HashMap::new(),
             scheduler,
             planner_wake: None,
-            asking: (false, false),
+            asking: false,
+            planned: false,
             inventory: Inventory::default(),
             state: State::Dirty,
             scan: Scan::default(),

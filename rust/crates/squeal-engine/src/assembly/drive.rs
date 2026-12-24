@@ -33,7 +33,7 @@ impl WorktreeEngine {
             return Err(io::Error::other("engine monotonic clock went backwards"));
         }
         self.now = now;
-        self.asking.1 = false;
+        self.planned = false;
         let wake = match self.drive(at, grant, &mut event, sample) {
             Ok(next) => next,
             Err(e) => {
@@ -360,6 +360,9 @@ impl WorktreeEngine {
             State::Key => self.key()?,
             State::Publish => unreachable!("waiting for inventory ack"),
             State::Ready if self.flights.first().is_some_and(|f| !f.active()) => {
+                if self.start_before_saving(at, sample)? {
+                    return Ok(now);
+                }
                 if self.is_proven() {
                     self.complete(at)?;
                     return Ok(now);

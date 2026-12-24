@@ -351,6 +351,12 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   `Control.settling` says that a run has ended and waits for its proof or its
   write; `running && !executing` no longer does, since another may execute.
   A new growth of the inputs re-checks the ended ones only.
+  Several slots can end during one listing. An edit that the listing found
+  starts before their results are saved (`start_before_saving`, 032-602): it
+  needs no grant, and each save takes a disk pass and a write.
+- **A refused plan** stands for 25 ms while the open runs are polled more
+  often. `kept_ask` tells the caller of such a step that the request holds,
+  so that the pool's answer finds it (032-602).
 - **Listing beside a run.** A JS session answers planning calls while it runs
   tests, as the stable's gate does; only exclusive calls wait. A planning call
   then gets the longer `call_budget`. It waits when the session must be

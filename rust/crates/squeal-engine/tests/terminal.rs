@@ -138,10 +138,12 @@ fn retry_and_ack(e: &mut WorktreeEngine, logs: &Path, end: End) {
     e.step(3, 4000).unwrap();
     assert_run(e, logs, end);
     assert_eq!(e.pending_run().unwrap().batch.at, 3000);
+    let ended = e.active_tier().unwrap().id;
     e.ack(token).unwrap();
     assert!(e.pending_run().is_none());
     assert!(!logs.exists());
-    assert!(e.active_tier().is_none());
+    // An edit can have started before its result was saved.
+    assert!(e.active_tiers().all(|t| t.id != ended));
 }
 
 #[test]

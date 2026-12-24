@@ -165,7 +165,11 @@ fn an_asked_group_waits_for_all_local_slots_and_runs_alone() {
     let group = start(&mut s, 3);
     assert_eq!(group.kind, Kind::Slow);
     idle(&mut s, 3);
-    s.finish(group.id, End::Completed, [(group.files[0], Report::Accepted)]);
+    s.finish(
+        group.id,
+        End::Completed,
+        [(group.files[0], Report::Accepted)],
+    );
     assert_eq!(start(&mut s, 4).kind, Kind::Slow);
     // Nothing more is asked for, so the backlog goes on beside the last one.
     assert_eq!(start(&mut s, 4).kind, Kind::Backlog);

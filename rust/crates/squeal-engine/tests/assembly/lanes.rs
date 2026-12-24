@@ -396,3 +396,48 @@ fn a_step_that_keeps_a_refused_plan_says_so() {
     }
     e.shutdown().unwrap();
 }
+
+/// 032-602. Several runs can have ended by the time that an edit is listed.
+/// Each result is saved on its own, so the edit starts before the first.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_edit_starts_before_the_runs_that_ended_are_saved() {
+    let t = both("lanes-first", r#","runner":{"tierSize":2}"#);
+    fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
+    for path in ["b.test.mjs", "c.test.mjs", "d.test.mjs"] {
+        file(&t, path);
+    }
+    hold(&t, &["b", "c", "d"]);
+    let mut w = Watched::start(&t);
+    w.until("two slots", |_| ran(&t).len() == 2);
+    let mut first = ran(&t);
+    first.sort();
+    let names = ["b", "c", "d"].map(str::to_owned);
+    let last = names.iter().find(|n| !first.contains(n)).unwrap().as_str();
+    // Both end and the third file changes while the engine looks away.
+    for name in &first {
+        release(&t, name);
+    }
+    let hosts = w.e.status().hosts;
+    until(|| {
+        hosts.iter().all(|host| {
+            let children = format!("/proc/{host}/task/{host}/children");
+            fs::read_to_string(children).unwrap().is_empty()
+        })
+    });
+    t.write(&format!("{last}.mjs"), "export default 2;");
+    let edit = |w: &Watched| {
+        w.e.active_tiers()
+            .any(|t| t.kind == squeal_scheduler::Kind::Edit)
+    };
+    w.until("the edit", edit);
+    assert!(w.batches.is_empty(), "{:?}", w.batches);
+    release(&t, last);
+    w.settled();
+    assert_eq!(w.said(&format!("{last}.test.mjs")), [FAIL]);
+    for name in &first {
+        assert_eq!(w.said(&format!("{name}.test.mjs")), [PASS]);
+    }
+    assert_eq!(ran(&t).len(), 3);
+    w.e.shutdown().unwrap();
+}

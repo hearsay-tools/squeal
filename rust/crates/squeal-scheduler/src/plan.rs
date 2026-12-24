@@ -186,6 +186,11 @@ impl Scheduler {
         self.flights.values().any(|f| f.selected.contains_key(&id))
     }
 
+    /// One of the backlog slots of a runner that has several.
+    pub fn in_slot(&self, id: RunId) -> bool {
+        self.flights.get(&id).is_some_and(|f| f.slot)
+    }
+
     /// Its host takes one run at a time and has one.
     pub(super) fn occupied(&self, work: &Work) -> bool {
         work.alone
