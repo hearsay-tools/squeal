@@ -5144,6 +5144,8 @@ message. On beta.20 it fails with the Cezar store at the first session start.
 - Main, 2026-12-24 09:33 Warsaw: betas 29 to 34 landed as merge `0e0ff3e793` ([PASS](../reviews/land-beta-34.md)); CI, Rust and parity green on Linux.
 - beta.36, 2026-12-24 09:07Z: `090f3627640ce13057e7f926c998ee9f15a02355`, row 573 (a file written during a look no longer drops all runs). [Review](../reviews/row-573.md) PASS. Used store: one FAIL line, `test-task-env.test.ts` (row 570). First failures 267.7, 80.6 and 105.8 s, fixes 33.6, 17.9 and 29.1 s (stable 68.1 and 107.4, 10.9 and 12.1); messages told once 12 to 27 s after the results (stable 11 to 18); tool hooks 0.89 s with no run and 1.04 s beside one, 9 of 61 cut (stable 0.12, none). Fresh clone: PASS, first failures 117.8, 80.4 and 73.1 s, fixes 24.3, 14.0 and 22.7 s (stable 51.6 and 54.2, 9.2 and 13.1). Linux CI passed.
 
+- beta.37, 2026-12-24 09:51Z: `cacb71bd7cdf384da64ae396d134cc94ddac34bc`, row 576 (a failure after a proven pass is told, also when the "recovered" before it was never confirmed). [Review](../reviews/row-576-r2.md) PASS in round 2. Used store: one FAIL line, `test-task-env.test.ts` (row 570). First failures 275.0, 82.4 and 75.1 s, fixes 36.1, 18.7 and 19.9 s (stable 60.4 and 98.1, 10.1 and 13.3); messages told once 12 to 28 s after the results (stable 12 to 14); tool hooks 0.84 s with no run and 1.15 s beside one, 9 of 59 cut (stable 0.12, none). Fresh clone: PASS, first failures 113.5, 92.3 and 87.2 s, fixes 22.5, 15.4 and 24.7 s (stable 59.8 and 61.5, 10.3 and 15.9); tool hooks 0.42 and 0.70 s, 1 of 60 cut. Linux CI passed. Its notes name row 583.
+
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
 tool on PATH (`integrations()`): Claude Code, Codex, Antigravity, Pi and OpenCode. Checked with the public
@@ -5517,3 +5519,17 @@ Done when: one walk serves all test files, the answer equals Vitest's own for so
 Row 526 saves a test that removes its own files. One that leaves a file is refused: measured on 2026-12-24, five runs in 129 s and no result, where the stable saves the first pass. The human chose one extra run with the file in place.
 
 Done when: if the second run passes, the result is saved with the file as an input and goes stale when the file changes; if it fails, that failure is the result; a test that leaves a new random name each time stops after the extra run and the user is told why. The stable's rule that excuses an ignored file from before the run is not copied.
+
+Decided on the way (2026-12-24): when the extra run leaves other content than it found, nothing is saved and the reason names the file, since the pass was proved for the old content. A file from before Squeal's first run that the test writes again with the same bytes follows the same rule and stays an input.
+
+## 582. A test that changes its own input runs without end
+
+Measured on beta.42 with real Vitest (@6524.26): a test that writes new content into an ignored file on every run and reads it back was run 9 times in a few seconds and would go on. Each run makes a new key, and the limit of three runs counts per key.
+
+Done when: the limit counts per test file as long as only the run itself changes the inputs, an edit from outside starts the count again, and status names the file and the reason.
+
+## 583. No result at all when a setting leaves out a test file
+
+Measured on beta.42 (@6524.25) in a repository with two test files: with `"vitest": {"exclude": ["test/b.test.js"]}` in `squeal.config.json` the daemon never stores a result for any file. `status --wait` ends with "the daemon has not stored its pass over the latest edits", and the log repeats "host omitted test files". Without the setting the same edit is answered in 1.8 s. By reading: the Vitest adapter counts a file left out by the setting as omitted, and the engine refuses every list with an omitted file. Typecheck test files may do the same.
+
+Done when: files left out by a setting do not stop the others, status says which files are left out and why, a list that is really incomplete is still refused, and typecheck test files are tried.
