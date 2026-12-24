@@ -5293,6 +5293,8 @@ The helper behind that second test (`register` in `tests/daemon/restart.rs`, 21 
 
 TypeScript, once each in beta.33's two CI runs, on code that differs from beta.32 only in version numbers: `pi-silence.test.ts:91` and `spec-026-slice2-wait.test.ts:77` ("waiting for a lease" was not in the answer yet). The same in beta.35's two CI runs, again on version-only changes: `spec-026-slice2-wait.test.ts` (the same answer) and `serve-before-lookup.test.ts:243` ("the apply turn not met in 60000 ms"; the start had given up on its listing after 10 s). Beta.36 and beta.37 passed both.
 
+In beta.46's and beta.47's CI, Node 22, first shard, once each, with TypeScript that differs from beta.45 only in version numbers: `dormant-listing-host.test.ts:75` (a listing not done in 10 s) and the cleanup of `handover.test.ts:66` (10 s). Each passed on the other two builds. The race of `install-sh-native-stop.test.ts` is repaired in `141380184d` (beta.48): the fake server now closes before it answers.
+
 `service::lifecycle::crash_after_lost_open_preserves_the_debt_not_the_server_pin` failed once beside a full suite (@6524.27, row 569's repair): the daemon started right after the kill exited without a message. 132 more runs with the repair and 132 without it passed; cause unknown.
 
 `process::group::idle_io_uses_only_registered_path_and_falls_back_when_refused` (`squeal-hosts`) failed once on x64 in beta.44's CI: a parallel test's fork held the just written script open, so Linux refused to run it. A fault of the test, repaired in beta.46.
