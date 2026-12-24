@@ -103,10 +103,9 @@ impl Scheduler {
         if tier.kind != Kind::Batch && left.clone().all(replaced) {
             return Some(Cancel::Superseded);
         }
-        let edits = || {
-            self.pending()
-                .any(|e| e.ready_at <= now && e.work.lane == tier.lane && e.origin == Origin::Edit)
-        };
+        // Only what this lane's fast tiers could start makes one give way.
+        let due = || self.due(now).filter(|e| e.work.lane == tier.lane);
+        let edits = || due().any(|e| e.origin == Origin::Edit);
         if tier.kind == Kind::Backlog && (left.clone().any(replaced) || edits()) {
             return Some(Cancel::Backlog);
         }
@@ -120,11 +119,9 @@ impl Scheduler {
             }
             rank = rank.min(e.batch.unwrap_or(u64::MAX));
         }
-        let waiting = self.pending().any(|e| {
-            e.ready_at <= now
-                && e.work.lane == tier.lane
-                && (e.batch.is_some_and(|b| b < rank)
-                    || (tier.kind != Kind::Batch && e.origin == Origin::Edit && e.seq > f.seq))
+        let waiting = due().any(|e| {
+            e.batch.is_some_and(|b| b < rank)
+                || (tier.kind != Kind::Batch && e.origin == Origin::Edit && e.seq > f.seq)
         });
         if waiting {
             let end = tier.estimated_end;

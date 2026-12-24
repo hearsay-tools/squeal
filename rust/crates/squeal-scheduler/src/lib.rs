@@ -337,6 +337,15 @@ impl Scheduler {
         self.files.values().filter(|e| e.phase == Phase::Queued)
     }
 
+    /// What a fast tier may start by itself now. A group's files enter as
+    /// edits too, but wait for their group: only `slow` starts them. The start
+    /// rule and what cancels or cuts a run read the same list, or a run is
+    /// cut for files that cannot follow it, again at each start (032-574).
+    fn due(&self, now: u64) -> impl Iterator<Item = &Entry> {
+        self.pending()
+            .filter(move |e| e.work.group.is_none() && e.ready_at <= now)
+    }
+
     pub fn running(&self) -> impl Iterator<Item = &Tier> {
         self.flights.values().map(|f| &f.tier)
     }

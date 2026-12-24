@@ -150,10 +150,8 @@ impl<'a> Busy<'a> {
                 held.tier = true;
             }
         }
-        for e in scheduler.pending() {
+        for e in scheduler.due(now) {
             if e.work.slot.is_some()
-                && e.work.group.is_none()
-                && e.ready_at <= now
                 && e.first()
                 && let Some(held) = lanes.get_mut(&e.work.lane)
             {
@@ -293,8 +291,7 @@ impl Scheduler {
     ) -> Option<Candidate> {
         let busy = Busy::new(self, now);
         let mut queue: Vec<_> = self
-            .pending()
-            .filter(|e| e.work.group.is_none() && e.ready_at <= now)
+            .due(now)
             .filter(|e| match beside {
                 None => !busy.holds(e),
                 Some(tier) => e.work.lane == tier.lane && !tier.files.contains(&e.work.id),
