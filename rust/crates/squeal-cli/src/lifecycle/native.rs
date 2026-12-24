@@ -329,17 +329,21 @@ impl std::fmt::Display for Left {
 }
 impl std::error::Error for Left {}
 
+/// Whether a request to `p` failed because that owner left.
+pub(crate) fn left(s: &Scratch, p: &Pong, e: &io::Error, end: Instant) -> bool {
+    match e.kind() {
+        // Another incarnation answers, or the same one answered nonsense.
+        io::ErrorKind::InvalidData => {
+            !socket::ping(s, end).is_ok_and(|now| now.incarnation == p.incarnation)
+        }
+        io::ErrorKind::BrokenPipe => true,
+        _ => absent(e) || disconnected(e),
+    }
+}
+
 fn ask(s: &Scratch, p: &Pong, op: &Request, end: Instant) -> Result<socket::Reply> {
     socket::call(s, p, op, end).map_err(|e| {
-        let left = match e.kind() {
-            // Another incarnation answers, or the same one answered nonsense.
-            io::ErrorKind::InvalidData => {
-                !socket::ping(s, end).is_ok_and(|now| now.incarnation == p.incarnation)
-            }
-            io::ErrorKind::BrokenPipe => true,
-            _ => absent(&e) || disconnected(&e),
-        };
-        if left {
+        if left(s, p, &e, end) {
             Left(e.to_string()).into()
         } else {
             e.into()

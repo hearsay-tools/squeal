@@ -1,4 +1,5 @@
 //! All calls after discovery name both the clone incarnation and the root's registration.
+use crate::serving;
 use squeal_daemon::{
     launch,
     scratch::Scratch,
@@ -17,6 +18,8 @@ pub(crate) struct Live {
     owner: Pong,
     root: PathBuf,
     registration: String,
+    /// This command registered it.
+    ours: bool,
 }
 
 impl Live {
@@ -61,10 +64,14 @@ impl Live {
         }
         let id = worktree_id_for(root)?;
         let call = |r| {
-            socket::call(&layout, &owner, &r, end)?
-                .map_err(|why| io::Error::other(format!("clone daemon: {why:?}")))
+            socket::call(&layout, &owner, &r, end)
+                .map_err(|e| serving::lost(&layout, &owner, e, end))?
+                .map_err(|why| match why {
+                    Refusal::Busy => io::Error::other("the daemon is busy"),
+                    why => serving::refused(why),
+                })
         };
-        let current = || launch::registration(&call(Request::Stats)?, &owner.incarnation, &id);
+        let current = || serving::registration(&call(Request::Stats)?, &owner, &id);
         let mut found = current()?;
         let joined = found.is_some();
         if start && !joined {
@@ -74,13 +81,15 @@ impl Live {
             })?;
             found = current()?;
         }
-        let registration = found.ok_or(io::ErrorKind::NotFound)?;
+        // Settings that list no runner can end it as soon as it is registered.
+        let registration = found.ok_or_else(|| serving::absent(start))?;
         Ok((
             Self {
                 layout,
                 owner,
                 root: root.into(),
                 registration,
+                ours: start && !joined,
             },
             joined,
         ))
@@ -93,14 +102,10 @@ impl Live {
             &self.owner,
             &r,
             end.min(Instant::now() + socket::MAX_WAIT),
-        )?
-        .map_err(|why| {
-            let kind = match why {
-                Refusal::Busy => io::ErrorKind::WouldBlock,
-                _ => io::ErrorKind::Other,
-            };
-            io::Error::new(kind, format!("daemon request refused: {why:?}"))
-        })
+        )
+        .map_err(|e| serving::lost(&self.layout, &self.owner, e, end))
+        .and_then(|reply| reply.map_err(serving::refused))
+        .map_err(|e| serving::owned(e, self.ours))
     }
     pub(crate) fn checkpoint(&self, query: Checkpoint, end: Instant) -> io::Result<Value> {
         self.call(end, |root, registration| Request::Checkpoint {

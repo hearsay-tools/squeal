@@ -1,0 +1,132 @@
+//! A command can meet a daemon whose work on this worktree ends just then: a stop, an idle
+//! end, or settings that list no runner (032-578). It then opens again, so that no such
+//! moment ends as its answer.
+use crate::{lifecycle::left, run::live::Live};
+use squeal_daemon::{
+    launch::{self, Registration, Target},
+    scratch::Scratch,
+    socket::{Pong, Refusal},
+};
+use squeal_json::Value;
+use std::{
+    fmt, io,
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
+
+/// The launcher's own bound for one start.
+const START: Duration = Duration::from_secs(30);
+/// An owner that ended is out of the inventory, and its reason on record, within a moment.
+const SETTLE: Duration = Duration::from_secs(2);
+const LOOK: Duration = Duration::from_millis(50);
+
+/// The daemon does not serve this worktree at this moment, but the next look can differ.
+#[derive(Debug)]
+struct Ended {
+    text: String,
+    /// This command registered what ended, so it ended for a reason that is still there: a
+    /// later stop, or the settings as they are now.
+    ours: bool,
+}
+impl fmt::Display for Ended {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+impl std::error::Error for Ended {}
+
+/// Keeps the kind, which other readers of the error match.
+fn ended(kind: io::ErrorKind, text: String) -> io::Error {
+    io::Error::new(kind, Ended { text, ours: false })
+}
+/// Marks an end as that of this command's own registration.
+pub(crate) fn owned(mut e: io::Error, ours: bool) -> io::Error {
+    let inner = e.get_mut().and_then(|e| e.downcast_mut::<Ended>());
+    if let Some(end) = inner {
+        end.ours = ours;
+    }
+    e
+}
+/// A request that got no answer.
+pub(crate) fn lost(layout: &Scratch, owner: &Pong, e: io::Error, by: Instant) -> io::Error {
+    if left(layout, owner, &e, by) {
+        let text = format!("the daemon ended its work on this worktree before it answered: {e}");
+        ended(e.kind(), text)
+    } else {
+        e
+    }
+}
+pub(crate) fn refused(why: Refusal) -> io::Error {
+    match why {
+        Refusal::Busy => io::ErrorKind::WouldBlock.into(),
+        Refusal::Unavailable | Refusal::NotRegistered => ended(
+            io::ErrorKind::Other,
+            format!("the daemon ended its work on this worktree before it answered ({why:?})"),
+        ),
+        _ => io::Error::other(format!("daemon refused the request ({why:?})")),
+    }
+}
+/// No registration here, `ours` when this command just made one.
+pub(crate) fn absent(ours: bool) -> io::Error {
+    let text = "the daemon ended its work on this worktree as soon as it began".into();
+    if ours {
+        owned(ended(io::ErrorKind::NotFound, text), true)
+    } else {
+        io::ErrorKind::NotFound.into()
+    }
+}
+/// This worktree's registration in the daemon's inventory.
+pub(crate) fn registration(stats: &Value, owner: &Pong, id: &str) -> io::Result<Option<String>> {
+    let passing = |what| {
+        Err(ended(
+            io::ErrorKind::InvalidData,
+            format!("the daemon {what}"),
+        ))
+    };
+    match launch::registration_state(stats, &owner.incarnation, id) {
+        Ok(Registration::Absent) => Ok(None),
+        Ok(Registration::Active(registration)) => Ok(Some(registration)),
+        Ok(Registration::Retiring(_)) => passing("is ending its work on this worktree"),
+        Err(e) => match launch::target_state(stats, &owner.incarnation, id) {
+            Ok(Target::Starting) => passing("is only starting its work on this worktree"),
+            _ => Err(e),
+        },
+    }
+}
+
+/// `open` until a daemon serves this worktree, within one start's bound from the first end it
+/// meets. An end of what this command registered itself is its answer.
+pub(crate) fn opened<T>(
+    root: &Path,
+    until: Instant,
+    mut open: impl FnMut() -> io::Result<T>,
+) -> io::Result<T> {
+    let mut since = None;
+    loop {
+        let e = match open() {
+            Ok(done) => return Ok(done),
+            Err(e) => e,
+        };
+        let Some(end) = e.get_ref().and_then(|e| e.downcast_ref::<Ended>()) else {
+            return Err(e);
+        };
+        let now = Instant::now();
+        let since = *since.get_or_insert(now);
+        let by = until.min(since + START);
+        if end.ours {
+            let by = by.min(now + SETTLE);
+            while Instant::now() < by && Live::connect(root, by, false).is_ok() {
+                thread::sleep(LOOK);
+            }
+            return Err(e);
+        }
+        if now + LOOK >= by {
+            let waited = since.elapsed().as_secs();
+            return Err(io::Error::other(format!(
+                "{e}; none served it for {waited} s"
+            )));
+        }
+        thread::sleep(LOOK);
+    }
+}

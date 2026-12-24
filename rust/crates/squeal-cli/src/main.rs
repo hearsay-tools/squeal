@@ -25,6 +25,7 @@ mod ps;
 mod remote;
 mod retry;
 mod run;
+mod serving;
 mod setup;
 mod status;
 mod status_at;

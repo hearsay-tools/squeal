@@ -1,6 +1,6 @@
 //! 003-52: a runner that cannot start or list leaves its files out of every
 //! daemon answer. The commands that speak for the whole worktree name it.
-use crate::run::live::{Live, moved};
+use crate::run::live::moved;
 use squeal_json::Value;
 use squeal_policy::{Kind, facts::PolicyFacts, load_policy};
 use squeal_store::{
@@ -18,7 +18,6 @@ use std::{
 const RETRY: Duration = Duration::from_secs(10);
 /// A reason is an addition to an answer, so a locked store must not hold the answer.
 const STORED: Duration = Duration::from_millis(500);
-const REOPEN: Duration = Duration::from_secs(2);
 const LOOK: Duration = Duration::from_millis(50);
 
 fn count(obs: &Value) -> i64 {
@@ -46,35 +45,6 @@ fn stored_within(root: &Path, left: Duration) -> Option<String> {
         FailedRunners::read(s, &id)
     });
     row.ok()?.text()
-}
-/// Settings that configure no runner end the daemon's owner of this worktree, and its
-/// registration outlives it for a moment. A command that comes right after their repair
-/// waits for that registration to go, and opens a new one. It does so once: settings
-/// that are still wrong end the new owner too, with their reason.
-pub(crate) fn reopened<T>(
-    root: &Path,
-    end: Instant,
-    mut open: impl FnMut() -> io::Result<T>,
-) -> io::Result<T> {
-    let first = open();
-    let left = end.saturating_duration_since(Instant::now());
-    if first.is_ok() || left.is_zero() || stored_within(root, left.min(STORED)).is_none() {
-        return first;
-    }
-    let by = end.min(Instant::now() + REOPEN);
-    let gone = |e: io::Error| {
-        matches!(
-            e.kind(),
-            io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-        )
-    };
-    while !Live::connect(root, by, false).is_err_and(gone) {
-        if Instant::now() >= by {
-            return first;
-        }
-        std::thread::sleep(LOOK);
-    }
-    open()
 }
 
 /// No runner is left, so waiting longer lists nothing.
