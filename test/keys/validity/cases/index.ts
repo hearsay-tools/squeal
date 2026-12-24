@@ -54,6 +54,7 @@ import { RECURSIVE_LISTING } from "./listing/recursive.js";
 import { REWRITTEN_SCRATCH } from "./listing/rewritten.js";
 import { TOOL_ARTIFACTS } from "./listing/tool-artifacts.js";
 import { FAILED_IMPORTS } from "./observe/failed-import.js";
+import { NODE_TEST_FORGOTTEN, OBSERVED_FORGOTTEN, VITEST_FORGOTTEN } from "./observe/forgotten.js";
 import { OBSERVED_PROMISES } from "./observe/promises.js";
 import { OBSERVED_READS } from "./observe/reads.js";
 import { OBSERVED_RESET } from "./observe/reset.js";
@@ -82,6 +83,7 @@ export const CASES: readonly Case[] = [
   ...OBSERVED_READS,
   ...OBSERVED_WRITTEN,
   ...OBSERVED_PROMISES,
+  ...OBSERVED_FORGOTTEN,
   ...OBSERVED_REWRITES,
   ...OBSERVED_STARTED,
   ...FAILED_IMPORTS,
@@ -129,6 +131,8 @@ export const CASES: readonly Case[] = [
   ...NODE_TEST_RUNS,
   ...NODE_TEST_NAMED,
   ...NODE_TEST_PROMISES,
+  ...NODE_TEST_FORGOTTEN,
+  ...VITEST_FORGOTTEN,
   ...OWN_COMPILE_CACHE,
   ...LEAVING_LISTING,
   ...RECURSIVE_LISTING,
