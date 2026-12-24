@@ -7,7 +7,7 @@ mod subscription;
 mod trees;
 mod views;
 pub(crate) use scratch::{Launch, Scratch, gone};
-pub(crate) use still::Still;
+pub(crate) use still::{Names, Still};
 use subscription::Synced;
 
 use crate::{

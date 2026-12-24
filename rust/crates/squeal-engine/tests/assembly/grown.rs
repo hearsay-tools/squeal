@@ -11,7 +11,7 @@ fn runs(e: &mut WorktreeEngine) -> Vec<ResultBatch> {
 }
 
 /// `speed` milliseconds of the engine's clock for each real one.
-fn runs_at(e: &mut WorktreeEngine, speed: u64) -> Vec<ResultBatch> {
+pub(super) fn runs_at(e: &mut WorktreeEngine, speed: u64) -> Vec<ResultBatch> {
     let mut seen = vec![];
     let start = std::time::Instant::now();
     until(|| {

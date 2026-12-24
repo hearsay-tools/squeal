@@ -292,6 +292,8 @@ mod recovery;
 mod reverted_inputs;
 #[path = "assembly/scratch.rs"]
 mod scratch;
+#[path = "assembly/unseen.rs"]
+mod unseen;
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]

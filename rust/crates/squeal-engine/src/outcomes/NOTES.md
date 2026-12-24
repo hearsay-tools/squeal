@@ -107,26 +107,33 @@ newer key and kept under it (`FileOutcome.key`), with no second run, if:
 - the newer key names all of that and more, and says the same beside its files
   (`Frame`: environment, installed packages, runtime files). An input of the
   runner's own start is part of the environment, so it needs another run;
-- nothing the run read more has moved since before the launch: the ledger knew
-  its content by then, or its name was absent then and is absent now;
+- all the run read more stood unchanged from before the launch until now;
 - the last look at the disk covers these paths too.
 
-The ledger never knew an absent name nobody had asked for, and a later look
-cannot tell that a file came and went. The directory it is missing in can:
-its times and inode are as they were when the run was launched
-(`listing::Still`). Times in whole seconds prove nothing.
+Nobody looks at the disk while a run is on, and a file can come and go in that
+time. So the ledger's word is not enough, also for a name it knew as absent:
+`listing::Still` holds the times and inode of each directory at the launch,
+which a name that comes or goes changes. An absent name needs that proof of the
+directory it is missing in, and a folder the run listed needs it of itself. A
+recursive read adds every folder below it, each judged on its own.
 
-A folder the run listed for the first time is judged by the same evidence: the
-newer key has its names now, and the folder is as it was at the launch. A
-recursive read adds every folder below it, each judged on its own. A folder
-that was not there is judged as an absent name.
+A file that is there must be one the ledger knew at the launch. The last look
+compares its size, times and inode, so other bytes for a moment show. Another
+folder in the place of one above it for a moment does not show there: that
+folder, or the one it is in, must be as it was at the launch.
+
+Times in whole seconds prove nothing. The clock of the disk ticks every few
+milliseconds, so a directory can change in the tick it was stamped in and look
+the same. What a test could read stood longer than that, and going back is a
+change of its own.
 
 Any doubt means `Stale` or `Unstable` and another run, as before. That is so
 for a file git ignores, an edit during the run, also one that is taken back, a
-file that appears after the look (001 wave 12d, B1), and an absent name or a new
-folder read on a remote machine or by node:test, for which nobody looks at the
-launch. The scheduler has the file in its queue for the newer key;
-`settle_grown` takes it out.
+file that appears after the look (001 wave 12d, B1), and all a run on a remote
+machine read more, as nobody looks at the directories when it is launched.
+
+The scheduler has the file in its queue for the newer key; `settle_grown` takes
+it out.
 
 ## Local directory evidence (032-51 integration)
 
