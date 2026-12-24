@@ -48,6 +48,7 @@ impl WorktreeEngine {
             self.invalidate_hosts();
             return Ok(false);
         }
+        self.scan.asked_again = true;
         self.scan.admissions.insert(project.clone(), admission);
         self.scan.producers[index].1 = reply.producer;
         self.scan

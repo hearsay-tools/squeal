@@ -164,6 +164,7 @@ pub struct Impact {
 }
 
 mod patch;
+mod stands;
 use patch::PatchDelta;
 
 /// Reverse edges store only a checked file slot and an interned path.
@@ -176,6 +177,8 @@ pub struct Index {
     readers: HashMap<PathId, Vec<u32>>,
     directories: HashMap<Directory, Vec<u32>>,
     pub(super) declared: Vec<super::policy::Rule>,
+    /// `.git` is a directory. The ledger does not hold it.
+    git: Option<bool>,
 }
 
 impl Index {
@@ -193,6 +196,7 @@ impl Index {
             live,
             epoch,
             declared,
+            git: None,
             projects: HashMap::new(),
             files: vec![],
             slots: HashMap::new(),

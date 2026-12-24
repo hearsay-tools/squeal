@@ -284,10 +284,66 @@ impl WorktreeEngine {
             }
             return self.finish(at);
         }
+        let again = if self.stands_keyed() {
+            None
+        } else {
+            let Some(index) = self.key_again()? else {
+                return Ok(());
+            };
+            Some(index)
+        };
+        if !self.check_project_nodes() {
+            return Ok(());
+        }
+        if let Some(index) = again {
+            self.inventory.index = Some(index);
+        }
+        self.inventory.admissions = std::mem::take(&mut self.scan.admissions);
+        self.release_scan();
+        // A native producer attests one run at a time (`producer_ready`).
+        let now = Some((self.ledger.epoch(), self.withdrawals));
+        for f in self.flights.iter_mut().filter(|f| f.covered) {
+            if !matches!(
+                self.hosts.get(f.part),
+                Some(Host::Pytest(_) | Host::Container(_))
+            ) {
+                f.proven = now;
+            }
+        }
+        self.finish(at)
+    }
+
+    /// The keys that were just saved are the ones that `key_again` would make.
+    fn stands_keyed(&self) -> bool {
+        let index = self.inventory.index.as_ref().unwrap();
+        let observation = Observation {
+            policy: &self.config.loaded.policy,
+            producers: &self.scan.producers,
+            environments: &self.scan.environments,
+            closures: &self.scan.closures,
+        };
+        self.settled_inventory()
+            && !self.scan.asked_again
+            && !self.tentative_inventory()
+            && self.hosts.iter().all(|h| h.omitted() == 0)
+            && (self.flights.iter())
+                .filter(|f| !f.active())
+                .all(|f| f.others.values().all(|o| o.key.is_some()))
+            && self.inventory.files(&self.ledger).all(|(id, f)| {
+                self.scan.incomplete.get(&f).map(String::as_str) == self.inventory.incomplete(id)
+            })
+            && matches!(
+                index.stands(&self.ledger, self.reg.env.root(), &observation),
+                Ok(true)
+            )
+    }
+
+    /// None when an input moved, and the run is judged again.
+    fn key_again(&mut self) -> io::Result<Option<Index>> {
         let Some(index) = self.refresh()? else {
             self.state = State::Dirty;
             self.watch.request_reconcile();
-            return Ok(());
+            return Ok(None);
         };
         let old = self.inventory.index.as_ref().unwrap();
         if index.rows().len() != old.rows().len()
@@ -304,24 +360,8 @@ impl WorktreeEngine {
             })
         {
             self.invalidate_hosts();
-            return Ok(());
+            return Ok(None);
         }
-        if !self.check_project_nodes() {
-            return Ok(());
-        }
-        self.inventory.admissions = std::mem::take(&mut self.scan.admissions);
-        self.inventory.index = Some(index);
-        self.release_scan();
-        // A native producer attests one run at a time (`producer_ready`).
-        let now = Some((self.ledger.epoch(), self.withdrawals));
-        for f in self.flights.iter_mut().filter(|f| f.covered) {
-            if !matches!(
-                self.hosts.get(f.part),
-                Some(Host::Pytest(_) | Host::Container(_))
-            ) {
-                f.proven = now;
-            }
-        }
-        self.finish(at)
+        Ok(Some(index))
     }
 }
