@@ -1,0 +1,116 @@
+//! 032-556: a run starts or ends while a Stop reads. With the shared test pool a
+//! run starts some ms after the result before it, so a Stop meets this in
+//! normal use. The seam is the moment before the Stop's last comparison.
+use super::policy::{block, delayed};
+use super::*;
+use crate::registration::{BEFORE_CONFIRM, Handle};
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// Runs until the test makes `go` in its temporary directory.
+const GATE: &str = r#"import test from 'node:test';
+import {existsSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {setTimeout} from 'node:timers/promises';
+test('gate',async()=>{
+ const dir=tmpdir();writeFileSync(dir+'/starts','');
+ const end=Date.now()+15000;
+ while(!existsSync(dir+'/go')){if(Date.now()>end)throw Error('test gate');await setTimeout(10)}
+});"#;
+
+fn running(h: &Handle) {
+    assert_eq!(h.request_groups(&["suite"], end()).unwrap(), 1);
+    wait(|| h.last().is_ok_and(|o| o.running && !o.pending) && h.temp().join("starts").exists());
+}
+
+/// Calls `f` before each last comparison, with its number.
+fn before_each(n: usize, seen: Rc<Cell<usize>>, f: Rc<dyn Fn(usize)>) {
+    BEFORE_CONFIRM.set(Some(Box::new(move || {
+        seen.set(n);
+        f(n);
+        before_each(n + 1, seen, f);
+    })));
+}
+
+fn comparisons(f: impl Fn(usize) + 'static) -> Rc<Cell<usize>> {
+    let seen = Rc::new(Cell::new(0));
+    before_each(1, seen.clone(), Rc::new(f));
+    seen
+}
+
+fn failures(c: &Case) -> [u64; 3] {
+    [0, 1, 2].map(|i| c.f.service.writers[i].stats().failures)
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_run_that_starts_during_a_first_stop_costs_a_second_read_not_the_answer() {
+    let c = Case::new(Harness::Codex, REQUIRED, GATE);
+    let (h, before) = (c.handle(), failures(&c));
+    let seen = comparisons(move |n| {
+        if n == 1 {
+            running(&h);
+        }
+    });
+    let (text, id) = block(c.main(false));
+    BEFORE_CONFIRM.take();
+    assert!(id.is_none(), "{text}");
+    // The answer is from the second read: the file runs now.
+    assert!(text.contains("1 pending."), "{text}");
+    assert_eq!(seen.get(), 2);
+    // One registration and one counted hold, nothing written for the first.
+    assert_eq!(c.turn("main").unwrap().0.holds, 1);
+    assert_eq!(failures(&c), before);
+    fs::write(c.handle().temp().join("go"), "").unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_run_that_starts_during_a_registered_stop_does_not_cost_the_answer() {
+    let c = Case::new(Harness::Codex, REQUIRED, GATE);
+    c.open("main");
+    let h = c.handle();
+    let seen = comparisons(move |n| {
+        if n == 1 {
+            running(&h);
+        }
+    });
+    let (text, id) = block(c.request(delayed(false)));
+    BEFORE_CONFIRM.take();
+    assert!(text.contains("sq run suite --wait"), "{text}");
+    // What moved the first comparison was read again, and the hold counts once.
+    assert!((2..=4).contains(&seen.get()), "{}", seen.get());
+    if let Some(id) = id {
+        c.vote("main", id, true);
+    }
+    assert_eq!(c.turn("main").unwrap().0.holds, 1);
+    fs::write(c.handle().temp().join("go"), "").unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_first_stop_whose_every_read_moves_ends_in_time_and_opens_nothing() {
+    let c = Case::new(Harness::Codex, REQUIRED, RED);
+    let file = c.f.settings.root.join("x.test.mjs");
+    let seen = comparisons(move |n| fs::write(&file, format!("{RED}//{n}")).unwrap());
+    let began = Instant::now();
+    let mut hook = delayed(false);
+    hook.harness = c.who;
+    let reply = c.f.service.dispatch(
+        Request::Hook {
+            registration: c.id.clone(),
+            root: c.f.settings.root.clone(),
+            hook,
+        },
+        began + Duration::from_millis(1800),
+    );
+    BEFORE_CONFIRM.take();
+    assert!(reply.is_err());
+    assert!(began.elapsed() < Duration::from_millis(1850));
+    assert!((2..=5).contains(&seen.get()), "{}", seen.get());
+    assert!(c.turn("main").is_none());
+    // The next Stop is still the first one.
+    let (_, id) = block(c.request(delayed(false)));
+    assert!(id.is_none());
+    assert_eq!(c.turn("main").unwrap().0.holds, 1);
+}

@@ -225,7 +225,7 @@ impl Live<'_> {
             &mut self.fence,
             self.scratch,
             self.env.root(),
-            FastState {
+            &FastState {
                 machine: state.machine,
                 leaving_at: None,
                 absence: Some(state.absence),

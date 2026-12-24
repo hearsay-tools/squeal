@@ -52,6 +52,9 @@ publication, presence, projection and both comparisons, none of them weaker.
   read refuses at once, and a second read never tells what is only recorded.
   An offer that finds a publication leaves its news for the next batch.
 
+- Fast Stop too since 032-556, first and registered: the rule is
+  `drive/reread.rs`.
+
 `tests/service/boundary/reread.rs` has a real peer publish while the target's
 git is held; `squeal-cli/tests/daemon/peer_start.rs` does so with the
 shipping hook. A quiet start stays at one read (four git calls).

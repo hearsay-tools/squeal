@@ -117,7 +117,7 @@ impl Step<'_> {
     pub(crate) fn before_news(&self) -> io::Result<()> {
         match self.compare(false)? {
             None => Ok(()),
-            Some(_) => Err(io::Error::other("Stop precheck changed")),
+            Some(_) => Err(io::Error::other(Moved("Stop precheck changed"))),
         }
     }
 

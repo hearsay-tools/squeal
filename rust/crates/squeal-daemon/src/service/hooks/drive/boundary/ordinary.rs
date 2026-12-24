@@ -162,17 +162,12 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
     let (delta, guard) = loop {
         reads += 1;
         let began = Instant::now();
-        let miss = match read(ctx, &step, event, edited, reads > 1) {
+        let mut miss = match read(ctx, &step, event, edited, reads > 1) {
             Ok(news) => break news,
             Err(miss) => miss,
         };
-        let left = ctx.deadline.saturating_duration_since(Instant::now());
-        let pause = (miss.moved && ctx.history.is_none())
-            .then(|| reread::pause(reads, began.elapsed(), left))
-            .flatten()
-            .ok_or(miss.refusal)?;
-        std::thread::sleep(pause);
-        ctx.recheck()?;
+        miss.moved &= ctx.history.is_none();
+        reread::again(ctx, miss, reads, began)?;
     };
     let wait = step
         .needs_policy()
