@@ -5592,6 +5592,8 @@ Done when: after three refused runs in a row the next run waits 30 s, then twice
 
 Contract, 2026-12-24: a request that names the test (`status --wait <file>`, `squeal run <file>`, `squeal retry`) runs a resting file at once. A manual group or a commit group does not start by itself after the rest; status then says to ask again and promises no time.
 
+Measured by @6524.26, 2026-12-24, ten minutes side by side in one sandbox, a Vitest test that rewrites a file it reads: beta.47 1,426 runs and still about 125 a minute, this row 7 runs.
+
 ## 586. `status --at` can refuse a lock file that is just being closed
 
 `squeal status --at <commit> --run` can end with exit 3 and "unsafe store path .../checkouts.lock-journal" while another Squeal process closes the same lock file. In the tests of `status_at::live`: 1 of 4 group runs with row 583, 2 of 4 on `683757161c`. Beta.6 has it too. By the message, not traced: the journal vanishes between two looks.
