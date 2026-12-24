@@ -5141,7 +5141,7 @@ message. On beta.20 it fails with the Cezar store at the first session start.
   and 21.6 s (stable 8.6 and 14.2).
 - beta.34, 2026-12-24 07:43Z: `5ad8603ab9865321cf2057fd9fd54ec2f7e807d5`, row 574 (a background run ends while manual files are queued). [Review](../reviews/row-574-r3.md) PASS in round 3; rounds 1 and 2 failed before any check ran, and the second repair went into this build. Used store: one FAIL line, `test-task-env.test.ts` (row 570); `cli-references.test.ts`, never saved in the checks of beta.32 and beta.33, was saved. First failures 255.5, 77.8 and 70.9 s, fixes 34.8, 17.4 and 18.7 s (stable 60.4 and 91.5, 10.1 and 12.8); one message 104 s after its result (row 571). Fresh clone: PASS, first failures 110.1, 71.7 and 67.6 s, fixes 21.1, 14.3 and 21.5 s (stable 52.6 and 56.9, 10.6 and 13.0). Linux CI passed; the parity engine step first reached its limit of 15 minutes with all tests green.
 - beta.35, 2026-12-24 08:24Z: `842131dbdb768370a9ee47eba7c98b089050d6e9`, row 571 (tool hooks read only what changed). [Review](../reviews/row-571.md) PASS. Used store: one FAIL line, `test-task-env.test.ts` (row 570). Messages 12 to 26 s after their results (beta.34 up to 104, stable 11 to 12); tool hooks 0.78 s at the median with no run and 1.22 s beside one, 8 of 60 cut (beta.34 0.88 and 1.57, 17 of 64; stable 0.1, none), the rest is row 577. First failures 251.8, 78.1 and 75.5 s, fixes 35.8, 17.1 and 27.6 s (stable 62.8 and 95.3, 10.5 and 12.9). Fresh clone: PASS, first failures 108.4, 72.0 and 69.2 s, fixes 21.8, 14.6 and 22.1 s (stable 51.7 and 57.0, 9.7 and 13.1). CI: timing tests only, see row 558.
-- Main, 2026-12-24 09:36 Warsaw: betas 29 to 34 landed as merge `0e0ff3e793` ([PASS](../reviews/land-beta-34.md)); CI, Rust and parity green on Linux.
+- Main, 2026-12-24 09:33 Warsaw: betas 29 to 34 landed as merge `0e0ff3e793` ([PASS](../reviews/land-beta-34.md)); CI, Rust and parity green on Linux.
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
@@ -5296,7 +5296,7 @@ Done when: each named test waits for its event and passes 100 times beside other
 
 Before and after every run the daemon asks the runner again for the walks that carry a folder glob (`import.meta.glob`), some 260 files in Cezar: 3 to 4 s each time. `Part::keep` in `scan/cache.rs` refuses to keep them. Measured on boat.dev with one warm edit per version: run opens after 15.5 s (stable 11.0), result after 23.9 s (stable 14.7).
 
-A second part is in the stable too: Vitest 4 walks the whole import tree once for each test file to say which tests an edit reaches, 8 to 10 s there. A prototype in `related.ts` needs 0.2 s with the same answer for four edits. Not started: the rule is to leave TypeScript alone for now; the human is asked.
+A second part is in the stable too: Vitest 4 walks the whole import tree once for each test file to say which tests an edit reaches, 8 to 10 s there. A prototype in `related.ts` needs 0.2 s with the same answer for four edits. The human allowed the change on 2026-12-24; it is row 580.
 
 Second part, beta.35 candidate `7fbbeced24` (author's `7176f08251`, @6524.25): the packed import graph of a test with a glob was packed again at every save, and the remote settings were read twice for each queued file. In the daemon's own timers, five warm edits each with 2,471 test files: packing 1,927 to 19 ms and routing 826 to 10 ms per edit. End to end the median result came 0.5 s (unit) and 1.2 s (web) sooner; one of three rounds showed no gain.
 
@@ -5401,9 +5401,9 @@ Left: a hook killed between print and vote is told again, and so is a write that
 
 Row 526 saves a test that makes and removes its own files in the repository: nothing had the name at the start, and nothing has it at the end. For a run on a remote machine no evidence of the start is taken, so nothing is excused there. This is why `test-task-env.test.ts` never got a saved result in the used-store checks ("inputs changed during 3 runs in a row").
 
-Not in this row: a file that the test leaves behind. The [proposed card](../../../board/proposed/scratch-left-behind.md) gives that choice to the human.
+Not in this row: a file that the test leaves behind. The human decided that on 2026-12-24: row 581.
 
-Today's messages cannot prove it: the guest leaves these paths out of its proof, no request lists names, and the sync before a run does not remove what an earlier run left. It needs one optional field each way, about 90 lines of TypeScript on the guest and 60 lines of Rust (estimate, @6524.26). Changing TypeScript now needs the human's yes.
+Today's messages cannot prove it: the guest leaves these paths out of its proof, no request lists names, and the sync before a run does not remove what an earlier run left. It needs one optional field each way, about 90 lines of TypeScript on the guest and 60 lines of Rust (estimate, @6524.26). The human allowed it on 2026-12-24.
 
 Done when: such a remote run is saved under the same two conditions, taken on the machine where it ran; a file left behind, a name that stood there before, an edit during the run and a guest without evidence are still refused. The crashed run seen in the same experiment, with 56 s until the next one, is explained.
 
@@ -5478,3 +5478,28 @@ Done when: in the used-store check a tool hook with nothing to tell and no run a
 The test `settings_that_no_longer_load_end_an_older_clean_checkpoint` ended with "daemon refused the request (Unavailable)" in 7 of 37 runs on the base and 6 of 36 with row 575 (@6524.26). The likely cause is a run that meets a daemon that is still stopping; it is not proven.
 
 Done when: the cause is proven. If a user can meet it, the command waits for or starts the next daemon within its normal start limit; a daemon that cannot serve gives its reason.
+
+## Answers of the human, 2026-12-24
+
+- A Claude Opus reviewer may finish a review when the other provider's safety filter stops it, only in that case. First used for row 566.
+- `src/runners/vitest/related.ts` may be changed (row 580). In general: shared TypeScript may be changed, but not the parts that Rust has replaced. A speed-up of the current stable by the same change is welcome as long as it does not distract; no time goes into making a shared change work in only one of the two.
+- The remote machine's part of row 570 may be written in TypeScript.
+- A test that leaves its file behind gets one extra run with the file in place (row 581).
+
+## 579. The last look before a result is saved can still drop all runs
+
+Row 573 repeats a look when a file is written during it. The last look inside `finish_after` (`run.rs`) does not go through that path: a run's input written at that moment still drops all runs and runners. Found by reading (@6524.25), not reproduced; no wrong result can come from it.
+
+Done when: a test that writes an input at that moment loses no run.
+
+## 580. Which tests an edit reaches is found in seconds
+
+Vitest 4 walks the import tree once for each test file to say which tests an edit reaches: 6 to 10 s after every edit with 2,471 test files. A prototype needed 0.2 s with the same answer for four edits.
+
+Done when: one walk serves all test files, the answer equals Vitest's own for source, test, setup and config edits, cycles, deleted files, `import.meta.glob`, dynamic imports and workspaces with different aliases, in every supported Vitest version, and the original walk stays as the fallback.
+
+## 581. A test that leaves its file in the repository
+
+Row 526 saves a test that removes its own files. One that leaves a file is refused: measured on 2026-12-24, five runs in 129 s and no result, where the stable saves the first pass. The human chose one extra run with the file in place.
+
+Done when: if the second run passes, the result is saved with the file as an input and goes stale when the file changes; if it fails, that failure is the result; a test that leaves a new random name each time stops after the extra run and the user is told why. The stable's rule that excuses an ignored file from before the run is not copied.
