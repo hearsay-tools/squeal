@@ -5290,6 +5290,8 @@ TypeScript, once each in beta.33's two CI runs, on code that differs from beta.3
 
 Rust, once each on 2026-12-24: `history::waiting::private_during_record` (`waiting.rs:182`, "hook already gone", beta.35, dev-first; seen before in an older candidate) and `registration::evidence::required_groups_request_lookup_misses_not_named_batches_or_unrelated_files` (`evidence.rs:216`, a second start, in the review of row 571; passed alone).
 
+Beta.38 and beta.39, 2026-12-24, once each: `fixture::start::expired_after_prepare_cannot_claim_an_active_registration` (`start.rs:330`: the hook was stopped at 1.85 s, before the step the test names; beta.38, floor-first); `test/cli/install-sh-rust.test.ts:938` (the TypeScript store's socket was not there in time) and `test/cli/status-at-now-daemon.test.ts:150` (a TypeScript daemon had no result yet), both on TypeScript that beta.39 does not change. `registration::faults::publication::a_hook_does_not_wait_for_a_dormant_lane` (`publication.rs:320`, beta.39, floor-first; an answer where none was expected) is a fault of the test (@6524.28): `slow_listing` leaves `y.test.mjs` and the config uncommitted, so the lane is woken at the start, as it should be for a changed worktree, and a late caller gets the true listing. Beta.38 failed 1 of 400, beta.39 0 of 400; with a delay of 2 s both fail 3 of 3, and with the files committed both pass. To do: commit the files in the fixture.
+
 Done when: each named test waits for its event and passes 100 times beside other work.
 
 ## 559. A warm edit asks for import walks it already has
@@ -5370,6 +5372,8 @@ Done when: such a first run gives a saved result if nothing it read has changed 
 
 Where it helps (@6524.26, 2026-12-24): only in a fresh clone with an empty store and tests on this computer. There 30 of 31 first runs were made twice, and the full answer for 31 files came after 559, more than 590 and 553 s; with the change none was made twice and it came after 283, 285 and 244 s (measured before the repair). In a new worktree of a used clone no file ran twice even before, since the inputs that any worktree recorded are in its first key. On a remote machine the first run is not kept: the guest proves before the start only what the key names.
 
+Round 2 (2026-12-24, a Claude Opus reviewer) FAIL on `4925e431c3`, dropped from the betas. The change looks at an added file itself and not at how the run came to it. Three proven ways to a wrong saved pass in a first run: the test loads `dyn/x.json` through a computed `require("./dyn/x")` and `dyn/x.js` is created during the run; `dyn/x.js` is moved away and back during the run (`git stash` does that); a link chain points elsewhere for a moment. The base refuses each of them and ends with the right failure. A repair would also ask that no name in the added file's folder and the folders above it changed since the start, and refuse an added name that is a link. The branch `cez/60735288-once-41` (`d2cfb0705c`) keeps the work.
+
 ## 567. A missing import that appears later
 
 Two faults with `observe.runtimeInputs` turned off, both on beta.31 and beta.33, from the [review of row 560](../reviews/row-560.md) (N1, N2). The default setting is on; there the first run repairs the first one.
@@ -5396,6 +5400,8 @@ Done when: the hook starts no output it cannot confirm in time, or the confirmat
 Built (@6524.27, `2e3ed6b8b4`): the cause was the write, not the vote's way to the daemon (median 3 ms). The write waited behind another worktree's store write, up to 1.3 s, and the daemon dropped the vote when the hook's 1.8 s ended. Now a vote that arrives in time gets 5 s for its write, and a hook with less than 200 ms left prints no news and leaves it to the next hook; Stop and tool refusals have no such reserve. Measured with 47,000 checks: 3 of 249 votes dropped before, 0 of 1,208 after.
 
 Left: a hook killed between print and vote is told again, and so is a write that waits more than 5 s. While a vote waits, the next hook of that session gets Busy and says nothing.
+
+Round 1 (2026-12-24, a Claude Opus reviewer after the other provider's filter stopped the first) FAIL on `5376078fc2`: while a vote waits behind a store write of about 4 s, the Stop of that session runs out of its time and says nothing, also about a failure that was never told; it comes with the next prompt. Before the change the Stop told it. One repair follows: a Stop withdraws a vote of its session that still waits.
 
 ## 570. Scratch files of a remote run
 
@@ -5476,6 +5482,8 @@ Done when: in the used-store check a tool hook with nothing to tell and no run a
 ## 578. `run --all` is refused by a daemon that is not available
 
 The test `settings_that_no_longer_load_end_an_older_clean_checkpoint` ended with "daemon refused the request (Unavailable)" in 7 of 37 runs on the base and 6 of 36 with row 575 (@6524.26). The likely cause is a run that meets a daemon that is still stopping; it is not proven.
+
+Cause (@6524.26, 2026-12-24): the first request of `run` meets a daemon whose work on this worktree has just ended. A user can meet it: `squeal stop` and 0 to 60 ms later `squeal run --all`, 50 times, ended 29 times without a verdict ("Unavailable" 12, "invalid data" 15, "No such file or directory" 2). By reading, a daemon that ends after ten idle minutes can do the same. A second race belongs to it: a start that looks at the socket file while the old daemon removes it sees zero links and stops with "unsafe clone layout" (3 of 60 test runs on the base).
 
 Done when: the cause is proven. If a user can meet it, the command waits for or starts the next daemon within its normal start limit; a daemon that cannot serve gives its reason.
 
