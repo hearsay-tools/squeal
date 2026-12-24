@@ -178,7 +178,9 @@ worktree that edits each 0.7 s, 47,000 checks:
 - A commit that checks a whole inventory ends the image of its own worktree.
   The next read is cold, 0.8 s.
 - A hook that prints at the end of its 1.8 s can miss its vote. The message
-  then does not count as told. When the check returns to the state told before
-  it, nothing is told. Seen once in 56 tries.
+  then does not count as told, and the next hook tells it again. A failure
+  after a pass is new also when that pass never counted as told (032-576).
+  A fix is not: when the printed failure missed its vote, the check still
+  counts as passing, and nothing tells that it passes again.
 
 `parity/images.rs` compares random commits and reads with whole reads.

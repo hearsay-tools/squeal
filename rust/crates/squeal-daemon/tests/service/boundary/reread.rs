@@ -5,6 +5,8 @@
 use super::*;
 use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 
+#[path = "reread/lost.rs"]
+mod lost;
 #[path = "reread/tool.rs"]
 mod tool;
 

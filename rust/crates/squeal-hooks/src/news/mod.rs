@@ -58,6 +58,7 @@ pub struct History {
     pub from: Option<Outcome>,
     pub to: Observation,
     pub kind: Kind,
+    pub at: i64,
 }
 
 pub struct State {
@@ -67,7 +68,8 @@ pub struct State {
     pub observed_at: Option<i64>,
     pub summary: Option<JsString>,
     pub evidence: Evidence,
-    /// Per-check audit trail, oldest first. Not a delivery cursor.
+    /// Per-check audit trail, oldest first. Not a delivery cursor. Of a told
+    /// check only what is newer than `View::told_at`.
     pub history: Vec<History>,
     /// Fingerprint at this check in the active baseline set. Null is stored as empty text.
     pub baseline: Option<JsString>,

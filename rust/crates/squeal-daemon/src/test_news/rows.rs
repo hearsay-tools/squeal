@@ -85,12 +85,19 @@ pub(super) fn outcome(s: &str) -> Result<Outcome> {
     }
 }
 
-fn history(tx: &Transaction<'_>, wt: &str, id: i64, b: &mut Budget) -> Result<Vec<History>> {
+/// Only what is newer than `told`, the time this consumer was told of the check.
+fn history(
+    tx: &Transaction<'_>,
+    wt: &str,
+    id: i64,
+    told: Option<i64>,
+    b: &mut Budget,
+) -> Result<Vec<History>> {
     let mut q = tx.prepare(
-        "SELECT kind,from_outcome,to_outcome,to_fingerprint FROM transitions
-        WHERE worktree_id=? AND check_id=? ORDER BY id",
+        "SELECT kind,from_outcome,to_outcome,to_fingerprint,at FROM transitions
+        WHERE worktree_id=? AND check_id=? AND at>? ORDER BY id",
     )?;
-    let mut rows = q.query(params![wt, id])?;
+    let mut rows = q.query(params![wt, id, told.unwrap_or(i64::MIN)])?;
     let mut out = vec![];
     while let Some(r) = rows.next()? {
         b.row(r)?;
@@ -113,6 +120,7 @@ fn history(tx: &Transaction<'_>, wt: &str, id: i64, b: &mut Budget) -> Result<Ve
                 outcome: outcome(r.get_ref(2)?.as_str()?)?,
                 fingerprint: js(r, 3)?,
             },
+            at: r.get(4)?,
         });
     }
     Ok(out)
@@ -242,12 +250,10 @@ pub(super) fn collect<'r>(
         }
         let failed = fact.seen.outcome == Outcome::Fail;
         let validity = fact.validity;
-        let history = if failed
-            && prior
-                .told(id)
-                .is_none_or(|e| e.outcome == squeal_engine::outcomes::Outcome::Unknown)
-        {
-            history(tx, w, id, b)?
+        let history = if failed {
+            let told =
+                (prior.told(id)).filter(|e| e.outcome != squeal_engine::outcomes::Outcome::Unknown);
+            history(tx, w, id, told.map(|e| e.told_at), b)?
         } else {
             vec![]
         };

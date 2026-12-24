@@ -239,7 +239,7 @@ impl Read {
             let state = &self.rows.states[member.state.ok_or(Error::InvalidQuery)?];
             let id = member.id;
             let unknown = state.evidence.unproved && v.seen.outcome == news::Outcome::Unknown;
-            if v.told_at != self.at || (state.seen != v.seen && !unknown) || !used.insert(id) {
+            if v.told_at < self.at || (state.seen != v.seen && !unknown) || !used.insert(id) {
                 return Err(Error::InvalidQuery);
             }
             let fingerprint = v
@@ -258,7 +258,7 @@ impl Read {
                 Some(Entry {
                     outcome,
                     fingerprint,
-                    told_at: self.at,
+                    told_at: v.told_at,
                 }),
             ));
         }

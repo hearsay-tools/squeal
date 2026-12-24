@@ -18,7 +18,7 @@ fn skip_never_erases_a_told_failure() {
 }
 
 use squeal_hooks::news::{
-    CheckId, Kind, Mark, Outcome, Patch, Snapshot, State, Validity, View, plan,
+    CheckId, History, Kind, Mark, Outcome, Patch, Snapshot, State, Validity, View, plan,
 };
 
 fn state(name: &str, outcome: Outcome, fp: Option<&str>) -> State {
@@ -121,6 +121,59 @@ fn changed_failure_once_and_retirement_is_not_recovery() {
     assert_eq!(news, [FailRetired]);
     accept(&mut view, patch);
     assert_eq!(prepare(&view, &[], false).1, Patch::default());
+}
+
+#[test]
+fn a_told_failure_is_new_again_only_after_a_pass_that_is_newer() {
+    let steps = |steps: &[(Option<Outcome>, Kind, Option<&str>)]| {
+        let mut x = state("x", Fail, Some("A"));
+        x.history = (steps.iter().zip(9..))
+            .map(|((from, kind, fp), at)| History {
+                from: *from,
+                to: Observation {
+                    outcome: match kind {
+                        FailToPass => Pass,
+                        ToUnknown => Unknown,
+                        _ => Fail,
+                    },
+                    fingerprint: fp.map(Into::into),
+                },
+                kind: *kind,
+                at,
+            })
+            .collect();
+        x
+    };
+    let told = [View {
+        check: steps(&[]).check,
+        seen: steps(&[]).seen,
+        told_at: 3,
+    }];
+    let a = Some("A");
+    let passed = (Some(Fail), FailToPass, None);
+    let unknown = |from| (Some(from), ToUnknown, None);
+    let again = (Some(Unknown), FirstSeenFail, a);
+    for (x, expected) in [
+        (steps(&[]), None),
+        (steps(&[passed, (Some(Pass), PassToFail, a)]), Some(11)),
+        (steps(&[passed, unknown(Pass), again]), Some(12)),
+        (steps(&[unknown(Fail), again]), None),
+        (
+            steps(&[
+                (Some(Fail), FailChanged, Some("B")),
+                (Some(Fail), FailChanged, a),
+            ]),
+            None,
+        ),
+    ] {
+        let last = x.history.last().map(|h| h.at + 1);
+        let (news, patch) = prepare(&told, &[x], false);
+        assert_eq!(news, expected.map(|_| PassToFail).as_slice());
+        // The snapshot is of time 8. The failure in it is stamped later.
+        let at: Vec<_> = patch.writes.iter().map(|w| w.told_at + 1).collect();
+        assert_eq!(at, expected.as_slice());
+        assert!(expected.is_none() || expected == last);
+    }
 }
 
 #[test]

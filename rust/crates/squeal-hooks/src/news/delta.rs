@@ -118,9 +118,12 @@ pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>)
             }
             continue;
         }
+        // A told failure that passed since is a new one, also when nobody was
+        // told of the pass: that hook can end before its vote (032-576).
         let prior = if seen.outcome == Outcome::Fail
-            && before.is_none_or(|b| b.outcome == Outcome::Unknown)
-        {
+            && before.is_none_or(|b| {
+                b.outcome == Outcome::Unknown || transition(roots, before, seen).is_none()
+            }) {
             before_failing(roots, &state.history, seen).map(Observation::new)
         } else {
             None
@@ -171,10 +174,12 @@ pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>)
         {
             patch.advance = Some(Mark { mark, at });
         } else {
+            // A result can be stamped after `at` and still be in this read.
+            let last = state.history.last().map_or(at, |h| h.at);
             patch.writes.push(View {
                 check: check.clone(),
                 seen: seen.clone(),
-                told_at: at,
+                told_at: at.max(last),
             });
         }
     }
