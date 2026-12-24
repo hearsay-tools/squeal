@@ -5118,6 +5118,12 @@ message. On beta.20 it fails with the Cezar store at the first session start.
   on a calm host 14 to 33 s. Fresh clone, host load 30 to 44 from another project: fixes after 35.7 and 25.3 s (stable
   25.5 and 21.8); the last step, a session start after the second upgrade, was cut at 1.812 s and said nothing (known, in the
   notes since beta.16); cleanup proven at the second try.
+- beta.31, 2026-12-24 04:30Z, `82679823c8`: row 559, first part. Review [PASS](../reviews/row-559.md). Linux CI passed after one
+  installer test was run again. Used store, calm host: first failures after 244.0, 118.1 and 119.3 s (stable 65.9 and 98.9),
+  fixes after 35.6, 17.7 and 28.3 s (stable 11.7 and 13.9), rollback and second upgrade passed; `test-task-env.test.ts` as
+  before. In one phase 19 of 28 hooks were cut and a fix was told 139 s after its result (row 571); else 13 to 27 s, stable 11
+  to 12. Fresh clone, all steps passed: first failures after 135.0, 110.1 and 100.2 s (stable 55.5 and 53.1), fixes after 21.9,
+  15.6 and 21.6 s (stable 9.4 and 13.0).
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
@@ -5260,6 +5266,8 @@ Also: `test_news::parity::witnesses::only_dirty_witnesses_are_rechecked_until_li
 
 The helper behind that second test (`register` in `tests/daemon/restart.rs`, 21 callers) also failed `a_first_scan_runs_misses_when_the_policy_asks` on arm64 in beta.36's CI. It now asks again when the hook ran out of time and said nothing (`956b00d239`, for the next candidate). With a first answer that is always dropped 53 of 56 tests pass; the three in `restart/notice.rs` need the first start itself and can still fail on a slow runner.
 
+`hold_exec::admission::daemon_starts_held_and_prunes_a_dead_wrapper_only_once_its_child_exits` failed once on x64 in beta.36's second CI run (`fixture.rs:20`, a wait of 12 s); 12 of 12 passes on this host.
+
 TypeScript, once each in beta.33's two CI runs, on code that differs from beta.32 only in version numbers: `pi-silence.test.ts:91` and `spec-026-slice2-wait.test.ts:77` ("waiting for a lease" was not in the answer yet).
 
 Done when: each named test waits for its event and passes 100 times beside other work.
@@ -5336,6 +5344,8 @@ The repair: accept the run and save it under the grown key only if the old input
 
 Done when: such a first run gives a saved result if nothing it read has changed since it started, or the reason why that is not safe is written down here.
 
+Where it helps (@6524.26, 2026-12-24): only in a fresh clone with an empty store and tests on this computer. There 30 of 31 first runs were made twice, and the full answer for 31 files came after 559, more than 590 and 553 s; with the change none was made twice and it came after 283, 285 and 244 s (measured before the repair). In a new worktree of a used clone no file ran twice even before, since the inputs that any worktree recorded are in its first key. On a remote machine the first run is not kept: the guest proves before the start only what the key names.
+
 ## 567. A missing import that appears later
 
 Two faults with `observe.runtimeInputs` turned off, both on beta.31 and beta.33, from the [review of row 560](../reviews/row-560.md) (N1, N2). The default setting is on; there the first run repairs the first one.
@@ -5373,6 +5383,18 @@ Done when: such a remote run is saved under the same two conditions, taken on th
 
 In the used-store checks (about 46,000 recorded checks) the tool hooks after an edit took 1.15 s at the median in beta.29, 1.80 s in beta.30 and beta.31, where 1.8 s is the limit after which a hook says nothing. The stable takes 0.1 s on the same store. The fix of a test was told 30, 82 and 139 s after its result was saved; stable 12 to 15 s. Nearly all slow hooks fall into the time in which another run of the worktree is active. Other agents loaded the host in beta.30's check, and tests of our own ran beside a part of beta.31's.
 
-First reading of the code: a hook projects all recorded checks of the worktree, and keeps that projection only until the next write to the store (549). An active run writes all the time.
+Cause, measured by @6524.27 on `0e7a43507c` with 46,949 checks and 87 other worktrees in the store. A hook of worktree a took 0.84 s at the median with no run, 1.10 s with a run of its own, and 1.81 s with a run of another worktree, where 14 of 15 were cut.
+
+- A result that another worktree saves drops this worktree's cached rows. Reading them again takes 0.85 s, and commits come every 0.35 to 0.7 s, so the new image belongs to an epoch that is already gone: once cold, cold until the run ends.
+- After any commit the guard makes a cold digest of all rows (480 ms), up to twice per hook, once inside the writer transaction, which holds the store for 400 ms.
+- The wait for the engine is only 75 to 85 ms.
+
+Agreed: keep one image per worktree over commits with the list of files each commit touched, and let the guard use it.
 
 Done when: what a hook reads depends on what changed since the last one, and the answer is the same as that of a full read.
+
+## 572. A file that comes and goes during a run
+
+Found while row 566 was repaired, on the rule that every beta has. The key of a test holds a name as absent. The file is created during the run, the test reads it, and it is removed before the run ends, all between two looks of the daemon: the pass is saved. The same when a folder above an input is renamed away, another one takes its place and the first comes back. A file that is changed in place and put back is refused. Not checked in the stable.
+
+Done when: both runs are refused, with the same launch evidence as in row 566, also for the names that the key had before; a remote run is judged by the evidence of its own machine.
