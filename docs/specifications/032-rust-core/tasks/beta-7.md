@@ -5722,4 +5722,8 @@ Found by @6524.27 while measuring row 577, 2026-12-24, on beta.58: with an edit 
 
 ## 595. A session start gets a daemon but its worktree is not registered
 
-Found by @6524.25 while repairing row 592, 2026-12-24. When another process writes to the store just after the starting daemon has opened it (130 to 200 ms into a start), the session start gets its daemon, but the worktree is often not registered, so no start message comes. The daemon tries the registration once, the store's writer gives up after 63 ms, and the result is dropped. The next tool call repairs it. Beta.56 does the same. The repair repeats that one registration while the store is busy, within the 30 s a session's intent lives.
+Found by @6524.25 while repairing row 592, 2026-12-24. When another process writes to the store just after the starting daemon has opened it (130 to 200 ms into a start), the session start gets its daemon, but the worktree is often not registered, so no start message comes. The next tool call repairs it. Beta.56 does the same. Cause: the hook's first request writes the session, that write gives up after 63 ms, the request is refused, and the hook never asks for the worktree. Repair: that write is tried again until the hook's own deadline; if it still fails, the daemon registers the worktree itself, never the session.
+
+## 596. Two starts after a stop block each other
+
+Found by @6524.25 while testing row 592, 2026-12-24. Two `squeal start` at the same moment, after a `squeal stop`, both clear the stop mark. Each keeps a shared lock on the mark's file and waits for the other for 2 s; then one of them, sometimes both, says "could not clear the stop mark: database is locked; nothing started" and exits 1. 27 of 80 pairs on beta.59, 30 of 80 with row 592. When both fail, nothing runs until the next start or tool call.
