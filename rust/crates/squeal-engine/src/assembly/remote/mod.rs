@@ -289,13 +289,17 @@ impl WorktreeEngine {
         if self.remote.handle.is_none() {
             return;
         }
+        // The settings as they are for this step, read once for each part and
+        // only if a queued file asks.
+        let mut policies = HashMap::<_, std::cell::OnceCell<_>>::new();
         self.scheduler.refresh_routes(|w| {
             let Some(Host::Routed(h)) = self.hosts.get(w.part as usize) else {
                 return (Placement::Local, Placement::Local);
             };
             let f = self.inventory.file(&self.ledger, w.id).json();
+            let policy = policies.entry(w.part).or_default();
             let place = |tier| {
-                if h.runner.runs_remotely(tier, &f) {
+                if h.runner.runs_remotely(tier, &f, policy) {
                     // A fresh pass has no admission yet. The last fast run's
                     // grant is not a ceiling on this host's slow workers.
                     let width = if h.pass_owned(tier) {

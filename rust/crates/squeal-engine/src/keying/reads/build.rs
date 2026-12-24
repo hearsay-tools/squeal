@@ -12,6 +12,7 @@ pub(in crate::keying) fn build(
     // always rebuilds its inputs and both machine-specific keys.
     let local = others.iter().all(|map| map.is_empty());
     let mut next = Memo::default();
+    let (mut known, mut graphs) = (std::mem::take(&mut memo.graphs), Graphs::default());
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
     let mut checked = BTreeSet::new();
     let mut unproved = names.marks();
@@ -134,6 +135,7 @@ pub(in crate::keying) fn build(
                 &mut hashes,
                 local.then_some(&mut attempt),
             )?;
+            graphs.keep(&mut known, test, &mut entry);
             entry.trees = trees;
             for other in others.iter_mut().filter_map(|m| m.get_mut(test)) {
                 if super::super::Identity::container(
@@ -191,6 +193,7 @@ pub(in crate::keying) fn build(
             .collect::<io::Result<_>>()?;
         index.projects.insert(name, project);
     }
+    next.graphs = graphs;
     *memo = next;
     Ok(index)
 }
