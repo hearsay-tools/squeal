@@ -153,7 +153,7 @@ impl Owner {
     ) -> Result<(), Refusal> {
         let at = pin.registered_at();
         let code = if let Some(complexity) = policy.code {
-            encode(self.submit(
+            encode(self.persist(
                 &self.code,
                 surfaces::seed_code(target(pin), at, complexity, policy.not_measured),
                 end,
@@ -165,7 +165,7 @@ impl Owner {
             Value::Null
         };
         let lint = if policy.lint {
-            self.submit(
+            self.persist(
                 &self.lint,
                 surfaces::seed_lint_with(target(pin), at, encode),
                 end,
@@ -215,7 +215,7 @@ impl Owner {
                 Ok(())
             },
         );
-        self.submit(&self.main, save, end)
+        self.persist(&self.main, save, end)
     }
 }
 
