@@ -5,7 +5,8 @@ use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
 impl Scratch {
-    pub(super) fn socket_path(&self) -> io::Result<PathBuf> {
+    /// `socket` checks the clone too. This is the name when the clone is gone.
+    pub(crate) fn socket_path(&self) -> io::Result<PathBuf> {
         let dir = self.socket_dir()?;
         if let Err(e) = DirBuilder::new().mode(0o700).create(&dir)
             && e.kind() != io::ErrorKind::AlreadyExists

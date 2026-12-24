@@ -1,4 +1,5 @@
 use super::{Scratch, sys};
+use crate::scratch::Place;
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use std::fs::{self, File, Metadata, Permissions};
 use std::io;
@@ -78,10 +79,24 @@ impl<'a> Owner<'a> {
         ))
     }
 
-    pub fn remove(&self) -> io::Result<()> {
-        check(self.scratch, self.lock)?;
-        let path = self.scratch.socket()?;
+    /// Unlink when the clone is gone, else `None`. A new clone at the path has
+    /// its own lock, so ours excludes no daemon there. The listener does: `bind`
+    /// never replaces a name that answers. Call this while it still listens.
+    pub fn leave(&self) -> Option<io::Result<()>> {
+        if self.scratch.place() == Place::Here {
+            return None;
+        }
+        Some(self.unlink())
+    }
+    fn unlink(&self) -> io::Result<()> {
+        let path = self.scratch.socket_path()?;
         verify(&path, &self.socket)?;
         fs::remove_file(path)
+    }
+
+    pub fn remove(&self) -> io::Result<()> {
+        check(self.scratch, self.lock)?;
+        self.scratch.socket()?;
+        self.unlink()
     }
 }

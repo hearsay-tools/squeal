@@ -16,7 +16,7 @@ use crate::{
     allocator,
     launch::ServerGuard,
     registration::{Handle, Owners},
-    scratch::Scratch,
+    scratch::{Place, Scratch},
     socket::{Handler, Lifecycle, Refusal, Reply, Request, Server, native::Operation},
     writer::{Writer, Writers},
 };
@@ -444,6 +444,7 @@ fn serve_layout(
     let intents = intake::spawn(&desk, service.take_intents(|| server.ready_taking()))?;
     let mut last = [0; 3];
     let mut expiry = Instant::now() + CONSUMER_EXPIRY;
+    let mut away = false;
     loop {
         if server.finished() || server.lifecycle() == Lifecycle::Stopping {
             service.registry.lock().unwrap().stop()
@@ -453,6 +454,10 @@ fn serve_layout(
             break;
         }
         if Instant::now() >= expiry {
+            if stays_away(&mut away, scratch.place()) {
+                service.registry.lock().unwrap().stop();
+                break;
+            }
             let end = Instant::now() + Duration::from_secs(5);
             let result = hooks::now().and_then(|at| service.expire_consumers(at, end));
             service.registry.lock().unwrap().record_expiry(result);
@@ -485,6 +490,23 @@ fn serve_layout(
     }
     socket.and(closed).and(pool)?;
     fs::remove_dir(&service.temp)
+}
+
+/// Whether the clone is gone at two looks in a row (032-589). One look can
+/// fall into a rename away and back.
+fn stays_away(away: &mut bool, now: Place) -> bool {
+    let gone = now != Place::Here;
+    std::mem::replace(away, gone) && gone
+}
+
+#[cfg(test)]
+#[test]
+fn a_clone_that_comes_back_between_two_looks_keeps_its_daemon() {
+    use Place::*;
+    let mut away = false;
+    let ends = [Missing, Here, Another, Here, Missing, Missing, Another]
+        .map(|now| stays_away(&mut away, now));
+    assert_eq!(ends, [false, false, false, false, false, true, true]);
 }
 
 /// Test fixture only (feature `dev-harness`, never the shipping CLI): the

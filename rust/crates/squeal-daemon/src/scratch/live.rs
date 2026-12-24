@@ -9,6 +9,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// See `Scratch::place`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Place {
+    Here,
+    Missing,
+    /// Another file: a new clone at the same path.
+    Another,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Namespace {
     Development,
@@ -110,9 +119,41 @@ impl Scratch {
         Ok(layout)
     }
 
+    /// What is now at the path of the store file this layout was opened with.
+    /// The daemon's writer has that file open, so no new one takes its inode.
+    /// Any other error, as a mount or a mode gives, proves nothing: `Here`.
+    pub(crate) fn place(&self) -> Place {
+        if !self.is_live() {
+            return Place::Here;
+        }
+        let path = self
+            .common
+            .join(self.ns.directory())
+            .join(StoreKind::Main.file_name());
+        // `inspect` writes the clone, its directory, then the store files.
+        let opened = self.identity.lines().nth(2);
+        match fs::symlink_metadata(path) {
+            Ok(now) if opened == Some(binding(&now).trim_end()) => Place::Here,
+            Ok(_) => Place::Another,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                Place::Missing
+            }
+            Err(_) => Place::Here,
+        }
+    }
+
     pub(super) fn validate_live(&self) -> io::Result<()> {
         check(self.identity == inspect(&self.common, false)?, &self.common)
     }
+}
+
+fn binding(m: &Metadata) -> String {
+    format!("{}:{}\n", m.dev(), m.ino())
 }
 
 // Stat only on revalidation: opening and closing a DB could release SQLite locks.
@@ -120,9 +161,8 @@ impl Scratch {
 fn inspect(common: &Path, ensure: bool) -> io::Result<String> {
     let ns = Namespace::Live;
     let dir = common.join(ns.directory());
-    let binding = |m: Metadata| format!("{}:{}\n", m.dev(), m.ino());
-    let mut identity = binding(fs::symlink_metadata(common)?);
-    identity.push_str(&binding(git::directory(&dir, ns)?));
+    let mut identity = binding(&fs::symlink_metadata(common)?);
+    identity.push_str(&binding(&git::directory(&dir, ns)?));
     for kind in StoreKind::ALL {
         for suffix in SIDECARS {
             let path = dir.join(format!("{}{suffix}", kind.file_name()));
@@ -146,7 +186,7 @@ fn inspect(common: &Path, ensure: bool) -> io::Result<String> {
         }
         let stat = fs::symlink_metadata(&path)?;
         check(regular(&stat) && ns.safe_mode(&stat), &path)?;
-        identity.push_str(&binding(stat));
+        identity.push_str(&binding(&stat));
     }
     Ok(identity)
 }
@@ -264,4 +304,46 @@ fn consecutive_detached_journals_are_bounded_and_replacements_are_checked() {
     assert_eq!(replay(5), (false, 5));
     fs::hard_link(&path, tmp.path().join("link")).unwrap();
     assert_eq!(replay(2), (false, 3));
+}
+
+#[test]
+fn only_a_missing_or_another_store_file_proves_that_the_clone_is_gone() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tmp.path().canonicalize().unwrap();
+    let root = tmp.join("clone");
+    let clone = || {
+        fs::create_dir(&root).unwrap();
+        for dir in [".git", ".git/objects", ".git/refs"] {
+            fs::create_dir(root.join(dir)).unwrap();
+        }
+        fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    };
+    clone();
+    let opened = Scratch::live(&root, true, Some(tmp.clone())).unwrap();
+    assert_eq!(opened.place(), Place::Here);
+    // A read or a write does not make it another file.
+    fs::write(root.join(".git/squeal/store.sqlite"), "x").unwrap();
+    assert_eq!(opened.place(), Place::Here);
+
+    // A tree that cannot be read may still be there. (Root reads it.)
+    let mode = |m| fs::set_permissions(root.join(".git"), fs::Permissions::from_mode(m));
+    mode(0o000).unwrap();
+    assert_eq!(opened.place(), Place::Here);
+    mode(0o755).unwrap();
+
+    let aside = tmp.join("aside");
+    fs::rename(&root, &aside).unwrap();
+    assert_eq!(opened.place(), Place::Missing);
+    fs::write(&root, "").unwrap();
+    assert_eq!(opened.place(), Place::Missing, "a file, not a directory");
+    fs::remove_file(&root).unwrap();
+    clone();
+    assert_eq!(opened.place(), Place::Missing, "not used yet");
+    Scratch::live(&root, true, Some(tmp.clone())).unwrap();
+    assert_eq!(opened.place(), Place::Another);
+    fs::remove_dir_all(&root).unwrap();
+    fs::rename(&aside, &root).unwrap();
+    assert_eq!(opened.place(), Place::Here, "renamed back");
 }

@@ -3,6 +3,7 @@ use super::transport::frame;
 use super::{
     Handler, Lifecycle, Refusal, Scratch, check, greeting, invalid, message, sys, transport,
 };
+use crate::scratch::Place;
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -138,6 +139,11 @@ impl Desk {
                 }
                 Err(e) => return Err(e),
             };
+            // A request from a new clone at this path. Its client waits for a
+            // stopping owner and then starts the new clone's own.
+            if self.scratch.place() == Place::Another {
+                self.intake.stopping();
+            }
             if stream.set_nonblocking(true).is_err()
                 || stream
                     .write_all(&greetings[self.state.load(SeqCst) as usize])
