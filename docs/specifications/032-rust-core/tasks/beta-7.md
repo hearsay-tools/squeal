@@ -6071,6 +6071,8 @@ An edit says nothing new about the remote machine, and what it can change is on 
 
 Done when: with a live remote runner one ordinary edit withdraws only the keys it reaches; another remote Node or install, a reconnect in the middle of a run and a changed set of sent files still withdraw all, each with a test that fails without its check; the time from the edit to its result and of the next hooks is measured before and after at 2,471 files.
 
+Built (@6524.27, 2026-12-25, `c9554abff0` on row 616, 11 product lines without comments). Real ssh to another user on the same machine, 2,471 files, median of 9 edits: keys withdrawn 2,471 before and 1 now, rows 296,631 and 7,641, bytes 91.5 and 28 MB, longest write 418 and 95 ms, edit to result 2.42 and 1.98 s, with row 594 merged 1.35 s. New, deleted and renamed files, a changed ignored file that a test reads, package.json, a lock file, squeal.config.json and every edit beside a pytest lane still withdraw all. With another Node, processor type or install on the remote side nothing is saved under an old key, also with row 594. The first edit after a daemon start still takes every key once, with row 594 the first two.
+
 ## 621. A deleted folder and a computed import without coverage keep an old pass
 
 Found in row 609 (@6524.34, 2026-12-25); older than the betas. (a) With coverage switched off, an edit of an existing file that a test imports by a computed name keeps the old pass; with coverage on, the default, it is caught. (b) A test that found a folder (`existsSync` true) does not notice when the folder goes away.
@@ -6111,3 +6113,9 @@ Done when: beside a rewrite of all keys no quiet hook waits for the writer; the 
 Part three of row 617. A Read hook counts as an edit until the quick path clears that, so the way out of row 549 (compare once, after the read) stays closed. If the last comparison took longer than a hook can give, the hook should tell what is recorded at once and compare only now and then, so that a change to UNKNOWN is still told. Not before the checks of 623 and 624.
 
 Done when: a hook with news takes at most 0.2 s more than one without beside a comparison of 1 s; the proof before a message is unchanged.
+
+## 626. With a remote runner the first edit after a rest waits for the whole repository
+
+Found by @6524.27 in row 618 (2026-12-25): after the runners rested 2 minutes, the first edit has its result after 22.2, 14.5 and 23.3 s with a remote runner, and after 2.2 and 2.9 s with a local one (2,471 files). 15 of the 22 s are one question. For a local runner the engine answers "what does this edit reach" from the import walks it kept (`scan.rs`, `cache.affected`); `remote/discover.rs` always asks the new lane, which reads the repository for it. Row 622 meets the same question soon after a start.
+
+Done when: after a rest the first edit with a remote runner has its result within 1 s of the time with a live one; a random test finds no file that the runner reaches and the walks do not; both times are measured beside the version before and the stable.
