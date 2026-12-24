@@ -116,20 +116,24 @@ impl WorktreeEngine {
         let name = group.map_or("tests".into(), |g| g.name.to_string());
         Some((name, runner.id()))
     }
-    pub fn control(&self) -> Control<'_> {
-        let pending = self.pending().is_some();
-        let (failed_runners, retrying) = self.gap_counts();
-        let ready = self.problem.is_none()
-            && !pending
+    /// The published inventory can be used, by the engine itself also when it
+    /// is a first part.
+    pub(super) fn published(&self) -> bool {
+        self.problem.is_none()
+            && self.pending().is_none()
             && self.deferred.is_none()
             && !self.reconciling
             && !self.restart
             && matches!(self.state, State::Ready | State::Quiet)
             && !self.held()
-            && self.hosts.iter().all(|h| h.healthy());
+            && self.hosts.iter().all(|h| h.healthy())
+    }
+    pub fn control(&self) -> Control<'_> {
+        let pending = self.pending().is_some();
+        let (failed_runners, retrying) = self.gap_counts();
         Control {
             revision: self.ledger.number(),
-            ready,
+            ready: self.published() && !self.inventory.partial,
             standing: self.standing(),
             problem: self.problem.as_deref(),
             last_loss: self.last_loss.as_deref(),
@@ -272,6 +276,7 @@ impl<'a> StatusView<'a> {
             && (e.reconciling
                 || e.deferred.is_some()
                 || e.restart
+                || e.inventory.partial
                 || !matches!(e.state, State::Ready | State::Quiet))
     }
     /// How many files the listing leaves out on purpose. None without a whole listing.

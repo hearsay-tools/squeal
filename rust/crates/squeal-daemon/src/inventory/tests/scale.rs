@@ -133,6 +133,7 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
     (
         Inventory {
             tentative: false,
+            partial: false,
             worktree: ROOT.into(),
             revision: 1,
             at: 100,

@@ -10,13 +10,18 @@ use std::collections::BTreeSet;
 /// Test files that a source of their own can change.
 const FILES: usize = 14;
 
-fn test(n: usize) -> String {
+pub(super) fn test(n: usize) -> String {
     format!("t{n:02}.test.mjs")
 }
 
 /// A stopped daemon's store, and `moved` sources that changed since. All files
 /// but the last failed there, and a failed file goes before an edited one.
 fn stopped(name: &str, moved: usize) -> (Scratch, Seed) {
+    stopped_with(name, moved, "s")
+}
+
+/// The names of the sources start with `source`.
+pub(super) fn stopped_with(name: &str, moved: usize, source: &str) -> (Scratch, Seed) {
     let t = Scratch::new(name);
     t.write(
         "squeal.config.json",
@@ -24,10 +29,12 @@ fn stopped(name: &str, moved: usize) -> (Scratch, Seed) {
     );
     t.write("data.txt", "1");
     for n in 0..FILES {
-        t.write(&format!("s{n:02}.mjs"), "export default 1;");
+        t.write(&format!("{source}{n:02}.mjs"), "export default 1;");
         t.write(
             &test(n),
-            &format!("import test from 'node:test';import './s{n:02}.mjs';test('x',()=>{{}});"),
+            &format!(
+                "import test from 'node:test';import './{source}{n:02}.mjs';test('x',()=>{{}});"
+            ),
         );
     }
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
@@ -75,7 +82,7 @@ fn stopped(name: &str, moved: usize) -> (Scratch, Seed) {
     seed.known = files.map(|f| (f.file, failed.clone())).collect();
     e.shutdown().unwrap();
     for n in 0..moved {
-        t.write(&format!("s{n:02}.mjs"), "export default 2;");
+        t.write(&format!("{source}{n:02}.mjs"), "export default 2;");
     }
     (t, seed)
 }
@@ -87,7 +94,7 @@ fn restart(t: &Scratch, seed: Seed) -> WorktreeEngine {
 }
 
 /// The start's own revision is written, and nothing is listed yet.
-fn begun(e: &mut WorktreeEngine) {
+pub(super) fn begun(e: &mut WorktreeEngine) {
     until(|| {
         pump(e, 0);
         e.ledger().head().is_some()
@@ -95,7 +102,7 @@ fn begun(e: &mut WorktreeEngine) {
     assert!(!e.status().ready);
 }
 
-fn edit(t: &Scratch, e: &mut WorktreeEngine, name: &str) {
+pub(super) fn edit(t: &Scratch, e: &mut WorktreeEngine, name: &str) {
     let text = fs::read_to_string(t.0.join("repo").join(name)).unwrap();
     t.write(name, &format!("{text}\n// edited"));
     e.reconcile();

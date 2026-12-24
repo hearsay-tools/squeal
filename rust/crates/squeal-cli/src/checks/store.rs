@@ -1,7 +1,9 @@
 //! The listing, revision and file verdicts from one short read transaction.
+use squeal_keys::js_number::string_to_number;
 use squeal_policy::facts::PolicyFacts;
 use squeal_states::{
     model::{Outcome, Validity},
+    reads::meta_key,
     states::{class_of, read_worktree_states},
 };
 use squeal_store::{
@@ -13,6 +15,8 @@ use std::{collections::HashSet, path::Path};
 
 pub(super) struct StoreView {
     pub revision: Option<i64>,
+    /// The daemon has not listed all test files of `revision` yet.
+    pub unlisted: bool,
     /// Indexed by PolicyFacts::owner_of, not by the config index (defaults have none).
     pub counts: Vec<Counts>,
     pub listed: HashSet<String>,
@@ -54,8 +58,15 @@ pub(super) fn read(root: &Path, common: &Path, view: &PolicyFacts) -> Option<Sto
             listed.insert(row.test_file.project);
         }
         let revision = repos::latest_revision(snapshot, &id)?.map(|r| r.number);
+        let refined = snapshot.meta(&meta_key("refined.", &id))?;
+        let refined = refined.map(|n| string_to_number(&n));
+        #[allow(clippy::cast_precision_loss)] // Revisions are far below 2^53.
+        let unlisted = revision
+            .zip(refined.filter(|n| n.fract() == 0.0))
+            .is_some_and(|(latest, refined)| latest as f64 > refined);
         Ok(Some(StoreView {
             revision,
+            unlisted,
             counts,
             listed,
         }))

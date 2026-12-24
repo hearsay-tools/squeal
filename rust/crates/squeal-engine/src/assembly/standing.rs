@@ -40,6 +40,7 @@ impl WorktreeEngine {
             || self.withdraw_next
             || self.held()
             || self.tentative_inventory()
+            || self.inventory.partial
             || self.scan.moved()
             || !self.changed.is_empty()
             || !self.invalidations.is_empty()

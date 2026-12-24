@@ -45,6 +45,22 @@ fn empty_unregistered_and_unreadable_do_not_invent_results() {
     assert!(early.contains("Last result: 1 not current"));
 }
 
+/// 032-560: an edit's own tests can be stored ahead of the rest. The TypeScript
+/// daemon has no such state, so nothing to compare with.
+#[test]
+fn a_revision_that_is_not_listed_completely_says_so() {
+    let dir = seeded("part");
+    let out = Command::new(env!("CARGO_BIN_EXE_squeal"))
+        .arg("checks")
+        .env("XDG_CONFIG_HOME", dir.path())
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    let out = String::from_utf8(out.stdout).unwrap();
+    let line = "Test files now: 1 (revision 4 is not completely listed yet)\n";
+    assert!(out.contains(line), "{out}");
+}
+
 fn consent(dir: &TempDir, targets: &str) {
     let root = dir.path().canonicalize().unwrap();
     let xdg = root.join("xdg/squeal");
