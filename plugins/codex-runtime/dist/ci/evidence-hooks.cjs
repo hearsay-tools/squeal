@@ -19,7 +19,7 @@ const module_ = require("node:module");
 const workerThreads = require("node:worker_threads");
 const { createAttribution } = require("./attribution.cjs");
 const { wrapChildren } = require("./children.cjs");
-const { opensToWrite, wrapDescriptors } = require("./descriptors.cjs");
+const { afterCall, opensToWrite, wrapDescriptors } = require("./descriptors.cjs");
 const { createEvidence } = require("./evidence.cjs");
 const { recordingValue } = require("./hidden.cjs");
 const { keepSource } = require("./source-text.cjs");
@@ -58,11 +58,7 @@ function wrapMkdtemp(target, name, evidence, promises) {
     (fn) =>
       function (...args) {
         if (typeof args[0] === "string") evidence.entering(path.dirname(path.resolve(args[0])));
-        if (target === promises) {
-          const result = fn.apply(this, args);
-          result.then?.(evidence.made, () => {});
-          return result;
-        }
+        if (target === promises) return afterCall(fn, this, args, evidence.made);
         if (name === "mkdtempSync") {
           const dir = fn.apply(this, args);
           evidence.made(dir);
