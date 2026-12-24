@@ -5111,6 +5111,13 @@ message. On beta.20 it fails with the Cezar store at the first session start.
   109.6 and 170.1 s, fixes after 39.1, 21.2 and 29.5 s (stable 10.8 and 24.5), rollback and second upgrade passed. Known
   findings: one alert told twice (row 569), `test-task-env.test.ts` without a saved result (row 570). Fresh clone: fixes
   after 22.3, 18.6 and 21.1 s (stable 10.1 and 13.3).
+- beta.30, 2026-12-24 03:27Z, `e199d0da94`: row 551. Review [PASS](../reviews/row-551.md). Linux CI passed after one arm64
+  test was run again. Used store: first failures after 299.1, 119.2 and 105.8 s, fixes after 41.7, 21.9 and 24.5 s (stable
+  11.2 and 13.3), rollback and second upgrade passed; `test-task-env.test.ts` as before. While local test runs kept the host
+  busy and two remote runs were open, 16 of 20 hooks were cut at 1.8 s and a fix was told 82 s after its result (beta.29: 30);
+  on a calm host 14 to 33 s. Fresh clone, host load 30 to 44 from another project: fixes after 35.7 and 25.3 s (stable
+  25.5 and 21.8); the last step, a session start after the second upgrade, was cut at 1.812 s and said nothing (known, in the
+  notes since beta.16); cleanup proven at the second try.
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
