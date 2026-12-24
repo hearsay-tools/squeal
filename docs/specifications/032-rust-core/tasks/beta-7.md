@@ -5948,6 +5948,8 @@ Proven for the shipped package (@6524.37, 2026-12-24): Claude's waiter and the s
 
 Built (@6524.37, `7dab5780cd..0b3b12a1da`, 65 lines added): the waiter looks again every 50 ms for its whole wait, the slow Stop for 2 s; a damaged store ends both. Stops 0 to 50 ms after `squeal start`: the beta lost 1 of 240 waiters, the stable 0 of 240. Known limit: a second waiter that finds the lock taken has only 1 s; if the store is held longer it ends, while the first stays.
 
+The slow Stop, repaired (@6524.37, 2026-12-25, `625328d3cc`..`daf00451f8`): it asked once and left at any refusal; now it asks again every 250 ms while its turn is the same, for at most 2 s, and never after a lost answer. The real command in a debug build on a busy machine lost the failure in 25 of 38 runs before and 0 of 38 after. With release packages, 40 rounds at 4 at once, beta.56 was silent 3 times and the repair 4 times, and in all 7 the fast Stop had been refused, so that nothing was recorded for the slow one to tell: row 627. With the store held for 0.5 s as the slow Stop starts, beta.56 was silent in 5 of 5 and the repair in 0 of 5; with a daemon that just starts, 5 of 5 and 1 of 5.
+
 ## 609. Two ways to a wrong pass that every beta has
 
 Found by @6524.34 while building row 598 (2026-12-24), without that change: (1) a test that calls `import()` with a computed name, when a file of that name appears later; (2) a new `__mocks__` file for a package. In both the old pass stays although the test would now read the new file. The stable 0.1.812 has both too (@6524.34, 2026-12-24: 8 runs, stable and Rust, one worktree and a second one, each once, all the same), so this is no regression of the Rust version and does not go before row 598. One worktree is enough: the test passes, the new file appears, `vitest run` exits 1 and `squeal status --wait 20000 value.test.ts` exits 0 with "no known failures".
@@ -6119,3 +6121,9 @@ Done when: a hook with news takes at most 0.2 s more than one without beside a c
 Found by @6524.27 in row 618 (2026-12-25): after the runners rested 2 minutes, the first edit has its result after 22.2, 14.5 and 23.3 s with a remote runner, and after 2.2 and 2.9 s with a local one (2,471 files). 15 of the 22 s are one question. For a local runner the engine answers "what does this edit reach" from the import walks it kept (`scan.rs`, `cache.affected`); `remote/discover.rs` always asks the new lane, which reads the repository for it. Row 622 meets the same question soon after a start.
 
 Done when: after a rest the first edit with a remote runner has its result within 1 s of the time with a live one; a random test finds no file that the runner reaches and the walks do not; both times are measured beside the version before and the stable.
+
+## 627. A refused Stop records no end of the turn
+
+Found by @6524.37 in row 608 (2026-12-25). When the store or the engine refuses the fast Stop for a moment, no end of the turn is recorded, and neither the slow Stop nor the waiter has anything to tell: 3 of 40 Stop pairs with beta.56 and 4 of 40 with row 608, release packages at 4 at once.
+
+Done when: the fast Stop asks again inside its own time while its turn is the same, and never after a lost answer; the end of the turn takes no longer than its limit today; 40 pairs of release packages lose nothing, beside beta.56 and the stable; the silent case with a daemon that just starts has a named cause. Goes out together with row 608.
