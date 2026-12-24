@@ -5565,3 +5565,9 @@ Both halves have one cause: a message about one test needs a proof of the whole 
 Done when: the cause is proven by a focused test, a fix is told within a few tool calls while many short runs end, no pass is told that is not current, and the used-store check passes.
 
 The whole used-store check of `86b3071334`, 2026-12-24, FAIL: the pass in worktree A never told; two files without a saved result (`test-task-env.test.ts`, row 570, and once `project-migration/engine.test.ts`); in worktree B only the first part was listed when the check looked, as this change means it. Results: first failures 123.5, 32.0 and 18.5 s, fixes 28.2, 3.9 and 27.2 s (beta.37: 275.0, 82.4 and 75.1; 36.1, 18.7 and 19.9; stable in this check 62.9 and 102.7, 10.9 and 19.4). Told 28.6, 3.0 and 36.5 s after the failures and never, 90.7 and 24.8 s after the fixes (stable 11.6 to 13.5). Tool hooks 0.61 s with no run and 1.59 s beside one, 17 of 86 cut (beta.37 0.84 and 1.15 s, 9 of 59). So the results come much sooner and the messages later: betas 38 to 41 wait for this repair, and rows 580, 542, 578, 579 and 582 go out before them, on beta.37.
+
+## 585. A test that changes its own input waits longer each time
+
+Row 582 ended such a test after 3 or 10 refused runs. Its two review rounds found four real edits that were never run, each made during the run that was the last one. Any rule that ends a test for good has that hole, so 582 is dropped and this row never ends a test.
+
+Done when: after three refused runs in a row the next run waits 30 s, then twice as long each time, at most 10 minutes; a known edit (an input while no run is open, known code or configuration at any time) runs at once, and so do `squeal retry` and `squeal run`; an edit that cannot be told apart runs after the pause at the latest; status names the file, the input and the next run, and `status --wait` ends with that. The probes of 582's reviews pass as "late, never lost".
