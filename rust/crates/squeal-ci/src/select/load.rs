@@ -4,11 +4,11 @@ use super::{
     add_unique,
     compare::{Comparison, Tree},
     git::{bytes, commit, config_at, git},
-    say,
+    items, say, text,
     transport::{NAME, carry, sha},
 };
-use crate::codec::read_bundle;
-use squeal_json::{Object, Value};
+use crate::{codec::read_bundle, versions};
+use squeal_json::{Object, Value, quote};
 use squeal_store::layout::normalize;
 use std::{
     collections::{HashMap, HashSet},
@@ -247,6 +247,20 @@ impl Context<'_> {
         let id = bundle["header"]["commit"].as_str();
         let distance = self.line.iter().position(|c| Some(c.as_str()) == id);
         let mut summary = summary(source, &bundle, distance);
+        for env in items(&bundle["environments"]) {
+            let d = &env["descriptor"];
+            if !versions::current(d) {
+                say(
+                    self.err,
+                    &format!(
+                        "{source}: project {} was saved under {} adapter version {}, which this Squeal does not use; its results prove nothing",
+                        quote(text(&env["project"])),
+                        d["runnerName"].as_str().unwrap_or("unknown"),
+                        d["adapterVersion"].as_str().unwrap_or("unknown"),
+                    ),
+                );
+            }
+        }
         let is_carry = carry(&bundle);
         if is_carry {
             summary.insert("carry", true);
