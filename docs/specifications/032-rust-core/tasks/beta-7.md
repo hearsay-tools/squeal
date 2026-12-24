@@ -5145,6 +5145,7 @@ message. On beta.20 it fails with the Cezar store at the first session start.
 - beta.36, 2026-12-24 09:07Z: `090f3627640ce13057e7f926c998ee9f15a02355`, row 573 (a file written during a look no longer drops all runs). [Review](../reviews/row-573.md) PASS. Used store: one FAIL line, `test-task-env.test.ts` (row 570). First failures 267.7, 80.6 and 105.8 s, fixes 33.6, 17.9 and 29.1 s (stable 68.1 and 107.4, 10.9 and 12.1); messages told once 12 to 27 s after the results (stable 11 to 18); tool hooks 0.89 s with no run and 1.04 s beside one, 9 of 61 cut (stable 0.12, none). Fresh clone: PASS, first failures 117.8, 80.4 and 73.1 s, fixes 24.3, 14.0 and 22.7 s (stable 51.6 and 54.2, 9.2 and 13.1). Linux CI passed.
 
 - beta.37, 2026-12-24 09:51Z: `cacb71bd7cdf384da64ae396d134cc94ddac34bc`, row 576 (a failure after a proven pass is told, also when the "recovered" before it was never confirmed). [Review](../reviews/row-576-r2.md) PASS in round 2. Used store: one FAIL line, `test-task-env.test.ts` (row 570). First failures 275.0, 82.4 and 75.1 s, fixes 36.1, 18.7 and 19.9 s (stable 60.4 and 98.1, 10.1 and 13.3); messages told once 12 to 28 s after the results (stable 12 to 14); tool hooks 0.84 s with no run and 1.15 s beside one, 9 of 59 cut (stable 0.12, none). Fresh clone: PASS, first failures 113.5, 92.3 and 87.2 s, fixes 22.5, 15.4 and 24.7 s (stable 59.8 and 61.5, 10.3 and 15.9); tool hooks 0.42 and 0.70 s, 1 of 60 cut. Linux CI passed. Its notes name row 583.
+- beta.44, 2026-12-24 11:07Z, `abb9633ef0640a25bc0d9313f29fc90e31fb8678` (row 580: one Vitest walk for all related tests; CI goes on after a failed Rust test): checked used store: every failure and fix told once, 14 to 52 s after the result (stable 12 to 13), the 52 s one held back as in row 584; first failure 284.5 s in the used worktree, 84.5 in the other, 75.8 after the second upgrade (stable 63.6 and 101.1); fixes 27.7, 10.4 and 21.8 (11.4 and 13.8); one file without a saved result (row 570). Fresh clone PASS: failures 113.9, 73.2 and 72.0 s (60.0 and 57.8), fixes 15.1, 7.4 and 16.7 (10.7 and 15.4). Linux CI: one test fault on x64, repaired in beta.46. The numbers 38 to 43 are not published.
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
@@ -5293,7 +5294,15 @@ The helper behind that second test (`register` in `tests/daemon/restart.rs`, 21 
 
 TypeScript, once each in beta.33's two CI runs, on code that differs from beta.32 only in version numbers: `pi-silence.test.ts:91` and `spec-026-slice2-wait.test.ts:77` ("waiting for a lease" was not in the answer yet). The same in beta.35's two CI runs, again on version-only changes: `spec-026-slice2-wait.test.ts` (the same answer) and `serve-before-lookup.test.ts:243` ("the apply turn not met in 60000 ms"; the start had given up on its listing after 10 s). Beta.36 and beta.37 passed both.
 
+In beta.46's and beta.47's CI, Node 22, first shard, once each, with TypeScript that differs from beta.45 only in version numbers: `dormant-listing-host.test.ts:75` (a listing not done in 10 s) and the cleanup of `handover.test.ts:66` (10 s). Each passed on the other two builds. The race of `install-sh-native-stop.test.ts` is repaired in `141380184d` (beta.48): the fake server now closes before it answers.
+
+`endings::claude::private_waiter_trims_a_rekey_then_reselects_for_timeout_seen` failed once in the parity run of `99220e8d91`: the test's own read of the store (`poll_snapshot`) asks again on "busy" (5) but not on "busy while another process recovers the log" (261).
+
+In the CI of the same commit, Node 22, on TypeScript product code equal to beta.47, which passed both: `serve-before-lookup.test.ts:243` again ("dormant listing: none, the deadline of 10000 ms passed", the same limit as in `dormant-listing-host.test.ts:75`), and two cases of `hold-code-wait.test.ts:149,160` (the daemon found the store busy once or twice where none is allowed).
+
 `service::lifecycle::crash_after_lost_open_preserves_the_debt_not_the_server_pin` failed once beside a full suite (@6524.27, row 569's repair): the daemon started right after the kill exited without a message. 132 more runs with the repair and 132 without it passed; cause unknown.
+
+`process::group::idle_io_uses_only_registered_path_and_falls_back_when_refused` (`squeal-hosts`) failed once on x64 in beta.44's CI: a parallel test's fork held the just written script open, so Linux refused to run it. A fault of the test, repaired in beta.46.
 
 Beta.43's code, 2026-12-24, two CI runs, the second with `--no-fail-fast`: x64 failed `status_wait::pace::a_result_in_the_last_second_settles_the_wait` once and then passed everything; arm64 passed everything and then failed `status_at::live::regressions::cap_wait_times_out_cleanly_during_concurrent_retirement_overlap` (`regressions.rs:339`) once.
 
@@ -5548,6 +5557,8 @@ Done when: files left out by a setting do not stop the others, status says which
 
 Built by @6524.25 as `0ab6985220` on beta.43, to be put on beta.45: the runner now also says why it left a file out, by the setting or because it is a typecheck file; a list is refused only while it lacks a file that no reason explains. Typecheck files had the same fault. `squeal status <excluded file>` says, as the stable does, that Squeal does not run it.
 
+On beta.47 it is `8e69aceed2` (the same patch as `4cbe289550`), built as beta.49. Suites of engine, scheduler, store, daemon and hooks pass; `store_and_engine` and `status_wait` on Node 26 and 22.
+
 ## 584. A pass is not told while other tests still run
 
 Beta.40's used-store check, 2026-12-24 (`86b3071334`): the edited test failed and that was told; its fix was saved as a pass 28 s after the edit, and 30 tool hooks in the next 145 s did not tell it. Ten were cut at 1.8 s, twenty answered in time and were empty. The session's view in the store stayed `fail`. Three to five runs of the rest of that edit were open at any moment, in beta.37 one or two; there the pass was told on the fourth hook. Beta.40 is not published for this reason, and betas 38 and 39 are checked alone.
@@ -5560,6 +5571,22 @@ Second half reproduced (@6524.28), worktree A: a store with 45,627 recorded chec
 
 Both halves have one cause: a message about one test needs a proof of the whole worktree. Repair by @6524.27: the proof covers what the message says.
 
+Second half repaired in `f1193b6d16` (@6524.27), planned for beta.48: the last look asks for the policy, the revision, the engine and the files that the message names; a file that moved is left out and stays news for the next hook. With 45,627 checks and 24 runs that end during the read, 24 of 24 hooks told the fix (before 0 of 24), median 614 to 856 ms in the three forced cases. The first half (the first part of a listing stands) is built on `2336ae995f`, which has the changes of betas 38 to 41 on top.
+
 Done when: the cause is proven by a focused test, a fix is told within a few tool calls while many short runs end, no pass is told that is not current, and the used-store check passes.
 
 The whole used-store check of `86b3071334`, 2026-12-24, FAIL: the pass in worktree A never told; two files without a saved result (`test-task-env.test.ts`, row 570, and once `project-migration/engine.test.ts`); in worktree B only the first part was listed when the check looked, as this change means it. Results: first failures 123.5, 32.0 and 18.5 s, fixes 28.2, 3.9 and 27.2 s (beta.37: 275.0, 82.4 and 75.1; 36.1, 18.7 and 19.9; stable in this check 62.9 and 102.7, 10.9 and 19.4). Told 28.6, 3.0 and 36.5 s after the failures and never, 90.7 and 24.8 s after the fixes (stable 11.6 to 13.5). Tool hooks 0.61 s with no run and 1.59 s beside one, 17 of 86 cut (beta.37 0.84 and 1.15 s, 9 of 59). So the results come much sooner and the messages later: betas 38 to 41 wait for this repair, and rows 580, 542, 578, 579 and 582 go out before them, on beta.37.
+
+## 585. A test that changes its own input waits longer each time
+
+Row 582 ended such a test after 3 or 10 refused runs. Its two review rounds found four real edits that were never run, each made during the run that was the last one. Any rule that ends a test for good has that hole, so 582 is dropped and this row never ends a test.
+
+Done when: after three refused runs in a row the next run waits 30 s, then twice as long each time, at most 10 minutes; a known edit (an input while no run is open, known code or configuration at any time) runs at once, and so do `squeal retry` and `squeal run`; an edit that cannot be told apart runs after the pause at the latest; status names the file, the input and the next run, and `status --wait` ends with that. The probes of 582's reviews pass as "late, never lost".
+
+Contract, 2026-12-24: a request that names the test (`status --wait <file>`, `squeal run <file>`, `squeal retry`) runs a resting file at once. A manual group or a commit group does not start by itself after the rest; status then says to ask again and promises no time.
+
+## 586. `status --at` can refuse a lock file that is just being closed
+
+`squeal status --at <commit> --run` can end with exit 3 and "unsafe store path .../checkouts.lock-journal" while another Squeal process closes the same lock file. In the tests of `status_at::live`: 1 of 4 group runs with row 583, 2 of 4 on `683757161c`. Beta.6 has it too. By the message, not traced: the journal vanishes between two looks.
+
+Done when: the cause is traced, a test forces the moment, a journal that vanished is not an error, and a symlink or a foreign owner is still refused.

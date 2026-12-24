@@ -3,9 +3,30 @@ use super::*;
 use squeal_json::{Value, array, object, to_string};
 use squeal_store::repos::TestFileRef;
 
+// beta.37 keeps these settings inline in live_with; later bases name them.
+fn runner_settings(s: &mut crate::socket::Settings) {
+    s.node = std::env::var_os("SQUEAL_NODE").unwrap().into();
+    s.bundle = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../plugins/claude-code/dist/cli/squeal.mjs"
+    )
+    .into();
+    s.env.insert(
+        "PATH".into(),
+        squeal_worktree::path_first(&s.node, None).unwrap(),
+    );
+    fs::create_dir(s.root.join("node_modules")).unwrap();
+}
+
+// Seeding the large store takes longer on the pre-optimization bases.
+// This does not change BUDGET, the 1.8 s limit of every measured hook.
+fn wait(done: impl FnMut() -> bool) {
+    crate::poll::until(Instant::now() + Duration::from_secs(120), 20, done);
+}
+
 fn remote_pair() -> Pair {
     let mut f = Fixture::new();
-    runnable(&mut f.settings);
+    runner_settings(&mut f.settings);
     let root = f.settings.root.clone();
     let home = f.settings.home.clone();
     let cfg = object! {"checks"=>array![object!{"name"=>"suite","runner"=>"nodeTest","at"=>"edit"}],"nodeTest"=>array![object!{"name"=>"app","include"=>array!["**/*.test.mjs"]}],"runner"=>object!{"tierSize"=>1,"backlogTierSize"=>1},"baseline"=>object!{"onStart"=>"lookup-only"},"coverage"=>object!{"enabled"=>false},"complexity"=>object!{"enabled"=>false},"lint"=>object!{"enabled"=>false}};
