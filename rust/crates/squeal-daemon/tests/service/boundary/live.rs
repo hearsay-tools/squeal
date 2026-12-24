@@ -282,6 +282,8 @@ mod counts;
 mod part;
 #[path = "start_many.rs"]
 mod start_many;
+#[path = "first_pass.rs"]
+mod first_pass;
 #[path = "told.rs"]
 mod told;
 

@@ -287,7 +287,7 @@ impl Bed {
                 self.touched.insert(root, Some(BTreeSet::new()));
             }
             cache::FETCHED.take();
-            let digest = cache::digest(tx, &pin, false, None)?;
+            let digest = cache::digest(tx, &guard(&pin))?;
             let warm = read(tx, &pin, 5, None)?;
             let fetched = cache::FETCHED.take();
             let (_, cold) = cache::scan(tx, &pin, None)?;
@@ -371,4 +371,17 @@ fn an_image_reads_as_the_store_after_any_commits() {
     // Every other file or so: many of these commits withdraw a whole worktree.
     assert!(total.0 * 3 < total.1 * 2, "{total:?}");
     assert!(kept > 100, "{kept}");
+}
+
+/// Of a whole read. Its digest is not known yet.
+fn guard(pin: &Pin) -> Guard {
+    Guard {
+        pin: pin.clone(),
+        digest: [0; 32],
+        marked: false,
+        files: None,
+        others: false,
+        epoch: Default::default(),
+        equal: Default::default(),
+    }
 }
