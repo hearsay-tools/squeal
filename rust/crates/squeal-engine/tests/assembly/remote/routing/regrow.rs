@@ -102,7 +102,15 @@ fn an_edit_during_a_listing_on_a_lane_goes_on_from_its_walks() {
 
 /// Run one file again. Return that run and the walks it asked for.
 fn rerun(t: &Scratch, between: impl FnOnce()) -> (WorktreeEngine, ResultBatch, usize) {
-    let mut e = listed(t, &[]);
+    rerun_with(t, &[], between)
+}
+
+fn rerun_with(
+    t: &Scratch,
+    more: &[(&str, Value)],
+    between: impl FnOnce(),
+) -> (WorktreeEngine, ResultBatch, usize) {
+    let mut e = listed(t, more);
     let one = e.status().files[0].file.clone();
     let before = walks(t);
     between();
@@ -231,4 +239,58 @@ fn an_edited_runner_config_or_lockfile_lists_everything() {
             fs::write(repo.join(name), "{ }").unwrap();
         });
     }
+}
+
+/// 032-559. A lane whose test files all list the folder `parts`.
+fn globbing(t: &Scratch) -> Vec<(&'static str, Value)> {
+    fs::create_dir(t.0.join("repo/parts")).unwrap();
+    t.write("parts/one.mjs", "");
+    t.write(".gitignore", "*.gen.mjs\n");
+    let all = (0..FILES).map(|n| format!("w{n}.test.mjs").into());
+    vec![("globs", Value::Array(all.collect()))]
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_walk_with_a_glob_is_not_asked_for_again() {
+    let t = Scratch::new("globs");
+    let mut peer = globbing(&t);
+    peer.push(("affected", array!["w3.test.mjs"]));
+    let walks = edit(&t, &peer);
+    assert!((4..=6).contains(&walks), "{walks}");
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_ignored_file_in_a_globbed_folder_asks_for_the_walks_that_list_it() {
+    let t = Scratch::new("ignored");
+    let mut peer = globbing(&t);
+    let some = array!["w1.test.mjs", "w2.test.mjs"];
+    peer[0].1 = some;
+    peer.push(("affected", array![]));
+    let mut e = listed(&t, &peer);
+    let before = walks(&t);
+    let old = e.status().files[1].key.clone();
+    t.write("parts/a.gen.mjs", "");
+    e.reconcile();
+    until(|| {
+        pump(&mut e, 0);
+        let s = e.status();
+        s.files[1].key != old && !s.running && s.files.iter().all(|f| f.current)
+    });
+    // One for the listing, then a proof and a next key for the run of each.
+    let walks = walks(&t) - before;
+    assert!((4..=6).contains(&walks), "{walks}");
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_finished_run_keeps_the_other_walks_with_a_glob() {
+    let t = Scratch::new("globrun");
+    let peer = globbing(&t);
+    let (e, batch, walks) = rerun_with(&t, &peer, || {});
+    assert_eq!(batch.files[0].decision, Decision::Accepted, "{batch:?}");
+    assert_eq!(walks, 2);
+    e.shutdown().unwrap();
 }

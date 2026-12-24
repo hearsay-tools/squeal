@@ -1,4 +1,4 @@
-//! 032-559. Test files that reach an `import.meta.glob`. What
+//! 032-559. A walk with an `import.meta.glob` is kept like any other. What
 //! the engine knows after each change must equal what a runner that starts on
 //! the same files now would say, and a test must run with the files on disk.
 use super::{discovery::busy::now, *};
@@ -196,6 +196,36 @@ fn pause(e: &mut WorktreeEngine) {
     });
 }
 
+/// The files whose walks one change and the runs after it asked for.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn only_the_walks_a_change_can_touch_are_asked_again() {
+    let t = project("asked");
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    let mut walks = Walks::new();
+    settle(&mut e, &mut walks);
+    let g = ["g0.test.mjs", "g1.test.mjs", "g2.test.mjs"];
+    let steps: [(&str, &str, &[&str]); 5] = [
+        ("g1.test.mjs", "//", &g[1..2]),
+        ("p0.test.mjs", "//", &["p0.test.mjs"]),
+        ("src/parts/one.mjs", "//", &g),
+        ("src/index.mjs", "//", &g),
+        ("src/parts/a.gen.mjs", "export default 3;", &g),
+    ];
+    for (path, more, reached) in steps {
+        calls(&t);
+        let file = t.0.join("repo").join(path);
+        let old = fs::read_to_string(&file).unwrap_or_default();
+        t.write(path, &(old + more));
+        e.reconcile();
+        settle(&mut e, &mut walks);
+        let mut asked = calls(&t);
+        asked.dedup();
+        assert_eq!(asked, reached, "{path}");
+    }
+    e.shutdown().unwrap();
+}
+
 /// An ignored file appears while the first listing, a listing after an edit
 /// or a run is open.
 #[test]
@@ -230,6 +260,48 @@ fn an_ignored_file_meanwhile() {
         assert!(seen(&t)[0].contains("a.gen"), "{name}");
         e.shutdown().unwrap();
     }
+}
+
+/// It may find what this engine was not told (`unnamed_after_a_pause`). One
+/// starts for the listing beside a long run (032-354).
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_new_listing_session_is_asked_for_every_walk_with_a_glob() {
+    let t = project("beside");
+    t.write(
+        "p2.test.mjs",
+        "import {it} from 'vitest';import {existsSync,writeFileSync} from 'node:fs';
+it('p',{timeout:60000},async()=>{if(!existsSync('../gate'))return;writeFileSync('../entered','');
+while(existsSync('../gate')) await new Promise(r=>setTimeout(r,10));});",
+    );
+    t.write("squeal.config.json", r#"{"coverage":{"enabled":false}}"#);
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    until(|| {
+        pump(&mut e, now());
+        e.control().ready
+    });
+    let host = e.status().hosts[0];
+    fs::write(t.0.join("gate"), "").unwrap();
+    let files: Vec<_> = e.status().files.into_iter().map(|f| f.file).collect();
+    e.request_backlog(&files).unwrap();
+    until(|| {
+        pump(&mut e, now());
+        t.0.join("entered").exists()
+    });
+    calls(&t);
+    t.write("n.mjs", "//");
+    e.reconcile();
+    until(|| {
+        pump(&mut e, now());
+        e.control().ready
+    });
+    assert_ne!(e.status().hosts[0], host);
+    let mut asked = calls(&t);
+    asked.dedup();
+    let read = ["g0", "g1", "g2", "p0", "p1"].map(|n| format!("{n}.test.mjs"));
+    assert_eq!(asked, read);
+    fs::remove_file(t.0.join("gate")).unwrap();
+    e.shutdown().unwrap();
 }
 
 /// Walks are never stored. A restart brings back the folders the globs list.

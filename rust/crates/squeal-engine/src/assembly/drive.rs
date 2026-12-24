@@ -159,6 +159,7 @@ impl WorktreeEngine {
             !self.changed.is_empty() || !self.invalidations.is_empty() || !self.affected.is_empty();
         let alone = self.flights.len() == 1 && self.config.hosts.len() == 1;
         let mut busy = false;
+        let mut replaced = vec![];
         for f in self.flights.iter_mut().filter(|f| f.active()) {
             let vitest = matches!(
                 self.config.hosts[f.part],
@@ -189,7 +190,8 @@ impl WorktreeEngine {
             }
             // A local Vitest pass that can run for minutes keeps the session
             // it has, through result ack, and the listing gets another
-            // (032-354). Its walks are the files', whichever session read them.
+            // (032-354). Its walks are the files', whichever session read them,
+            // but for the ones with a glob (`replace_listing`).
             if let (true, Host::Js(fast)) = (vitest, &self.hosts[f.part]) {
                 if f.cutting() || alone && !edited && !f.paired_batch {
                     busy = true;
@@ -202,8 +204,12 @@ impl WorktreeEngine {
                     let listing = self.config.vitest_instance(&self.reg, f.part, fast)?;
                     f.owned = Some(std::mem::replace(&mut self.hosts[f.part], listing));
                     f.detached = true;
+                    replaced.push(f.part);
                 }
             }
+        }
+        for part in replaced {
+            self.replace_listing(part);
         }
         if busy {
             return Ok(wake);

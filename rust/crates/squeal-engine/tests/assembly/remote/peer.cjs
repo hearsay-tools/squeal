@@ -99,6 +99,9 @@ function closure(testFile, reply) {
   const reached = [...direct, ...importsOf(config.through, testFile.path)];
   const walk = { testFile, paths: [testFile.path, ...(config.closure ?? []), ...reached] };
   if (config.imports) walk.imports = [];
+  // 032-559: these test files expand a glob over the folder `parts`.
+  if (config.globs?.includes(testFile.path))
+    walk.globs = [{ path: testFile.path, directories: ["parts"], recursive: ["parts"] }];
   if (config.imports && direct.length) {
     const bytes = fs.readFileSync(`repo/${testFile.path}`);
     const sha1 = require("node:crypto").createHash("sha1").update(bytes).digest("hex");

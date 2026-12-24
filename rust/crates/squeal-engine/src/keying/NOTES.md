@@ -153,6 +153,17 @@ for, and another environment drops the walks. So do an edit that is not
 `incremental`, a lost host, other settings and, after a pause, other installed
 packages. While every file has its walk, `Part::affected` answers for the
 runner, which after a pause would have to read the whole repository first.
+A walk with an `import.meta.glob` is kept too (032-559). It names the files the
+glob found, so an edit is judged like any other. What comes or goes in a
+listed folder without a file edit, such as an ignored file, moves only the
+listing. The runner does not expand the glob again for that, so `observe` names
+the modules that list the folder as edited: the runner reads them again and
+their walks go. An added file needs no such help. The adapter then looks at
+every glob, and every walk goes. These walks stay with the session that gave
+them: a pause and a second listing session drop them. Known gap: a recursive
+glob reaches a folder that no file of the worktree names, for example an
+ignored one without a match. No listing covers it, so a live session misses
+the first match there until it ends.
 A file saved while it is keyed (`raced`) is taken as an edit by the next pass;
 only a mismatch that this pass cannot explain restarts the hosts.
 

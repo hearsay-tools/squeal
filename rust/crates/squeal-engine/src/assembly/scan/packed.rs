@@ -75,7 +75,7 @@ pub(super) struct Packed {
 
 impl Packed {
     /// Takes the walks one by one, so both forms never exist in full. A walk
-    /// with globs is not kept in the first place (`Part::keep`).
+    /// with globs does not outlive its session (`Part::forget_globs`).
     pub(super) fn new(walks: impl Iterator<Item = Closure>) -> Self {
         let mut names = Table::default();
         let mut modules = Table::default();
