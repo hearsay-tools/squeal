@@ -337,10 +337,13 @@ impl Driver {
                 let flight_withdrawals = (matches!(call.command, Command::Fresh { .. })
                     && (c.running || compare_remote))
                     .then(|| view.withdrawals());
-                // A second explicit run needs a compact refresh before it
-                // can join. Do not force rediscovery behind its own flight.
-                let join = matches!(&call.command, Command::Checkpoint(q) if q.wait && q.refresh)
-                    || (self.checkpoint.busy() && matches!(call.command, Command::Refresh(false)));
+                // A question beside a run compares the published keys with the
+                // disk. A new listing would prove no more, and the results of
+                // the run would wait behind it (032-600).
+                let join = match &call.command {
+                    Command::Checkpoint(q) => q.wait && q.refresh,
+                    command => matches!(command, Command::Refresh(false)),
+                };
                 let routed_status = matches!(call.command, Command::Refresh(false))
                     && !c.quiet
                     && !c.conflict
