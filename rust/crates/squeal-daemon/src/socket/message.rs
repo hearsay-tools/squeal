@@ -89,6 +89,7 @@ const INTEND: u8 = 16;
 const BIND: u8 = 17;
 const HISTORY_HOOK: u8 = 18;
 const PINNED_OPEN: u8 = 19;
+pub(super) const ABANDON: u8 = 20;
 
 /// 032-384: the JS shapes are Pi and OpenCode only. Shell harnesses keep
 /// tags 11 and 12.
@@ -266,6 +267,7 @@ impl Request {
             ),
             Self::Stats => (STATS, Value::Null),
             Self::Shutdown => (SHUTDOWN, Value::Null),
+            Self::Abandon => (ABANDON, Value::Null),
         };
         let body = array![1, VERSION, clone, token, expires, params];
         // One schema on both sides. Reject bad local inputs before connecting.
@@ -296,6 +298,7 @@ impl Request {
         let request = match (tag, params) {
             (STATS, Value::Null) => Self::Stats,
             (SHUTDOWN, Value::Null) => Self::Shutdown,
+            (ABANDON, Value::Null) => Self::Abandon,
             _ => match (tag, args(params)?) {
                 (REGISTER | HOOK_OPEN | NATIVE | INTEND | BIND, fields) => {
                     settings::request(tag, fields, private)?

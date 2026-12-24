@@ -166,7 +166,7 @@ impl Desk {
         jobs.retain(|(_, job)| !job.is_finished());
         let (lane, slots) = match peer.data[4] {
             message::STATUS => (1, 4),
-            message::SHUTDOWN => (2, 1),
+            message::SHUTDOWN | message::ABANDON => (2, 1),
             message::STATS | message::FILES => (3, 4),
             _ => (0, 8),
         };
@@ -203,12 +203,17 @@ impl Desk {
             self.scratch.validate_root(root)?;
         }
         check(end)?;
-        // Only a validation intent (032 D16) and a stop are answered outside
-        // Ready.
+        // Only a validation intent (032 D16) and the end of a start are
+        // answered outside Ready.
         let reply = if let super::Request::Intend { settings, hook } = request {
             self.intake.admit(settings, hook, Instant::now())
-        } else if tag == message::SHUTDOWN && self.intake.abandon() {
-            Ok(squeal_json::object! {"drained" => true})
+        } else if tag == message::ABANDON {
+            // Never the service's: what serves has worktrees of its own.
+            if self.intake.abandon() {
+                Ok(squeal_json::object! {"drained" => true})
+            } else {
+                Err(Refusal::Conflict)
+            }
         } else if Lifecycle::load(&self.state) != Lifecycle::Ready {
             Err(Refusal::Unavailable)
         } else {
