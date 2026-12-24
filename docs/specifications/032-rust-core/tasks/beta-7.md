@@ -5948,8 +5948,14 @@ Measured, 2026-12-24 (@6524.35; one worktree, real `node_modules`, pnpm 12.15.0 
 
 So users of registry packages are not affected, and the fault is not row 603's. The linked folder is a second fault: nothing looks outside the worktree there.
 
+Built (@6524.35, `807ca1a85e..91fca4173b`, about 360 product lines). For packages that came from a folder the installed files are read and their hash goes into the key of every test that uses them. With it pnpm, pnpm's flat layout and `npm ci --install-links` show the failure after 1 s. Where pnpm links files hard, an edit in the source folder changes the installed file without an install; the failure then comes with the next full look, 28 s here. Cost: 1,000 files 19 ms once and 1 ms a look; 50,000 files 0.9 s and 0.1 s.
+
 ## 612. A tool hook says nothing while the engine is not ready
 
 Found by @6524.27, 2026-12-24, beside the measurements of row 607. After an edit of 400 files the engine answers a hook in 0.05 s, but with "not ready" (`Busy` or `Unavailable`), and an older rule lets such an answer silence the hook: failures and fixes wait for a later one, 3 to 11 s in the sandbox. Row 607 covers only an engine that does not answer in time. In the used-store trial of 2026-12-24 it was 3 of about 20 held hooks.
 
 Repair: such an answer is read like no answer. Recorded failures are told, passes only by the hook's own proof. Refusals that mean something else (a clone that is gone, another store version, a worktree being removed, a stop) keep their silence.
+
+## 613. A package linked to a folder outside the worktree
+
+`npm install` with `file:../folder` and `npm link` make a link to the folder. Nothing in the worktree changes when a file there changes, and the rule of spec 001 ("Installed dependencies") leaves entries outside the worktree out. The old pass stays, in the stable too (measured 2026-12-24, row 611). Row 603 follows a linked `node_modules`; whether its watch can carry this case is the first question.
