@@ -5290,7 +5290,7 @@ TypeScript, once each in beta.33's two CI runs, on code that differs from beta.3
 
 Rust, once each on 2026-12-24: `history::waiting::private_during_record` (`waiting.rs:182`, "hook already gone", beta.35, dev-first; seen before in an older candidate) and `registration::evidence::required_groups_request_lookup_misses_not_named_batches_or_unrelated_files` (`evidence.rs:216`, a second start, in the review of row 571; passed alone).
 
-Beta.38 and beta.39, 2026-12-24, once each: `fixture::start::expired_after_prepare_cannot_claim_an_active_registration` (`start.rs:330`: the hook was stopped at 1.85 s, before the step the test names; beta.38, floor-first); `test/cli/install-sh-rust.test.ts:938` (the TypeScript store's socket was not there in time) and `test/cli/status-at-now-daemon.test.ts:150` (a TypeScript daemon had no result yet), both on TypeScript that beta.39 does not change. `registration::faults::publication::a_hook_does_not_wait_for_a_dormant_lane` (`publication.rs:320`, beta.39, floor-first; an answer where none was expected) is being diagnosed.
+Beta.38 and beta.39, 2026-12-24, once each: `fixture::start::expired_after_prepare_cannot_claim_an_active_registration` (`start.rs:330`: the hook was stopped at 1.85 s, before the step the test names; beta.38, floor-first); `test/cli/install-sh-rust.test.ts:938` (the TypeScript store's socket was not there in time) and `test/cli/status-at-now-daemon.test.ts:150` (a TypeScript daemon had no result yet), both on TypeScript that beta.39 does not change. `registration::faults::publication::a_hook_does_not_wait_for_a_dormant_lane` (`publication.rs:320`, beta.39, floor-first; an answer where none was expected) is a fault of the test (@6524.28): `slow_listing` leaves `y.test.mjs` and the config uncommitted, so the lane is woken at the start, as it should be for a changed worktree, and a late caller gets the true listing. Beta.38 failed 1 of 400, beta.39 0 of 400; with a delay of 2 s both fail 3 of 3, and with the files committed both pass. To do: commit the files in the fixture.
 
 Done when: each named test waits for its event and passes 100 times beside other work.
 
@@ -5400,6 +5400,8 @@ Done when: the hook starts no output it cannot confirm in time, or the confirmat
 Built (@6524.27, `2e3ed6b8b4`): the cause was the write, not the vote's way to the daemon (median 3 ms). The write waited behind another worktree's store write, up to 1.3 s, and the daemon dropped the vote when the hook's 1.8 s ended. Now a vote that arrives in time gets 5 s for its write, and a hook with less than 200 ms left prints no news and leaves it to the next hook; Stop and tool refusals have no such reserve. Measured with 47,000 checks: 3 of 249 votes dropped before, 0 of 1,208 after.
 
 Left: a hook killed between print and vote is told again, and so is a write that waits more than 5 s. While a vote waits, the next hook of that session gets Busy and says nothing.
+
+Round 1 (2026-12-24, a Claude Opus reviewer after the other provider's filter stopped the first) FAIL on `5376078fc2`: while a vote waits behind a store write of about 4 s, the Stop of that session runs out of its time and says nothing, also about a failure that was never told; it comes with the next prompt. Before the change the Stop told it. One repair follows: a Stop withdraws a vote of its session that still waits.
 
 ## 570. Scratch files of a remote run
 
