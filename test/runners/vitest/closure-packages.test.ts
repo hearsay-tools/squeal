@@ -74,6 +74,39 @@ describe("closurePackages (001-109)", () => {
     ]);
   });
 
+  it("names a package that is a link to a folder outside the worktree (032-613)", () => {
+    const top = realpathSync(mkdtempSync(join(tmpdir(), "linked-folder-")));
+    onTestFinished(() => rmSync(top, { recursive: true, force: true }));
+    for (const dir of ["lib/node_modules", "lib/inner", "s", "w/node_modules/@s", "w/in"]) {
+      mkdirSync(join(top, dir), { recursive: true });
+    }
+    const root = join(top, "w");
+    const link = (target: string, name: string) =>
+      symlinkSync(target, join(root, "node_modules", name));
+    link("../../lib", "lib");
+    link(join(top, "lib/inner"), "inner");
+    link("../../../s", "@s/p");
+    link("../in", "in");
+    link("../../gone", "gone");
+    const seen = (...files: string[]) =>
+      closurePackages(
+        closure([join(root, "a.test.ts"), ...files.map((file) => join(top, file))], { root }),
+        new WorktreePaths(root),
+      ).imports;
+    expect(seen("lib/src/a.js", "s/index.js", "w/in/index.js", "other/index.js")).toEqual([
+      { from: "", name: "lib" },
+      { from: "", name: "@s/p" },
+    ]);
+    expect(seen("lib/inner/index.js")).toEqual([{ from: "", name: "inner" }]);
+    expect(seen("lib/node_modules/dep/index.js")).toEqual([
+      { from: "node_modules/lib", name: "dep" },
+    ]);
+    // An install replaces the link.
+    rmSync(join(root, "node_modules/lib"));
+    link("../../s", "lib");
+    expect(seen("lib/src/a.js")).toEqual([]);
+  });
+
   it("marks an import of a package's own package.json, which loads no code (N2)", () => {
     const packages = closurePackages(closure(["/w/node_modules/@types/node/package.json"]), paths);
     expect(packages.imports).toEqual([{ from: "", name: "@types/node", manifest: true }]);

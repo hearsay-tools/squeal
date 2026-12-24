@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { readdirSync, realpathSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { init, parse } from "es-module-lexer";
@@ -29,7 +29,8 @@ const UNNAMED = "module";
  * names from the project root (task 001-109). Entries outside the worktree
  * are left out: no install of this worktree holds them, so its keys could
  * not cover them either way. Vite names a file by its real path, so one behind
- * a `node_modules` that is a link is taken back to that link first (032-603).
+ * a `node_modules` that is a link, or behind a package that is one, is taken
+ * back to that link first (032-603, 032-613).
  */
 export function closurePackages(graph: ImportClosure, paths: WorktreePaths): RunnerPackages {
   const imports: PackageImport[] = [];
@@ -55,16 +56,17 @@ export function closurePackages(graph: ImportClosure, paths: WorktreePaths): Run
 
 /**
  * Turns the real path of a file outside the worktree into its path through the
- * `node_modules` link that led there: one beside or above `starts`. Other
- * paths stay as they are. The links are read when the first such file asks.
+ * link that led there: a `node_modules` beside or above `starts`, or a package
+ * in one. Other paths stay as they are. The links are read when the first such
+ * file asks.
  */
 function linkedModules(
   starts: Iterable<AbsolutePath>,
   paths: WorktreePaths,
 ): (file: AbsolutePath) => AbsolutePath {
-  let links: [real: string, link: string][] | undefined;
+  let links: Link[] | undefined;
   return (file) => {
-    if (!file.includes(`/${NODE_MODULES}`) || paths.toRelative(file) !== null) return file;
+    if (file === paths.root || paths.toRelative(file) !== null) return file;
     links ??= readLinks(starts, paths);
     for (const [real, link] of links) {
       if (file.startsWith(`${real}/`)) return link + file.slice(real.length);
@@ -73,22 +75,67 @@ function linkedModules(
   };
 }
 
-function readLinks(starts: Iterable<AbsolutePath>, paths: WorktreePaths): [string, string][] {
+type Link = readonly [real: string, link: string];
+
+/** The innermost folder first, as one linked folder can be in another. */
+function readLinks(starts: Iterable<AbsolutePath>, paths: WorktreePaths): Link[] {
   const dirs = new Set<string>([paths.root]);
   for (const start of starts) {
     if (!paths.isProjectFile(start)) continue;
     for (let dir: string = start; !dirs.has(dir); dir = dirname(dir)) dirs.add(dir);
   }
-  const links: [string, string][] = [];
+  const links: Link[] = [];
   for (const dir of dirs) {
-    const link = join(dir, "node_modules");
-    try {
-      if (lstatSync(link).isSymbolicLink()) links.push([realpathSync(link), link]);
-    } catch {
-      // No packages here, or a link to nothing.
-    }
+    const modules = join(dir, "node_modules");
+    const real = realPath(modules);
+    if (real === null) continue;
+    if (real !== modules) links.push([real, modules]);
+    const { packages, scopes } = linksIn(modules);
+    links.push(...packages, ...scopes.flatMap((scope) => linksIn(scope).packages));
   }
-  return links;
+  const outside = links.filter(([real]) => real !== paths.root && !paths.toRelative(real));
+  return outside.sort(([a], [b]) => b.length - a.length);
+}
+
+interface PackageLinks {
+  readonly packages: readonly Link[];
+  readonly scopes: readonly string[];
+}
+
+/**
+ * What {@link linksIn} read, by folder: every test file asks for the same few.
+ * An added, removed or replaced link moves the folder's change time.
+ */
+const known = new Map<string, PackageLinks & { readonly changed: bigint }>();
+const KNOWN_LIMIT = 1_000;
+
+/** The packages in one folder that are links, by their real paths, and the `@scope` folders. */
+function linksIn(dir: string): PackageLinks {
+  const changed = statSync(dir, { bigint: true }).ctimeNs;
+  const last = known.get(dir);
+  if (last?.changed === changed) return last;
+  const packages: Link[] = [];
+  const scopes: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory() && entry.name.startsWith("@")) scopes.push(path);
+    if (!entry.isSymbolicLink()) continue;
+    const real = realPath(path);
+    // pnpm links each package into its own store.
+    if (real !== null && !real.includes(`/${NODE_MODULES}.pnpm/`)) packages.push([real, path]);
+  }
+  if (known.size >= KNOWN_LIMIT) known.clear();
+  known.set(dir, { packages, scopes, changed });
+  return { packages, scopes };
+}
+
+/** `null` for a link to nothing, and where nothing is. */
+function realPath(path: string): string | null {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
 }
 
 /**
