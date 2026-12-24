@@ -14,7 +14,10 @@ import { cloneOf, cloneWith, git, untouched } from "./remote.js";
  * `FETCH_HEAD`.
  */
 
-describe("the shared results reader (018 D14)", () => {
+/** A hang limit: each case clones and pushes real repositories, over 5 s beside a CI shard's other files. */
+const SLOW = { timeout: 60_000 } as const;
+
+describe("the shared results reader (018 D14)", SLOW, () => {
   it("imports the nearest main commit's export and writes nothing to config, refs or FETCH_HEAD", async () => {
     const s = scratch();
     const ci = cloneWith(s, "ci", 3);
