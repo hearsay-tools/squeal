@@ -56,13 +56,28 @@ marker. Every get matches against the current invocation's allowlist and
 revalidates before returning. A stale digest grants nothing.
 
 Each operation reopens and checks the directory and its original identity.
-Lock the directory (250 ms contention budget), not the file replaced by
-rename. Reread before modifying one slot, preserving even siblings absent
-from this invocation's allowlist. Forgetting the parent removes the whole
-snapshot. No-follow, descriptor-relative operations, exclusive 0600 temp,
-file sync, atomic rename or unlink, directory sync. An interrupted writer
-can leave an unused random temp. Discard the fixture when finished. No
-service, stream, Git process or transaction waits under the lock. Separate
+A read takes no lock: a rename gives it the whole old snapshot or the whole
+new one, and it reads again when the file it opened has been replaced. A
+route that is already as it should be is neither locked for nor written.
+A change locks the directory, not the file replaced by rename, and rereads
+before modifying one slot, preserving even siblings absent from this
+invocation's allowlist. Forgetting the parent removes the whole snapshot.
+No-follow, descriptor-relative operations, exclusive 0600 temp.
+
+The disk is not waited for under the lock (032-540). The order of a change:
+write and sync the temp, lock, reread, rename (or unlink), unlock, sync the
+directory. The rename publishes only a synced file, so no route is ever torn.
+A power loss before the last sync can lose the newest route, as it could
+before: another hook may read it a moment sooner now, and a session that
+comes back stores its route again. When a sibling changed the snapshot since
+the first read, the temp is written again under the lock, so that the change
+ends. An interrupted writer can leave an unused random temp.
+
+A change waits for its turn until the moment given with `until`; without one,
+250 ms. The shipping hook gives its own deadline less the 150 ms it keeps for
+its answer, and never more than the 2 s it looks for a daemon. The private
+`squeal_dev` hook gives none. No daemon takes this lock. No service, stream,
+Git process or transaction waits under it. Separate
 operations are not one transaction. Follow the [scratch trust boundary](../scratch/NOTES.md):
 trusted owner and ancestors, local filesystem with flock, no hostile
 concurrent layout changes, mounts or inode recycling. Not a real-time
