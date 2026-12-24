@@ -14,6 +14,7 @@ pub(in crate::keying) fn build(
     let mut next = Memo::default();
     let (mut known, mut graphs) = (std::mem::take(&mut memo.graphs), Graphs::default());
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
+    index.observe_git(listing.root());
     let mut checked = BTreeSet::new();
     let mut unproved = names.marks();
     for (name, mut project_plan) in plan.projects {

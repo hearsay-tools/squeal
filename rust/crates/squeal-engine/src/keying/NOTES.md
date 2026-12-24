@@ -58,7 +58,11 @@ lives here. `tests/keying/fixture.rs` is the synchronous driver.
    replies through as new observations. Host requests can race a pass: discard
    stale replies even if the resulting digest would be equal.
 5. At completion reconcile **in full**, process impact and ack, and rekey,
-   including policy, environment and install. Pass `index.current(&ledger,
+   including policy, environment and install. When the pass found no change
+   and the index is still the last one made, `Index::stands` may take the
+   place of that second rekey (032-559). It reads again what `build` reads
+   beside the ledger, and says no when in doubt. A new disk read in `build`
+   needs its comparison there. Pass `index.current(&ledger,
    file)` to `Outcomes::finish` only when no intervening barrier applies;
    otherwise `None`. Never project a lost or unsupported observation as a
    pass. `tests/keying/accept.rs` exercises the listing bridge. Use
