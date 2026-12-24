@@ -55,6 +55,7 @@ fn a_pool_thread_that_panics_at_every_start_never_ends_the_daemon() {
 }
 
 #[test]
+#[ignore = "requires paired Node executables"]
 fn a_test_registration_never_uses_this_computers_own_pool() {
     let host = Host::new(2);
     let mut a = host.clone(&[]);
