@@ -53,6 +53,7 @@ import {
 import { closeEmptied } from "./empty-closed.js";
 import { environmentGraph, projectEnvironment } from "./environment.js";
 import { exclusion } from "./exclude.js";
+import { FailedImports } from "./failed-imports.js";
 import { Gate, type Hold } from "./gate.js";
 import { moduleGlobs } from "./glob-listing.js";
 import { fileImports, importClosure, missingCandidates } from "./graph.js";
@@ -159,6 +160,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   readonly #note: (text: string) => void;
   readonly #optimizer: (projects: readonly string[]) => void;
   readonly #observer: VitestObserver;
+  readonly #failedImports: FailedImports;
   readonly #childEnv: Readonly<Record<string, string>>;
   readonly #exclude: () => readonly string[];
   readonly #excludeFiles: () => readonly string[];
@@ -233,6 +235,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     this.#hints = hints;
     this.#note = note;
     this.#observer = new VitestObserver(paths, observe);
+    this.#failedImports = new FailedImports(paths);
   }
 
   /** Spec 001 D4: `createVitest('test', { root, watch: false, ... })`, then `standalone()`. */
@@ -716,6 +719,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
         const started = performance.now();
         this.#collector = collector;
         this.#running = true;
+        this.#failedImports.attach(vitest);
         try {
           let execution = await execute(
             vitest,
@@ -781,7 +785,10 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
               relativize: (text) => this.paths.relativizeText(text),
             },
           );
-          const observed = this.#observer.take(built.completedFiles);
+          const observed = this.#observer.take(
+            built.completedFiles,
+            this.#failedImports.take(built.completedFiles),
+          );
           // A warm-up's reads are what the recorder saw, ignored paths too, of every completed
           // file (tasks 001-307, 001-312).
           const reads =

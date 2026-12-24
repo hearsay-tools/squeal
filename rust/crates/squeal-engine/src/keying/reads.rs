@@ -53,6 +53,9 @@ struct Fact {
 }
 /// The TypeScript name of a key's refused observed reads.
 const REFUSED_OBSERVED: &str = "squeal-refused-observed/1";
+/// The hash of a directory where an input names a file. No key had it before:
+/// a test that found nothing there kept its pass when one appeared (032-609).
+const DIRECTORY: &str = "squeal-directory";
 /// A segment that no path encodes to. It keys a test apart from every saved
 /// result: their trees were listed whole.
 fn partial() -> String {
@@ -105,7 +108,16 @@ impl Inputs<'_> {
         if self.unlisted(p) {
             return Ok(Some(ABSENT_LISTING.into()));
         }
-        self.hash(p)
+        let hash = self.hash(p)?;
+        Ok(hash.or_else(|| self.stands(p).then(|| DIRECTORY.into())))
+    }
+    fn stands(&self, p: &str) -> bool {
+        !p.ends_with('/')
+            && self
+                .ledger
+                .paths()
+                .lookup(p.as_bytes())
+                .is_some_and(|id| self.listing.stands(id))
     }
     fn fact(&self, name: Name) -> io::Result<&Fact> {
         self.facts.get(name, || {
@@ -128,6 +140,7 @@ impl Inputs<'_> {
         }
         match self.hash(name) {
             Ok(Some(h)) => ViewRead::Hash(h),
+            Ok(None) if self.stands(name) => ViewRead::Unknown,
             Ok(None) => ViewRead::Absent,
             Err(_) => ViewRead::Unknown,
         }

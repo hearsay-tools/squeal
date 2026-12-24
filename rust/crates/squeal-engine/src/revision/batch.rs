@@ -19,6 +19,8 @@ pub struct Candidate {
     pub path: PathId,
     pub ignored: bool,
     pub(super) kind: Kind,
+    /// A directory came to the place of an absent file, or left it.
+    pub(super) turned: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -35,6 +37,7 @@ impl Candidate {
             path,
             ignored: false,
             kind: Kind::File,
+            turned: false,
         }
     }
 
@@ -56,6 +59,9 @@ impl Candidate {
 
     pub fn ignored(self, ignored: bool) -> Self {
         Self { ignored, ..self }
+    }
+    pub(crate) fn turned(self, turned: bool) -> Self {
+        Self { turned, ..self }
     }
 }
 
