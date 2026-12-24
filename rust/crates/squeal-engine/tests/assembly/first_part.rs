@@ -310,6 +310,34 @@ fn a_first_part_that_has_run_stands_until_a_file_of_it_moves() {
     }
 }
 
+/// A file that the settings leave out on purpose is no gap in the listing
+/// (032-583), so the first part stands beside it too.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_first_part_stands_where_the_settings_leave_a_file_out() {
+    let t = Scratch::new("left-out");
+    scratch::project(&t, "", &[], &[], "");
+    for n in 0..5 {
+        t.write(&test(n), "import {it} from 'vitest';it('x',()=>{});");
+    }
+    t.write(
+        "squeal.config.json",
+        r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"vitest":{"exclude":["t04.test.mjs"]}}"#,
+    );
+    let mut e = restart(&t, Seed::default());
+    begun(&mut e);
+    edit(&t, &mut e, &test(1));
+    let mut log = Log::default();
+    log.until(&mut e, |log, e| !log.runs.is_empty() && e.control().part);
+    assert_eq!(log.runs, [[test(1)]]);
+    assert!(e.confirm_inputs(1000).unwrap());
+    log.rest(&mut e);
+    assert_eq!(log.first_parts(), [[test(1)]]);
+    assert_eq!(e.status().files.len(), 5);
+    assert_eq!(e.status_view().omitted(), Some(1));
+    e.shutdown().unwrap();
+}
+
 /// Not only its result: the row itself must go with the whole listing.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
