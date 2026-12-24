@@ -5540,6 +5540,8 @@ Step 1 (@6524.27, 2026-12-24, `28851a6242`): with 46,949 checks on a test machin
 
 Next steps, each alone: (a) one look at the disk instead of two, about 70 ms; (b) keep the read also over another worktree's writes; (c) a cheaper look, 55 ms for 4,949 files. To measure: the daemon drops its kept reads 30 s after the last write, and agents often think longer than that.
 
+Measured in full and decided, 2026-12-24 (@6524.27, generated store with 46,949 checks, on `e4118b7703`; median and slowest tenth of one tool hook in ms): nothing changed 187 and 222 (stable 119 and 142); first hook after 5 minutes about 1,250 (121); full test run here 161 and 514 (410 and 1,059); an edit every 5 s 328 and 372 (80 and 116); an edit every 0.7 s 1,179 and 1,457 (110 and 328). A hook reads and compares all checks whenever its kept picture is gone: after most commits here, after 30 s without a write, and after the engine's full check. Stable keeps no picture; it reads by index only the checks it could tell. A throwaway version that does the same took 18 to 29 ms at the median. Decision, coordinator: build that, silent path and limited read in one beta, up to about 600 lines; the unshipped step `faf7dd0a6f` is dropped. First the question what else finds an edit that the file watch missed, once a silent hook does not look at the disk.
+
 ## 578. `run --all` is refused by a daemon that is not available
 
 The test `settings_that_no_longer_load_end_an_older_clean_checkpoint` ended with "daemon refused the request (Unavailable)" in 7 of 37 runs on the base and 6 of 36 with row 575 (@6524.26). The likely cause is a run that meets a daemon that is still stopping; it is not proven.
@@ -5684,6 +5686,8 @@ Corrected, coordinator, 2026-12-24 15:10 Warsaw: that decision was not the coord
 
 Decided by the human, 2026-12-24 15:50 Warsaw, on the card "Old results": "Drop them once". Built as `a7da886b55` on `cez/60735288-next-60`: `RECORDER_VERSION` 8, `NODE_TEST_ADAPTER_VERSION` 13 and the version that the Rust CI recorder writes (`squeal-ci`, `record/raw/project.rs`). Every Vitest, Jest and node:test result that an older version saved runs once more. No other change was waiting for such a drop. It goes out alone as beta.60, with the test repairs of row 558.
 
+First candidate `70b9219316`: the review found two ways in which an old wrong pass from CI stays. (1) With `observe.runtimeInputs` off the key holds no recorder version, while `squeal ci record` still watches the calls: `VITEST_ADAPTER_VERSION` goes to 4 as well (`9305c19089`). (2) `squeal ci select` and `ci export --carry` never looked at the version a result was saved under: the project now runs in full (`46145834e0`, by @6524.35). Only the Rust selector changes; stable's keeps the fault. Accepted, coordinator: before any start of the new version `squeal status` still shows the last stored results; the notes say to run `squeal start` first. A node:test part that an older Squeal recorded and this one exports at the same commit names no version; no usual CI setup mixes the two.
+
 Accepted limit, coordinator, 2026-12-24: the promise that the test gets settles one microtask later than Node's own. The reviewer (@6524.32) showed a visible case: a call that its own argument check rejects, raced against a promise that is already settled, loses under Squeal and wins without it. A test must pass wrong arguments and depend on a single microtask to see it. A changed `Promise[Symbol.species]` during the call also gives another class. Both stay as notes; a changed outcome for a call that does real file work would block.
 
 ## 591. The daemon keeps working when there is nothing to do
@@ -5708,3 +5712,6 @@ Found while repairing row 540, 2026-12-24. When two agent sessions start in one 
 
 Measured by @6524.26, 2026-12-24: the refused session is registered and told at its next tool call, but a failure that appeared in between comes only as a count. Reading and submitting again is enough for the registration. A third cause stays: a hook that meets another session's registration, which takes a few milliseconds, is refused at once ("hook unavailable"), and an older session's tool hook loses its message for that call too. It will wait for its turn until its own deadline. Three commits.
 
+## 594. No result is saved while edits come faster than one a second
+
+Found by @6524.27 while measuring row 577, 2026-12-24, on beta.58: with an edit every 0.7 s in one worktree, no result was saved in about 65 s, in every run; stable saved about 6,000 in the same state. With an edit every 5 s both saved 684. The cause is not known. A person does not edit that fast; a tool that rewrites many files one by one can.
