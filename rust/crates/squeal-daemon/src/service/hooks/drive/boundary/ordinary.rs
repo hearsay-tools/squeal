@@ -178,6 +178,7 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
     let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     let generation = c.generation().clone();
     if prepared.vote {
+        time_to_vote(ctx)?;
         lease.offer(ctx, prepared.bundle, |report| {
             response(generation, Some(report), answer, prepared.pi)
         })
