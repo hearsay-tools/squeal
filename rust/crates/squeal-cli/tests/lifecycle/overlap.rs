@@ -46,11 +46,17 @@ fn stop_meets(r: &Repo, args: &[&str], between: impl FnOnce(Connection)) -> (Out
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    // Who holds the lock, then the stop itself.
-    old.answers(STATS, &active(r, &old, "1"));
-    old.answers(STATS, &active(r, &old, "1"));
-    let (mut stream, tag) = old.asked();
-    assert_eq!(tag, UNREGISTER);
+    // Who holds the lock, again when one read of its holders missed the owner, then the stop
+    // itself.
+    let row = active(r, &old, "1");
+    let mut stream = loop {
+        let (mut stream, tag) = old.asked();
+        if tag == UNREGISTER {
+            break stream;
+        }
+        assert_eq!(tag, STATS);
+        send(&mut stream, &format!(r#"[1,"{}",true,{row}]"#, old.token));
+    };
     old.leaves();
     between(lock);
     let began = Instant::now();
