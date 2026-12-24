@@ -5637,4 +5637,6 @@ Decision, coordinator, 2026-12-24: on hold. In the release check's repository on
 
 Found by @6524.25 on 2026-12-24 while looking for the origin of leftover test processes. After the whole clone is deleted, stable 0.1.812 ends within 10 s; the native daemon stays (32 of them lived up to 30 minutes on one host, with 3 to 4 inotify instances each). A new clone at the same path then does not work: `squeal start` says "alive", `status` says "store schema 0 is older than supported 1", exit 3. All betas have it.
 
+Measured by the same worker in a sandbox: 0.1.812 looks every 5 s for the root and the store file's device and inode. With nothing at the path the native daemon still ran after 8 minutes, with one inotify instance and about 3% of a CPU. With a new clone at the path it ended 58 and 68 s after the deletion; `squeal stop` and `squeal start` help at once.
+
 Done when: a daemon whose clone is gone or replaced ends by itself within about 10 s, releases its watchers, waiters and lease, and writes and deletes nothing in the new clone; `start`, a hook, `status` and `run` in the new clone get a working daemon without the user's help, also within those 10 s; a clone that is only briefly unreadable, an update, a rollback, `remove` and `git worktree remove` of a linked tree end nothing; an idle daemon costs no more CPU than before.
