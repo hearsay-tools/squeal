@@ -281,7 +281,9 @@ impl WorktreeEngine {
                 }
                 let mut edits_of = key.inputs.iter().filter(|p| self.changed.contains(p));
                 let edited = edits_of.clone().next().is_some();
-                work.edited = edits_of.any(|&p| self.keying.is_code(&self.ledger, &file, key, p));
+                let index = next.index.as_ref().unwrap();
+                let is_code = |&p: &PathId| self.keying.is_code(&self.ledger, &file, index, p);
+                work.edited = edits_of.any(is_code);
                 if baseline && !warm && !edited && !owed {
                     continue;
                 }

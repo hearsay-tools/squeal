@@ -176,3 +176,58 @@ fn a_long_test_that_changes_its_own_input_rests_too() {
         e.shutdown().unwrap();
     }
 }
+
+/// An agent that edits one source file again and again, so that every run of
+/// its test is refused. Each of these edits is known, whatever the runner says
+/// about the files that a test loaded.
+fn edited_during_every_run(t: &Scratch, source: &str, text: impl Fn(u32) -> String) {
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    // The first run can only learn what the test loads.
+    if result(&mut e, 0).files[0].decision != Decision::Accepted {
+        assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
+    }
+    fs::write(t.0.join("gate"), "").unwrap();
+    t.write(source, &text(0));
+    e.reconcile();
+    for n in 1..=6 {
+        let _ = fs::remove_file(t.0.join("entered"));
+        // No time passes, so only an edit's own run can start.
+        until(|| {
+            assert!(pump(&mut e, 0).is_none());
+            t.0.join("entered").exists()
+        });
+        t.write(source, &text(n));
+        fs::remove_file(t.0.join("gate")).unwrap();
+        let rested = refused(&mut e, 0);
+        assert!(!rested, "{source}: rests after edit {n}");
+        fs::write(t.0.join("gate"), "").unwrap();
+    }
+    fs::remove_file(t.0.join("gate")).unwrap();
+    assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn edits_of_one_source_file_during_every_run_never_make_it_rest() {
+    let t = Scratch::new("agent");
+    let body = "if((await import('./n.mjs')).default<0)throw 1;await pause();";
+    super::scratch::project(&t, "", &["data/one"], &[], body);
+    t.write("n.mjs", "export default 100;");
+    edited_during_every_run(&t, "n.mjs", |n| format!("export default {n};"));
+
+    let t = Scratch::new("agent-node");
+    t.write("squeal.config.json", r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+    let wait = "fs.writeFileSync('../entered','');while(fs.existsSync('../gate'))await new Promise(r=>setTimeout(r,10));";
+    // One that the imports of the test name, and one that only the run shows.
+    t.write("a.test.mjs", &format!("import test from 'node:test';import fs from 'node:fs';import {{createRequire}} from 'node:module';\
+const name='./n.cjs';test('works',async()=>{{createRequire(import.meta.url)(name);{wait}}});"));
+    t.write("n.cjs", "module.exports=100;");
+    edited_during_every_run(&t, "n.cjs", |n| format!("module.exports={n};"));
+
+    let t = Scratch::new("agent-python");
+    super::python::python(&t);
+    t.write("test_sample.py", "import helper, os, time\n\ndef test_sample():\n    open('../entered', 'w').close()\n    while os.path.exists('../gate'):\n        time.sleep(0.01)\n");
+    t.write("helper.py", "n = 100\n");
+    edited_during_every_run(&t, "helper.py", |n| format!("n = {n}\n"));
+}

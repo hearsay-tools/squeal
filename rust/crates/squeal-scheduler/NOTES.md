@@ -87,6 +87,10 @@ cannot be told apart is run after that rest at the latest.
   file is open, `Work::edited` (its code or configuration changed, also during
   a run), an accepted run, a request or a forced one.
 - One absolute wake per file. No polling. A new scheduler starts new rows.
+- What is code (`Keying::is_code`): the test file, its imports, the modules a
+  run reports, configuration. node:test and pytest report nothing else, and
+  for Jest the file name decides. A file that a test only reads is data: edits
+  of it in the middle of three runs in a row delay the next run by the rest.
 - Not covered: a test that writes its own code with every run, and two tests
   that each write what the other reads. Each looks like an edit.
 
