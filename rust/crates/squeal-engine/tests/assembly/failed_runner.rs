@@ -45,7 +45,7 @@ fn uninstall(t: &Scratch) {
     )
     .unwrap();
 }
-fn clock(start: Instant) -> u64 {
+pub(super) fn clock(start: Instant) -> u64 {
     start.elapsed().as_millis() as u64
 }
 /// The retry clock is the engine's, so these tests let it move.
