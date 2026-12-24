@@ -165,6 +165,12 @@ fn serve_native(repo: &Repo, io: &mut Io<'_>, handoff: Option<&Handoff>) -> Resu
             Ok(3)
         }
         Ok(Started::Starting(_)) => Err("the successor is still starting".into()),
+        Err(e) if e.is::<native::Left>() && marks::stopped_since(repo) => Err(format!(
+            "a later `{cmd} stop` ended this start of the daemon for {}; run `{cmd} start` again if you want it",
+            repo.root.display(),
+            cmd = command(io)
+        )
+        .into()),
         Err(e) => Err(format!(
             "no daemon could be reached or started for {}: {e}",
             repo.root.display()
