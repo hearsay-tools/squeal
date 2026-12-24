@@ -253,7 +253,8 @@ impl Request<'_> {
             if let Some(run) = BEFORE_FRESH.take() {
                 run();
             }
-            let (cut, stop) = owner.observe(self.end)?;
+            let (mut cut, stop) = owner.observe(self.end)?;
+            cut.allow_foreign_walks = plan.allows_foreign_walks();
             Some((owner, cut, !stop && news.is_none()))
         } else {
             None
@@ -352,9 +353,6 @@ impl Request<'_> {
             })
             .transpose()?;
         self.check_time()?;
-        if let Some(guard) = &mut fresh {
-            guard.allow_foreign_walks = plan.allows_foreign_walks();
-        }
         if let (Some(guard), Some(delta)) = (&mut fresh, &delta) {
             guard.allow_edit_launch = plan.allows_edit_launch(delta);
         }

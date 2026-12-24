@@ -149,6 +149,17 @@ comparison of epochs, unless another commit came between. Then it replays too:
 one read of the touched files, not of all.
 The stage after the guard still uses SQL only.
 
+**Walks of failing files (032-571).** A failing check is told with the import
+list of its file, which a peer may have listed. The digest holds that row, its
+publisher and the publisher's key, except for the news of a tool hook
+(`Guard::marked`). That guard also compares the engine's mark, which holds the
+same rows for every file and passes a peer that lists the file under another
+key (`hook_read/owner/NOTES.md`). A peer that lost its keys for 0.4 s would
+else refuse each hook while one check fails. The text uses the list that was
+read. A read without an engine has no mark and keeps the row in its digest. So
+do a start and a Stop: a start compares its digest with that of its record.
+The latest 50 results of a failing check, also those of peers, stay in all.
+
 **Memory.** Images together hold at most 262,144 checks, the limit of one
 worktree. The one read last always stays. The oldest read goes first. An image
 that no hook read for 300 s goes with the next commit, and all go with the idle
@@ -156,5 +167,18 @@ shrink, 30 s after the last commit. More than 32,768 touched files or 64
 revisions end an image. One image of 47,000 checks takes at most 67 MB: the
 growth of the daemon at the first hook of each of two worktrees. The bound is
 then about 370 MB, as it was for one worktree of that size.
+
+**What still costs a tool hook its news (032-571).** Measured beside another
+worktree that edits each 0.7 s, 47,000 checks:
+
+- The first hook after a result often finds this worktree's own engine busy, or
+  that it published during the read. The next hook tells it.
+- About 0.5 s of a hook does not depend on what changed: the replay of the kept
+  checks, the status after a commit of this worktree, the comparison of files.
+- A commit that checks a whole inventory ends the image of its own worktree.
+  The next read is cold, 0.8 s.
+- A hook that prints at the end of its 1.8 s can miss its vote. The message
+  then does not count as told. When the check returns to the state told before
+  it, nothing is told. Seen once in 56 tries.
 
 `parity/images.rs` compares random commits and reads with whole reads.

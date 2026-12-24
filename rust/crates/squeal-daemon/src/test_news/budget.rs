@@ -11,6 +11,8 @@ pub(crate) struct Budget {
     hash: Sha256,
     budget: SqlBudget,
     recording: Option<Rows>,
+    /// The caller compares the walks itself: `hook_read::owner`'s mark.
+    pub(super) marked: bool,
 }
 
 impl Default for Budget {
@@ -19,6 +21,7 @@ impl Default for Budget {
             hash: Sha256::new(),
             budget: SqlBudget::guard(ROWS),
             recording: None,
+            marked: false,
         }
     }
 }
@@ -42,6 +45,14 @@ impl Budget {
         rows.text += before - self.budget.remaining();
         rows.count += 1;
         Ok(())
+    }
+
+    /// The walk of a failing file as last listed, maybe by a peer.
+    pub(super) fn walk(&mut self, row: &Row<'_>) -> Result<()> {
+        if self.marked {
+            return self.budget.feed(row, |_| ());
+        }
+        self.row(row)
     }
 
     /// Only for a consecutive run of row() calls with no other charges.

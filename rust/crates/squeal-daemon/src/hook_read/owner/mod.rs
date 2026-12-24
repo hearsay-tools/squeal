@@ -76,6 +76,8 @@ pub struct Cut<'a> {
     owner: &'a Owner<'a>,
     evidence: Arc<Evidence>,
     end: Instant,
+    /// For the news of a tool hook, before the projection.
+    pub(super) allow_foreign_walks: bool,
 }
 
 /// All borrowed from, or verified in, this one main read. The callback must not wait.
@@ -94,7 +96,7 @@ pub struct Guard {
     end: Instant,
     worktree: String,
     pub(super) allow_edit_launch: bool,
-    pub(super) allow_foreign_walks: bool,
+    allow_foreign_walks: bool,
     tests: test_news::Guard,
     mark: durable::Mark,
 }
@@ -201,6 +203,7 @@ impl Owner<'_> {
                 owner: self,
                 end,
                 evidence,
+                allow_foreign_walks: false,
             },
             true,
         ))
@@ -232,6 +235,7 @@ impl Owner<'_> {
             owner: self,
             evidence: Arc::new(e),
             end,
+            allow_foreign_walks: false,
         })
     }
 }

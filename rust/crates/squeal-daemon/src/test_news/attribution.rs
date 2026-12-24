@@ -164,7 +164,7 @@ pub(super) fn closure(
     let Some(r) = rows.next()? else {
         return Ok(None);
     };
-    b.row(r)?;
+    b.walk(r)?;
     let peer_key = if r.get_ref(1)?.as_str()? == wt {
         None
     } else {

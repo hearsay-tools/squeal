@@ -5,6 +5,10 @@ use super::*;
 /// After the projection, and before the last comparison.
 const HELD: [usize; 2] = [3, 4];
 
+const PEER: &str = "(SELECT id FROM worktrees WHERE root LIKE '%/peer')";
+/// Told only from a list that is this worktree's.
+const CHANGED: &str = "its imports include";
+
 impl Pair {
     /// The hook's text, its report, and the git calls it made.
     fn tool(&self, held: &[usize], during: impl FnMut(usize)) -> (Reply, usize) {
@@ -76,5 +80,73 @@ fn a_walk_with_new_paths_under_the_same_key_is_read_again() {
     p.vote_for(&reply, true);
     assert!(news(reply).unwrap().contains("FAIL -> PASS"));
     assert_eq!(calls, 2 * READ);
+    p.silent();
+}
+
+/// A told failure names the changed files that it read. It keeps the peer's
+/// list out while the peer lists the file again, or only loses its key.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_failure_is_told_with_the_list_that_the_hook_read() {
+    let p = Pair::new();
+    fixed(&p);
+    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+    run(&p.f, &p.id, FAIL);
+    // The peer listed the file last, under the shared key.
+    p.sql(|tx| tx.execute(&format!("UPDATE test_files SET updated_by={PEER}"), []));
+    p.sql(|tx| {
+        let ours = "SELECT key FROM test_file_keys WHERE worktree_id<>";
+        let sql = format!("UPDATE test_file_keys SET key=({ours}{PEER}) WHERE worktree_id={PEER}");
+        tx.execute(&sql, [])
+    });
+    let told = |held: &[usize], change: &'static str, delivered| {
+        let (reply, calls) = p.tool(held, |_| {
+            p.sql(move |tx| tx.execute(&change.replace("PEER", PEER), []))
+        });
+        p.vote_for(&reply, delivered);
+        assert_eq!(calls, READ, "one read: {change}");
+        news(reply).unwrap()
+    };
+    let read = told(&[], "", false);
+    assert!(
+        read.contains("PASS -> FAIL") && read.contains(CHANGED),
+        "{read}"
+    );
+    let unkeyed = "UPDATE test_file_keys SET key=NULL WHERE worktree_id=PEER";
+    assert_eq!(told(&[3], unkeyed, false), read);
+    let again = "UPDATE test_file_keys SET key=(SELECT key FROM test_file_keys WHERE worktree_id<>PEER) WHERE worktree_id=PEER";
+    p.sql(|tx| tx.execute(&again.replace("PEER", PEER), []));
+    let listed = "UPDATE test_file_keys SET key='another' WHERE worktree_id=PEER";
+    assert_eq!(told(&[3], listed, false), read);
+    // The next hook reads that the list is not ours.
+    let next = told(&[], "", true);
+    assert!(
+        next.contains("PASS -> FAIL") && !next.contains(CHANGED),
+        "{next}"
+    );
+    p.silent();
+}
+
+/// Its own key says that the failure is of other content.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_own_key_that_moves_beside_a_failure_withholds_it() {
+    let p = Pair::new();
+    fixed(&p);
+    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+    run(&p.f, &p.id, FAIL);
+    let own = |sql: &'static str| {
+        let wt =
+            squeal_store::layout::worktree_id_of_real_path(p.f.settings.root.to_str().unwrap());
+        p.sql(move |tx| tx.execute(sql, [&wt]));
+    };
+    p.compared();
+    let held = p.calls() + 3;
+    let (reply, _) = p.run(&after_a_tool(false), &[held], |_| {
+        own("UPDATE test_file_keys SET key='x'||key WHERE worktree_id=?");
+    });
+    assert_eq!(reply.ok().and_then(news), None);
+    own("UPDATE test_file_keys SET key=substr(key,2) WHERE worktree_id=?");
+    assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
     p.silent();
 }

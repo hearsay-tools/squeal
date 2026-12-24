@@ -25,8 +25,9 @@ pub(crate) fn live(
     pin: &Pin,
     at: i64,
     evidence: &Arc<Evidence>,
+    marked: bool,
 ) -> Result<Read> {
-    project(tx, pin, at, Some(evidence), Some(evidence))
+    project(tx, pin, at, Some(evidence), Some(evidence), marked)
 }
 
 pub(super) fn project(
@@ -35,11 +36,13 @@ pub(super) fn project(
     at: i64,
     proof: Option<&Evidence>,
     owned: Option<&Arc<Evidence>>,
+    marked: bool,
 ) -> Result<Read> {
     let epoch = crate::writer::epoch(tx);
     if let Some(cached) = epoch.as_ref().and_then(|e| e.news.get())
         && cached.rows.guard.pin == *pin
         && cached.evidence.as_deref() == proof
+        && cached.rows.guard.marked == marked
     {
         return Ok(Read {
             prior: pin.view(tx)?,
@@ -51,11 +54,11 @@ pub(super) fn project(
     let wt = &pin.key().identity().worktree_id;
     let (prior, mut read) = if let Some(e) = &epoch {
         let base = e.base(tx, pin)?;
-        let projection = project_rows(tx, pin, proof, Some(&base));
+        let projection = project_rows(tx, pin, proof, Some(&base), marked);
         e.images.fitted(wt, projection.is_ok());
         projection?
     } else {
-        scan(tx, pin, proof)?
+        project_rows(tx, pin, proof, None, marked)?
     };
     if let Some(epoch) = &epoch {
         read.guard.epoch = Arc::downgrade(epoch);
@@ -78,21 +81,22 @@ pub(super) fn project(
 }
 
 /// The guard digest of this snapshot, from the image where one is pinned.
-pub(super) fn digest(tx: &Transaction<'_>, pin: &Pin) -> Result<[u8; 32]> {
+pub(super) fn digest(tx: &Transaction<'_>, pin: &Pin, marked: bool) -> Result<[u8; 32]> {
     #[cfg(test)]
     DIGESTS.set(DIGESTS.get() + 1);
     let base = crate::writer::epoch(tx)
         .map(|e| e.base(tx, pin))
         .transpose()?;
-    proof::digest(tx, pin, base.as_deref())
+    proof::digest(tx, pin, base.as_deref(), marked)
 }
 
+#[cfg(test)]
 pub(super) fn scan(
     tx: &Transaction<'_>,
     pin: &Pin,
     proof: Option<&Evidence>,
 ) -> Result<(View, Collected)> {
-    project_rows(tx, pin, proof, None)
+    project_rows(tx, pin, proof, None, false)
 }
 
 fn project_rows(
@@ -100,8 +104,10 @@ fn project_rows(
     pin: &Pin,
     proof: Option<&Evidence>,
     base: Option<&Base>,
+    marked: bool,
 ) -> Result<(View, Collected)> {
     let mut budget = Budget::default();
+    budget.marked = marked;
     let wt = &pin.key().identity().worktree_id;
     let (prior, mark, revision) = rows::prior(tx, pin, &mut budget)?;
     let mut read = Collected {
@@ -119,6 +125,7 @@ fn project_rows(
         guard: Guard {
             pin: pin.clone(),
             digest: [0; 32],
+            marked,
             epoch: Default::default(),
             equal: Default::default(),
         },

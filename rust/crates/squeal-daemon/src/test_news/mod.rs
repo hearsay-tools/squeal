@@ -82,6 +82,9 @@ pub struct Prepared {
 pub struct Guard {
     pin: Pin,
     digest: [u8; 32],
+    /// Without the walks of failing files, for the news of a tool hook. The
+    /// mark that the same guard compares holds them (032-571).
+    marked: bool,
     /// Where it was read. There every fact of the read still holds.
     epoch: Weak<cache::Epoch>,
     /// Where the digest was found equal last. That says nothing of the facts
@@ -109,7 +112,7 @@ impl Guard {
         {
             return Ok(true);
         }
-        match cache::digest(tx, &self.pin) {
+        match cache::digest(tx, &self.pin, self.marked) {
             Ok(now) if now == self.digest => {
                 // The writer that follows then need not hold the store for it.
                 *equal = epoch.unwrap_or_default();
@@ -125,7 +128,7 @@ impl Guard {
 /// `None` reads history only. `Some` must be the complete, reconciled,
 /// nonquiet projection for this pin. Discard a failed read, never plan a prefix.
 pub fn read(tx: &Transaction<'_>, pin: &Pin, at: i64, proof: Option<&Evidence>) -> Result<Read> {
-    cache::project(tx, pin, at, proof, None)
+    cache::project(tx, pin, at, proof, None, false)
 }
 
 type Identity = (u8, JsString, JsString, Option<JsString>);
@@ -167,7 +170,8 @@ impl Read {
     /// A history read must have verified every claimed match before saving.
     /// The digest includes the prior consumer, ledger, keys and local runs.
     pub(crate) fn registration_digest(&self, pin: &Pin, live: bool) -> Option<[u8; 32]> {
-        if self.rows.fresh != live || self.rows.guard.pin != *pin {
+        let guard = &self.rows.guard;
+        if self.rows.fresh != live || guard.pin != *pin || guard.marked {
             return None;
         }
         if !live
@@ -176,7 +180,7 @@ impl Read {
         {
             return None;
         }
-        Some(self.rows.guard.digest)
+        Some(guard.digest)
     }
 
     /// Stop policy only, indexed exactly like snapshot.states. Require a local
