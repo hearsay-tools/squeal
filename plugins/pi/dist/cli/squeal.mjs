@@ -64,7 +64,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 function squealVersion() {
-  if (true) return "0.2.0-beta.59";
+  if (true) return "0.2.0-beta.60";
   return manifestVersion(new URL(import.meta.url)) ?? UNKNOWN_VERSION;
 }
 function manifestVersion(module2) {
@@ -15904,7 +15904,7 @@ var init_runtime = __esm({
     "use strict";
     init_node_options();
     init_recorders();
-    RECORDER_VERSION = "7";
+    RECORDER_VERSION = "8";
     OBSERVE_VARIABLE = "SQUEAL_OBSERVE";
     CANDIDATES = ["../observe/", "./observe/", "./"];
   }
@@ -65328,7 +65328,7 @@ var NODE_TEST_ADAPTER_VERSION;
 var init_version3 = __esm({
   "src/runners/node-test/version.ts"() {
     "use strict";
-    NODE_TEST_ADAPTER_VERSION = "12";
+    NODE_TEST_ADAPTER_VERSION = "13";
   }
 });
 
