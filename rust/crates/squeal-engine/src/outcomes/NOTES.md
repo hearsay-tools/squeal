@@ -130,7 +130,7 @@ previous checks only the run is recorded. Do not retry this as input churn.
 The paired `squeal-daemon --test results` live case uses the registration
 owner, bundled node:test and scratch writer through collision and recovery.
 
-## The run's own scratch and giving up (032-526)
+## The run's own scratch and rests (032-526)
 
 `own_scratch(seq, scratch)` hands a flight the paths `Listing::scratch`
 proved absent at launch, per test file. Call it before `finish`, and `finish`
@@ -140,13 +140,14 @@ behind refuses it. All other rules hold:
 a rewrite, a new read or a moved listing outside that set is still refused.
 Without the call nothing is scratch.
 
-The scheduler gives a file up after three refused runs in a row at one key,
-as in the stable, or four at one revision whatever the key (032-530). Only it
-counts. `last_tries(seq, files)` names the files whose refusal ends their runs
-(`Scheduler::last_try`). Call it before `finish`. Such a refusal then carries
-an `Unknown` state for each known check of the file and one for the file
-itself. Its summary names at most three paths and why: "inputs changed during
-3 runs in a row (...)" or "3 runs in a row read paths no earlier run had read
-(...)", both as in the stable, or "3 runs in a row left files behind that they
-had made (...)". The decision stays `Unstable` or `Stale`. A run during which
-the key moved gives no reason: its state would belong to the old key.
+After three refused runs in a row the next run of a file waits (032-585, see
+the scheduler's notes, which alone counts). `rests(seq, files)` names the files
+that rest if this run is refused, with the count and the time of the next run.
+Call it before `finish`. Such a refusal then carries an `Unknown` state for
+each known check of the file and one for the file itself, also when the key
+moved during the run: no old result stands for the new key. Its summary names
+at most three paths, why, and when: "inputs changed during 3 runs in a row
+(...)" or "3 runs in a row read paths no earlier run had read (...)", both as
+in the stable, or "3 runs in a row left files behind that they had made (...)",
+each with "; next run not before 12:34:56 UTC". The decision stays `Unstable`
+or `Stale`.

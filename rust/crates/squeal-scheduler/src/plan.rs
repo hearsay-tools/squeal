@@ -175,7 +175,7 @@ impl<'a> Busy<'a> {
 }
 
 impl Scheduler {
-    fn runs(&self, id: FileId) -> bool {
+    pub(super) fn runs(&self, id: FileId) -> bool {
         self.flights.values().any(|f| f.selected.contains_key(&id))
     }
 
@@ -193,6 +193,7 @@ impl Scheduler {
     pub fn step(&mut self, now: u64, mut grant: impl FnMut(Ask) -> Option<Grant>) -> Step {
         let mut wake = Wake::default();
         self.quiet.expire(now);
+        self.end_rests(now, &mut wake);
         self.waits.retain(|_, (_, end)| *end > now);
         for group in self.groups.values_mut() {
             group.charge(now);

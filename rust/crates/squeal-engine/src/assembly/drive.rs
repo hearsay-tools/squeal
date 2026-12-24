@@ -400,6 +400,8 @@ impl WorktreeEngine {
             }
             self.reschedule
                 .extend(self.scheduler.queued().map(|w| w.id));
+            self.reschedule
+                .extend(self.scheduler.resting().map(|w| w.id));
             for f in self.flights.iter() {
                 self.reschedule.extend(&f.tier.files);
             }

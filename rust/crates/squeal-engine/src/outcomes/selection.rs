@@ -24,6 +24,15 @@ impl Listings {
         }
     }
 
+    /// The directories that `now` does not hold as they were.
+    pub(super) fn moved<'a>(
+        &'a self,
+        now: &'a [(Option<PathId>, String)],
+    ) -> impl Iterator<Item = Option<PathId>> + 'a {
+        let moved = self.reads.iter().filter(|read| !now.contains(read));
+        moved.map(|(dir, _)| *dir)
+    }
+
     /// `covers`, for a recursive read: each directory it can reach was
     /// listed at both ends, and all of them the same (032-530).
     pub(super) fn covers_tree(&self, now: &Self, ledger: &Ledger, start: u64, dir: &str) -> bool {

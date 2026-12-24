@@ -84,6 +84,17 @@ pub struct Transition {
     pub to_fingerprint: Option<JsString>,
 }
 
+/// A file whose next run waits if this one is refused.
+#[derive(Debug, Clone, Default)]
+pub struct Rest {
+    /// Refused runs in a row, with this one.
+    pub runs: u32,
+    /// Epoch milliseconds of the next run.
+    pub until: i64,
+    /// The directories of its key as they are now.
+    pub listings: Vec<(Option<PathId>, String)>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum End {
     Completed,
@@ -174,9 +185,9 @@ impl FileOutcome {
         }
     }
 
-    /// The last refusal of a row. Without a state nothing would say that this
-    /// file has no result and gets no further run at its key.
-    pub(super) fn give_up(&mut self, previous: &[State], reason: String, roots: &TempRoots) {
+    /// A refusal after which the file rests. Without a state nothing would say
+    /// that it has no result, and why it does not run now.
+    pub(super) fn rest(&mut self, previous: &[State], reason: String, roots: &TempRoots) {
         let summary = JsString::from(reason);
         self.unknown(previous, &summary);
         if !self.states.iter().any(|s| s.check == Check::File) {

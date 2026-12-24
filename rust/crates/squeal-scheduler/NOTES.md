@@ -62,15 +62,33 @@ poll for jumps of the calendar. No sleep is needed in a test.
      input, progress, completion or action, with a work limit per engine turn.
 7. `finish(run, end, [(file, Report::Accepted), ...])` consumes the **filtered**
    032-53 decisions, never raw runner events. Accepted includes failure and
-   is not a claim of passing. Omit unfinished files. `Report::Unstable` retries
-   up to three observations; `Unknown` stops. At one revision it also stops
-   after four with a moving key: no edit moved it, but the run's own
-   directories or ignored files can (032-530). An edit, an accepted run, a
-   request or a move with nothing running starts a new count. Missing reports become unknown
+   is not a claim of passing. Omit unfinished files. A run refused
+   as `Report::Unstable`, or whose key moved meanwhile, is followed by the
+   next at once up to three times in a row, then after a growing rest; see
+   "032-585". Missing reports become unknown
    except for cancellation, failed submission or multi-file fast timeout
    (retry with half the incomplete count, at least one). A duplicate or
    replaced run cannot settle a new selection. Read `queued`, `running` and
    `state` for status. Run ids are local, not persisted globally unique ids.
+
+## 032-585: rests
+
+Nothing tells a test's own change of its inputs from an edit made during the
+same run. So no row of refused runs ends the runs of a file, whichever paths
+moved and whoever wrote them. After three in a row the next run waits 30 s,
+then twice as long each time, at most 10 minutes (`rest.rs`). An edit that
+cannot be told apart is run after that rest at the latest.
+
+- `Phase::Unknown` to the outside, so no wait, group or full run waits for it.
+  While its last run is still open it is `Queued`: that run tells the reason.
+- `rests_if_refused(run, id)` gives the engine the count and the time for that
+  reason, before `finish`. `resting()` lists the files, for a handover.
+- The row starts again, with a run at once: the key moves while no run of the
+  file is open, `Work::edited` (its code or configuration changed, also during
+  a run), an accepted run, a request or a forced one.
+- One absolute wake per file. No polling. A new scheduler starts new rows.
+- Not covered: a test that writes its own code with every run, and two tests
+  that each write what the other reads. Each looks like an edit.
 
 ## 032-551: lanes and slots
 

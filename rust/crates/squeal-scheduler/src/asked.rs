@@ -70,6 +70,7 @@ impl Entry {
     }
 
     pub(super) fn ask(&mut self) {
+        self.wake();
         self.requested = true;
         self.lost_starts = 0;
     }

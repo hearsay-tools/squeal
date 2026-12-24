@@ -29,8 +29,8 @@ struct Flight {
     files: Vec<Selection>,
     /// Where to look for what the run left behind.
     root: PathBuf,
-    /// Files the scheduler offers no more if this run is refused too.
-    last: HashSet<TestFileRef>,
+    /// Files whose next run waits if this one is refused.
+    rests: HashMap<TestFileRef, Rest>,
 }
 
 type Id = (String, PathId);
@@ -153,7 +153,7 @@ impl Outcomes {
                 epoch: ledger.epoch(),
                 files,
                 root: PathBuf::new(),
-                last: HashSet::new(),
+                rests: HashMap::new(),
             },
         );
         Ok(())
@@ -176,11 +176,12 @@ impl Outcomes {
         flight.root = scratch.root;
     }
 
-    /// The files whose refusal ends their runs (`Scheduler::last_try`). It must
-    /// then say why. The scheduler alone counts.
-    pub fn last_tries(&mut self, seq: u64, files: HashSet<TestFileRef>) {
+    /// The files whose next run waits if this one is refused
+    /// (`Scheduler::rests_if_refused`). It must then say why and how long. The
+    /// scheduler alone counts.
+    pub fn rests(&mut self, seq: u64, files: HashMap<TestFileRef, Rest>) {
         if let Some(flight) = self.active.get_mut(&seq) {
-            flight.last = files;
+            flight.rests = files;
         }
     }
 
@@ -250,7 +251,6 @@ impl Outcomes {
             if self.running.get(&id) == Some(&seq) {
                 self.running.remove(&id);
                 let now = current(&s.file);
-                let rekeyed = now.as_ref().is_some_and(|now| now.key != s.key);
                 if let Some(now) = now.filter(|now| now.key == s.key) {
                     out.decision = if s.inputs.iter().any(|&p| {
                         moved.contains(&p)
@@ -273,9 +273,9 @@ impl Outcomes {
                     }
                 }
                 let refused = matches!(out.decision, Decision::Stale | Decision::Unstable);
-                if refused && !rekeyed && flight.last.contains(&s.file) {
-                    let reason = reply.refusal(&s, ledger, &moved, flight.epoch);
-                    out.give_up(previous, reason, &self.roots);
+                if refused && let Some(rest) = flight.rests.get(&s.file) {
+                    let reason = reply.refusal(&s, ledger, &moved, flight.epoch, rest);
+                    out.rest(previous, reason, &self.roots);
                 }
             }
             files.push(out);

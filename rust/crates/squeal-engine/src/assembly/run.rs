@@ -1,7 +1,7 @@
 //! The terminal report is evidence only after a new, full observation.
 use super::*;
 use crate::{
-    outcomes::{Completion, Decision, End},
+    outcomes::{Completion, Decision, End, Rest},
     revision::Disk,
 };
 use host::Run;
@@ -69,11 +69,18 @@ impl WorktreeEngine {
         } else {
             HashSet::new()
         };
-        let last = f.files.iter().zip(&f.tier.files);
-        let last = last.filter(|&(_, &id)| self.scheduler.last_try(f.tier.id, id));
-        let last = last.map(|(file, _)| file.clone()).collect();
-        self.outcomes.last_tries(f.sequence, last);
         let inv = &self.inventory;
+        let rests = f.files.iter().zip(&f.tier.files).filter_map(|(file, &id)| {
+            let rest = self.scheduler.rests_if_refused(f.tier.id, id)?;
+            let key = inv.index.as_ref().and_then(|i| i.get(&self.ledger, file));
+            let rest = Rest {
+                runs: rest.runs,
+                until: at.saturating_add(rest.wait_ms as i64),
+                listings: key.map(|key| key.listings.clone()).unwrap_or_default(),
+            };
+            Some((file.clone(), rest))
+        });
+        self.outcomes.rests(f.sequence, rests.collect());
         let batch = self.outcomes.finish_with_source(
             f.sequence,
             f.completion(),

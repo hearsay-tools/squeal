@@ -263,7 +263,7 @@ impl WorktreeEngine {
                 .as_ref()
                 .and_then(|i| i.get(&self.ledger, &file))
                 .is_none_or(|before| before.key != key.key);
-            let work = self.work(&next, id, &file);
+            let mut work = self.work(&next, id, &file);
             if self.hit(&next, id, &file, key) {
                 self.scheduler.cached(work);
                 continue;
@@ -279,7 +279,9 @@ impl WorktreeEngine {
                 {
                     self.scheduler.forget(id);
                 }
-                let edited = key.inputs.iter().any(|p| self.changed.contains(p));
+                let mut edits_of = key.inputs.iter().filter(|p| self.changed.contains(p));
+                let edited = edits_of.clone().next().is_some();
+                work.edited = edits_of.any(|&p| self.keying.is_code(&self.ledger, &file, key, p));
                 if baseline && !warm && !edited && !owed {
                     continue;
                 }

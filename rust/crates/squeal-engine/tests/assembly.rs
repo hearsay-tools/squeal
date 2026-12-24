@@ -287,6 +287,8 @@ mod project_node;
 mod quiet;
 #[path = "assembly/recovery.rs"]
 mod recovery;
+#[path = "assembly/rests.rs"]
+mod rests;
 #[path = "assembly/reverted_inputs.rs"]
 mod reverted_inputs;
 #[path = "assembly/scratch.rs"]

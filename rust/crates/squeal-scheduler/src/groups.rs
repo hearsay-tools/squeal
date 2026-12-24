@@ -113,7 +113,8 @@ impl Scheduler {
         let Some(entry) = self.files.get_mut(&id) else {
             return false;
         };
-        if entry.phase != Phase::Queued || entry.work.key != key {
+        let waits = entry.phase == Phase::Queued || entry.rest.is_some();
+        if !waits || entry.work.key != key {
             return false;
         }
         entry.ask();

@@ -207,7 +207,8 @@ impl WorktreeEngine {
                 }
             }
         }
-        for w in self.scheduler.queued() {
+        // A resting file can still owe an edit its run (032-585).
+        for w in self.scheduler.queued().chain(self.scheduler.resting()) {
             if self.inventory.contains(w.id) {
                 out.queued
                     .push((self.inventory.file(&self.ledger, w.id), w.key.clone()));
