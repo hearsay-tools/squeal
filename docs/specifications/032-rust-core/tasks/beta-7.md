@@ -5254,16 +5254,20 @@ A second part is in the stable too: Vitest 4 walks the whole import tree once fo
 
 Done when: an edit and a run ask only for walks that the edit can have changed, also with globs, ignored files and new folders.
 
+What is left of the daemon's own time in a warm edit, one profile on beta.31: 2.3 s before the run and 2.9 s after it, on one thread. Agreed: keep the packed import graph of a walk with a glob, and read the policy once per planning step (one change); do not key a second time when nothing moved (its own change). Not planned yet: key only what changed, write only changed rows, save each file's result when that file ends and not when the run ends.
+
 ## 560. The first edit waits minutes in a large repository
 
 After an upgrade, in a new worktree or after a restart the first edit has its result after 110 to 330 s, stable 53 to 92 s. The daemon asks its runners one after another and walks all files again; the stable asks all at once and keys files from the walks any worktree of the clone stored. In one check the stable listed 2,471 files within 14 s of getting the remote machine, the beta needed about 105 s.
+
+Main cause, found on 2026-12-24: after the first listing the engine looks for the first time at the folders its keys need. If one of them belongs to a glob, it starts the runners again and asks for every walk a second time (52 to 96 s in a sandbox). Agreed order, each its own beta: (0) do not list twice; (3) run the edited file first when a start finds many changed files; (1) ask all runners at once; (2) reuse stored walks. (1) and (2) need a new decision.
 
 Done when: the first edit takes no longer than with the stable on the same store.
 
 ## 561. The first ignored file in a folder no listing names
 
-A test lists `src/parts/**/*.mjs`. The git-ignored folder `src/parts/out/in/` has no matching file. When the first one appears there, no listing that Squeal watches changes, and the old pass stays current. A pause or a restart repairs it. The stable and all betas have it; found in the [review of row 559](../reviews/row-559.md) (N1).
+A test lists `src/parts/**/*.mjs`. The git-ignored folder `src/parts/out/in/` has no matching file. When the first one appears there, no listing that Squeal watches changes, and the old pass stays current. A test that uses only the names (`Object.keys(import.meta.glob(...))`) is missed also when the folder had a match. If the test itself is edited next, the live Vitest host still has the old list and the wrong pass is saved again. An edit of the module with the glob, or a restart, repairs it; in the stable a restart does not. The stable and all betas have it; found in the [review of row 559](../reviews/row-559.md) (N1).
 
 Row 559 repaired the nearer case, a new ignored file in a folder that is already listed. Before that repair the test ran with the old list of files and the result was saved as current. The stable has that fault too and keeps it: nothing in TypeScript changes.
 
-Done when: the test runs again on the first matching file, with a real Vitest test for a nested ignored folder.
+Done when: the test runs again with the current list for each of these cases, against a real Vitest, and a tree that Squeal cannot see completely gives unknown, not a pass.
