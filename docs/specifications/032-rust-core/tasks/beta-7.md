@@ -5325,6 +5325,8 @@ Beta.52 and the merge of beta.46 into main, 2026-12-24, once each: `expired_afte
 
 Beta.54, 2026-12-24, once: `contender_cannot_follow_a_prompt_or_reopened_generation` again (`waiter.rs:297`, turn 0 for 1, Linux x64), as in beta.33. The merge of beta.46 on macOS, once each: `an_owner_that_never_serves_is_named_at_the_deadline` (`leaving_run.rs:113`), `a_busy_successor_is_asked_again_and_never_taken_for_none` (`leaving.rs:115`), `an_expensive_first_refresh_that_moves_still_leaves_a_whole_plain_pass` (`movement.rs:60`) and `a_removed_linked_worktree_is_named_and_retired_with_its_clone` (`removed.rs:173`).
 
+Also found on 2026-12-24: `update::live::both_switches_stop_renamed_node_writers_after_plugin_removal` waits at most 10 s for the TypeScript daemon's store socket (once in 36 runs on plain beta.53). `daemon_starts_held_and_prunes_a_dead_wrapper_only_once_its_child_exits` fails about half the time on Node 22, with and without row 589 (4 of 8 and 5 of 8); whether it is only the test's 12 s limit is being looked at (@6524.25).
+
 Repeated alone by @6524.26, 2026-12-24: `results::cutover::real_typescript_store` fails 1 of 3 on Node 22 at its 15 s deadline, on row 585 and on plain beta.47 alike.
 
 Beta.52's first build, 2026-12-24, once each: `handover.test.ts:66` (setup hook over 10 s, second time) and `serve-before-lookup.test.ts:183` (the dormant listing's 10 s, fifth time in ten candidates).
