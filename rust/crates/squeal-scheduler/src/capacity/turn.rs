@@ -167,7 +167,7 @@ impl Turn<'_> {
                     self.demanded = true;
                 }
                 drop(state);
-                pool.signal.notify_all();
+                pool.rouse();
                 return match cap {
                     Cap::Pending | Cap::Staged { .. } if room => Some(grant(0, true)),
                     _ => None,
@@ -179,7 +179,7 @@ impl Turn<'_> {
         slot.reserved = slot.reserved.max(workers);
         state.withdraw(owner);
         drop(state);
-        pool.signal.notify_all();
+        pool.rouse();
         Some(grant(workers, false))
     }
 
@@ -232,7 +232,7 @@ impl Turn<'_> {
         state.settled(owner, retry || keep);
         let trouble = state.bridge.as_ref().and_then(|b| b.trouble(owner));
         drop(state);
-        pool.signal.notify_all();
+        pool.rouse();
         self.finished = true;
         Decision {
             started,
@@ -266,7 +266,7 @@ impl Drop for Turn<'_> {
         if !self.finished {
             let Admission { pool, owner } = &*self.admission;
             pool.state.lock().unwrap().settled(*owner, false);
-            pool.signal.notify_all();
+            pool.rouse();
         }
     }
 }

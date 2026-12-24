@@ -100,6 +100,9 @@ pub struct Stats {
     pub failures: u64,
     /// Submitters' wakes (each false-to-true of the kick flag).
     pub kicks: u64,
+    /// Times the agent's thread woke in `wait` with nothing to do, also at the
+    /// end of its time.
+    pub empty_wakes: u64,
 }
 
 /// What `Wake::prepare` did.

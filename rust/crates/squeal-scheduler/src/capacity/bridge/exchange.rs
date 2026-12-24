@@ -182,14 +182,20 @@ impl Exchange {
     /// and submitters set them under, and `poll` leaves the kick set.
     pub fn wait(&mut self, timeout: Duration) -> bool {
         let state = self.state.lock().unwrap();
-        let pending = |s: &mut State| s.bridge.as_ref().is_some_and(|b| b.dirty || b.kicked);
+        let pending = |s: &mut State| s.bridge.as_ref().is_some_and(|b| b.work());
+        let mut parked = false;
+        let sleep = |s: &mut State| {
+            let empty = !pending(s);
+            if empty && std::mem::replace(&mut parked, true) {
+                s.bridge.as_mut().unwrap().stats.empty_wakes += 1;
+            }
+            empty
+        };
         let mut state = if timeout == Duration::MAX {
-            self.signal.wait_while(state, |s| !pending(s)).unwrap()
+            self.signal.wait_while(state, sleep).unwrap()
         } else {
-            self.signal
-                .wait_timeout_while(state, timeout, |s| !pending(s))
-                .unwrap()
-                .0
+            let slept = self.signal.wait_timeout_while(state, timeout, sleep);
+            slept.unwrap().0
         };
         let woke = pending(&mut state);
         if let Some(b) = state.bridge.as_mut() {

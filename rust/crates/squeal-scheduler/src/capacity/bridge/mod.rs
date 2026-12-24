@@ -94,6 +94,11 @@ impl Bridge {
         }
     }
 
+    /// What ends the agent's sleep.
+    pub(super) fn work(&self) -> bool {
+        self.dirty || self.kicked
+    }
+
     /// The root's workers without permits may have changed: the agent
     /// re-reads.
     pub(in crate::capacity) fn touch(&mut self) {
