@@ -15,6 +15,8 @@ pub(super) struct File {
 pub(super) struct Receipt {
     pub id: String,
     pub queued: usize,
+    /// Those that rested as the daemon chose which to queue.
+    pub unknown: HashSet<TestFileRef>,
 }
 pub(super) struct Selection {
     /// The request's revision, and the later one its verdict was read at.
@@ -102,9 +104,7 @@ impl Selection {
                 selection.files.push(File {
                     file,
                     initial: current(row),
-                    rests: matches!(plan.args.mode, Mode::All | Mode::Fast)
-                        && !plan.args.force
-                        && row["rests"].as_bool() == Some(true),
+                    rests: false,
                     key: row["key"]
                         .as_str()
                         .ok_or(io::ErrorKind::InvalidData)?
@@ -116,6 +116,14 @@ impl Selection {
             }
         }
         Ok(selection)
+    }
+    /// The daemon chose what to queue later than the read that made this
+    /// selection, and a rest can begin or end between the two.
+    pub fn admitted(&mut self, receipt: Receipt) {
+        for f in &mut self.files {
+            f.rests = receipt.unknown.contains(&f.file);
+        }
+        self.checkpoint = Some(receipt);
     }
     pub fn queued(&self, plan: &Plan) -> usize {
         if let Some(receipt) = &self.checkpoint {
@@ -357,5 +365,43 @@ impl Selection {
                 "select"
             }
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 032-585. The inventory said that `a` rests and `b` does not. Both changed
+    /// before the daemon chose what to queue.
+    #[test]
+    fn a_rest_that_ends_or_begins_before_the_admission_counts_each_file_once() {
+        let file = |path: &str, rests| File {
+            file: TestFileRef::new("app", path),
+            initial: false,
+            result: "not-finished",
+            failures: 0,
+            rests,
+            key: "k".into(),
+            prior: Value::Null,
+        };
+        let mut s = Selection {
+            revision: 1,
+            read: 1,
+            checkpoint: None,
+            files: vec![file("a", true), file("b", false)],
+            unmatched: vec![],
+            others: vec![],
+            omitted: 0,
+            failed: None,
+            covered: HashSet::new(),
+        };
+        s.admitted(Receipt {
+            id: "id".into(),
+            queued: 1,
+            unknown: [TestFileRef::new("app", "b")].into(),
+        });
+        let rests: Vec<_> = s.files.iter().map(|f| f.rests).collect();
+        assert_eq!(rests, [false, true]);
     }
 }

@@ -212,6 +212,8 @@ impl WorktreeEngine {
                 .scheduler
                 .state(id)
                 .is_none_or(|(_, phase)| phase == Phase::Unknown)
+                // The commit's ask ends its rest, for one run (032-585).
+                && !self.scheduler.rests(id)
             {
                 let work = self.work(&self.inventory, id, file);
                 self.scheduler.enqueue(self.now, work, Origin::Backlog);

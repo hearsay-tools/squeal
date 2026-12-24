@@ -98,9 +98,11 @@ fn stale(row: &FileDetailView<'_>) -> bool {
 
 impl Active {
     fn receipt(&self) -> Response {
+        let unknown = self.selected.iter().filter(|(_, input)| input.unknown);
         Response::Checkpoint(squeal_json::object! {
             "id"=>&self.id, "revision"=>self.revision, "total"=>self.selected.len() as i64,
-            "queued"=>self.queue.len() as i64
+            "queued"=>self.queue.len() as i64,
+            "unknown"=>unknown.map(|(file, _)| file.json()).collect::<Vec<_>>()
         })
     }
 

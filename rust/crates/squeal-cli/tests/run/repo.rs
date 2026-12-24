@@ -66,6 +66,12 @@ impl Repo {
         assert!(err.is_empty(), "{err}");
         text
     }
+    /// With any verdict. The daemon looks at the worktree and its HEAD.
+    pub(super) fn wait_for_status(&self) {
+        let mut cmd = self.cmd(env!("CARGO_BIN_EXE_squeal"));
+        let out = cmd.args(["status", "--wait", "1000"]).output().unwrap();
+        assert!(matches!(out.status.code(), Some(0 | 3)), "{out:?}");
+    }
     pub(super) fn json(&self, args: &[&str], code: i32) -> Value {
         let text = self.cli(args, code);
         squeal_json::parse(&text).unwrap()

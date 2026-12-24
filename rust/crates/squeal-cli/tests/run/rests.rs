@@ -9,6 +9,8 @@ const CHANGES: &str = "fs.writeFileSync('left',s);if(fs.readFileSync('left','utf
 const RESTORES: &str = "const p='package.json',was=fs.readFileSync(p);fs.writeFileSync(p,s);\
 if(fs.readFileSync(p,'utf8')!==s)throw 1;fs.writeFileSync(p,was)";
 
+const ID: [&str; 4] = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
+
 /// `a` has this body, `b` is an ordinary test.
 fn repo(checks: &str, body: &str) -> Repo {
     let r = Repo::new();
@@ -121,5 +123,47 @@ fn a_file_of_a_manual_group_runs_again_only_when_asked() {
     // A wait that names it asks for a run too, and ends with the answer.
     let text = r.cli(&["status", "--wait", "20000", "a.test.mjs"], 3);
     assert!(text.contains(why) && !text.contains("deadline"), "{text}");
+    r.stop();
+}
+
+/// The commit moves no key and no path that the test reads.
+#[test]
+fn a_file_of_a_commit_group_gets_one_run_at_each_new_commit() {
+    let r = repo(
+        r#""checks":[{"name":"suite","runner":"vitest","tests":["a.test.mjs"],"at":"commit"}],"#,
+        RESTORES,
+    );
+    let git = |args: &[&str]| {
+        let out = r.cmd("git").args(ID).args(args).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first"]);
+    r.cli(&["run", "suite", "--wait", "20000"], 3);
+    let text = r.cli(&["run", "suite", "--wait", "20000"], 3);
+    let why = "; it runs again only at the next commit or when you ask (`squeal run suite`)";
+    assert!(text.contains(why), "{text}");
+    r.cli(&["status", "--wait", "20000", "b.test.mjs"], 0);
+    let mut before = runs(&r);
+    // Each wait looks at the worktree, so a commit is seen. None: no run.
+    let looks = |times: usize| (0..times).for_each(|_| r.wait_for_status());
+    looks(3);
+    assert_eq!(runs(&r), before);
+    for readme in [false, true] {
+        if readme {
+            r.put("README.md", "new");
+            git(&["add", "README.md"]);
+        }
+        git(&["commit", "--allow-empty", "-qm", "next"]);
+        until(|| {
+            r.wait_for_status();
+            runs(&r) > before
+        });
+        looks(4);
+        before += 1;
+        assert_eq!(runs(&r), before, "one run, readme: {readme}");
+        let text = r.cli(&["status", "a.test.mjs"], 3);
+        assert!(text.contains(why), "{text}");
+    }
     r.stop();
 }

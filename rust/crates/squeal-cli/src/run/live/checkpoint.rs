@@ -1,5 +1,6 @@
 use super::*;
 use squeal_store::{ReadOptions, StoreKind, read_with};
+use std::collections::HashSet;
 
 impl Live {
     pub(in crate::run) fn begin(
@@ -33,12 +34,22 @@ impl Live {
             .filter(|id| !id.is_empty())
             .map(String::from)
             .ok_or(io::ErrorKind::InvalidData)?;
+        let unknown: HashSet<_> = receipt["unknown"]
+            .as_array()
+            .ok_or(io::ErrorKind::InvalidData)?
+            .iter()
+            .filter_map(TestFileRef::from_json)
+            .collect();
         let queued = receipt["queued"]
             .as_i64()
             .and_then(|n| usize::try_from(n).ok())
-            .filter(|&n| n <= selection.files.len())
+            .filter(|&n| n + unknown.len() <= selection.files.len())
             .ok_or(io::ErrorKind::InvalidData)?;
-        Ok(selection::Receipt { id, queued })
+        Ok(selection::Receipt {
+            id,
+            queued,
+            unknown,
+        })
     }
 
     fn resting(&self) -> io::Result<bool> {
