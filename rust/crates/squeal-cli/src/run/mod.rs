@@ -6,7 +6,7 @@ pub(crate) mod live;
 mod narrow;
 mod report;
 mod selection;
-use crate::{Io, failed_runner};
+use crate::{Io, failed_runner, serving};
 use args::{Args, Mode};
 use live::Live;
 use squeal_json::{Value, object};
@@ -134,21 +134,24 @@ impl Plan {
         if Instant::now() >= end {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        let live = failed_runner::reopened(&self.root, end, || {
+        let (live, first) = serving::opened(&self.root, end, || {
             let live = Live::connect(&self.root, end, true)?;
             live.wake()?;
-            Ok(live)
+            let first = if self.lint.is_some() {
+                live.snapshot(true, false)?
+            } else {
+                failed_runner::listed(
+                    end,
+                    |r| &r["observation"],
+                    || live.refreshed(),
+                    || live.inventory(false),
+                )?
+            };
+            Ok((live, first))
         })?;
         if let Some(lint) = &self.lint {
-            let first = live.snapshot(true, false)?;
             return lint.run(self, io, &live, &first);
         }
-        let first = failed_runner::listed(
-            end,
-            |r| &r["observation"],
-            || live.refreshed(),
-            || live.inventory(false),
-        )?;
         if failed_runner::alone(&first["observation"]) {
             let why = failed_runner::why(&self.root, &first["observation"]);
             return Err(io::Error::other(why.unwrap_or_default()));

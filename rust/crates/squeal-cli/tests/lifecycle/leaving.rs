@@ -72,15 +72,18 @@ impl Owner {
     /// The next request. Pings only read the greeting and hang up.
     pub(super) fn asked(&self) -> (UnixStream, u8) {
         loop {
-            let mut stream = self.next();
-            self.greet(&mut stream, "ready");
-            let mut len = [0; 4];
-            if stream.read_exact(&mut len).is_ok() {
-                let mut body = vec![0; u32::from_be_bytes(len) as usize];
-                stream.read_exact(&mut body).unwrap();
-                return (stream, body[0]);
+            if let Some(asked) = self.request(self.next()) {
+                return asked;
             }
         }
+    }
+    pub(super) fn request(&self, mut stream: UnixStream) -> Option<(UnixStream, u8)> {
+        self.greet(&mut stream, "ready");
+        let mut len = [0; 4];
+        stream.read_exact(&mut len).ok()?;
+        let mut body = vec![0; u32::from_be_bytes(len) as usize];
+        stream.read_exact(&mut body).unwrap();
+        Some((stream, body[0]))
     }
 
     pub(super) fn answers(&self, tag: u8, value: &str) {
@@ -115,13 +118,20 @@ pub(super) fn send(stream: &mut UnixStream, text: &str) {
 
 /// `start` beside `owner`, which plays its part and then leaves.
 pub(super) fn beside(r: &Repo, part: impl FnOnce(&mut Owner) + Send) -> Output {
+    command_beside(r, &["start"], part)
+}
+pub(super) fn command_beside(
+    r: &Repo,
+    args: &[&str],
+    part: impl FnOnce(&mut Owner) + Send,
+) -> Output {
     let mut owner = Owner::new(r);
     thread::scope(|scope| {
         let played = scope.spawn(move || {
             part(&mut owner);
             owner.leaves();
         });
-        let out = r.cli().arg("start").output().unwrap();
+        let out = r.cli().args(args).output().unwrap();
         // A start that gave up leaves the part unplayed. The caller tells why.
         assert!(played.join().is_ok() || !out.status.success());
         out

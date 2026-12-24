@@ -2,7 +2,7 @@
 //! acknowledgement, a missing listing, or a stale store as a completed run.
 mod summary;
 use crate::{
-    Io, failed_runner,
+    Io, failed_runner, serving,
     status_wait::{live::Live, warmup_text},
 };
 use squeal_daemon::socket::Checkpoint;
@@ -113,24 +113,24 @@ fn dispatch_warmup_files(live: &Live, _setup: bool, end: Instant) -> io::Result<
 fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<End> {
     let start = Instant::now();
     let by = start + Duration::from_secs(30);
-    let (live, joined) = failed_runner::reopened(root, by, || {
-        let opened = Live::connect(root, true, by)?;
+    let end = start + Duration::from_secs(600);
+    let mut told = false;
+    let (live, mut obs) = serving::opened(root, by, || {
+        let (live, joined) = Live::connect(root, true, by)?;
         // The registration does not prove that its owner still runs. A busy one has only
         // not listed yet.
-        match opened.0.status(false, by) {
-            Err(e) if e.kind() != io::ErrorKind::WouldBlock => Err(e),
-            _ => Ok(opened),
+        match live.status(false, by) {
+            Err(e) if e.kind() != io::ErrorKind::WouldBlock => return Err(e),
+            _ => (),
         }
+        if !std::mem::replace(&mut told, true) {
+            let action = if joined { "already running" } else { "spawned" };
+            writeln!(io.stdout, "Squeal daemon {action} for {}", root.display())?;
+        }
+        let refresh = || live.status(true, end);
+        let obs = failed_runner::listed(end, |o| o, refresh, || live.status(false, end))?;
+        Ok((live, obs))
     })?;
-    let action = if joined { "already running" } else { "spawned" };
-    writeln!(io.stdout, "Squeal daemon {action} for {}", root.display())?;
-    let end = start + Duration::from_secs(600);
-    let mut obs = failed_runner::listed(
-        end,
-        |o| o,
-        || live.status(true, end),
-        || live.status(false, end),
-    )?;
     let mut progress = start;
     let mut last = None;
     let mut asked = None;

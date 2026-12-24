@@ -3,6 +3,7 @@
 mod legacy;
 mod marks;
 mod native;
+pub(crate) use native::left;
 mod remove;
 mod start;
 mod stop;
