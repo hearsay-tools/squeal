@@ -12,6 +12,7 @@ use std::{
 };
 
 mod bounds;
+mod busy_register;
 mod busy_store;
 mod gone;
 mod handoff;
@@ -68,8 +69,12 @@ impl Repo {
     }
     /// A hook of the session `s` here.
     fn hook(&self, event: &str) {
+        self.hook_of("s", event)
+    }
+    fn hook_of(&self, session: &str, event: &str) {
         let name = match event {
             "SessionStart" => "session-start",
+            "SessionEnd" => "session-end",
             _ => "post-tool-use",
         };
         let mut hook = self
@@ -80,7 +85,7 @@ impl Repo {
             .spawn()
             .unwrap();
         let input = squeal_json::to_string(&squeal_json::object! {
-            "hook_event_name" => event, "source" => "startup", "session_id" => "s",
+            "hook_event_name" => event, "source" => "startup", "session_id" => session,
             "tool_name" => "Bash", "tool_input" => squeal_json::object! {"command" => "true"},
             "cwd" => self.root.to_str().unwrap()
         });
