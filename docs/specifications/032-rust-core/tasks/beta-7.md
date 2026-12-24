@@ -5098,6 +5098,14 @@ message. On beta.20 it fails with the Cezar store at the first session start.
   `squeal start` found its database locked once and asked to be run again; the beta did not run then. Fresh clone: all
   steps passed, results 20.5, 19.6 and 21.5 s after a fix, stable 11.1 and 14.3 s. `test-task-env.test.ts` got no
   saved result in either used-store check, as before.
+- beta.28, 2026-12-24 00:13Z, `af556b9485`: row 547. Review [PASS](../reviews/row-547.md). CI, parity and packages
+  passed, Rust passed on Linux; macOS failed the new test that counts exactly three requests (row 558, loosened in
+  beta.30). Used store: first failures after 250.7, 112.0 and 117.2 s, fixes after 31.6, 22.5 and 22.8 s, stable 11.5
+  and 15.5 s; all alerts once, rollback and second upgrade passed. Three red steps, none from this beta:
+  `test-task-env.test.ts` as before; one Cezar test failed on an assertion that the stable had also recorded as
+  failed; and one test that an edit reaches only indirectly was not yet run after 117 s, because such tests start after
+  120 s without an edit. The check now waits for them. Fresh clone: all steps passed, results 20.3, 18.9 and 21.3 s
+  after a fix, stable 9.2 and 13.8 s.
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
@@ -5126,6 +5134,11 @@ beta.20 together.
 private material 51286848970 passed. Rust 51286848979 passed on Linux and failed on macOS in two of the
 three known tests. Main before it: parity 51286295022 failed once in row 543 and passed on attempt 2; Rust
 51286294938 failed on macOS in the known tests and on Linux x64 in row 544.
+
+**Beta.25 to beta.28 landed 2026-12-24 00:15Z**: `3f5d1d751b` (`cand/land-beta.28`).
+[Review](../reviews/land-beta-28.md) PASS. CI 51467422672, parity 51467422688 and packages 51467422814 passed, Rust
+51467422802 passed on Linux; macOS was still running. The release check's own repairs (`bench/beta-check`) land with
+the next betas.
 
 **Beta.21 to beta.24 landed 2026-12-23 20:41Z**: `1a36516da7` (`cand/land-beta.24`).
 [Review](../reviews/land-beta-24.md) PASS. CI 51428787415, parity 51428787573, packages 51428787317 and private
@@ -5230,3 +5243,17 @@ Done when: `squeal status --full` takes no longer than the stable on the same st
 Added on 2026-12-24, each failed once: `serve-before-lookup.test.ts:243`; `daemon::budget::blocked_and_healthy_two_second_hooks...` (cause not proven, may be a product gap); `stop_facts::sides::first::guards::the_new_crossing_lookup...`; `results::cutover::real_typescript_store...`; and `run::live::cap::a_read_is_asked_again_until_the_listing_ends` on macOS, which counts exactly three requests where a slow computer makes four.
 
 Done when: each named test waits for its event and passes 100 times beside other work.
+
+## 559. A warm edit asks for import walks it already has
+
+Before and after every run the daemon asks the runner again for the walks that carry a folder glob (`import.meta.glob`), some 260 files in Cezar: 3 to 4 s each time. `Part::keep` in `scan/cache.rs` refuses to keep them. Measured on boat.dev with one warm edit per version: run opens after 15.5 s (stable 11.0), result after 23.9 s (stable 14.7).
+
+A second part is in the stable too: Vitest 4 walks the whole import tree once for each test file to say which tests an edit reaches, 8 to 10 s there. A prototype in `related.ts` needs 0.2 s with the same answer for four edits. Not started: the rule is to leave TypeScript alone for now; the human is asked.
+
+Done when: an edit and a run ask only for walks that the edit can have changed, also with globs, ignored files and new folders.
+
+## 560. The first edit waits minutes in a large repository
+
+After an upgrade, in a new worktree or after a restart the first edit has its result after 110 to 330 s, stable 53 to 92 s. The daemon asks its runners one after another and walks all files again; the stable asks all at once and keys files from the walks any worktree of the clone stored. In one check the stable listed 2,471 files within 14 s of getting the remote machine, the beta needed about 105 s.
+
+Done when: the first edit takes no longer than with the stable on the same store.
