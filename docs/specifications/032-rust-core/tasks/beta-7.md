@@ -5814,3 +5814,9 @@ Done when: in such a worktree tests run and are reported as in the stable; a cha
 Found in the fresh check of beta.54, 2026-12-24. A SessionStart hook that follows directly after `squeal start` sometimes takes its whole 1.8 s and prints nothing; `squeal stop` in that moment is refused, "daemon refused request: Busy". Every other start takes 0.7 to 0.8 s, also at load 30 of 16 processors, so it is a collision and not slowness. 1 of 14 starts with beta.53, 1 of 14 with beta.54, 2 of 44 with beta.64, which holds the repairs of rows 592, 593, 595 and 596. Large repository, two worktrees, the other one stopped.
 
 Done when: 200 starts in that loop all have the start message, none takes the whole time, and `stop` directly after is never refused, with a forced test for the cause.
+
+## 605. A first listing holds up small writes for two seconds
+
+Found by @6524.27 in row 577's measurement (24 Dec, `81b555291e`, a sandbox, the Cezar clone with about 2,500 test files and two worktrees). A tool hook 35 s after the daemon's start had its answer after 53 ms. Its own small write (session seen) then waited behind one 2.2 s write: the first full listing of the other worktree after a start. The hook was cut at 1.8 s. It had nothing to tell, so nothing was lost. The code before row 577 queues behind the same write.
+
+After row 577 this is one of the few cases left in which a tool call waits. Look at writing the first listing in parts, or at hooks that do not wait for the "session seen" write. Rows 600 and 594 change how listings are written; look at their result first.
