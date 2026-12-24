@@ -288,6 +288,16 @@ impl Admission {
         Root(self.owner)
     }
 
+    /// Calls `f` on the agent's thread at each answer to this registration's
+    /// planner, so its next turn need not wait for `retry_at`. Never under a
+    /// lock; `f` must not block.
+    pub fn on_answer(&self, f: impl Fn() + Send + Sync + 'static) {
+        let mut state = self.pool.state.lock().unwrap();
+        if let Some(b) = &mut state.bridge {
+            b.on_answer(self.owner, Arc::new(f));
+        }
+    }
+
     /// This registration's lanes wait for quiet with `files` backlog files
     /// (TS `expectBacklog`); 0 ends it. Memory only: the agent states it.
     pub fn expect_backlog(&self, files: usize) {

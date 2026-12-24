@@ -19,7 +19,6 @@ use crate::journal::Progress;
 use crate::socket::Explicit;
 use handle::{Call, Command, Counters, Response};
 use squeal_engine::assembly::{Standing, WorktreeEngine};
-use std::sync::mpsc::RecvTimeoutError;
 
 #[derive(Default)]
 struct Driver {
@@ -76,6 +75,7 @@ impl Owner {
         let mut driver = Driver::default();
         if self.pool.host.is_some() {
             driver.host = Some(host_wait::Desk::new(epoch()?));
+            admission.on_answer(self.mail.alarm());
         }
         if self.pool.scratch.is_live() {
             j.engine_mut().require_claims();
@@ -86,11 +86,7 @@ impl Owner {
         let mut changed = true;
         while !self.mail.stopped() {
             // Exactly one call between steps, including on an immediate wake.
-            let input = match self.mail.rx.recv_timeout(delay) {
-                Ok(call) => Some(call),
-                Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) => None,
-            };
+            let input = self.mail.next(delay);
             if self.mail.stopped() {
                 break;
             }
