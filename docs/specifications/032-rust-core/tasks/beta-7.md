@@ -5318,3 +5318,11 @@ Done when: both give what a new daemon gives, with a real Vitest test each.
 `squeal stop` of beta.28 against a daemon of the beta.33 code closed the socket and then ended with exit 1 after 30 s: the daemon still held its lock. The daemon's own version stopped it in 0.5 s. Seen twice in a review sandbox; the cause is not known. The installer does not use this command for a switch.
 
 Done when: the cause is known, and an older stop ends as fast as the daemon's own or says why not.
+
+## 569. An alert can be told twice on a busy computer
+
+In the used-store check of beta.29 the same failure came twice, 1.4 s apart. The first hook took 1.802 s, its whole budget. It printed the alert and had no time left for the vote that confirms the delivery (`drive/boundary/reread.rs`: `ROOM`, 300 ms). So the debt stayed and the next hook told it again. Both messages came from the recorded view ("workspace not confirmed"). Beta.29 changes nothing in this path; ten earlier checks had no repeat.
+
+Losing an alert is worse than telling it twice, so the order (print, then confirm) stays.
+
+Done when: the hook starts no output it cannot confirm in time, or the confirmation is finished after the hook's end without a new process. A real-daemon test with a slow vote shows one alert; a test with lost output shows that it is told again.
