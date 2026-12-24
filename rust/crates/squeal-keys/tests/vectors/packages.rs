@@ -1,3 +1,4 @@
+mod folders;
 mod repair;
 
 use super::tree::Tree;
