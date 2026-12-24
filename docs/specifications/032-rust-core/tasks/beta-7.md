@@ -5295,7 +5295,7 @@ TypeScript, once each in beta.33's two CI runs, on code that differs from beta.3
 
 In beta.46's and beta.47's CI, Node 22, first shard, once each, with TypeScript that differs from beta.45 only in version numbers: `dormant-listing-host.test.ts:75` (a listing not done in 10 s) and the cleanup of `handover.test.ts:66` (10 s). Each passed on the other two builds. The race of `install-sh-native-stop.test.ts` is repaired in `141380184d` (beta.48): the fake server now closes before it answers.
 
-`endings::claude::private_waiter_trims_a_rekey_then_reselects_for_timeout_seen` failed once in the parity run of `99220e8d91`: the test's own read of the store gives up after 250 ms, and a store that another process recovers was busy for longer (code 261).
+`endings::claude::private_waiter_trims_a_rekey_then_reselects_for_timeout_seen` failed once in the parity run of `99220e8d91`: the test's own read of the store (`poll_snapshot`) asks again on "busy" (5) but not on "busy while another process recovers the log" (261).
 
 `service::lifecycle::crash_after_lost_open_preserves_the_debt_not_the_server_pin` failed once beside a full suite (@6524.27, row 569's repair): the daemon started right after the kill exited without a message. 132 more runs with the repair and 132 without it passed; cause unknown.
 
