@@ -16,14 +16,71 @@ use squeal_keys::js_number::string_to_number;
 /// so a stale completion never lowers it. Anything else, including `Infinity`, a
 /// fraction or `NaN`, is replaced by the checked revision.
 pub(crate) fn applied(tx: &Transaction<'_>, cursor: &Cursor) -> Result<()> {
+    write(tx, cursor, cursor.revision, |kept, revision| {
+        kept >= revision
+    })
+}
+
+/// Only some files of `cursor`'s revision are listed (032-560). Without a marker, or
+/// with one from a listing before the stored walks were checked, a reader would take
+/// them for all.
+pub(crate) fn pending(tx: &Transaction<'_>, cursor: &Cursor) -> Result<()> {
+    write(tx, cursor, cursor.revision - 1, |kept, before| {
+        kept <= before
+    })
+}
+
+fn write(
+    tx: &Transaction<'_>,
+    cursor: &Cursor,
+    revision: i64,
+    holds: impl Fn(f64, f64) -> bool,
+) -> Result<()> {
     let key = format!("refined.{}", cursor.id);
     let kept = get(tx, &key)?
         .map(|raw| string_to_number(&raw))
         .filter(|n| n.is_finite() && n.fract() == 0.0);
     #[allow(clippy::cast_precision_loss)] // Revisions are SQLite integers far below 2^53.
-    let revision = cursor.revision as f64;
-    if kept.is_none_or(|n| n < revision) {
-        put(tx, &key, &cursor.revision.to_string())?;
+    if !kept.is_some_and(|n| holds(n, revision as f64)) {
+        put(tx, &key, &revision.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Connection;
+
+    /// What the marker is after a first part of revision 7.
+    fn after(marker: Option<&str>) -> Option<String> {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT) STRICT")
+            .unwrap();
+        let tx = db.transaction().unwrap();
+        if let Some(marker) = marker {
+            put(&tx, "refined.w", marker).unwrap();
+        }
+        let cursor = Cursor {
+            id: "w".into(),
+            revision: 7,
+            stamp: None,
+        };
+        pending(&tx, &cursor).unwrap();
+        let left = get(&tx, "refined.w").unwrap();
+        applied(&tx, &cursor).unwrap();
+        assert_eq!(get(&tx, "refined.w").unwrap().unwrap(), "7");
+        left
+    }
+
+    /// Readers hold a revision above the marker unlisted, and none without one.
+    #[test]
+    fn a_first_part_never_marks_its_revision_listed() {
+        for marker in [None, Some("7"), Some("9"), Some("x"), Some("Infinity")] {
+            assert_eq!(after(marker).unwrap(), "6", "{marker:?}");
+        }
+        for marker in ["6", "2"] {
+            assert_eq!(after(Some(marker)).unwrap(), marker);
+        }
+    }
 }

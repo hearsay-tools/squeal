@@ -306,6 +306,25 @@ is available. `tests/assembly/ignored_seed.rs` exercises the in-memory writer
 boundary, not durable recovery. It compares a stopped recreation to a live one
 at the same key and revision, and replays unchanged absence without dispatch.
 
+## An edit's own tests before a long listing (032-560)
+
+While this start has no whole inventory, an edit gives a first part
+(`first.rs`): the edited test files and the tests named after an edited source
+are walked, keyed, published and run. Then everything is listed. No first part:
+without an edit, when more than `tierSize` tests are named, for a runner with at
+most `whole_listing` test files, and with a kit or an analysis of a commit.
+
+- `Inventory::partial` marks its publication. `published()` is true for it, so
+  the engine runs and judges its tests. `control().ready` is false and the
+  view refines: a reader sees a listing that still goes on.
+- The files it leaves out keep their stored rows, history and owed work. The
+  store's `refined.<worktree>` stays below the revision, so no reader takes
+  the stored keys for all.
+- The changes, the hosts' invalidations and what `affected` still owes go back
+  to the engine before the next listing. That one is the baseline.
+- It ends when its tests have run or cannot, at a lost runner and at a new
+  configuration. An edit meanwhile gets a first part of its own.
+
 ## Several tiers at once (032-551)
 
 `flights` holds every open run in order of start; there is no special first

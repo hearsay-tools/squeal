@@ -27,9 +27,14 @@ pub(super) struct Scan {
     proof: Option<host::Reply<host::Discovery>>,
     files: VecDeque<TestFileRef>,
     window: window::Window,
-    cache: Cache,
+    pub cache: Cache,
     /// Ask for the files again, also beside kept walks.
     relist: bool,
+    pub pick: Option<first::Pick>,
+    /// This is a first part: `pick` left tests out.
+    pub left_out: bool,
+    /// What earlier scans kept of the parts that it was applied to.
+    pub aside: Cache,
     /// `files` is this scan's answer, not a kept list.
     listed: bool,
     pub affected: HashMap<usize, Affected>,
@@ -85,6 +90,7 @@ impl Scan {
         self.cuts.remove(&part);
         self.bare.retain(|(p, _)| *p != part);
         self.cache.remove(&part);
+        self.aside.remove(&part);
         if self.part == part {
             self.call = Call::Begin;
             self.listed = false;
@@ -100,6 +106,13 @@ impl Scan {
     /// the walks that follow it.
     pub fn moved(&self) -> bool {
         self.moved || matches!(&self.call, Call::Routed(d) if d.moved())
+    }
+
+    /// Kept walks of a long listing are not for a first part.
+    fn put_aside(&mut self) {
+        let kept = self.cache.remove(&self.part);
+        self.aside.extend(kept.map(|kept| (self.part, kept)));
+        self.left_out = true;
     }
 
     /// A complete list, environment and every closure, including unchanged files.
@@ -129,13 +142,30 @@ impl Scan {
                 self.part += 1;
                 return Ok(Poll::Progressed);
             }
+            if matches!(self.call, Call::Begin)
+                && let Some(pick) = &self.pick
+            {
+                // A native runner cannot list some of its tests.
+                if self.left_out
+                    && !matches!(host, Host::Js(_))
+                    && !matches!(host, Host::Routed(r) if r.native.is_none())
+                {
+                    self.part += 1;
+                    return Ok(Poll::Progressed);
+                }
+                let kept = self.cache.get(&self.part);
+                if kept.is_some_and(|kept| pick.leaves_out(kept.size())) {
+                    self.put_aside();
+                }
+            }
             if let Host::Routed(h) = host {
                 match &self.call {
                     Call::Begin => {
                         remote.listing = None;
                         let known = self.cache.remove(&self.part);
+                        let pick = self.pick.clone().filter(|_| h.native.is_none());
                         self.call = Call::Routed(
-                            remote::Discovery::submit(h, changes, known, remote, budget)
+                            remote::Discovery::submit(h, changes, known, pick, remote, budget)
                                 .inspect_err(|e| remote.listing = Some((e.to_string(), None)))?,
                         )
                     }
@@ -281,7 +311,12 @@ impl Scan {
                     Call::List(host.test_files(budget)?)
                 }
                 Call::List(p) => {
-                    self.files = take!(p).into();
+                    let mut files = take!(p);
+                    if let Some(pick) = self.pick.as_ref().filter(|p| p.leaves_out(files.len())) {
+                        files = pick.of(&files);
+                        self.put_aside();
+                    }
+                    self.files = files.into();
                     self.listed = true;
                     Call::Environment(host.environment(budget)?)
                 }

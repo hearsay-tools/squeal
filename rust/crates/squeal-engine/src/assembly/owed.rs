@@ -101,7 +101,7 @@ impl WorktreeEngine {
         };
         let (Some(id), Some(key)) = (next.id(&self.ledger, file), index.get(&self.ledger, file))
         else {
-            return false;
+            return next.partial;
         };
         (!candidates || !self.remote.lookup.inherited.contains_key(file))
             && matches!(
@@ -168,7 +168,7 @@ impl WorktreeEngine {
                     .id(&self.ledger, file)
                     .zip(index.and_then(|i| i.get(&self.ledger, file)));
                 let Some((id, key)) = listed else {
-                    return true;
+                    return !next.partial;
                 };
                 match debt {
                     Debt::Inherited => self.verdict(next, id, file, key) != Verdict::Unresolved,

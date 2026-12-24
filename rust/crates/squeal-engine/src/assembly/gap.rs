@@ -220,6 +220,7 @@ impl WorktreeEngine {
         let stalled = self.scan.stalled(part);
         self.scan.forget(part);
         self.cache.remove(&part);
+        self.first.aside().remove(&part);
         match self.hosts.get_mut(part) {
             Some(slot) => {
                 let old = std::mem::replace(slot, Host::Failed);
@@ -348,7 +349,7 @@ impl WorktreeEngine {
 
     /// Drive the retries beside a published inventory, never inside a scan.
     pub(super) fn poll_gaps(&mut self) {
-        if self.gaps.is_empty() || self.state != State::Ready || self.restart {
+        if self.gaps.is_empty() || !self.tries_gaps() || self.restart {
             return;
         }
         let mut listed = false;
@@ -390,8 +391,12 @@ impl WorktreeEngine {
             self.reconcile();
         }
     }
+    /// Not beside a first part: the listing after it takes them in.
+    fn tries_gaps(&self) -> bool {
+        self.state == State::Ready && !self.inventory.partial
+    }
     pub(super) fn gap_wake(&self) -> u64 {
-        if self.state != State::Ready {
+        if !self.tries_gaps() {
             return u64::MAX;
         }
         self.gaps

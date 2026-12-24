@@ -148,7 +148,10 @@ impl Owner {
                 Progress::Committed(news) => {
                     changed = true;
                     driver.checkpoint.recheck();
-                    if inventory && !j.engine().tentative_inventory() {
+                    if inventory
+                        && !j.engine().tentative_inventory()
+                        && !j.engine().partial_inventory()
+                    {
                         self.mail.trace.inventory_ack();
                     }
                     analysis.committed();
