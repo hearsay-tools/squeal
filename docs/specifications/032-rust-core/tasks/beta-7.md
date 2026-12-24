@@ -5242,6 +5242,8 @@ Done when: `squeal status --full` takes no longer than the stable on the same st
 
 Added on 2026-12-24, each failed once: `serve-before-lookup.test.ts:243`; `daemon::budget::blocked_and_healthy_two_second_hooks...` (cause not proven, may be a product gap); `stop_facts::sides::first::guards::the_new_crossing_lookup...`; `results::cutover::real_typescript_store...`; and `run::live::cap::a_read_is_asked_again_until_the_listing_ends` on macOS, which counts exactly three requests where a slow computer makes four.
 
+Also: `test_news::parity::witnesses::only_dirty_witnesses_are_rechecked_until_lineage_breaks` (once on arm64, two checks where it expects one); `a_change_before_the_one_comparison_withholds_the_fix`; `the_old_failure_of_the_finished_run_itself_is_not_told`; `private_to_peer_to_engine` ("hook already gone"); and `install-sh-native-stop.test.ts:285` on Node 22: its fake server closes while the installer connects, so the refusal says `read ECONNRESET` in place of "no socket". The installer refuses in both cases.
+
 Done when: each named test waits for its event and passes 100 times beside other work.
 
 ## 559. A warm edit asks for import walks it already has
@@ -5257,3 +5259,11 @@ Done when: an edit and a run ask only for walks that the edit can have changed, 
 After an upgrade, in a new worktree or after a restart the first edit has its result after 110 to 330 s, stable 53 to 92 s. The daemon asks its runners one after another and walks all files again; the stable asks all at once and keys files from the walks any worktree of the clone stored. In one check the stable listed 2,471 files within 14 s of getting the remote machine, the beta needed about 105 s.
 
 Done when: the first edit takes no longer than with the stable on the same store.
+
+## 561. The first ignored file in a folder no listing names
+
+A test lists `src/parts/**/*.mjs`. The git-ignored folder `src/parts/out/in/` has no matching file. When the first one appears there, no listing that Squeal watches changes, and the old pass stays current. A pause or a restart repairs it. The stable and all betas have it; found in the [review of row 559](../reviews/row-559.md) (N1).
+
+Row 559 repaired the nearer case, a new ignored file in a folder that is already listed. Before that repair the test ran with the old list of files and the result was saved as current. The stable has that fault too and keeps it: nothing in TypeScript changes.
+
+Done when: the test runs again on the first matching file, with a real Vitest test for a nested ignored folder.
