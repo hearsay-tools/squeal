@@ -63,10 +63,10 @@ fn a_peer_under_another_key_during_every_read_costs_no_hook() {
     p.silent();
 }
 
-/// It saw a name that this worktree's key does not have.
+/// The same key stands for the same imports, however their list is spelled.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_walk_with_new_paths_under_the_same_key_is_read_again() {
+fn a_new_list_under_the_same_key_costs_no_second_read() {
     let p = Pair::new();
     fixed(&p);
     let (reply, calls) = p.tool(&[3], |_| {
@@ -79,7 +79,7 @@ fn a_walk_with_new_paths_under_the_same_key_is_read_again() {
     });
     p.vote_for(&reply, true);
     assert!(news(reply).unwrap().contains("FAIL -> PASS"));
-    assert_eq!(calls, 2 * READ);
+    assert_eq!(calls, READ, "one read");
     p.silent();
 }
 

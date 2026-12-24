@@ -12,7 +12,8 @@ use crate::{
     registration::{Handle, evidence::Evidence},
     scratch::Scratch,
     socket::Settings,
-    test_news, writer,
+    test_news::{self, Movement, Told},
+    writer,
 };
 use rusqlite::{Error, Result, Transaction};
 use squeal_hooks::Process;
@@ -78,6 +79,8 @@ pub struct Cut<'a> {
     end: Instant,
     /// For the news of a tool hook, before the projection.
     pub(super) allow_foreign_walks: bool,
+    /// For a draft that leaves those files out.
+    pub(super) allow_withheld: bool,
 }
 
 /// All borrowed from, or verified in, this one main read. The callback must not wait.
@@ -204,6 +207,7 @@ impl Owner<'_> {
                 end,
                 evidence,
                 allow_foreign_walks: false,
+                allow_withheld: false,
             },
             true,
         ))
@@ -236,6 +240,7 @@ impl Owner<'_> {
             evidence: Arc::new(e),
             end,
             allow_foreign_walks: false,
+            allow_withheld: false,
         })
     }
 }
@@ -336,6 +341,24 @@ impl Guard {
             self.allow_edit_launch,
         )
     }
+
+    /// The same look, for a message that names files (032-584).
+    pub(super) fn look(&self, owner: &Owner<'_>, told: &Told) -> io::Result<Movement> {
+        let after = projection::look(owner, &self.handle, &self.evidence, self.end, |h| {
+            h.look(&self.evidence, false, self.end)
+        })?;
+        after
+            .and_then(|after| told.moved(&self.evidence, &after))
+            .ok_or_else(|| io::Error::other(Moved("engine changed")))
+    }
+
+    pub(super) fn evidence(&self) -> &Evidence {
+        &self.evidence
+    }
+    pub(super) fn live(&self) -> bool {
+        self.handle.live().is_ok()
+    }
+
     /// Supply to 103 in the writer, alongside caller-specific slot/turn and side guards.
     pub fn revalidate(&self, tx: &Transaction<'_>) -> Result<bool> {
         Ok(Instant::now() < self.end

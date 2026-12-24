@@ -230,15 +230,10 @@ impl Handle {
         deadline: Instant,
         allow_edit_launch: bool,
     ) -> io::Result<bool> {
-        if !before.fresh || before.registration != self.incarnation() {
-            return Ok(false);
-        }
-        #[cfg(test)]
-        if let Some(run) = super::BEFORE_CONFIRM.take() {
-            run();
-        }
         let pin_idle = before.ledger.as_ref().is_some_and(|l| !l.running);
-        let mut after = self.read_evidence(Command::Confirm { pin_idle }, deadline)?;
+        let Some(mut after) = self.look(before, pin_idle, deadline)? else {
+            return Ok(false);
+        };
         if before.ledger.is_none() {
             after.ledger = after.ledger.filter(|l| l.running);
         } else if allow_edit_launch && pin_idle && after.ledger.as_ref().is_some_and(|l| l.running)
@@ -268,6 +263,23 @@ impl Handle {
             }
         }
         Ok(after == *before)
+    }
+    /// The same comparison with the disk, for a caller that judges what moved.
+    pub(crate) fn look(
+        &self,
+        before: &Evidence,
+        pin_idle: bool,
+        deadline: Instant,
+    ) -> io::Result<Option<Evidence>> {
+        if !before.fresh || before.registration != self.incarnation() {
+            return Ok(None);
+        }
+        #[cfg(test)]
+        if let Some(run) = super::BEFORE_CONFIRM.take() {
+            run();
+        }
+        self.read_evidence(Command::Confirm { pin_idle }, deadline)
+            .map(Some)
     }
     /// Use the original handle and deadline. Also recheck the outer service/consumer pins.
     pub fn recheck(&self, before: &Evidence, deadline: Instant) -> io::Result<bool> {

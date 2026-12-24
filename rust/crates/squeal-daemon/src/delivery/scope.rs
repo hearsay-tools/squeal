@@ -5,6 +5,7 @@ use squeal_hooks::{
     stop,
 };
 use squeal_store::repos::TestFileRef;
+use std::collections::HashSet;
 
 fn parts(check: &CheckId) -> (&J, &J) {
     match check {
@@ -31,6 +32,8 @@ pub(super) enum Scope {
     /// be older than the last edit, so only failures are told (032-545).
     Failures,
     Waiter(stop::Idle, Vec<(J, Option<J>)>),
+    /// All but the files that moved since the read. They stay news (032-584).
+    Without(HashSet<TestFileRef>),
 }
 impl Scope {
     pub(super) fn capture(
@@ -85,6 +88,9 @@ impl Scope {
                 Self::Waiter(settlement::idle(&idle).map_err(invalid)?, keys)
             }
             Event::Tool | Event::Prompt if ext.unanswered => Self::Failures,
+            Event::Tool | Event::Prompt if !read.withheld().is_empty() => {
+                Self::Without(read.withheld().clone())
+            }
             _ => Self::All,
         })
     }
@@ -98,6 +104,10 @@ impl Scope {
                     e.state
                         .is_some_and(|s| s.seen.outcome == news::Outcome::Fail)
                 }),
+            ),
+            Self::Without(moved) => news::plan(
+                snapshot,
+                Some(&|e| file(e.check).is_ok_and(|f| !moved.contains(&f))),
             ),
             Self::Waiter(idle, keys) => {
                 let files = keys

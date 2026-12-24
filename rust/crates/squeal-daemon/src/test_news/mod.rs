@@ -10,6 +10,7 @@ mod parity;
 mod proof;
 mod records;
 mod rows;
+mod told;
 
 use crate::consumers::{Entry, Pin, View};
 pub(crate) use budget::{Budget, FILES};
@@ -20,6 +21,7 @@ use squeal_json::JsString;
 use squeal_store::repos::TestFileRef;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
+pub(crate) use told::{Movement, Told, changed};
 
 use crate::registration::evidence::Evidence;
 
@@ -67,6 +69,7 @@ struct Collected {
     revision: i64,
     guard: Guard,
     pub installed: Option<bool>,
+    withheld: HashSet<TestFileRef>,
 }
 
 /// Consumer evidence only. Do not revalidate the state at receipt time.
@@ -128,7 +131,11 @@ impl Guard {
 /// `None` reads history only. `Some` must be the complete, reconciled,
 /// nonquiet projection for this pin. Discard a failed read, never plan a prefix.
 pub fn read(tx: &Transaction<'_>, pin: &Pin, at: i64, proof: Option<&Evidence>) -> Result<Read> {
-    cache::project(tx, pin, at, proof, None, false)
+    let read = cache::project(tx, pin, at, proof, None, false)?;
+    if !read.withheld().is_empty() {
+        return Err(Error::InvalidQuery);
+    }
+    Ok(read)
 }
 
 type Identity = (u8, JsString, JsString, Option<JsString>);
@@ -220,6 +227,13 @@ impl Read {
             mark: self.rows.mark,
             high_mark: self.prior.high(),
         }
+    }
+
+    /// Files with a result that is not told, from before another worktree's run
+    /// extended their inputs. Their next key decides if it is still true: only
+    /// a message that leaves them out does not wait for that.
+    pub(crate) fn withheld(&self) -> &HashSet<TestFileRef> {
+        &self.rows.withheld
     }
 
     pub fn guard(&self) -> &Guard {

@@ -31,9 +31,9 @@ pub(super) fn loaders(
     }
     Ok(Some(counts))
 }
-type Reads = (Code, Lint, Vec<(Side, io::Error)>);
+pub(crate) type Reads = (Code, Lint, Vec<(Side, io::Error)>);
 impl Draft<'_> {
-    pub(super) fn sides(&self, scratch: &Scratch) -> io::Result<Reads> {
+    pub(crate) fn sides(&self, scratch: &Scratch) -> io::Result<Reads> {
         let d = &self.projection.context;
         let req = self.request;
         let boundary = match req.event {

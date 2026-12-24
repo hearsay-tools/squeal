@@ -1,0 +1,207 @@
+//! 032-584: a message about some test files beside other work of the same
+//! worktree. The seam is the moment before the hook's last comparison.
+use super::settling::tree::*;
+use super::*;
+use crate::registration::BEFORE_CONFIRM;
+use std::{cell::Cell, rc::Rc, sync::mpsc};
+
+const A: &str = "a.test.mjs";
+const B: &str = "b.test.mjs";
+/// The header names edited files too.
+const ENTRY_A: &str = "[app] a.test.mjs";
+const ENTRY_B: &str = "[app] b.test.mjs";
+
+/// Counts the last comparisons, and runs `f` before the first.
+fn before_the_first(f: Option<Box<dyn FnOnce()>>, looks: Rc<Cell<usize>>) {
+    BEFORE_CONFIRM.set(Some(Box::new(move || {
+        looks.set(looks.get() + 1);
+        if let Some(f) = f {
+            f();
+        }
+        before_the_first(None, looks);
+    })));
+}
+
+/// One batch, with `during` between its read and its last comparison, and the
+/// number of these comparisons.
+pub(super) fn beside(
+    f: &Fixture,
+    t: &Tree,
+    during: impl FnOnce(),
+) -> (Result<Option<String>, Refusal>, usize) {
+    thread::scope(|scope| {
+        let (reached, reaches) = mpsc::channel();
+        let (go, gone) = mpsc::channel();
+        let hook = scope.spawn(move || {
+            let looks = Rc::new(Cell::new(0));
+            let wait = move || {
+                reached.send(()).unwrap();
+                gone.recv().unwrap();
+            };
+            before_the_first(Some(Box::new(wait)), looks.clone());
+            let news = t.batch(f);
+            BEFORE_CONFIRM.take();
+            (news, looks.get())
+        });
+        reaches.recv().unwrap();
+        during();
+        go.send(()).unwrap();
+        hook.join().unwrap()
+    })
+}
+
+/// `names` fail or pass from here on, and have run so.
+pub(super) fn all(f: &Fixture, t: &Tree, names: &[&str], fail: bool, text: &str) {
+    fails(t, if fail { names } else { &[] });
+    for name in names {
+        fs::write(t.root.join(name), format!("{PASS}// {text}")).unwrap();
+    }
+    let changed = |v: &Value| {
+        let rows = v["files"].as_array().unwrap();
+        let row = |name| rows.iter().find(|r| r["path"] == name).unwrap();
+        names.iter().all(|name| {
+            let r = row(*name);
+            r["current"].as_bool() == Some(true) && r["known"]["fail"] == i64::from(fail)
+        })
+    };
+    wait(|| changed(&t.status(f)));
+}
+
+fn fails(t: &Tree, names: &[&str]) {
+    fs::write(t.home.join("fails"), names.join("\n")).unwrap();
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_first_result_of_another_file_costs_no_second_read() {
+    let (f, t) = start(peer_config());
+    t.edit(&f, A, "broken", "fail");
+    let (news, looks) = beside(&f, &t, || {
+        t.request(&f, B);
+        t.settled(&f, B, "pass");
+    });
+    told(news, FAILED, A);
+    assert_eq!(looks, 1);
+    t.silent(&f);
+    t.edit(&f, A, "repaired", "pass");
+    let (news, looks) = beside(&f, &t, || {
+        t.request(&f, "c.test.mjs");
+        t.settled(&f, "c.test.mjs", "pass");
+    });
+    told(news, FIXED, A);
+    assert_eq!(looks, 1);
+    t.silent(&f);
+}
+
+/// A new failure elsewhere is news of the next hook.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_failure_that_ends_beside_the_message_is_told_by_the_next_hook() {
+    let (f, t) = start(peer_config());
+    all(&f, &t, &[B], false, "listed");
+    t.silent(&f);
+    t.edit(&f, A, "broken", "fail");
+    let (news, looks) = beside(&f, &t, || {
+        fails(&t, &[A, B]);
+        t.force(&f, B);
+        t.settled(&f, B, "fail");
+    });
+    assert!(!told(news, FAILED, A).contains(ENTRY_B));
+    assert_eq!(looks, 1);
+    assert!(!told(t.batch(&f), FAILED, ENTRY_B).contains(ENTRY_A));
+    t.silent(&f);
+}
+
+/// Its own result is another one now, at the same key and revision.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_message_whose_only_file_ran_again_is_not_told() {
+    let (f, t) = start(peer_config());
+    t.edit(&f, A, "broken", "fail");
+    let (news, _) = beside(&f, &t, || {
+        fails(&t, &[]);
+        t.force(&f, A);
+        t.settled(&f, A, "pass");
+    });
+    assert!(!news.ok().flatten().is_some_and(|s| s.contains(FAILED)));
+    t.silent(&f);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_edit_beside_the_message_withholds_the_old_pass() {
+    let (f, t) = start(peer_config());
+    t.edit(&f, A, "broken", "fail");
+    told(t.batch(&f), FAILED, A);
+    t.edit(&f, A, "repaired", "pass");
+    // Nothing has seen this edit when the hook compares.
+    let (news, _) = beside(&f, &t, || {
+        fails(&t, &[A]);
+        fs::write(t.root.join(A), format!("{PASS}// broken again")).unwrap();
+    });
+    assert!(!news.ok().flatten().is_some_and(|s| s.contains(FIXED)));
+    t.settled(&f, A, "fail");
+    // The pass was never told, and it is over.
+    if let Some(text) = t.batch(&f).unwrap() {
+        assert!(!text.contains(FIXED), "{text}");
+    }
+    t.silent(&f);
+}
+
+/// The other files do not wait for the one that moves.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_file_that_moves_is_left_for_the_next_hook() {
+    let (f, t) = start(peer_config());
+    all(&f, &t, &[A, B], false, "listed");
+    t.silent(&f);
+    all(&f, &t, &[A, B], true, "broken");
+    let text = told(t.batch(&f), FAILED, A);
+    assert!(text.contains(ENTRY_B), "{text}");
+    all(&f, &t, &[A, B], false, "repaired");
+    let (news, looks) = beside(&f, &t, || {
+        fails(&t, &[B]);
+        t.force(&f, B);
+        t.settled(&f, B, "fail");
+    });
+    assert!(!told(news, FIXED, A).contains(ENTRY_B));
+    assert_eq!(looks, 1);
+    // It passed in between, and nobody was told (032-576).
+    assert!(!told(t.batch(&f), FAILED, ENTRY_B).contains(ENTRY_A));
+    t.silent(&f);
+}
+
+/// One test file in two projects is two files.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn the_same_path_in_another_project_is_another_file() {
+    let (f, t) = start_in(peer_config(), &["app", "other"]);
+    let ran = |project: &str, fail: i64| {
+        wait(|| {
+            let v = t.status(&f);
+            let rows = v["files"].as_array().unwrap();
+            v["observation"]["running"].as_bool() == Some(false)
+                && v["observation"]["ready"].as_bool() == Some(true)
+                && (rows.iter())
+                    .filter(|r| r["path"] == A && r["project"] == project)
+                    .any(|r| r["current"].as_bool() == Some(true) && r["known"]["fail"] == fail)
+        });
+    };
+    t.edit(&f, A, "broken", "fail");
+    ran("other", 1);
+    let both = told(t.batch(&f), FAILED, A);
+    assert!(both.contains("other"), "{both}");
+    t.edit(&f, A, "repaired", "pass");
+    ran("other", 0);
+    let (news, looks) = beside(&f, &t, || {
+        fails(&t, &[A]);
+        t.force_in(&f, "other", A);
+        ran("other", 1);
+    });
+    let text = told(news, FIXED, A);
+    assert!(!text.contains("other"), "{text}");
+    assert_eq!(looks, 1);
+    let text = told(t.batch(&f), FAILED, A);
+    assert!(text.contains("other"), "{text}");
+    t.silent(&f);
+}
