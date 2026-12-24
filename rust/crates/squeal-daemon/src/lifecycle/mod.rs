@@ -25,6 +25,7 @@ use squeal_store::{StoreKind, layout::worktree_id_of_real_path};
 #[cfg(feature = "daemon-allocator")]
 use std::sync::{Condvar, Mutex};
 use std::{
+    io,
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
@@ -203,23 +204,52 @@ impl Owner {
         job: Job<T>,
         end: Instant,
     ) -> Result<T, Refusal> {
-        timely(end)?;
-        if self.closed.load(Ordering::Acquire) {
-            return Err(Refusal::Unavailable);
-        }
-        let worktree = job.worktree();
-        let ticket = writer.submit(job).map_err(|e| match e {
-            Rejected::Full(_) => Refusal::Busy,
-            Rejected::Closed(_) => Refusal::Unavailable,
-        })?;
-        match ticket.settle(end) {
-            Some(Completion::Committed(v)) => Ok(v),
-            Some(Completion::RolledBack { .. }) => Err(Refusal::Failed),
-            None if !writer.stuck() => Err(Refusal::Unavailable),
-            _ => {
-                self.closed.store(true, Ordering::Release);
-                self.scratch.log(&worktree, UNANSWERED);
-                Err(Refusal::Unavailable)
+        self.submit_while(writer, job, end, false)
+    }
+
+    /// `submit`, again until `end` while another process writes to that store
+    /// (032-595). For a session's own writes, which nobody repeats.
+    fn persist<T: Send + 'static>(
+        &self,
+        writer: &Writer,
+        job: Job<T>,
+        end: Instant,
+    ) -> Result<T, Refusal> {
+        self.submit_while(writer, job, end, true)
+    }
+
+    fn submit_while<T: Send + 'static>(
+        &self,
+        writer: &Writer,
+        mut job: Job<T>,
+        end: Instant,
+        again: bool,
+    ) -> Result<T, Refusal> {
+        loop {
+            timely(end)?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(Refusal::Unavailable);
+            }
+            let worktree = job.worktree();
+            let ticket = writer.submit(job).map_err(|e| match e {
+                Rejected::Full(_) => Refusal::Busy,
+                Rejected::Closed(_) => Refusal::Unavailable,
+            })?;
+            match ticket.settle(end) {
+                Some(Completion::Committed(v)) => return Ok(v),
+                // Nothing began, and the writer slept between its own tries.
+                Some(Completion::RolledBack { job: same, error })
+                    if again && error.kind() == io::ErrorKind::WouldBlock =>
+                {
+                    job = same;
+                }
+                Some(Completion::RolledBack { .. }) => return Err(Refusal::Failed),
+                None if !writer.stuck() => return Err(Refusal::Unavailable),
+                _ => {
+                    self.closed.store(true, Ordering::Release);
+                    self.scratch.log(&worktree, UNANSWERED);
+                    return Err(Refusal::Unavailable);
+                }
             }
         }
     }
