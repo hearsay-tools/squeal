@@ -5372,6 +5372,8 @@ Done when: such a first run gives a saved result if nothing it read has changed 
 
 Where it helps (@6524.26, 2026-12-24): only in a fresh clone with an empty store and tests on this computer. There 30 of 31 first runs were made twice, and the full answer for 31 files came after 559, more than 590 and 553 s; with the change none was made twice and it came after 283, 285 and 244 s (measured before the repair). In a new worktree of a used clone no file ran twice even before, since the inputs that any worktree recorded are in its first key. On a remote machine the first run is not kept: the guest proves before the start only what the key names.
 
+Round 2 (2026-12-24, a Claude Opus reviewer) FAIL on `4925e431c3`, dropped from the betas. The change looks at an added file itself and not at how the run came to it. Three proven ways to a wrong saved pass in a first run: the test loads `dyn/x.json` through a computed `require("./dyn/x")` and `dyn/x.js` is created during the run; `dyn/x.js` is moved away and back during the run (`git stash` does that); a link chain points elsewhere for a moment. The base refuses each of them and ends with the right failure. A repair would also ask that no name in the added file's folder and the folders above it changed since the start, and refuse an added name that is a link. The branch `cez/60735288-once-41` (`d2cfb0705c`) keeps the work.
+
 ## 567. A missing import that appears later
 
 Two faults with `observe.runtimeInputs` turned off, both on beta.31 and beta.33, from the [review of row 560](../reviews/row-560.md) (N1, N2). The default setting is on; there the first run repairs the first one.
