@@ -343,12 +343,17 @@ impl Guard {
     }
 
     /// The same look, for a message that names files (032-584).
-    pub(super) fn look(&self, owner: &Owner<'_>, told: &Told) -> io::Result<Movement> {
+    pub(super) fn look(
+        &self,
+        owner: &Owner<'_>,
+        told: &Told,
+        edit_launch: bool,
+    ) -> io::Result<Movement> {
         let after = projection::look(owner, &self.handle, &self.evidence, self.end, |h| {
             h.look(&self.evidence, false, self.end)
         })?;
         after
-            .and_then(|after| told.moved(&self.evidence, &after))
+            .and_then(|after| told.moved(&self.evidence, after, edit_launch))
             .ok_or_else(|| io::Error::other(Moved("engine changed")))
     }
 

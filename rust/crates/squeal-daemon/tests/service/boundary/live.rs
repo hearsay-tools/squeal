@@ -271,6 +271,8 @@ mod post_edit;
 #[path = "settling.rs"]
 mod settling;
 
+#[path = "counts.rs"]
+mod counts;
 #[path = "told.rs"]
 mod told;
 

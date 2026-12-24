@@ -23,8 +23,8 @@ struct Claim {
 pub(crate) struct Movement {
     /// Files of the message that it can no longer speak of.
     pub told: HashSet<TestFileRef>,
-    /// Some file lost its current result, so no count of them holds.
-    pub lost: bool,
+    /// Nothing else moved either, so what the read says of others holds too.
+    pub whole: bool,
 }
 
 impl Read {
@@ -52,7 +52,12 @@ impl Read {
 
 impl Told {
     /// None when it is not the same workspace: then nothing of the read holds.
-    pub(crate) fn moved(&self, before: &Evidence, after: &Evidence) -> Option<Movement> {
+    pub(crate) fn moved(
+        &self,
+        before: &Evidence,
+        after: Evidence,
+        edit_launch: bool,
+    ) -> Option<Movement> {
         if !after.fresh
             || before.loaded() != after.loaded()
             || before.worktree != after.worktree
@@ -65,19 +70,15 @@ impl Told {
         let told = self
             .files
             .keys()
-            .filter(|name| match (find(before, name), find(after, name)) {
+            .filter(|name| match (find(before, name), find(&after, name)) {
                 (None, None) => false,
                 (Some(a), Some(b)) => !same(a, b),
                 _ => true,
             })
             .cloned()
             .collect();
-        let lost = before.files.iter().any(|a| {
-            a.current
-                && !find(after, &TestFileRef::new(&a.project, &a.path))
-                    .is_some_and(|b| b.current && b.key == a.key)
-        });
-        Some(Movement { told, lost })
+        let whole = before.holds(after, edit_launch);
+        Some(Movement { told, whole })
     }
 
     /// Its files that the store no longer has as the read had them. Each lookup

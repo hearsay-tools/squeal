@@ -172,6 +172,7 @@ pub(crate) fn from_read<'a>(
             transitions: entries,
             failed,
             side,
+            alone: false,
             files: &files,
         };
         let mut context =

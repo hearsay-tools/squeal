@@ -21,6 +21,9 @@ pub struct Report<'a> {
     pub transitions: bool,
     pub failed: bool,
     pub side: bool,
+    /// Only the files of the message are proven. Nothing that counts others or
+    /// speaks for all is said, and what is owed of that stays owed (032-584).
+    pub alone: bool,
     pub files: &'a [repos::TestFileRef],
 }
 pub struct Delivery {
@@ -55,9 +58,19 @@ impl Delivery {
     }
 }
 impl Delivery {
-    /// The header says how many files are current, not only those with news.
-    pub(crate) fn counts_others(&self) -> bool {
-        self.counts || self.slow || !self.groups.is_empty()
+    /// Says something of files that have no news: how many are current, queued,
+    /// late or done, or what a commit or a group has.
+    pub(crate) fn tells_others(&self) -> bool {
+        self.counts
+            || self.slow
+            || self.commit
+            || self.caught
+            || !self.groups.is_empty()
+            || !self.changes.hold_lines.is_empty()
+            || self.notice.is_some()
+            || self.own.is_some()
+            || self.saw.is_some()
+            || self.late.is_some()
     }
 }
 impl External {
@@ -79,7 +92,7 @@ impl External {
             .transpose()?;
         let h = &status.header;
         let stop = event == Event::Stop;
-        let changes = if event.live() {
+        let mut changes = if event.live() {
             let live = slot(tx, pin, Slot::Liveness)?;
             let mut raw = status.raw.as_object().ok_or(Error::InvalidQuery)?.clone();
             raw.insert("daemon", self.live.news.to_json());
@@ -111,6 +124,10 @@ impl External {
         } else {
             Changes::default()
         };
+        if report.alone {
+            changes.holds = None;
+            changes.hold_lines.clear();
+        }
         let mut held = Vec::new();
         if let Some(v) = &changes.liveness {
             held.push(pin.patch(tx, Change::Liveness(v.clone()))?)
@@ -121,6 +138,7 @@ impl External {
         let mut silent = Vec::new();
         let mut commit = false;
         if event.live()
+            && !report.alone
             && let Some(id) = &status.commit
             && slot(tx, pin, Slot::Commit)?.as_js_str() != Some(id)
         {
@@ -129,7 +147,7 @@ impl External {
         }
         // The header intentionally omits the line without group texts. Still mark
         // that report told, without manufacturing a spoken change or a revision.
-        if event.live() && status.commit.is_none() {
+        if event.live() && !report.alone && status.commit.is_none() {
             let s = &Snapshot::borrowed(tx, StoreKind::Main);
             if let Some(line) = states::commit_line(s, &self.id).map_err(store)?
                 && let Some(id) = commit_id(s, &self.id, &line)?
@@ -138,18 +156,19 @@ impl External {
                 silent.push(pin.patch(tx, Change::Commit(id))?);
             }
         }
-        let counts = h.listed && slot(tx, pin, Slot::CountsOwed)?.as_bool() == Some(true);
+        let owed = h.listed && slot(tx, pin, Slot::CountsOwed)?.as_bool() == Some(true);
+        let counts = owed && !report.alone;
         let mut notes = edits::Read {
             tx,
             pin,
             ext: self,
             status,
             event,
-            shown: !stop && !counts && h.listed,
+            shown: !stop && !owed && h.listed,
             report: &report,
             command: display.command,
         }
-        .notes(fresh)?;
+        .notes(fresh.filter(|_| !report.alone))?;
         let speaks = report.transitions
             || report.failed
             || report.side
@@ -168,6 +187,7 @@ impl External {
             // announce a changed tier from the demoted context header.
             let slow_mark = match &recorded {
                 Some(r) => r.slow_mark(),
+                None if report.alone => None,
                 None => {
                     let mark = h.slow_mark();
                     slow = mark.is_some()

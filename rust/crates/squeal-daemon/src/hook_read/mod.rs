@@ -17,6 +17,7 @@ use crate::{
 };
 pub use first::{FirstDecision, FirstPlan, FirstRequest, FirstSeed, FirstStop};
 pub use guard::Guard;
+pub(crate) use guard::holds;
 use owner::Opening;
 pub(crate) use owner::check_policy;
 pub use owner::{Command, Cut, Guard as CutGuard, Inputs, Owner};
@@ -56,9 +57,12 @@ pub(crate) fn published(error: &io::Error) -> bool {
         return false;
     };
     match inner.downcast_ref::<rusqlite::Error>() {
-        Some(rusqlite::Error::ToSqlConversionFailure(e)) => e.is::<Moved>(),
+        Some(e) => is_moved(e),
         _ => inner.is::<Moved>(),
     }
+}
+fn is_moved(error: &rusqlite::Error) -> bool {
+    matches!(error, rusqlite::Error::ToSqlConversionFailure(e) if e.is::<Moved>())
 }
 
 enum Walks {
@@ -141,6 +145,8 @@ struct Setup {
 #[cfg(test)]
 thread_local! {
     pub(crate) static BEFORE_FRESH: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Between the last look at the disk and the last snapshot.
+    pub(crate) static AFTER_LOOK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// After the read of a hook whose engine did not answer.
     pub(crate) static AFTER_UNANSWERED: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
@@ -363,7 +369,7 @@ impl Request<'_> {
         }
         self.check_time()?;
         if let (Some(guard), Some(delta)) = (&mut fresh, &delta) {
-            guard.allow_edit_launch = plan.edited() && guard::holds(delta);
+            guard.allow_edit_launch = plan.edited() && holds(&delta.prepared.bundle.patches);
         }
         let guard = Guard::new(self, mode, fresh, external, main.check);
         let step = Step {

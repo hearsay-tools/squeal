@@ -1,5 +1,8 @@
 use super::*;
-use crate::{consumers::Slot, registration::Handle};
+use crate::{
+    consumers::{Patch, Slot},
+    registration::Handle,
+};
 use rusqlite::{Result, Transaction};
 use squeal_store::repos::Registration;
 
@@ -21,8 +24,8 @@ impl Plan<'_> {
 /// Tool delivery always guards Holds. Clearing the last told hold prints
 /// queued and running separately, unlike pending test news. Require the
 /// prepared slot proof, never infer it from rendered text.
-pub(super) fn holds(delta: &delivery::Delta) -> bool {
-    delta.prepared.bundle.patches.iter().any(|patch| {
+pub(crate) fn holds(patches: &[Patch]) -> bool {
+    patches.iter().any(|patch| {
         let (_, slot, prior, next) = patch.retained();
         slot == Slot::Holds && (prior.is_none() || next.is_some())
     })
@@ -41,8 +44,6 @@ pub struct Guard {
     pin: Pin,
     end: Instant,
     check: Check,
-    /// Set after the look at just these files. The rest is not proven.
-    told: Option<test_news::Told>,
 }
 impl Guard {
     pub(super) fn new(
@@ -63,7 +64,6 @@ impl Guard {
             pin: req.pin.clone(),
             end: req.end,
             check,
-            told: None,
         }
     }
     pub fn external(&self) -> &External {
@@ -85,13 +85,11 @@ impl Guard {
         {
             return Ok(false);
         }
-        if let (Some(told), Some(g), Check::News(_, since)) = (&self.told, &self.fresh, &self.check)
-        {
-            return Ok(g.live()
-                && stop_facts::code_seen_up_to(tx, self.pin.key())? == *since
-                && told.replaced(tx, g.evidence())?.is_empty()
-                && Instant::now() < self.end);
-        }
+        Ok(self.whole(tx)? && Instant::now() < self.end)
+    }
+
+    /// All that the read found.
+    fn whole(&self, tx: &Transaction<'_>) -> Result<bool> {
         // Both variants compare test news once. A key withdrawn at the same
         // revision is movement, not an invalid inventory projection.
         let valid = match &self.check {
@@ -103,12 +101,19 @@ impl Guard {
         if !valid {
             return Ok(false);
         }
-        if let Some(g) = &self.fresh
-            && !g.revalidate_inventory(tx)?
-        {
-            return Ok(false);
-        }
-        Ok(Instant::now() < self.end)
+        self.fresh
+            .as_ref()
+            .map_or(Ok(true), |g| g.revalidate_inventory(tx))
+    }
+
+    /// What a message about some files needs besides them.
+    fn pinned(&self, tx: &Transaction<'_>, g: &CutGuard) -> Result<bool> {
+        let Check::News(_, since) = &self.check else {
+            return Err(rusqlite::Error::InvalidQuery);
+        };
+        Ok(g.live()
+            && self.pin.current(tx)?
+            && stop_facts::code_seen_up_to(tx, self.pin.key())? == *since)
     }
 }
 
@@ -132,37 +137,63 @@ impl Step<'_> {
     /// no hook its news. Of several files, those that moved are left for the
     /// next hook. Silence and all other text keep the whole proof (032-584).
     pub(crate) fn settle(mut self) -> io::Result<(delivery::Delta, Guard)> {
-        let (mut draft, sides) = self.draft.take().ok_or(io::ErrorKind::InvalidInput)?;
+        let (mut draft, mut sides) = self.draft.take().ok_or(io::ErrorKind::InvalidInput)?;
         if let (Mode::Fresh(owner), Some(told)) = (self.mode, draft.take_told()) {
-            let g = self.guard.fresh.as_ref();
-            let g = g.ok_or(io::ErrorKind::InvalidData)?;
-            let seen = g.look(owner, &told)?;
-            writer::snapshot(self.scratch, StoreKind::Main, |tx| {
-                let mut moved = seen.told;
-                moved.extend(told.replaced(tx, g.evidence())?);
-                if moved.is_empty() {
-                    return Ok(());
-                }
-                let left = draft.leave_out(tx, &self.guard.external, g.evidence(), moved);
-                // The slots may be of a later result than the read.
-                left.map_err(|e| match e {
-                    rusqlite::Error::InvalidQuery => test_news::changed(),
-                    e => e,
-                })
-            })?;
-            if seen.lost && draft.counts_others() {
-                return Err(io::Error::other(Moved("counted files changed")));
-            }
-            self.guard.told = Some(draft.take_told().unwrap_or(told));
+            self.settle_told(owner, &told, &mut draft, &mut sides)?;
+            return Ok((draft.complete(sides, None)?, self.guard));
         }
         let delta = draft.complete(sides, None)?;
         if self.edited
             && let Some(g) = &mut self.guard.fresh
         {
-            g.allow_edit_launch = holds(&delta);
+            g.allow_edit_launch = holds(&delta.prepared.bundle.patches);
         }
         self.recheck()?;
         Ok((delta, self.guard))
+    }
+
+    /// The last snapshot decides everything that the message says. A header
+    /// that counts, or speaks for all, needs the whole proof there. Without it
+    /// the news goes out alone, and the header stays owed.
+    fn settle_told(
+        &self,
+        owner: &Owner<'_>,
+        told: &test_news::Told,
+        draft: &mut delivery::Draft<'_>,
+        sides: &mut delivery::Reads,
+    ) -> io::Result<()> {
+        let g = self.guard.fresh.as_ref();
+        let g = g.ok_or(io::ErrorKind::InvalidData)?;
+        let seen = g.look(owner, told, self.edited && draft.holds())?;
+        #[cfg(test)]
+        if let Some(run) = AFTER_LOOK.take() {
+            run();
+        }
+        self.compare_outside()?;
+        writer::snapshot(self.scratch, StoreKind::Main, |tx| {
+            if !self.guard.pinned(tx, g)? {
+                return Err(test_news::changed());
+            }
+            let mut moved = seen.told;
+            moved.extend(told.replaced(tx, g.evidence())?);
+            let whole = || match self.guard.whole(tx) {
+                Err(e) if is_moved(&e) => Ok(false),
+                whole => whole,
+            };
+            if moved.is_empty() && (!draft.tells_others(sides) || seen.whole && whole()?) {
+                return Ok(());
+            }
+            let left = draft.leave_out(tx, &self.guard.external, g.evidence(), moved, sides);
+            // The slots may be of a later result than the read.
+            left.map_err(|e| match e {
+                rusqlite::Error::InvalidQuery => test_news::changed(),
+                e => e,
+            })
+        })?;
+        if Instant::now() >= self.guard.end {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        Ok(())
     }
 
     /// Only a successful comparison can report movement. A driver may discard
@@ -179,7 +210,8 @@ impl Step<'_> {
         }
     }
 
-    fn compare(&self, confirm: bool) -> io::Result<Option<Movement>> {
+    /// What is neither the engine's nor in the main store.
+    fn compare_outside(&self) -> io::Result<()> {
         let g = &self.guard;
         if Instant::now() >= g.end {
             return Err(io::ErrorKind::TimedOut.into());
@@ -203,10 +235,15 @@ impl Step<'_> {
         {
             return Err(io::Error::other("edited paths changed"));
         }
+        Ok(())
+    }
+
+    fn compare(&self, confirm: bool) -> io::Result<Option<Movement>> {
+        let g = &self.guard;
+        self.compare_outside()?;
+        let root = self.mode.environment().root();
         let mut moved = None;
         match self.mode {
-            // `settle` has looked, for the files that it names.
-            Mode::Fresh(_) if g.told.is_some() => {}
             Mode::Fresh(_) if !confirm => check_policy(root, g.external.policy())?,
             Mode::Fresh(owner) => g
                 .fresh

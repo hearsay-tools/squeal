@@ -6,7 +6,7 @@ use super::settling::tree::*;
 use super::*;
 
 /// `t`'s next run of `name` reports `row`; returns once the store has it.
-fn reads(f: &Fixture, t: &Tree, name: &str, row: &str) {
+pub(super) fn reads(f: &Fixture, t: &Tree, name: &str, row: &str) {
     let growth = || {
         crate::writer::snapshot(
             &f.service.scratch,

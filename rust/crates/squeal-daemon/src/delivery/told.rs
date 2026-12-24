@@ -18,42 +18,53 @@ pub(super) fn named(
 }
 
 impl Draft<'_> {
-    /// Present again after `leave_out`, for the files that are left.
     pub(crate) fn take_told(&mut self) -> Option<test_news::Told> {
         self.told.take()
     }
 
-    /// See `Delivery::counts_others`.
-    pub(crate) fn counts_others(&self) -> bool {
-        self.projection.context.counts_others()
+    /// Whether the message says more than what became of its own files. A line
+    /// of code names the number of tests that load it, a warning that none does.
+    pub(crate) fn tells_others(&self, (code, ..): &Reads) -> bool {
+        self.projection.context.tells_others()
+            || self
+                .projection
+                .warning
+                .as_ref()
+                .is_some_and(|(w, _)| w.line.is_some() || !w.append_uncovered.is_empty())
+            || self.loaders.is_some() && !code.lines.is_empty()
     }
 
-    /// Plans the same read again without the files that moved. Nothing marks
-    /// them as told, so the next hook has their news. The slots are read anew:
-    /// what they decide depends on the entries.
+    /// `guard::holds`, before the message is complete.
+    pub(crate) fn holds(&self) -> bool {
+        crate::hook_read::holds(&self.projection.context.held)
+    }
+
+    /// Plans the same read again for its files alone, without those that moved.
+    /// Nothing marks these as told, so the next hook has their news. All that
+    /// was to be said of other files stays owed. The slots are read anew: what
+    /// they decide depends on the entries.
     pub(crate) fn leave_out(
         &mut self,
         tx: &Transaction<'_>,
         ext: &External,
         fresh: &Evidence,
         mut moved: HashSet<TestFileRef>,
+        (code, ..): &mut Reads,
     ) -> Result<()> {
         let req = self.request;
-        if !req.pin.current(tx)? {
-            return Err(Error::InvalidQuery);
-        }
         moved.extend(self.read.withheld().iter().cloned());
         self.scope = Scope::Without(moved);
         let snapshot = self.read.snapshot(req.roots);
         let plan = self.scope.plan(&snapshot);
-        let Some(told) = named(req, Some(fresh), &self.read, &plan)? else {
+        if plan.entries.is_empty() {
             return Err(test_news::changed());
-        };
+        }
         let (files, failed) = report(&plan)?;
         let report = context::Report {
             transitions: true,
             failed,
             side: false,
+            alone: true,
             files: &files,
         };
         let mut context = ext.delivery(
@@ -64,10 +75,14 @@ impl Draft<'_> {
             req.display,
             (req.event, report),
         )?;
-        let warning = self.projection.warning.as_ref();
-        scope::guard_told(tx, req, &mut context, warning.and_then(|(_, p)| p.as_ref()))?;
-        self.projection.context = context;
-        self.told = Some(told);
+        scope::guard_told(tx, req, &mut context, None)?;
+        self.projection = Projection {
+            context,
+            warning: None,
+        };
+        if self.loaders.is_some() {
+            *code = Default::default();
+        }
         Ok(())
     }
 }
