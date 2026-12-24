@@ -12,6 +12,10 @@ use squeal_scheduler::capacity::{Admission, Capacity, Exchange};
 
 use crate::common::{self, Clock, Runtime};
 
+/// How far ahead of the clone clock an offer is made (ms) that must outlast a
+/// busy machine's rounds: a round there can need more than its 250 ms.
+pub const AHEAD: u64 = 2_000;
+
 /// The clone clock: real elapsed ms from 1 000.
 #[derive(Clone)]
 pub struct Mono(Instant);
