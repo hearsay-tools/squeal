@@ -5840,6 +5840,8 @@ One read in place of three does not work (measured): the counts take 60 to 90 ms
 
 Repair: `stop` asks again for the same registration while it is busy, and reports what happened; a start that runs short of time gives its message with recorded, unconfirmed results.
 
+Built (@6524.37, 2026-12-24, `7dab5780cd..7b47011cc6`, about 150 added product lines). With 46,000 checks: four starts at once, 240 starts, 0 silent and 0 stops refused (before: 10 and 4), longest hook 1.38 s. Under overload, eight at once: 14 of 240 silent and 0 refused (before: 69 and 38 of 120). The stable: 3 of 100 silent, hook median 2.0 to 2.3 s. A start that had no time for its proof says "Recorded at revision N; workspace not confirmed." and the next hook tells what is due.
+
 ## 605. A first listing holds up small writes for two seconds
 
 Found by @6524.27 in row 577's measurement (24 Dec, `81b555291e`, a sandbox, the Cezar clone with about 2,500 test files and two worktrees). A tool hook 35 s after the daemon's start had its answer after 53 ms. Its own small write (session seen) then waited behind one 2.2 s write: the first full listing of the other worktree after a start. The hook was cut at 1.8 s. It had nothing to tell, so nothing was lost. The code before row 577 queues behind the same write.
