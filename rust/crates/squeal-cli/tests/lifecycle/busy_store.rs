@@ -51,6 +51,18 @@ fn stopped() -> Repo {
     r.run(&["stop"], 0);
     r
 }
+/// As after an idle end: no daemon, and no stop mark.
+fn idle() -> Repo {
+    let r = Repo::new();
+    r.run(&["start"], 0);
+    let end = Instant::now() + Duration::from_secs(5);
+    let (s, owner) = (r.layout().unwrap(), owner(&r).unwrap());
+    socket::call(&s, &owner, &Request::Shutdown, end)
+        .unwrap()
+        .unwrap();
+    ends(&fs::File::open(s.lifetime_lock().unwrap()).unwrap());
+    r
+}
 fn owner(r: &Repo) -> Option<socket::Pong> {
     socket::ping(&r.layout()?, Instant::now() + Duration::from_secs(5)).ok()
 }
@@ -91,15 +103,7 @@ fn a_start_waits_for_another_process_to_finish_its_write() {
 #[test]
 fn a_hook_starts_the_daemon_beside_another_process_that_writes() {
     for event in ["SessionStart", "PostToolUse"] {
-        let r = Repo::new();
-        r.run(&["start"], 0);
-        // As after an idle end: no daemon, and no stop mark.
-        let end = Instant::now() + Duration::from_secs(5);
-        let (s, owner_) = (r.layout().unwrap(), owner(&r).unwrap());
-        socket::call(&s, &owner_, &Request::Shutdown, end)
-            .unwrap()
-            .unwrap();
-        ends(&fs::File::open(s.lifetime_lock().unwrap()).unwrap());
+        let r = idle();
         Writing::to(&r, "store.sqlite").a_moment(|| r.hook(event));
         let owner = owner(&r).expect("a daemon serves");
         assert_eq!(owner.lifecycle, Lifecycle::Ready, "{event}");
@@ -108,7 +112,8 @@ fn a_hook_starts_the_daemon_beside_another_process_that_writes() {
 
 #[test]
 fn two_starts_beside_a_write_get_one_daemon() {
-    let r = stopped();
+    // Two starts that both clear a stop mark can refuse each other.
+    let r = idle();
     let mut words = vec![];
     Writing::to(&r, "store.sqlite").a_moment(|| {
         for start in [start(&r), start(&r)] {
