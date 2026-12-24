@@ -6,10 +6,8 @@ pub(super) fn live() -> (Fixture, String) {
     live_with(|_| {})
 }
 
-fn live_with(change: impl FnOnce(&mut crate::socket::Settings)) -> (Fixture, String) {
-    let mut f = Fixture::new();
-    change(&mut f.settings);
-    let s = &mut f.settings;
+/// Settings that can start a real runner.
+fn runnable(s: &mut crate::socket::Settings) {
     s.node = std::env::var_os("SQUEAL_NODE").unwrap().into();
     s.bundle = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -20,8 +18,15 @@ fn live_with(change: impl FnOnce(&mut crate::socket::Settings)) -> (Fixture, Str
         "PATH".into(),
         squeal_worktree::path_first(&s.node, None).unwrap(),
     );
-    let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
     fs::create_dir(s.root.join("node_modules")).unwrap();
+}
+
+fn live_with(change: impl FnOnce(&mut crate::socket::Settings)) -> (Fixture, String) {
+    let mut f = Fixture::new();
+    change(&mut f.settings);
+    let s = &mut f.settings;
+    runnable(s);
+    let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
     fs::write(
         s.root.join("squeal.config.json"),
         format!(
@@ -282,5 +287,7 @@ mod growth;
 #[cfg(test)]
 #[path = "busy.rs"]
 mod busy;
+#[path = "first_part.rs"]
+mod first_part;
 #[path = "reread.rs"]
 mod reread;
