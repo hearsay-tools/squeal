@@ -258,13 +258,12 @@ snapshots:
 }
 
 #[test]
-fn suppressed_manifest_escape_only_invalidates_one_observation() -> io::Result<()> {
+fn suppressed_manifest_loop_only_invalidates_one_observation() -> io::Result<()> {
     let t = Tree::new("manifest");
     let other = Tree::new("independent");
     let manifest = "node_modules/q/package.json";
     t.write(NPM, EMPTY);
-    t.link(manifest, other.0.join("hidden"));
-    other.write("hidden", "{}");
+    t.link(manifest, "package.json");
     let disk = t.observe();
     assert!(installed_dependencies(&disk, "")?.note.is_some());
     let clean = other.observe();

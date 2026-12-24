@@ -58,7 +58,7 @@ fn outcome(e: &WorktreeEngine) -> Option<Outcome> {
         return None;
     };
     let known = file.known.as_ref()?;
-    (c.ready && !c.running && file.current).then(|| known.states[0].outcome.clone())
+    (c.ready && !c.running && file.current).then(|| known.states[0].outcome)
 }
 struct Clock(Instant, u64);
 impl Clock {
@@ -72,10 +72,15 @@ impl Clock {
     fn pass(&mut self) {
         self.1 += 31_000;
     }
+    #[track_caller]
     fn ends(&self, e: &mut WorktreeEngine, wanted: &Outcome) {
+        let start = Instant::now();
         until(|| {
             pump(e, self.now());
-            outcome(e).as_ref() == Some(wanted)
+            let ended = outcome(e).as_ref() == Some(wanted);
+            let left = start.elapsed() < Duration::from_secs(11);
+            assert!(ended || left, "{:?}", e.status());
+            ended
         });
     }
 }
@@ -115,12 +120,18 @@ fn node_tests_run_and_an_install_in_the_linked_folder_is_news() {
     symlink("../shared/node_modules", modules(&t)).unwrap();
     clock.pass();
     clock.ends(&mut e, &Outcome::Fail);
+    // A link to another folder of the same worktree.
+    install(&t.0.join("repo/own/node_modules"), 1);
+    fs::remove_file(modules(&t)).unwrap();
+    symlink("own/node_modules", modules(&t)).unwrap();
+    clock.pass();
+    clock.ends(&mut e, &Outcome::Pass);
     e.shutdown().unwrap();
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn vitest_runs_from_a_linked_folder_and_writes_nothing_there() {
+fn vitest_runs_from_a_linked_folder() {
     let t = vitest("linked-vitest");
     install(&shared(&t), 1);
     let real = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/vitest");
@@ -129,7 +140,9 @@ fn vitest_runs_from_a_linked_folder_and_writes_nothing_there() {
     let names = || {
         let mut names: Vec<_> = fs::read_dir(shared(&t))
             .unwrap()
-            .map(|e| e.unwrap().file_name())
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            // Vite's own cache, as in a run without Squeal.
+            .filter(|name| !name.starts_with(".vite"))
             .collect();
         names.sort();
         names
@@ -213,8 +226,9 @@ fn an_edit_ends_the_long_pause() {
     let clock = Clock::new();
     clock.ends(&mut e, &Outcome::Pass);
     t.write("squeal.config.json", "{");
+    // The edit itself is one try.
     let (count, end) = failures(&mut e, clock.now());
-    assert!((3..=8).contains(&count), "{count}, {:?}", e.status());
+    assert!((3..=9).contains(&count), "{count}, {:?}", e.status());
     t.write("squeal.config.json", NODE);
     let at = Instant::now();
     until(|| {
