@@ -580,7 +580,7 @@ fn group_lane_counts(
 }
 
 /// `testsAtEdit`: a tests group runs at `edit` and owns a listed file, or is configured.
-fn tests_at_edit(policy: &dyn PolicyView, listed: &[KeyRow]) -> bool {
+pub fn tests_at_edit(policy: &dyn PolicyView, listed: &[KeyRow]) -> bool {
     let owns = |name: &str| {
         listed
             .iter()

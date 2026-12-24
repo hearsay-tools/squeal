@@ -34,7 +34,8 @@ pub struct Boundary<'a> {
     pub running: usize,
 }
 
-fn already_told(prior: &Value, now: &Value) -> bool {
+/// Whether the liveness slot already says this.
+pub fn already_told(prior: &Value, now: &Value) -> bool {
     if matches!(
         prior["state"].as_str(),
         Some(

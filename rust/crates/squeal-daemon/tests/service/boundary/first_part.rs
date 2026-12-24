@@ -104,7 +104,8 @@ impl Repo {
         self.signal("-STOP");
         assert_eq!(self.keys(), 1 + usize::from(y.is_some()));
         // Beside a run a hook does not wait for a listing, and says nothing.
-        assert_eq!(self.try_hook().err(), Some(Refusal::Busy));
+        let silent = |r: Reply| matches!(r, Reply::Answer { report: None, .. });
+        assert!(self.try_hook().is_ok_and(silent));
         self.reads_as_stored();
     }
     fn end_run(&self) {

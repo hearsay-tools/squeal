@@ -29,6 +29,16 @@ pub(super) fn beside(
     t: &Tree,
     during: impl FnOnce(),
 ) -> (Result<Option<String>, Refusal>, usize) {
+    beside_at(f, t, false, during)
+}
+
+/// `quiet`: between the read and the write of a hook that asks the store alone.
+fn beside_at(
+    f: &Fixture,
+    t: &Tree,
+    quiet: bool,
+    during: impl FnOnce(),
+) -> (Result<Option<String>, Refusal>, usize) {
     thread::scope(|scope| {
         let (reached, reaches) = mpsc::channel();
         let (go, gone) = mpsc::channel();
@@ -38,7 +48,11 @@ pub(super) fn beside(
                 reached.send(()).unwrap();
                 gone.recv().unwrap();
             };
-            before_the_first(Some(Box::new(wait)), looks.clone());
+            let mut wait: Option<Box<dyn FnOnce()>> = Some(Box::new(wait));
+            if quiet {
+                crate::hook_read::AFTER_QUIET.set(wait.take());
+            }
+            before_the_first(wait, looks.clone());
             let news = t.batch(f);
             BEFORE_CONFIRM.take();
             (news, looks.get())
@@ -210,16 +224,19 @@ fn the_same_path_in_another_project_is_another_file() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn what_comes_beside_a_hook_without_news_is_told_after_it() {
-    for at_stop in [false, true] {
+    for (at_stop, quiet) in [(false, true), (true, true), (false, false), (true, false)] {
         let (f, t) = start(peer_config());
         all(&f, &t, &[B], false, "listed");
         t.silent(&f);
-        let (news, looks) = beside(&f, &t, || {
+        if !quiet {
+            unmarked(&f);
+        }
+        let (news, looks) = beside_at(&f, &t, quiet, || {
             fails(&t, &[B]);
             t.force(&f, B);
             t.settled(&f, B, "fail");
         });
-        assert_eq!((news, looks), (Ok(None), 1));
+        assert_eq!((news, looks), (Ok(None), usize::from(!quiet)));
         if at_stop {
             let text = stop(&f, &t).expect("a Stop with a failure");
             assert!(text.contains("b.test.mjs"), "{text}");
@@ -256,31 +273,47 @@ fn stop(f: &Fixture, t: &Tree) -> Option<String> {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_hook_without_news_begins_its_turn_beside_a_publication() {
-    let (f, t) = start(peer_config());
-    all(&f, &t, &[B], false, "listed");
-    t.silent(&f);
-    assert_eq!(stop(&f, &t), None);
-    let turn = || {
-        writer::snapshot(&f.service.scratch, StoreKind::Main, |tx| {
-            let c = main_of(&f, &t).resolve(tx)?.unwrap();
-            let idle = c.turn(tx)?.idle.is_some();
-            Ok((idle, c.turn_stamp(tx)?.stamp(None).turn))
-        })
-        .unwrap()
-    };
-    let (idle, ended) = turn();
-    assert!(idle);
-    let (news, looks) = beside(&f, &t, || {
-        fails(&t, &[B]);
-        t.force(&f, B);
-        t.settled(&f, B, "fail");
-    });
-    assert_eq!((news, looks), (Ok(None), 1));
-    assert_eq!(turn(), (false, ended + 1));
-    told(t.batch(&f), FAILED, ENTRY_B);
+    for quiet in [true, false] {
+        let (f, t) = start(peer_config());
+        all(&f, &t, &[B], false, "listed");
+        t.silent(&f);
+        assert_eq!(stop(&f, &t), None);
+        let turn = || {
+            writer::snapshot(&f.service.scratch, StoreKind::Main, |tx| {
+                let c = main_of(&f, &t).resolve(tx)?.unwrap();
+                let idle = c.turn(tx)?.idle.is_some();
+                Ok((idle, c.turn_stamp(tx)?.stamp(None).turn))
+            })
+            .unwrap()
+        };
+        let (idle, ended) = turn();
+        assert!(idle);
+        if !quiet {
+            unmarked(&f);
+        }
+        let (news, looks) = beside_at(&f, &t, quiet, || {
+            fails(&t, &[B]);
+            t.force(&f, B);
+            t.settled(&f, B, "fail");
+        });
+        assert_eq!((news, looks), (Ok(None), usize::from(!quiet)));
+        assert_eq!(turn(), (false, ended + 1), "quiet: {quiet}");
+        told(t.batch(&f), FAILED, ENTRY_B);
+    }
 }
 
 fn main_of(f: &Fixture, t: &Tree) -> Key {
     let id = squeal_store::layout::worktree_id_of_real_path(f.settings.root.to_str().unwrap());
     Key::new(&id, &t.session, "main").unwrap()
+}
+
+fn unmarked(f: &Fixture) {
+    // Without marks the store alone cannot say that there is nothing.
+    let job = Job::journal("w", Priority::Edit, |tx, _| {
+        let sql = "DELETE FROM meta WHERE key GLOB 'view-mark:*'";
+        Ok((tx.execute(sql, [])?, writer::Effect::Unknown))
+    });
+    let writer = f.writers.as_ref().unwrap().writer(StoreKind::Main);
+    let done = writer.submit(job).unwrap().wait_until(end());
+    assert!(matches!(done, writer::Completion::Committed(1)));
 }
