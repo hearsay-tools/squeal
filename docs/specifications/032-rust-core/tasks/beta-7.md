@@ -5140,6 +5140,8 @@ message. On beta.20 it fails with the Cezar store at the first session start.
   Fresh clone, all steps passed: first failures after 109.6, 69.5 and 67.6 s (stable 51.0 and 53.7), fixes after 21.3, 14.1
   and 21.6 s (stable 8.6 and 14.2).
 - beta.34, 2026-12-24 07:43Z: `5ad8603ab9865321cf2057fd9fd54ec2f7e807d5`, row 574 (a background run ends while manual files are queued). [Review](../reviews/row-574-r3.md) PASS in round 3; rounds 1 and 2 failed before any check ran, and the second repair went into this build. Used store: one FAIL line, `test-task-env.test.ts` (row 570); `cli-references.test.ts`, never saved in the checks of beta.32 and beta.33, was saved. First failures 255.5, 77.8 and 70.9 s, fixes 34.8, 17.4 and 18.7 s (stable 60.4 and 91.5, 10.1 and 12.8); one message 104 s after its result (row 571). Fresh clone: PASS, first failures 110.1, 71.7 and 67.6 s, fixes 21.1, 14.3 and 21.5 s (stable 52.6 and 56.9, 10.6 and 13.0). Linux CI passed; the parity engine step first reached its limit of 15 minutes with all tests green.
+- beta.35, 2026-12-24 08:24Z: `842131dbdb768370a9ee47eba7c98b089050d6e9`, row 571 (tool hooks read only what changed). [Review](../reviews/row-571.md) PASS. Used store: one FAIL line, `test-task-env.test.ts` (row 570). Messages 12 to 26 s after their results (beta.34 up to 104, stable 11 to 12); tool hooks 0.78 s at the median with no run and 1.22 s beside one, 8 of 60 cut (beta.34 0.88 and 1.57, 17 of 64; stable 0.1, none), the rest is row 577. First failures 251.8, 78.1 and 75.5 s, fixes 35.8, 17.1 and 27.6 s (stable 62.8 and 95.3, 10.5 and 12.9). Fresh clone: PASS, first failures 108.4, 72.0 and 69.2 s, fixes 21.8, 14.6 and 22.1 s (stable 51.7 and 57.0, 9.7 and 13.1). CI: timing tests only, see row 558.
+- Main, 2026-12-24 09:36 Warsaw: betas 29 to 34 landed as merge `0e0ff3e793` ([PASS](../reviews/land-beta-34.md)); CI, Rust and parity green on Linux.
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
@@ -5284,7 +5286,9 @@ The helper behind that second test (`register` in `tests/daemon/restart.rs`, 21 
 
 `hold_exec::admission::daemon_starts_held_and_prunes_a_dead_wrapper_only_once_its_child_exits` failed once on x64 in beta.36's second CI run (`fixture.rs:20`, a wait of 12 s); 12 of 12 passes on this host.
 
-TypeScript, once each in beta.33's two CI runs, on code that differs from beta.32 only in version numbers: `pi-silence.test.ts:91` and `spec-026-slice2-wait.test.ts:77` ("waiting for a lease" was not in the answer yet).
+TypeScript, once each in beta.33's two CI runs, on code that differs from beta.32 only in version numbers: `pi-silence.test.ts:91` and `spec-026-slice2-wait.test.ts:77` ("waiting for a lease" was not in the answer yet). The same in beta.35's two CI runs, again on version-only changes: `spec-026-slice2-wait.test.ts` (the same answer) and `serve-before-lookup.test.ts:243` ("the apply turn not met in 60000 ms"; the start had given up on its listing after 10 s). Beta.36 and beta.37 passed both.
+
+Rust, once each on 2026-12-24: `history::waiting::private_during_record` (`waiting.rs:182`, "hook already gone", beta.35, dev-first; seen before in an older candidate) and `registration::evidence::required_groups_request_lookup_misses_not_named_batches_or_unrelated_files` (`evidence.rs:216`, a second start, in the review of row 571; passed alone).
 
 Done when: each named test waits for its event and passes 100 times beside other work.
 
@@ -5389,6 +5393,10 @@ Losing an alert is worse than telling it twice, so the order (print, then confir
 
 Done when: the hook starts no output it cannot confirm in time, or the confirmation is finished after the hook's end without a new process. A real-daemon test with a slow vote shows one alert; a test with lost output shows that it is told again.
 
+Built (@6524.27, `2e3ed6b8b4`): the cause was the write, not the vote's way to the daemon (median 3 ms). The write waited behind another worktree's store write, up to 1.3 s, and the daemon dropped the vote when the hook's 1.8 s ended. Now a vote that arrives in time gets 5 s for its write, and a hook with less than 200 ms left prints no news and leaves it to the next hook; Stop and tool refusals have no such reserve. Measured with 47,000 checks: 3 of 249 votes dropped before, 0 of 1,208 after.
+
+Left: a hook killed between print and vote is told again, and so is a write that waits more than 5 s. While a vote waits, the next hook of that session gets Busy and says nothing.
+
 ## 570. Scratch files of a remote run
 
 Row 526 saves a test that makes and removes its own files in the repository: nothing had the name at the start, and nothing has it at the end. For a run on a remote machine no evidence of the start is taken, so nothing is excused there. This is why `test-task-env.test.ts` never got a saved result in the used-store checks ("inputs changed during 3 runs in a row").
@@ -5445,6 +5453,10 @@ While the daemon runs, status and hooks read the queue from the store, and the q
 
 Done when: status and hooks tell the queue as the running daemon has it.
 
+Built (@6524.26, `8ce763eb9f`): `squeal status` asks the running daemon for its queue in the one bounded read it already makes. The answer holds keys, at most 1 MB; a larger queue is sent as "not told", never cut. Without an answer, or with one for another revision, the text says that a run may already be queued, and JSON has `queueUnknown`. `status --wait` without a path now waits for queued background files, as TypeScript does; files of an on-request group hold no wait. The harness settle waits in `bench/` read these counts, which were 0 with a Rust daemon before.
+
+Left: `squeal retry` and `why` read the queue from the store alone, and a daemon that does not answer in 750 ms is shown as not running. `run --all` met "daemon refused the request (Unavailable)" in 7 of 37 test runs on the base and 6 of 36 with this change; cause not proven.
+
 ## 576. A failure is never told after a lost vote
 
 A hook printed "recovered" at 1,807 ms, just as its 1.8 s ran out. Its vote (the record that this session was told) never reached the store. The next failure of the same check then looked already told, and no hook reported it in 30 hooks. Seen once in 10 tries by @6524.27 on row 571's test bed. Not a change of row 571.
@@ -5454,3 +5466,15 @@ Done when: a failure that comes after a proven pass is told, also when the "reco
 Cause (@6524.27, `a89fe1b33c`): the hook prints and votes under one deadline, so a hook that prints at 1.8 s has no time left to vote, and the daemon refuses a late vote. The check then stays at "failure told", and the next failure with the same error is dropped. Now a told failure is new when the store has a pass of that check after the time of telling. Beta.33 has the same fault. A failure, a pass and the same failure with no hook between are now told once; TypeScript stays silent there.
 
 Left: when a printed failure misses its vote and the check then passes, no "recovered" is told.
+
+## 577. A tool call takes 0.7 s in a large repository with nothing running
+
+In beta.35's used-store check (46,000 recorded checks, 2,471 test files) a tool hook took 0.59, 0.76 and 0.77 s (min, median, max of 7) with no run active, and 1.23 s at the median beside another worktree's run, where 6 of 21 were cut at 1.8 s. Stable takes 0.09 s in the same check. Row 571 removed the repeated reads after another worktree's commit; @6524.27 measured there that about 0.5 s of a hook does not depend on what changed. The user waits that long at every tool call.
+
+Done when: in the used-store check a tool hook with nothing to tell and no run active takes 0.2 s or less at the median, no hook is cut beside one other run, and every message still has the proofs it has today.
+
+## 578. `run --all` is refused by a daemon that is not available
+
+The test `settings_that_no_longer_load_end_an_older_clean_checkpoint` ended with "daemon refused the request (Unavailable)" in 7 of 37 runs on the base and 6 of 36 with row 575 (@6524.26). The likely cause is a run that meets a daemon that is still stopping; it is not proven.
+
+Done when: the cause is proven. If a user can meet it, the command waits for or starts the next daemon within its normal start limit; a daemon that cannot serve gives its reason.
