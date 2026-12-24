@@ -36,6 +36,9 @@
  * every project's `NODE_OPTIONS`, as Vitest's is, so what a process a test
  * spawns loads keys the test file (row 020-36, spec 020 D12.6 as amended
  * 2026-11-12; the human: "Record them"), where only a slow project's did, so a
- * pass stored while a child's loads went unkeyed runs once more.
+ * pass stored while a child's loads went unkeyed runs once more. "13": a
+ * failing `mkdtemp` or `open` that the test forgot to await fails the test, as
+ * it does without Squeal, where a pass was stored (row 032-590; the human,
+ * 2026-12-24: "Drop them once").
  */
-export const NODE_TEST_ADAPTER_VERSION = "12";
+export const NODE_TEST_ADAPTER_VERSION = "13";
