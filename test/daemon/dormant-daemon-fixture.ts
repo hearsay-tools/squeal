@@ -1,6 +1,6 @@
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { onTestFinished } from "vitest";
+import { onTestFinished, vi } from "vitest";
 import { requestDaemon } from "../../src/core/daemon/client.js";
 import { type RunningDaemon, startDaemon } from "../../src/core/daemon/daemon.js";
 import { remoteStackOf } from "../../src/core/daemon/dormant-listing-wiring.js";
@@ -31,8 +31,20 @@ import { createFixtureRepo, type FixtureRepo, waitFor, withStore } from "./helpe
  * fake `ssh`, so a wake would show as an API call and reach no network.
  * The main worktree stores every result with no remote; each other
  * worktree of the clone starts with the lane and lists on this machine.
- * HOME, the user's config and state are the fixture's own.
+ * HOME, the user's config and state are the fixture's own. The listing has
+ * no deadline here (`dormant-listing-clock.ts`).
  */
+
+vi.mock("../../src/core/daemon/dormant-listing.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/core/daemon/dormant-listing.js")>();
+  const { withoutDeadline } = await import("./dormant-listing-clock.js");
+  const clock = withoutDeadline(actual.DORMANT_LISTING_BOUNDS.deadlineMs);
+  return {
+    ...actual,
+    createDormantListing: (options: Parameters<typeof actual.createDormantListing>[0]) =>
+      actual.createDormantListing({ clock, ...options }),
+  };
+});
 
 /** The test files of the scheduler fixture (`createFixtureRepo`). */
 export const FILES = 5;
