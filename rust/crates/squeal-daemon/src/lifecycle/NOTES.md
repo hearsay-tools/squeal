@@ -109,8 +109,11 @@ For live engine hook entry only (032-263), use `owner.live_requester(end,
 within the original deadline. Recheck the selected engine before resolving
 and binding once. No registry lock, SQL or receipt reservation during the
 wait. Release the turn before constructing the environment or running the
-driver, so Cancel can still win against a checked-out Poll. A mutation,
-closed owner or failed bind still refuses without retry. No change to
+driver, so Cancel can still win against a checked-out Poll. A mutation that
+runs is waited for too (032-593): the start of one session silenced every
+hook of the clone that met it. A mutation with nobody behind the requester's
+turn goes on at once. A closed owner or failed bind still refuses without
+retry. No change to
 history, private calls, driver checks or token deadlines. No FIFO guarantee.
 
 This exclusion makes the main generation authoritative through side seeding.
