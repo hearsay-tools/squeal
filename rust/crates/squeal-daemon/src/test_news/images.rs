@@ -71,6 +71,15 @@ impl Images {
         })
     }
 
+    /// A hook read the worktree without the image: its finished read still held.
+    pub fn used(&self, wt: &str) {
+        if let Some(line) = self.0.lock().unwrap().get_mut(wt)
+            && let Some(image) = &mut line.image
+        {
+            image.read = Instant::now();
+        }
+    }
+
     pub fn keep(&self, wt: &str, commit: u64, base: &Arc<Base>) {
         let mut lines = self.0.lock().unwrap();
         let line = lines.entry(wt.into()).or_default();
