@@ -5539,3 +5539,11 @@ Built by @6524.26 as `915b2da4c0`: refused runs in a row count per test file, ov
 Measured on beta.42 (@6524.25) in a repository with two test files: with `"vitest": {"exclude": ["test/b.test.js"]}` in `squeal.config.json` the daemon never stores a result for any file. `status --wait` ends with "the daemon has not stored its pass over the latest edits", and the log repeats "host omitted test files". Without the setting the same edit is answered in 1.8 s. By reading: the Vitest adapter counts a file left out by the setting as omitted, and the engine refuses every list with an omitted file. Typecheck test files may do the same.
 
 Done when: files left out by a setting do not stop the others, status says which files are left out and why, a list that is really incomplete is still refused, and typecheck test files are tried.
+
+## 584. A pass is not told while other tests still run
+
+Beta.40's used-store check, 2026-12-24 (`86b3071334`): the edited test failed and that was told; its fix was saved as a pass 28 s after the edit, and 30 tool hooks in the next 145 s did not tell it. Ten were cut at 1.8 s, twenty answered in time and were empty. The session's view in the store stayed `fail`. Three to five runs of the rest of that edit were open at any moment, in beta.37 one or two; there the pass was told on the fourth hook. Beta.40 is not published for this reason, and betas 38 and 39 are checked alone.
+
+By reading (@6524.28): when the engine does not answer within the hook's short first timeout, the hook speaks as `Mode::Unanswered`, and `Scope::Failures` (`delivery/scope.rs`) then holds back a FAIL -> PASS. A second path refuses a proof that another run's completion has moved, and the bounded second read can give up. Both exist before beta.40. Which one explains the check is being reproduced.
+
+Done when: the cause is proven by a focused test, a fix is told within a few tool calls while many short runs end, no pass is told that is not current, and the used-store check passes.
