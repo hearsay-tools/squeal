@@ -173,3 +173,26 @@ fn a_session_start_says_it_and_a_tool_call_does_not() {
     );
     assert_eq!(hook(&Repo::new(), "PostToolBatch", "post-tool-batch"), "");
 }
+
+/// Its own version is the only thing it is asked in, and only to end it.
+#[test]
+fn nothing_but_a_stop_speaks_to_it() {
+    let r = Repo::new();
+    r.run(&["stop", "--until-start"], 0);
+    let layout = r.layout().unwrap();
+    let owner = socket::Pong {
+        version: OTHER.into(),
+        clone_id: layout.clone_id().into(),
+        incarnation: "a".repeat(32),
+        lifecycle: socket::Lifecycle::Ready,
+    };
+    let ask = |request| {
+        let end = Instant::now() + Duration::from_secs(1);
+        socket::call(&layout, &owner, &request, end)
+            .unwrap_err()
+            .kind()
+    };
+    // Refused here. The other gets as far as the missing socket.
+    assert_eq!(ask(Request::Abandon), std::io::ErrorKind::InvalidInput);
+    assert_eq!(ask(Request::Stats), std::io::ErrorKind::NotFound);
+}
