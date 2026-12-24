@@ -119,6 +119,48 @@ fn a_large_deep_two_point_zero_file_binds_the_first_turn_under_contention() {
     first_turn_under_contention("first-deep", &large_deep());
 }
 
+/// 032-602. Files side by side in one worktree, as many as the host grants:
+/// its answer to the second and third request comes while the engine polls
+/// the runs that are open. Then two worktrees under the same three permits.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn waiting_files_fill_the_hosts_permits_and_two_worktrees_never_exceed_them() {
+    let gate = tempfile::tempdir().unwrap();
+    let gate = gate.path().canonicalize().unwrap();
+    let repo = gated(&gate);
+    let peer = repo.linked();
+    let h = Hosted::new(Store::dev(repo), "first-both", 8);
+    h.user_config(r#"{"capacity":{"hostSlots":3}}"#);
+    let main = h.start(&h.repo.root).unwrap();
+    wait(|| starts(&gate) == 3);
+    let other = h.start(&peer).unwrap();
+    wait(|| other.last().is_ok_and(|o| o.ready));
+    let within = || {
+        assert!(h.runtime.capacity().usage().local <= 3);
+        assert!(hp::busy_elsewhere(&h.dir, &[3, 4, 5, 6]).is_empty());
+    };
+    for _ in 0..20 {
+        within();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(starts(&gate), 3, "both worktrees together");
+
+    fs::write(gate.join("go"), "").unwrap();
+    for a in [&main, &other] {
+        wait(|| {
+            within();
+            let detail = a.status(true, end()).unwrap().detail.unwrap();
+            detail.files.len() == FILES.len() && detail.files.iter().all(|f| f.current)
+        });
+    }
+    let ran = starts(&gate);
+    assert!((FILES.len()..=2 * FILES.len()).contains(&ran), "{ran}");
+    for a in [main, other] {
+        assert!(!retire(&a).failed);
+    }
+    assert_eq!(h.finish(), Health::Ended);
+}
+
 /// Control: the same file cut by one byte is malformed, so the defaults (7
 /// of 8 CPUs) apply and files start on permits 2 and up while 0 and 1 are
 /// still held. The waits asserted above are the setting's doing.

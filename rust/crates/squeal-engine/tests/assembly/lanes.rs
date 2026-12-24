@@ -2,6 +2,7 @@
 //! Every run settles exactly once, whatever happens meanwhile.
 use super::discovery::busy::{alive, now};
 use super::*;
+use squeal_scheduler::{Ask, Grant};
 use std::collections::BTreeSet;
 
 /// One Vitest project (`*.spec.mjs`) and one node:test project (`*.test.mjs`).
@@ -305,12 +306,12 @@ fn a_reload_while_two_run_settles_both() {
     w.e.shutdown().unwrap();
 }
 
-/// Outcome 2. This machine runs one backlog slot of a lane at a time, whatever
-/// `tierSize` says, and an edit in the same lane runs beside it. The remote
-/// counterpart is `remote/routing/lanes.rs`, with several slots.
+/// Outcome 2, and 032-602. A lane fills `tierSize` backlog slots on this
+/// machine too, as far as it gets grants, and an edit runs beside them. The
+/// remote counterpart is `remote/routing/lanes.rs`.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn a_local_lane_runs_one_slot_and_an_edit_meanwhile_beside_it() {
+fn a_local_lane_fills_its_slots_and_an_edit_meanwhile_runs_beside_them() {
     let t = both("lanes-slots", r#","runner":{"tierSize":2}"#);
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
     for path in ["b.test.mjs", "c.test.mjs", "d.test.mjs", "e.test.mjs"] {
@@ -318,19 +319,19 @@ fn a_local_lane_runs_one_slot_and_an_edit_meanwhile_beside_it() {
     }
     hold(&t, &["b", "c", "d"]);
     let mut w = Watched::start(&t);
-    w.until("a slot", |_| ran(&t).len() == 1);
+    w.until("two slots", |_| ran(&t).len() == 2);
     let end = Instant::now() + Duration::from_millis(300);
-    w.until("no second", |_| Instant::now() > end);
-    assert_eq!(open(&w.e), 1, "{:?}", ran(&t));
+    w.until("no third", |_| Instant::now() > end);
+    assert_eq!(open(&w.e), 2, "{:?}", ran(&t));
     let first = ran(&t);
     let held: Vec<_> = w.e.active_tiers().map(|t| t.id).collect();
-    // `e` is the last in the queue. As an edit it starts beside the slot.
+    // `e` is the last in the queue. As an edit it starts beside the slots.
     assert!(!first.contains(&"e".into()));
     t.write("e.mjs", "export default 2;");
     w.until("the edit", |w| !w.said("e.test.mjs").is_empty());
     assert_eq!(w.said("e.test.mjs"), [FAIL]);
     let open: Vec<_> = w.e.active_tiers().map(|t| t.id).collect();
-    assert_eq!(open, held, "the slot goes on");
+    assert_eq!(open, held, "the slots go on");
     assert_eq!(w.batches.len(), 1);
     for name in ["b", "c", "d"] {
         release(&t, name);
@@ -342,4 +343,56 @@ fn a_local_lane_runs_one_slot_and_an_edit_meanwhile_beside_it() {
     assert_eq!(ran(&t).len(), 4);
     assert_eq!(w.e.status().hosts.len(), 2, "one session per project");
     w.e.shutdown().unwrap();
+}
+
+/// 032-602. A refused plan stands for 25 ms while a run is polled more often.
+/// Each step in between says that the request still holds.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_step_that_keeps_a_refused_plan_says_so() {
+    let t = both("lanes-kept", r#","runner":{"tierSize":2}"#);
+    fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
+    for path in ["b.test.mjs", "c.test.mjs"] {
+        file(&t, path);
+    }
+    hold(&t, &["b", "c"]);
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    // One step at `at`: how often it asked, and whether it says that a
+    // request of an earlier one stands. Only the first run is granted.
+    let step = |e: &mut WorktreeEngine, at: u64, free: usize| {
+        let (mut asked, taken) = (0, open(e));
+        let grant = |ask: Ask| {
+            asked += 1;
+            let wait = taken >= free;
+            let workers = if wait { 0 } else { ask.want };
+            Some(Grant {
+                wait,
+                ..Grant::local(workers)
+            })
+        };
+        e.step_with(at, 1_000 + at as i64, grant, |_| {}).unwrap();
+        if let Some((token, _)) = e.pending() {
+            e.ack(token).unwrap();
+        }
+        (asked, e.kept_ask())
+    };
+    until(|| {
+        assert!(!step(&mut e, now(), 1).1 || open(&e) == 1);
+        ran(&t).len() == 1
+    });
+    let mut at = now() + 25;
+    until(|| {
+        at += 25;
+        step(&mut e, at, 1).0 > 0
+    });
+    assert_eq!(step(&mut e, at + 5, 1), (0, true));
+    assert_eq!(step(&mut e, at + 24, 1), (0, true));
+    assert_eq!(step(&mut e, at + 25, 1), (1, false));
+    assert_eq!(step(&mut e, at + 50, 2), (1, false));
+    assert_eq!(open(&e), 2);
+    assert!(!step(&mut e, at + 51, 2).1, "nothing waits any more");
+    for name in ["b", "c"] {
+        release(&t, name);
+    }
+    e.shutdown().unwrap();
 }
