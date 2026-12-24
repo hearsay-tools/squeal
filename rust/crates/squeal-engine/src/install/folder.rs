@@ -89,7 +89,7 @@ impl Walk {
                 self.directory(&fd, name, &path)?;
                 continue;
             }
-            self.newest = self.newest.max(stat.st_ctime as i64);
+            self.newest = self.newest.max(stat.st_ctime);
             writeln!(
                 self.stats,
                 "{path}\0{kind:?} {} {} {} {}.{} {}.{}",
