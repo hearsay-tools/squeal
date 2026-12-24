@@ -5422,3 +5422,11 @@ Done when: such a look keeps runs and runners and is made again after a short pa
 Beta.32's used-store check: a background run ended as "crashed" after 0.3 s and was repeated every 20 s, eight times. Cause (@6524.26): 140 files of a manual check were queued as edit work in the same lane. `Scheduler::preempt` counts them as waiting edits and cancels the background run before it is sent; the start rule ignores them, so the run starts again after the 20 s of quiet that follow a cancel. It repeats until someone runs the manual check. The lines are from row 032-47, so every beta has them; a scheduler test is red on `0e7a43507c`. Earlier checks ended before the 120 s after which background work starts.
 
 Done when: files that Squeal does not start by itself do not count as waiting edits; a real edit still comes first.
+
+Repaired in `60ab20fddb` on 0e7a43507c: one list of what a run may start by itself, used by the start rule, the lane check and both cancel rules. With 7 manual files queued and 3 files left for the background, beta.32 cancelled that run at 120, 140, 160 and 181 s and saved nothing; the repair ran it once at 120.2 s and saved it at 120.5 s. The scheduler test is red on the sources of beta.31 and beta.32.
+
+## 575. Status says that queued files are not queued
+
+While the daemon runs, status and hooks read the queue from the store, and the queue is written there only when the daemon stops. After an edit they say "Squeal has not queued them" about manual files, and "nothing queued them" about files left for the background, though both are queued. After a restart the text is right. Found by @6524.26 beside row 574.
+
+Done when: status and hooks tell the queue as the running daemon has it.
