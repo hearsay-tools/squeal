@@ -140,7 +140,14 @@ fn serve_native(repo: &Repo, io: &mut Io<'_>, handoff: Option<&Handoff>) -> Resu
     let end = Instant::now() + Duration::from_secs(30);
     let end = handoff.map_or(end, Handoff::deadline);
     match native::start(repo, end) {
-        Ok(Started::Serving(word)) => {
+        Ok(Started::Serving(word, registration)) => {
+            if let Err(e) = marks::served(repo, &registration) {
+                writeln!(
+                    io.stderr,
+                    "squeal: could not check for a stop mark: {e}; run `{} start` again",
+                    command(io)
+                )?;
+            }
             if let Some(h) = handoff {
                 h.complete(repo)?;
                 h.report(repo, io, true)

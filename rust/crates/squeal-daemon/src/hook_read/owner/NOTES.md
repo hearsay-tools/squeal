@@ -57,6 +57,14 @@ registration settings, policy or diagnostics onto the wire.
    of filesystem, PID, HEAD, coverage existence or presence. Recheck those
    as required by 105. Never run this state guard at held vote: compare the
    exact prior consumer marks and outer authority so newer news stays owed.
+   One exception: the guard of a tool hook's news passes a file whose walk a
+   peer took away under another key (032-571). The walk that was read stays
+   true while our key holds, and a peer that edits would else refuse each
+   read. A publisher without a key (its edit is not listed yet) passes while
+   the text is the one read. A walk under our key with other text, and any
+   movement of our own keys, revision, claims or ledger still refuse.
+   When a peer publishes under our key and then under another between two
+   comparisons, only the second is seen.
 
 ## Before-tool (106)
 

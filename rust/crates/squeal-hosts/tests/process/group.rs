@@ -98,14 +98,23 @@ fn drop_stops_group_and_reaps_leader() {
 #[cfg(target_os = "linux")]
 #[test]
 fn idle_io_uses_only_registered_path_and_falls_back_when_refused() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempdir().unwrap();
     let bin = dir.path().join("ionice");
     let mut opts = shell(dir.path(), "echo ran");
     opts.idle_io = true;
     for script in ["exit 1", "echo \"$1 $2 $3\"; shift 3; exec \"$@\""] {
-        fs::write(&bin, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+        // A child writes the script: a file this process holds open for writing
+        // can be inherited by a parallel test's fork, and then cannot be run.
+        let write = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                r##"printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod 700 "$1""##,
+                "write",
+            ])
+            .arg(&bin)
+            .arg(script)
+            .status();
+        assert!(write.unwrap().success());
         assert_eq!(start_group(&opts).wait().code, Some(0));
     }
     assert_eq!(

@@ -72,6 +72,14 @@ fn stop_one_registration_does_not_shut_down_its_sibling() {
     r.run(&["stop", "missing"], 1);
     r.run(&["stop", "--until-start", "../sibling"], 0);
     assert!(!r.mark().exists());
+    // The other worktree's live registration is no start of this one.
+    let sibling = r.root.parent().unwrap().join("sibling");
+    let id = squeal_store::layout::worktree_id_for(&sibling).unwrap();
+    assert!(
+        r.mark()
+            .with_file_name(format!("{id}.sqlite.stopped"))
+            .exists()
+    );
     let end = Instant::now() + Duration::from_secs(2);
     let stats = socket::call(&s, &owner, &Request::Stats, end)
         .unwrap()

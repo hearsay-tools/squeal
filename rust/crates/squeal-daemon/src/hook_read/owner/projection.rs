@@ -5,6 +5,7 @@ pub(super) struct Projection {
     handle: Handle,
     evidence: Arc<Evidence>,
     end: Instant,
+    allow_foreign_walks: bool,
 }
 
 impl Cut<'_> {
@@ -13,6 +14,7 @@ impl Cut<'_> {
             handle: self.owner.handle.clone(),
             evidence: self.evidence.clone(),
             end: self.end,
+            allow_foreign_walks: self.allow_foreign_walks,
         }
     }
 }
@@ -64,7 +66,9 @@ impl Projection {
         let (mark, closures) = durable::load(tx, wt, &self.evidence, walks)?;
         // Outcomes and keys that contradict the publication: a run or a peer
         // committed after it. A lasting contradiction still refuses.
-        let read = test_news::cache::live(tx, pin, at, &self.evidence).map_err(|e| match e {
+        let marked = self.allow_foreign_walks;
+        let live = test_news::cache::live(tx, pin, at, &self.evidence, marked);
+        let read = live.map_err(|e| match e {
             Error::InvalidQuery => Moved::sql("results changed"),
             e => e,
         })?;
@@ -75,6 +79,7 @@ impl Projection {
             end: self.end,
             worktree: wt.into(),
             allow_edit_launch: false,
+            allow_foreign_walks: self.allow_foreign_walks,
             tests: read.guard().clone(),
             mark,
         };
@@ -135,7 +140,7 @@ impl Opening {
                 Error::ToSqlConversionFailure(m) if m.is::<Moved>() => Error::InvalidQuery,
                 e => e,
             })?;
-        if guard.mark != self.mark || guard.handle.live().is_err() {
+        if !self.mark.same(&guard.mark) || guard.handle.live().is_err() {
             return Err(Error::InvalidQuery);
         }
         Ok(value)

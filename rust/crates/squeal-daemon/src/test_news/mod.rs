@@ -4,6 +4,7 @@ mod budget;
 pub(crate) mod cache;
 mod changes;
 mod evidence;
+mod images;
 #[cfg(test)]
 mod parity;
 mod proof;
@@ -18,6 +19,7 @@ use squeal_hooks::news::{self, CheckId, Mark};
 use squeal_json::JsString;
 use squeal_store::repos::TestFileRef;
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, Weak};
 
 use crate::registration::evidence::Evidence;
 
@@ -80,13 +82,19 @@ pub struct Prepared {
 pub struct Guard {
     pin: Pin,
     digest: [u8; 32],
-    epoch: std::sync::Weak<cache::Epoch>,
+    /// Without the walks of failing files, for the news of a tool hook. The
+    /// mark that the same guard compares holds them (032-571).
+    marked: bool,
+    /// Where it was read. There every fact of the read still holds.
+    epoch: Weak<cache::Epoch>,
+    /// Where the digest was found equal last. That says nothing of the facts
+    /// that other guards of the same read compare.
+    equal: Arc<Mutex<Weak<cache::Epoch>>>,
 }
 
 impl Guard {
     pub(crate) fn unchanged(&self, tx: &Transaction<'_>) -> bool {
-        crate::writer::epoch(tx)
-            .is_some_and(|e| std::sync::Weak::ptr_eq(&self.epoch, &std::sync::Arc::downgrade(&e)))
+        crate::writer::epoch(tx).is_some_and(|e| Weak::ptr_eq(&self.epoch, &Arc::downgrade(&e)))
     }
 
     #[cfg(test)]
@@ -97,11 +105,20 @@ impl Guard {
     /// For an immediate action, inside its writer job, before any changes. The
     /// caller separately fences the engine projection, turn and other stores.
     pub fn revalidate(&self, tx: &Transaction<'_>) -> Result<bool> {
-        if self.unchanged(tx) {
+        let epoch = crate::writer::epoch(tx).map(|e| Arc::downgrade(&e));
+        let mut equal = self.equal.lock().unwrap();
+        if let Some(e) = &epoch
+            && (Weak::ptr_eq(&self.epoch, e) || Weak::ptr_eq(&equal, e))
+        {
             return Ok(true);
         }
-        match proof::digest(tx, &self.pin) {
-            Ok(now) => Ok(now == self.digest),
+        match cache::digest(tx, &self.pin, self.marked) {
+            Ok(now) if now == self.digest => {
+                // The writer that follows then need not hold the store for it.
+                *equal = epoch.unwrap_or_default();
+                Ok(true)
+            }
+            Ok(_) => Ok(false),
             Err(Error::QueryReturnedNoRows) => Ok(false), // Pin replaced or removed.
             Err(e) => Err(e),
         }
@@ -111,7 +128,7 @@ impl Guard {
 /// `None` reads history only. `Some` must be the complete, reconciled,
 /// nonquiet projection for this pin. Discard a failed read, never plan a prefix.
 pub fn read(tx: &Transaction<'_>, pin: &Pin, at: i64, proof: Option<&Evidence>) -> Result<Read> {
-    cache::project(tx, pin, at, proof, None)
+    cache::project(tx, pin, at, proof, None, false)
 }
 
 type Identity = (u8, JsString, JsString, Option<JsString>);
@@ -153,7 +170,8 @@ impl Read {
     /// A history read must have verified every claimed match before saving.
     /// The digest includes the prior consumer, ledger, keys and local runs.
     pub(crate) fn registration_digest(&self, pin: &Pin, live: bool) -> Option<[u8; 32]> {
-        if self.rows.fresh != live || self.rows.guard.pin != *pin {
+        let guard = &self.rows.guard;
+        if self.rows.fresh != live || guard.pin != *pin || guard.marked {
             return None;
         }
         if !live
@@ -162,7 +180,7 @@ impl Read {
         {
             return None;
         }
-        Some(self.rows.guard.digest)
+        Some(guard.digest)
     }
 
     /// Stop policy only, indexed exactly like snapshot.states. Require a local
@@ -221,7 +239,7 @@ impl Read {
             let state = &self.rows.states[member.state.ok_or(Error::InvalidQuery)?];
             let id = member.id;
             let unknown = state.evidence.unproved && v.seen.outcome == news::Outcome::Unknown;
-            if v.told_at != self.at || (state.seen != v.seen && !unknown) || !used.insert(id) {
+            if v.told_at < self.at || (state.seen != v.seen && !unknown) || !used.insert(id) {
                 return Err(Error::InvalidQuery);
             }
             let fingerprint = v
@@ -240,7 +258,7 @@ impl Read {
                 Some(Entry {
                     outcome,
                     fingerprint,
-                    told_at: self.at,
+                    told_at: v.told_at,
                 }),
             ));
         }

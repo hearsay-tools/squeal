@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn fixture() -> (tempfile::TempDir, Scratch, Writers, Connection, Pin, Pin) {
+pub(super) fn fixture() -> (tempfile::TempDir, Scratch, Writers, Connection, Pin, Pin) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -263,7 +263,7 @@ fn review_temp_schema_uncertain() {
     assert!(matches!(reply, Completion::Committed(())), "{reply:?}");
     writer::snapshot(&s, Main, |tx| {
         let warm = read(tx, &pin, 5, None)?;
-        assert_eq!(warm.guard().digest, proof::digest(tx, &pin)?);
+        assert_eq!(warm.guard().digest, proof::digest(tx, &pin, None, false)?);
         assert_eq!(writer::epoch(tx).unwrap().refetched(), 1);
         Ok(())
     })
@@ -296,7 +296,7 @@ fn touch_after_schema_change(s: &Scratch, writers: &Writers, pin: &Pin, expected
         let (_, cold) = cache::scan(tx, pin, None)?;
         assert_eq!(cold.history_keys[0].1.as_deref(), Some(expected));
         assert_eq!(warm.history_keys(), cold.history_keys);
-        assert_eq!(warm.guard().digest, proof::digest(tx, pin)?);
+        assert_eq!(warm.guard().digest, proof::digest(tx, pin, None, false)?);
         assert!(warm.guard().same_digest(&cold.guard));
         assert_eq!(writer::epoch(tx).unwrap().refetched(), 1);
         Ok(())
@@ -376,7 +376,7 @@ fn verified_inventory_lineage_stops_at_arbitrary_external_and_rollback() {
     };
     let inventory = |want| {
         let job = Job::journal("w", Priority::Reconcile, move |_, verified| {
-            Ok((verified, Effect::Verified))
+            Ok((verified, Effect::Verified { alone: true }))
         });
         assert!(matches!(run(job),Completion::Committed(got) if got==want));
     };
@@ -480,7 +480,7 @@ fn patching_replays_identical_digest_including_revision_and_told_only_rows() {
         previous = writer::snapshot(&s, Main, |tx| {
             let warm = read(tx, &pin, 2, None)?;
             let (_, cold) = cache::scan(tx, &pin, None)?;
-            assert_eq!(warm.guard().digest, proof::digest(tx, &pin)?);
+            assert_eq!(warm.guard().digest, proof::digest(tx, &pin, None, false)?);
             assert!(warm.guard().same_digest(&cold.guard));
             assert_eq!(
                 previous.guard().revalidate(tx)?,
@@ -497,4 +497,6 @@ fn patching_replays_identical_digest_including_revision_and_told_only_rows() {
     }
 }
 
+mod images;
+mod kept;
 mod witnesses;

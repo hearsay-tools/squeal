@@ -1,12 +1,14 @@
 //! One bounded, successful news projection per Main epoch. Never cache an
 //! effect, the observation time, consumer authority or any external probes.
-use super::*;
-use std::sync::{Arc, OnceLock};
+use super::{images::Images, *};
+use std::sync::OnceLock;
 
 #[derive(Default)]
 pub(crate) struct Epoch {
     pub(crate) verified: HashSet<Arc<str>>,
-    seed: Option<Seed>,
+    /// Which commit of `images` this is.
+    commit: u64,
+    images: Arc<Images>,
     base: OnceLock<Arc<Base>>,
     news: OnceLock<Cached>,
     pub(super) durable: OnceLock<(String, Arc<evidence::Durable>, Arc<budget::Rows>)>,
@@ -23,8 +25,9 @@ pub(crate) fn live(
     pin: &Pin,
     at: i64,
     evidence: &Arc<Evidence>,
+    marked: bool,
 ) -> Result<Read> {
-    project(tx, pin, at, Some(evidence), Some(evidence))
+    project(tx, pin, at, Some(evidence), Some(evidence), marked)
 }
 
 pub(super) fn project(
@@ -33,11 +36,13 @@ pub(super) fn project(
     at: i64,
     proof: Option<&Evidence>,
     owned: Option<&Arc<Evidence>>,
+    marked: bool,
 ) -> Result<Read> {
     let epoch = crate::writer::epoch(tx);
     if let Some(cached) = epoch.as_ref().and_then(|e| e.news.get())
         && cached.rows.guard.pin == *pin
         && cached.evidence.as_deref() == proof
+        && cached.rows.guard.marked == marked
     {
         return Ok(Read {
             prior: pin.view(tx)?,
@@ -48,21 +53,12 @@ pub(super) fn project(
     }
     let wt = &pin.key().identity().worktree_id;
     let (prior, mut read) = if let Some(e) = &epoch {
-        let base = match e.base.get().filter(|base| base.pin == *pin) {
-            Some(base) => base.clone(),
-            None => Arc::new(Base::load(
-                tx,
-                pin,
-                e.seed()
-                    .as_ref()
-                    .filter(|s| &s.base.pin.key().identity().worktree_id == wt),
-            )?),
-        };
-        let projection = project_rows(tx, pin, proof, Some(&base))?;
-        let _ = e.base.set(base);
-        projection
+        let base = e.base(tx, pin)?;
+        let projection = project_rows(tx, pin, proof, Some(&base), marked);
+        e.images.fitted(wt, projection.is_ok());
+        projection?
     } else {
-        scan(tx, pin, proof)?
+        project_rows(tx, pin, proof, None, marked)?
     };
     if let Some(epoch) = &epoch {
         read.guard.epoch = Arc::downgrade(epoch);
@@ -84,12 +80,23 @@ pub(super) fn project(
     })
 }
 
+/// The guard digest of this snapshot, from the image where one is pinned.
+pub(super) fn digest(tx: &Transaction<'_>, pin: &Pin, marked: bool) -> Result<[u8; 32]> {
+    #[cfg(test)]
+    DIGESTS.set(DIGESTS.get() + 1);
+    let base = crate::writer::epoch(tx)
+        .map(|e| e.base(tx, pin))
+        .transpose()?;
+    proof::digest(tx, pin, base.as_deref(), marked)
+}
+
+#[cfg(test)]
 pub(super) fn scan(
     tx: &Transaction<'_>,
     pin: &Pin,
     proof: Option<&Evidence>,
 ) -> Result<(View, Collected)> {
-    project_rows(tx, pin, proof, None)
+    project_rows(tx, pin, proof, None, false)
 }
 
 fn project_rows(
@@ -97,8 +104,10 @@ fn project_rows(
     pin: &Pin,
     proof: Option<&Evidence>,
     base: Option<&Base>,
+    marked: bool,
 ) -> Result<(View, Collected)> {
     let mut budget = Budget::default();
+    budget.marked = marked;
     let wt = &pin.key().identity().worktree_id;
     let (prior, mark, revision) = rows::prior(tx, pin, &mut budget)?;
     let mut read = Collected {
@@ -116,7 +125,9 @@ fn project_rows(
         guard: Guard {
             pin: pin.clone(),
             digest: [0; 32],
+            marked,
             epoch: Default::default(),
+            equal: Default::default(),
         },
     };
     rows::collect(
@@ -134,51 +145,65 @@ fn project_rows(
 impl Epoch {
     pub(crate) fn successor(&self, root: &Arc<str>, effect: crate::writer::Effect) -> Self {
         use crate::writer::Effect;
-        let mut next = Self::default();
+        let mut next = Self {
+            verified: self.verified.clone(),
+            commit: self.commit + 1,
+            images: self.images.clone(),
+            ..Self::default()
+        };
+        // Both are facts of one worktree's own results and keys.
+        if (self.context.get()).is_some_and(|(wt, _)| effect.spares(root, wt)) {
+            next.context.clone_from(&self.context);
+        }
+        if (self.current.get()).is_some_and(|e| effect.spares(root, &e.worktree)) {
+            next.current.clone_from(&self.current);
+        }
         match effect {
-            Effect::Verified => {
+            // Nothing carries over an arbitrary write.
+            Effect::Unknown | Effect::Unchanged => return Self::default(),
+            Effect::Settlement => next.durable.clone_from(&self.durable),
+            Effect::Files { dirty, inventory } => {
+                self.images.touch(root, next.commit, dirty, inventory);
+            }
+            Effect::Worktree => {
+                next.verified.remove(root);
+                self.images.end(root, next.commit);
+            }
+            Effect::Verified { alone } => {
+                if alone {
+                    self.images.end(root, next.commit);
+                } else {
+                    // It also took keys from peers.
+                    next = Self::default();
+                }
                 next.verified.insert(root.clone());
             }
-            Effect::Settlement => {
-                next.verified.clone_from(&self.verified);
-                next.seed = self.seed();
-                next.context.clone_from(&self.context);
-                next.current.clone_from(&self.current);
-                next.durable.clone_from(&self.durable);
-            }
-            Effect::Files { dirty, inventory } => {
-                next.verified.clone_from(&self.verified);
-                if let Some(mut seed) = self
-                    .seed()
-                    .filter(|s| s.base.pin.key().identity().worktree_id == root.as_ref())
-                {
-                    seed.dirty.extend(dirty);
-                    seed.revision = inventory.or(seed.revision);
-                    if seed.dirty.len() <= FILES {
-                        next.seed = Some(seed);
-                    }
-                }
-            }
-            Effect::Unknown | Effect::Unchanged => (),
         }
         next
     }
 
-    /// Holds a worktree's decoded checks.
-    pub(crate) fn warm(&self) -> bool {
-        self.base.get().is_some() || self.seed.is_some()
+    fn base(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<Arc<Base>> {
+        if let Some(base) = self.base.get().filter(|base| base.pin == *pin) {
+            return Ok(base.clone());
+        }
+        let wt = &pin.key().identity().worktree_id;
+        let base = Arc::new(Base::load(
+            tx,
+            pin,
+            self.images.seed(wt, self.commit).as_ref(),
+        )?);
+        // Its rows are what this snapshot holds, also when the proof of the
+        // read then finds that the engine has published since.
+        self.images.keep(wt, self.commit, &base);
+        let _ = self.base.set(base.clone());
+        Ok(base)
     }
 
-    fn seed(&self) -> Option<Seed> {
-        self.base
-            .get()
-            .map(|base| Seed {
-                base: base.clone(),
-                dirty: HashSet::new(),
-                revision: base.revision,
-            })
-            .or_else(|| self.seed.clone())
+    /// Holds a worktree's decoded checks.
+    pub(crate) fn warm(&self) -> bool {
+        self.images.warm()
     }
+
     #[cfg(test)]
     pub(super) fn refetched(&self) -> usize {
         self.base.get().unwrap().fetched
@@ -204,8 +229,25 @@ pub(super) struct Witness {
     pub known: Option<Arc<squeal_engine::outcomes::Known>>,
 }
 
-/// One immutable worktree image. Never chain old epochs: pending deltas
-/// accumulate against the last successful image until the next reader.
+impl Witness {
+    pub fn replay(&self, b: &mut Budget, revision: Option<i64>) -> Result<()> {
+        self.feed.replay(b, revision)?;
+        if let Some((key, value)) = &self.witness {
+            b.replay_witness(key, value)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Files read from the store for images on this thread.
+    pub(super) static FETCHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Guards compared by their digest on this thread.
+    pub(super) static DIGESTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// One immutable worktree image, as one consumer read it.
 pub(super) struct Base {
     pin: Pin,
     pub records: records::Records,
@@ -214,11 +256,10 @@ pub(super) struct Base {
     #[cfg(test)]
     fetched: usize,
 }
-#[derive(Clone)]
 pub(super) struct Seed {
     pub base: Arc<Base>,
     pub dirty: HashSet<TestFileRef>,
-    revision: Option<i64>,
+    pub revision: Option<i64>,
 }
 impl Base {
     fn load(tx: &Transaction<'_>, pin: &Pin, seed: Option<&Seed>) -> Result<Self> {
@@ -245,6 +286,8 @@ impl Base {
         )?;
         #[cfg(test)]
         let fetched = witnesses.len();
+        #[cfg(test)]
+        FETCHED.set(FETCHED.get() + fetched);
         if let Some(seed) = seed {
             witnesses.extend(
                 seed.base
@@ -268,5 +311,12 @@ impl Base {
             #[cfg(test)]
             fetched,
         })
+    }
+
+    #[cfg(test)]
+    pub fn sized(tx: &Transaction<'_>, pin: &Pin, checks: usize) -> Result<Self> {
+        let mut base = Self::load(tx, pin, None)?;
+        base.records = vec![base.records[0].clone(); checks];
+        Ok(base)
     }
 }

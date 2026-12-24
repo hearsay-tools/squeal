@@ -61,7 +61,7 @@ fn real_bundle_view_mark_contact_then_rekey_pruning() {
             .exists([case.book.worktree()])
             .unwrap()
     );
-    case.check(2, Some(&guards));
+    case.check(0, Some(&guards));
 }
 
 #[test]
@@ -184,10 +184,16 @@ fn view_added_to_cached_rows_cannot_exceed_the_cold_byte_budget() {
             cache::scan(tx, &case.a, None),
             Err(Error::InvalidQuery)
         ));
-        assert_eq!(proof::digest(tx, &case.a), Err(Error::InvalidQuery));
+        assert_eq!(
+            proof::digest(tx, &case.a, None, false),
+            Err(Error::InvalidQuery)
+        );
         assert_eq!(guard.revalidate(tx), Err(Error::InvalidQuery));
         let peer = read(tx, &case.b, 5, None)?;
-        assert_eq!(peer.guard().digest, proof::digest(tx, &case.b)?);
+        assert_eq!(
+            peer.guard().digest,
+            proof::digest(tx, &case.b, None, false)?
+        );
         assert_eq!(writer::epoch(tx).unwrap().refetched(), 0);
         Ok(())
     })

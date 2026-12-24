@@ -153,6 +153,47 @@ fn inherited_baseline_reads_registration_key_closure_frame_and_history() {
     writers.close().unwrap();
 }
 
+/// A read costs the same whatever a told failure went through before.
+#[test]
+fn the_old_steps_of_a_told_failure_are_not_read() {
+    use std::sync::{Arc, atomic::*};
+    let (_tmp, scratch, _guard) = fixture();
+    let writers = Writers::open(&scratch).unwrap();
+    let c = write(&writers, |tx| {
+        pass(tx, 1)?;
+        tx.execute("UPDATE known_states SET outcome='fail',fingerprint='F'", [])?;
+        register(tx, "s")
+    });
+    let mut db = rusqlite::Connection::open(scratch.database(StoreKind::Main).unwrap()).unwrap();
+    let mut read = |n: i64, at: i64| {
+        db.execute(
+            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?1)
+            INSERT INTO transitions(worktree_id,check_id,kind,from_outcome,to_outcome,to_fingerprint,revision,at)
+            SELECT 'root',1,'pass-to-fail','pass','fail','F',1,?2 FROM n",
+            [n, at],
+        )
+        .unwrap();
+        let steps = Arc::new(AtomicU64::new(0));
+        let count = steps.clone();
+        let step = move || count.fetch_add(1, Ordering::Relaxed) == u64::MAX;
+        db.progress_handler(1, Some(step)).unwrap();
+        let tx = db.transaction().unwrap();
+        let read = test_news::read(&tx, &c, 3, None).unwrap();
+        drop(tx);
+        db.progress_handler(0, None::<fn() -> bool>).unwrap();
+        let roots = news::TempRoots::new(&["/tmp"]);
+        let plan = news::plan(&read.snapshot(&roots), None);
+        let kinds: Vec<_> = plan.entries.iter().map(|e| e.kind).collect();
+        (steps.load(Ordering::Relaxed), kinds)
+    };
+    // Told when it was registered, at 1.
+    let one = read(1, 1);
+    assert_eq!(one.1, []);
+    assert_eq!(read(5000, 1), one);
+    assert_eq!(read(1, 2).1, [news::Kind::PassToFail]);
+    writers.close().unwrap();
+}
+
 #[test]
 fn overflow_and_missing_identity_never_retire_a_failure() {
     let (_tmp, scratch, _guard) = fixture();

@@ -325,6 +325,12 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   keeps its old one (`owned`, `detached`).
 - **Containers.** A container host takes one run at a time, and a listing
   waits for that run (`Work.alone`). This is a named limit.
+- **A disturbed look.** A file that is written while the engine reads it fails
+  the look with `WouldBlock`, before anything changed. That is no loss
+  (`look.rs`, 032-573): `ready` is false, runs and hosts stay, no run starts,
+  and the look is repeated with its hints after 50 ms to 1 s. The ninth in a
+  row takes the way of every other error, as a path can be unreadable for ever.
+  The look that judges a run has the same rule and a count of its own (032-579).
 - **Loss.** A lost host (`lose_part`) settles the runs of its own part. The
   engine starts again only when it cannot tell whose fault it was. A lane
   that is away (`NotPlanned`) loses the runs that had ended there; open runs

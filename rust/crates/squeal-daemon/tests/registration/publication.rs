@@ -248,6 +248,9 @@ fn slow_listing() -> (Repo, Settings) {
     .unwrap();
     let peer = squeal_json::object! {"files"=>squeal_json::array!["x.test.mjs","y.test.mjs"],"trace"=>true,"slowMs"=>400};
     fs::write(s.home.join("peer.json"), squeal_json::to_string(&peer)).unwrap();
+    // A changed file wakes a dormant lane at the start.
+    crate::common::git(&repo.root, &["add", "-A"]);
+    crate::common::git(&repo.root, &["commit", "-qm", "listed files"]);
     (repo, s)
 }
 fn asked(calls: &std::path::Path, call: &str) -> usize {

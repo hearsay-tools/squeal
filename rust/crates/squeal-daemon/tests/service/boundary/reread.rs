@@ -5,6 +5,11 @@
 use super::*;
 use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 
+#[path = "reread/lost.rs"]
+mod lost;
+#[path = "reread/tool.rs"]
+mod tool;
+
 const GIT: &str = r#"#!/bin/sh
 umask 077
 while [ -e "$0.stuck" ]; do /bin/sleep 0.01; done

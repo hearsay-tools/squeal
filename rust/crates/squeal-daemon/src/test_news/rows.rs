@@ -7,6 +7,7 @@ use squeal_hooks::news::{
 };
 use squeal_json::JsString;
 use squeal_states::model;
+use std::borrow::Cow;
 
 pub(super) fn prior(
     tx: &Transaction<'_>,
@@ -84,14 +85,26 @@ pub(super) fn outcome(s: &str) -> Result<Outcome> {
     }
 }
 
-fn history(tx: &Transaction<'_>, wt: &str, id: i64, b: &mut Budget) -> Result<Vec<History>> {
+/// Oldest first. Only what is newer than `told`, the time this consumer was
+/// told of the check. Read from the newest: a check can have 1,000 old steps.
+fn history(
+    tx: &Transaction<'_>,
+    wt: &str,
+    id: i64,
+    told: Option<i64>,
+    b: &mut Budget,
+) -> Result<Vec<History>> {
     let mut q = tx.prepare(
-        "SELECT kind,from_outcome,to_outcome,to_fingerprint FROM transitions
-        WHERE worktree_id=? AND check_id=? ORDER BY id",
+        "SELECT kind,from_outcome,to_outcome,to_fingerprint,at FROM transitions
+        WHERE worktree_id=? AND check_id=? ORDER BY id DESC",
     )?;
     let mut rows = q.query(params![wt, id])?;
     let mut out = vec![];
     while let Some(r) = rows.next()? {
+        let at = r.get(4)?;
+        if told.is_some_and(|told| at <= told) {
+            break;
+        }
         b.row(r)?;
         let kind = match r.get_ref(0)?.as_str()? {
             "pass-to-fail" => Kind::PassToFail,
@@ -112,8 +125,10 @@ fn history(tx: &Transaction<'_>, wt: &str, id: i64, b: &mut Budget) -> Result<Ve
                 outcome: outcome(r.get_ref(2)?.as_str()?)?,
                 fingerprint: js(r, 3)?,
             },
+            at,
         });
     }
+    out.reverse();
     Ok(out)
 }
 
@@ -161,22 +176,23 @@ const CHECKS_SQL: &str = "WITH ids(id) AS (
     SELECT check_id FROM consumer_views WHERE worktree_id=?1 AND session_id=?2 AND agent_id=?3)
 ";
 
-pub(super) enum Target<'a> {
+pub(super) enum Target<'a, 'r> {
     Full(&'a View, &'a mut Collected),
-    Guard(&'a View, &'a mut Vec<Checked>),
+    Guard(&'a View, &'a mut Vec<Checked<'r>>),
 }
 
-pub(super) struct Checked {
+/// Borrowed from an image, else owned: SQLite lends a row until the next one.
+pub(super) struct Checked<'r> {
     pub id: i64,
-    pub check: model::CheckId,
-    pub seen: Option<Observation>,
+    pub check: Cow<'r, model::CheckId>,
+    pub seen: Option<Cow<'r, Observation>>,
 }
 
-pub(super) fn collect(
+pub(super) fn collect<'r>(
     tx: &Transaction<'_>,
     pin: &Pin,
-    mut target: Target<'_>,
-    records: Option<&records::Records>,
+    mut target: Target<'_, 'r>,
+    records: Option<&'r records::Records>,
     b: &mut Budget,
 ) -> Result<()> {
     let c = pin.key().identity();
@@ -187,7 +203,7 @@ pub(super) fn collect(
     };
     let context = evidence::Context::load(tx, pin, output, b, records.is_some())?;
     let mut count = 0;
-    let mut visit = |record: &Record, b: &mut Budget| -> Result<()> {
+    let mut visit = |record: &Record, kept: Option<&'r Record>, b: &mut Budget| -> Result<()> {
         let id = record.id;
         let stored = &record.check;
         let seen = record.state.as_ref();
@@ -216,19 +232,20 @@ pub(super) fn collect(
             Target::Guard(prior, checks) => {
                 // CHECKS_SQL orders by the entire validated identity, including
                 // retired rows. Equal identities must be adjacent.
-                if checks.last().is_some_and(|last| &last.check == stored) {
+                if checks.last().is_some_and(|last| &*last.check == stored) {
                     return Err(Error::InvalidQuery);
                 }
                 (*prior, None)
             }
         };
+        let checked = |seen| Checked {
+            id,
+            check: kept.map_or_else(|| Cow::Owned(stored.clone()), |r| Cow::Borrowed(&r.check)),
+            seen,
+        };
         let Some(fact) = seen else {
             if let Target::Guard(_, checks) = &mut target {
-                checks.push(Checked {
-                    id,
-                    check: stored.clone(),
-                    seen: None,
-                });
+                checks.push(checked(None));
             }
             return Ok(());
         };
@@ -237,15 +254,12 @@ pub(super) fn collect(
         if count > CHECKS || born <= 0 || Some(born) > prior.high() {
             return Err(Error::InvalidQuery);
         }
-        let seen = fact.seen.clone();
-        let failed = seen.outcome == Outcome::Fail;
+        let failed = fact.seen.outcome == Outcome::Fail;
         let validity = fact.validity;
-        let history = if failed
-            && prior
-                .told(id)
-                .is_none_or(|e| e.outcome == squeal_engine::outcomes::Outcome::Unknown)
-        {
-            history(tx, w, id, b)?
+        let history = if failed {
+            let told =
+                (prior.told(id)).filter(|e| e.outcome != squeal_engine::outcomes::Outcome::Unknown);
+            history(tx, w, id, told.map(|e| e.told_at), b)?
         } else {
             vec![]
         };
@@ -253,11 +267,11 @@ pub(super) fn collect(
         match &mut target {
             Target::Guard(_, checks) => {
                 context.fill(tx, record, fact, failed, None, b)?;
-                checks.push(Checked {
-                    id,
-                    check: stored.clone(),
-                    seen: Some(seen),
-                });
+                let seen = kept.and_then(|r| r.state.as_ref()).map_or_else(
+                    || Cow::Owned(fact.seen.clone()),
+                    |fact| Cow::Borrowed(&fact.seen),
+                );
+                checks.push(checked(Some(seen)));
             }
             Target::Full(_, read) => {
                 if !read.fresh {
@@ -270,7 +284,7 @@ pub(super) fn collect(
                 }
                 let mut state = State {
                     check: check.unwrap(),
-                    seen,
+                    seen: fact.seen.clone(),
                     validity: if pending { Validity::Pending } else { validity },
                     observed_at: fact.observed_at,
                     summary: fact.summary.clone(),
@@ -288,14 +302,14 @@ pub(super) fn collect(
     if let Some(records) = records {
         for saved in records {
             saved.0.replay(b, None)?;
-            visit(&saved.1, b)?;
+            visit(&saved.1, Some(&saved.1), b)?;
         }
     } else {
         let mut q = tx.prepare(&format!("{CHECKS_SQL} {}", records::SELECT))?;
         let mut rows = q.query(params![w, c.session_id, c.agent_id])?;
         while let Some(r) = rows.next()? {
             b.row(r)?;
-            visit(&Record::decode(r)?, b)?;
+            visit(&Record::decode(r)?, None, b)?;
         }
     }
     Ok(())

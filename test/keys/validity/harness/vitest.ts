@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Reporter } from "vitest/node";
@@ -245,6 +246,25 @@ function teardownOf(input: VitestInput) {
   return { listener, wording: { teardowns: heard } };
 }
 
+/** Row 032-580: links the install a case names as the fixture's own `vitest`. */
+function installVitest(root: string, name: string | undefined): void {
+  if (name === undefined) return;
+  const manifest = createRequire(join(root, "package.json")).resolve(`${name}/package.json`);
+  mkdirSync(join(root, "node_modules"), { recursive: true });
+  symlinkSync(dirname(manifest), join(root, "node_modules/vitest"), "dir");
+}
+
+/** Row 032-580: what each path the case names affects, direct and not, as an output. */
+async function affectedOf(
+  adapter: Omit<RunnerAdapter, "traits">,
+  paths: readonly string[] | undefined,
+): Promise<{ readonly affected?: unknown }> {
+  if (paths === undefined) return {};
+  const affected: unknown[] = [];
+  for (const path of paths) affected.push([path, await adapter.affected([path])]);
+  return { affected };
+}
+
 /** Runs `input`'s runs in turn on one adapter over its fixture, under `scratch`. */
 export async function vitestCase(input: VitestInput, scratch: string): Promise<CaseOutput> {
   const markers = join(scratch, "markers");
@@ -259,6 +279,7 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
     ]),
   );
   const root = writeTree(join(scratch, "worktree"), files);
+  installVitest(root, input.install);
   const exclude = input.exclude ?? [];
   const heard = new Set<string>();
   const hook = fileStartedOf(input);
@@ -284,10 +305,12 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
   const tmp = input.runs.some((run) => run.removeTempDir === true) ? join(scratch, "tmp") : null;
   let environments: unknown;
   let closures: unknown[] | undefined;
+  let affected: { readonly affected?: unknown };
   try {
     await withTmpDir(tmp, () => adapter.open());
     environments = await openedReads(adapter, input);
     closures = await caseClosures(adapter, root, input);
+    affected = await affectedOf(adapter, input.affected);
     for (const [at, run] of input.runs.entries()) {
       writeFileSync(hold, "");
       rmSync(started, { force: true });
@@ -330,7 +353,7 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
   }
   return {
     ...keysOf(environments, closures),
-    outputs: { runs: reports.map(storedOf) },
+    outputs: { runs: reports.map(storedOf), ...affected },
     wording: {
       failures: reports.map((r) => r.failure),
       rechecks,

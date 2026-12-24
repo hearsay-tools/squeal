@@ -44,7 +44,13 @@ pub(crate) enum Effect {
     Unknown,
     Unchanged,
     Settlement,
-    Verified,
+    /// Any row of the job's own worktree, and none of another's.
+    Worktree,
+    /// The same, and it checked them all. Unless `alone`, it also took keys
+    /// from other worktrees.
+    Verified {
+        alone: bool,
+    },
     Files {
         dirty: Vec<TestFileRef>,
         inventory: Option<i64>,
@@ -66,6 +72,28 @@ pub struct Job<T> {
     guard: Option<Box<Apply<T>>>,
     apply: Box<Mutation<T>>,
     signal: Option<Arc<AtomicU64>>,
+}
+
+impl Effect {
+    /// Of no recorded result, key, witness or inventory.
+    pub fn no_result() -> Self {
+        Self::Files {
+            dirty: vec![],
+            inventory: None,
+        }
+    }
+
+    /// Whether every result and key of `wt` is as it was.
+    pub fn spares(&self, root: &str, wt: &str) -> bool {
+        match self {
+            Self::Unchanged | Self::Settlement => true,
+            Self::Unknown | Self::Verified { alone: false } => false,
+            Self::Files { dirty, inventory } if root == wt => {
+                dirty.is_empty() && inventory.is_none()
+            }
+            _ => root != wt,
+        }
+    }
 }
 
 impl<T> Job<T> {
@@ -97,14 +125,22 @@ impl<T> Job<T> {
         )
     }
 
-    pub(crate) fn settlement(mut self) -> Self
+    pub(crate) fn settlement(self) -> Self
+    where
+        T: 'static,
+    {
+        self.declared(|| Effect::Settlement)
+    }
+
+    /// The caller proves what `apply` can touch.
+    pub(crate) fn declared(mut self, touches: fn() -> Effect) -> Self
     where
         T: 'static,
     {
         let apply = self.apply;
         self.apply = Box::new(move |tx, verified, effect| {
             let value = apply(tx, verified, effect)?;
-            *effect = Effect::Settlement;
+            *effect = touches();
             Ok(value)
         });
         self

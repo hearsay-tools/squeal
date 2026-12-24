@@ -166,11 +166,17 @@ fn validate_entries(dir: &Path) -> io::Result<()> {
 }
 
 fn validate_sidecar(path: &Path, stat: &Metadata) -> io::Result<()> {
-    // During SQLite close, lstat can still find the just-unlinked inode.
-    // Recheck the name once. A replacement needs the ordinary one-link proof.
-    let detached = |m: &Metadata| m.is_file() && m.nlink() == 0 && private(m, 0o600);
+    validate_removable(path, stat, Metadata::is_file)
+}
+
+fn validate_removable(path: &Path, stat: &Metadata, kind: fn(&Metadata) -> bool) -> io::Result<()> {
+    // During SQLite close or an owner's exit, lstat can still find the
+    // just-unlinked inode. Recheck the name once. A replacement needs the
+    // ordinary one-link proof.
+    let private = |m: &Metadata, links| kind(m) && m.nlink() == links && private(m, 0o600);
+    let detached = |m: &Metadata| private(m, 0);
     if !detached(stat) {
-        return check(regular(stat) && private(stat, 0o600), path);
+        return check(private(stat, 1), path);
     }
     let Some(now) = optional(path)? else {
         return Ok(());
@@ -178,7 +184,7 @@ fn validate_sidecar(path: &Path, stat: &Metadata) -> io::Result<()> {
     if detached(&now) && (stat.dev(), stat.ino()) == (now.dev(), now.ino()) {
         return Ok(());
     }
-    check(regular(&now) && private(&now, 0o600), path)
+    check(private(&now, 1), path)
 }
 
 // Check the reverse direction too: even a dangling live link could become

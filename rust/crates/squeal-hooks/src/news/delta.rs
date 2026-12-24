@@ -50,6 +50,12 @@ fn before_failing(roots: &TempRoots, history: &[History], seen: &Observation) ->
     Some(from)
 }
 
+/// A skip has no step of its own, so a pass can show only as a `from`.
+fn passed(history: &[History]) -> bool {
+    let pass = Some(Outcome::Pass);
+    (history.iter()).any(|h| h.from == pass || Some(h.to.outcome) == pass)
+}
+
 // Use the typed identity, not a possibly capped name or a lossy UTF-8 conversion.
 fn identity(c: &CheckId) -> (u8, &JsString, &JsString, Option<&JsString>) {
     match c {
@@ -118,12 +124,16 @@ pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>)
             }
             continue;
         }
-        let prior = if seen.outcome == Outcome::Fail
-            && before.is_none_or(|b| b.outcome == Outcome::Unknown)
-        {
+        let prior = if seen.outcome != Outcome::Fail {
+            None
+        } else if before.is_none_or(|b| b.outcome == Outcome::Unknown) {
             before_failing(roots, &state.history, seen).map(Observation::new)
         } else {
-            None
+            // A told failure that passed since is a new one, also when nobody
+            // was told of the pass: that hook can end before its vote
+            // (032-576). What came after the pass, as a skip, changes nothing.
+            (transition(roots, before, seen).is_none() && passed(&state.history))
+                .then(|| pass.clone())
         };
         let from = if before.is_none() || prior.as_ref() == Some(&pass) {
             prior.as_ref()
@@ -171,10 +181,12 @@ pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>)
         {
             patch.advance = Some(Mark { mark, at });
         } else {
+            // A result can be stamped after `at` and still be in this read.
+            let last = state.history.last().map_or(at, |h| h.at);
             patch.writes.push(View {
                 check: check.clone(),
                 seen: seen.clone(),
-                told_at: at,
+                told_at: at.max(last),
             });
         }
     }

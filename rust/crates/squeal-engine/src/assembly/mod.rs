@@ -15,6 +15,7 @@ pub use host::{LocalCoverage, ProcessProject};
 pub mod kit;
 mod learn;
 mod logs;
+mod look;
 mod owed;
 pub use owed::{Claimed, Handover};
 mod plan;
@@ -210,6 +211,7 @@ pub struct WorktreeEngine {
     unlisted: Option<String>,
     listing_failures: u64,
     retry_at: u64,
+    looks: look::Looks,
     events: u64,
     restart: bool,
     /// None if it could not be read, so nothing is known of it.
@@ -319,6 +321,7 @@ impl WorktreeEngine {
             unlisted: None,
             listing_failures: 0,
             retry_at: 0,
+            looks: look::Looks::default(),
             events: 0,
             restart: false,
             began: None,

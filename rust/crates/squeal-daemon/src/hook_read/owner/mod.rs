@@ -76,6 +76,8 @@ pub struct Cut<'a> {
     owner: &'a Owner<'a>,
     evidence: Arc<Evidence>,
     end: Instant,
+    /// For the news of a tool hook, before the projection.
+    pub(super) allow_foreign_walks: bool,
 }
 
 /// All borrowed from, or verified in, this one main read. The callback must not wait.
@@ -94,6 +96,7 @@ pub struct Guard {
     end: Instant,
     worktree: String,
     pub(super) allow_edit_launch: bool,
+    allow_foreign_walks: bool,
     tests: test_news::Guard,
     mark: durable::Mark,
 }
@@ -200,6 +203,7 @@ impl Owner<'_> {
                 owner: self,
                 end,
                 evidence,
+                allow_foreign_walks: false,
             },
             true,
         ))
@@ -231,6 +235,7 @@ impl Owner<'_> {
             owner: self,
             evidence: Arc::new(e),
             end,
+            allow_foreign_walks: false,
         })
     }
 }
@@ -339,10 +344,18 @@ impl Guard {
     }
 
     pub(super) fn revalidate_inventory(&self, tx: &Transaction<'_>) -> Result<bool> {
+        let same = if self.allow_foreign_walks {
+            durable::Mark::same_but_foreign
+        } else {
+            durable::Mark::same
+        };
         Ok(Instant::now() < self.end
             && self.handle.live().is_ok()
             && (self.tests.unchanged(tx)
-                || durable::mark(tx, &self.worktree, &self.evidence)? == self.mark)
+                || same(
+                    &self.mark,
+                    &durable::mark(tx, &self.worktree, &self.evidence)?,
+                ))
             && Instant::now() < self.end)
     }
 }

@@ -163,6 +163,7 @@ impl Owner {
             } else {
                 driver.idle(j.engine_mut(), self.pool.quiet_after, Instant::now());
             }
+            j.log_loss();
             let now = self.pool.now();
             self.mail
                 .publish(driver.counters.observe(j.engine().control(), now));

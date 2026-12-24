@@ -1,6 +1,7 @@
 //! 032-547: `--wait` can be longer than the cap of one request.
 use super::*;
 use squeal_daemon::launch::ServerGuard;
+use squeal_daemon::socket::Refusal;
 use std::fs;
 use std::sync::{
     Arc,
@@ -66,6 +67,7 @@ fn with(listing: Duration, wait: Duration, ask: impl FnOnce(&Live)) -> Arc<Listi
         layout,
         owner,
         root,
+        ours: false,
         registration: "a".repeat(32),
         end,
         cap: CAP,

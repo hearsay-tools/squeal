@@ -108,4 +108,5 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then
             args=(-- --test-threads=1)
           fi
-          cargo test --locked --features squeal-daemon/dev-harness "${args[@]}"
+          # Every test program runs, also after one failed: a timing test must not hide the rest.
+          cargo test --locked --no-fail-fast --features squeal-daemon/dev-harness "${args[@]}"

@@ -1,0 +1,369 @@
+//! Random commits of two worktrees, with reads between them and across them:
+//! an image must read as the store does, and fetch only what was touched.
+use super::*;
+use crate::{results, writer::Effect};
+use squeal_engine::outcomes::{Check, Known, State};
+use std::collections::{BTreeMap, BTreeSet};
+
+struct Random(u64);
+impl Random {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as usize % n
+    }
+    fn of<T: Copy>(&mut self, items: &[T]) -> T {
+        items[self.below(items.len())]
+    }
+}
+
+const ROOTS: [&str; 2] = ["w", "peer"];
+const FILES: [&str; 6] = ["a.js", "b.js", "c.js", "d.js", "new.js", "x.js"];
+
+/// What the next read of a worktree may fetch. `None` is every file.
+type Touched = BTreeMap<&'static str, Option<BTreeSet<&'static str>>>;
+
+struct Bed {
+    s: Scratch,
+    writers: Writers,
+    db: Connection,
+    pins: Vec<Pin>,
+    guards: Vec<Guard>,
+    touched: Touched,
+    revision: i64,
+    /// Files fetched, and files that whole reads would have.
+    fetched: (usize, usize),
+    kept: usize,
+    _tmp: tempfile::TempDir,
+}
+
+fn known(r: &mut Random, key: &str) -> Known {
+    let mut known = witnesses::peer();
+    known.run.worktree = "third".into();
+    known.recorded_at = r.below(1000) as i64;
+    known.key = Some(key.into());
+    let cases = ["case", "other", "third"];
+    known.states = [Check::File]
+        .into_iter()
+        .chain((cases[..1 + r.below(3)].iter()).map(|name| Check::Test((*name).into())))
+        .map(|check| {
+            let fails = r.below(4) == 0;
+            State {
+                check,
+                outcome: if fails { Outcome::Fail } else { Outcome::Pass },
+                duration_ms: None,
+                summary: fails.then(|| format!("summary {}", r.below(3)).into()),
+                location: None,
+                fingerprint: fails.then(|| format!("print {}", r.below(3)).into()),
+            }
+        })
+        .collect();
+    known
+}
+
+impl Bed {
+    fn new() -> Self {
+        let (tmp, s, writers, mut db, a, b) = fixture();
+        let tx = db.transaction().unwrap();
+        tx.execute_batch(
+            "INSERT INTO runs VALUES ('run','third',1,'[]',NULL,'logs',1,2,'completed');",
+        )
+        .unwrap();
+        for (root, file) in ROOTS.iter().flat_map(|r| FILES.map(|f| (r, f))) {
+            tx.execute(
+                "INSERT OR IGNORE INTO test_file_keys VALUES (?,'p',?,'A',1,NULL)",
+                [root, &file],
+            )
+            .unwrap();
+        }
+        let open = |root, agent| {
+            let key = consumers::Key::new(root, "a", agent).unwrap();
+            let facts = consumers::Facts::new(1, Harness::OpenCode);
+            let origin = squeal_hooks::Origin::InTurn { primed: false };
+            consumers::open(&tx, &key, &origin, &facts)
+                .unwrap()
+                .consumer
+        };
+        let pins = vec![a, b, open("w", "sub"), open("peer", "main")];
+        tx.commit().unwrap();
+        Self {
+            s,
+            writers,
+            db,
+            pins,
+            guards: vec![],
+            touched: ROOTS.map(|r| (r, None)).into(),
+            revision: 1,
+            fetched: (0, 0),
+            kept: 0,
+            _tmp: tmp,
+        }
+    }
+
+    fn touch(&mut self, root: &str, files: &[&'static str]) {
+        if let Some(touched) = self.touched.get_mut(root).unwrap() {
+            touched.extend(files);
+        }
+    }
+
+    fn forget(&mut self) {
+        self.touched = ROOTS.map(|r| (r, None)).into();
+    }
+
+    fn submit(
+        &self,
+        root: &str,
+        apply: impl Fn(&Transaction<'_>) -> Result<Effect> + Send + 'static,
+    ) {
+        let job = Job::journal(root, Priority::Edit, move |tx, _| Ok(((), apply(tx)?)));
+        let ticket = self.writers.writer(Main).submit(job).unwrap();
+        let done = ticket.wait_until(Instant::now() + Duration::from_secs(5));
+        assert!(matches!(done, Completion::Committed(())), "{done:?}");
+    }
+
+    fn commit(&mut self, r: &mut Random) {
+        let root = r.of(&ROOTS);
+        let path = r.of(&FILES);
+        let file = TestFileRef::new("p", path);
+        let files = |dirty: &[&str], inventory| Effect::Files {
+            dirty: dirty.iter().map(|f| TestFileRef::new("p", *f)).collect(),
+            inventory,
+        };
+        match r.below(14) {
+            // A result, also of a renamed or grown test file.
+            0..4 => {
+                let key = r.of(&["A", "B"]);
+                let known = known(r, key);
+                self.submit(root, move |tx| {
+                    results::reclassify_files(tx, root, std::slice::from_ref(&file), &[])?;
+                    let keys = "UPDATE test_file_keys SET key=?1,pending=NULL";
+                    let one = format!("{keys} WHERE worktree_id=?2 AND path=?3");
+                    if tx.execute(&one, [key, root, path])? != 0 {
+                        let hits = [(file.clone(), known.clone())].into();
+                        assert!(results::dormant::adopt(tx, root, &hits)?.is_empty());
+                    }
+                    // Another worktree reads this row too.
+                    let flaky = format!("{{\"{path}\":{}}}", known.recorded_at);
+                    tx.execute(
+                        "INSERT OR REPLACE INTO meta VALUES ('flaky-checks',?)",
+                        [flaky],
+                    )?;
+                    Ok(files(&[path], None))
+                });
+                self.touch(root, &[path]);
+            }
+            4 => {
+                self.submit(root, move |tx| {
+                    let sql = "UPDATE test_file_keys SET pending='running' WHERE worktree_id=? AND path=?";
+                    tx.execute(sql, [root, path])?;
+                    Ok(files(&[path], None))
+                });
+                self.touch(root, &[path]);
+            }
+            5 => {
+                self.submit(root, move |tx| {
+                    results::invalidate_files(tx, root, std::slice::from_ref(&file))?;
+                    Ok(files(&[path], None))
+                });
+                self.touch(root, &[path]);
+            }
+            // An edit or a branch switch withdraws every key.
+            6 => {
+                self.submit(root, move |tx| {
+                    results::invalidate(tx, root, None)?;
+                    Ok(Effect::Worktree)
+                });
+                self.touched.insert(root, None);
+            }
+            // An inventory: a new revision, one file gone and one keyed anew.
+            7 | 8 => {
+                self.revision += 1;
+                let (revision, gone) = (self.revision, r.of(&FILES));
+                self.submit(root, move |tx| {
+                    let delete = "DELETE FROM test_file_keys WHERE worktree_id=? AND path=?";
+                    tx.execute(delete, [root, gone])?;
+                    let list = "INSERT OR REPLACE INTO test_file_keys VALUES (?,'p',?,'B',0,NULL)";
+                    tx.execute(list, [root, path])?;
+                    tx.execute(
+                        "UPDATE test_file_keys SET revision=?2 WHERE worktree_id=?1",
+                        rusqlite::params![root, revision],
+                    )?;
+                    let gone_file = TestFileRef::new("p", gone);
+                    results::reclassify_files(tx, root, &[gone_file], std::slice::from_ref(&file))?;
+                    Ok(files(&[path, gone], Some(revision)))
+                });
+                self.touch(root, &[path, gone]);
+            }
+            9 => {
+                // Alone, or it also withdraws the keys of the other one.
+                let alone = r.below(2) == 0;
+                self.submit(root, move |tx| {
+                    tx.execute(
+                        "UPDATE test_file_keys SET key='A' WHERE worktree_id=?",
+                        [root],
+                    )?;
+                    results::reclassify(tx, root, &[])?;
+                    if !alone {
+                        results::invalidate(tx, if root == "w" { "peer" } else { "w" }, None)?;
+                    }
+                    Ok(Effect::Verified { alone })
+                });
+                self.touched.insert(root, None);
+                if !alone {
+                    self.forget();
+                }
+            }
+            10 => {
+                let (pin, id) = (r.of(&["a", "b"]), 1 + r.below(4) as i64);
+                self.submit("w", move |tx| {
+                    let told = "INSERT OR REPLACE INTO consumer_views
+                        SELECT 'w',?,'main',id,'fail','print 1',2 FROM checks WHERE id=?";
+                    tx.execute(told, rusqlite::params![pin, id])?;
+                    Ok(Effect::Settlement)
+                });
+            }
+            // Not declared, not committed, or not by this writer.
+            11 => {
+                self.submit("peer", move |tx| {
+                    tx.execute("UPDATE test_file_keys SET key='C' WHERE path=?", [path])?;
+                    Ok(Effect::Unknown)
+                });
+                self.forget();
+            }
+            12 => {
+                let job = Job::new(root, Priority::Edit, |tx| -> Result<()> {
+                    tx.execute("DELETE FROM known_states", [])?;
+                    Err(Error::InvalidQuery)
+                });
+                let ticket = self.writers.writer(Main).submit(job).unwrap();
+                let done = ticket.wait_until(Instant::now() + Duration::from_secs(5));
+                assert!(matches!(done, Completion::RolledBack { .. }), "{done:?}");
+                self.forget();
+            }
+            _ => {
+                let sql = "UPDATE known_states SET summary='outside' WHERE worktree_id=?";
+                self.db.execute(sql, [root]).unwrap();
+                self.db
+                    .execute("UPDATE test_file_keys SET revision=revision+1", [])
+                    .unwrap();
+                self.forget();
+            }
+        }
+    }
+
+    /// What the status keeps of a worktree over the commits that spare it.
+    fn facts(&mut self, tx: &Transaction<'_>, root: &str) {
+        let epoch = writer::epoch(tx).unwrap();
+        let store = squeal_store::Snapshot::borrowed(tx, Main);
+        let cold = |wt: &str| crate::context::facts(&store, wt).unwrap();
+        let text = |(s, keys): &crate::context::Inventory| {
+            format!("{:?} {:?} {:?} {keys:?}", s.groups, s.files, s.notable)
+        };
+        if let Some((wt, kept)) = epoch.context.get() {
+            assert_eq!(text(kept), text(&cold(wt)));
+            self.kept += 1;
+        }
+        let _ = epoch.context.set((root.into(), cold(root).into()));
+    }
+
+    /// A read whose snapshot `overtaken` commits pass before it reads.
+    fn read(&mut self, r: &mut Random, overtaken: usize) {
+        let pin = self.pins[r.below(self.pins.len())].clone();
+        let root = r_of(&pin);
+        let s = self.s.clone();
+        writer::snapshot(&s, Main, |tx| {
+            // What overtakes this read is still to be fetched by the next.
+            let before = self.touched.insert(root, Some(BTreeSet::new()));
+            let before = before.unwrap();
+            for _ in 0..overtaken {
+                self.commit(r);
+            }
+            // A read of a newer snapshot may end before this one.
+            let newer = overtaken > 0 && r.below(2) == 0;
+            if newer {
+                writer::snapshot(&s, Main, |tx| read(tx, &pin, 5, None)).unwrap();
+                self.touched.insert(root, Some(BTreeSet::new()));
+            }
+            cache::FETCHED.take();
+            let digest = cache::digest(tx, &pin, false)?;
+            let warm = read(tx, &pin, 5, None)?;
+            let fetched = cache::FETCHED.take();
+            let (_, cold) = cache::scan(tx, &pin, None)?;
+            assert_eq!(digest, cold.guard.digest);
+            assert_eq!(proof::digest(tx, &pin, None, false)?, cold.guard.digest);
+            self.facts(tx, root);
+            same(&warm.rows, &cold);
+            for guard in self.guards.iter().filter(|g| g.pin == pin) {
+                assert_eq!(
+                    guard.clone().revalidate(tx)?,
+                    guard.digest == cold.guard.digest
+                );
+            }
+            self.guards.push(warm.guard().clone());
+
+            let whole = cold.history_keys.len();
+            self.fetched.0 += fetched;
+            self.fetched.1 += whole;
+            // A file that a commit passed in the meantime is fetched as well.
+            if let (Some(before), Some(since)) = (before, &self.touched[root])
+                && !newer
+            {
+                let touched = before.union(since).count();
+                assert!(fetched <= touched, "{fetched} of {touched}");
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+}
+
+fn r_of(pin: &Pin) -> &'static str {
+    let root = &pin.key().identity().worktree_id;
+    ROOTS.into_iter().find(|r| r == root).unwrap()
+}
+
+fn same(warm: &Collected, cold: &Collected) {
+    assert_eq!(warm.guard.digest, cold.guard.digest);
+    assert_eq!(warm.view, cold.view);
+    assert_eq!(warm.mark, cold.mark);
+    assert_eq!(warm.revision, cold.revision);
+    assert_eq!(warm.stored, cold.stored);
+    let keys = |c: &Collected| c.history_keys.iter().cloned().collect::<HashSet<_>>();
+    assert_eq!(keys(warm), keys(cold));
+    assert_eq!(warm.states.len(), cold.states.len());
+    for (a, b) in warm.states.iter().zip(&cold.states) {
+        assert_eq!(
+            (&a.check, &a.seen, a.validity),
+            (&b.check, &b.seen, b.validity)
+        );
+        assert_eq!(
+            (&a.summary, a.born, a.observed_at),
+            (&b.summary, b.born, b.observed_at)
+        );
+        let (e, f) = (&a.evidence, &b.evidence);
+        assert_eq!((e.unproved, &e.result_key), (f.unproved, &f.result_key));
+    }
+}
+
+#[test]
+fn an_image_reads_as_the_store_after_any_commits() {
+    let (mut total, mut kept) = ((0, 0), 0);
+    for seed in 1..=15u64 {
+        let mut r = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut bed = Bed::new();
+        for _ in 0..40 {
+            for _ in 0..r.below(3) {
+                bed.commit(&mut r);
+            }
+            let overtaken = r.below(3).saturating_sub(1);
+            bed.read(&mut r, overtaken);
+        }
+        total.0 += bed.fetched.0;
+        total.1 += bed.fetched.1;
+        kept += bed.kept;
+    }
+    // Every other file or so: many of these commits withdraw a whole worktree.
+    assert!(total.0 * 3 < total.1 * 2, "{total:?}");
+    assert!(kept > 100, "{kept}");
+}

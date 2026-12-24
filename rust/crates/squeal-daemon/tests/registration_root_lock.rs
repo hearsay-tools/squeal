@@ -286,3 +286,22 @@ fn a_development_root_takes_no_lock() {
     assert!(!repo.scratch.common_dir().join("squeal/locks").exists());
     assert!(!h.retire(end()).unwrap().failed);
 }
+
+/// 032-573: the reason was only in the daemon's memory.
+#[test]
+fn a_dropped_run_or_runner_is_logged_once_with_its_reason() {
+    let live = Live::new();
+    let owners = live.owners();
+    let h = owners.start(settings(&live.root)).unwrap();
+    wait(|| h.last().is_ok_and(|o| o.last_loss));
+    std::thread::sleep(Duration::from_millis(1200)); // Its retry has the same reason.
+    h.retire(end()).unwrap();
+    let log = format!("squeal/logs/daemon-{}.log", id(&live.root));
+    let log = fs::read_to_string(live.scratch.common_dir().join(log)).unwrap();
+    let lines: Vec<_> = log.lines().collect();
+    assert_eq!(lines.len(), 1, "{log}");
+    assert!(
+        lines[0].contains("a run or a runner was dropped: "),
+        "{log}"
+    );
+}

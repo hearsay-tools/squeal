@@ -221,7 +221,17 @@ impl WorktreeEngine {
         // delta. Only a hint-free periodic pass can leave hosts asleep.
         let hinted = !batch.paths.is_empty();
         let full = batch.reconcile;
-        let mut pass = self.observe_change(&batch, at)?;
+        let mut pass = match self.observe_change(&batch, at) {
+            Err(e) if self.looks_again(&e) => {
+                // Its hints go into the next look, which is a whole one.
+                self.deferred = Some(Batch {
+                    reconcile: true,
+                    ..batch
+                });
+                return Ok(());
+            }
+            pass => pass?,
+        };
         let quiet = self.state == State::Quiet;
         let moved = quiet && (full || hinted || pass.changed()) && self.environment_moved()?;
         if moved {
@@ -267,8 +277,12 @@ impl WorktreeEngine {
             at,
         )
     }
+    /// Also true when the look must be repeated: a run is not saved without it.
     pub(super) fn completion_moved(&mut self, at: i64) -> io::Result<bool> {
-        let check = self.full_pass(at)?;
+        let check = match self.full_pass(at) {
+            Err(e) if self.looks_again(&e) => return Ok(true),
+            check => check?,
+        };
         if !check.changed() && self.ledger.head() == Some(check.pass.revision().head()) {
             // Comparison only. No stat, epoch or listing publication without ack.
             return Ok(false);
@@ -303,7 +317,8 @@ impl WorktreeEngine {
         }
         let pass =
             self.listing
-                .stage_attached(&mut self.ledger, &mut self.watch, batch, self.now, at)?;
+                .stage_attached(&mut self.ledger, &mut self.watch, batch, self.now, at);
+        let pass = self.looked(pass)?;
         let impact = match &self.inventory.index {
             Some(i) => i.impact(&self.ledger, &pass).map(Some),
             None => {

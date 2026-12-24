@@ -427,6 +427,10 @@ export interface VitestInput {
    * prints its line.
    */
   readonly teardown?: "hears" | "throws";
+  /** Row 032-580: the install of this name in place of the repository's Vitest. */
+  readonly install?: "vitest-4.1";
+  /** Row 032-580: after `closuresAfter`, the test files each of these paths affects, as an output. */
+  readonly affected?: readonly string[];
 }
 
 /**

@@ -25,10 +25,14 @@ let effects = p.patch;
   changed checks, or an incomplete inventory: absence means retirement.
   `CheckId` is the UTF-16 `squeal_text::check::CheckId`. Reject SQLite
   spelling collisions before projection. Histories are per check, oldest
-  first. Load for failures never told or told unknown. Supply the active
-  baseline set's fingerprint, not a guess from an id. New fingerprints
-  belong to the D14 producer (`Node24_21`). `same_fingerprint` renormalizes
-  only to compare. Writes and retirements retain the original JS units.
+  first. Load for failures never told or told unknown. For a failing check
+  told as anything else load only what is newer than its `told_at`: a pass
+  there, also one before a skip, makes the same failure new, told or not
+  (032-576, not in TS). A write's `told_at` is never older than the failure
+  it tells. Supply the active baseline set's fingerprint, not a guess from
+  an id. New fingerprints belong to the D14 producer (`Node24_21`).
+  `same_fingerprint` renormalizes only to compare. Writes and retirements
+  retain the original JS units.
 - **Validity:** `fresh` requires the engine's nonquiet reconciliation and
   peer check. Correlate actual outcomes and producer with the same checked
   read, recheck after projection, and discard a torn attempt. `State.validity`

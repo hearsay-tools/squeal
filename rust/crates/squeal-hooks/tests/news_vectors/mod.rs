@@ -65,6 +65,7 @@ fn state(v: &Value) -> State {
                 outcome: outcome(&h["to"]),
                 fingerprint: optional(&h["toFingerprint"]),
             },
+            at: 0,
         })
         .collect();
     State {

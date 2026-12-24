@@ -50,6 +50,7 @@ pub struct Journal {
     local_save: Option<Request<()>>,
     /// Walks that the last inventory left without a reader.
     sweep: Option<Request<Option<Sweep>>>,
+    logged_loss: Option<String>,
     pub(crate) coverage_generation: Arc<AtomicU64>,
     failed: bool,
 }
@@ -155,6 +156,7 @@ impl Journal {
             first_result: Default::default(),
             local_save: None,
             sweep: None,
+            logged_loss: None,
             coverage_generation: Arc::default(),
             failed: false,
         };
@@ -174,6 +176,20 @@ impl Journal {
     /// Drive and control only. Never swap engines or acknowledge outside the journal.
     pub fn engine_mut(&mut self) -> &mut WorktreeEngine {
         &mut self.engine
+    }
+
+    /// One line in the daemon's log for each new reason why the engine dropped
+    /// a run or a runner (032-573).
+    pub(crate) fn log_loss(&mut self) {
+        let loss = self.engine.control().last_loss;
+        if loss == self.logged_loss.as_deref() {
+            return;
+        }
+        if let Some(why) = loss {
+            let text = format!("a run or a runner was dropped: {why}");
+            self.scratch.log(self.engine.worktree(), &text);
+        }
+        self.logged_loss = loss.map(str::to_owned);
     }
 
     /// Advance one submission or reply. Keep polling while the engine is pending.

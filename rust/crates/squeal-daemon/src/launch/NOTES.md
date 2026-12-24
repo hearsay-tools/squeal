@@ -18,6 +18,8 @@
   and chmod), invalid identity, timeout or ambiguous error is **not absence**.
   Return unavailable. Retry with a fresh validated open if transient. Do not
   repair an unsafe scratch path, unlink it or force another launch.
+  A connection closed unanswered (reset or EOF) is neither: `ensure` asks
+  again until its deadline and launches only on a later real absence.
 * `Ready.incarnation` identifies the observed server. A new endpoint can
   replace it after the ping. Fence later requests by incarnation. `launched`
   is `None` for a join, otherwise the launch method this caller used, **not**
@@ -64,6 +66,47 @@ One reaper thread per direct child, established before spawn, waits for exit
 without holding up the client. A timeout does not signal a possibly serving
 process. A child or a stalled scope check can outlive the wait. If the
 launcher exits first, its children are reparented by the OS.
+
+## A start beside a stop (032-542)
+
+`squeal start` can find a Ready owner that is already leaving. The order at
+the daemon decides, not the order in which the commands were typed:
+
+- The owner was there before this start and left before it served it: the
+  stop came first. The start observes again within its own deadline and may
+  launch. Reset, EOF, broken pipe, a missing socket, `Unavailable` and another
+  incarnation all count as leaving.
+- The start launched that owner, or its registration there was confirmed: the
+  stop came later and wins. The start fails and launches nothing.
+- A registration without an answer has an unknown outcome. Only a new
+  inventory follows it, from whichever owner answers then.
+
+So a stop typed a moment after a start can lose, if it reaches the old owner
+before the start is served. That is the rule, not a fault. Stable decides at
+its first ping: Stopping means the start wins, serving means it is done.
+
+### The stop mark after an overlap
+
+The mark must agree with who won at the daemon. Nothing compares clocks. Both
+sides compare the daemon's own registration id, under the lock of the mark
+file (`<id>.sqlite.stopped.lock`):
+
+- Start, once served, asks which registration is active. Its own: it clears
+  the mark and records the id in that lock's database (`served`). Another or
+  none: a later stop ended its registration, so the mark stays.
+- Stop writes only after its target is gone. An active registration is then a
+  later one. A plain mark is not written. `--until-start` is not written when
+  the id is the recorded one. Otherwise it is written: a start that is not yet
+  recorded clears it, and a hook's daemon never voids it, as in stable.
+- The registration itself is not under the lock. That is harmless. One that
+  comes after the stop's look belongs to a start that still has to take the
+  lock, and a stop unregisters before it takes the lock.
+- A hook records and clears nothing. If its registration becomes active only
+  after the stop's look, a plain mark stays beside a serving daemon until the
+  next edit clears it.
+
+A stop that finds the root served by a later daemon, here or while it waits
+for the root lock, says so and exits 1. It never waits for a successor's lock.
 
 ## Evidence and limits
 

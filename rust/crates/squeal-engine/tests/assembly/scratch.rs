@@ -6,13 +6,19 @@ use std::path::Path;
 
 /// A Vitest file with `body` in it. `pause()` waits while `../gate` exists.
 /// `tracked` files and then `names` stand there before the engine starts.
-fn start(
+pub(super) fn start(
     t: &Scratch,
     ignore: &str,
     tracked: &[&str],
     names: &[&str],
     body: &str,
 ) -> WorktreeEngine {
+    project(t, ignore, tracked, names, body);
+    WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap()
+}
+
+/// The same without an engine.
+pub(super) fn project(t: &Scratch, ignore: &str, tracked: &[&str], names: &[&str], body: &str) {
     t.write(
         "squeal.config.json",
         r#"{"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#,
@@ -37,7 +43,6 @@ fn start(
     for name in names {
         put(t, name);
     }
-    WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap()
 }
 
 fn spec(t: &Scratch, name: &str, body: &str) {
@@ -112,7 +117,7 @@ fn gives_up(e: &mut WorktreeEngine, reason: &str) {
 }
 
 /// Run until `../entered` exists: the test is in `pause()`.
-fn paused(t: &Scratch, e: &mut WorktreeEngine) {
+pub(super) fn paused(t: &Scratch, e: &mut WorktreeEngine) {
     until(|| {
         assert!(pump(e, 0).is_none());
         t.0.join("entered").exists()

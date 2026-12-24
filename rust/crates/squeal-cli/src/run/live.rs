@@ -6,7 +6,7 @@ use super::*;
 use squeal_daemon::{
     launch,
     scratch::Scratch,
-    socket::{self, Explicit, Pong, Refusal, Request},
+    socket::{self, Explicit, Pong, Request},
 };
 use squeal_store::layout::worktree_id_for;
 use std::{io, thread};
@@ -16,6 +16,8 @@ pub(crate) struct Live {
     owner: Pong,
     root: PathBuf,
     registration: String,
+    /// This command registered it.
+    ours: bool,
     pub end: Instant,
     /// How long one request may take; `end` bounds them all.
     cap: Duration,
@@ -49,13 +51,10 @@ fn call(layout: &Scratch, owner: &Pong, request: &Request, by: Instant) -> io::R
         if e.kind() == io::ErrorKind::UnexpectedEof && Instant::now() + EARLY >= by {
             io::ErrorKind::TimedOut.into()
         } else {
-            e
+            serving::lost(layout, owner, e, by)
         }
     })?;
-    reply.map_err(|why| match why {
-        Refusal::Busy => io::ErrorKind::WouldBlock.into(),
-        _ => io::Error::other(format!("daemon refused the request ({why:?})")),
-    })
+    reply.map_err(serving::refused)
 }
 impl Live {
     pub(crate) fn connect(root: &Path, end: Instant, start: bool) -> io::Result<Self> {
@@ -70,7 +69,9 @@ impl Live {
         };
         let id = worktree_id_for(root)?;
         let stats = call(&layout, &owner, &Request::Stats, budget(end, SOCKET))?;
-        let registration = match launch::registration(&stats, &owner.incarnation, &id)? {
+        let joined = serving::registration(&stats, &owner, &id)?;
+        let ours = joined.is_none();
+        let registration = match joined {
             Some(id) => id,
             None if start => {
                 let settings = crate::daemon::settings(root)?;
@@ -95,6 +96,7 @@ impl Live {
             owner,
             root: root.into(),
             registration,
+            ours,
             end,
             cap: SOCKET,
         })
@@ -115,7 +117,7 @@ impl Live {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock && e.raw_os_error().is_none() => {
                     self.pause()?
                 }
-                result => return result,
+                result => return result.map_err(|e| serving::owned(e, self.ours)),
             }
         }
     }

@@ -84,7 +84,9 @@ receipt, side-store read or writes here. No consumer means no plan.
   schema validation pins it.
   An external commit, a changing Main writer commit, rollback, ambiguous
   completion or idle shrink retires the epoch. An old reader cannot publish
-  into a newer epoch. A busy observer or a different connection forces SQL.
+  into a newer epoch. A different connection forces SQL. The writer holds the
+  observer over COMMIT and the new epoch, so no sample falls between the two.
+  A commit between the sample and the snapshot opens another, at most twice.
 - Inside a writer transaction only the explicit pre-mutation proof can reuse
   the epoch. SQLite `query_only` blocks writes. The authorizer also refuses
   to turn it off, change the transaction or prepare mutations. Both the
@@ -96,9 +98,89 @@ receipt, side-store read or writes here. No consumer means no plan.
   durable inventory comparison. Context shares the unmodified SQL tallies
   and keys, and can reuse a successful current-set comparison for the same
   evidence. It still applies phases, policy, host facts and slots anew.
+- `images.rs` keeps the decoded rows of a worktree over later commits. See
+  "Kept images".
 - No disk or engine check, side check, deadline, immediate action or held vote
   is cached. An edited Tool news step can confirm the launch of one Edit
   flight from its queued files only when the draft does not clear the last
   told hold. That line reports queued and running separately and requires an
   exact phase match. Both cuts must bind the same ledger nonce, keys,
   withdrawal count, policy, growth, results and inventory.
+
+## Kept images (032-571)
+
+A run commits about twice a second. One whole read of 46,000 checks takes
+longer. So the rows a hook decoded stay, one image for each worktree, and the
+next hook reads only the files that a commit touched since.
+
+**Invariant.** An image equals what a whole read of its own snapshot decodes,
+at commit M of the epoch chain. A reader pinned at commit N >= M takes the
+image, reads each file touched after M again from its own snapshot, and gives
+the rows the last inventory revision in M+1..N. The result equals a whole read
+at N: same rows, same order, same guard digest. The list of touched files may
+have too many entries, never too few. A file that a commit after N touched is
+only read once more. So a missed touch is the one danger. Each case:
+
+- *A write of this daemon.* The job declares its `Effect`. `Files` lists its
+  files, `Worktree` and `Verified` end the images they concern, `Unknown` ends
+  all. The default is `Unknown`. The touch is noted under the observer's lock
+  together with the new epoch, so no reader has the commit without the touch.
+- *A write of another process* moves `data_version`. The next sample starts a
+  new chain with no image. A reader samples before and after it opens its
+  snapshot, so it never pairs a snapshot with an epoch of another commit.
+- *A rollback, a failed COMMIT, an unclear completion, an idle shrink* start a
+  new chain. Nothing is decided about what they did.
+- *A read that a commit overtakes* is kept for its own commit M. Touches are
+  noted also while no image exists, so those after M are all there. It is not
+  kept if its worktree was ended after M or a newer image exists. A reader
+  older than the image does not use it.
+- *A restart* has no image. Nothing is on disk.
+- *A wrong image after all.* The projection compares each key with the engine's
+  evidence. The first refusal can be a race. After the second in a row the
+  image goes and the next hook reads all.
+
+In doubt a new `Effect` user declares `Unknown`. That costs one whole read.
+
+The guard uses the same rows. `revalidate` replays the digest from the image
+and the touched files. A guard found equal holds for that epoch, for the
+results only: `unchanged` still means the epoch of the read, since the
+inventory mark relies on it. The proof in the writer transaction is then a
+comparison of epochs, unless another commit came between. Then it replays too:
+one read of the touched files, not of all.
+The stage after the guard still uses SQL only.
+
+**Walks of failing files (032-571).** A failing check is told with the import
+list of its file, which a peer may have listed. The digest holds that row, its
+publisher and the publisher's key, except for the news of a tool hook
+(`Guard::marked`). That guard also compares the engine's mark, which holds the
+same rows for every file and passes a peer that lists the file under another
+key (`hook_read/owner/NOTES.md`). A peer that lost its keys for 0.4 s would
+else refuse each hook while one check fails. The text uses the list that was
+read. A read without an engine has no mark and keeps the row in its digest. So
+do a start and a Stop: a start compares its digest with that of its record.
+The latest 50 results of a failing check, also those of peers, stay in all.
+
+**Memory.** Images together hold at most 262,144 checks, the limit of one
+worktree. The one read last always stays. The oldest read goes first. An image
+that no hook read for 300 s goes with the next commit, and all go with the idle
+shrink, 30 s after the last commit. More than 32,768 touched files or 64
+revisions end an image. One image of 47,000 checks takes at most 67 MB: the
+growth of the daemon at the first hook of each of two worktrees. The bound is
+then about 370 MB, as it was for one worktree of that size.
+
+**What still costs a tool hook its news (032-571).** Measured beside another
+worktree that edits each 0.7 s, 47,000 checks:
+
+- The first hook after a result often finds this worktree's own engine busy, or
+  that it published during the read. The next hook tells it.
+- About 0.5 s of a hook does not depend on what changed: the replay of the kept
+  checks, the status after a commit of this worktree, the comparison of files.
+- A commit that checks a whole inventory ends the image of its own worktree.
+  The next read is cold, 0.8 s.
+- A hook that prints at the end of its 1.8 s can miss its vote. The message
+  then does not count as told, and the next hook tells it again. A failure
+  after a pass is new also when that pass never counted as told (032-576).
+  A fix is not: when the printed failure missed its vote, the check still
+  counts as passing, and nothing tells that it passes again.
+
+`parity/images.rs` compares random commits and reads with whole reads.

@@ -10,11 +10,9 @@ use squeal_json::Value;
 use std::{collections::BTreeSet, fs, io, os::unix::fs::OpenOptionsExt, thread};
 
 pub(super) enum Started {
-    Serving(&'static str),
+    /// The word for the report, and the registration that serves.
+    Serving(&'static str, String),
     Starting(u32),
-}
-fn call(s: &Scratch, p: &Pong, op: Request, end: Instant) -> Result<Value> {
-    Ok(socket::call(s, p, &op, end)?.map_err(|why| format!("daemon refused request: {why:?}"))?)
 }
 fn retire_timeout() -> io::Error {
     io::Error::new(
@@ -321,59 +319,104 @@ fn transitioning(stats: &Value, id: &str) -> bool {
     })
 }
 
+/// The owner left, or is leaving, instead of answering a request.
+#[derive(Debug)]
+struct Left(String);
+impl std::fmt::Display for Left {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Left {}
+
+/// Whether a request to `p` failed because that owner left.
+pub(crate) fn left(s: &Scratch, p: &Pong, e: &io::Error, end: Instant) -> bool {
+    match e.kind() {
+        // Another incarnation answers, or the same one answered nonsense.
+        io::ErrorKind::InvalidData => {
+            !socket::ping(s, end).is_ok_and(|now| now.incarnation == p.incarnation)
+        }
+        io::ErrorKind::BrokenPipe => true,
+        _ => absent(e) || disconnected(e),
+    }
+}
+
+fn ask(s: &Scratch, p: &Pong, op: &Request, end: Instant) -> Result<socket::Reply> {
+    socket::call(s, p, op, end).map_err(|e| {
+        if left(s, p, &e, end) {
+            Left(e.to_string()).into()
+        } else {
+            e.into()
+        }
+    })
+}
+fn refused(what: &str, why: Refusal) -> Box<dyn std::error::Error> {
+    let text = format!("{what}: {why:?}");
+    if why == Refusal::Unavailable {
+        Left(text).into()
+    } else {
+        text.into()
+    }
+}
+
+/// 032-542: the order at the daemon decides between a start and a stop that
+/// overlap. An owner that leaves before it served this start was stopped
+/// first: look again and launch if none is left. One that this start launched
+/// or registered at was stopped later: that stop wins, nothing is launched.
 pub(super) fn start(repo: &Repo, end: Instant) -> Result<Started> {
     let s = Scratch::ensure_live(&repo.root)?;
-    // A handoff can outlast the launcher's 30 s bound. A timed-out
-    // *join* holds no lifetime lock. Re-observe within the 90 s budget.
-    let (owner, launched) = loop {
-        match launch::ensure_live_report(&s, end) {
+    loop {
+        // A handoff can outlast the launcher's 30 s bound. A timed-out
+        // *join* holds no lifetime lock. Re-observe within the 90 s budget.
+        let (owner, mut ours) = match launch::ensure_live_report(&s, end) {
             Ok(LiveLaunch::Starting { pid }) => return Ok(Started::Starting(pid)),
-            Ok(LiveLaunch::Ready { owner, launched }) => break (owner, launched),
+            Ok(LiveLaunch::Ready { owner, launched }) => (owner, launched),
             Err(e) if e.kind() == io::ErrorKind::TimedOut && Instant::now() < end => continue,
             Err(e) => return Err(e.into()),
+        };
+        match serve(repo, &s, &owner, &mut ours, end) {
+            Ok(registration) => {
+                let word = if ours { "spawned" } else { "alive" };
+                return Ok(Started::Serving(word, registration));
+            }
+            Err(e) if e.is::<Left>() && !ours && Instant::now() < end => thread::sleep(POLL),
+            Err(e) => return Err(e),
         }
-    };
-    // Register only after a validated inventory proves absence. A competing
-    // registration may win in between. Join it, never replace its settings.
-    let mut created = false;
+    }
+}
+
+/// Register only after a validated inventory proves absence. A competing
+/// registration may win in between. Join it, never replace its settings.
+/// `ours` once this start's own registration is confirmed.
+fn serve(repo: &Repo, s: &Scratch, owner: &Pong, ours: &mut bool, end: Instant) -> Result<String> {
     loop {
-        let stats = call(&s, &owner, Request::Stats, end)?;
+        let stats = ask(s, owner, &Request::Stats, end)?
+            .map_err(|why| refused("daemon refused request", why))?;
         if !transitioning(&stats, &repo.id) {
             if let Some(registration) = launch::registration(&stats, &owner.incarnation, &repo.id)?
             {
                 let request = Request::Status {
                     root: repo.root.clone(),
-                    registration,
+                    registration: registration.clone(),
                     files: false,
                 };
-                match socket::call(&s, &owner, &request, end)? {
-                    Ok(_) => {
-                        return Ok(Started::Serving(if launched || created {
-                            "spawned"
-                        } else {
-                            "alive"
-                        }));
-                    }
+                match ask(s, owner, &request, end)? {
+                    Ok(_) => return Ok(registration),
                     Err(Refusal::Busy | Refusal::Unavailable) => (),
                     Err(why) => return Err(format!("status: {why:?}").into()),
                 }
             } else {
-                let settings = crate::daemon::settings(&repo.root)?;
-                match socket::call(
-                    &s,
-                    &owner,
-                    &Request::Register {
-                        settings,
-                        replace: None,
-                    },
-                    end,
-                )? {
+                let request = Request::Register {
+                    settings: crate::daemon::settings(&repo.root)?,
+                    replace: None,
+                };
+                match ask(s, owner, &request, end)? {
                     Ok(_) => {
-                        created = true;
+                        *ours = true;
                         continue;
                     }
                     Err(Refusal::Conflict | Refusal::Busy) => (),
-                    Err(why) => return Err(format!("register: {why:?}").into()),
+                    Err(why) => return Err(refused("register", why)),
                 }
             }
         }
@@ -381,6 +424,38 @@ pub(super) fn start(repo: &Repo, end: Instant) -> Result<Started> {
             return Err(io::Error::from(io::ErrorKind::TimedOut).into());
         }
         thread::sleep(POLL);
+    }
+}
+
+/// The registration under which a daemon serves this root now. `None` is
+/// proof: no owner answers here, it is not ready, or its inventory has no
+/// active row of this root. Any other answer is asked again, and is an error
+/// at the end. Asked under the mark lock, so for less than its other users
+/// wait for it.
+pub(super) fn registered(repo: &Repo) -> Result<Option<String>> {
+    let s = match Scratch::open_live(&repo.root) {
+        Err(_) if !held(repo)? => return Ok(None),
+        s => s?,
+    };
+    let end = Instant::now() + SOCKET / 2;
+    loop {
+        match registered_once(repo, &s, end) {
+            Err(e) if e.downcast_ref::<io::Error>().is_some_and(absent) => return Ok(None),
+            Err(_) if Instant::now() + POLL < end => thread::sleep(POLL),
+            answer => return answer,
+        }
+    }
+}
+fn registered_once(repo: &Repo, s: &Scratch, end: Instant) -> Result<Option<String>> {
+    let owner = socket::ping(s, end)?;
+    if owner.lifecycle != Lifecycle::Ready {
+        return Ok(None);
+    }
+    let stats = ask(s, &owner, &Request::Stats, end)?
+        .map_err(|why| refused("daemon refused request", why))?;
+    match launch::target_state(&stats, &owner.incarnation, &repo.id)? {
+        Target::Settled(Registration::Active(id)) => Ok(Some(id)),
+        _ => Ok(None),
     }
 }
 

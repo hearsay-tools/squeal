@@ -20,6 +20,7 @@ import { VITEST_RUNS } from "./adapter/vitest.js";
 import { VITEST_GLOBS } from "./adapter/vitest-globs.js";
 import { VITEST_INCLUDE_SOURCE } from "./adapter/vitest-include-source.js";
 import { VITEST_RECLOSURE } from "./adapter/vitest-reclosure.js";
+import { VITEST_RELATED } from "./adapter/vitest-related.js";
 import { VITEST_RESOLUTION } from "./adapter/vitest-resolution.js";
 import { CHECK_GROUPS } from "./assemble/check-groups.js";
 import { DECLARED } from "./assemble/declared.js";
@@ -137,4 +138,5 @@ export const CASES: readonly Case[] = [
   ...VITEST_RESOLUTION,
   ...VITEST_RECLOSURE,
   ...VITEST_INCLUDE_SOURCE,
+  ...VITEST_RELATED,
 ];

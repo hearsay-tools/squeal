@@ -140,6 +140,11 @@ impl WorktreeEngine {
             self.finish(at)?;
             return Ok(now);
         }
+        if now < self.looks.again {
+            // The runs are polled meanwhile. Nothing starts on an old look.
+            let idle = self.flights.is_empty();
+            return Ok(if idle { self.looks.again } else { soon });
+        }
         if self.watch_check_pending()? {
             return Ok(soon);
         }

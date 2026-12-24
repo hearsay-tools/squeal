@@ -210,7 +210,10 @@ impl<P> Authority<Held, P> {
         let action = std::sync::Arc::new(action);
         let proof = action.clone();
         let ticket = submission.main(
-            matches!(*action, Action::Seen(_)),
+            match *action {
+                Action::Seen(_) => || crate::writer::Effect::Settlement,
+                _ => || crate::writer::Effect::Unknown,
+            },
             move |tx| proof.check(tx, &prior, &check),
             move |tx| action.commit(tx, &c, harness),
         );
