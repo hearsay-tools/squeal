@@ -5554,6 +5554,8 @@ Done when: files left out by a setting do not stop the others, status says which
 
 Built by @6524.25 as `0ab6985220` on beta.43, to be put on beta.45: the runner now also says why it left a file out, by the setting or because it is a typecheck file; a list is refused only while it lacks a file that no reason explains. Typecheck files had the same fault. `squeal status <excluded file>` says, as the stable does, that Squeal does not run it.
 
+On beta.47 it is `8e69aceed2` (the same patch as `4cbe289550`), built as beta.49. Suites of engine, scheduler, store, daemon and hooks pass; `store_and_engine` and `status_wait` on Node 26 and 22.
+
 ## 584. A pass is not told while other tests still run
 
 Beta.40's used-store check, 2026-12-24 (`86b3071334`): the edited test failed and that was told; its fix was saved as a pass 28 s after the edit, and 30 tool hooks in the next 145 s did not tell it. Ten were cut at 1.8 s, twenty answered in time and were empty. The session's view in the store stayed `fail`. Three to five runs of the rest of that edit were open at any moment, in beta.37 one or two; there the pass was told on the fourth hook. Beta.40 is not published for this reason, and betas 38 and 39 are checked alone.
@@ -5577,3 +5579,11 @@ The whole used-store check of `86b3071334`, 2026-12-24, FAIL: the pass in worktr
 Row 582 ended such a test after 3 or 10 refused runs. Its two review rounds found four real edits that were never run, each made during the run that was the last one. Any rule that ends a test for good has that hole, so 582 is dropped and this row never ends a test.
 
 Done when: after three refused runs in a row the next run waits 30 s, then twice as long each time, at most 10 minutes; a known edit (an input while no run is open, known code or configuration at any time) runs at once, and so do `squeal retry` and `squeal run`; an edit that cannot be told apart runs after the pause at the latest; status names the file, the input and the next run, and `status --wait` ends with that. The probes of 582's reviews pass as "late, never lost".
+
+Contract, 2026-12-24: a request that names the test (`status --wait <file>`, `squeal run <file>`, `squeal retry`) runs a resting file at once. A manual group or a commit group does not start by itself after the rest; status then says to ask again and promises no time.
+
+## 586. `status --at` can refuse a lock file that is just being closed
+
+`squeal status --at <commit> --run` can end with exit 3 and "unsafe store path .../checkouts.lock-journal" while another Squeal process closes the same lock file. In the tests of `status_at::live`: 1 of 4 group runs with row 583, 2 of 4 on `683757161c`. Beta.6 has it too. By the message, not traced: the journal vanishes between two looks.
+
+Done when: the cause is traced, a test forces the moment, a journal that vanished is not an error, and a symlink or a foreign owner is still refused.
