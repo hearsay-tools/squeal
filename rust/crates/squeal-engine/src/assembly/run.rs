@@ -101,7 +101,11 @@ impl WorktreeEngine {
                 }
                 Some(if unmoved { current.unmoved() } else { current })
             },
-        )?;
+        );
+        let batch = match batch {
+            Ok(batch) => batch,
+            Err(e) => return self.last_look_failed(e),
+        };
         // The outcome decoder also validates result and file-error identities.
         // Exact completions alone cannot leave admission open after rejection.
         let invalid = batch.end == End::Invalid
@@ -116,6 +120,7 @@ impl WorktreeEngine {
         if invalid {
             self.reconcile();
         }
+        self.looks.last = 0;
         self.submit()
     }
     pub(super) fn accept_results(&mut self) -> io::Result<()> {

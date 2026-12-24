@@ -41,13 +41,16 @@ impl Scratch {
         fs::write(self.0.join("repo").join(path), data).unwrap();
     }
     fn reg(&self) -> Registration {
+        self.reg_with("/usr/bin/git".into())
+    }
+    fn reg_with(&self, git: PathBuf) -> Registration {
         let node =
             PathBuf::from(std::env::var_os("SQUEAL_NODE").unwrap_or_else(|| "/no/node".into()));
         let env = WorktreeEnv::new(
             self.0.join("repo"),
             self.0.join("tmp"),
             self.0.clone(),
-            "/usr/bin/git".into(),
+            git,
             Some(node.clone()),
             [(
                 "PATH".into(),
