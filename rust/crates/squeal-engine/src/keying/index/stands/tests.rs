@@ -1,0 +1,137 @@
+//! Each change is one that the ledger does not hold: it was not read again.
+use super::*;
+use crate::{
+    keying::{Identity, Keying, Producer},
+    listing::Listing,
+};
+use squeal_keys::environment::RunnerEnvironment;
+use squeal_watch::{Batch, Watch};
+use squeal_wire::runner::{Closure, Environment};
+use squeal_worktree::WorktreeEnv;
+use std::{fs, os::unix::fs::DirBuilderExt, process::Command, time::Duration};
+
+type Step = (&'static str, bool, fn(&Path));
+
+const STEPS: &[Step] = &[
+    ("nothing", true, |_| ()),
+    ("another file", true, |r| {
+        fs::write(r.join("u"), "1").unwrap()
+    }),
+    ("a file where none was", false, |r| {
+        fs::create_dir(r.join("sub")).unwrap();
+        fs::write(r.join("sub/gone"), "1").unwrap();
+    }),
+    ("it left", true, |r| {
+        fs::remove_dir_all(r.join("sub")).unwrap();
+    }),
+    ("a package came", false, |r| {
+        fs::create_dir_all(r.join("node_modules/dep")).unwrap();
+        fs::write(
+            r.join("node_modules/dep/package.json"),
+            r#"{"name":"dep","version":"1.0.0"}"#,
+        )
+        .unwrap();
+    }),
+    ("it left", true, |r| {
+        fs::remove_dir_all(r.join("node_modules/dep")).unwrap();
+    }),
+    ("`.git` became a file", false, |r| {
+        fs::rename(r.join(".git"), r.join("../metadata")).unwrap();
+        fs::write(r.join(".git"), "gitdir: ../metadata\n").unwrap();
+    }),
+];
+
+#[test]
+fn only_what_build_reads_moves_it() -> io::Result<()> {
+    let tmp = std::env::temp_dir()
+        .canonicalize()?
+        .join(format!("squeal-stands-{}", std::process::id()));
+    let root = tmp.join("root");
+    fs::DirBuilder::new().mode(0o700).create(&tmp)?;
+    fs::DirBuilder::new().mode(0o700).create(&root)?;
+    let mut git = Command::new("/usr/bin/git");
+    let git = git.env_clear().current_dir(&root).args(["init", "-q"]);
+    assert!(git.status()?.success());
+    fs::write(root.join("t"), "test")?;
+    fs::write(root.join(".gitignore"), "node_modules/\n")?;
+    fs::create_dir(root.join("node_modules"))?;
+    fs::write(
+        root.join("node_modules/.package-lock.json"),
+        r#"{"lockfileVersion":3,"packages":{}}"#,
+    )?;
+    let env = Arc::new(WorktreeEnv::new(
+        root.clone(),
+        tmp.clone(),
+        tmp.clone(),
+        "/usr/bin/git".into(),
+        None,
+        Default::default(),
+    )?);
+    let mut listing = Listing::new(&env, Duration::from_secs(5))?;
+    let mut ledger = Ledger::default();
+    let mut watch = Watch::start(&root, listing.watch_spec(&ledger)?, 0)?;
+    let packages = squeal_keys::packages::RunnerPackages {
+        imports: vec![squeal_keys::packages::PackageImport {
+            from: "".into(),
+            name: "dep".into(),
+            manifest: false,
+        }],
+        ..Default::default()
+    };
+    let read = Observation {
+        policy: &squeal_policy::LoadedPolicy::defaults().policy,
+        producers: &[(
+            "app".into(),
+            Producer {
+                identity: Identity::container("v22.19.0", "linux", "x64")?,
+                env,
+            },
+        )],
+        environments: &[Environment {
+            runner: RunnerEnvironment {
+                project: "app".into(),
+                runner_name: "vitest".into(),
+                runner_version: "3".into(),
+                adapter_version: "1".into(),
+                resolved_config: "{}".into(),
+                files: vec![".git".into()],
+            },
+            root: None,
+            observed_loads: false,
+            packages: None,
+            imports: None,
+            roots: None,
+        }],
+        closures: &[Closure {
+            test_file: TestFileRef::new("app", "t"),
+            paths: vec!["sub/gone".into()],
+            imports: None,
+            globs: None,
+            packages: Some(packages),
+        }],
+    };
+    let mut keying = Keying::default();
+    let mut index = None;
+    let batch = Batch {
+        paths: vec![],
+        lost: None,
+        reconcile: true,
+    };
+    for _ in 0..4 {
+        let pass = listing.stage(&mut ledger, &mut watch, &batch, 100, 1000)?;
+        listing.accept(&mut ledger, pass)?;
+        index = keying.refresh_for(&mut ledger, &mut listing, &read, &mut [])?;
+        if index.is_some() {
+            break;
+        }
+    }
+    let index = index.unwrap();
+    for (what, stands, make) in STEPS {
+        make(&root);
+        assert_eq!(index.stands(&ledger, &root, &read)?, *stands, "{what}");
+    }
+    keying.invalidate();
+    assert!(!index.stands(&ledger, &root, &read)?);
+    drop(watch);
+    fs::remove_dir_all(tmp)
+}

@@ -229,7 +229,8 @@ for the union rules.
 * `true` immediately revokes readiness and calls `reconcile()` even without a
   local edit. Drive through new inventory ack. No need to ask again on every
   turn. A flight keeps its original selection. Normal completion rekeys with
-  both local and shared observations. A changed key means stale, not a pass
+  both local and shared observations, or shows that this would make the keys
+  just saved (`stands_keyed`). A changed key means stale, not a pass
   at the larger key. An already submitted result stays history at its own key.
 * `false` leaves readiness and discovery alone, including a capacity retry.
   Losing a turn to reconciliation would withdraw the owner's FIFO request
