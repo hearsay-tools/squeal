@@ -5955,6 +5955,12 @@ Found by @6524.34 while building row 598 (2026-12-24), without that change: (1) 
 
 Done when: for both, a red test on the current beta, the stable's behaviour written down, and either the result becomes old when the file appears or the limit is in the notes with the reason.
 
+Built (@6524.34, 2026-12-25, `c1aef5c688` on beta.65). The Vitest adapter notes each import of a run that found no file and adds the paths that would have resolved it to what the test read; a folder where a read found nothing has its own mark in the key, and all other keys stay as they are. Both cases were wrong in 4 of 4 runs of beta.65, in one worktree and in a joining one, and are right in 6 of 6 with the change, `existsSync` of a missing folder included.
+
+Decided (@6524): the recorder's version stays, so nothing runs again after the update. Passes of the first kind that were saved before it keep the gap until their test runs again; the next change that drops all results anyway takes them along.
+
+Left: (a) and (b) are row 621. (c) A computed import through an alias or a package name notes no path. (d) Results recorded by `squeal ci record` do not hold these paths.
+
 ## 610. A config file that is empty for an instant ends a starting engine
 
 Found by @6524.35 on 2026-12-24 while repairing a test; from the code and a forced test, not yet with a real daemon. An editor or a tool that writes `squeal.config.json` in place empties it first. An engine that starts at that moment reads it empty, fails and ends. `squeal status` then names a config problem that is already gone, until the next hook or command starts another engine.
@@ -6050,3 +6056,9 @@ Found by @6524.27 while on row 618 (2026-12-24), read in the code: the check tha
 An edit says nothing new about the remote machine, and what it can change is on the local disk, so the same facts can carry the narrow answer. The remote Node, platform and install are reported again at the next listing or start; another answer must replace every key before a result of that run is saved, also with row 594, which saves a remote run without a new listing. Python on a remote machine and containers stay as they are.
 
 Done when: with a live remote runner one ordinary edit withdraws only the keys it reaches; another remote Node or install, a reconnect in the middle of a run and a changed set of sent files still withdraw all, each with a test that fails without its check; the time from the edit to its result and of the next hooks is measured before and after at 2,471 files.
+
+## 621. A deleted folder and a computed import without coverage keep an old pass
+
+Found in row 609 (@6524.34, 2026-12-25); older than the betas. (a) With coverage switched off, an edit of an existing file that a test imports by a computed name keeps the old pass; with coverage on, the default, it is caught. (b) A test that found a folder (`existsSync` true) does not notice when the folder goes away.
+
+Done when: both cases run the test again and tell its failure, each with a test that fails before; no result of another state is dropped.
