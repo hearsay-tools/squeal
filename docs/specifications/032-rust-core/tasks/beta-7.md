@@ -5271,3 +5271,15 @@ A test lists `src/parts/**/*.mjs`. The git-ignored folder `src/parts/out/in/` ha
 Row 559 repaired the nearer case, a new ignored file in a folder that is already listed. Before that repair the test ran with the old list of files and the result was saved as current. The stable has that fault too and keeps it: nothing in TypeScript changes.
 
 Done when: the test runs again with the current list for each of these cases, against a real Vitest, and a tree that Squeal cannot see completely gives unknown, not a pass.
+
+## 562. An idle session can lose the alert for its last edit
+
+At the end of a turn the hook reads the state once (`service/hooks/drive/idle.rs`). If a test run starts during that read, the hook is refused before it notes what the session waits for. When the run then fails, the idle session hears nothing until its next prompt or tool call. Reproduced with a forced overlap on beta.30 and beta.32; not seen in 48 unforced tries. Found in the [review of row 556](../reviews/row-556.md) (N5).
+
+Done when: the end-of-turn hook reads again as the stop hook does (row 556), and a refused end of turn is tried again by its caller. A real-daemon test covers both.
+
+## 563. A restarted pool thread wakes nobody
+
+When the thread that talks to the shared pool dies and is started again, it forgets whom to wake (`capacity/bridge/lost.rs`). The next run then starts up to 25 ms later than it could. Nothing is lost. Found in the same review (N4).
+
+Done when: the wake survives the restart, with a test.
