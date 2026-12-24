@@ -5454,3 +5454,9 @@ Done when: a failure that comes after a proven pass is told, also when the "reco
 Cause (@6524.27, `a89fe1b33c`): the hook prints and votes under one deadline, so a hook that prints at 1.8 s has no time left to vote, and the daemon refuses a late vote. The check then stays at "failure told", and the next failure with the same error is dropped. Now a told failure is new when the store has a pass of that check after the time of telling. Beta.33 has the same fault. A failure, a pass and the same failure with no hook between are now told once; TypeScript stays silent there.
 
 Left: when a printed failure misses its vote and the check then passes, no "recovered" is told.
+
+## 577. A tool call takes 0.7 s in a large repository with nothing running
+
+In beta.35's used-store check (46,000 recorded checks, 2,471 test files) a tool hook took 0.59, 0.76 and 0.77 s (min, median, max of 7) with no run active, and 1.23 s at the median beside another worktree's run, where 6 of 21 were cut at 1.8 s. Stable takes 0.09 s in the same check. Row 571 removed the repeated reads after another worktree's commit; @6524.27 measured there that about 0.5 s of a hook does not depend on what changed. The user waits that long at every tool call.
+
+Done when: in the used-store check a tool hook with nothing to tell and no run active takes 0.2 s or less at the median, no hook is cut beside one other run, and every message still has the proofs it has today.
