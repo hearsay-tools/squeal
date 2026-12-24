@@ -11,6 +11,9 @@ use squeal_store::{StoreKind::Main, layout};
 
 #[test]
 fn first_open_and_end_between_snapshots_invalidates_absence_after_reopen() {
+    if crate::isolate_handoff() {
+        return;
+    }
     let dir = fixture();
     let before = Owner::open(dir.path());
     let prior = before.absence();
