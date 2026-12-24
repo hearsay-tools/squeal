@@ -5592,3 +5592,11 @@ Contract, 2026-12-24: a request that names the test (`status --wait <file>`, `sq
 `squeal status --at <commit> --run` can end with exit 3 and "unsafe store path .../checkouts.lock-journal" while another Squeal process closes the same lock file. In the tests of `status_at::live`: 1 of 4 group runs with row 583, 2 of 4 on `683757161c`. Beta.6 has it too. By the message, not traced: the journal vanishes between two looks.
 
 Done when: the cause is traced, a test forces the moment, a journal that vanished is not an error, and a symlink or a foreign owner is still refused.
+
+## 587. A remote runner's list can miss a file and nobody notices
+
+Found in the review of row 583 (N2, [row-583.md](../reviews/row-583.md)): the host on the remote machine reports how many test files its list left out, but the engine never reads that number for a remote list (`host/routed.rs:63,92`; `Host::omitted()` stays 0). In a probe with a changed frame the local list with an unexplained missing file was refused and the remote one accepted, so the missing test was not shown. The base has it too. When a real Vitest leaves a file out without a reason is not known.
+
+N1 of the same review: when `vitest.exclude` matches every test file, `status --wait <file>` waits to its deadline and says "unlisted" in place of "Squeal does not run it".
+
+Done when: a remote list with an unexplained missing file is refused like a local one, a list whose missing files all have a reason is accepted on both, and N1 answers at once.
