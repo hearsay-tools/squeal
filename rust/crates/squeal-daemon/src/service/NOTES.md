@@ -353,3 +353,23 @@ A session-wide Open also moves the revocation mark of every binding in the
 clone, so a Preflight that another worktree reads at that moment ends in
 `Conflict`. It wrote nothing: `dispatch` reads it once more, and a second
 `Conflict` (other settings, another engine) is the answer.
+
+## A clone that is gone (032-589)
+
+- The rule is stable's (`storeCondemned`, `store-file.ts`): the store file at
+  the path is missing, or is another device and inode. Stable also ends on any
+  error of its look at the root. Here an error other than `NotFound` or
+  `NotADirectory` proves nothing, so an unreadable tree or a failing mount
+  keeps its daemon.
+- The supervisor looks every 3 s, in the step that expires consumers: one
+  `lstat` on a loop that already wakes. It stops at the second look in a row,
+  so 3 to 6 s after the clone went. A rename away and back does not end it, a
+  rename that lasts does, as in stable. The next hook or `start` at the new
+  path starts a daemon on the moved store.
+- A new clone at the same path has the same clone id and socket name. The desk
+  looks at each connection too. When the file is another one it greets as
+  stopping, which every starting client waits out, and the service stops at
+  once. The new daemon has its own lock and store.
+- The leaving daemon finds no valid layout, so it writes nothing at the path.
+  It unlinks its socket while it still listens: the lifetime lock of the new
+  clone is another file and would not keep the two apart.

@@ -440,11 +440,12 @@ impl<'a> Server<'a> {
             return Ok(());
         };
         self.stopping();
+        let left = self.owner.leave();
         drop(self.stop.take());
         let result = thread
             .join()
             .unwrap_or_else(|_| Err(io::Error::other("clone desk failed")));
-        result.and(self.owner.remove())
+        result.and(left.unwrap_or_else(|| self.owner.remove()))
     }
 }
 impl Drop for Server<'_> {

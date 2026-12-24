@@ -6,6 +6,7 @@ mod git;
 mod live;
 mod log;
 use live::Namespace;
+pub(crate) use live::Place;
 mod socket;
 
 use rustix::process::geteuid;

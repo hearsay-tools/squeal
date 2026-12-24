@@ -11,6 +11,7 @@ use std::{
 };
 
 mod bounds;
+mod gone;
 mod handoff;
 mod leaving;
 mod leaving_run;
