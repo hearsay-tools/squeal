@@ -5142,6 +5142,7 @@ message. On beta.20 it fails with the Cezar store at the first session start.
 - beta.34, 2026-12-24 07:43Z: `5ad8603ab9865321cf2057fd9fd54ec2f7e807d5`, row 574 (a background run ends while manual files are queued). [Review](../reviews/row-574-r3.md) PASS in round 3; rounds 1 and 2 failed before any check ran, and the second repair went into this build. Used store: one FAIL line, `test-task-env.test.ts` (row 570); `cli-references.test.ts`, never saved in the checks of beta.32 and beta.33, was saved. First failures 255.5, 77.8 and 70.9 s, fixes 34.8, 17.4 and 18.7 s (stable 60.4 and 91.5, 10.1 and 12.8); one message 104 s after its result (row 571). Fresh clone: PASS, first failures 110.1, 71.7 and 67.6 s, fixes 21.1, 14.3 and 21.5 s (stable 52.6 and 56.9, 10.6 and 13.0). Linux CI passed; the parity engine step first reached its limit of 15 minutes with all tests green.
 - beta.35, 2026-12-24 08:24Z: `842131dbdb768370a9ee47eba7c98b089050d6e9`, row 571 (tool hooks read only what changed). [Review](../reviews/row-571.md) PASS. Used store: one FAIL line, `test-task-env.test.ts` (row 570). Messages 12 to 26 s after their results (beta.34 up to 104, stable 11 to 12); tool hooks 0.78 s at the median with no run and 1.22 s beside one, 8 of 60 cut (beta.34 0.88 and 1.57, 17 of 64; stable 0.1, none), the rest is row 577. First failures 251.8, 78.1 and 75.5 s, fixes 35.8, 17.1 and 27.6 s (stable 62.8 and 95.3, 10.5 and 12.9). Fresh clone: PASS, first failures 108.4, 72.0 and 69.2 s, fixes 21.8, 14.6 and 22.1 s (stable 51.7 and 57.0, 9.7 and 13.1). CI: timing tests only, see row 558.
 - Main, 2026-12-24 09:33 Warsaw: betas 29 to 34 landed as merge `0e0ff3e793` ([PASS](../reviews/land-beta-34.md)); CI, Rust and parity green on Linux.
+- beta.36, 2026-12-24 09:07Z: `090f3627640ce13057e7f926c998ee9f15a02355`, row 573 (a file written during a look no longer drops all runs). [Review](../reviews/row-573.md) PASS. Used store: one FAIL line, `test-task-env.test.ts` (row 570). First failures 267.7, 80.6 and 105.8 s, fixes 33.6, 17.9 and 29.1 s (stable 68.1 and 107.4, 10.9 and 12.1); messages told once 12 to 27 s after the results (stable 11 to 18); tool hooks 0.89 s with no run and 1.04 s beside one, 9 of 61 cut (stable 0.12, none). Fresh clone: PASS, first failures 117.8, 80.4 and 73.1 s, fixes 24.3, 14.0 and 22.7 s (stable 51.6 and 54.2, 9.2 and 13.1). Linux CI passed.
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
@@ -5479,6 +5480,10 @@ In beta.35's used-store check (46,000 recorded checks, 2,471 test files) a tool 
 
 Done when: in the used-store check a tool hook with nothing to tell and no run active takes 0.2 s or less at the median, no hook is cut beside one other run, and every message still has the proofs it has today.
 
+Step 1 (@6524.27, 2026-12-24, `28851a6242`): with 46,949 checks on a test machine a hook took 497 ms, about 245 of it for the read of all recorded checks. That read was thrown away by the small write each hook ends with. Now it is kept over a write that touched consumer rows only, and used when the consumer's own rows and the engine's evidence are the same: 263 ms with nothing changed, 241 after an edit and its run. Beside a run and beside another worktree's edits nothing is gained yet.
+
+Next steps, each alone: (a) one look at the disk instead of two, about 70 ms; (b) keep the read also over another worktree's writes; (c) a cheaper look, 55 ms for 4,949 files. To measure: the daemon drops its kept reads 30 s after the last write, and agents often think longer than that.
+
 ## 578. `run --all` is refused by a daemon that is not available
 
 The test `settings_that_no_longer_load_end_an_older_clean_checkpoint` ended with "daemon refused the request (Unavailable)" in 7 of 37 runs on the base and 6 of 36 with row 575 (@6524.26). The likely cause is a run that meets a daemon that is still stopping; it is not proven.
@@ -5493,6 +5498,7 @@ Done when: the cause is proven. If a user can meet it, the command waits for or 
 - `src/runners/vitest/related.ts` may be changed (row 580). In general: shared TypeScript may be changed, but not the parts that Rust has replaced. A speed-up of the current stable by the same change is welcome as long as it does not distract; no time goes into making a shared change work in only one of the two.
 - The remote machine's part of row 570 may be written in TypeScript.
 - A test that leaves its file behind gets one extra run with the file in place (row 581).
+- Related betas may share one check of the built package, on the conditions in `docs/process.md`, step 6d. First used for betas 38 to 40 (all three: results sooner after an edit); only beta.40 is published.
 
 ## 579. The last look before a result is saved can still drop all runs
 
