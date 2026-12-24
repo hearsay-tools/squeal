@@ -5686,3 +5686,11 @@ Accepted limit, coordinator, 2026-12-24: the promise that the test gets settles 
 Found by the beta.46 benchmark, 2026-12-24. With three idle worktrees the Rust daemon uses 2.5 to 5% of a core all the time; stable falls to 0 to 0.5% between short bursts. Over the 60 s idle phase of `wt-3`: beta.7 (`14073f2a77`) 1.3 to 2.0% beside stable's 1.6 to 2.1%; beta.46 3.3 and 3.6% beside 1.8 and 2.7%. One worktree at 50% load: 0.8% on beta.7, 1.0% on beta.46. So it probably grew with a change after beta.7 and grows with the number of worktrees; the cause is not known. No result and no message is wrong or late, so it blocks no beta. It must be fixed before a stable release: an idle clone costs battery and processor time, and the benchmark cell cannot pass.
 
 Done when an idle clone with three worktrees uses no more than stable in the same setup, and nothing is reported later than before. The test counts work in an idle period, not CPU time.
+
+## 592. The daemon does not start while another process writes to a store
+
+Found through a test of `squeal hold` that failed about half the time, 2026-12-24. The Rust daemon opens its three stores with a lock timeout of zero and no retry. If any other process writes at that moment, it ends. `squeal start` then says "daemon exited before ready: exit status: 1" without the reason; a session start or tool hook says nothing, and no daemon runs until the next tool call starts one. Seen in every case with another connection that writes for 300 ms; beside a real `status`, `hold` or second `start` on a tiny store, 0 of 20 each. In every beta since the first. Stable had the same fault and waits (task 001-161, `src/core/daemon/open.ts`); the port left that rule out. Its comment names writes of 11 to 67 s on a large store.
+
+The repair is stable's rule: only the starting daemon tries again every 20 ms for up to 120 s; `squeal stop` and a deleted clone still end it. Red tests: `ef33a221d8` on `cez/60735288-busy-start`. It goes out alone.
+
+Later: `squeal start` should name the reason when a daemon ends at its start. `squeal start` right beside `squeal stop --until-start` failed 2 of 20 with "No such file or directory"; the cause is not known.
