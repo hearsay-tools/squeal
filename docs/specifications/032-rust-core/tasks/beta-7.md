@@ -5498,6 +5498,7 @@ Done when: the cause is proven. If a user can meet it, the command waits for or 
 - `src/runners/vitest/related.ts` may be changed (row 580). In general: shared TypeScript may be changed, but not the parts that Rust has replaced. A speed-up of the current stable by the same change is welcome as long as it does not distract; no time goes into making a shared change work in only one of the two.
 - The remote machine's part of row 570 may be written in TypeScript.
 - A test that leaves its file behind gets one extra run with the file in place (row 581).
+- Related betas may share one check of the built package, on the conditions in `docs/process.md`, step 6d. First used for betas 38 to 40 (all three: results sooner after an edit); only beta.40 is published.
 
 ## 579. The last look before a result is saved can still drop all runs
 

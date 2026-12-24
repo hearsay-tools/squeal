@@ -47,6 +47,8 @@ The operating model is the one from mega.dev's "autonomous product development",
 
    **One change per beta.** Build each beta from the previous beta's tag plus one change and its version commit. Do not bundle a second fix because it is ready. Prepare several in parallel if useful, then publish them one at a time in the order the human set.
 
+   **Related betas may share one check** (human, 2026-12-24: "Only if it doesn't make it more likely to hide important information and won't degrade the accuracy of the fixes"). At most three betas in a row that serve the same goal run check 3 and the check on a used store once, on the newest of them, and only that one is published. Every change keeps its own commit, focused tests, own measurement, independent review before publishing and Linux CI. A change that corrects a wrong result or a missing message is always checked and published alone. The notes list each change with its own measured effect, and name what the shared check cannot tell apart. When the shared check shows a failed line, a late, lost or repeated message or a clearly slower time that the last published beta did not have, each beta of the group is checked alone before anything is published.
+
    **Before publishing**, on the exact commit:
    1. The focused tests of the change pass. A bug fix has a test that failed without it.
    2. Linux CI passes: the Linux jobs of `ci.yml`, `rust.yml` and `rust-parity.yml`, and the Linux packages. A failure that the previous beta also has, or that is proven to be only in a test, does not block. Name it in the notes.
