@@ -5364,3 +5364,11 @@ Not in this row: a file that the test leaves behind. The [proposed card](../../.
 Today's messages cannot prove it: the guest leaves these paths out of its proof, no request lists names, and the sync before a run does not remove what an earlier run left. It needs one optional field each way, about 90 lines of TypeScript on the guest and 60 lines of Rust (estimate, @6524.26). Changing TypeScript now needs the human's yes.
 
 Done when: such a remote run is saved under the same two conditions, taken on the machine where it ran; a file left behind, a name that stood there before, an edit during the run and a guest without evidence are still refused. The crashed run seen in the same experiment, with 56 s until the next one, is explained.
+
+## 571. Tool hooks are slow while tests run
+
+In the used-store checks (about 46,000 recorded checks) the tool hooks after an edit took 1.15 s at the median in beta.29, 1.80 s in beta.30 and beta.31, where 1.8 s is the limit after which a hook says nothing. The stable takes 0.1 s on the same store. The fix of a test was told 30, 82 and 139 s after its result was saved; stable 12 to 15 s. Nearly all slow hooks fall into the time in which another run of the worktree is active. Other agents loaded the host in beta.30's check, and tests of our own ran beside a part of beta.31's.
+
+First reading of the code: a hook projects all recorded checks of the worktree, and keeps that projection only until the next write to the store (549). An active run writes all the time.
+
+Done when: what a hook reads depends on what changed since the last one, and the answer is the same as that of a full read.
