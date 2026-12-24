@@ -133,7 +133,7 @@ fn completion_rebuilds_remote_and_gitfile_keys_after_release() -> io::Result<()>
         // Neither the rules nor the graph again for what is known (032-548).
         assert_eq!(keying.selection.matched, 1 + usize::from(step >= 4));
         let packed = warm.0.pack.get(|| {
-            assert_ne!(step, 1);
+            assert_eq!(step, 0, "the graph never moved (032-559)");
             Ok(crate::keying::Packed {
                 hash: String::new(),
                 bytes: vec![],
