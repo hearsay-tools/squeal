@@ -35,6 +35,14 @@ fn listed(repo: &Repo) -> (i64, Option<i64>) {
 /// Edits `x.test.mjs` while the start lists the files. Returns when its run has
 /// ended and the rest is not asked for yet. That waits for the message.
 fn until_run(repo: &Repo, text: String) -> (Owners, Handle, mpsc::Sender<()>) {
+    until_run_with(repo, text, |_| {})
+}
+/// `before` comes before each step of the engine.
+fn until_run_with(
+    repo: &Repo,
+    text: String,
+    before: impl Fn(&Journal) + Send + Sync + 'static,
+) -> (Owners, Handle, mpsc::Sender<()>) {
     let edited = repo.root.join("x.test.mjs");
     let (mut pool, _) = single_slot(repo);
     let (pause, release) = gate();
@@ -42,6 +50,9 @@ fn until_run(repo: &Repo, text: String) -> (Owners, Handle, mpsc::Sender<()>) {
     let first = std::sync::atomic::AtomicBool::new(true);
     let edit = std::sync::atomic::AtomicBool::new(true);
     install(&mut pool, move |cut, j| {
+        if matches!(cut, Cut::BeforePoll) {
+            before(j);
+        }
         let e = j.engine();
         if matches!(cut, Cut::Published)
             && e.discovered_closures() == 0
@@ -65,9 +76,7 @@ fn until_run(repo: &Repo, text: String) -> (Owners, Handle, mpsc::Sender<()>) {
     (pool, h, release)
 }
 
-#[test]
-#[ignore = "requires paired Node executables"]
-fn a_first_part_is_stored_as_a_listing_that_goes_on() {
+fn wide() -> Repo {
     let repo = Repo::live(fixture::journal::PASS, false);
     for n in 0..FILES {
         let path = repo.root.join(format!("wide{n:03}.test.mjs"));
@@ -84,6 +93,13 @@ fn a_first_part_is_stored_as_a_listing_that_goes_on() {
         "wide",
     ];
     git(&repo.root, &commit);
+    repo
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_first_part_is_stored_as_a_listing_that_goes_on() {
+    let repo = wide();
     // A first start of this worktree, and one that finds what it left.
     for used in [false, true] {
         let text = format!("{}//{used}", fixture::journal::PASS);
@@ -147,5 +163,58 @@ fn the_coverage_of_a_first_part_is_kept_and_not_measured_again() {
     assert_eq!(covered, [key]);
     let runs: i64 = repo.read(|tx| tx.query_row("SELECT count(*) FROM runs", [], |r| r.get(0)));
     assert_eq!(runs, 1);
+    assert!(!h.retire(end()).unwrap().failed);
+}
+
+/// After an inventory that was compared with the store, the next one tells the
+/// hooks only what it changed. A first part must not: the rows that it leaves
+/// out keep their revision.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn what_the_hooks_keep_in_memory_ends_with_a_first_part() {
+    use crate::{consumers, test_news, writer};
+    let repo = wide();
+    let text = |n| format!("{}//{n}", fixture::journal::PASS);
+    let (pool, h, release) = until_run(&repo, text(0));
+    release.send(()).unwrap();
+    wait(|| h.last().is_ok_and(|o| o.ready && o.files == FILES + 1));
+    assert!(!h.retire(end()).unwrap().failed);
+    drop(pool);
+    fs::remove_dir_all(repo.root.parent().unwrap().join("owners")).unwrap();
+
+    let id = layout::worktree_id_for(&repo.root).unwrap();
+    let key = consumers::Key::new(&id, "s", "main").unwrap();
+    let facts = consumers::Facts::new(1, squeal_hooks::Harness::ClaudeCode);
+    let open = Job::new(id.clone(), Priority::Edit, move |tx| {
+        consumers::open_at_stop(tx, &key, &facts)
+    });
+    let done = repo.writer.submit(open).unwrap().wait_until(end());
+    let writer::Completion::Committed(Some(pin)) = done else {
+        panic!("no session")
+    };
+    let read = {
+        let (scratch, pin) = (repo.scratch.clone(), pin.clone());
+        move || {
+            writer::snapshot(&scratch, squeal_store::StoreKind::Main, |tx| {
+                test_news::read(tx, &pin, 1, None)
+            })
+            .unwrap()
+        }
+    };
+    let (kept, writer) = (read.clone(), repo.writer.clone());
+    let (_pool, h, release) = until_run_with(&repo, text(1), move |j| {
+        if !j.engine().partial_inventory() {
+            let checked = Job::journal(id.clone(), Priority::Edit, |_, _| {
+                Ok(((), writer::Effect::Verified { alone: true }))
+            });
+            drop(writer.submit(checked).unwrap().wait_until(end()));
+            kept();
+        }
+    });
+    let stored = squeal_store::StoreKind::Main;
+    let mut db = rusqlite::Connection::open(repo.scratch.database(stored).unwrap()).unwrap();
+    let stored = test_news::read(&db.transaction().unwrap(), &pin, 1, None).unwrap();
+    assert!(read().guard().same_digest(stored.guard()));
+    release.send(()).unwrap();
     assert!(!h.retire(end()).unwrap().failed);
 }
