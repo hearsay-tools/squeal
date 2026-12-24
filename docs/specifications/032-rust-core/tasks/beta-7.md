@@ -6012,14 +6012,28 @@ Done when: the last end that was met is named, with a red test that places the d
 
 ## 616. A quiet edit rewrites every key after a pause
 
-Traced by @6524.27 (2026-12-24) from the correction in row 612. In a store of 2,471 test files all keys are withdrawn and written again in two cases: (a) an edit less than about 2 s after the one before, while the engine has not finished listing that one and cannot name the files it reaches; (b) an edit after the store's writer rested: after 1 s without a write (30 s if a recent hook left its cached copy) the writer cleans up and forgets that the rows are trusted. (b) is the ordinary way an agent works. Whether row 577 made it more frequent is being measured.
+Traced and measured by @6524.27 (2026-12-24) on generated repositories, beta.68 beside beta.56. At one quiet edit all keys are withdrawn and written again when: (a) the edit comes less than about 2 s after the one before, while the engine has not finished listing that one and cannot name the files it reaches; (b) the store's writer rested: 30 s without a job when a hook's read is kept (a working agent), 1 s when none is (an editor without an agent, the first edits of a daemon); (c) nothing ran for 2 minutes and the daemon closed its test runners (row 618). A new or deleted file, a file that more than a quarter of the tests read, an install and a branch change withdraw all by design.
 
-Repair, direction: the trust ends when somebody else can have written the rows, not when the writer rests. (a) is only estimated for now.
+After 35 s: 2 of 3 edits lost all keys at 2,471 files and 3 of 3 at 500, the same in both betas, so row 577 did not make it more frequent. One such edit at 2,471 files writes 296,630 rows instead of 7,640, puts 150 to 264 MB on the disk instead of 73 to 83, locks the store for 0.4 to 2.3 s in all, and leaves the worktree without any key for 0.5 to 2.2 s. The hooks of beta.68 hardly feel it. Counts are small: orders of size only.
 
-Done when: one quiet edit after a rest writes only the rows it changed; a foreign write, an older version or a restored copy still makes the next edit check all rows; the time from the edit to its result and of the next hooks is measured before and after at 500 and 2,471 files.
+Repair of (b), written on beta.68: the writer keeps its connection in a rest and compares its own `data_version` and the file's identity, so trust ends when somebody else wrote and not when the writer rested. (a) is measured and stays an open part.
+
+Done when: one quiet edit after a rest of less than 2 minutes withdraws only the keys it reaches; a foreign write, an older version or a restored copy still makes the next edit check all rows; the time from the edit to its result and of the next hooks is measured before and after at 500 and 2,471 files.
 
 ## 617. A tool call takes 0.6 s in a store that was used for long
 
 Cezar checks of beta.67 and beta.68 (2026-12-24): in a fresh clone the median of a tool hook is 0.03 to 0.04 s (stable 0.09 to 0.14), over a copy of a used store 0.57 to 0.62 s (stable 0.13), with 5 of 114 cut at 1.8 s. The repository is the same, 2,471 test files; the store differs (about 46,000 recorded checks, many worktrees and sessions). Row 616 (a quiet edit rewrites every key) can be part of it.
 
 Done when: the parts of the time are named on a generated store of that shape, the largest is gone or its reason is written down, and the median is at most twice that of the stable.
+
+## 618. The first edit after two quiet minutes rewrites every key
+
+Found in row 616. After 2 minutes without work the daemon closes its test runners. The engine then withdraws every key at the first edit (`assembly/writer.rs`, the `quiet` branch of the watch step sets `force_withdrawal`), whatever the writer knows. beta.56 does it too. The cost is that of row 616.
+
+Done when: after a rest of the runners the engine proves that the installed packages and the test list are as before and withdraws only what the edit reaches; an install, a new test file or a changed config during the rest still withdraws all, each with a test that fails without its check.
+
+## 619. A narrow edit writes about three rows for every test file
+
+Found in row 616. An edit that reaches one test still writes 7,640 rows and 29 to 38 MB at 2,471 test files: for each test file its revision number, the time of its list and the binding of its walk. As in beta.56.
+
+Done when: the rows a narrow edit writes grow with the tests it reaches and not with the repository, or the reason they cannot is written down.
