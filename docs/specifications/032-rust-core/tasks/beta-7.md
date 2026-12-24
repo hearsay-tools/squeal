@@ -5254,16 +5254,52 @@ A second part is in the stable too: Vitest 4 walks the whole import tree once fo
 
 Done when: an edit and a run ask only for walks that the edit can have changed, also with globs, ignored files and new folders.
 
+What is left of the daemon's own time in a warm edit, one profile on beta.31: 2.3 s before the run and 2.9 s after it, on one thread. Agreed: keep the packed import graph of a walk with a glob, and read the policy once per planning step (one change); do not key a second time when nothing moved (its own change). Not planned yet: key only what changed, write only changed rows, save each file's result when that file ends and not when the run ends.
+
 ## 560. The first edit waits minutes in a large repository
 
 After an upgrade, in a new worktree or after a restart the first edit has its result after 110 to 330 s, stable 53 to 92 s. The daemon asks its runners one after another and walks all files again; the stable asks all at once and keys files from the walks any worktree of the clone stored. In one check the stable listed 2,471 files within 14 s of getting the remote machine, the beta needed about 105 s.
+
+Main cause, found on 2026-12-24: after the first listing the engine looks for the first time at the folders its keys need. If one of them belongs to a glob, it starts the runners again and asks for every walk a second time (52 to 96 s in a sandbox). Agreed order, each its own beta: (0) do not list twice; (3) run the edited file first when a start finds many changed files; (1) ask all runners at once; (2) reuse stored walks. (1) and (2) need a new decision.
+
+Part 0 in a sandbox with 2,471 test files and a used store, three paired starts: the first run began 49, 105 and 76 s earlier, with the same saved results.
 
 Done when: the first edit takes no longer than with the stable on the same store.
 
 ## 561. The first ignored file in a folder no listing names
 
-A test lists `src/parts/**/*.mjs`. The git-ignored folder `src/parts/out/in/` has no matching file. When the first one appears there, no listing that Squeal watches changes, and the old pass stays current. A pause or a restart repairs it. The stable and all betas have it; found in the [review of row 559](../reviews/row-559.md) (N1).
+A test lists `src/parts/**/*.mjs`. The git-ignored folder `src/parts/out/in/` has no matching file. When the first one appears there, no listing that Squeal watches changes, and the old pass stays current. A test that uses only the names (`Object.keys(import.meta.glob(...))`) is missed also when the folder had a match. If the test itself is edited next, the live Vitest host still has the old list and the wrong pass is saved again. An edit of the module with the glob, or a restart, repairs it; in the stable a restart does not. The stable and all betas have it; found in the [review of row 559](../reviews/row-559.md) (N1).
 
 Row 559 repaired the nearer case, a new ignored file in a folder that is already listed. Before that repair the test ran with the old list of files and the result was saved as current. The stable has that fault too and keeps it: nothing in TypeScript changes.
 
-Done when: the test runs again on the first matching file, with a real Vitest test for a nested ignored folder.
+Done when: the test runs again with the current list for each of these cases, against a real Vitest, and a tree that Squeal cannot see completely gives unknown, not a pass.
+
+## 562. An idle session can lose the alert for its last edit
+
+At the end of a turn the hook reads the state once (`service/hooks/drive/idle.rs`). If a test run starts during that read, the hook is refused before it notes what the session waits for. When the run then fails, the idle session hears nothing until its next prompt or tool call. Reproduced with a forced overlap on beta.30 and beta.32; not seen in 48 unforced tries. Found in the [review of row 556](../reviews/row-556.md) (N5).
+
+Done when: the end-of-turn hook reads again as the stop hook does (row 556), and a refused end of turn is tried again by its caller. A real-daemon test covers both.
+
+## 563. A restarted pool thread wakes nobody
+
+When the thread that talks to the shared pool dies and is started again, it forgets whom to wake (`capacity/bridge/lost.rs`). The next run then starts up to 25 ms later than it could. Nothing is lost. Found in the same review (N4).
+
+Done when: the wake survives the restart, with a test.
+
+## 564. A start refused with "unsafe clone layout: .git"
+
+Two starts in a sandbox ended with this message (2026-12-24, a fresh store, clone mode 775, umask 002). Later starts with the same modes worked, and no log was kept. `scratch/mod.rs` raises it for several checks of the `.git` folder: owner, mode, real path, a `commondir` file, or a HEAD that cannot be read.
+
+Done when: the message names the check that failed, and the cause is found or shown to be outside Squeal.
+
+## 565. A runner that stopped answering is asked every second
+
+A Vitest host on a remote machine gave no sign of life for 30 s and was stopped, as intended. After that the engine asked for the list of tests again about every 1.2 s for at least 30 s (`assembly/drive.rs`, `retry_discovery`: a fixed wait of 1 s with no end). Seen once in a sandbox with two open runs and two quick edits.
+
+Done when: the wait grows, the worktree recovers when the runner is back, and `squeal status` names the lost runner.
+
+## 566. The first run in a new worktree is made twice
+
+In the fresh-clone checks of beta.27 and beta.28 the first run was not accepted ("observed runtime inputs grew") and was made again 27 to 40 s later. The first run shows which files a test reads; its result is dropped because the key did not name them.
+
+Done when: such a first run gives a saved result if nothing it read has changed since it started, or the reason why that is not safe is written down here.
