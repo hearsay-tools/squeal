@@ -249,6 +249,7 @@ fn a_stop_after_the_registration_wins_and_nothing_is_launched() {
         drop(o.asked());
     });
     assert_eq!(out.status.code(), Some(1));
+    // It left no mark, so it can as well have crashed.
     let text = String::from_utf8_lossy(&out.stderr);
     assert!(
         text.contains("no daemon could be reached or started"),
@@ -258,4 +259,35 @@ fn a_stop_after_the_registration_wins_and_nothing_is_launched() {
     assert!(!layout.socket().unwrap().exists());
     let lock = fs::File::open(layout.lifetime_lock().unwrap()).unwrap();
     lock.try_lock().unwrap();
+}
+
+/// The stop writes its mark only once the owner is gone.
+#[test]
+fn a_start_that_a_later_stop_ended_says_so() {
+    let r = Repo::new();
+    let mark = r.mark();
+    let out = thread::scope(|scope| {
+        beside(&r, |o| {
+            o.answers(STATS, &o.inventory());
+            o.answers(
+                REGISTER,
+                &format!(r#"{{"registration":"{}"}}"#, "c".repeat(32)),
+            );
+            drop(o.asked());
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(300));
+                fs::write(&mark, r#"{"at":1}"#).unwrap();
+            });
+        })
+    });
+    assert_eq!(out.status.code(), Some(1));
+    let text = String::from_utf8(out.stderr).unwrap();
+    let root = r.root.display();
+    assert_eq!(
+        text,
+        format!(
+            "squeal: a later `squeal stop` ended this start of the daemon for {root}; run `squeal start` again if you want it\n"
+        )
+    );
+    assert!(r.mark().exists());
 }
