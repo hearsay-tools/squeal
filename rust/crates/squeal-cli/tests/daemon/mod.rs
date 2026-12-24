@@ -10,6 +10,7 @@ pub(crate) mod remote;
 mod remote_walk;
 mod restart;
 mod sessions;
+mod together;
 
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
