@@ -2,7 +2,8 @@
 //! agent. Controlled monotonic clocks; no thread except where named.
 use squeal_scheduler::capacity::host;
 use squeal_scheduler::capacity::{
-    Admission, Answer, Capacity, Exchange, Limits, Notice, Purpose, Reply, Root,
+    Admission, Answer, Back, Capacity, Decision, Entitlement, Exchange, Limits, Notice, Purpose,
+    Reply, Root,
 };
 use squeal_scheduler::*;
 
@@ -10,8 +11,12 @@ use squeal_scheduler::*;
 mod agent;
 #[path = "capacity_bridge/analysis.rs"]
 mod analysis;
+#[path = "capacity_bridge/answers.rs"]
+mod answers;
 #[path = "capacity_bridge/expiry.rs"]
 mod expiry;
+#[path = "capacity_bridge/fallback.rs"]
+mod fallback;
 #[path = "capacity_bridge/floor.rs"]
 mod floor;
 #[path = "capacity_bridge/lifetimes.rs"]
@@ -20,6 +25,8 @@ mod lifetimes;
 mod planner;
 #[path = "capacity_bridge/returns.rs"]
 mod returns;
+#[path = "capacity_bridge/unheld.rs"]
+mod unheld;
 #[path = "capacity_bridge/wake.rs"]
 mod wake;
 

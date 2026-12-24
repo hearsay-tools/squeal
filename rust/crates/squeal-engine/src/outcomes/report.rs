@@ -17,6 +17,8 @@ pub(super) struct Report<'a> {
 pub(super) struct Evidence<'a> {
     completed: bool,
     withheld: bool,
+    /// The lane left it for a run here, whatever stopped its siblings.
+    returned: bool,
     focused: bool,
     unproved: bool,
     remote: Option<&'a str>,
@@ -107,6 +109,9 @@ impl<'a> Report<'a> {
         }
         for f in optional(v, "withheld")? {
             self.files.get_mut(&TestFileRef::from_json(f)?)?.withheld = true;
+        }
+        for f in optional(v, "returned")? {
+            self.files.get_mut(&TestFileRef::from_json(f)?)?.returned = true;
         }
         for r in v["results"].as_array()? {
             let c = &r["check"];
@@ -255,6 +260,9 @@ impl<'a> Report<'a> {
         let row = self.files.get(&s.file);
         if row.is_some_and(|r| r.withheld) {
             return Decision::Unstable;
+        }
+        if row.is_some_and(|r| r.returned) {
+            return Decision::Cancelled;
         }
         let Some(row) = row.filter(|r| r.completed) else {
             if self.outage {

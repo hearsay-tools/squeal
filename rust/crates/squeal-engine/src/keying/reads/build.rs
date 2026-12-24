@@ -4,13 +4,13 @@ pub(in crate::keying) fn build(
     listing: &Listing,
     plan: Plan<'_>,
     live: std::sync::Weak<()>,
-    others: Option<&mut crate::keying::Others>,
+    others: &mut [&mut crate::keying::Others],
     names: &Names,
     memo: &mut Memo,
 ) -> io::Result<Index> {
     // Local completion supplies an empty map. A real remote selection
     // always rebuilds its inputs and both machine-specific keys.
-    let mut others = others.filter(|map| !map.is_empty());
+    let local = others.iter().all(|map| map.is_empty());
     let mut next = Memo::default();
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
     let mut checked = BTreeSet::new();
@@ -132,17 +132,19 @@ pub(in crate::keying) fn build(
                 (&project, &shared),
                 dependencies,
                 &mut hashes,
-                others.is_none().then_some(&mut attempt),
+                local.then_some(&mut attempt),
             )?;
             entry.trees = trees;
-            if let Some(other) = others.as_deref_mut().and_then(|m| m.get_mut(test))
-                && super::super::Identity::container(
+            for other in others.iter_mut().filter_map(|m| m.get_mut(test)) {
+                if super::super::Identity::container(
                     &other.actual.node_version,
                     &other.actual.platform,
                     &other.actual.arch,
                 )
-                .is_ok()
-            {
+                .is_err()
+                {
+                    continue;
+                }
                 let env = environment_record(
                     &squeal_remote::remote_key::on_machine(&core, &other.actual),
                     &runner,
@@ -155,7 +157,7 @@ pub(in crate::keying) fn build(
                     .closure_paths(ledger)?
                     .iter()
                     .map(|p| Ok(encode_segment(p, inputs.segment(p)?.as_deref())))
-                    .chain(unproven.map(Ok))
+                    .chain(unproven.clone().map(Ok))
                     .collect::<io::Result<Vec<_>>>()?;
                 other.key = Some(key_from_segments(
                     &env.hash,

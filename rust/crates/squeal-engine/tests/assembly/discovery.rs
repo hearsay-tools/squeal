@@ -2,7 +2,7 @@ use super::*;
 use squeal_scheduler::{Grant, Kind};
 
 // Count requests at the real Vitest host, not adapter cache hits or retained graphs.
-fn install(t: &Scratch) {
+pub(super) fn install(t: &Scratch) {
     t.write(".gitignore", "node_modules/\n");
     fs::create_dir(t.0.join("repo/node_modules")).unwrap();
     std::os::unix::fs::symlink(
@@ -362,7 +362,7 @@ mod kept_walks;
 mod second_edit;
 
 #[path = "discovery/busy.rs"]
-mod busy;
+pub(super) mod busy;
 
 #[path = "discovery/busy_controls.rs"]
 mod busy_controls;

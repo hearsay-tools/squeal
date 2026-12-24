@@ -246,9 +246,11 @@ impl Scheduler {
                     entry.discards = old.discards;
                     entry.refused = old.refused;
                     entry.requested = old.requested;
+                    entry.lost_starts = old.lost_starts;
                     entry.commit_asked = old.commit_asked;
                     entry.ready_at = old.ready_at;
                     entry.cut = old.cut;
+                    entry.work.here = old.work.here;
                 }
             } else if same && !entry.work.forced && old.phase != Phase::Unknown {
                 // The selected revision remains frozen on the flight. Remember
@@ -286,6 +288,7 @@ impl Entry {
             batch: None,
             cut: false,
             requested: false,
+            lost_starts: 0,
             commit_asked: false,
             ready_at: 0,
         }

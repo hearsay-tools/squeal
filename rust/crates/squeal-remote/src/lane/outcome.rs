@@ -17,6 +17,13 @@ pub(super) fn cancelled() -> Value {
         "cancelled while it waited for permits".into(),
     )
 }
+/// Not run here: the planner decides when these files start here.
+pub(super) fn returned(files: &[Value]) -> Value {
+    let mut out = empty();
+    set(&mut out, "notRun", object! {"kind"=>"cancelled"});
+    set(&mut out, "returned", files.to_vec());
+    out
+}
 pub(super) fn refused(t: &str, why: &str) -> Value {
     not_run(
         object! {"kind"=>"remote-refused","remote"=>t,"why"=>why},

@@ -15,7 +15,9 @@ poll for jumps of the calendar. No sleep is needed in a test.
    make an id. Keep the mapping stable until all flights using it finish.
    Intern distinct runner/group lane identities as `Lane(u32)`. Use the same
    slot trait for a whole lane (`Some(1)` for node:test, `None` for a runner
-   with cancellable tiers). Parts in one lane execute serially.
+   with cancellable tiers). Lanes run at once; see "Lanes and slots" for what
+   one lane may have open. `Work.alone` marks a host that takes one run at a
+   time (a container): its part never has two.
 2. Install slow policies with `configure_group` before queueing, in increasing
    group-id order. `Group::slow` follows the fast queue. Supply the group's
    `max_defer_ms` and update `set_overloaded` from its load guard. Supply
@@ -70,6 +72,64 @@ poll for jumps of the calendar. No sleep is needed in a test.
    replaced run cannot settle a new selection. Read `queued`, `running` and
    `state` for status. Run ids are local, not persisted globally unique ids.
 
+## 032-551: lanes and slots
+
+The rules are the stable's (001 "Order", `slots.ts`, `beside.ts`,
+`overrun.ts`). One `step` still starts at most one tier; call it again until
+`Idle`. Any number of tiers can be open, each with its own run id, deadline
+and `finish`, in any order of ending.
+
+- A lane holds up only its own files. A group's tier has a lane of its own,
+  so a group's waiting files never cancel or cut a fast tier. A group that
+  somebody asked for is the exception, see "Room for an asked group".
+- A runner that can cancel (`slot: None`, Vitest) has one fast tier per lane.
+  `start_beside` opens a second one, on an instance the engine must supply,
+  beside a named batch, or beside a tier that is **hung**: no file ended for
+  far longer than its files take, at least 60 s (`hung_at`). `Idle` names
+  that moment. Never beside a slot runner, a group, a cut run or a second one.
+- A slot runner (node:test one file, Jest and pytest a few) has up to
+  `tier_size` backlog slots open **on a remote machine**. No slot opens while
+  edit work of that lane is due; an edit tier starts beside the open slots and
+  does not wait for one. A file that still runs waits for its run.
+- Difference: with local placement a lane has **one** backlog slot, and none
+  beside an edit's tier. The stable opens `tier_size` there too, under its
+  host-wide pool and the 75 % CPU ceiling. The production Rust daemon has that
+  pool since 032-556, so the reason for one slot is gone. Lifting it is a row
+  of its own.
+  An asked group (`run --all`) has no permit (`Unleased`), so nothing else
+  would bound two such groups. One starts here only when nothing else runs
+  here, and no other group starts here beside it; the stable starts it beside
+  the backlog. A fast tier still starts beside a group that runs already,
+  unless more files of that request wait for this machine.
+- **Room for an asked group** (`asked.rs`, 032-574). Because it needs this
+  machine for itself, background work must make room, or the group waits for
+  the whole queue. While its files wait only for runs in flight, no background
+  file starts that would be in its way, in any lane, and an open backlog tier
+  is cancelled if the group can start right after. A group that waits for
+  anything else (its claim, a group in `after`, edits, the width of the remote
+  machine) holds and cancels nothing, nor does a file that three starts left
+  queued since it was asked for. One function (`next_asked`) picks the group's
+  next run, and the room is made for that run only: a file that cannot start
+  is passed over, a lost one goes last, and an asked group that background
+  work waits for goes before every other group. Edits, named waits and
+  files that were asked for too (`run --all`) keep their place before it. A
+  slot tier, a fair turn and an edit's tier are not cut; it waits for that one.
+  Remote work and work here are not in each other's way, except on a host that
+  takes one run at a time.
+- **Back from the remote machine.** A tier that the planner counts as remote
+  (`Allocation::Remote`) never runs here in the same dispatch, whatever its
+  kind (`Entitlement::queues`). It ends with `End::Returned`: proven files
+  settle, the others are queued again with their request and batch, and with
+  local placement until their key changes (`Work::here`). So the rules above
+  cover them as files that never left, and the lane does not send a refused
+  file twice. An edit's tier is `Unleased`, counted here from the start, so
+  it falls back at once. A tier with local allocation that the lane sends
+  anyway (a machine that came back) is also counted here all along.
+- Difference: the stable cuts any cancellable tier an edit supersedes. Here a
+  named batch goes on when one of its members is edited, and the edit runs
+  beside it. The batch's report of that member is not accepted (its key
+  moved), so this costs time on the second instance, never a wrong result.
+
 ## 032-43: placement and sizing
 
 Set both `Work.placement` (background) and `Work.promoted_placement` (edit
@@ -98,8 +158,7 @@ This is engine scheduling, not CLI or daemon parity. The engine resolves
 policies, key stability, claim/load observations, checkpoint membership,
 remote availability, clock conversion and host cancellation grace. The crate
 models whole-file named waits, not focused checks, ordered/leading `--at`
-requests, persisted wait handover or a second runner instance beside a batch.
-Slow groups here use low-priority lanes; configured normal-priority group
+requests or persisted wait handover. Slow groups here use low-priority lanes; configured normal-priority group
 special cases, token ranking and cross-worktree slot arbitration are not
 modeled. Width inputs are min/max clamps. Policy intervals and stored duration
 inputs are integral milliseconds. A new scheduler starts with no elapsed

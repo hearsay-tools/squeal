@@ -2,12 +2,13 @@
 //! permit pools, joining the pure policy (032-359,
 //! `squeal_scheduler::capacity::host`) and the file layer (032-360,
 //! `squeal_presence::host::pool`). Synchronous and single-owner: it runs on
-//! the future host agent thread only. Every call may do file, lock and CPU
+//! the host agent thread only. Every call may do file, lock and CPU
 //! source I/O, so no planner or scheduler step may call it. No thread, timer,
-//! queue, owner or service wiring here. See `NOTES.md`.
+//! queue or owner here. See `NOTES.md`.
 
 pub mod agent;
 pub mod cpu;
+mod failed;
 mod lease;
 mod marks;
 pub mod runtime;
@@ -19,13 +20,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use squeal_json::JsString;
-use squeal_presence::host::pool::{PoolDir, PoolError, clear_mark, write_mark};
+use squeal_presence::host::pool::{PoolDir, clear_mark, write_mark};
 use squeal_presence::host::{HostEnv, slow_slot_dir};
 use squeal_scheduler::capacity::host::{
     Ask, Config, DEFAULT_BACKGROUND_SHARE, EditId, HostCpu, LeaseId, Pool, TreeCpu, Update,
     is_background_share,
 };
 
+pub use failed::Failed;
 pub use lease::{Acquired, Claim, Unstage};
 
 /// One registration of a root: a daemon incarnation serving a worktree id.
@@ -51,27 +53,6 @@ pub struct Worktree {
     /// This root's share of the clone's tree and host readings.
     pub tree: Option<Box<dyn TreeCpu + Send>>,
     pub host: Option<Box<dyn HostCpu + Send>>,
-}
-
-/// Why a call failed. Busy permits are not a failure: see [`Acquired::Busy`].
-#[derive(Debug)]
-pub enum Failed {
-    /// The incarnation was retired, or never registered.
-    Retired,
-    /// The pool directory was refused or could not be prepared.
-    Dir(PoolError),
-    /// The directory now resolves elsewhere than at registration.
-    Moved { registered: PathBuf, now: PathBuf },
-    /// The marks could not be read.
-    Marks(std::io::Error),
-    /// A permit failed with something other than busy; what the take held is closed.
-    Permits(PoolError),
-    /// The mark could not be written: the kept permits are closed and the
-    /// policy's wait restored.
-    Publish(std::io::Error),
-    /// The same worktree id in the same directory is live with other
-    /// settings. The live pool is kept; the caller decides.
-    Mismatch { live: Box<Config> },
 }
 
 /// I/O the driver did, for cadence checks.
@@ -261,6 +242,11 @@ impl HostPools {
     pub fn mark(&self, inc: Incarnation) -> Option<squeal_scheduler::capacity::host::Mark> {
         let key = self.incarnations.get(&inc)?;
         self.root(key)?.pool.mark().cloned()
+    }
+
+    /// What the incarnation's last look read, for status.
+    pub fn gate(&self, inc: Incarnation) -> Option<squeal_scheduler::capacity::host::Gate> {
+        self.root(self.incarnations.get(&inc)?)?.pool.gate()
     }
 
     fn root(&self, key: &(PathBuf, String)) -> Option<&Root> {

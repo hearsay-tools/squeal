@@ -2,7 +2,6 @@ mod evidence;
 use super::*;
 use crate::outcomes::Check;
 use squeal_scheduler::{Lane, Origin, Priority, Work};
-use squeal_wire::HostRunner;
 
 #[derive(Default)]
 pub(super) struct Inventory {
@@ -153,21 +152,18 @@ use evidence::duration;
 impl WorktreeEngine {
     pub(super) fn work(&self, inventory: &Inventory, id: FileId, f: &TestFileRef) -> Work {
         let part = inventory.entries[&id].part;
+        let (lane, slot) = Spec::lane(&self.config.hosts, part as usize);
         let mut w = Work::new(
             id,
             inventory.key(&self.ledger, f).into(),
             self.ledger.number() as u64,
-            Lane(part),
+            Lane(lane as u32),
         );
         w.part = part;
         w.placement = self.reg.background;
         w.promoted_placement = self.reg.promoted;
-        if matches!(
-            &self.config.hosts[part as usize],
-            Spec::Js(HostRunner::NodeTest, _)
-        ) {
-            w.slot = Some(1);
-        }
+        w.slot = slot;
+        w.alone = matches!(self.config.hosts[part as usize], Spec::Container(..));
         let group = inventory.owner(id);
         let g = &self.config.facts.groups()[group];
         if g.index.is_some() || g.name != "tests" {

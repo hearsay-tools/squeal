@@ -13,6 +13,9 @@ pub enum Cancel {
 pub enum End {
     Completed,
     Cancelled,
+    /// As cancelled: the remote machine did not run the other files, and
+    /// this one runs them when their lane has room here.
+    Returned,
     TimedOut,
     Lost,
     /// Admission or submission failed before the host began running.
@@ -35,10 +38,15 @@ impl Scheduler {
     }
 
     /// Progress only. The final report, not this event, settles a file.
-    pub fn file_ended(&mut self, run: RunId, id: FileId) -> bool {
-        self.flights
-            .get_mut(&run)
-            .is_some_and(|f| f.selected.contains_key(&id) && f.ended.insert(id))
+    pub fn file_ended(&mut self, now: u64, run: RunId, id: FileId) -> bool {
+        let Some(f) = self.flights.get_mut(&run) else {
+            return false;
+        };
+        let ended = f.selected.contains_key(&id) && f.ended.insert(id);
+        if ended {
+            f.progress = now;
+        }
+        ended
     }
 
     pub(super) fn cancellations(&mut self, now: u64, wake: &mut Wake) -> Option<Step> {
@@ -68,26 +76,6 @@ impl Scheduler {
         None
     }
 
-    /// For an owner that cannot `step` while this tier runs (032-354): the
-    /// backlog rules of `preempt`, for this one running backlog tier only.
-    /// Never starts a tier. A due deadline (the owner's timeout) and a hold
-    /// win, as in `cancellations`; it decides once, then the run is cut.
-    pub fn backlog_cancellation(&mut self, now: u64, run: RunId) -> Option<Cancel> {
-        let f = self.flights.get(&run)?;
-        if f.tier.kind != Kind::Backlog
-            || f.cancelled.is_some()
-            || f.tier.deadline.is_some_and(|d| d <= now)
-            || self.hold.is_some_and(|end| end > now)
-        {
-            return None;
-        }
-        let reason = self
-            .preempt(f, now, &mut Wake::default())
-            .filter(|r| matches!(r, Cancel::Backlog | Cancel::Superseded))?;
-        self.record_cancel(now, run, reason);
-        Some(reason)
-    }
-
     fn record_cancel(&mut self, now: u64, run: RunId, reason: Cancel) {
         let f = self.flights.get_mut(&run).unwrap();
         if f.tier.kind == Kind::Backlog && matches!(reason, Cancel::Backlog | Cancel::Superseded) {
@@ -111,14 +99,17 @@ impl Scheduler {
                 .get(id)
                 .is_none_or(|e| e.phase != Phase::Running(tier.id))
         };
-        if left.clone().all(replaced) {
+        // A named batch runs on: its edited member runs beside it.
+        if tier.kind != Kind::Batch && left.clone().all(replaced) {
             return Some(Cancel::Superseded);
         }
-        let edits = || {
-            self.pending()
-                .any(|e| e.ready_at <= now && e.work.lane == tier.lane && e.origin == Origin::Edit)
-        };
-        if tier.kind == Kind::Backlog && (left.clone().any(replaced) || edits()) {
+        // Only work that could follow makes a run give way: what this lane's
+        // fast tiers may start, or an asked group.
+        let due = || self.due(now).filter(|e| e.work.lane == tier.lane);
+        let edits = || due().any(|e| e.origin == Origin::Edit);
+        if tier.kind == Kind::Backlog
+            && (left.clone().any(replaced) || edits() || self.makes_room(f, now))
+        {
             return Some(Cancel::Backlog);
         }
         if tier.kind == Kind::Turn {
@@ -131,11 +122,9 @@ impl Scheduler {
             }
             rank = rank.min(e.batch.unwrap_or(u64::MAX));
         }
-        let waiting = self.pending().any(|e| {
-            e.ready_at <= now
-                && e.work.lane == tier.lane
-                && (e.batch.is_some_and(|b| b < rank)
-                    || (tier.kind != Kind::Batch && e.origin == Origin::Edit && e.seq > f.seq))
+        let waiting = due().any(|e| {
+            e.batch.is_some_and(|b| b < rank)
+                || (tier.kind != Kind::Batch && e.origin == Origin::Edit && e.seq > f.seq)
         });
         if waiting {
             let end = tier.estimated_end;
@@ -214,7 +203,7 @@ impl Scheduler {
                     Phase::Queued
                 }
                 None if !timeout
-                    && (end == End::Cancelled
+                    && (matches!(end, End::Cancelled | End::Returned)
                         || (end == End::Completed && f.cancelled.is_some())) =>
                 {
                     Phase::Queued
@@ -223,8 +212,10 @@ impl Scheduler {
             };
             if entry.phase != Phase::Queued {
                 entry.batch = None;
-            } else if f.cancelled == Some(Cancel::Yield) {
-                entry.cut = true;
+            } else {
+                entry.lost_starts = entry.lost_starts.saturating_add(1);
+                entry.cut |= f.cancelled == Some(Cancel::Yield);
+                entry.work.here |= end == End::Returned;
             }
         }
         true

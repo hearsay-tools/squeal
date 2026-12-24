@@ -258,3 +258,68 @@ fn an_explicit_pool_failure_runs_on_clone_accounting_and_says_so() {
     assert!(a.handoff().host_failed());
     assert_eq!(ex.stats().failures, 1);
 }
+
+/// `run --all`: a requested slow file asks the pool for nothing, so it must
+/// not start first while the fast file's first answer is on its way.
+#[test]
+fn an_ask_without_an_answer_yet_holds_the_slow_files_behind_it() {
+    let (capacity, mut ex) = hosted(4);
+    let mut a = capacity.register().unwrap();
+    let mut s = Scheduler::new(Policy::new(2, 20, None));
+    s.configure_group(1, Group::slow(Moment::Manual, 1));
+    let slow = Work {
+        group: Some(1),
+        ..work(2)
+    };
+    s.enqueue(0, work(1), Origin::Backlog);
+    s.enqueue(0, slow, Origin::Backlog);
+    assert!(s.request(work(1).id, "key-1") && s.request(work(2).id, "key-2"));
+    let mut turn = a.turn(0);
+    assert!(matches!(s.step(0, |q| turn.offer(q)), Step::Idle(_)));
+    turn.finish(None);
+    let (root, generation, _, _) = demand(&mut ex, 1);
+    assert_eq!(ex.staged(2, root, generation, 70, 1), Reply::Installed);
+    let mut turn = a.turn(25);
+    let Step::Start(t) = s.step(25, |q| turn.offer(q)) else {
+        panic!()
+    };
+    assert_eq!(t.files, [work(1).id]);
+    turn.finish(Some(&t));
+}
+
+/// Two runners' lanes share the one ask of a clone. After a refusal of the
+/// first, the second is unanswered for as long as the pool is busy, and that
+/// must not hold a requested slow file, which needs no slot.
+#[test]
+fn a_refused_lane_does_not_hold_the_requested_slow_file() {
+    let (capacity, mut ex) = hosted(4);
+    let mut a = capacity.register().unwrap();
+    let mut s = Scheduler::new(Policy::new(2, 20, None));
+    s.configure_group(1, Group::slow(Moment::Manual, 1));
+    let slow = Work {
+        group: Some(1),
+        ..work(3)
+    };
+    s.enqueue(0, work(1), Origin::Backlog);
+    for id in [2, 4] {
+        let mut other = work(id);
+        (other.lane, other.part) = (Lane(2), 2);
+        s.enqueue(0, other, Origin::Backlog);
+    }
+    s.enqueue(0, slow.clone(), Origin::Backlog);
+    // As `run --all`: background files nobody asked for would not ask first.
+    for id in 1..5 {
+        assert!(s.request(work(id).id, &format!("key-{id}")));
+    }
+    let mut turn = a.turn(0);
+    assert!(matches!(s.step(0, |q| turn.offer(q)), Step::Idle(_)));
+    turn.finish(None);
+    let (root, generation, _, _) = demand(&mut ex, 1);
+    ex.refused(2, root, generation, Answer::Busy);
+    let mut turn = a.turn(25);
+    let Step::Start(t) = s.step(25, |q| turn.offer(q)) else {
+        panic!("the slow file waits behind a refused lane")
+    };
+    assert_eq!((t.kind, t.files.as_slice()), (Kind::Slow, &[slow.id][..]));
+    turn.finish(Some(&t));
+}

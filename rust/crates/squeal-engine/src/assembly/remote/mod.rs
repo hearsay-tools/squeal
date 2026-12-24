@@ -144,6 +144,9 @@ impl WorktreeEngine {
         self.remote.initial = true;
         let (handle, eager) = create_daemon_remote_deferred(options).map_err(io::Error::other)?;
         self.remote.handle = handle.map(Arc::new);
+        if eager {
+            self.note_began();
+        }
         if let Some(handle) = &self.remote.handle {
             for (id, spec) in self.config.hosts.iter().enumerate() {
                 if (matches!(spec, Spec::Js(..))
@@ -255,7 +258,10 @@ impl WorktreeEngine {
         if !self.remote.resume.load(Ordering::Acquire) && self.remote.owed.is_empty() {
             return Ok(());
         }
-        if !self.control().ready || self.flight.is_some() {
+        // Not with an ended run, whose files `remember` has not seen. With
+        // slots there may be no moment without any run.
+        let c = self.control();
+        if !c.ready || c.settling {
             return Ok(());
         }
         if self.remote.resume.swap(false, Ordering::AcqRel) {

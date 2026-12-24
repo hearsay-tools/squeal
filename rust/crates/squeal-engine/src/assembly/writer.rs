@@ -6,7 +6,7 @@ pub(super) struct PendingPass {
     pass: Pass,
     impact: Option<Impact>,
     lost: bool,
-    /// Only listings that a run read were looked at, for the first time.
+    /// Some listings were looked at for the first time, and nothing else.
     first: bool,
     preserve_index: bool,
     pub(super) environment_confirmed: bool,
@@ -148,7 +148,7 @@ impl WorktreeEngine {
             .map(|(_, f)| f)
     }
     pub fn learned(&self) -> Option<&Value> {
-        self.flight.as_ref()?.learned.as_ref()
+        self.flights.first()?.learned.as_ref()
     }
     /// Only for independently verified inherited history of this root, before
     /// the first step. Like own restart seeds, these still need a fresh key.
@@ -304,11 +304,14 @@ impl WorktreeEngine {
         let pass =
             self.listing
                 .stage_attached(&mut self.ledger, &mut self.watch, batch, self.now, at)?;
-        let impact = self.inventory.index.as_ref().map_or_else(
-            || Ok(self.first_edit(&pass)),
-            |i| i.impact(&self.ledger, &pass).map(Some),
-        );
-        let impact = match impact {
+        let impact = match &self.inventory.index {
+            Some(i) => i.impact(&self.ledger, &pass).map(Some),
+            None => {
+                let look = !pass.moved().is_empty() && self.first_look(&pass).unwrap_or(false);
+                Ok(self.first_edit(&pass, look))
+            }
+        };
+        let mut impact = match impact {
             // Do not lose the byte-named revision or keep a partially invalidated
             // JS graph. A whole-host barrier subsumes every individual reader.
             Err(e)
@@ -320,10 +323,24 @@ impl WorktreeEngine {
             }
             other => other?,
         };
+        // A runner expands a glob when it transforms the module and never again
+        // by itself. For an added file it looks at every glob. Another entry,
+        // such as an ignored file, is no file edit, so name the modules.
+        let added = |c: &crate::revision::Change| c.old_hash.is_none();
+        if let Some(impact) = &mut impact
+            && !pass.revision().changes().iter().any(added)
+        {
+            let modules = self.keying.globbing(&self.ledger, pass.moved())?;
+            let edited = modules.into_iter().map(|path| InvalidatedPath {
+                path,
+                kind: squeal_wire::runner::Change::Change,
+            });
+            impact.invalidations.extend(edited);
+        }
         // The list and the walks of this scan hold: it goes on to its keys.
         let first = self.state == State::Key
             && pass.first_seen()
-            && self.keying.awaits_reads(&self.ledger)
+            && self.keying.awaits_own_look(&self.ledger)
             && impact
                 .as_ref()
                 .is_some_and(|i| !i.patches && i.invalidations.is_empty());
@@ -339,10 +356,12 @@ impl WorktreeEngine {
         })
     }
     /// An edit during the first listing: no key names a reader yet, but the
-    /// hosts can be told. Anything else than new bytes starts them again.
-    fn first_edit(&self, pass: &Pass) -> Option<Impact> {
+    /// hosts can be told. Anything else than new bytes starts them again, but
+    /// not the first look at a directory.
+    fn first_edit(&self, pass: &Pass, look: bool) -> Option<Impact> {
         let rev = pass.revision();
-        if !pass.moved().is_empty() || !rev.touched().is_empty() || rev.changes().is_empty() {
+        let moved = !pass.moved().is_empty();
+        if moved != look || !rev.touched().is_empty() || !look && rev.changes().is_empty() {
             return None;
         }
         let invalidations = rev
@@ -401,7 +420,7 @@ impl WorktreeEngine {
             self.remote.listing = None;
         }
         if self.held() {
-            for f in self.flight.iter_mut().chain(&mut self.sibling) {
+            for f in self.flights.iter_mut() {
                 f.bar_all = true;
             }
             self.state = State::Dirty;
@@ -413,7 +432,7 @@ impl WorktreeEngine {
                     self.affected.insert(id);
                 }
             }
-            for f in self.flight.iter_mut().chain(&mut self.sibling) {
+            for f in self.flights.iter_mut() {
                 // Publication clears affected. Keep this tier's impacts even if a
                 // revert restores the selected key and the run was never cancelled.
                 f.barred

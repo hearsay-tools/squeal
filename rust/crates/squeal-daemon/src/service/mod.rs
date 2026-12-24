@@ -4,6 +4,9 @@ pub use hooks::{History, HistoryAccess, HistoryRequest};
 mod inputs;
 mod intake;
 mod output;
+mod pool;
+#[cfg(feature = "dev-harness")]
+pub use pool::broken;
 pub(crate) mod preflight;
 pub(crate) mod private;
 mod registry;
@@ -17,9 +20,8 @@ use crate::{
     socket::{Handler, Lifecycle, Refusal, Reply, Request, Server, native::Operation},
     writer::{Writer, Writers},
 };
-use registry::{ROOTS, Registry};
+use registry::Registry;
 use squeal_json::{Value, object};
-use squeal_scheduler::capacity::Capacity;
 use squeal_store::StoreKind;
 use std::{
     fs, io,
@@ -31,14 +33,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-
-fn default_host_slots() -> usize {
-    thread::available_parallelism()
-        .map(usize::from)
-        .unwrap_or(2)
-        .saturating_sub(1)
-        .max(1)
-}
 
 const CONSUMER_EXPIRY: Duration = Duration::from_secs(3);
 const QUIET_AFTER: Duration = Duration::from_secs(120);
@@ -53,8 +47,7 @@ struct Service {
     owners: Owners,
     lifecycle: crate::lifecycle::Owner,
     origin: i64,
-    slots: usize,
-    capacity: Capacity,
+    shared: pool::Shared,
     writers: [Writer; 3],
     controls: allocator::Controls,
     purges: AtomicI64,
@@ -69,14 +62,13 @@ impl Service {
         controls: allocator::Controls,
         quiet_after: Duration,
     ) -> io::Result<Self> {
-        let slots = default_host_slots();
-        let capacity = Capacity::new(slots.try_into().unwrap(), ROOTS.try_into().unwrap());
         let main = writers.writer(StoreKind::Main);
         let origin = hooks::now().map_err(|_| io::Error::other("service clock"))?;
-        let owners = Owners::new(
+        let (shared, host) = pool::Shared::open(scratch, &temp, &main)?;
+        let owners = Owners::hosted(
             scratch.clone(),
             main.clone(),
-            capacity.clone(),
+            host,
             temp.clone(),
             quiet_after,
         )?;
@@ -89,8 +81,7 @@ impl Service {
             owners,
             origin,
             lifecycle: crate::lifecycle::Owner::new(scratch, writers, crate::context::forget),
-            slots,
-            capacity,
+            shared,
             writers: [
                 main,
                 writers.writer(StoreKind::Code),
@@ -107,7 +98,6 @@ impl Service {
         object! {"main"=>main,"code"=>code,"lint"=>lint}
     }
     fn stats(&self) -> Value {
-        let used = self.capacity.usage();
         let c = self.controls;
         // Rows and pending intents from one registry snapshot (032-369).
         let ((roots, failures, cleanup), intents) = {
@@ -119,7 +109,7 @@ impl Service {
             "allocator"=>object!{"dirtyDecayMs"=>c.dirty_decay_ms as i64,"backgroundThread"=>c.background_thread,
                 "purges"=>self.purges.load(Relaxed),"purgeFailures"=>self.purge_failures.load(Relaxed)},
             "writers"=>self.writer_stats(),
-            "capacity"=>object!{"limit"=>self.slots as i64,"local"=>used.local as i64,"reserved"=>used.reserved as i64,"unleased"=>used.unleased as i64},
+            "capacity"=>self.shared.stats(),
             "roots"=>roots,"ownerFailures"=>failures,"cleanupFailures"=>cleanup.total(),
             "cleanupFailureDetails"=>cleanup.details(),"intents"=>intents,
         }
@@ -484,6 +474,7 @@ fn serve_layout(
             service.tick(Instant::now());
         }
     }
+    let pool = service.shared.close();
     let closed = writers.close();
     let _ = desk
         .1
@@ -492,7 +483,7 @@ fn serve_layout(
     if service.registry.lock().unwrap().failed {
         return Err(io::Error::other("quarantined registration"));
     }
-    socket.and(closed)?;
+    socket.and(closed).and(pool)?;
     fs::remove_dir(&service.temp)
 }
 

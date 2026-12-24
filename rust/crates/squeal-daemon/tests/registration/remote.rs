@@ -183,7 +183,13 @@ fn held_vitest_repo() -> Repo {
             r#"import {writeFileSync} from 'node:fs';
 export default function setup(project) {
     project.provide('host', String(process.pid));
-    project.vitest.onCancel(reason => writeFileSync(`../cancel-${process.pid}`, reason));
+    // Not `onCancel`: Vitest drops its listeners after the instance's first
+    // run, and the edit is a later run of the worktree's own session.
+    const cancel = project.vitest.cancelCurrentRun;
+    project.vitest.cancelCurrentRun = function (reason) {
+        writeFileSync(`../cancel-${process.pid}`, reason);
+        return cancel.call(this, reason);
+    };
 }"#,
         )
         .unwrap();

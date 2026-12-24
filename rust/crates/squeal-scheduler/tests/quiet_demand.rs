@@ -94,7 +94,7 @@ fn the_short_wait_after_a_cancel_states_nothing() {
     }
     let tier = start(&mut s, 0);
     s.enqueue(1, work(9), Origin::Edit);
-    assert_eq!(s.backlog_cancellation(1, tier.id), Some(Cancel::Backlog));
+    assert_eq!(s.step(1, |_| None), Step::Cancel(tier.id, Cancel::Backlog));
     assert!(s.finish(tier.id, End::Cancelled, []));
     let edit = start(&mut s, 2);
     complete(&mut s, &edit);

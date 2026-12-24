@@ -282,6 +282,8 @@ mod backoff;
 mod discovery;
 #[path = "routing/edit_cut.rs"]
 mod edit_cut;
+#[path = "routing/lanes.rs"]
+mod lanes;
 #[path = "routing/listings.rs"]
 mod listings;
 #[path = "routing/proof.rs"]

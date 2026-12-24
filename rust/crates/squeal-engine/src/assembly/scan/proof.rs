@@ -4,7 +4,7 @@ impl WorktreeEngine {
     /// just that producer before the final key comparison. Run this ahead of
     /// the disk fence, so a change during the probe cannot evade that fence.
     pub(in crate::assembly) fn producer_ready(&mut self) -> io::Result<bool> {
-        let f = self.flight.as_ref().unwrap();
+        let f = self.flights.first().unwrap();
         if f.bar_all {
             return Ok(true);
         }

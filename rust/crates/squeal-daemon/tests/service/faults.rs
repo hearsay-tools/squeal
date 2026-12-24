@@ -42,7 +42,13 @@ impl Fixture {
             Duration::from_secs(3),
         )
         .unwrap();
-        let settings = crate::test_settings::settings(&root);
+        let mut settings = crate::test_settings::settings(&root);
+        // A live layout has no pool directory of its own.
+        if scratch.is_live() {
+            let run = root.parent().unwrap().join("run");
+            fs::create_dir(&run).unwrap();
+            settings.env.insert("XDG_RUNTIME_DIR".into(), run.into());
+        }
         Self {
             service,
             settings,

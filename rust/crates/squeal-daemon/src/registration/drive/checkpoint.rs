@@ -132,7 +132,7 @@ impl Active {
         if !self.dirty
             || !c.ready
             || c.quiet
-            || (c.running && !c.executing)
+            || c.settling
             || e.tentative_inventory()
             || view.omitted() != Some(0)
         {

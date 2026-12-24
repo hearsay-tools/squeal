@@ -62,7 +62,7 @@ fn run_with_turn(
     let harness = step.entry().harness;
     let retry = loop {
         let mode = mode(ctx, &owner)?;
-        let next = observe(ctx, harness, step.prepare(), mode, Plan::Facts, |s| {
+        let read = |s: hook_read::Step<'_>, _| {
             history::check_policy(&s, step.entry().policy_digest)?;
             decide(
                 s,
@@ -72,7 +72,16 @@ fn run_with_turn(
                 step.clean_head().flatten(),
                 mode,
             )
-        })?;
+        };
+        let p = step.prepare();
+        let next = match ctx.project_or(harness, p, mode, Plan::Facts, Miss::news, read) {
+            Ok(next) => next,
+            // The engine went on during the read, as when its next run starts.
+            // `decide` kept nothing of it: the same wait polls again.
+            Err(miss) if miss.moved => break 1,
+            Err(miss) => return Err(miss.refusal),
+        };
+        ctx.presence()?;
         match next {
             Next::RecheckAbsence if handoff(ctx)?.is_some() => break 1,
             Next::Silent(_) | Next::RecheckAbsence => {

@@ -102,8 +102,8 @@ impl Step<'_> {
     pub fn recheck(&self) -> io::Result<()> {
         match self.movement()? {
             None => Ok(()),
-            Some(Movement::Inspection) => Err(io::Error::other("inspection changed")),
-            Some(Movement::Main) => Err(io::Error::other("main evidence changed")),
+            Some(Movement::Inspection) => Err(io::Error::other(Moved("inspection changed"))),
+            Some(Movement::Main) => Err(io::Error::other(Moved("main evidence changed"))),
         }
     }
 
@@ -117,7 +117,7 @@ impl Step<'_> {
     pub(crate) fn before_news(&self) -> io::Result<()> {
         match self.compare(false)? {
             None => Ok(()),
-            Some(_) => Err(io::Error::other("Stop precheck changed")),
+            Some(_) => Err(io::Error::other(Moved("Stop precheck changed"))),
         }
     }
 

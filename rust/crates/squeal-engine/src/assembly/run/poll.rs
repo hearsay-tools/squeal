@@ -6,10 +6,11 @@ impl WorktreeEngine {
         event: &mut impl FnMut(squeal_wire::Event),
     ) -> io::Result<bool> {
         let mut ended = false;
+        let mut lost = None;
+        let several = self.flights.len() > 1;
         for f in self
-            .flight
+            .flights
             .iter_mut()
-            .chain(&mut self.sibling)
             .filter(|f| f.active() && f.unsent.is_none())
         {
             if f.environment.is_none() && f.recheck.is_none() {
@@ -26,7 +27,7 @@ impl WorktreeEngine {
                             && let Some(file) = TestFileRef::from_json(test_file)
                             && let Some(id) = inventory.id(ledger, &file)
                         {
-                            scheduler.file_ended(tier, id);
+                            scheduler.file_ended(self.now, tier, id);
                         }
                         if !matches!(&ev, squeal_wire::Event::Coverage(w) if w["runId"] != run.as_str()) {
                             event(ev)
@@ -67,18 +68,26 @@ impl WorktreeEngine {
                         self.outcomes.proven_placement(f.sequence, &f.machines);
                     }
                     Ok(true) => (),
-                    Err(e) if f.owned.is_some() => {
+                    // A guest's lane goes on after a run that failed there.
+                    Err(e)
+                        if f.owned.is_some()
+                            || several && f.routed && self.hosts[f.part].healthy() =>
+                    {
                         self.last_loss = Some(format!("{}: {e}", f.run));
                         f.lost(&self.hosts);
                     }
-                    Err(e) => return Err(e),
+                    Err(e) => {
+                        lost = Some((f.part, e));
+                        break;
+                    }
                 }
             }
             // A proof RPC is still part of the producing session. Do not
             // route a private pass failure through global host loss.
             if let Err(e) = f.poll_proof(&mut self.hosts, self.reg.call_timeout) {
                 if f.owned.is_none() {
-                    return Err(io::Error::other(e));
+                    lost = Some((f.part, io::Error::other(e)));
+                    break;
                 }
                 self.last_loss = Some(format!("{}: {e}", f.run));
                 // No observed_env: finish withholds the completed files and
@@ -92,12 +101,17 @@ impl WorktreeEngine {
             }
             ended = true;
         }
+        if let Some((part, e)) = lost
+            && !self.lose_part(part, &e.to_string())
+        {
+            return Err(e);
+        }
         // Only a terminal flight can own a staged write. Never rotate one
         // out when the other worker answers during discovery or writer retry.
-        if self.flight.as_ref().is_some_and(Flight::active)
-            && self.sibling.as_ref().is_some_and(|f| !f.active())
+        if self.flights.first().is_some_and(Flight::active)
+            && let Some(n) = self.flights.iter().position(|f| !f.active())
         {
-            std::mem::swap(&mut self.flight, &mut self.sibling);
+            self.flights[..=n].rotate_right(1);
         }
         Ok(ended)
     }

@@ -39,8 +39,8 @@ There is no store connection, socket, shared capacity manager or runtime here.
   alone. Runner polls are at most 5 ms apart in the absence of other work.
 * `step_with(now, epoch_ms, offer, event)` uses the scheduler's `Ask` and
   `Option<Grant>` instead of unlimited local offers. These are synchronous
-  capacity observations, **not leases**. `active_tier()` gives the admitted
-  tier including allocation through result ack. There is no cross-worktree
+  capacity observations, **not leases**. `active_tiers()` gives every admitted
+  tier including allocation through its own result ack. There is no cross-worktree
   reservation protocol. `event` consumes `squeal_wire::Event` immediately,
   including the hook before sending `forced`. Do not block or retain a growing
   event history. Only a terminal report can prove results. `step` discards
@@ -147,7 +147,7 @@ There is no store connection, socket, shared capacity manager or runtime here.
   not cached. A quiet eligibility probe supplies a synthetic local offer and
   immediately rolls back a start with `NotStarted`. Scheduler ids may skip.
   No external offer, host run or reservation for this probe. Only account
-  `active_tier()` after a step, through result acknowledgement.
+  `active_tiers()` after a step, through each one's result acknowledgement.
 
 Tier estimates use the greater of whole-file time and summed case times,
 rounded up once. No measured duration means unknown, not a measured zero.
@@ -303,6 +303,47 @@ is available. `tests/assembly/ignored_seed.rs` exercises the in-memory writer
 boundary, not durable recovery. It compares a stopped recreation to a live one
 at the same key and revision, and replays unchanged absence without dispatch.
 
+## Several tiers at once (032-551)
+
+`flights` holds every open run in order of start; there is no special first
+one. What may be open is the scheduler's rule (its NOTES, "Lanes and slots").
+All parts of one runner are one lane (`Spec::lane`), as in the stable.
+
+- **Ending.** Each run ends, is verified against the inventory it ran on and
+  is written on its own, one result token at a time. The others go on.
+  `Control.settling` says that a run has ended and waits for its proof or its
+  write; `running && !executing` no longer does, since another may execute.
+  A new growth of the inputs re-checks the ended ones only.
+- **Listing beside a run.** A JS session answers planning calls while it runs
+  tests, as the stable's gate does; only exclusive calls wait. A planning call
+  then gets the longer `call_budget`. It waits when the session must be
+  replaced (`restart`), while a local Vitest run is being cut, and when that
+  run is the only one of a single-host worktree and nothing was edited.
+- **Second instance.** One live JS session per part, except for local
+  Vitest: a tier beside a batch or a hung tier runs on a session of its own,
+  and a listing beside a batch or backlog tier gets a new one while the tier
+  keeps its old one (`owned`, `detached`).
+- **Containers.** A container host takes one run at a time, and a listing
+  waits for that run (`Work.alone`). This is a named limit.
+- **Loss.** A lost host (`lose_part`) settles the runs of its own part. The
+  engine starts again only when it cannot tell whose fault it was. A lane
+  that is away (`NotPlanned`) loses the runs that had ended there; open runs
+  on other lanes go on, and a listing is asked for again after the backoff.
+- **Routed lanes.** Planning calls queue on the lane's worker thread and each
+  run has a thread of its own, so a listing, an edit and several slots overlap
+  on one connection. Evidence and staged entitlements are kept by run id.
+- **Back from the remote machine.** What the lane would run here of a tier
+  that the planner counts as remote is `returned` in its report instead (lost
+  machine, refused or ignored input, not a Git repository). The run ends as
+  `Cancelled`: results it has count, the returned files are queued again
+  (`End::Returned`) and start here by the planner's local rules. Without a
+  capacity pool (tests only) they run at once.
+- **Cancel, withdrawal, stop.** Each run has its own cancel and its own
+  reason. `cancel()` cuts all of them. An edit cuts only the runs whose tier
+  the planner supersedes.
+- **Capacity.** Every tier has its own charge from start to ack
+  (`squeal-scheduler/src/capacity/NOTES.md`). An edit tier is unleased.
+
 ## Scope and evidence
 
 Discovery asks each host for inventory, environments and closures. A local JS
@@ -310,10 +351,12 @@ session or a routed lane keeps the walks an edit did not touch, also over a
 pause or a second question. When a run ends, the lane is asked for its files
 and environment, and only for the walks of the files that ran (032-525,
 032-550). During a pause the walks are packed: every name once, a walk as
-numbers (`scan/packed.rs`). The engine rechecks
-discovery with a full pass, registers extra inputs and waits for their
+numbers (`scan/packed.rs`), without the ones that have a glob (032-559). The
+engine rechecks discovery with a full pass, registers extra inputs and waits
+for their
 observation. At completion it also learns new reads, rekeys, compares again
-after any inventory writer wait and lets outcomes check disk stability. One active tier per registration. No parallel planner lanes,
+after any inventory writer wait and lets outcomes check disk stability.
+Several tiers can be open ("Several tiers at once"). No
 shared lookup, persisted waits, normal-priority group special cases, width
 negotiation from Vitest, focused suites, global setup synthesis or delivery.
 Background and promoted placements are distinct. Remote dispatch is refused,
@@ -339,7 +382,8 @@ SQUEAL_NODE="$N22" SQUEAL_PEER_NODE="$N26" ~/.cargo/bin/cargo test --locked -j 2
 Use D `registration/NOTES.md` for freshness, limits and store comparison.
 `engine.status_view()` samples control once. Check file/host caps before
 `view.file_details()`. Rows borrow the same currentness calculation as status,
-plus the verified key flag, closure digests, unmade count and active tier.
+plus the verified key flag, closure digests, unmade count and the tier of
+the file's own run.
 Discovery records a u32 policy owner slot in the inventory. Both the planner
 and daemon use it. Ownership is unavailable while not ready, including reload.
 `view.policy()` shares the immutable settled `LoadedPolicy`. `view.omitted()`
@@ -356,5 +400,5 @@ unknown misses before `Scheduler::request(id, key)`. No file promotion. The
 existing JS group planner uses `Kind::Slow` with explicit requests charged
 as unleased. Requests may be superseded by a rekey. `engine.nudge_pending()`
 invalidates only the cached planner sleep. The next step still observes idle,
-hold, load, ordering and policy moments. No change to one-tier scheduling,
+hold, load, ordering and policy moments. No change to
 normal-priority special cases, unsupported runners or the service idle policy.

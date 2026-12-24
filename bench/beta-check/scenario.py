@@ -1,5 +1,6 @@
 """Edits, the automatic result, its delivery and the checks on both."""
 from observe import *
+STARTED = int(time.time() * 1000)
 
 def measure(tag, w, mark, saved_at, index):
     """Recorded, never judged: how long each batch hook took, and what the daemon was doing meanwhile."""
@@ -166,6 +167,8 @@ def scenario(tag, w, broken, stable=False, handoff=None, limit=900, batches=1):
     return since
 
 def cli_reference(tag, w):
+    if opt.store:       # its old runs came with the store, and the catch-up may reach it hours later: the fresh clone covers it
+        return
     with step(f'{tag} cli-references.test.ts has a saved current result') as note:
         runs = selected(w).get(('server', CLI_REF), []); key, pending = key_of(w, 'server', CLI_REF); mine, older = saved(w, 'server', CLI_REF)
         valid = store("select k.validity,k.outcome,count(*) from known_states k join checks c on c.id=k.check_id where k.worktree_id=? and c.test_path=? group by 1,2", ids[w], CLI_REF)
@@ -173,6 +176,10 @@ def cli_reference(tag, w):
         check(runs, 'no run selected it'); check(mine, 'selected but no result saved')
         check(set(mine) <= {'pass', 'skip'} and any(v == 'current' for v, _, _ in valid), 'the saved result is not a current pass')
 def no_unsaved(tag, w, since=0, required=True):
+    since = max(since, STARTED if opt.store else 0)     # not the runs that came with the store
     with step(f'{tag} every file a run selected has a saved result', required):
-        bad = unsaved(w, since)
+        # The tests an edit reaches indirectly run after 120 s without an edit. Their old pass is shown as stale until then.
+        end = now() + 200; bad = unsaved(w, since)
+        while any("'stale'" in x or 'pending None' not in x for x in bad) and now() < end:
+            sleep(15); bad = unsaved(w, since)
         check(not bad, f'{len(bad)} without a result: ' + ', '.join(x.split(' key ')[0] for x in bad))

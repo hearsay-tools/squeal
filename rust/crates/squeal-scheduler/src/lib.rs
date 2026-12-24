@@ -1,6 +1,7 @@
 //! One worktree's scheduler. All times are caller-supplied monotonic milliseconds.
 //! Drive `Scheduler::step` until idle. Never release a lane on a cancel request.
 
+mod asked;
 pub mod capacity;
 mod groups;
 pub use groups::{Group, Moment};
@@ -68,15 +69,24 @@ pub struct Work {
     pub placement: Placement,
     /// A named batch follows edit routing, independently of the background route.
     pub promoted_placement: Placement,
-    /// Runner part (parts in the same lane execute serially).
+    /// Runner part. One tier holds files of one part, since one host runs it.
     pub part: u32,
     pub min_workers: usize,
     pub max_workers: usize,
     /// Some(n) for a non-cancelling runner with up to n light files per backlog slot.
     pub slot: Option<usize>,
+    /// Its part's host takes one run at a time, whatever its lane allows.
+    pub alone: bool,
+    /// Set by the scheduler until its key changes: it came back from the
+    /// remote machine, which can refuse it again, so it runs here.
+    pub here: bool,
 }
 
 impl Work {
+    /// Its background run goes to a remote machine.
+    fn remote(&self) -> bool {
+        matches!(self.placement, Placement::Remote(_))
+    }
     pub fn new(id: FileId, key: String, revision: u64, lane: Lane) -> Self {
         Self {
             id,
@@ -93,6 +103,8 @@ impl Work {
             min_workers: 1,
             max_workers: usize::MAX,
             slot: None,
+            alone: false,
+            here: false,
         }
     }
 
@@ -138,6 +150,8 @@ pub struct PoolAsk {
     pub lane: capacity::host::Lane,
     /// An explicit group request: it runs without a grant instead of waiting.
     pub explicit: bool,
+    /// The group whose own lane asks, for the wait's name in status.
+    pub group: Option<u32>,
 }
 
 impl PoolAsk {
@@ -151,6 +165,7 @@ impl PoolAsk {
             kind,
             lane: capacity::host::Lane::Fast,
             explicit: false,
+            group: None,
         }
     }
 }
@@ -245,6 +260,8 @@ struct Entry {
     batch: Option<u64>,
     cut: bool,
     requested: bool,
+    /// Starts since it was asked for that left it queued, without a result.
+    lost_starts: u8,
     commit_asked: bool,
     ready_at: u64,
 }
@@ -252,6 +269,8 @@ struct Entry {
 struct Flight {
     tier: Tier,
     beside: bool,
+    /// When it started or last ended a file.
+    progress: u64,
     slot: bool,
     seq: u64,
     cancelled: Option<Cancel>,
@@ -314,6 +333,15 @@ impl Scheduler {
 
     fn pending(&self) -> impl Iterator<Item = &Entry> {
         self.files.values().filter(|e| e.phase == Phase::Queued)
+    }
+
+    /// What a fast tier may start by itself now. A group's files enter as
+    /// edits too, but wait for their group: only `slow` starts them. The start
+    /// rule and what cancels or cuts a run read the same list, or a run is
+    /// cut for files that cannot follow it, again at each start (032-574).
+    fn due(&self, now: u64) -> impl Iterator<Item = &Entry> {
+        self.pending()
+            .filter(move |e| e.work.group.is_none() && e.ready_at <= now)
     }
 
     pub fn running(&self) -> impl Iterator<Item = &Tier> {

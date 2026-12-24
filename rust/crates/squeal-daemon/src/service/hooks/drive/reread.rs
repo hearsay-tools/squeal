@@ -1,6 +1,8 @@
-//! 032-521: one registration read refused because its evidence moved.
-//! Nothing was offered, so a new read cannot repeat or replay a message.
+//! 032-521: one read refused because its evidence moved: a publication, or a
+//! run that started or ended. Nothing was offered or written, so a new read
+//! cannot repeat or replay a message.
 use super::*;
+use crate::service::unavailable;
 use std::time::Duration;
 
 const READS: u32 = 5;
@@ -23,6 +25,12 @@ impl From<Refusal> for Miss {
         }
     }
 }
+/// For a caller that reads once.
+impl From<Miss> for Refusal {
+    fn from(miss: Miss) -> Self {
+        miss.refusal
+    }
+}
 impl Miss {
     pub fn read(error: std::io::Error) -> Self {
         Self {
@@ -30,11 +38,31 @@ impl Miss {
             refusal: unavailable(error),
         }
     }
+    /// News does not wait for an edit that is not published yet: what a later
+    /// read finds recorded can be older than that edit.
+    pub fn news(error: std::io::Error) -> Self {
+        Self {
+            moved: hook_read::published(&error),
+            refusal: unavailable(error),
+        }
+    }
+}
+
+/// Waits before read `reads + 1`, or returns the refusal of the last one,
+/// which started at `began`.
+pub(super) fn again(ctx: &Live<'_>, miss: Miss, reads: u32, began: Instant) -> Result<()> {
+    let left = ctx.deadline.saturating_duration_since(Instant::now());
+    let pause = (miss.moved)
+        .then(|| pause(reads, began.elapsed(), left))
+        .flatten()
+        .ok_or(miss.refusal)?;
+    std::thread::sleep(pause);
+    ctx.recheck()
 }
 
 /// The pause before another read, None to keep the refusal. `reads` counts
 /// those made, `took` is the last one's time: the next must fit as well.
-pub(super) fn pause(reads: u32, took: Duration, left: Duration) -> Option<Duration> {
+fn pause(reads: u32, took: Duration, left: Duration) -> Option<Duration> {
     if reads >= READS {
         return None;
     }

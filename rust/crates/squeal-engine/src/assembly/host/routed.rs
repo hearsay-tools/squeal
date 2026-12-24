@@ -1,4 +1,6 @@
 //! Keep the blocking adapter (including planning and fallback) on its own worker.
+//! Planning calls queue there. Runs do not: each has a thread beside them, as
+//! in the stable, whose adapters and lanes take a listing call during a run.
 use super::*;
 use crate::assembly::remote::Remote;
 use squeal_remote::{
@@ -15,14 +17,18 @@ mod local;
 mod native;
 mod permit;
 mod width;
-use local::{DispatchEvidence, Local};
+use local::{DispatchEvidence, Dispatches, Local};
 pub(in crate::assembly) use native::{Native, PeerInstall};
 use permit::{ReturnPermit, Staged};
 use width::Widths;
 pub(in crate::assembly) use width::limits;
 
 type Pass = Arc<dyn Fn(&Remote, &str) -> io::Result<Host> + Send + Sync>;
-type Task = Box<dyn FnOnce(&Runner, Arc<AtomicBool>) + Send>;
+type Call = Box<dyn FnOnce(&Runner, Arc<AtomicBool>) + Send>;
+pub(super) enum Task {
+    Plan(Call),
+    Run(Call),
+}
 pub(in crate::assembly) struct Routed {
     pub runner: Arc<Runner>,
     // Close the channel before Worker::drop joins, including on an unwind.
@@ -33,7 +39,7 @@ pub(in crate::assembly) struct Routed {
     pub events: mpsc::Receiver<Event>,
     pub omitted: Arc<AtomicI64>,
     pub native: Option<Arc<Native>>,
-    evidence: Arc<Mutex<DispatchEvidence>>,
+    evidence: Arc<Dispatches>,
     inputs: Arc<Mutex<crate::assembly::remote::Inputs>>,
     env: Arc<WorktreeEnv>,
     pass: Option<Pass>,
@@ -54,7 +60,7 @@ impl Routed {
         let pid = Arc::new(AtomicI64::new(std::process::id().into()));
         let (send, events) = mpsc::channel();
         let omitted = Arc::<AtomicI64>::default();
-        let evidence = Arc::default();
+        let evidence = Arc::<Dispatches>::default();
         let widths = Widths::default();
         let local = Arc::new(Local {
             evidence: Arc::clone(&evidence),
@@ -115,9 +121,6 @@ impl Routed {
                     here.omitted.clone(),
                 )?;
                 pass.widths = here.widths.clone();
-                if id.starts_with("beside:") {
-                    pass.handoff = None; // Never displace the batch's permit.
-                }
                 Ok(Host::Routed(Box::new(pass)))
             });
             Some(pass)
@@ -132,7 +135,7 @@ impl Routed {
         remote: &Remote,
         spec: LaneSpec,
         pass: Option<Pass>,
-        evidence: Arc<Mutex<DispatchEvidence>>,
+        evidence: Arc<Dispatches>,
         pid: Arc<AtomicI64>,
         events: mpsc::Receiver<Event>,
         omitted: Arc<AtomicI64>,
@@ -143,14 +146,26 @@ impl Routed {
         let (tx, rx) = mpsc::channel::<Task>();
         let lane = runner.clone();
         let worker = Worker::start(move |_, stop| {
-            for call in rx {
-                if stop.load(Ordering::Acquire) {
-                    break;
+            let closed = std::thread::scope(|runs| {
+                for task in rx {
+                    if stop.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let (lane, stop) = (&lane, stop.clone());
+                    match task {
+                        Task::Run(call) if !owned => {
+                            runs.spawn(move || call(lane, stop));
+                        }
+                        Task::Run(call) | Task::Plan(call) => call(lane, stop),
+                    }
+                    if owned {
+                        return true; // The one run closed its adapter before replying.
+                    }
                 }
-                call(&lane, stop.clone());
-                if owned {
-                    return Ok(()); // The one run closed its adapter before replying.
-                }
+                false
+            });
+            if closed {
+                return Ok(());
             }
             lane.close().map_err(io::Error::other)
         })?;
@@ -177,11 +192,18 @@ impl Routed {
         &self,
         call: impl FnOnce(&Runner, Arc<AtomicBool>) -> io::Result<T> + Send + 'static,
     ) -> std::result::Result<mpsc::Receiver<io::Result<T>>, ClientError> {
+        self.send(Task::Plan, call)
+    }
+    fn send<T: Send + 'static>(
+        &self,
+        task: impl FnOnce(Call) -> Task,
+        call: impl FnOnce(&Runner, Arc<AtomicBool>) -> io::Result<T> + Send + 'static,
+    ) -> std::result::Result<mpsc::Receiver<io::Result<T>>, ClientError> {
         let (tx, rx) = mpsc::channel();
         self.tx
-            .send(Box::new(move |runner, stop| {
+            .send(task(Box::new(move |runner, stop| {
                 let _ = tx.send(call(runner, stop));
-            }))
+            })))
             .map_err(|_| ClientError::Closed)?;
         Ok(rx)
     }
@@ -208,11 +230,12 @@ impl Routed {
     pub(in crate::assembly) fn widths(&self) -> Option<Arc<Value>> {
         self.widths.table()
     }
-    pub(in crate::assembly) fn retire(&self) -> Option<Value> {
-        self.evidence.lock().unwrap().retire()
+    pub(in crate::assembly) fn retire(&self, run: &str) -> Option<Value> {
+        self.staged.take(Some(run)); // A run that never left keeps no claim.
+        self.evidence.end(run)?.lock().unwrap().retire()
     }
-    pub(in crate::assembly) fn handoff(&self) -> Option<bool> {
-        self.evidence.lock().unwrap().handoff()
+    pub(in crate::assembly) fn handoff(&self, run: &str) -> Option<bool> {
+        self.evidence.end(run)?.lock().unwrap().handoff()
     }
     pub(super) fn run(
         &self,
@@ -229,8 +252,7 @@ impl Routed {
                 return Err(ClientError::Invalid(e));
             }
         };
-        let evidence = self.evidence.clone();
-        *evidence.lock().unwrap() = DispatchEvidence::start();
+        let evidence = self.evidence.start(options["runId"].as_str().unwrap());
         let files = files.iter().map(TestFileRef::json).collect::<Vec<_>>();
         let logs = PathBuf::from(options["logDir"].as_str().unwrap());
         let mut run = RunRequest::new(options, logs);
@@ -245,7 +267,7 @@ impl Routed {
         let owned = self.owned;
         let inputs = self.inputs.clone();
         let env = self.env.clone();
-        let rx = self.submit(move |r, stop| {
+        let rx = self.send(Task::Run, move |r, stop| {
             run.shutdown = stop;
             let answer = if owned {
                 let id = run.options["lane"].as_str().unwrap_or("batch");

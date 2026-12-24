@@ -2,9 +2,9 @@
 //! takes the pool mutex briefly and never does I/O: the agent polls, drops
 //! the lock, does its file work, then replies.
 
-use super::super::{Admission, State};
+use super::super::{Admission, State, host::Gate};
 use super::{Answer, Limits, Notice, Prepared, Purpose, Reply, Root, Stage, Stats};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 /// The host agent's handle. Not cloneable: one agent per clone.
@@ -23,19 +23,15 @@ impl Exchange {
     pub fn poll(&mut self, now: u64) -> Vec<Notice> {
         let mut state = self.state.lock().unwrap();
         state.host_clock(now);
-        let running = |s: &State, o: u64| {
-            let slot = s.slots.get(&o).map_or(0, |u| u.unleased);
-            let beside = s.beside.get(&o).map_or(0, |(_, w)| *w);
-            slot.saturating_add(beside)
-        };
-        let unleased: Vec<(u64, usize)> = (state.slots.keys())
-            .map(|o| (*o, running(&state, *o)))
+        let without: Vec<(u64, usize)> = (state.slots.keys())
+            .map(|owner| (*owner, state.without_permits(*owner)))
             .collect();
         let Some(bridge) = state.bridge.as_mut() else {
             return Vec::new();
         };
         bridge.stats.polls += 1;
         bridge.dirty = false;
+        bridge.lost = None;
         let mut out = Vec::new();
         for (owner, r) in &mut bridge.roots {
             let root = Root(*owner);
@@ -79,11 +75,11 @@ impl Exchange {
                     ask: w.ask,
                 });
             }
-            let edits = unleased
+            let tiers = without
                 .iter()
                 .find(|(o, _)| o == owner)
                 .map_or(0, |(_, w)| *w);
-            let workers = edits.saturating_add(r.edits);
+            let workers = tiers.saturating_add(r.analysis);
             if !r.retired && workers != r.running_sent {
                 r.running_sent = workers;
                 out.push(Notice::Running { root, workers });
@@ -122,11 +118,10 @@ impl Exchange {
         let Some(bridge) = state.bridge.as_mut() else {
             return Reply::Stale;
         };
-        if bridge.install(root.0, generation, token, grant) {
-            Reply::Installed
-        } else {
-            Reply::Stale
+        if !bridge.install(root.0, generation, token, grant) {
+            return Reply::Stale;
         }
+        tell(state, root, generation)
     }
 
     /// The agent's look for `generation` took nothing. `Stale`: the demand
@@ -152,7 +147,17 @@ impl Exchange {
             r.failed = true;
             bridge.stats.failures += 1;
         }
-        Reply::Installed
+        tell(state, root, generation)
+    }
+
+    /// What the last look of `root` read, for a wait's status, and why its
+    /// pool cannot be used (`None`: it works). Call before the reply.
+    pub fn report(&mut self, root: Root, gate: Option<Gate>, trouble: Option<String>) {
+        let mut state = self.state.lock().unwrap();
+        if let Some(r) = (state.bridge.as_mut()).and_then(|b| b.roots.get_mut(&root.0)) {
+            r.gate = gate.or(r.gate);
+            r.trouble = trouble.map(Into::into);
+        }
     }
 
     /// The root's permanent widths. `false` for an unknown or retired root.
@@ -229,6 +234,16 @@ impl Exchange {
             .as_ref()
             .map_or_else(Stats::default, |b| b.stats)
     }
+}
+
+/// An answer is in place: let go of the lock, then wake who asked.
+fn tell(state: MutexGuard<'_, State>, root: Root, generation: u64) -> Reply {
+    let alarm = (state.bridge.as_ref()).and_then(|b| b.alarm(root.0, generation));
+    drop(state);
+    if let Some(alarm) = alarm {
+        alarm();
+    }
+    Reply::Installed
 }
 
 /// The submitter's side of the agent's thread (032-389): states a root's

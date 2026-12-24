@@ -18,7 +18,7 @@ fn turn(engine: &mut WorktreeEngine, owner: &mut Admission, now: u64) -> (Vec<La
         },
         |_| {},
     );
-    let decision = turn.finish(engine.active_tier());
+    let decision = turn.finish(engine.active_tiers());
     wake.unwrap();
     assert!(decision.unsatisfiable.is_none());
     assert!(
@@ -69,8 +69,11 @@ fn unrelated_growth_keeps_the_next_admission() {
     let mut waiting = pool.register().unwrap();
     turn(&mut a, &mut first, 1);
     assert_eq!(a.active_tier().unwrap().allocation, Allocation::Local(1));
+    // Both projects are node:test, so they are one lane and make one ask
+    // (032-551). The point stays: the same ask comes again after the growth,
+    // without a new discovery, and gets the slot.
     let denied = turn(&mut c, &mut waiting, 1);
-    assert_eq!(denied, (vec![Lane(0), Lane(1)], Some(26)));
+    assert_eq!(denied, (vec![Lane(0)], Some(26)));
 
     // The writer committed A's first report but A still owns the slot until ack.
     until(|| {
@@ -205,10 +208,12 @@ fn unrelated_growth_spares_cold_discovery() {
             Submit,
             Ack,
             Ask(Lane(0)),
-            Ask(Lane(1)),
             Ask(Lane(0)),
             Grant(Lane(0))
-        ]
+        ],
+        // The hosts are two, seen in Left and Right, and their lane is one
+        // (032-551). Growth between those two must not discard the first.
+        "one refused ask, then the granted one"
     );
     assert_eq!(cold(true), baseline);
 }

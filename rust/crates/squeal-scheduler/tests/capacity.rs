@@ -338,7 +338,7 @@ mod handoff;
 mod order;
 
 #[test]
-fn surviving_beside_costs_one_worker_but_does_not_own_the_batch_slot() {
+fn a_batch_ends_and_its_edit_keeps_its_own_charge() {
     let capacity = pool(3);
     let mut seat = capacity.register().unwrap();
     let mut planner = Scheduler::new(Policy::new(1, 10, None));
@@ -350,11 +350,12 @@ fn surviving_beside_costs_one_worker_but_does_not_own_the_batch_slot() {
     };
     turn.finish(Some(&batch));
     planner.enqueue(1, work(1), Origin::Edit);
-    let edit = planner.start_beside(1, batch.id).unwrap();
-    let handoff = seat.handoff();
-    handoff.beside(&edit);
-    seat.turn(1).finish(Some(&batch));
-    assert_eq!(capacity.usage().unleased, 1);
+    let Step::Start(edit) = planner.start_beside(1) else {
+        panic!()
+    };
+    seat.turn(1).finish([&batch, &edit]);
+    let batch_width = capacity.usage().local;
+    assert_eq!(batch_width + capacity.usage().unleased, 2);
     planner.finish(batch.id, End::Completed, [(work(0).id, Report::Accepted)]);
     seat.turn(2).finish(Some(&edit));
     assert_eq!(capacity.usage().unleased, 1);
@@ -365,7 +366,6 @@ fn surviving_beside_costs_one_worker_but_does_not_own_the_batch_slot() {
     let mut turn = seat.turn(28);
     assert_eq!(turn.offer(ask(Kind::Batch, 3, 1)).unwrap().workers, 2);
     turn.finish(Some(&edit));
-    handoff.acknowledged(edit.id);
     seat.turn(29).finish(None);
     assert_eq!(capacity.usage(), Default::default());
 }

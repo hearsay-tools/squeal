@@ -30,6 +30,8 @@ pub struct Reads<'a> {
     /// The live daemon's open runs and its start (`liveStartedAt`).
     pub runs: &'a [RunRecord],
     pub started_at: Option<i64>,
+    /// The oldest `pool-wait` row that is the live daemon's.
+    pub pool_since: Option<i64>,
     pub holds: &'a [Value],
     pub slow_slot: Option<&'a Value>,
     /// `readRetries(store)`.
@@ -62,14 +64,17 @@ impl<'a, 's, 'c> Standings<'a, 's, 'c> {
     pub fn new(s: &'s Snapshot<'c>, r: &'a Reads<'a>) -> Result<Self, StoreError> {
         let (wt, now) = (r.wt, r.now);
         let header = r.header;
-        let (promoted, quiet, pool) = match r.started_at {
-            None => (HashMap::new(), None, None),
+        let (promoted, quiet) = match r.started_at {
+            None => (HashMap::new(), None),
             Some(started) => (
                 published_batches(s, wt, started, now)?,
                 Some(published_waits(s, wt, started, now)?),
-                Some(published_pool_waits(s, wt, started, now)?),
             ),
         };
+        let pool = (r
+            .pool_since
+            .map(|since| published_pool_waits(s, wt, since, now)))
+        .transpose()?;
         let refined = crate::header::refined_of(header);
         let revision = header.get("revision").and_then(Value::as_i64).unwrap_or(0);
         let lookup_only = r.policy.baseline_on_start() == "lookup-only";

@@ -12,6 +12,9 @@ pub struct Control<'a> {
     pub last_loss: Option<&'a str>,
     pub running: bool,
     pub executing: bool,
+    /// A run has ended and waits for its proof or its write. An inventory
+    /// published before that is not the one that judges it.
+    pub settling: bool,
     pub pending: bool,
     pub hold_until: Option<u64>,
     pub conflict: bool,
@@ -88,15 +91,30 @@ impl WorktreeEngine {
         }
         Ok(())
     }
-    /// Primary allocation for capacity reconciliation. A concurrent edit is
-    /// charged separately. Local beside edits keep that charge through their
-    /// own ack, even when they are the only surviving tier.
+    /// Every tier from its start to its exact ack, for capacity
+    /// reconciliation. The first owns any pending result write.
+    pub fn active_tiers(&self) -> impl Iterator<Item = &squeal_scheduler::Tier> {
+        self.flights.iter().map(|f| &f.tier)
+    }
+    /// The tier of a lone run, else the first that is not beside another.
     pub fn active_tier(&self) -> Option<&squeal_scheduler::Tier> {
-        self.flight
+        self.flights
             .iter()
-            .chain(&self.sibling)
             .min_by_key(|f| f.beside)
             .map(|f| &f.tier)
+    }
+    /// The group and the runner that name an ask's lane in status.
+    pub fn lane_of(
+        &self,
+        lane: squeal_scheduler::Lane,
+        group: Option<u32>,
+    ) -> Option<(String, &'static str)> {
+        let facts = &self.config.facts;
+        let project = self.config.hosts.get(lane.0 as usize)?.required_project();
+        let runner = project.map_or(squeal_policy::Kind::Vitest, |p| facts.runner_kind(p));
+        let group = group.and_then(|g| facts.groups().get(g as usize));
+        let name = group.map_or("tests".into(), |g| g.name.to_string());
+        Some((name, runner.id()))
     }
     pub fn control(&self) -> Control<'_> {
         let pending = self.pending().is_some();
@@ -115,8 +133,9 @@ impl WorktreeEngine {
             standing: self.standing(),
             problem: self.problem.as_deref(),
             last_loss: self.last_loss.as_deref(),
-            running: self.flight.is_some(),
-            executing: self.flight.iter().chain(&self.sibling).any(Flight::active),
+            running: !self.flights.is_empty(),
+            executing: self.flights.iter().any(Flight::active),
+            settling: !self.flights.iter().all(Flight::active),
             hold_until: self.hold.filter(|&t| t > self.now),
             conflict: self.ledger.head().is_some() && self.held(),
             quiet: self.state == State::Quiet,
@@ -127,7 +146,7 @@ impl WorktreeEngine {
             hosts: self.hosts.len(),
             events: self.events,
             idle_due: self.idle_deadline().is_some_and(|d| d <= self.now)
-                && self.flight.is_none()
+                && self.flights.is_empty()
                 && !pending,
         }
     }
@@ -268,8 +287,8 @@ impl<'a> StatusView<'a> {
                 .ready
                 .then(|| &e.config.facts.groups()[e.inventory.owner(id)]);
             let tier = e
-                .active_tier()
-                .filter(|t| file.phase == Some(Phase::Running(t.id)));
+                .active_tiers()
+                .find(|t| file.phase == Some(Phase::Running(t.id)));
             FileDetailView {
                 file,
                 owner: group,

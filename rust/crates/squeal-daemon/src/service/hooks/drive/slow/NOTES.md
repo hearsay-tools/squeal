@@ -94,6 +94,11 @@ guarded skips. No new public types, wire fields, registration or launch.
   Busy, or a failed writer guard. See `tests/service/slow/movement.rs` for
   both cuts, real dispatch counts, rejection and cancellation. The separate
   competing-writer case is 156; joined process coverage belongs to 139.
+- Since 032-556 an engine that went on during a Fresh read is movement too,
+  but only `hook_read::published`: a publication, or a run that started or
+  ended. With the shared pool a run starts some ms after the result before
+  it, and a poll in that gap lost its wait when the next run started. Policy,
+  side, authority and Busy still refuse. See `movement/starts.rs`.
 
 ## First accepted handoff (032-200)
 

@@ -28,7 +28,7 @@ impl WorktreeEngine {
             let (cut, bare) = self.cut(part, reply);
             self.scan.cuts.insert(part, cut);
             if !bare.is_empty() {
-                let budget = self.reg.call_timeout;
+                let budget = self.call_budget(part);
                 let call = match &mut self.hosts[part] {
                     Host::Js(host) => host.affected(&bare, budget).map(Bare::Local),
                     Host::Routed(lane) => lane.affected(bare, budget).map(Bare::Routed),

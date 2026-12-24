@@ -157,61 +157,25 @@ const RECORDED: Duration = Duration::from_millis(1200);
 
 fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool) -> Result<Reply> {
     let lease = reserve(ctx)?;
-    let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
-    // An engine that lists a large worktree or drives a long catch-up does not
-    // answer in time. Then read what is recorded, as without an engine. Decide
-    // before the projection, never from its outcome (032-545).
-    let (mut owner, mut mode) = (None, hook_read::Mode::History(ctx.env));
-    if ctx.history.is_none() {
-        let mut live = ctx.bind_owner(unavailable)?;
-        if live
-            .answers(ctx.deadline, RECORDED, !edited)
-            .map_err(unavailable)?
-        {
-            mode = hook_read::Mode::Fresh(owner.insert(live));
-        } else {
-            mode = hook_read::Mode::Unanswered(ctx.env);
-        }
-    }
-    let plan = hook_read::Plan::News(hook_read::News {
-        event,
-        edited,
-        at_revision: None,
-        handed: step.entry().handed.then_some(c.generation()),
-    });
-    let (delta, guard, started) = ctx.project(
-        step.entry().harness,
-        step.prepare(),
-        mode,
-        plan,
-        |view, started| {
-            view.recheck()?;
-            Ok((view.delta.expect("news plan"), view.guard, started))
-        },
-    )?;
-    // A heartbeat may advance, but the same scanned engine must remain
-    // live. Live has no rest marker. Missing sides carry no patch and
-    // can only accompany independent spoken news, or an unanswered read.
-    if owner.is_some() {
-        let current = ctx.presence()?;
-        if current.started != started || !current.scanned {
-            return Err(Refusal::Unavailable);
-        }
-    } else {
-        ctx.recheck()?;
-    }
-    let unanswered = owner.is_none() && ctx.history.is_none();
-    if delta.forget_rest
-        || (!delta.missing.is_empty() && delta.prepared.text.is_none() && !unanswered)
-    {
-        return Err(Refusal::Unavailable);
-    }
+    let mut reads = 0;
+    // An engine publishes also while its runs are open (032-551).
+    let (delta, guard) = loop {
+        reads += 1;
+        let began = Instant::now();
+        let mut miss = match read(ctx, &step, event, edited, reads > 1) {
+            Ok(news) => break news,
+            Err(miss) => miss,
+        };
+        miss.moved &= ctx.history.is_none();
+        reread::again(ctx, miss, reads, began)?;
+    };
     let wait = step
         .needs_policy()
         .then(|| wait_ms(guard.external().policy()))
         .transpose()?;
     let prepared = delta.prepared;
     let answer = step.answer(prepared.text, wait);
+    let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     let generation = c.generation().clone();
     if prepared.vote {
         lease.offer(ctx, prepared.bundle, |report| {
@@ -223,7 +187,7 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
         let settled = lease
             .ordinary()
             .silent(ctx, prepared.bundle, check, reply());
-        if unanswered && matches!(settled, Err(Refusal::Conflict)) {
+        if ctx.history.is_none() && matches!(settled, Err(Refusal::Conflict)) {
             // The engine published since this read. Nothing was to be told and
             // nothing counts as told: the next hook reads again.
             ctx.recheck()?;
@@ -231,4 +195,67 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
         }
         settled
     }
+}
+
+/// One read of the news. It offers and marks nothing, so it can be made again.
+fn read(
+    ctx: &Live<'_>,
+    step: &Step<'_>,
+    event: context::Event,
+    edited: bool,
+    again: bool,
+) -> std::result::Result<(delivery::Delta, hook_read::Guard), Miss> {
+    let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
+    // An engine that lists a large worktree or drives a long catch-up does not
+    // answer in time. Then read what is recorded, as without an engine. Decide
+    // before the projection, never from its outcome (032-545).
+    let (mut owner, mut mode) = (None, hook_read::Mode::History(ctx.env));
+    if ctx.history.is_none() {
+        let mut live = ctx.bind_owner(unavailable)?;
+        if live
+            .answers(ctx.deadline, RECORDED, !edited)
+            .map_err(Miss::news)?
+        {
+            mode = hook_read::Mode::Fresh(owner.insert(live));
+        } else if again {
+            return Err(Refusal::Unavailable.into());
+        } else {
+            mode = hook_read::Mode::Unanswered(ctx.env);
+        }
+    }
+    let plan = hook_read::Plan::News(hook_read::News {
+        event,
+        edited,
+        at_revision: None,
+        handed: step.entry().handed.then_some(c.generation()),
+    });
+    let (delta, guard, started) = ctx.project_or(
+        step.entry().harness,
+        step.prepare(),
+        mode,
+        plan,
+        Miss::news,
+        |view, started| {
+            view.recheck()?;
+            Ok((view.delta.expect("news plan"), view.guard, started))
+        },
+    )?;
+    // A heartbeat may advance, but the same scanned engine must remain
+    // live. Live has no rest marker. Missing sides carry no patch and
+    // can only accompany independent spoken news, or an unanswered read.
+    if owner.is_some() {
+        let current = ctx.presence()?;
+        if current.started != started || !current.scanned {
+            return Err(Refusal::Unavailable.into());
+        }
+    } else {
+        ctx.recheck()?;
+    }
+    let unanswered = owner.is_none() && ctx.history.is_none();
+    if delta.forget_rest
+        || (!delta.missing.is_empty() && delta.prepared.text.is_none() && !unanswered)
+    {
+        return Err(Refusal::Unavailable.into());
+    }
+    Ok((delta, guard))
 }

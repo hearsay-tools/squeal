@@ -180,8 +180,17 @@ it('cut', () => {{}});
         CancelCause::Supersession => {
             "run cancelled: the revisions during it changed an input of every file that had not ended"
         }
+        CancelCause::Yield => {
+            "run cancelled: it yielded to an edit's work, a promoted file or a runner part waiting for it"
+        }
     };
     assert_eq!(batch.failure, Some(expected.into()));
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn vitest_yield() {
+    vitest(CancelCause::Yield, false);
 }
 
 #[test]

@@ -10,17 +10,14 @@ impl WorktreeEngine {
             if matches!(host, Host::Failed) {
                 continue;
             }
-            let dispatch = self
-                .flight
-                .iter()
-                .chain(&self.sibling)
-                .find(|f| f.part == part && f.owned.is_none());
+            let own = |f: &&Flight| f.part == part && f.owned.is_none();
+            let mut runs = self.flights.iter().filter(own);
             // A stalled closure still owns the adapter gate. Drop the
             // channel like a wire timeout instead of queueing Close behind it.
             // A rejected launch can lose a listing session without a global
             // problem. Do not send Close on an already failed transport.
             let abort = self.scan.stalled(part)
-                || (self.problem.is_some() || dispatch.is_some_and(Flight::lost_or_not_started))
+                || (self.problem.is_some() || runs.any(Flight::lost_or_not_started))
                     && !host.healthy();
             let mut worker = match retire(host, self.reg.close_timeout, abort) {
                 Ok(worker) => worker,
@@ -30,10 +27,9 @@ impl WorktreeEngine {
                 }
             };
             // A timed-out call may already have dropped its reply handle.
-            // Tie cleanup to this dispatch, not to probes or other hosts.
-            if let Some(f) = dispatch {
-                worker.writer = Some(f.logs.path.clone());
-            }
+            // Tie cleanup to its dispatches, not to probes or other hosts.
+            let runs = self.flights.iter().filter(own);
+            worker.writers = runs.map(|f| f.logs.path.clone()).collect();
             worker.stop();
             self.retiring.push(worker);
         }
@@ -52,7 +48,7 @@ impl WorktreeEngine {
     ) -> io::Result<()> {
         let lost = !host.healthy();
         let mut worker = retire(host, self.reg.close_timeout, lost)?;
-        worker.writer = logs.map(|l| l.path.clone());
+        worker.writers = logs.iter().map(|l| l.path.clone()).collect();
         worker.stop();
         self.retiring.push(worker);
         Ok(())
@@ -89,12 +85,12 @@ impl WorktreeEngine {
         let Some(owner) = self
             .retiring
             .iter_mut()
-            .find(|w| w.writer.as_ref() == Some(&logs.path))
+            .find(|w| w.writers.contains(&logs.path))
         else {
             return logs.cleanup();
         };
         let result = logs.retire();
-        owner.logs = Some(logs);
+        owner.logs.push(logs);
         result
     }
     /// Stop with bounded cancel/close. An outstanding writer must be resolved separately.
@@ -106,13 +102,13 @@ impl WorktreeEngine {
             remote.begin_exit();
         }
         let mut cancel = Ok(());
-        for f in self.flight.iter_mut().chain(&mut self.sibling) {
+        for f in self.flights.iter_mut() {
             cancel =
                 cancel.and(f.cancel(&mut self.hosts, self.now, self.reg.cancel_timeout(), false));
         }
         cancel = cancel.and(self.retire_hosts());
         let mut logs = Vec::new();
-        for mut f in self.flight.take().into_iter().chain(self.sibling.take()) {
+        for mut f in std::mem::take(&mut self.flights) {
             if let Some(host) = f.owned.take() {
                 cancel = cancel.and(self.retire_pass(host, Some(&f.logs)));
             }

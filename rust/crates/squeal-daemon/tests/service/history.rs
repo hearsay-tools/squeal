@@ -114,7 +114,7 @@ fn bounded_history_does_not_consume_engine_capacity_and_expires() {
     let f = Fixture::new();
     let s = &f.service;
     let hook = prepare("main", None);
-    for i in 0..ROOTS {
+    for i in 0..registry::ROOTS {
         history(s, &peer(&f, &format!("peer-{i}")), &hook, epoch).unwrap();
     }
     assert_eq!(history(s, &f.settings, &hook, epoch), Err(Refusal::Busy));

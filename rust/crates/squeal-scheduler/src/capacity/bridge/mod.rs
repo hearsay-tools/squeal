@@ -3,14 +3,15 @@
 //! wait and no foreign call happens here. See `NOTES.md` beside this file.
 
 mod exchange;
+mod lost;
 mod owner;
 mod types;
 pub use exchange::{Exchange, Wake};
 pub(super) use owner::Cap;
 pub use types::{Answer, Limits, Notice, Prepared, Purpose, Reply, Root, Stats};
 
-use super::host;
-use std::collections::BTreeMap;
+use super::{RunId, host};
+use std::{collections::BTreeMap, sync::Arc};
 
 /// The flight id of a registration's analysis (lint) demand. Planner
 /// demands use 0, a return its dispatch generation.
@@ -33,13 +34,14 @@ enum Stage {
     Staged,
     /// Claimed by a turn, not yet settled. Never expires.
     Claimed,
-    /// A running tier's lease. Ends at settlement, ack, away or retirement.
+    /// A running tier's lease. Ends at its ack, away or retirement.
     Held,
 }
 
 struct Hold {
     token: u64,
     flight: u64,
+    tier: Option<RunId>,
     generation: u64,
     grant: usize,
     stage: Stage,
@@ -56,12 +58,21 @@ struct RootState {
     holds: Vec<Hold>,
     withdrawn: Vec<u64>,
     releases: Vec<u64>,
-    edits: usize,
+    /// Lint workers that hold no permit: edits, and parts of a clone
+    /// without the pool.
+    analysis: usize,
     running_sent: usize,
     quiet: usize,
     quiet_sent: usize,
     failed: bool,
+    /// What the last look read.
+    gate: Option<host::Gate>,
+    /// Why the root's pool cannot be used now.
+    trouble: Option<Arc<str>>,
+    /// Told of each answer to the planner.
+    alarm: Option<Alarm>,
 }
+type Alarm = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Default)]
 pub(super) struct Bridge {
@@ -70,6 +81,8 @@ pub(super) struct Bridge {
     dirty: bool,
     /// Set by a submitter's `Wake::kick`; only the agent's `wait` clears it.
     kicked: bool,
+    /// Why no agent answers (`lost.rs`).
+    lost: Option<Arc<str>>,
     stats: Stats,
 }
 
@@ -81,7 +94,8 @@ impl Bridge {
         }
     }
 
-    /// The root's unleased workers may have changed: the agent re-reads.
+    /// The root's workers without permits may have changed: the agent
+    /// re-reads.
     pub(in crate::capacity) fn touch(&mut self) {
         self.wake();
     }
@@ -128,6 +142,22 @@ impl Bridge {
         }
     }
 
+    pub(super) fn on_answer(&mut self, owner: u64, alarm: Alarm) {
+        if let Some(root) = self.roots.get_mut(&owner) {
+            root.alarm = Some(alarm);
+        }
+    }
+
+    /// Whom to tell that `generation` was answered: only a planner waits
+    /// between its steps. A return or a lint part asks from its own thread.
+    fn alarm(&self, owner: u64, generation: u64) -> Option<Alarm> {
+        let root = self.roots.get(&owner)?;
+        let asked = |w: &&Wanted| w.generation == generation;
+        (root.wanted.iter().find(asked)?.flight == 0)
+            .then(|| root.alarm.clone())
+            .flatten()
+    }
+
     fn live(&self, owner: u64) -> bool {
         self.roots.get(&owner).is_some_and(|r| !r.retired)
     }
@@ -165,12 +195,13 @@ impl Bridge {
         }
     }
 
-    pub(super) fn edits(&mut self, owner: u64, add: bool) {
+    /// A lint worker without a permit starts (`add`) or ends.
+    pub(super) fn analysis(&mut self, owner: u64, add: bool) {
         if let Some(root) = self.roots.get_mut(&owner).filter(|r| !r.retired) {
-            root.edits = if add {
-                root.edits.saturating_add(1)
+            root.analysis = if add {
+                root.analysis.saturating_add(1)
             } else {
-                root.edits.saturating_sub(1)
+                root.analysis.saturating_sub(1)
             };
             self.wake();
         }
@@ -216,15 +247,39 @@ impl Bridge {
         }
     }
 
-    /// The slot's lease follows the clone slot: `local + reserved` workers.
-    /// Zero releases it; fewer shrinks it. `keep` names the token to keep
-    /// when a return replaced the slot; other slot tokens are released.
-    pub(super) fn sync(&mut self, owner: u64, local: usize, reserved: usize, keep: Option<u64>) {
+    /// Whether `tier` runs on the agent's permits.
+    pub(super) fn holds(&self, owner: u64, tier: RunId) -> bool {
+        let root = self.roots.get(&owner);
+        root.is_some_and(|r| r.holds.iter().any(|h| h.tier == Some(tier)))
+    }
+
+    /// The turn's claim belongs to the tier it started.
+    pub(super) fn adopt(&mut self, owner: u64, tier: RunId) {
         let Some(root) = self.roots.get_mut(&owner) else {
             return;
         };
-        let slot = |h: &Hold| h.flight != ANALYSIS && h.stage != Stage::Staged;
-        let target = local.saturating_add(reserved);
+        for h in &mut root.holds {
+            if h.flight != ANALYSIS && h.stage == Stage::Claimed && h.tier.is_none() {
+                h.tier = Some(tier);
+            }
+        }
+    }
+
+    /// The lease of `tier` follows its clone charge of `local` workers; None
+    /// is a turn's claim that started nothing. Zero releases it; fewer
+    /// shrinks it. `keep` names the token to keep when a return replaced the
+    /// lease; the tier's other tokens are released.
+    pub(super) fn sync(
+        &mut self,
+        owner: u64,
+        tier: Option<RunId>,
+        local: usize,
+        keep: Option<u64>,
+    ) {
+        let Some(root) = self.roots.get_mut(&owner) else {
+            return;
+        };
+        let slot = |h: &Hold| h.flight != ANALYSIS && h.stage != Stage::Staged && h.tier == tier;
         let kept = keep
             .filter(|t| root.holds.iter().any(|h| h.token == *t && slot(h)))
             .or_else(|| {
@@ -232,7 +287,7 @@ impl Bridge {
                     .map(|h| h.token)
                     .max()
             })
-            .filter(|_| target > 0);
+            .filter(|_| local > 0);
         let mut changed = false;
         let mut released = 0;
         root.holds.retain(|h| {
@@ -244,13 +299,11 @@ impl Bridge {
             !gone
         });
         if let Some(h) = root.holds.iter_mut().find(|h| Some(h.token) == kept) {
-            if target < h.grant {
-                h.grant = target;
+            if local < h.grant {
+                h.grant = local;
                 changed = true;
             }
-            if local > 0 {
-                h.stage = Stage::Held;
-            }
+            h.stage = Stage::Held;
         }
         self.stats.releases += released;
         if changed || released > 0 {

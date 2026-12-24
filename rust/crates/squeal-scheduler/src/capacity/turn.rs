@@ -1,12 +1,12 @@
 //! One engine step's admission: offers, then settlement against the
-//! engine's active tier. See `NOTES.md` and, for the host term,
+//! engine's active tiers. See `NOTES.md` and, for the host term,
 //! `bridge/NOTES.md`.
 
 use super::bridge::Cap;
 use super::*;
 
 /// At most one engine step. The guard owns no lock, even during launch.
-#[must_use = "finish with the engine's active tier after every step"]
+#[must_use = "finish with the engine's active tiers after every step"]
 pub struct Turn<'a> {
     admission: &'a mut Admission,
     now: u64,
@@ -22,6 +22,16 @@ pub struct Turn<'a> {
     /// A lane whose whole-tier minimum exceeded the permanent cap this turn.
     escaped: Option<super::super::Lane>,
     failed: bool,
+    waits: Vec<Wait>,
+}
+
+/// A denied ask of a tier that needs a lease. A named batch is none: a
+/// refused one runs without.
+#[derive(Clone, Copy, Debug)]
+pub struct Wait {
+    pub ask: Ask,
+    /// What refused it. `None`: no answer yet, or a sibling is in front.
+    pub gate: Option<host::Gate>,
 }
 
 #[derive(Debug)]
@@ -33,6 +43,12 @@ pub struct Decision {
     /// An ask ran on clone accounting alone because the host pool failed
     /// (explicit pool I/O failure only), for a once-per-episode note.
     pub host_failed: bool,
+    /// This turn started a tier, so it did not ask for the lanes after it.
+    pub started: bool,
+    /// This turn's denied asks, for `squeal status`.
+    pub waits: Vec<Wait>,
+    /// Why the shared pool cannot be used now, for the user's note.
+    pub trouble: Option<Arc<str>>,
 }
 
 impl<'a> Turn<'a> {
@@ -48,6 +64,7 @@ impl<'a> Turn<'a> {
             demanded: false,
             escaped: None,
             failed: false,
+            waits: Vec::new(),
         }
     }
 }
@@ -93,12 +110,8 @@ impl Turn<'_> {
             self.unsatisfiable.get_or_insert(ask);
             return None;
         }
-        let slot = state.slots[&owner];
-        if slot.local != 0 || slot.unleased != 0 {
-            return None; // A previous flight still owns this engine.
-        }
         let urgent = matches!(ask.kind, Kind::Edit | Kind::Batch);
-        let mut available = slot.reserved;
+        let mut available = state.slots[&owner].reserved;
         if available < ask.want && state.first(owner, 0, urgent, self.now) {
             available += state.free(pool.limit);
         }
@@ -120,23 +133,33 @@ impl Turn<'_> {
             (Some(_), Some(_)) => Cap::Pending,
             (Some(b), None) => b.look(owner, 0, wanted, clock),
         };
+        // Without the pool the clone's worktrees share its caps themselves.
+        let alone = cap == Cap::Clone && state.bridge.is_some();
+        if alone {
+            available = available.min(state.slots[&owner].reserved + state.alone(full, least));
+        }
         let room = available >= least;
         let workers = match cap {
             Cap::Clone if room => available.min(ask.want),
             Cap::Staged { token, grant } if room && grant >= least => {
                 if self.claimed.is_none() {
-                    state.bridge.as_mut().unwrap().claim(owner, token);
+                    state.bridge.as_mut().unwrap().claim(owner, token, None);
                     self.claimed = Some((token, wanted, grant));
                 }
                 available.min(grant).min(ask.want)
             }
             _ => {
                 self.denied = true;
+                let own = (alone && !room).then(|| state.own_gate(pool.limit, full));
+                let gate = own.or_else(|| state.bridge.as_ref()?.gate(owner));
+                if ask.kind != Kind::Batch {
+                    self.waits.push(Wait { ask, gate });
+                }
                 let bridge = state.bridge.as_mut();
                 if let Some(b) = bridge
                     && !self.demanded
                     && self.claimed.is_none()
-                    && (room || b.parked(owner, 0, wanted))
+                    && (room || alone || b.parked(owner, 0, wanted))
                 {
                     // Only a clone-eligible owner stages (H2); a refused
                     // one renews its place without holding permits.
@@ -160,11 +183,11 @@ impl Turn<'_> {
         Some(grant(workers, false))
     }
 
-    /// Reconcile against `active_tier()` after a step (including no launch),
+    /// Reconcile against `active_tiers()` after a step (including no launch),
     /// and on a fresh turn after successful ack. Never infer release from
     /// cancellation, execution status, a writer submission or a timer.
     /// A planned turn without an ask has no demand: it withdraws.
-    pub fn finish(self, active: Option<&Tier>) -> Decision {
+    pub fn finish<'t>(self, active: impl IntoIterator<Item = &'t Tier>) -> Decision {
         self.settle(active, false)
     }
 
@@ -172,65 +195,68 @@ impl Turn<'_> {
     /// reconcile, a pending write) or an observation after ack. Demand is
     /// unknown, so a waiter without an offer keeps its place unrenewed: its
     /// next offer renews it, expiry or a planned turn ends it.
-    pub fn interrupted(self, active: Option<&Tier>) -> Decision {
+    pub fn interrupted<'t>(self, active: impl IntoIterator<Item = &'t Tier>) -> Decision {
         self.settle(active, true)
     }
 
-    fn settle(mut self, active: Option<&Tier>, unplanned: bool) -> Decision {
-        let mut actual = Usage::default();
-        if let Some(tier) = active {
-            match tier.allocation {
-                Allocation::Local(n) => actual.local = n,
-                Allocation::Unleased => actual.unleased = tier.files.len(),
-                Allocation::Remote(_) => (),
-            }
-        }
+    fn settle<'t>(
+        mut self,
+        active: impl IntoIterator<Item = &'t Tier>,
+        unplanned: bool,
+    ) -> Decision {
         let Admission { pool, owner } = &*self.admission;
         let owner = *owner;
         let mut state = pool.state.lock().unwrap();
         state.observe(self.now);
-        // A surviving local beside tier remains in its own unleased charge
-        // through ack. It is not a second charge or a primary-slot owner.
-        let active = active.filter(|tier| {
-            !state
-                .beside
-                .get(&owner)
-                .is_some_and(|(id, _)| *id == tier.id)
-        });
-        if active.is_none() {
-            actual = Usage::default();
-            state.retire_flight(owner);
-        } else if state.transfers.get(&owner).is_some_and(|t| t.changed) {
-            actual = state.slots[&owner];
-        }
-        let slot = state.slots.get_mut(&owner).unwrap();
-        if actual.local > slot.reserved.max(slot.local) {
-            drop(state);
-            panic!("local tier exceeds this registration's offer");
-        }
-        let retry = active.is_none() && self.denied && slot.reserved == 0;
-        let keep = unplanned && active.is_none() && !self.offered;
-        let unleased = slot.unleased != actual.unleased;
-        *slot = actual;
-        if !retry && !keep {
-            state.withdraw(owner);
-        }
-        if let Some(b) = &mut state.bridge {
-            b.sync(owner, actual.local, 0, None);
-            if !retry && !keep {
-                b.withdraw(owner, 0);
+        let mut ended: Vec<_> = state.slots[&owner].tiers.keys().copied().collect();
+        let mut started = false;
+        for tier in active {
+            ended.retain(|id| *id != tier.id);
+            // A routed dispatch charged itself, and may have moved since.
+            let (local, unleased) = match tier.allocation {
+                Allocation::Local(n) => (n, 0),
+                Allocation::Unleased => (0, tier.files.len()),
+                Allocation::Remote(_) => (0, 0),
+            };
+            if !state.charge(owner, tier.id, local, unleased) {
+                drop(state);
+                panic!("local tier exceeds this registration's offer");
             }
-            if unleased {
-                b.touch();
-            }
+            started |= !std::mem::replace(&mut state.charged(owner, tier.id).settled, true);
         }
+        for tier in ended {
+            state.retire(owner, tier);
+        }
+        let retry = !started && self.denied && state.slots[&owner].reserved == 0;
+        let keep = unplanned && !started && !self.offered;
+        state.settled(owner, retry || keep);
+        let trouble = state.bridge.as_ref().and_then(|b| b.trouble(owner));
         drop(state);
         pool.signal.notify_all();
         self.finished = true;
         Decision {
+            started,
+            waits: std::mem::take(&mut self.waits),
+            trouble,
             retry_at: retry.then(|| self.now.saturating_add(RETRY_MS)),
             unsatisfiable: self.unsatisfiable,
             host_failed: self.failed,
+        }
+    }
+}
+
+impl State {
+    /// End the planner's reservation, and its place in the queue unless kept.
+    fn settled(&mut self, owner: u64, keep: bool) {
+        self.slots.get_mut(&owner).unwrap().reserved = 0;
+        if !keep {
+            self.withdraw(owner);
+        }
+        if let Some(b) = &mut self.bridge {
+            b.sync(owner, None, 0, None);
+            if !keep {
+                b.withdraw(owner, 0);
+            }
         }
     }
 }
@@ -239,16 +265,7 @@ impl Drop for Turn<'_> {
     fn drop(&mut self) {
         if !self.finished {
             let Admission { pool, owner } = &*self.admission;
-            let mut state = pool.state.lock().unwrap();
-            let slot = state.slots.get_mut(owner).unwrap();
-            slot.reserved = 0;
-            let local = slot.local;
-            state.withdraw(*owner);
-            if let Some(b) = &mut state.bridge {
-                b.sync(*owner, local, 0, None);
-                b.withdraw(*owner, 0);
-            }
-            drop(state);
+            pool.state.lock().unwrap().settled(*owner, false);
             pool.signal.notify_all();
         }
     }

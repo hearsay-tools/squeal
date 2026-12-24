@@ -1,8 +1,8 @@
 //! One sleeping host agent thread per clone (row 032-389). The thread
 //! builds the clone's `Agent` itself (it is not `Send`), registers the
 //! roots submitted to it, runs `Agent::round` and sleeps in `Agent::wait`
-//! until the round's deadline or a wake. No service, registration or
-//! activation wiring here. See `thread/NOTES.md` for the lifecycle and who
+//! until the round's deadline or a wake. `Runtime`
+//! owns it. See `thread/NOTES.md` for the lifecycle and who
 //! owns which failure.
 
 mod queue;
@@ -12,7 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use squeal_scheduler::capacity::{Admission, Prepared, Stats, Wake};
+use squeal_scheduler::capacity::{Admission, Prepared, Root, Stats, Wake};
 
 use super::agent::{Agent, Counts, Round, limits_of};
 use super::{Io, Worktree};
@@ -34,11 +34,10 @@ pub enum Health {
     /// left, then the agent is dropped and the thread ends. A quarantined
     /// `Admission` (failed fence) keeps it here until the process exits.
     Draining,
-    /// The factory, a registration, a round or the loop panicked. Terminal:
-    /// no more rounds and no restart. The agent and every permit it holds
-    /// are kept until the process exits: work it already granted keeps its
-    /// permits, new host demands stay pending (never `Failed`, never run
-    /// ungranted). The caller must stop serving host-leased work.
+    /// The factory, a registration, a round or the loop panicked. Terminal
+    /// for this thread. The agent and every permit it holds are kept until
+    /// [`Host::discard`]: work it already granted keeps its permits, new
+    /// host demands stay pending. `Runtime::tend` takes over from here.
     Failed(String),
     /// Drained and the agent dropped: nothing is held.
     Ended,
@@ -76,6 +75,8 @@ pub struct Snapshot {
 struct Inner {
     queue: Queue,
     stop: bool,
+    /// A failed thread drops its agent, permits included, before it exits.
+    discard: bool,
     health: Health,
     snapshot: Snapshot,
     /// The thread's function returned.
@@ -118,6 +119,7 @@ impl Host {
             inner: Mutex::new(Inner {
                 queue: Queue::default(),
                 stop: false,
+                discard: false,
                 health: Health::Starting,
                 snapshot: Snapshot::default(),
                 exited: false,
@@ -156,6 +158,24 @@ impl Host {
         drop(pruned);
         self.wake.kick();
         Submitted::Queued
+    }
+
+    /// Queues `root`'s worktree again for a new agent: its limits are set.
+    pub(super) fn again(&self, root: Root, worktree: Worktree) {
+        self.shared.lock().queue.push(root, worktree);
+        self.wake.kick();
+    }
+
+    /// Lets a failed thread drop its agent and exit. Only once no running
+    /// tier holds its permits (`Capacity::host_held`). Never waits: `true`
+    /// once the thread has returned, and the handle can go.
+    pub(super) fn discard(&self) -> bool {
+        let mut inner = self.shared.lock();
+        (inner.stop, inner.discard) = (true, true);
+        let exited = inner.exited;
+        drop(inner);
+        self.shared.changed.notify_all();
+        exited
     }
 
     /// Asks the thread to end once nothing is held. Never waits. Later

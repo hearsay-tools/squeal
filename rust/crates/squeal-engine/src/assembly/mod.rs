@@ -5,6 +5,7 @@ mod confirm;
 mod drive;
 mod edit;
 mod executable;
+mod first_look;
 mod gap;
 pub use gap::{FailedRunner, NoRunner, Withheld};
 mod groups;
@@ -178,10 +179,9 @@ pub struct WorktreeEngine {
     invalidations: Vec<InvalidatedPath>,
     changed: HashSet<PathId>,
     affected: HashSet<FileId>,
-    // The front flight owns any pending result write. The other may finish
+    // The front flight owns any pending result write. Another may finish
     // while it waits, but can move to the front only after that exact ack.
-    flight: Option<Flight>,
-    sibling: Option<Flight>,
+    flights: Vec<Flight>,
     // Only the local Vitest lane has a reusable second session. It never
     // participates in discovery, and expires before any new scan.
     parked_beside: Option<(squeal_scheduler::Lane, Host)>,
@@ -212,6 +212,8 @@ pub struct WorktreeEngine {
     retry_at: u64,
     events: u64,
     restart: bool,
+    /// None if it could not be read, so nothing is known of it.
+    began: Option<first_look::Began>,
 }
 
 impl WorktreeEngine {
@@ -295,8 +297,7 @@ impl WorktreeEngine {
             invalidations: vec![],
             changed: HashSet::new(),
             affected: HashSet::new(),
-            flight: None,
-            sibling: None,
+            flights: vec![],
             parked_beside: None,
             pass: None,
             publishing: None,
@@ -320,6 +321,7 @@ impl WorktreeEngine {
             retry_at: 0,
             events: 0,
             restart: false,
+            began: None,
         })
     }
     pub fn worktree(&self) -> &str {

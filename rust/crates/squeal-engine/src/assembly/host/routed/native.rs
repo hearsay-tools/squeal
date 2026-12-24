@@ -6,7 +6,7 @@ use std::sync::Weak;
 
 pub(in crate::assembly) struct Native {
     worker: Mutex<Worker>,
-    evidence: Arc<Mutex<DispatchEvidence>>,
+    evidence: Arc<Dispatches>,
     current: Mutex<Option<Arc<Discovery>>>,
     planned: Mutex<Option<Arc<Discovery>>>,
     probe: LaneSpec,
@@ -137,6 +137,7 @@ impl Adapter for Native {
         })
     }
     fn run(&self, files: &[Value], run: &RunRequest) -> Result<Value> {
+        let evidence = self.evidence.of(run)?;
         let d = self.discover(false)?;
         if self.selected.lock().unwrap().as_ref() != Some(&d.environment.runner.resolved_config) {
             return Err("different pytest environment at fallback".into());
@@ -151,7 +152,7 @@ impl Adapter for Native {
                 + self.timeout;
         let cancel = {
             let mut worker = self.worker.lock().unwrap();
-            let mut evidence = self.evidence.lock().unwrap();
+            let mut evidence = evidence.lock().unwrap();
             evidence.begin()?;
             let Run::Native(call, cancel) = worker
                 .run(&files, run.options.clone(), budget)
@@ -164,7 +165,7 @@ impl Adapter for Native {
         };
         let mut forwarded = false;
         loop {
-            let mut evidence = self.evidence.lock().unwrap();
+            let mut evidence = evidence.lock().unwrap();
             if let Some(report) = evidence.poll()? {
                 return Ok(report.clone());
             }

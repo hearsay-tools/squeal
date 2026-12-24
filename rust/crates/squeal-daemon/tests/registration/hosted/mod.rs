@@ -12,6 +12,7 @@ mod startup;
 
 use crate::daemon::host_pool::runtime::{CpuSource, Options, Platform, Runtime};
 use crate::daemon::host_pool::thread::Health;
+use crate::daemon::registration::hosted::Host;
 use crate::daemon::registration::{Exit, Handle, Owners};
 use crate::daemon::scratch::Scratch;
 use crate::daemon::socket::Settings;
@@ -125,16 +126,20 @@ impl Hosted {
                     cpu: CpuSource::Absent,
                     ..Platform::current()
                 },
+                pause: squeal_daemon::host_pool::runtime::PAUSE,
             })
             .unwrap(),
         );
         let owners = Owners::hosted(
             repo.scratch.clone(),
             repo.writer.clone(),
-            runtime.clone(),
+            Host {
+                runtime: runtime.clone(),
+                resolve: resolver(gate.clone(), 8),
+                private: None,
+            },
             repo.temp(),
             Duration::from_secs(30),
-            resolver(gate.clone(), 8),
         )
         .unwrap();
         Self {

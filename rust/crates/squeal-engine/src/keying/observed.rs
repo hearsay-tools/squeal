@@ -224,6 +224,22 @@ impl Keying {
         Ok(rows)
     }
 
+    /// The modules whose globs list one of these directories.
+    pub(crate) fn globbing(&self, ledger: &Ledger, moved: &[String]) -> io::Result<Vec<String>> {
+        let moved: BTreeSet<_> = moved
+            .iter()
+            .map(|name| super::directory(ledger, name))
+            .collect::<io::Result<_>>()?;
+        let globs = self.observed.globs.iter();
+        let mut modules: Vec<_> = globs
+            .filter(|(_, module)| !module.dirs.named.is_disjoint(&moved))
+            .map(|((_, id), _)| Ok(path(ledger, *id)?.into()))
+            .collect::<io::Result<_>>()?;
+        modules.sort_unstable();
+        modules.dedup();
+        Ok(modules)
+    }
+
     // The inventory ack commits both kinds of listing growth.
     pub(crate) fn ack_globs(&mut self) {
         self.observed.expansions = HashMap::new();

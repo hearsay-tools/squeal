@@ -92,6 +92,7 @@ def rollback():
                 break
             sleep(.5)
         check(v == [(STABLE,)], f'daemon version {v}')
+        sleep(5)     # stable looks up what its first scan finds and does not run it: an edit before that scan gets no run
     return passed('restored stable serves B')
 
 def trial():
@@ -133,6 +134,8 @@ def again():
         for w in (A, B):
             if locked(ids[w]):
                 stop(w)
+        # The stable phase left an edit in B. A changed worktree claims the only guest at its start, so A would wait.
+        (B / files[B]).write_text(original[B])
         prepare.upgrade()
         for w in (B, A):
             sq(w, 'start'); note.append(register(w))   # both were stopped until a start

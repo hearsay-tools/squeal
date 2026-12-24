@@ -1,7 +1,7 @@
 //! The owner's side: look, record a demand, claim. Called only under the
 //! pool mutex from `Turn::offer`, `Permit::back` and rooted analysis.
 
-use super::{Answer, Bridge, Hold, INTEREST_MS, Stage, Wanted, host};
+use super::{Answer, Bridge, Hold, INTEREST_MS, RunId, Stage, Wanted, host};
 
 /// What the host allows an owner's ask now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +27,9 @@ impl Bridge {
         ask: host::Ask,
         now: u64,
     ) -> Cap {
+        if self.lost.is_some() {
+            return Cap::Clone;
+        }
         let Some(root) = self.roots.get(&owner) else {
             return Cap::Pending;
         };
@@ -53,7 +56,8 @@ impl Bridge {
     /// renewals neither wake the agent nor count a generation.
     pub(in crate::capacity) fn want(&mut self, owner: u64, flight: u64, ask: host::Ask, now: u64) {
         let expires = now.saturating_add(INTEREST_MS);
-        let Some(root) = self.roots.get_mut(&owner).filter(|r| !r.retired) else {
+        let answered = self.lost.is_none(); // Nobody would answer it.
+        let Some(root) = (self.roots.get_mut(&owner)).filter(|r| answered && !r.retired) else {
             return;
         };
         // A lapsed demand is never renewed, even before a sweep removed it.
@@ -90,8 +94,9 @@ impl Bridge {
         })
     }
 
-    /// Takes the stage: it stops expiring and its demand is served.
-    pub(in crate::capacity) fn claim(&mut self, owner: u64, token: u64) {
+    /// Takes the stage: it stops expiring and its demand is served. `tier`:
+    /// the running tier it is for, None for the one a turn may still start.
+    pub(in crate::capacity) fn claim(&mut self, owner: u64, token: u64, tier: Option<RunId>) {
         let Some(root) = self.roots.get_mut(&owner) else {
             return;
         };
@@ -99,6 +104,7 @@ impl Bridge {
             return;
         };
         h.stage = Stage::Claimed;
+        h.tier = tier;
         let generation = h.generation;
         root.wanted.retain(|w| w.generation != generation);
         root.failed = false;
@@ -108,7 +114,7 @@ impl Bridge {
 
     /// An analysis claim is its permit's lease at once.
     pub(in crate::capacity) fn hold(&mut self, owner: u64, token: u64, workers: usize) {
-        self.claim(owner, token);
+        self.claim(owner, token, None);
         if let Some(h) =
             (self.roots.get_mut(&owner)).and_then(|r| r.holds.iter_mut().find(|h| h.token == token))
         {
@@ -154,6 +160,7 @@ impl Bridge {
         root.holds.push(Hold {
             token,
             flight: w.flight,
+            tier: None,
             generation,
             grant,
             stage: Stage::Staged,

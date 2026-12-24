@@ -2,7 +2,6 @@ use super::*;
 use squeal_scheduler::{Ask, Grant};
 use squeal_watch::Batch;
 use squeal_wire::Event;
-use squeal_wire::runner::CancelCause;
 
 impl WorktreeEngine {
     /// Absolute monotonic next wake. `at` is the epoch clock in ms for records and stats.
@@ -41,7 +40,7 @@ impl WorktreeEngine {
                 self.count_listing_failure();
                 self.loss(message.clone());
                 self.problem = Some(message);
-                for f in self.flight.iter_mut().chain(&mut self.sibling) {
+                for f in self.flights.iter_mut() {
                     if self
                         .outcomes
                         .pending()
@@ -75,7 +74,7 @@ impl WorktreeEngine {
         self.last_loss = Some(message);
         self.restart = true;
         self.stands = None;
-        for f in self.flight.iter_mut().chain(&mut self.sibling) {
+        for f in self.flights.iter_mut() {
             f.bar_all = true;
         }
     }
@@ -90,11 +89,9 @@ impl WorktreeEngine {
         // Loss needs neither a live JS host nor rediscovery. Settle the flight
         // even if the user's next edit prevents recovery indefinitely.
         if self.pending().is_none()
-            && self
-                .flight
-                .as_ref()
-                .is_some_and(Flight::lost_or_not_started)
+            && let Some(n) = self.flights.iter().position(Flight::lost_or_not_started)
         {
+            self.flights[..=n].rotate_right(1);
             self.finish(at)?;
             return Ok(now);
         }
@@ -103,7 +100,10 @@ impl WorktreeEngine {
             return Ok(self.retry_at);
         }
         let more = self.drain(event)?;
-        let ended = self.poll_run(event)?;
+        // A listing for a run that ended before goes on. Another one that ends
+        // meanwhile waits for its own, or no result would ever arrive.
+        let listed = self.flights.first().is_some_and(|f| !f.active());
+        let ended = self.poll_run(event)? && !listed;
         self.check_project_nodes();
         let soon = now.saturating_add(5);
         // Continue servicing the native feed during a slow write, but do not
@@ -118,13 +118,7 @@ impl WorktreeEngine {
         // Its own verification starts only after the front result's exact ack.
         if ended && self.outcomes.pending().is_none() && !self.can_verify_tier() {
             let empty_crash = self.can_record_empty_crash();
-            if self.can_regrow_routed() {
-                self.regrow();
-            } else {
-                self.relist_run();
-                self.state = State::Dirty;
-                self.watch.request_reconcile();
-            }
+            self.relist_ended();
             if empty_crash {
                 self.learn()?;
                 self.finish(at)?;
@@ -138,8 +132,8 @@ impl WorktreeEngine {
         // validated reads, but don't wait for a clean tree to reject its results.
         if self.held()
             && self
-                .flight
-                .as_ref()
+                .flights
+                .first()
                 .is_some_and(|f| f.bar_all && !f.active())
         {
             self.learn()?;
@@ -161,26 +155,17 @@ impl WorktreeEngine {
             return Ok(now);
         }
         let mut wake = wake;
-        let paired = self.sibling.is_some();
-        for f in self
-            .flight
-            .iter_mut()
-            .chain(&mut self.sibling)
-            .filter(|f| f.active())
-        {
+        let edited =
+            !self.changed.is_empty() || !self.invalidations.is_empty() || !self.affected.is_empty();
+        let alone = self.flights.len() == 1 && self.config.hosts.len() == 1;
+        let mut busy = false;
+        let mut replaced = vec![];
+        for f in self.flights.iter_mut().filter(|f| f.active()) {
             let vitest = matches!(
                 self.config.hosts[f.part],
                 Spec::Js(squeal_wire::HostRunner::Vitest, _)
             );
             let vitest_batch = vitest && f.tier.kind == squeal_scheduler::Kind::Batch;
-            // A backlog tier can run for minutes. Only an edit lists beside
-            // it (032-354); the tier keeps its own session through ack.
-            // Never a routed or remote host: those keep their own sessions.
-            let vitest_backlog = vitest
-                && f.tier.kind == squeal_scheduler::Kind::Backlog
-                && !f.routed
-                // A restart drains the listing hosts while a detached tier runs.
-                && matches!(self.hosts.get(f.part), Some(Host::Js(_)));
             if f.bar_all
                 // A re-keyed member of a promoted Vitest batch can run at
                 // its new key beside the original. Its old key stays barred.
@@ -190,59 +175,49 @@ impl WorktreeEngine {
             {
                 f.cancel(&mut self.hosts, now, self.reg.cancel_timeout(), false)?;
             }
-            // 011 C4 step 5: once an edit's re-key queues work in its lane,
-            // the scheduler cuts this backlog tier and only it. The cut goes
-            // to the tier's own session, detached or not, as a signal that
-            // names the scheduler's reason, never a stop.
-            if vitest
-                && f.tier.kind == squeal_scheduler::Kind::Backlog
-                && !f.routed
-                // Decide only when the cut can be sent: no scheduler record
-                // (cancel, 20 s quiet) for a run that has already answered.
-                && f.cuttable()
-                && !f.bar_all
-                && (f.owned.is_some() || self.hosts.get(f.part).is_some())
-                && let Some(reason) = self.scheduler.backlog_cancellation(now, f.tier.id)
-            {
-                let cause = match reason {
-                    squeal_scheduler::Cancel::Superseded => CancelCause::Supersession,
-                    _ => CancelCause::Backlog,
-                };
-                f.cut(&mut self.hosts, now, self.reg.cancel_timeout(), cause)?;
-            }
             wake = wake
                 .min(soon)
                 .min(f.tier.deadline.filter(|d| *d > now).unwrap_or(u64::MAX));
-            if f.owned.is_some() {
+            if f.owned.is_some() || self.state == State::Ready {
                 continue;
             }
-            if !(vitest_batch || vitest_backlog) || f.cutting() {
-                return Ok(wake);
+            // Discovery beside a run, on the session that runs it, as in the
+            // stable: a listing call overlaps a run there. The next hosts
+            // cannot replace the session, and a container runs one thing.
+            if self.restart || matches!(self.config.hosts[f.part], Spec::Container(..)) {
+                busy = true;
+                continue;
             }
-            // No discovery on a busy adapter. A timer-only reconciliation
-            // can wait; an edit or a second pass needs a separate listing.
-            if self.state != State::Ready {
-                let edited = !self.changed.is_empty()
-                    || !self.invalidations.is_empty()
-                    || !self.affected.is_empty();
-                if !edited && (vitest_backlog || (!paired && !f.paired_batch)) {
-                    return Ok(wake);
+            // A local Vitest pass that can run for minutes keeps the session
+            // it has, through result ack, and the listing gets another
+            // (032-354). Its walks are the files', whichever session read them,
+            // but for the ones with a glob (`replace_listing`).
+            if let (true, Host::Js(fast)) = (vitest, &self.hosts[f.part]) {
+                if f.cutting() || alone && !edited && !f.paired_batch {
+                    busy = true;
+                } else if (edited || f.paired_batch)
+                    && matches!(
+                        f.tier.kind,
+                        squeal_scheduler::Kind::Batch | squeal_scheduler::Kind::Backlog
+                    )
+                {
+                    let listing = self.config.vitest_instance(&self.reg, f.part, fast)?;
+                    f.owned = Some(std::mem::replace(&mut self.hosts[f.part], listing));
+                    f.detached = true;
+                    replaced.push(f.part);
                 }
-                let Host::Js(fast) = &self.hosts[f.part] else {
-                    unreachable!()
-                };
-                let listing = self.config.vitest_instance(&self.reg, f.part, fast)?;
-                // The running pass keeps its session (including pending
-                // events and cancellation receipts) through result ack. The
-                // walks are the files', whichever session read them.
-                f.owned = Some(std::mem::replace(&mut self.hosts[f.part], listing));
-                f.detached = true;
             }
+        }
+        for part in replaced {
+            self.replace_listing(part);
+        }
+        if busy {
+            return Ok(wake);
         }
         if self.held() {
             return Ok(wake);
         }
-        if self.flight.is_none() {
+        if self.flights.is_empty() {
             if (self.state == State::Dirty || self.tentative_inventory()) && self.remote_gate()? {
                 if self.state == State::Dirty {
                     self.poll_dormant();
@@ -252,8 +227,8 @@ impl WorktreeEngine {
             if self.remote.handle.is_some() {
                 self.leave_dormant();
             }
-            self.resume_remote()?;
         }
+        self.resume_remote()?;
         self.poll_gaps();
         match self.state {
             State::Dirty => {
@@ -261,10 +236,10 @@ impl WorktreeEngine {
                 self.prepare()?;
             }
             State::Discover => {
-                if !self.retiring.is_empty() {
-                    return Ok(wake.min(soon));
-                }
                 if self.hosts.len() < self.config.hosts.len() {
+                    if !self.retiring.is_empty() {
+                        return Ok(wake.min(soon));
+                    }
                     let part = self.hosts.len();
                     if self.starts_failed(part) {
                         self.hosts.push(Host::Failed);
@@ -285,13 +260,14 @@ impl WorktreeEngine {
                 } else if let Some(e) = self.all_failed() {
                     return Err(e);
                 } else {
+                    let budget = self.call_budget(self.scan.part());
                     let polled = match self.scan.poll(
                         &mut self.hosts,
                         &self.invalidations,
                         self.kit.as_deref_mut().and_then(kit::KitTrace::pending),
                         &self.config,
                         &mut self.remote,
-                        self.reg.call_timeout,
+                        budget,
                     ) {
                         Ok(polled) => polled,
                         Err(e) => {
@@ -305,9 +281,14 @@ impl WorktreeEngine {
                         scan::Poll::NotPlanned(error) => {
                             // The adapter answered. Retiring it would discard the lane's
                             // reconnect deadline and wake the same guest on every poll.
-                            // A flight still needs the ordinary loss and retirement fences.
-                            if self.flight.is_some() || self.sibling.is_some() || self.restart {
+                            if self.restart {
                                 return Err(io::Error::other(error));
+                            }
+                            // Nothing can judge a run that has ended. Another
+                            // lane's open run goes on, and this lane's own
+                            // answers for itself (032-551).
+                            for f in self.flights.iter_mut().filter(|f| !f.active()) {
+                                f.lost(&self.hosts);
                             }
                             self.last_loss = Some(error.to_string());
                             self.problem = Some(error.to_string());
@@ -346,11 +327,19 @@ impl WorktreeEngine {
             }
             State::Key => self.key()?,
             State::Publish => unreachable!("waiting for inventory ack"),
-            State::Ready if self.flight.as_ref().is_some_and(|f| !f.active()) => {
+            State::Ready if self.flights.first().is_some_and(|f| !f.active()) => {
+                if self.is_proven() {
+                    self.complete(at)?;
+                    return Ok(now);
+                }
                 // A full discovery leaves its scan for complete(). An unchanged
                 // local run has only the published index, never a new scan.
                 if self.scan.parts.is_empty() {
                     self.verify_tier(at)?;
+                    return Ok(now);
+                }
+                if self.flights.first().is_some_and(|f| !f.covered) {
+                    self.relist_ended();
                     return Ok(now);
                 }
                 if !self.producer_ready()? {
@@ -364,13 +353,34 @@ impl WorktreeEngine {
         }
         Ok(now)
     }
+    /// A call that replaces a session's instance waits for the runs on it
+    /// (`Gate.exclusive`), so it may take as long as they may.
+    pub(super) fn call_budget(&self, part: usize) -> Duration {
+        let shared = |f: &&Flight| f.part == part && f.owned.is_none() && f.active();
+        let left = self.flights.iter().filter(shared).map(|f| {
+            f.tier
+                .deadline
+                .map_or(3_600_000, |at| at.saturating_sub(self.now))
+        });
+        self.reg.call_timeout + Duration::from_millis(left.max().unwrap_or(0))
+    }
+    /// A run ended that the publication cannot judge: list again for it.
+    fn relist_ended(&mut self) {
+        if self.can_regrow_routed() {
+            self.regrow();
+        } else {
+            self.relist_run();
+            self.state = State::Dirty;
+            self.watch.request_reconcile();
+        }
+    }
     fn prepare(&mut self) -> io::Result<()> {
         // A parked session has not seen the next listing's invalidations.
         self.close_beside()?;
         let next = Config::read(&self.reg).map_err(|e| self.no_runner(e))?;
         let (nodes, bad) = next.project_nodes();
         let reload = !self.config.same_settings(&next);
-        if reload && self.flight.iter().chain(&self.sibling).any(Flight::active) {
+        if reload && self.flights.iter().any(Flight::active) {
             self.invalidate_hosts();
             return Ok(());
         }
@@ -385,7 +395,7 @@ impl WorktreeEngine {
             }
             self.reschedule
                 .extend(self.scheduler.queued().map(|w| w.id));
-            for f in self.flight.iter().chain(&self.sibling) {
+            for f in self.flights.iter() {
                 self.reschedule.extend(&f.tier.files);
             }
             self.scheduler = next.scheduler().map_err(|e| self.no_runner(e))?;
@@ -405,12 +415,20 @@ impl WorktreeEngine {
             self.invalidate_hosts();
         }
         if self.restart {
+            if self.flights.iter().any(|f| f.active() && f.owned.is_none()) {
+                return Ok(());
+            }
             self.retire_hosts()?;
             self.invalidations.clear();
             self.restart = false;
         }
         if let Some(edit) = self.kit.as_deref_mut().and_then(kit::KitTrace::pending) {
             edit.include(&mut self.invalidations);
+        }
+        // An eager lane has started before this, and was noted then.
+        let eager = self.began.is_some() && !self.remote.prepared.is_empty();
+        if self.hosts.is_empty() && self.inventory.index.is_none() && !eager {
+            self.note_began();
         }
         self.begin_scan();
         self.state = State::Discover;

@@ -233,6 +233,10 @@ impl Handle {
         if !before.fresh || before.registration != self.incarnation() {
             return Ok(false);
         }
+        #[cfg(test)]
+        if let Some(run) = super::BEFORE_CONFIRM.take() {
+            run();
+        }
         let pin_idle = before.ledger.as_ref().is_some_and(|l| !l.running);
         let mut after = self.read_evidence(Command::Confirm { pin_idle }, deadline)?;
         if before.ledger.is_none() {

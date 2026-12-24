@@ -128,10 +128,15 @@ impl Root {
         )
         .unwrap();
         let revision = self.j.engine().control().revision;
+        // Between the listing and the edit's first tier nothing runs either. A
+        // turn that begins and ends settled has started nothing. Without this
+        // the caller's jump of the clock makes a running tier a hung one.
+        let mut before = false;
         wait(|| {
             now += 25;
             self.turn(now);
-            self.j.engine().control().revision > revision && self.settled()
+            let settled = self.j.engine().control().revision > revision && self.settled();
+            std::mem::replace(&mut before, settled) && settled
         });
         (now, self.j.engine().quiet_demand(now).1.unwrap())
     }

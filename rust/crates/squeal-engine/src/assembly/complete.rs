@@ -13,11 +13,13 @@ impl WorktreeEngine {
             environments: &self.scan.environments,
             closures: &self.scan.closures,
         };
+        let ended = self.flights.iter_mut().filter(|f| !f.active());
+        let mut others: Vec<_> = ended.map(|f| &mut f.others).collect();
         let keyed = self.keying.refresh_for(
             &mut self.ledger,
             &mut self.listing,
             &observation,
-            self.flight.as_mut().map(|f| &mut f.others),
+            &mut others,
         );
         match keyed {
             // A file was saved under these keys. The next pass takes the edit
@@ -106,7 +108,8 @@ impl WorktreeEngine {
                     .replace(&self.scan, index, &mut self.ledger, &self.config)?;
             next.cuts = std::mem::take(&mut self.scan.cuts);
             self.publishing = Some(next);
-            if self.flight.is_none() {
+            // It proves the runs that ended before it, and only those.
+            if !self.flights.iter().any(|f| f.covered) {
                 self.release_scan();
             }
             self.state = State::Publish;
@@ -121,8 +124,8 @@ impl WorktreeEngine {
     // way. The caller must withdraw readiness before staging the result.
     pub(super) fn can_record_empty_crash(&self) -> bool {
         self.control().ready
-            && self.sibling.is_none()
-            && self.flight.as_ref().is_some_and(|f| {
+            && self.flights.len() == 1
+            && self.flights.first().is_some_and(|f| {
                 !f.active()
                     && f.empty_crash()
                     && f.owned.is_none()
@@ -137,39 +140,57 @@ impl WorktreeEngine {
     }
 
     pub(super) fn current_flights(&self) -> bool {
-        let Some(index) = &self.inventory.index else {
-            return false;
-        };
+        self.current_inventory() && self.flights.iter().all(|f| self.current_flight(f))
+    }
+
+    pub(super) fn is_current(&self, sequence: u64) -> bool {
+        self.current_inventory()
+            && self
+                .flights
+                .iter()
+                .any(|f| f.sequence == sequence && self.current_flight(f))
+    }
+
+    fn current_inventory(&self) -> bool {
+        self.settled_inventory() && self.can_confirm_refresh()
+    }
+
+    fn settled_inventory(&self) -> bool {
         self.state == State::Ready
             && self.control().ready
             && self.changed.is_empty()
             && self.invalidations.is_empty()
             && !self.withdraw_next
-            && self.can_confirm_refresh()
-            && index.fresh(&self.ledger)
-            && self.flight.iter().chain(&self.sibling).all(|f| {
-                f.epoch == self.ledger.epoch()
-                    && f.withdrawals == self.withdrawals
-                    && !f.bar_all
-                    && f.barred.is_empty()
-                    && !f.cutting()
-                    && self.current_host(f)
-                    && (f.active() || f.clean())
-                    && f.tier.files.iter().zip(&f.files).all(|(&id, file)| {
-                        self.inventory.id(&self.ledger, file) == Some(id)
-                            && self.inventory.part(id) == f.part
-                            && self.inventory.incomplete(id).is_none()
+            && self
+                .inventory
+                .index
+                .as_ref()
+                .is_some_and(|i| i.fresh(&self.ledger))
+    }
+
+    fn current_flight(&self, f: &Flight) -> bool {
+        let index = self.inventory.index.as_ref().unwrap();
+        f.epoch == self.ledger.epoch()
+            && f.withdrawals == self.withdrawals
+            && !f.bar_all
+            && f.barred.is_empty()
+            && !f.cutting()
+            && self.current_host(f)
+            && (f.active() || f.clean())
+            && f.tier.files.iter().zip(&f.files).all(|(&id, file)| {
+                self.inventory.id(&self.ledger, file) == Some(id)
+                    && self.inventory.part(id) == f.part
+                    && self.inventory.incomplete(id).is_none()
+                    && self
+                        .scheduler
+                        .state(id)
+                        .is_some_and(|(_, phase)| phase == Phase::Running(f.tier.id))
+                    && index.get(&self.ledger, file).is_some_and(|key| {
+                        key.unmade.is_empty()
                             && self
                                 .scheduler
-                                .state(id)
-                                .is_some_and(|(_, phase)| phase == Phase::Running(f.tier.id))
-                            && index.get(&self.ledger, file).is_some_and(|key| {
-                                key.unmade.is_empty()
-                                    && self
-                                        .scheduler
-                                        .selected(f.tier.id, id)
-                                        .is_some_and(|work| work.key == key.key)
-                            })
+                                .selected(f.tier.id, id)
+                                .is_some_and(|work| work.key == key.key)
                     })
             })
     }
@@ -200,7 +221,22 @@ impl WorktreeEngine {
     }
 
     pub(super) fn can_verify_tier(&self) -> bool {
-        self.flight.as_ref().is_some_and(|f| !f.active()) && self.current_flights()
+        self.current_inventory()
+            && self
+                .flights
+                .first()
+                .is_some_and(|f| !f.active() && self.current_flight(f))
+    }
+
+    /// The scan that proved another run also proves this one, and nothing
+    /// has moved since.
+    pub(super) fn is_proven(&self) -> bool {
+        let now = Some((self.ledger.epoch(), self.withdrawals));
+        self.settled_inventory()
+            && self
+                .flights
+                .first()
+                .is_some_and(|f| !f.active() && f.proven == now)
     }
 
     pub(super) fn verify_tier(&mut self, at: i64) -> io::Result<()> {
@@ -237,6 +273,14 @@ impl WorktreeEngine {
             self.invalidate_hosts();
             return Ok(());
         }
+        // The producers were compared for the run before, a write ago.
+        if self.is_proven() {
+            if self.environment_moved()? || !self.check_project_nodes() {
+                self.withdraw_producers();
+                return Ok(());
+            }
+            return self.finish(at);
+        }
         let Some(index) = self.refresh()? else {
             self.state = State::Dirty;
             self.watch.request_reconcile();
@@ -265,6 +309,16 @@ impl WorktreeEngine {
         self.inventory.admissions = std::mem::take(&mut self.scan.admissions);
         self.inventory.index = Some(index);
         self.release_scan();
+        // A native producer attests one run at a time (`producer_ready`).
+        let now = Some((self.ledger.epoch(), self.withdrawals));
+        for f in self.flights.iter_mut().filter(|f| f.covered) {
+            if !matches!(
+                self.hosts.get(f.part),
+                Some(Host::Pytest(_) | Host::Container(_))
+            ) {
+                f.proven = now;
+            }
+        }
         self.finish(at)
     }
 }

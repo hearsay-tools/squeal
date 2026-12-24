@@ -20,6 +20,8 @@ use std::time::Instant;
 mod agent;
 #[path = "hosted/cases.rs"]
 mod cases;
+#[path = "hosted/unheld.rs"]
+mod unheld;
 #[path = "hosted/w7.rs"]
 mod w7;
 use agent::Agent;
@@ -163,7 +165,7 @@ impl Owner {
             },
             |_| {},
         );
-        turn.finish(e.active_tier());
+        turn.finish(e.active_tiers());
         stepped.unwrap();
         assert!(e.control().problem.is_none(), "{:?}", e.status());
         let mut batch = None;
@@ -173,10 +175,21 @@ impl Owner {
                 self.at_result = Some((self.pool.usage(), self.agent.held()));
             }
             e.ack(token).unwrap();
-            self.seat.turn(now).interrupted(e.active_tier());
+            self.seat.turn(now).interrupted(e.active_tiers());
         }
         self.agent.round(now);
         batch
+    }
+    /// The run comes back from the destination: its files are queued again,
+    /// nothing is charged and nothing has asked for a permit yet (032-551).
+    fn returned(&mut self, t: &Scratch, e: &mut WorktreeEngine) {
+        let b = self.next(t, e);
+        assert_eq!(b.end, End::Cancelled, "{b:?}");
+        let queued = |f: &squeal_engine::outcomes::FileOutcome| f.decision == Decision::Cancelled;
+        assert!(b.files.iter().all(queued), "{b:?}");
+        assert_eq!(self.at_result, Some((local(0), 0)));
+        assert!(self.asks.is_empty() && self.agent.demands.is_empty());
+        assert!(!runs(t).iter().any(|r| r.starts_with("here")));
     }
     /// Results until every file has one; each file at most once.
     fn all(&mut self, t: &Scratch, e: &mut WorktreeEngine) -> Vec<ResultBatch> {

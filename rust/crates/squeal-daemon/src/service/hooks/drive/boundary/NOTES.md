@@ -46,7 +46,14 @@ publication, presence, projection and both comparisons, none of them weaker.
 - Before the offer only, under one reservation. Never repeat an offer. The
   engine path only: a history call holds the lifetime.
 - The first prompt and the first batch that repeats a debt use this too.
-  Ordinary news does not: a refused batch leaves its news for the next.
+- Ordinary news too since 032-551: an engine lists and publishes while other
+  runs are open, so a hook meets a publication more often. Only for such a
+  publication (`hook_read::published`): a workspace that differs from the
+  read refuses at once, and a second read never tells what is only recorded.
+  An offer that finds a publication leaves its news for the next batch.
+
+- Fast Stop too since 032-556, first and registered: the rule is
+  `drive/reread.rs`.
 
 `tests/service/boundary/reread.rs` has a real peer publish while the target's
 git is held; `squeal-cli/tests/daemon/peer_start.rs` does so with the
@@ -64,7 +71,7 @@ miss, except in `Mode::Unanswered`: that read claims only what was recorded.
 The engine goes on publishing beside it, so its answer does not compare the
 evidence again. The marks hold the state that was shown, so a later change is
 still news. A silent settlement that finds a publication marks nothing and
-stays silent. The 110, 122 and 127 bounds and filesystem races still apply.
+stays silent, also beside an engine that answered (032-551). The 110, 122 and 127 bounds and filesystem races still apply.
 
 `tests/service/boundary*` uses disposable writers and `Service::event`.
 Run `--lib service::faults::hooks_test::driver::boundary -- --include-ignored

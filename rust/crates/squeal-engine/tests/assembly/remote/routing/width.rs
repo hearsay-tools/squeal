@@ -211,6 +211,13 @@ impl Owner {
             at_result: None,
         }
     }
+    /// The run comes back: its files are queued and nothing is charged.
+    fn returned(&mut self, e: &mut WorktreeEngine) {
+        let b = self.result(e);
+        assert_eq!(b.end, End::Cancelled, "{b:?}");
+        assert_eq!(self.at_result, Some(local(0)));
+        assert!(self.asks.is_empty(), "{:?}", self.asks);
+    }
     fn result(&mut self, e: &mut WorktreeEngine) -> ResultBatch {
         let mut batch = None;
         until(|| {
@@ -227,7 +234,7 @@ impl Owner {
                 },
                 |_| {},
             );
-            turn.finish(e.active_tier());
+            turn.finish(e.active_tiers());
             stepped.unwrap();
             if let Some((token, write)) = e.pending() {
                 if let Write::Results(b) = write {
@@ -235,7 +242,7 @@ impl Owner {
                     self.at_result = Some(self.pool.usage());
                 }
                 e.ack(token).unwrap();
-                self.seat.turn(now).interrupted(e.active_tier());
+                self.seat.turn(now).interrupted(e.active_tiers());
             }
             batch.is_some()
         });
@@ -260,6 +267,7 @@ fn s3_local_plan_fallback_leases_the_table_width() {
     let peer = peer(&t, 4, table(APP, 2, 2));
     let mut e = with_capacity(&t, entry("local", "local"), peer, Some(&o.seat));
     e.wake_remote(true).unwrap();
+    o.returned(&mut e);
     let b = o.result(&mut e);
     assert_eq!(b.files.len(), 4, "{b:?}");
     assert!(b.files.iter().all(|f| f.remote.is_none()), "{b:?}");
@@ -269,8 +277,8 @@ fn s3_local_plan_fallback_leases_the_table_width() {
     e.shutdown().unwrap();
 }
 
-/// 367 F3, TS parity: the first cold fallback stages its entitlement before
-/// any local start, so its lease has the defaults. The table arrives with
+/// 367 F3, TS parity: the first cold fallback is planned here before any
+/// local start, so its lease has the defaults. The table arrives with
 /// that local start and serves later plans. Pinned so a change is seen.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
@@ -282,6 +290,7 @@ fn first_cold_fallback_leases_before_the_table() {
     let peer = peer(&t, 4, table(APP, 2, 2));
     let mut e = with_capacity(&t, entry("remote", "local"), peer, Some(&o.seat));
     e.wake_remote(true).unwrap();
+    o.returned(&mut e);
     let b = o.result(&mut e);
     assert_eq!(b.files.len(), 4, "{b:?}");
     assert_eq!(admits(&t), ["background want=4 least=1"], "{}", calls(&t));

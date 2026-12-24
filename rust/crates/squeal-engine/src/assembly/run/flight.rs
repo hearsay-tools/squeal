@@ -13,6 +13,11 @@ pub(in crate::assembly) struct Flight {
     /// The listing replaced this pass's session mid-run (drive). Its own
     /// session must still prove its environment before any completion counts.
     pub detached: bool,
+    /// The scan under way began after this run ended.
+    pub covered: bool,
+    /// Such a scan has been compared with the publication, at this epoch and
+    /// withdrawal: it answers for every run it covers, not only for one.
+    pub proven: Option<(u64, u64)>,
     pub files: Vec<TestFileRef>,
     pub run: String,
     pub coverage: Vec<Value>,
@@ -66,7 +71,7 @@ impl WorktreeEngine {
     /// until both flights drain, so submit both even if the first fails.
     pub fn cancel(&mut self) -> io::Result<()> {
         let mut result = Ok(());
-        for f in self.flight.iter_mut().chain(&mut self.sibling) {
+        for f in self.flights.iter_mut() {
             result =
                 result.and(f.cancel(&mut self.hosts, self.now, self.reg.cancel_timeout(), false));
         }
@@ -78,9 +83,8 @@ impl WorktreeEngine {
     /// the foreground edit when both slots are occupied.
     pub fn cancel_with(&mut self, cause: CancelCause) -> io::Result<bool> {
         let Some(id) = self
-            .flight
+            .flights
             .iter()
-            .chain(&self.sibling)
             .max_by_key(|f| f.beside)
             .map(|f| f.tier.id)
         else {
@@ -95,12 +99,7 @@ impl WorktreeEngine {
         id: squeal_scheduler::RunId,
         cause: CancelCause,
     ) -> io::Result<bool> {
-        let Some(f) = self
-            .flight
-            .iter_mut()
-            .chain(&mut self.sibling)
-            .find(|f| f.tier.id == id)
-        else {
+        let Some(f) = self.flights.iter_mut().find(|f| f.tier.id == id) else {
             return Ok(false);
         };
         f.request(&mut self.hosts, self.now, self.reg.cancel_timeout(), cause)
@@ -203,7 +202,7 @@ impl Flight {
             if let Host::Routed(r) = self.owned.as_ref().unwrap_or_else(|| &hosts[self.part]) {
                 // Release the raw fallback even without a cut. A routed stop
                 // flag alone does not prove delivery to the local JS adapter.
-                let delivery = r.handoff();
+                let delivery = r.handoff(&self.run);
                 if let (Some(cut), Some(delivered)) = (&mut self.cut, delivery) {
                     cut.delivered = delivered;
                 }
@@ -229,7 +228,7 @@ impl Flight {
             self.report = Some(report);
         }
         if let Some(Host::Routed(r)) = self.owned.as_ref().or_else(|| hosts.get(self.part)) {
-            if let Some(report) = r.retire() {
+            if let Some(report) = r.retire(&self.run) {
                 self.report.get_or_insert(report);
             }
             // Loss skips remote::provenance. As on normal handoff, the
@@ -260,6 +259,11 @@ impl Flight {
     pub(super) fn valid_report(&self) -> Option<&Value> {
         self.report.as_ref().filter(|_| !self.lost)
     }
+    /// Files that the remote machine did not run are queued again to run here.
+    pub(super) fn returned(&self) -> bool {
+        self.valid_report()
+            .is_some_and(|r| r.get("returned").is_some())
+    }
     pub(super) fn completion(&self) -> Completion<'_> {
         if self.not_started {
             Completion::NotStarted
@@ -269,10 +273,11 @@ impl Flight {
             match self.valid_report() {
                 None => Completion::Lost,
                 Some(report)
-                    if self
-                        .cut
-                        .as_ref()
-                        .is_some_and(|cut| cut.interrupted(report, self.tier.files.len())) =>
+                    if self.returned()
+                        || self
+                            .cut
+                            .as_ref()
+                            .is_some_and(|cut| cut.interrupted(report, self.tier.files.len())) =>
                 {
                     Completion::Cancelled(Some(report))
                 }

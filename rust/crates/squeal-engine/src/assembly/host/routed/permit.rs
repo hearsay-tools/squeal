@@ -3,23 +3,23 @@
 use squeal_remote::lane::{Permits, RunRequest};
 use squeal_scheduler::Kind;
 use squeal_scheduler::capacity::{Back, Entitlement, Permit};
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
 /// How often a return waiting for local slots looks again (unchanged).
 const LOOK_EVERY: Duration = Duration::from_millis(10);
 
-/// One routed host runs one dispatch at a time.
+/// By run id: a routed host runs several dispatches at a time.
 #[derive(Default)]
-pub(super) struct Staged(Mutex<Option<(String, Entitlement)>>);
+pub(super) struct Staged(Mutex<HashMap<String, Entitlement>>);
 impl Staged {
     pub(super) fn put(&self, run: &str, entitlement: Entitlement) {
-        *self.0.lock().unwrap() = Some((run.to_owned(), entitlement));
+        self.0.lock().unwrap().insert(run.to_owned(), entitlement);
     }
-    /// Only the exact run's entitlement; anything else is discarded.
+    /// Only the exact run's entitlement, once.
     pub(super) fn take(&self, run: Option<&str>) -> Option<Entitlement> {
-        let (id, entitlement) = self.0.lock().unwrap().take()?;
-        (Some(id.as_str()) == run).then_some(entitlement)
+        self.0.lock().unwrap().remove(run?)
     }
 }
 
@@ -27,6 +27,12 @@ pub(super) struct ReturnPermit(pub(super) Permit);
 impl Permits for ReturnPermit {
     fn away(&self) {
         self.0.away()
+    }
+    fn queues(&self) -> bool {
+        self.0.entitlement().queues()
+    }
+    fn here(&self) -> bool {
+        self.0.entitlement().here()
     }
     /// Busy waits; a retired dispatch or an impossible minimum never runs
     /// here, and nothing narrower than the minimum runs uncharged.

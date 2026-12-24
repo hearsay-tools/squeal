@@ -47,9 +47,11 @@ impl Moved {
 
 /// Also an owner that withdrew its publication or was busy during a comparison.
 pub(crate) fn moved(error: &io::Error) -> bool {
-    if error.kind() == io::ErrorKind::WouldBlock {
-        return true;
-    }
+    error.kind() == io::ErrorKind::WouldBlock || published(error)
+}
+
+/// Only a publication since the read, not a workspace that differs from it.
+pub(crate) fn published(error: &io::Error) -> bool {
     let Some(inner) = error.get_ref() else {
         return false;
     };

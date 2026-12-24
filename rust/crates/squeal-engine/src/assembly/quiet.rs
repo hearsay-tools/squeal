@@ -5,6 +5,9 @@ use crate::install::DiskInstall;
 use squeal_keys::packages::Fingerprints;
 use squeal_scheduler::{Ask, End, Grant, Step};
 
+/// How long a refused ask stands while other tiers run and are polled.
+const DENIED_MS: u64 = 25;
+
 impl WorktreeEngine {
     pub fn set_idle(&mut self, idle: bool) {
         if self.idle_since.is_some() != idle {
@@ -106,7 +109,7 @@ impl WorktreeEngine {
     pub(super) fn schedule(
         &mut self,
         wake: u64,
-        mut grant: impl FnMut(Ask) -> Option<Grant>,
+        grant: impl FnMut(Ask) -> Option<Grant>,
         at: i64,
         sample: impl FnOnce() -> Option<f64>,
     ) -> io::Result<u64> {
@@ -117,35 +120,12 @@ impl WorktreeEngine {
             }
             return Ok(wake.min(self.planner_wake.unwrap_or(wake)));
         }
-        let mut denied = false;
-        let next = if let Some(f) = &self.flight {
-            if f.bar_all
-                || f.cutting()
-                || self.sibling.is_some()
-                || self.planner_wake.is_some_and(|at| at > self.now)
-            {
-                return Ok(wake);
-            }
-            // Avoid a queue walk on every 5 ms poll. New inventory, a wait,
-            // or either result ack invalidates the cached admission decision.
-            if f.beside {
-                if !f.beside_batch() || !self.current_flights() {
-                    return Ok(wake);
-                }
-                self.scheduler
-                    .start_batch_while_beside(self.now, f.tier.id, |ask| {
-                        let offer = grant(ask);
-                        denied |= offer.is_none();
-                        offer
-                    })
-            } else if let Some(tier) = self.scheduler.start_beside(self.now, f.tier.id) {
-                Step::Start(tier)
-            } else {
-                self.planner_wake = Some(self.hold.filter(|t| *t > self.now).unwrap_or(u64::MAX));
-                return Ok(wake);
-            }
-        } else {
+        let next = if self.flights.is_empty() {
             self.plan(grant)
+        } else if let Some(next) = self.plan_beside(grant) {
+            next
+        } else {
+            return Ok(wake);
         };
         match next {
             Step::Start(tier) => {
@@ -154,9 +134,7 @@ impl WorktreeEngine {
                     // Paired sends that fail after slot installation settle
                     // through launch's terminal write, not this rollback.
                     self.scheduler.finish(id, End::NotStarted, []);
-                    if self.sibling.is_none()
-                        && self.flight.as_ref().is_some_and(|f| f.tier.id != id)
-                    {
+                    if !self.flights.is_empty() && self.flights.iter().all(|f| f.tier.id != id) {
                         self.reconcile();
                         self.last_loss = Some(format!("beside launch: {e}"));
                         self.planner_wake = Some(self.now.saturating_add(1000));
@@ -166,13 +144,85 @@ impl WorktreeEngine {
                 }
                 Ok(self.now)
             }
-            Step::Idle(next) => {
-                if self.flight.is_some() && !denied {
-                    self.planner_wake = Some(next.unwrap_or(u64::MAX));
-                }
-                Ok(next.map_or(wake, |n| n.min(wake)))
+            Step::Idle(next) => Ok(next.map_or(wake, |n| n.min(wake))),
+            Step::Cancel(id, reason) => {
+                self.yield_tier(id, reason)?;
+                Ok(self.now)
             }
-            Step::Cancel(..) => unreachable!("only step when no flight owns the host"),
+        }
+    }
+
+    /// The next move while other tiers run: a tier in a free lane or slot, one
+    /// beside a batch or a hung tier, or a cut. None: nothing to decide now.
+    fn plan_beside(&mut self, mut grant: impl FnMut(Ask) -> Option<Grant>) -> Option<Step> {
+        // A run that has answered and is being proven cannot be cut any more,
+        // so the scheduler decides nothing about it in those few milliseconds.
+        let proving = |f: &Flight| f.active() && !f.cuttable() && !f.cutting();
+        // Avoid a queue walk on every 5 ms poll. New inventory, a wait,
+        // or either result ack invalidates the cached admission decision.
+        if self.planner_wake.is_some_and(|at| at > self.now) || self.flights.iter().any(proving) {
+            return None;
+        }
+        self.refresh_routes();
+        let mut denied = false;
+        let mut ask = |ask| {
+            let offer = grant(ask);
+            denied |= offer.is_none_or(|g| g.wait);
+            offer
+        };
+        let earlier = |a: Option<u64>, b: Option<u64>| a.into_iter().chain(b).min();
+        let mut next = self.scheduler.step(self.now, &mut ask);
+        if let Step::Idle(wake) = next {
+            next = match self.scheduler.start_beside(self.now) {
+                Step::Idle(at) => Step::Idle(earlier(wake, at)),
+                step => step,
+            };
+        }
+        let edits = self.flights.iter().filter(|f| f.beside_batch());
+        let edits: Vec<_> = edits.map(|f| (f.sequence, f.tier.id)).collect();
+        for (sequence, id) in edits {
+            let Step::Idle(wake) = next else { break };
+            if self.is_current(sequence) {
+                let step = self
+                    .scheduler
+                    .start_batch_while_beside(self.now, id, &mut ask);
+                next = match step {
+                    Step::Idle(at) => Step::Idle(earlier(wake, at)),
+                    step => step,
+                };
+            }
+        }
+        if let Step::Idle(wake) = next {
+            // A new offer can arrive long before the scheduler's own retry.
+            let soon = denied.then(|| self.now.saturating_add(DENIED_MS));
+            self.planner_wake = Some(earlier(wake, soon).unwrap_or(u64::MAX));
+        }
+        Some(next)
+    }
+
+    /// Cut a tier for the work that waits for it (011 C4). Only a runner that
+    /// can cancel gets here. A guest's lane knows one hard stop.
+    fn yield_tier(
+        &mut self,
+        id: squeal_scheduler::RunId,
+        reason: squeal_scheduler::Cancel,
+    ) -> io::Result<()> {
+        use squeal_scheduler::Cancel;
+        let cause = match reason {
+            Cancel::Superseded => CancelCause::Supersession,
+            Cancel::Backlog => CancelCause::Backlog,
+            Cancel::Yield => CancelCause::Yield,
+            // The run's own deadline stops it (`Flight::advance`).
+            Cancel::Timeout => return Ok(()),
+        };
+        let (now, budget) = (self.now, self.reg.cancel_timeout());
+        let Some(f) = self.flights.iter_mut().find(|f| f.tier.id == id) else {
+            return Ok(());
+        };
+        if f.routed {
+            f.cancel(&mut self.hosts, now, budget, false)
+        } else {
+            f.cut(&mut self.hosts, now, budget, cause)
         }
     }
 

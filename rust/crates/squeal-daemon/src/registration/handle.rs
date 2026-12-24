@@ -1,3 +1,4 @@
+mod mailbox;
 mod observation;
 
 use super::*;
@@ -88,35 +89,12 @@ struct Shared {
     compared: AtomicU64,
     /// The last tool or prompt hook ended in its final comparison.
     late: AtomicBool,
+    /// Waits that an answer of the test pool ended.
+    #[cfg(test)]
+    answers: AtomicU64,
 }
-pub(super) struct Mailbox {
-    pub trace: Arc<trace::Trace>,
-    shared: Arc<Shared>,
-    pub rx: Receiver<Call>,
-}
-impl Mailbox {
-    pub(super) fn seen(&self) -> Arc<Published> {
-        self.shared.seen.clone()
-    }
-    /// One that ended at its deadline took at least this long.
-    pub(super) fn compared(&self, took: Duration, whole: bool) {
-        let ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
-        if whole {
-            self.shared.compared.store(ms, Ordering::Relaxed);
-        } else {
-            self.shared.compared.fetch_max(ms, Ordering::Relaxed);
-        }
-    }
-    pub fn stopped(&self) -> bool {
-        self.shared.stopped.load(Ordering::Acquire)
-    }
-    pub fn stop(&self) {
-        self.shared.stopped.store(true, Ordering::Release);
-    }
-    pub fn publish(&self, o: Observation) {
-        *self.shared.last.lock().unwrap() = Some(o);
-    }
-}
+use mailbox::Mail;
+pub(super) use mailbox::Mailbox;
 
 enum Thread {
     Running(thread::JoinHandle<io::Result<Exit>>),
@@ -128,7 +106,7 @@ struct Endpoint {
     incarnation: String,
     temp: PathBuf,
     shared: Arc<Shared>,
-    tx: SyncSender<Call>,
+    tx: SyncSender<Mail>,
     thread: Mutex<Thread>,
 }
 impl Drop for Endpoint {
@@ -141,9 +119,9 @@ impl Drop for Endpoint {
 pub struct Handle(Arc<Endpoint>);
 impl Handle {
     pub(super) fn channel(temp: &Temp, settings: &Settings, origin: Instant) -> (Self, Mailbox) {
-        let (tx, rx) = mpsc::sync_channel(16);
         let shared = Arc::new(Shared::default());
         let trace = Arc::new(trace::Trace::new(origin));
+        let (tx, mail) = Mailbox::new(shared.clone(), trace.clone());
         let handle = Self(Arc::new(Endpoint {
             trace: trace.clone(),
             settings: settings.clone(),
@@ -153,7 +131,7 @@ impl Handle {
             tx,
             thread: Mutex::new(Thread::Done(Err(io::ErrorKind::NotConnected))),
         }));
-        (handle, Mailbox { shared, rx, trace })
+        (handle, mail)
     }
     pub(super) fn attach(self, join: thread::JoinHandle<io::Result<Exit>>) -> Self {
         *self.0.thread.lock().unwrap() = Thread::Running(join);
@@ -191,6 +169,15 @@ impl Handle {
         let last = *self.0.shared.last.lock().unwrap();
         self.live()?;
         last.ok_or_else(|| io::ErrorKind::WouldBlock.into())
+    }
+    /// Waits of the owner that an answer of the test pool ended.
+    #[cfg(test)]
+    pub(crate) fn answers(&self) -> u64 {
+        self.0.shared.answers.load(Ordering::Relaxed)
+    }
+    #[cfg(test)]
+    pub(crate) fn answered(&self) {
+        self.0.tx.try_send(Mail::Answered).unwrap();
     }
     /// Full internal history. Service requests must use the projected methods instead.
     pub fn status(&self, files: bool, deadline: Instant) -> io::Result<Snapshot> {
@@ -314,12 +301,12 @@ impl Handle {
         }
         self.0
             .tx
-            .try_send(Call {
+            .try_send(Mail::Call(Call {
                 project,
                 command,
                 deadline,
                 reply,
-            })
+            }))
             .map_err(|e| match e {
                 TrySendError::Full(_) => io::ErrorKind::WouldBlock,
                 TrySendError::Disconnected(_) => io::ErrorKind::BrokenPipe,

@@ -1,9 +1,8 @@
 # Host agent rounds (row 032-378)
 
 `Agent` joins the clone's one scheduler `Exchange` (032-365) to `HostPools`
-(032-363) on the calling thread. No thread, timer, settings resolution or
-production wiring exists yet: the future agent thread calls `round`, then
-`wait` until `Round::next` or an owner's wake. `Agent::with_cpu` adds the
+(032-363) on the calling thread. `thread/run.rs` calls `round`, then `wait`
+until `Round::next` or an owner's wake. `Agent::with_cpu` adds the
 clone's one CPU split (032-375; see "CPU accounting" below).
 
 ## Clocks
@@ -44,13 +43,16 @@ looks, 3 mark reads, 3 takes and 3 mark writes
 |---|---|---|
 | `Staged` | `staged`; `Stale` releases the lease now | token to lease |
 | `Busy` | `refused(Busy)`; `Stale` drops it | refused, recheck in 2 s |
-| `Failed` Dir(Io, Sqlite), Marks, Permits(Io, Sqlite), Publish | `refused(Failed)` (C10) | nothing |
-| `Failed` Moved, Dir/Permits(Refused), Retired | none: pending | due in 2 s, `Standing::Closed` |
+| `Failed` Dir, Moved, Marks, Permits, Publish | `refused(Failed)` (C10) | nothing |
+| `Failed` Retired, Mismatch | none: pending | due in 2 s, `Standing::Closed` |
 
-A registration that the directory refuses is `Closed`; one in conflict with
-a live same-id root of other settings is `Conflict` (pending, never Busy or
-Failed); one that fails with I/O is `Failed` and its demands are answered
-`Failed`. The driver's `enter` (one directory check, one conflict check)
+A registration in conflict with a live same-id root of other settings is
+`Conflict` (pending, never Busy or Failed). One whose directory cannot be
+used is `Failed`, and its demands are answered `Failed`: a directory that is
+refused (another owner or mode) or has moved too (032-556). It waited for
+ever before, so one wrong mode stopped all background tests without a word.
+Stable also runs on. `Exchange::report` carries the reason to status, and
+the next registration or look that works clears it. The driver's `enter` (one directory check, one conflict check)
 hands a refused `Worktree` back with its CPU sources, so every refused
 attempt waits as `Reg::Waiting` and registers again every 2 s; the conflict
 also after any retirement. `HostPools::register` keeps its old meaning.

@@ -2,6 +2,7 @@ mod checkpoint;
 pub(super) mod claims;
 mod failed;
 pub(super) use failed::record_ended;
+mod host_wait;
 #[cfg(test)]
 #[path = "../../tests/registration/idle.rs"]
 mod idle;
@@ -18,7 +19,6 @@ use crate::journal::Progress;
 use crate::socket::Explicit;
 use handle::{Call, Command, Counters, Response};
 use squeal_engine::assembly::{Standing, WorktreeEngine};
-use std::sync::mpsc::RecvTimeoutError;
 
 #[derive(Default)]
 struct Driver {
@@ -27,6 +27,7 @@ struct Driver {
     checkpoint: checkpoint::Tracker,
     claims: claims::Claims,
     failed: failed::Record,
+    host: Option<host_wait::Desk>,
     counters: Counters,
     refresh: Option<Refresh>,
     settled: Option<Settled>,
@@ -72,6 +73,10 @@ impl Owner {
         commit: bool,
     ) -> io::Result<()> {
         let mut driver = Driver::default();
+        if self.pool.host.is_some() {
+            driver.host = Some(host_wait::Desk::new(epoch()?));
+            admission.on_answer(self.mail.alarm());
+        }
         if self.pool.scratch.is_live() {
             j.engine_mut().require_claims();
             driver.checkpoint.load(self)?;
@@ -81,11 +86,7 @@ impl Owner {
         let mut changed = true;
         while !self.mail.stopped() {
             // Exactly one call between steps, including on an immediate wake.
-            let input = match self.mail.rx.recv_timeout(delay) {
-                Ok(call) => Some(call),
-                Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) => None,
-            };
+            let input = self.mail.next(delay);
             if self.mail.stopped() {
                 break;
             }
@@ -106,6 +107,9 @@ impl Owner {
             driver.claims.tick(&self.pool, j.engine_mut())?;
             let mut wake = driver.step(j.engine_mut(), &self.pool, admission)?;
             driver.failed.tick(self, j.engine())?;
+            if let Some(host) = &mut driver.host {
+                host.tick(self, self.pool.now(), epoch()?);
+            }
             if self.mail.stopped() {
                 break;
             }
@@ -169,6 +173,9 @@ impl Owner {
                 thread::sleep(Duration::from_millis(1));
             }
             delay = driver.delay(self.pool.now(), wake);
+        }
+        if let Some(host) = driver.host.take() {
+            host.stop(self);
         }
         driver.checkpoint.stop(self)
     }
@@ -237,19 +244,22 @@ impl Driver {
         );
         let turn = std::mem::ManuallyDrop::into_inner(turn);
         // A refused ask proves demand the pool never saw.
-        let decision = if refused || unplanned(&e.control()) {
-            turn.interrupted(e.active_tier())
+        let planned = !refused && !unplanned(&e.control());
+        let decision = if !planned {
+            turn.interrupted(e.active_tiers())
         } else {
-            turn.finish(e.active_tier())
+            turn.finish(e.active_tiers())
         };
         self.counters.unsatisfiable = decision.unsatisfiable;
+        let retry = decision.retry_at.unwrap_or(u64::MAX);
+        if let Some(host) = &mut self.host {
+            host.observe(decision, planned, e, (now, at));
+        }
         // The step may have moved or ended a wait: state that now, and wake
         // at the next change instead of polling toward the lead.
         let (files, until) = e.quiet_demand(now);
         admission.expect_backlog(files);
-        Ok(stepped?
-            .min(decision.retry_at.unwrap_or(u64::MAX))
-            .min(until.unwrap_or(u64::MAX)))
+        Ok(stepped?.min(retry).min(until.unwrap_or(u64::MAX)))
     }
 
     fn control(
@@ -518,7 +528,7 @@ impl Driver {
 /// The observation right after a journal commit is not a planned step. It
 /// releases an acknowledged tier but keeps a waiter's place (032-353).
 fn acknowledged(admission: &mut Admission, now: u64, e: &WorktreeEngine) {
-    admission.turn(now).interrupted(e.active_tier());
+    admission.turn(now).interrupted(e.active_tiers());
 }
 
 /// The engine plans only when ready: no deferred watch batch, reconciliation,

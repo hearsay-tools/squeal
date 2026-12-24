@@ -1,9 +1,15 @@
 //! What one exported file's comparison reads of this worktree (`Here` and `hereOf` in
 //! `src/core/status/imports.ts`): its key rows, current states by import, environments, re-keys,
 //! closure lists and observed entries, and the runtime files that keep a file from a key.
+//!
+//! A store holds up to hundreds of imports of the same files. What this worktree holds for a file,
+//! a key or an environment is the same for each of them, so it is read and hashed once per read
+//! (rows 018-83 and 011-411; 032-557).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
+use std::rc::Rc;
 
 use squeal_store::{Snapshot, StoreError};
 
@@ -39,6 +45,29 @@ pub struct Here<'s, 'c> {
     pub waiting: HashSet<JsString>,
     missing: HashMap<JsString, Vec<MissingInput>>,
     entries: RefCell<HashMap<String, HashMap<JsString, Vec<JsString>>>>,
+    /// Closure hashes by `testFileId`, of the static list or the whole one.
+    closures: Memo<(bool, String), Option<String>>,
+    observed: Memo<String, String>,
+    descriptors: Memo<String, Option<Rc<Descriptor>>>,
+    rekeyed: Memo<(String, String), bool>,
+    /// The imports with a result at a key.
+    stored: Memo<String, Rc<HashSet<String>>>,
+}
+
+/// Values made at most once per read, by what they are made from.
+type Memo<K, V> = RefCell<HashMap<K, V>>;
+
+fn once<K: Eq + Hash, V: Clone>(
+    made: &Memo<K, V>,
+    key: K,
+    make: impl FnOnce() -> Result<V, StoreError>,
+) -> Result<V, StoreError> {
+    if let Some(value) = made.borrow().get(&key) {
+        return Ok(value.clone());
+    }
+    let value = make()?;
+    made.borrow_mut().insert(key, value.clone());
+    Ok(value)
 }
 
 /// The import an identity belongs to (`importOfIdentity`).
@@ -73,7 +102,12 @@ impl<'s, 'c> Here<'s, 'c> {
             rekeys,
             waiting: imports_waiting(s, worktree_id)?,
             missing: missing_inputs(s, worktree_id)?,
-            entries: RefCell::new(HashMap::new()),
+            entries: Memo::default(),
+            closures: Memo::default(),
+            observed: Memo::default(),
+            descriptors: Memo::default(),
+            rekeyed: Memo::default(),
+            stored: Memo::default(),
         })
     }
 
@@ -99,21 +133,33 @@ impl<'s, 'c> Here<'s, 'c> {
     }
 
     /// `readEnvironment`: the descriptor stored under `hash`.
-    pub fn environment(&self, hash: &str) -> Result<Option<Descriptor>, StoreError> {
-        read_environment(self.s, hash)
+    pub fn environment(&self, hash: &str) -> Result<Option<Rc<Descriptor>>, StoreError> {
+        once(&self.descriptors, hash.to_owned(), || {
+            Ok(read_environment(self.s, hash)?.map(Rc::new))
+        })
     }
 
     /// Whether D10 lets an imported pass at `environment` re-key to this worktree's for `project`.
     pub fn rekeys(&self, project: &str, environment: &str) -> Result<bool, StoreError> {
-        let ours = self
-            .environment_of(project)
-            .map(|e| (e.hash.as_str(), e.descriptor.as_ref()));
-        let theirs = self.environment(environment)?;
-        Ok(rekeyed_hash(environment, theirs.as_ref(), ours).is_some())
+        let key = (project.to_owned(), environment.to_owned());
+        once(&self.rekeyed, key, || {
+            let ours = self
+                .environment_of(project)
+                .map(|e| (e.hash.as_str(), e.descriptor.as_ref()));
+            let theirs = self.environment(environment)?;
+            Ok(rekeyed_hash(environment, theirs.as_deref(), ours).is_some())
+        })
     }
 
     /// Whether the store holds a result import `import_id` stored at `key`.
     pub fn stored(&self, import_id: &str, key: &str) -> Result<bool, StoreError> {
+        let imports = once(&self.stored, key.to_owned(), || {
+            self.imports_at(key).map(Rc::new)
+        })?;
+        Ok(imports.contains(import_id))
+    }
+
+    fn imports_at(&self, key: &str) -> Result<HashSet<String>, StoreError> {
         let mut statement = self
             .s
             .connection()
@@ -127,14 +173,22 @@ impl<'s, 'c> Here<'s, 'c> {
             .map_err(|e| self.s.error(e))?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| self.s.error(e))?;
-        Ok(marks.iter().any(|mark| {
-            mark.strip_prefix("import:")
-                .is_some_and(|id| import_of(self.identities, id) == import_id)
-        }))
+        Ok(marks
+            .iter()
+            .filter_map(|mark| mark.strip_prefix("import:"))
+            .map(|id| import_of(self.identities, id))
+            .collect())
     }
 
     /// The hash of the closure list this worktree holds for `file`, as `file.closure` was made.
     pub fn closure(&self, file: &ImportFile) -> Result<Option<String>, StoreError> {
+        let whole = !file.closure.starts_with(STATIC_LIST);
+        once(&self.closures, (whole, file.id()), || {
+            self.closure_hash(file, whole)
+        })
+    }
+
+    fn closure_hash(&self, file: &ImportFile, whole: bool) -> Result<Option<String>, StoreError> {
         let rows = self.s.select(
             "test_files",
             &["closure_paths"],
@@ -160,7 +214,7 @@ impl<'s, 'c> Here<'s, 'c> {
             .iter()
             .map(string_of)
             .collect();
-        if !file.closure.starts_with(STATIC_LIST) {
+        if whole {
             return Ok(Some(list_hash(&paths)));
         }
         let observed = self
@@ -173,6 +227,10 @@ impl<'s, 'c> Here<'s, 'c> {
 
     /// `observedHash` of this store's observed entries of `file`.
     pub fn observed(&self, file: &ImportFile) -> Result<String, StoreError> {
+        once(&self.observed, file.id(), || self.observed_hash(file))
+    }
+
+    fn observed_hash(&self, file: &ImportFile) -> Result<String, StoreError> {
         let mut taken = Vec::new();
         for (map, _) in OBSERVED_MAPS {
             let path = JsString::from(file.path.as_str());

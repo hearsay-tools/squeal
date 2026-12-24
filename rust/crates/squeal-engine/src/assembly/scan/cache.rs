@@ -45,6 +45,14 @@ impl WorktreeEngine {
         self.keep_walks(scan, true);
     }
 
+    /// Another session lists this part from here on.
+    pub(in crate::assembly) fn replace_listing(&mut self, part: usize) {
+        let parts = [&mut self.cache, &mut self.scan.cache];
+        for part in parts.into_iter().filter_map(|c| c.get_mut(&part)) {
+            part.forget_globs();
+        }
+    }
+
     fn keep_walks(&mut self, scan: Scan, moved: bool) {
         // What the scan did not reach of a part it had begun.
         for part in scan.parts.values() {
@@ -108,7 +116,8 @@ impl WorktreeEngine {
     }
 
     fn keep_other_walks(&mut self) {
-        for f in self.flight.iter().chain(&self.sibling) {
+        let ended = |f: &&Flight| !f.active() && !f.covered;
+        for f in self.flights.iter().filter(ended) {
             if let Some(part) = self.cache.get_mut(&f.part) {
                 for file in &f.files {
                     part.closures.remove(file);
@@ -143,6 +152,9 @@ impl WorktreeEngine {
     pub(in crate::assembly) fn begin_scan(&mut self) {
         // A reconcile can also end a scan.
         self.interrupt_scan();
+        for f in self.flights.iter_mut() {
+            f.covered = !f.active();
+        }
         let regrown = std::mem::take(&mut self.regrown);
         let changes = &self.invalidations;
         let mut cache = std::mem::take(&mut self.cache);
@@ -220,8 +232,16 @@ impl Part {
         part
     }
 
-    /// Nothing reads a walk until the next scan begins.
+    /// The next answers come from another session. It expands every glob anew,
+    /// and can find what this engine was never told: no listing covers a
+    /// folder that no file here names (032-559).
+    fn forget_globs(&mut self) {
+        self.closures.retain(|_, c| c.globs.is_none());
+    }
+
+    /// Nothing reads a walk until the next scan begins, in new sessions.
     pub(in crate::assembly) fn pack(&mut self) {
+        self.forget_globs();
         let walks = std::mem::take(&mut self.closures);
         self.packed = Some(super::packed::Packed::new(walks.into_values()));
     }
@@ -232,9 +252,11 @@ impl Part {
         }
     }
 
-    /// Whether an edit can be judged by the paths of this walk alone.
+    /// Whether an edit can be judged by the paths of this walk alone. A glob
+    /// names what it found, and `observe` names its module when an entry of a
+    /// folder it lists comes or goes.
     fn keep(&mut self, c: Closure) {
-        if c.imports.is_some() && c.globs.is_none() {
+        if c.imports.is_some() {
             self.closures.insert(c.test_file.clone(), c);
         }
     }

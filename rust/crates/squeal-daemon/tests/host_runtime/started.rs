@@ -4,7 +4,9 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use squeal_daemon::host_pool::runtime::{CpuSource, Options, Platform, Runtime as Execution};
+use squeal_daemon::host_pool::runtime::{
+    CpuSource, Options, PAUSE, Platform, Runtime as Execution,
+};
 use squeal_daemon::host_pool::thread::Submitted;
 use squeal_scheduler::capacity::Admission;
 use squeal_scheduler::capacity::host::Config;
@@ -17,15 +19,17 @@ pub struct Started(pub Option<Execution>);
 impl Started {
     /// The production platform but for where the CPU is read.
     pub fn new(limit: usize, cpu: CpuSource) -> Self {
-        let platform = Platform {
-            cpu,
-            ..Platform::current()
-        };
+        let current = Platform::current();
+        Self::on(limit, Platform { cpu, ..current }, PAUSE)
+    }
+
+    pub fn on(limit: usize, platform: Platform, pause: Duration) -> Self {
         let options = Options {
             limit: limit.try_into().unwrap(),
             registrations: 16.try_into().unwrap(),
             origin: Instant::now(),
             platform,
+            pause,
         };
         Self(Some(Execution::start(options).expect("the agent thread")))
     }
@@ -81,7 +85,7 @@ impl Started {
     pub fn finish(&mut self, ms: u64) -> Result<squeal_daemon::host_pool::thread::Health, ()> {
         let x = self.0.take().unwrap();
         x.finish(Duration::from_millis(ms)).map_err(|x| {
-            self.0 = Some(x);
+            self.0 = Some(*x);
         })
     }
 }

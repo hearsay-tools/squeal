@@ -477,13 +477,13 @@ fn refused_warm_send_keeps_the_beside_charge_and_terminal_report() {
     until(|| {
         let mut turn = seat.turn(0);
         e.step_with(0, 1000, |ask| turn.offer(ask), |_| {}).unwrap();
-        turn.finish(e.active_tier());
+        turn.finish(e.active_tiers());
         t.0.join("a.entered").exists() && t.0.join("b.entered").exists()
     });
     let c = status(&e, "c.test.mjs");
     e.request(&[c.file], 60_000).unwrap();
     finish(&mut e, &t, "a");
-    seat.turn(0).finish(e.active_tier());
+    seat.turn(0).finish(e.active_tiers());
     assert_eq!((pool.usage().local, pool.usage().unleased), (0, 1));
     let pid = e.status().hosts[0];
     let mut turn = seat.turn(0);
@@ -505,7 +505,7 @@ fn refused_warm_send_keeps_the_beside_charge_and_terminal_report() {
         |_| {},
     )
     .unwrap();
-    turn.finish(e.active_tier());
+    turn.finish(e.active_tiers());
     assert!(e.control().executing, "{:?}", e.status());
     assert_eq!((pool.usage().local, pool.usage().unleased), (1, 1));
     let token = pending_result(&mut e);
@@ -517,7 +517,7 @@ fn refused_warm_send_keeps_the_beside_charge_and_terminal_report() {
     assert_eq!(pending_result(&mut e), token);
     assert_eq!((pool.usage().local, pool.usage().unleased), (1, 1));
     e.ack(token).unwrap();
-    seat.turn(0).finish(e.active_tier());
+    seat.turn(0).finish(e.active_tiers());
     assert_eq!((pool.usage().local, pool.usage().unleased), (0, 1));
     e.hold_until(Some(1000));
     fs::remove_file(t.0.join("b.gate")).unwrap();
@@ -528,7 +528,7 @@ fn refused_warm_send_keeps_the_beside_charge_and_terminal_report() {
         Decision::Accepted,
         "{survivor:?}"
     );
-    seat.turn(0).finish(e.active_tier());
+    seat.turn(0).finish(e.active_tiers());
     assert_eq!(pool.usage(), Default::default());
     assert!(!e.control().running);
     e.shutdown().unwrap();

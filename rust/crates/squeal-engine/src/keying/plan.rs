@@ -21,9 +21,9 @@ use std::{
 pub(super) struct Plan<'a> {
     pub policy: Policy<'a>,
     pub projects: BTreeMap<String, Project<'a>>,
-    /// Listings that an environment, a walk or a rule names. The other ones
-    /// only a run has read.
-    pub named: Marks,
+    /// Listings that an environment or a walk names, so not those that only a
+    /// glob, a rule or a run does.
+    pub answered: Marks,
 }
 pub(super) struct Project<'a> {
     pub source: &'a Environment,
@@ -186,14 +186,14 @@ impl<'a> Plan<'a> {
                 .push((name, *module));
         }
         let selected = policy.names(|name| table.add(name))?;
-        let mut named = table.marks();
+        let mut answered = table.marks();
         let mut seen = HashMap::<String, Marks>::new();
         for (name, project) in &mut projects {
             let seen = seen.entry(name.clone()).or_insert_with(|| table.marks());
             for name in &project.runner.files {
                 let name = table.add(name)?;
                 if table.listing(name) {
-                    named.insert(name);
+                    answered.insert(name);
                 }
             }
             for name in project.runner.files.iter().chain(&project.locks) {
@@ -256,10 +256,8 @@ impl<'a> Plan<'a> {
                     }
                 }
             }
-            for &name in names.iter().chain(&extra) {
-                if table.listing(name) {
-                    named.insert(name);
-                }
+            for &name in names.iter().filter(|&&n| table.listing(n)) {
+                answered.insert(name);
             }
             if (policy.observe || project.source.observed_loads)
                 && let Some(reads) = held
@@ -297,11 +295,6 @@ impl<'a> Plan<'a> {
             }
             names.extend(extra);
             let declared = policy.declared(&file.path, &selected).collect::<Vec<_>>();
-            for &name in &declared {
-                if table.listing(name) {
-                    named.insert(name);
-                }
-            }
             names.extend(&declared);
             names.sort_unstable();
             names.dedup();
@@ -340,7 +333,7 @@ impl<'a> Plan<'a> {
         Ok(Self {
             projects,
             policy,
-            named,
+            answered,
         })
     }
     /// Each once.

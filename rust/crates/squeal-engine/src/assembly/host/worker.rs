@@ -1,7 +1,10 @@
 mod retirement;
 use super::*;
 use std::{
-    sync::mpsc::{self, Receiver, Sender, TryRecvError},
+    sync::{
+        Weak,
+        mpsc::{self, Receiver, Sender, TryRecvError},
+    },
     thread::{self, JoinHandle},
     time::Instant,
 };
@@ -63,9 +66,10 @@ pub(in crate::assembly) struct Worker {
     tx: Option<Sender<Request>>,
     thread: Option<JoinHandle<()>>,
     done: Receiver<io::Result<()>>,
-    writer: Option<PathBuf>,
-    logs: Option<logs::RunLogs>,
-    cancel: Arc<AtomicBool>,
+    writers: Vec<PathBuf>,
+    logs: Vec<logs::RunLogs>,
+    /// Of every run that has not ended.
+    cancels: Vec<Weak<AtomicBool>>,
     stop: Arc<AtomicBool>,
 }
 impl Worker {
@@ -85,9 +89,9 @@ impl Worker {
             tx: Some(tx),
             thread: Some(thread),
             done,
-            writer: None,
-            logs: None,
-            cancel: Arc::default(),
+            writers: vec![],
+            logs: vec![],
+            cancels: vec![],
             stop,
         })
     }
@@ -117,23 +121,27 @@ impl Worker {
         options: Value,
         budget: Duration,
     ) -> Result<Run, ClientError> {
-        self.cancel = Arc::default();
+        let cancel = Arc::<AtomicBool>::default();
+        self.cancels.retain(|c| c.strong_count() > 0);
+        self.cancels.push(Arc::downgrade(&cancel));
         let job = Job {
             files: files.to_vec(),
             run_id: options["runId"].as_str().unwrap().into(),
             logs: options["logDir"].as_str().unwrap().into(),
             timeout: options["timeoutMs"].as_i64().unwrap_or(3_600_000) as u64,
             workers: options["workers"].as_i64().unwrap() as usize,
-            cancel: self.cancel.clone(),
+            cancel: cancel.clone(),
         };
         Ok(Run::Native(
             self.send(budget, |tx| Request::Run(job, tx))?,
-            self.cancel.clone(),
+            cancel,
         ))
     }
     pub(super) fn stop(&mut self) {
         self.stop.store(true, Ordering::Release);
-        self.cancel.store(true, Ordering::Release);
+        for cancel in self.cancels.iter().filter_map(Weak::upgrade) {
+            cancel.store(true, Ordering::Release);
+        }
         self.tx.take();
     }
     pub(in crate::assembly) fn finished(&self) -> bool {
@@ -144,7 +152,9 @@ impl Worker {
             .done
             .try_recv()
             .unwrap_or_else(|_| Err(io::Error::other("native runner panicked")));
-        result.and(self.logs.take().map_or(Ok(()), logs::RunLogs::cleanup))
+        self.logs
+            .drain(..)
+            .fold(result, |all, logs| all.and(logs.cleanup()))
     }
     fn join(&mut self) -> io::Result<()> {
         self.stop();
@@ -170,47 +180,53 @@ pub(super) fn process(
 ) -> io::Result<()> {
     let mut host = GenericProcessHost::new(&tree);
     host.nice = nice;
-    for request in rx {
-        match request {
-            Request::Discover(tx) => {
-                let producer = Producer {
-                    identity: Identity::native(),
-                    env: tree.clone(),
-                };
-                let runner = RunnerEnvironment {
-                    project: project.project.clone(),
-                    runner_name: "process".into(),
-                    runner_version: "1".into(),
-                    adapter_version: "1".into(),
-                    resolved_config: squeal_json::to_string(&object! {"argv"=>&project.argv}),
-                    files: vec![],
-                };
-                let _ = tx.send(Ok(Discovery::new(
-                    producer,
-                    runner,
-                    vec![project.file.clone()],
-                )));
-            }
-            Request::Run(job, tx) => {
-                let command = ProcessCommand::new(
-                    &project.argv[0],
-                    &project.argv[1..],
-                    job.logs.join("out"),
-                    job.logs.join("err"),
-                );
-                let start = Instant::now();
-                let result = host.run(&command, &job.pool());
-                let mut report = report::Report::default();
-                report.command(
-                    &job.files[0],
-                    result.outcome,
-                    result.expired,
-                    result.cancelled,
-                    start.elapsed(),
-                );
-                let _ = tx.send(Ok(report.finish()));
+    let (host, project) = (&host, &project);
+    thread::scope(|runs| {
+        for request in rx {
+            match request {
+                Request::Discover(tx) => {
+                    let producer = Producer {
+                        identity: Identity::native(),
+                        env: tree.clone(),
+                    };
+                    let runner = RunnerEnvironment {
+                        project: project.project.clone(),
+                        runner_name: "process".into(),
+                        runner_version: "1".into(),
+                        adapter_version: "1".into(),
+                        resolved_config: squeal_json::to_string(&object! {"argv"=>&project.argv}),
+                        files: vec![],
+                    };
+                    let _ = tx.send(Ok(Discovery::new(
+                        producer,
+                        runner,
+                        vec![project.file.clone()],
+                    )));
+                }
+                // A listing goes on beside the command.
+                Request::Run(job, tx) => {
+                    runs.spawn(move || {
+                        let command = ProcessCommand::new(
+                            &project.argv[0],
+                            &project.argv[1..],
+                            job.logs.join("out"),
+                            job.logs.join("err"),
+                        );
+                        let start = Instant::now();
+                        let result = host.run(&command, &job.pool());
+                        let mut report = report::Report::default();
+                        report.command(
+                            &job.files[0],
+                            result.outcome,
+                            result.expired,
+                            result.cancelled,
+                            start.elapsed(),
+                        );
+                        let _ = tx.send(Ok(report.finish()));
+                    });
+                }
             }
         }
-    }
+    });
     Ok(())
 }

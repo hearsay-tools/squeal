@@ -1,13 +1,36 @@
 use super::busy::{alive, backlog, busy, file, now, outcome, ready, settle, starts};
 use super::*;
 
-// 032-354 controls: only a local Vitest Backlog tier lists beside itself.
-// Edit and Turn tiers keep deferring discovery to their end, and a reload
-// during a detached tier keeps the original session through its ack.
+// 032-354 and 032-551 controls: only a local Vitest Batch or Backlog tier
+// gets a second instance to list on. Beside an Edit or a Turn tier the same
+// instance lists, and a reload during a detached tier keeps the original
+// session through its ack.
+
+/// List the edited leaf while the tier `id` still runs, on its own instance.
+fn lists_meanwhile(t: &Scratch, e: &mut WorktreeEngine, id: squeal_scheduler::RunId) {
+    let rev = e.control().revision;
+    t.write("leaf.mjs", "export default 2;");
+    settle(e, rev);
+    assert!(t.0.join("gate").exists());
+    assert_eq!(e.active_tier().map(|t| t.id), Some(id));
+    assert_eq!(starts(t).len(), 1, "no second instance");
+    assert!(!file(e, "leaf.test.mjs").current);
+    fs::remove_file(t.0.join("gate")).unwrap();
+}
+/// The first result of `path`, which must be accepted.
+fn accepted(e: &mut WorktreeEngine, path: &str) -> Outcome {
+    loop {
+        let batch = outcome(e);
+        if let Some(r) = batch.files.iter().find(|r| r.file.path == path) {
+            assert_eq!(r.decision, Decision::Accepted, "{batch:?}");
+            return r.states[0].outcome;
+        }
+    }
+}
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn an_edit_tier_still_defers_discovery() {
+fn an_edit_meanwhile_lists_beside_an_edit_tier_on_its_instance() {
     let t = Scratch::new("busy-edit");
     let mut e = busy(&t, t.reg());
     ready(&mut e);
@@ -23,16 +46,10 @@ fn an_edit_tier_still_defers_discovery() {
         e.active_tier().is_some() && t.0.join("entered").exists()
     });
     assert_eq!(e.active_tier().unwrap().kind, Kind::Edit);
-    t.write("leaf.mjs", "export default 2;");
-    let until_quiet = Instant::now() + Duration::from_millis(1500);
-    while Instant::now() < until_quiet {
-        pump(&mut e, now());
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert_eq!(starts(&t).len(), 1);
-    assert!(!e.control().ready);
-    fs::remove_file(t.0.join("gate")).unwrap();
-    outcome(&mut e);
+    let id = e.active_tier().unwrap().id;
+    lists_meanwhile(&t, &mut e, id);
+    assert_eq!(accepted(&mut e, "slow.test.mjs"), Outcome::Pass);
+    assert_eq!(accepted(&mut e, "leaf.test.mjs"), Outcome::Fail);
     ready(&mut e);
     assert_eq!(starts(&t).len(), 1);
     e.shutdown().unwrap();
@@ -40,7 +57,7 @@ fn an_edit_tier_still_defers_discovery() {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn a_turn_tier_still_defers_discovery() {
+fn an_edit_meanwhile_lists_beside_a_turn_tier_on_its_instance() {
     let t = Scratch::new("busy-turn");
     let mut e = busy(&t, t.reg());
     t.write(
@@ -74,15 +91,9 @@ fn a_turn_tier_still_defers_discovery() {
     let kinds: Vec<_> = kinds.into_iter().map(|(_, k)| k).collect();
     assert_eq!(kinds.last(), Some(&Kind::Turn), "{kinds:?}");
     assert_eq!(starts(&t).len(), 1);
-    t.write("leaf.mjs", "export default 2;");
-    let until_quiet = Instant::now() + Duration::from_millis(1500);
-    while Instant::now() < until_quiet {
-        pump(&mut e, now());
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert_eq!(starts(&t).len(), 1);
-    assert!(!e.control().ready);
-    fs::remove_file(t.0.join("gate")).unwrap();
+    let id = e.active_tier().unwrap().id;
+    lists_meanwhile(&t, &mut e, id);
+    assert_eq!(accepted(&mut e, "slow.test.mjs"), Outcome::Pass);
     ready(&mut e);
     assert_eq!(starts(&t).len(), 1);
     e.shutdown().unwrap();

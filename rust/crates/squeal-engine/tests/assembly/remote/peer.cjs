@@ -10,7 +10,9 @@ const core = {
   env: {},
   ...config.core,
 };
-let runner, project, pending, installedDependencies;
+let runner, project, installedDependencies;
+// The runs that wait for a cancel or a gate, by call id.
+const pending = new Map();
 require("node:readline")
   .createInterface({ input: process.stdin })
   .on("line", (line) => {
@@ -76,10 +78,15 @@ function handle({ id, m, a }) {
     return closure(a[0], (r) => (fs.existsSync("fail-walk") ? fail(id) : reply(r)));
   if (m === "invalidate") return reply({ recreatedProjects: [], relist: config.relist });
   if (m === "affected") return reply(affected(a[0]));
-  if (m === "testFiles") return reply(config.files.map((path) => ({ project, path })));
+  if (m === "testFiles") return reply(listed().map((path) => ({ project, path })));
   if (m === "cancel") return cancel(a, reply, log);
   if (m === "run") return run(a, reply, log, id);
   reply(null);
+}
+// 032-551: with `split`, Vitest has the spec files and another runner the rest.
+function listed() {
+  if (!config.split) return config.files;
+  return config.files.filter((path) => path.includes(".spec.") === (runner === "vitest"));
 }
 // 003-52: the walk ends in an error, while its readers already wait for it.
 function fail(id) {
@@ -92,6 +99,9 @@ function closure(testFile, reply) {
   const reached = [...direct, ...importsOf(config.through, testFile.path)];
   const walk = { testFile, paths: [testFile.path, ...(config.closure ?? []), ...reached] };
   if (config.imports) walk.imports = [];
+  // 032-559: these test files expand a glob over the folder `parts`.
+  if (config.globs?.includes(testFile.path))
+    walk.globs = [{ path: testFile.path, directories: ["parts"], recursive: ["parts"] }];
   if (config.imports && direct.length) {
     const bytes = fs.readFileSync(`repo/${testFile.path}`);
     const sha1 = require("node:crypto").createHash("sha1").update(bytes).digest("hex");
@@ -143,18 +153,18 @@ function admit(ask, reply, log) {
   return reply({ grant: 0 });
 }
 function cancel(args, reply, log) {
-  if (!pending || args[0] !== pending.id) return reply(false);
-  if (!pending.stopped && args.length === 2 && args[1] === "stop") {
-    pending.stopped = true;
+  const held = pending.get(args[0]);
+  if (!held) return reply(false);
+  if (!held.stopped && args.length === 2 && args[1] === "stop") {
+    held.stopped = true;
     return reply(config.delivered ?? true);
   }
-  if (!pending.stopped || args.length !== 3 || args[1] !== "signal" || args[2] !== "stop")
+  if (!held.stopped || args.length !== 3 || args[1] !== "signal" || args[2] !== "stop")
     throw new Error(`unexpected cancel: ${JSON.stringify(args)}`);
   log("cancel");
   reply(config.delivered ?? true);
-  const { finish } = pending;
-  pending = undefined;
-  return finish({
+  pending.delete(args[0]);
+  return held.finish({
     end: "completed",
     durationMs: 1,
     completedFiles: [],
@@ -163,11 +173,27 @@ function cancel(args, reply, log) {
     failure: null,
   });
 }
+// 032-551: `hold-run-<path>` holds the run of this file until it goes or the
+// run is cancelled. Other runs and calls go on.
+function gatedRun(files, id, finish, log) {
+  const held = files.some(({ path }) => fs.existsSync(`hold-run-${path}`));
+  if (!held) pending.delete(id);
+  else if (!pending.has(id)) {
+    log(`open ${files.map((f) => f.path).join(",")}`);
+    pending.set(id, { stopped: false, finish });
+  }
+  return held;
+}
+function resume(a, reply, log, id) {
+  if (pending.has(id)) run(a, reply, log, id);
+}
 function run(a, reply, log, id) {
   const [files, opts] = a;
   // 032-523: a listing run has read its directories, and ends without the gate.
   if (config.list) fs.writeFileSync("entered", "");
   if (config.list && fs.existsSync("gate")) return setTimeout(run, 5, a, reply, log, id);
+  const finish = (r) => reply({ ...r, proof: opts.expected });
+  if (gatedRun(files, id, finish, log)) return setTimeout(resume, 5, a, reply, log, id);
   log(`run ${opts.lane ?? "fast"} workers=${opts.workers ?? "-"}`);
   // 032-386: which side ran which files at which `workers` option.
   if (config.trace) {
@@ -183,7 +209,7 @@ function run(a, reply, log, id) {
   if (held && !fs.existsSync("cancelled")) {
     fs.writeFileSync("cancelled", "");
     log("held");
-    pending = { id, stopped: false, finish: (r) => reply({ ...r, proof: opts.expected }) };
+    pending.set(id, { stopped: false, finish });
     return;
   }
   // `notRepo`: these files fail on the destination as outside Git (032-386).

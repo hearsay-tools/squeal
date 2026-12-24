@@ -142,6 +142,7 @@ impl Tree {
                 CancelCause::StepDown => "step-down",
                 CancelCause::Backlog => "backlog",
                 CancelCause::Supersession => "supersession",
+                CancelCause::Yield => "yield",
             });
             object! {"wait" => wait.unwrap_or("ended"), "signal" => signal, "stop" => signal == Some("stop")}
         } else {

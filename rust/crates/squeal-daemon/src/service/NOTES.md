@@ -111,7 +111,10 @@ printf 'PATH=%s:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0' "${N%/*}" |
   before JSON escaping, not serialized frame bytes. No raw diagnostics, settings or session
   values in service output. Not memory zeroization or a sandbox for test code.
 * 32 owner slots including starts and retirements. Shared Local slots:
-  `max(1, cpus - 1)` from available parallelism at startup (fallback: 2 CPUs).
+  the CPUs at startup, as the most that `hostSlots` can be. The limit in use
+  is the pool of all the user's daemons on this computer (`pool.rs`,
+  `host_pool/NOTES.md`): `capacity.hostSlots`, default `max(1, cpus - 1)`,
+  and the background ceiling, read from each registration's user config.
   Unleased edits can exceed that limit. See [68](../registration/NOTES.md)
   for the owner mailbox, boot, polling and quiet behaviour. See 65 for
   independent bounded socket lanes. The map lock never spans an engine call
@@ -132,7 +135,8 @@ printf 'PATH=%s:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0' "${N%/*}" |
   barrier. Finished threads are reaped promptly. Empty clone exits after 60 s.
   Stats and ping are not keepalives. No hard bound against a filesystem stall.
 * `stats`: `server`, actual `pid`, `capacity` (`limit`, `local`, `reserved`,
-  `unleased`), `roots` (`worktree` id, `registration`, `phase`, last
+  `unleased`, `thread`: how the pool's thread is, `restarts`: how often it
+  was started again), `roots` (`worktree` id, `registration`, `phase`, last
   `observation` or null, `hostPids` of runners and analysis helpers, `trace`
   with first milestones in clone-clock ms and current file provenance counts),
   `ownerFailures`, `cleanupFailures`. `writers` keys

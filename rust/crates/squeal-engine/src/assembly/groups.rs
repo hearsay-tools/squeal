@@ -65,7 +65,7 @@ impl WorktreeEngine {
     /// kit plays only: never replace an active flight or wake a remote.
     /// `until` is the promotion deadline, not a bypass of holds or claims.
     pub fn request_forced(&mut self, files: &[TestFileRef], until: u64) -> io::Result<()> {
-        if self.flight.is_some() || self.remote().is_some() {
+        if !self.flights.is_empty() || self.remote().is_some() {
             return Err(io::Error::other(
                 "forced dispatch requires an idle local engine",
             ));

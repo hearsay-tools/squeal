@@ -131,7 +131,7 @@ it('holds', {{timeout:30000}}, async () => {{
     let mut step = move |e: &mut WorktreeEngine| {
         let mut turn = seat.turn(0);
         e.step_with(0, 1000, |ask| turn.offer(ask), |_| {}).unwrap();
-        turn.finish(e.active_tier());
+        turn.finish(e.active_tiers());
         assert!(e.control().problem.is_none(), "{:?}", e.status());
         match e.pending() {
             Some((_, Write::Results(_))) => true,
