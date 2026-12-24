@@ -5925,3 +5925,11 @@ Done when: for both, a red test on the current beta, the stable's behaviour writ
 Found by @6524.35 on 2026-12-24 while repairing a test; from the code and a forced test, not yet with a real daemon. An editor or a tool that writes `squeal.config.json` in place empties it first. An engine that starts at that moment reads it empty, fails and ends. `squeal status` then names a config problem that is already gone, until the next hook or command starts another engine.
 
 Done when: tried with the packaged daemon and with the stable; if it happens, the start reads the file again after a short moment before it gives up, a file that stays broken is named as before, and a red test holds it.
+
+## 611. A package from a local folder changes
+
+Found in the review of row 603, 2026-12-24. A test imports a package that pnpm installed from a local folder (`file:../inner`). The folder changes, `pnpm install` copies the new files, and the old pass stays current; nothing runs again. By reading (@6524.35): `lock.yaml` records such a package as a folder without a hash, so neither the file's bytes nor the package's marker in the key change. The stable has the same rule (`src/core/keys/pnpm-graph.ts`). No link and no nested package is needed.
+
+Proposal: hash the installed files of each package that the lock file records as a folder, and put the hash into the package's identity. Projects without such packages keep their keys.
+
+Done when: a table shows stable, beta.56 and the new build for a folder package with pnpm and npm, a packed tarball with a new version and a registry package with a new patch version; the folder case runs again and fails; the cost per listing is measured.
