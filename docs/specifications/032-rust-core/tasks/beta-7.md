@@ -5290,6 +5290,8 @@ TypeScript, once each in beta.33's two CI runs, on code that differs from beta.3
 
 Rust, once each on 2026-12-24: `history::waiting::private_during_record` (`waiting.rs:182`, "hook already gone", beta.35, dev-first; seen before in an older candidate) and `registration::evidence::required_groups_request_lookup_misses_not_named_batches_or_unrelated_files` (`evidence.rs:216`, a second start, in the review of row 571; passed alone).
 
+Beta.38 and beta.39, 2026-12-24, once each: `fixture::start::expired_after_prepare_cannot_claim_an_active_registration` (`start.rs:330`: the hook was stopped at 1.85 s, before the step the test names; beta.38, floor-first); `test/cli/install-sh-rust.test.ts:938` (the TypeScript store's socket was not there in time) and `test/cli/status-at-now-daemon.test.ts:150` (a TypeScript daemon had no result yet), both on TypeScript that beta.39 does not change. `registration::faults::publication::a_hook_does_not_wait_for_a_dormant_lane` (`publication.rs:320`, beta.39, floor-first; an answer where none was expected) is being diagnosed.
+
 Done when: each named test waits for its event and passes 100 times beside other work.
 
 ## 559. A warm edit asks for import walks it already has
@@ -5476,6 +5478,8 @@ Done when: in the used-store check a tool hook with nothing to tell and no run a
 ## 578. `run --all` is refused by a daemon that is not available
 
 The test `settings_that_no_longer_load_end_an_older_clean_checkpoint` ended with "daemon refused the request (Unavailable)" in 7 of 37 runs on the base and 6 of 36 with row 575 (@6524.26). The likely cause is a run that meets a daemon that is still stopping; it is not proven.
+
+Cause (@6524.26, 2026-12-24): the first request of `run` meets a daemon whose work on this worktree has just ended. A user can meet it: `squeal stop` and 0 to 60 ms later `squeal run --all`, 50 times, ended 29 times without a verdict ("Unavailable" 12, "invalid data" 15, "No such file or directory" 2). By reading, a daemon that ends after ten idle minutes can do the same. A second race belongs to it: a start that looks at the socket file while the old daemon removes it sees zero links and stops with "unsafe clone layout" (3 of 60 test runs on the base).
 
 Done when: the cause is proven. If a user can meet it, the command waits for or starts the next daemon within its normal start limit; a daemon that cannot serve gives its reason.
 
