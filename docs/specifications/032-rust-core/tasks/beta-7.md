@@ -5849,3 +5849,15 @@ Traced by @6524.26 in row 600 (2026-12-24, `5500db21b0`, 500 test files; the cod
 Repair: the difference is a moved engine, not a damaged store, and must be told apart from one. Which of the five compared things differed is still to be shown.
 
 Done when: a hook beside a starting run is neither refused for this reason nor makes the next revision write all rows, a really damaged store is still noticed, and the hook's time after an edit is measured before and after.
+
+## 607. A tool hook proves a held-back fix itself
+
+A tool hook that gets no answer from the engine in time tells recorded failures only and holds every pass back (row 545, `Scope::Failures`). While the engine is busy, a fix stays untold: 111 s in beta.56's used-store check, for good (145 s, 30 hooks) in beta.59's (row 584). In beta.59 the worktree had all its keys, unchanged, in every one of about 45 samples of that time, so the store alone could have proven the fix.
+
+By reading (@6524.27, 2026-12-24): an edit is stored in two steps (`journal/batch.rs`). The first writes the new `file_hashes` and in the same transaction clears the key of every test file it can touch; the second, seconds later, writes the new keys. So a key that is present with a result `current` at it was made from the `file_hashes` that stand beside it.
+
+Repair: for each file whose pass is held back, in one snapshot: key present, result current, trusted input list; then every input on disk equal to its `file_hashes` row in mtime, ctime, size and inode. All equal: tell the fix, worded as recorded and not confirmed. Anything else: silent, as today. This comes before the hook asks the engine a second time.
+
+What it cannot see until the engine reads it: a new file that changes how an import resolves or that a glob takes in, a changed install, Node version or environment. The stable's behaviour in these cases is the measure: not weaker than it.
+
+Done when: a saved fix is told by the next tool hook while the engine is held, an unread edit of any input keeps it silent, the fix is told once, and the used-store check tells every fix.
