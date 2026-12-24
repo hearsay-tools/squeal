@@ -12,7 +12,7 @@ import { promisify } from "node:util";
 import { expect, onTestFinished } from "vitest";
 import { madeHome } from "../helpers/made-home.js";
 
-export const version = "0.2.0-beta.70";
+export const version = "0.2.0-beta.71";
 export const script = resolve("install.sh");
 export const host = resolve("plugins/claude-code/dist/cli/squeal.mjs");
 const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
