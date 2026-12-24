@@ -209,23 +209,19 @@ fn a_busy_successor_is_asked_again_and_never_taken_for_none() {
                     // The silent one is not waited for by its lock.
                     let _lock = healthy.then_some(lock);
                     let end = Instant::now() + Duration::from_secs(30);
-                    let mut busy = 0;
+                    let mut busy = false;
                     while !over.load(Relaxed) && Instant::now() < end {
                         let Ok((stream, _)) = owner.listener.as_ref().unwrap().accept() else {
                             thread::sleep(Duration::from_millis(1));
                             continue;
                         };
                         stream.set_nonblocking(false).unwrap();
-                        let Some((mut stream, _)) = owner.request(stream) else {
-                            continue;
-                        };
-                        let reply = if healthy && busy > 0 {
-                            format!("true,{row}")
+                        // Only a "busy" that was sent counts as the first answer.
+                        if healthy && busy {
+                            owner.serve(stream, |_| Some(format!("true,{row}")));
                         } else {
-                            busy += 1;
-                            "false,0".into()
-                        };
-                        send(&mut stream, &format!(r#"[1,"{}",{reply}]"#, owner.token));
+                            busy |= owner.serve(stream, |_| Some("false,0".into()));
+                        }
                     }
                     owner.leaves();
                 });
