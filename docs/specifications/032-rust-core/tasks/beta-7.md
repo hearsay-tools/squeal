@@ -5736,9 +5736,13 @@ Found by @6524.27 while measuring row 577, 2026-12-24, on beta.58: with an edit 
 
 Found by @6524.25 while repairing row 592, 2026-12-24. When another process writes to the store just after the starting daemon has opened it (130 to 200 ms into a start), the session start gets its daemon, but the worktree is often not registered, so no start message comes. The next tool call repairs it. Beta.56 does the same. Cause: the hook's first request writes the session, that write gives up after 63 ms, the request is refused, and the hook never asks for the worktree. Repair: that write is tried again until the hook's own deadline; if it still fails, the daemon registers the worktree itself, never the session.
 
+Built by @6524.25 as `5b1b1c53b6` on `cez/60735288-busy-register`. A lock at 30 moments of a daemon's start, 0.3, 1 and 3.5 s long: 30 of 30 worktrees registered and tested. With a daemon that already serves a sibling and the store locked for 3.5 s: 5 of 5; the hook then takes its full 1.8 s and prints nothing, where it gave up after 110 ms before.
+
 ## 596. Two starts after a stop block each other
 
 Found by @6524.25 while testing row 592, 2026-12-24. Two `squeal start` at the same moment, after a `squeal stop`, both clear the stop mark. Each keeps a shared lock on the mark's file and waits for the other for 2 s; then one of them, sometimes both, says "could not clear the stop mark: database is locked; nothing started" and exits 1. 27 of 80 pairs on beta.59, 30 of 80 with row 592. When both fail, nothing runs until the next start or tool call.
+
+Built by @6524.25 as `3dbf7be115`: the lock on the stop mark is taken in another order, one line. 80 of 80 pairs exit 0 (53 of 80 before), and a stop after them wins. Stable's own code still takes it in the old order, so a stable `start` beside a Rust one can still be refused after 2 s.
 
 ## 597. A beta cannot stop or replace the daemon of another beta
 
