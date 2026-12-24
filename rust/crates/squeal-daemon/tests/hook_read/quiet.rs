@@ -117,7 +117,8 @@ impl Bed {
             rest: Rest::None,
             edit_down: None,
             started: Some(1),
-            scanned: self.answers,
+            // Also a listing of an older revision, which only the store tells.
+            scanned: self.answers || (!self.listed && self.revision % 2 == 0),
             version: Some(crate::VERSION.into()),
         }
     }
