@@ -5552,6 +5552,10 @@ Beta.40's used-store check, 2026-12-24 (`86b3071334`): the edited test failed an
 
 By reading (@6524.28): when the engine does not answer within the hook's short first timeout, the hook speaks as `Mode::Unanswered`, and `Scope::Failures` (`delivery/scope.rs`) then holds back a FAIL -> PASS. A second path refuses a proof that another run's completion has moved, and the bounded second read can give up. Both exist before beta.40. Which one explains the check is being reproduced.
 
-First half proven (@6524.28), worktree B of the same check: the fix had its result 3.9 s after the edit and was told after 94.6 s (beta.37: 18.7 and 34 s). While the rest of the test files is still being listed (`afd2239ff3`, only in beta.40), the whole-worktree proof says no, so each hook asks, runs out of its first 0.3 s and holds the pass back. With a held second project 5 of 5 hooks were silent in 313 to 315 ms; the first hook after its release told the pass once. Repair: a proof for the first part itself, by @6524.25 after row 583.
+First half proven (@6524.28), worktree B of the same check: the fix had its result 3.9 s after the edit and was told after 94.6 s (beta.37: 18.7 and 34 s). While the rest of the test files is still being listed (`afd2239ff3`, only in beta.40), the whole-worktree proof says no, so each hook asks, runs out of its first 0.3 s and holds the pass back. With a held second project 5 of 5 hooks were silent in 313 to 315 ms; the first hook after its release told the pass once. 
+
+Second half reproduced (@6524.28), worktree A: a store with 45,627 recorded checks and 24 short completions; 23 of 24 hooks of beta.40 refused without text. `Handle::compare` sees that the whole evidence has changed when any other run ends, and a first read of 0.55 to 1.34 s leaves no time for a second one. Open runs alone do no harm (small store: 24 of 24 told). The code is the same in beta.37, which has fewer completions per edit.
+
+Both halves have one cause: a message about one test needs a proof of the whole worktree. Repair by @6524.27: the proof covers what the message says.
 
 Done when: the cause is proven by a focused test, a fix is told within a few tool calls while many short runs end, no pass is told that is not current, and the used-store check passes.
