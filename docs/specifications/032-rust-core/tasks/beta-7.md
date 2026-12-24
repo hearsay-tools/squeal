@@ -5732,6 +5732,10 @@ Built by @6524.26 on `cez/60735288-route-lock`, `4eb7cadcb5` and `dc56bbe6b4`, w
 
 Found by @6524.27 while measuring row 577, 2026-12-24, on beta.58: with an edit every 0.7 s in one worktree, no result was saved in about 65 s, in every run; stable saved about 6,000 in the same state. With an edit every 5 s both saved 684. The cause is not known. A person does not edit that fast; a tool that rewrites many files one by one can.
 
+Cause, measured by @6524.25 on 2026-12-24 in a project of 2,471 test files: every edit starts the listing of the whole worktree again, 0.65 to 0.8 s here, and a run can start, or an ended run be judged, only after a complete one. With an edit every second 10 of 17 listings were thrown away, every 0.7 s 18 of 20. A finished listing is also dropped when an edit already waits. During 15 s of edits 1 s apart Rust saved 152 results, the stable 1,045; 0.7 s apart none or 57 against 1,311; every 1.5 s and slower Rust keeps up. After the last edit it catches up by itself. Nothing wrong is saved.
+
+Repair, design first: an ended run is judged for each file, also while an edit elsewhere waits, and a listing that edits restarted once is finished for the files they do not reach. This should also remove most of the pause after each ended run (row 602, cause 3).
+
 ## 595. A session start gets a daemon but its worktree is not registered
 
 Found by @6524.25 while repairing row 592, 2026-12-24. When another process writes to the store just after the starting daemon has opened it (130 to 200 ms into a start), the session start gets its daemon, but the worktree is often not registered, so no start message comes. The next tool call repairs it. Beta.56 does the same. Cause: the hook's first request writes the session, that write gives up after 63 ms, the request is refused, and the hook never asks for the worktree. Repair: that write is tried again until the hook's own deadline; if it still fails, the daemon registers the worktree itself, never the session.
@@ -5797,3 +5801,9 @@ Measured by @6524.25, 2026-12-24, 500 small test files, eight processors, no edi
 A throwaway build without 1 and 2 saves 7.5 files a second. Agreed: repair 1 and 2 together, with the shared pool as the only limit; 3 waits for the report on row 594.
 
 Done when: with no edits, waiting node:test files run side by side as far as the pool grants, two worktrees together never start more than the pool allows, and an edit has its result as soon as before.
+
+## 603. No test runs when node_modules is a link out of the worktree
+
+Found by @6524.25, 2026-12-24. In a project of 20 test files whose `node_modules` is a link to a folder outside the worktree, the stable tests all 20 within 14 s. Beta.59 tests none, also not after 75 s: it starts its runner again and again, and the status says only "still starting". The log names the cause, "install path escapes worktree" (`squeal-engine/src/install/root.rs`). Worktrees that share the main checkout's packages are set up this way, so all betas have a fault here that stops normal use.
+
+Done when: in such a worktree tests run and are reported as in the stable; a changed install in the linked folder makes the results old; a link that leads nowhere is named by the status and does not start the runner again and again.
