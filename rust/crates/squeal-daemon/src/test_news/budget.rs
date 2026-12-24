@@ -15,6 +15,12 @@ pub(crate) struct Budget {
     pub(super) marked: bool,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The time of every limited read on this thread is over.
+    pub(crate) static LATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl Default for Budget {
     fn default() -> Self {
         Self {

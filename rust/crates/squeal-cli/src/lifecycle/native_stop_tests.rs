@@ -214,6 +214,75 @@ fn busy_then_retiring_or_absent_keep_their_outcomes() {
     assert_eq!(clone.sent, sent(REG1));
 }
 
+fn busy(times: usize) -> VecDeque<Reply> {
+    (0..times).map(|_| Ok(Err(Refusal::Busy))).collect()
+}
+
+/// 032-604: a session's start holds the clone for as long as it writes. The
+/// stop asks for the same registration again until the start is done.
+#[test]
+fn busy_under_a_session_start_is_asked_again() {
+    let mut stats = vec![active(REG1); 7];
+    stats.push(absent());
+    let mut clone = Script::new(stats);
+    clone.unregisters = busy(3);
+    clone.unregisters.push_back(Ok(Ok(object! {})));
+    assert!(matches!(clone.stop(WAIT).unwrap(), Ok(true)));
+    assert_eq!(clone.sent, vec![sent(REG1).remove(0); 4]);
+}
+
+/// The same daemon ends as a whole meanwhile, or another stop ended the
+/// registration: it was there, and is stopped.
+#[test]
+fn busy_then_gone_is_stopped() {
+    let mut clone = Script::new(vec![active(REG1)]);
+    clone.pings = pings(vec![Some((SERVER, Lifecycle::Ready)), None]);
+    clone.held = VecDeque::from([true, false]);
+    clone.unregisters = busy(1);
+    assert!(matches!(clone.stop(WAIT).unwrap(), Ok(true)));
+
+    let mut clone = Script::new(vec![active(REG1)]);
+    clone.pings = pings(vec![
+        Some((SERVER, Lifecycle::Ready)),
+        Some((SERVER, Lifecycle::Ready)),
+        None,
+    ]);
+    clone.held = VecDeque::from([false]);
+    clone.unregisters = busy(1);
+    clone.unregisters.push_back(Ok(Err(Refusal::Unavailable)));
+    assert!(matches!(clone.stop(WAIT).unwrap(), Ok(true)));
+
+    let mut clone = Script::new(vec![active(REG1), active(REG1), absent()]);
+    clone.unregisters = busy(1);
+    assert!(matches!(clone.stop(WAIT).unwrap(), Ok(true)));
+    assert_eq!(clone.sent, sent(REG1));
+}
+
+/// Asked again, but never for a registration that came after it.
+#[test]
+fn busy_then_a_successor_is_never_stopped() {
+    for later in [active(REG3), starting()] {
+        for seen in [1, 2] {
+            let mut stats = vec![active(REG1); seen];
+            stats.push(later.clone());
+            let mut clone = Script::new(stats);
+            clone.unregisters = busy(1);
+            let err = clone.stop(WAIT).unwrap_err();
+            assert!(err.to_string().contains("new registration"), "{err}");
+            assert_eq!(clone.sent, sent(REG1));
+        }
+    }
+}
+
+/// A start that never ends is an error at the deadline, not an endless wait.
+#[test]
+fn busy_until_the_deadline_lingers() {
+    let mut clone = Script::new(vec![active(REG1)]);
+    clone.unregisters = busy(1000);
+    let lingering = clone.stop(SHORT).unwrap().expect_err("not an answer");
+    assert!(!lingering.starting);
+}
+
 /// After our Unregister, a successor (starting, or active under another id)
 /// is never unregistered. The existing post-Unregister wait still runs to
 /// its deadline.
