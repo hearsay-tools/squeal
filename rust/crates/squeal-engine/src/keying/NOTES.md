@@ -59,7 +59,7 @@ lives here. `tests/keying/fixture.rs` is the synchronous driver.
    stale replies even if the resulting digest would be equal.
 5. At completion reconcile **in full**, process impact and ack, and rekey,
    including policy, environment and install. When the pass found no change
-   and the index is still the last one made, `Index::stands` may take the
+   and the index is still the last one made, `Keying::stands` may take the
    place of that second rekey (032-559). It reads again what `build` reads
    beside the ledger, and says no when in doubt. A new disk read in `build`
    needs its comparison there. Pass `index.current(&ledger,

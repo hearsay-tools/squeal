@@ -10,21 +10,25 @@ use squeal_wire::runner::{Closure, Environment};
 use squeal_worktree::WorktreeEnv;
 use std::{fs, os::unix::fs::DirBuilderExt, process::Command, time::Duration};
 
-type Step = (&'static str, bool, fn(&Path));
+/// Without and with declared `inputs`, which any new git name may join.
+type Step = (&'static str, [bool; 2], fn(&Path));
 
 const STEPS: &[Step] = &[
-    ("nothing", true, |_| ()),
-    ("another file", true, |r| {
-        fs::write(r.join("u"), "1").unwrap()
+    ("nothing", [true; 2], |_| ()),
+    ("a declared file", [true, false], |r| {
+        fs::write(r.join("declared-new"), "1").unwrap()
     }),
-    ("a file where none was", false, |r| {
+    ("it left", [true; 2], |r| {
+        fs::remove_file(r.join("declared-new")).unwrap()
+    }),
+    ("a file where none was", [false; 2], |r| {
         fs::create_dir(r.join("sub")).unwrap();
         fs::write(r.join("sub/gone"), "1").unwrap();
     }),
-    ("it left", true, |r| {
+    ("it left", [true; 2], |r| {
         fs::remove_dir_all(r.join("sub")).unwrap();
     }),
-    ("a package came", false, |r| {
+    ("a package came", [false; 2], |r| {
         fs::create_dir_all(r.join("node_modules/dep")).unwrap();
         fs::write(
             r.join("node_modules/dep/package.json"),
@@ -32,10 +36,10 @@ const STEPS: &[Step] = &[
         )
         .unwrap();
     }),
-    ("it left", true, |r| {
+    ("it left", [true; 2], |r| {
         fs::remove_dir_all(r.join("node_modules/dep")).unwrap();
     }),
-    ("`.git` became a file", false, |r| {
+    ("`.git` became a file", [false; 2], |r| {
         fs::rename(r.join(".git"), r.join("../metadata")).unwrap();
         fs::write(r.join(".git"), "gitdir: ../metadata\n").unwrap();
     }),
@@ -43,6 +47,11 @@ const STEPS: &[Step] = &[
 
 #[test]
 fn only_what_build_reads_moves_it() -> io::Result<()> {
+    steps(false)?;
+    steps(true)
+}
+
+fn steps(declared: bool) -> io::Result<()> {
     let tmp = std::env::temp_dir()
         .canonicalize()?
         .join(format!("squeal-stands-{}", std::process::id()));
@@ -78,8 +87,12 @@ fn only_what_build_reads_moves_it() -> io::Result<()> {
         }],
         ..Default::default()
     };
+    let mut policy = squeal_policy::LoadedPolicy::defaults().policy;
+    if declared {
+        policy.insert("inputs", squeal_json::array!["declared-*"]);
+    }
     let read = Observation {
-        policy: &squeal_policy::LoadedPolicy::defaults().policy,
+        policy: &policy,
         producers: &[(
             "app".into(),
             Producer {
@@ -128,10 +141,11 @@ fn only_what_build_reads_moves_it() -> io::Result<()> {
     let index = index.unwrap();
     for (what, stands, make) in STEPS {
         make(&root);
-        assert_eq!(index.stands(&ledger, &root, &read)?, *stands, "{what}");
+        let now = keying.stands(&index, &ledger, &listing, &read)?;
+        assert_eq!(now, stands[usize::from(declared)], "{what}");
     }
     keying.invalidate();
-    assert!(!index.stands(&ledger, &root, &read)?);
+    assert!(!keying.stands(&index, &ledger, &listing, &read)?);
     drop(watch);
     fs::remove_dir_all(tmp)
 }
