@@ -293,9 +293,10 @@ fn stop_text(tier: &crate::views::SlowTier) -> String {
         return format!("Squeal runs them {when}");
     }
     if lane.pending == 0.0 {
-        return "Squeal has not queued them".to_owned();
+        return format!("Squeal {} them", lane.not_queued());
     }
-    format!("Squeal runs the pending ones {when} and has not queued the rest")
+    let rest = lane.not_queued();
+    format!("Squeal runs the pending ones {when} and {rest} the rest")
 }
 
 /// `holdsText(maxHolds)`: `once`, or `up to N times in a turn`.

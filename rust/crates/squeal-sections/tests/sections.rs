@@ -104,6 +104,7 @@ fn section(
                     .get("lookupOnly")
                     .and_then(Value::as_bool)
                     .unwrap(),
+                queue_known: true,
                 claimant: &mut claimant,
                 collation: &collation,
             };

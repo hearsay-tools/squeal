@@ -29,6 +29,7 @@ mod pending;
 mod pending_file;
 pub mod policy_facts;
 mod published;
+mod queue;
 pub mod reads;
 mod remote;
 pub mod results;
@@ -58,6 +59,7 @@ pub use input::{
     DaemonView, Group, HarnessProcess, HeldPermit, HostLoad, Inputs, PolicyView, Probes, SlowFacts,
 };
 pub use policy_facts::PolicyFacts;
+pub use queue::Queue;
 pub use results::FingerprintRules;
 
 /// One attempt's sections and the data behind them. Imports, runtime and unknown files borrow
@@ -66,6 +68,8 @@ pub struct StatesSections {
     pub json: Object,
     pub states: states::WorktreeStates,
     pub keys: Vec<model::KeyRow>,
+    /// Whether a file with no pending phase is surely not queued.
+    pub queue_known: bool,
 }
 
 /// The states sections of the worktree `inputs.worktree_id`, as `snapshot()` makes them, in the
@@ -77,8 +81,9 @@ pub fn states_sections(
 ) -> Result<StatesSections, StoreError> {
     let wt = inputs.worktree_id;
     let row = inputs.worktree;
-    let states = states::read_worktree_states(s, wt)?;
-    let keys = reads::key_rows(s, wt)?;
+    let mut states = states::read_worktree_states(s, wt)?;
+    let mut keys = reads::key_rows(s, wt)?;
+    inputs.queue.mark(&mut states, &mut keys);
     let live_started = row
         .and_then(|w| w.daemon.as_ref())
         .filter(|_| inputs.daemon.alive())
@@ -153,6 +158,7 @@ pub fn states_sections(
         slow_slot: slow_slot.as_ref(),
         retries: &retries,
         load: &load,
+        queue_known: inputs.queue.known(header.revision),
     };
     let outstanding = outstanding::OutstandingReads {
         reads: &reads,
@@ -178,5 +184,6 @@ pub fn states_sections(
         json: o,
         states,
         keys,
+        queue_known: inputs.queue.known(header.revision),
     })
 }

@@ -32,6 +32,11 @@ alone does not prove any of these. Never trust a hook packet for them.
 Reacquire after external waits. Supply H `Display` with the installed command
 and explicit zone for rendering.
 
+The queue is in the engine's memory while the daemon runs; the store gets it at
+the stop (032-575). A live proof puts its phases on the key rows. Any other read
+beside a live daemon marks its lines `queueUnknown`, so no text says that a file
+is not queued. With the daemon down the stored rows tell it.
+
 ## Lifecycle (104), then delivery (103)
 
 - Adapter for `lifecycle::Seed`: `type Data = context::Seed`. In `read` return

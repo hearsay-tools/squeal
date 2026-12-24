@@ -286,6 +286,8 @@ impl Live {
                 wait,
                 refresh: wait,
                 analysis: false,
+                // The read behind a report names no path and waits for nothing.
+                queue: path.is_none() && !wait,
             },
         })
     }

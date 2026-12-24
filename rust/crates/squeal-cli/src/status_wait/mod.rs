@@ -46,17 +46,23 @@ use selection::{Selection, Store};
 use squeal_daemon::socket::Checkpoint;
 use squeal_json::{Value, object};
 use squeal_states::model::Validity;
+use squeal_status::Daemon;
 use std::{path::Path, time::Instant};
 
 const SETTLE: Duration = Duration::from_millis(750);
 
 /// One bounded, read-only probe. Plain status must not wait for registration,
 /// reconcile edits or wake a dormant pool just to report presence.
-pub(super) fn heartbeat(cwd: &Path) -> Option<i64> {
+pub(super) fn daemon(cwd: &Path) -> Daemon {
     let end = Instant::now() + SETTLE;
-    let root = squeal_store::layout::find_worktree_root(cwd)?;
-    let (live, _) = Live::connect(&root, false, end).ok()?;
-    live.checkpoint(Checkpoint::default(), end).ok()?["heartbeat"].as_i64()
+    let Some(root) = squeal_store::layout::find_worktree_root(cwd) else {
+        return Daemon::default();
+    };
+    match Live::connect(&root, false, end) {
+        Ok((live, _)) => snapshot::daemon(live.checkpoint(Checkpoint::report(), end).ok().as_ref()),
+        Err(e) if live::silent(&e) => snapshot::daemon(None),
+        Err(_) => Daemon::default(),
+    }
 }
 
 fn list(v: &Value) -> &[Value] {
@@ -93,14 +99,23 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         return 2;
     };
     let Some(root) = squeal_store::layout::find_worktree_root(&io.cwd) else {
-        return report::unavailable(snapshot::read(io, opts, None), opts, io);
+        return report::unavailable(snapshot::read(io, opts, &Daemon::default()), opts, io);
     };
     let Some(store) = Store::new(&root, &io.cwd, opts) else {
-        return report::unavailable(snapshot::read(io, opts, None), opts, io);
+        return report::unavailable(snapshot::read(io, opts, &Daemon::default()), opts, io);
     };
     // A listener can be up before its writer has initialized the v1 stores.
     // Give that registration time to finish before opening any read transaction.
-    let live = Live::discover(&root, end);
+    let (live, silent) = match Live::discover(&root, end) {
+        Ok(live) => (Some(live), true),
+        Err(silent) => (None, silent),
+    };
+    // What the store alone tells beside a daemon that has not said its queue.
+    let unasked = if silent {
+        snapshot::daemon(None)
+    } else {
+        Daemon::default()
+    };
     let mut asks = ask::Wait::default();
     let mut refreshed = false;
     let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
@@ -121,7 +136,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         }
     }
     let mut initial = if opts.paths.is_empty() {
-        let first = snapshot::read(io, opts, None);
+        let first = snapshot::read(io, opts, &unasked);
         yes(&first["available"]).then(|| report::failures(&first))
     } else {
         None
@@ -175,8 +190,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let before = live
             .as_ref()
             .filter(|_| observation.is_some())
-            .and_then(|l| l.checkpoint(Checkpoint::default(), by).ok());
-        let status = snapshot::read(io, opts, before.as_ref());
+            .and_then(|l| l.checkpoint(Checkpoint::report(), by).ok());
+        let told = before.as_ref().map(|b| snapshot::daemon(Some(b)));
+        let status = snapshot::read(io, opts, told.as_ref().unwrap_or(&unasked));
         // The socket may answer ping while registration still creates the schema.
         if (!yes(&status["available"]) || selection.is_err())
             && Instant::now() < end
@@ -268,7 +284,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     && !yes(&obs["running"])
                     && !yes(&status["runnerPartPending"])
                     && yes(&status["testFilesListed"])
-                    && n(&status["testFileCounts"]["pending"]) == 0
+                    // A group's file that waits for a request holds no wait.
+                    && n(&status["testFilesByPhase"]["running"]) == 0
+                    && n(&status["testFilesByPhase"]["queued"]) == 0
                 {
                     outcome = Some("quiet");
                 }
@@ -348,7 +366,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
 /// Render the checkpoint only against its own worktree revision.
 pub(crate) fn warmup_text(io: &Io<'_>, sample: &Value) -> Option<String> {
     let opts = Options::default();
-    let status = snapshot::read(io, &opts, Some(sample));
+    let status = snapshot::read(io, &opts, &snapshot::daemon(Some(sample)));
     if !yes(&status["available"])
         || status["revision"] != sample["revision"]
         || !yes(&status["testFilesListed"])

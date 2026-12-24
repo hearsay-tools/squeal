@@ -177,7 +177,10 @@ fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<End> {
                         Some("fail") => 1,
                         _ => 3,
                     };
-                    if let Some(text) = warmup_text(io, &sample) {
+                    let told = live.checkpoint(Checkpoint::report(), end)?;
+                    if crate::status_wait::same_cut(&sample, &told)
+                        && let Some(text) = warmup_text(io, &told)
+                    {
                         let confirmed = live.checkpoint(Checkpoint::default(), end)?;
                         if crate::status_wait::same_cut(&sample, &confirmed) {
                             let failed = failed_runner::why(root, &live.status(false, end)?);

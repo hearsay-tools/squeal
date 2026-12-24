@@ -144,9 +144,20 @@ pub struct Lane {
     pub current_up_to: Option<f64>,
     pub activity: Option<Activity>,
     pub stop_wait_ms: Option<f64>,
+    /// A running daemon did not tell its queue: `not_run` files may be queued (032-575).
+    pub queue_unknown: bool,
 }
 
 impl Lane {
+    /// What Squeal did with the files not run and not pending.
+    pub fn not_queued(&self) -> &'static str {
+        if self.queue_unknown {
+            "may already have queued"
+        } else {
+            "has not queued"
+        }
+    }
+
     fn decode(f: &Fields<'_>) -> Decoded<Self> {
         Ok(Lane {
             test_files: f.req("testFiles", number)?,
@@ -157,6 +168,7 @@ impl Lane {
             current_up_to: f.opt("currentUpTo", number)?,
             activity: f.nullable("activity", Activity::decode)?,
             stop_wait_ms: f.opt("stopWaitMs", number)?,
+            queue_unknown: f.opt("queueUnknown", only_true)?.is_some(),
         })
     }
 }

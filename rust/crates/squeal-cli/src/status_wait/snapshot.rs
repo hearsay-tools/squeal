@@ -6,9 +6,17 @@ use crate::{
 };
 use squeal_json::{JsString, Value};
 use squeal_states::Collation;
-use squeal_status::{ImportsDetail, Request, text};
+use squeal_status::{Daemon, ImportsDetail, Queue, Request, text};
 
-pub(super) fn read(io: &Io<'_>, opts: &Options, owner: Option<&Value>) -> Value {
+/// What a daemon that runs told: `None` when its answer did not come.
+pub(super) fn daemon(reply: Option<&Value>) -> Daemon {
+    Daemon {
+        heartbeat: reply.and_then(|r| r["heartbeat"].as_i64()),
+        queue: reply.map_or(Queue::Untold, Queue::of),
+    }
+}
+
+pub(super) fn read(io: &Io<'_>, opts: &Options, daemon: &Daemon) -> Value {
     let wall = wall_ms();
     let request = Request {
         cwd: &io.cwd,
@@ -21,8 +29,7 @@ pub(super) fn read(io: &Io<'_>, opts: &Options, owner: Option<&Value>) -> Value 
         version: VERSION,
     };
     let imports = ImportsDetail::of(opts.full, !opts.paths.is_empty());
-    let heartbeat = owner.and_then(|sample| sample["heartbeat"].as_i64());
-    squeal_status::status_json_with_heartbeat(&request, imports, heartbeat).0
+    squeal_status::status_json_with_daemon(&request, imports, daemon).0
 }
 
 pub(super) fn render(io: &Io<'_>, status: &Value, opts: &Options, command: &JsString) -> String {
