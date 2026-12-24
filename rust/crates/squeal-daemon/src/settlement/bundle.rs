@@ -2,6 +2,7 @@ use super::{Error, Pin, Result, matches};
 use crate::{
     consumers::{self, Change, Entry, LeaveStamp, Patch, Slot, View},
     surfaces::{self, Side},
+    writer::Effect,
 };
 use rusqlite::Transaction;
 use squeal_json::{JsString, Value};
@@ -247,13 +248,23 @@ impl Bundle {
     // Called after append_guards. Only view/mark and contact may write.
     // Equal slot CASes are guards, except that an end or leave mark can
     // rotate private evidence even when its visible value is unchanged.
-    pub(super) fn view_only(&self) -> bool {
-        !self.advance
-            && self.cleanup.is_none()
-            && self.patches.iter().all(|patch| {
-                let (_, slot, prior, next) = patch.retained();
-                prior == next && slot != Slot::Turn && !(slot == Slot::Leaving && next.is_some())
-            })
+    fn view_only(&self) -> bool {
+        self.patches.iter().all(|patch| {
+            let (_, slot, prior, next) = patch.retained();
+            prior == next && slot != Slot::Turn && !(slot == Slot::Leaving && next.is_some())
+        })
+    }
+
+    /// A told message writes slots and the view of its consumer, never a
+    /// result. A cleanup is any function, and a new turn also ends evidence.
+    pub(super) fn touches(&self) -> fn() -> Effect {
+        if self.cleanup.is_some() || self.advance {
+            || Effect::Unknown
+        } else if self.view_only() {
+            || Effect::Settlement
+        } else {
+            Effect::no_result
+        }
     }
 
     pub(super) fn commit(&self, tx: &Transaction<'_>, at: i64) -> rusqlite::Result<bool> {

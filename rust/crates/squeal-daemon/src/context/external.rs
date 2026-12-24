@@ -260,6 +260,14 @@ impl Probes for External {
 // Only the two durable inputs are reusable. Re-apply live phase overrides,
 // policy, time, command probes and consumer-specific header facts every time.
 pub(crate) type Inventory = (WorktreeStates, Vec<KeyRow>);
+/// Of the results and keys of this worktree only: a commit that spares them
+/// keeps this (`Effect::spares`).
+pub(crate) fn facts(s: &Snapshot<'_>, id: &str) -> Result<Inventory> {
+    Ok((
+        states::states::read_worktree_states(s, id).map_err(store)?,
+        repos::test_file_keys(s, id).map_err(store)?,
+    ))
+}
 pub(super) fn inventory(tx: &Transaction<'_>, s: &Snapshot<'_>, id: &str) -> Result<Inventory> {
     let epoch = crate::writer::epoch(tx).filter(|e| e.admitted(id));
     if let Some((root, rows)) = epoch.as_ref().and_then(|e| e.context.get())
@@ -267,10 +275,7 @@ pub(super) fn inventory(tx: &Transaction<'_>, s: &Snapshot<'_>, id: &str) -> Res
     {
         return Ok((**rows).clone());
     }
-    let rows = (
-        states::states::read_worktree_states(s, id).map_err(store)?,
-        repos::test_file_keys(s, id).map_err(store)?,
-    );
+    let rows = facts(s, id)?;
     if let Some(e) = epoch {
         let _ = e
             .context
