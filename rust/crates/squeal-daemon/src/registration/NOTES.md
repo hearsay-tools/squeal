@@ -152,7 +152,9 @@ alone cannot protect against replacement within one daemon.
   nonquiet control. Compact status on live routed JS hosts can join discovery
   and compare the publication against disk instead of restarting the walk.
   So can `fresh`, local or routed, but never on a dormant lane or beside a
-  flight (032-525).
+  flight (032-525). Beside a run of the published keys, compact `refresh` is
+  that comparison too: a new listing proves no more, and the results of the run
+  would wait behind it (032-600).
   A changed route or inputs still require reconciliation. A tentative dormant
   listing never qualifies. After copying requested detail,
   force a shared snapshot and recheck readiness immediately before reply.
