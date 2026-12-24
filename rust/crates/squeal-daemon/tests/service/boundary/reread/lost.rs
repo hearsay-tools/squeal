@@ -42,6 +42,50 @@ impl Pair {
     }
 }
 
+/// The same check, skipped.
+fn skip(p: &Pair) {
+    let root = p.f.settings.root.clone();
+    fs::write(
+        root.join("x.test.mjs"),
+        FAIL.replace("test('", "test.skip('"),
+    )
+    .unwrap();
+    let registration = p.id.clone();
+    let request = Request::Refresh {
+        root: root.clone(),
+        registration,
+        files: true,
+    };
+    p.f.service.dispatch(request, end()).unwrap();
+    wait(|| {
+        let request = Request::Run {
+            root: root.clone(),
+            registration: p.id.clone(),
+            files: vec![squeal_store::repos::TestFileRef::new("app", "x.test.mjs")],
+            promote_ms: 5000,
+        };
+        p.f.service.dispatch(request, end()).is_ok()
+    });
+    p.settled(&root, &p.id);
+}
+
+/// A skip hides neither the pass before it nor that there was none.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_skip_after_the_untold_fix_does_not_hide_the_failure() {
+    let p = Pair::new();
+    fixed(&p);
+    p.lose(Lost::Refused);
+    skip(&p);
+    run(&p.f, &p.id, FAIL);
+    let text = news(p.batch()).expect("never told");
+    assert!(text.contains("PASS -> FAIL"), "{text}");
+    p.silent();
+    skip(&p);
+    run(&p.f, &p.id, FAIL);
+    p.silent();
+}
+
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_failure_after_a_fix_that_never_counted_as_told_is_told_once() {

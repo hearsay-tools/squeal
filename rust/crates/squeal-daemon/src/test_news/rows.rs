@@ -85,7 +85,8 @@ pub(super) fn outcome(s: &str) -> Result<Outcome> {
     }
 }
 
-/// Only what is newer than `told`, the time this consumer was told of the check.
+/// Oldest first. Only what is newer than `told`, the time this consumer was
+/// told of the check. Read from the newest: a check can have 1,000 old steps.
 fn history(
     tx: &Transaction<'_>,
     wt: &str,
@@ -95,11 +96,15 @@ fn history(
 ) -> Result<Vec<History>> {
     let mut q = tx.prepare(
         "SELECT kind,from_outcome,to_outcome,to_fingerprint,at FROM transitions
-        WHERE worktree_id=? AND check_id=? AND at>? ORDER BY id",
+        WHERE worktree_id=? AND check_id=? ORDER BY id DESC",
     )?;
-    let mut rows = q.query(params![wt, id, told.unwrap_or(i64::MIN)])?;
+    let mut rows = q.query(params![wt, id])?;
     let mut out = vec![];
     while let Some(r) = rows.next()? {
+        let at = r.get(4)?;
+        if told.is_some_and(|told| at <= told) {
+            break;
+        }
         b.row(r)?;
         let kind = match r.get_ref(0)?.as_str()? {
             "pass-to-fail" => Kind::PassToFail,
@@ -120,9 +125,10 @@ fn history(
                 outcome: outcome(r.get_ref(2)?.as_str()?)?,
                 fingerprint: js(r, 3)?,
             },
-            at: r.get(4)?,
+            at,
         });
     }
+    out.reverse();
     Ok(out)
 }
 

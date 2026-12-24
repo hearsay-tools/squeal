@@ -153,7 +153,14 @@ fn a_told_failure_is_new_again_only_after_a_pass_that_is_newer() {
     let passed = (Some(Fail), FailToPass, None);
     let unknown = |from| (Some(from), ToUnknown, None);
     let again = (Some(Unknown), FirstSeenFail, a);
+    // A skip leaves no step of its own, only the `from` of the next one.
+    let unskipped = (Some(Skip), FirstSeenFail, a);
     for (x, expected) in [
+        (steps(&[passed, unskipped]), Some(11)),
+        (steps(&[passed, unknown(Pass), unskipped]), Some(12)),
+        (steps(&[(Some(Pass), PassToFail, a), unskipped]), Some(11)),
+        (steps(&[unskipped]), None),
+        (steps(&[unknown(Fail), unskipped]), None),
         (steps(&[]), None),
         (steps(&[passed, (Some(Pass), PassToFail, a)]), Some(11)),
         (steps(&[passed, unknown(Pass), again]), Some(12)),
