@@ -4902,6 +4902,12 @@ is unchanged between beta.17 and beta.18. Nothing is lost: an early end votes no
 report. Find what ends it at about half a second, turn on hook debug in the test, then
 repair the hook or the test. A failure here also stops every later test binary of the job.
 
+Cause found on 2026-12-24 (@6524.26), a product fault: the first hook of a session writes its route file under an exclusive lock on the clone's sessions directory, with two fsyncs inside the lock (`session_roots/files.rs`). Every other hook of the clone waits for that lock at most 250 ms and then ends as "hook unavailable", exit 0, with nothing printed. One lost wait is 260 to 390 ms, two about 520. With the disk held to 8 writes per second, 11 of 12 runs were red; with the wait raised to 1500 ms, 12 of 12 green. A user meets it when several sessions start at once in one clone on a slow disk: one of their hooks says nothing, and at a session start that session is registered only by a later hook. Nothing wrong is stored.
+
+Repair ordered: a hook whose route is already written takes no exclusive lock; any other waits until its own deadline. The test stays strict.
+
+Done when: a hook that meets a lock held for 400 ms still tells its message, two sessions that start at the same moment are both registered, no other caller of the lock waits longer in its own turn, and the test passes 50 times on both Nodes with a slow disk.
+
 ## 541. A slow Stop whose reader is gone sometimes ends before it takes its hold
 
 `history::waiting::private_lost_output` (`tests/hook_process`, dev harness, daemon absent) closes
