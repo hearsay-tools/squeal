@@ -13,10 +13,13 @@ struct Log {
     /// Whether the inventory was a first part, and its files.
     lists: Vec<(bool, Vec<String>)>,
     runs: Vec<Vec<String>>,
+    /// The engine's time goes on from here. It stands still without this.
+    clock: Option<Instant>,
 }
 impl Log {
     fn step(&mut self, e: &mut WorktreeEngine) {
-        e.step(0, 1000).unwrap();
+        let now = self.clock.map_or(0, failed_runner::clock);
+        e.step(now, 1000 + now as i64).unwrap();
         if let Some((token, write)) = e.pending() {
             match write {
                 Write::Inventory(_) => {
@@ -40,17 +43,29 @@ impl Log {
             assert_eq!(view.omitted(), None);
         }
     }
+    #[track_caller]
     fn until(
         &mut self,
         e: &mut WorktreeEngine,
         mut done: impl FnMut(&Self, &WorktreeEngine) -> bool,
     ) {
+        let start = Instant::now();
         until(|| {
             self.step(e);
-            done(self, e)
+            let ended = done(self, e);
+            assert!(
+                ended || start.elapsed() < Duration::from_secs(11),
+                "still waiting: lists {:?}, runs {:?}, {:?}, failed {:?}",
+                self.lists,
+                self.runs,
+                e.control(),
+                e.failed_runners(),
+            );
+            ended
         });
     }
     /// Until every file is listed and nothing runs or waits.
+    #[track_caller]
     fn rest(&mut self, e: &mut WorktreeEngine) {
         self.until(e, |_, e| {
             let s = e.status();
@@ -474,9 +489,14 @@ fn a_runner_that_comes_back_beside_a_first_part_is_listed_with_the_rest() {
     }
     blocked(&t, 3);
     let mut e = restart(&t, Seed::default());
+    // Vitest writes into `node_modules` when it starts. A look at the folder
+    // in that moment is made again later, by the engine's clock.
+    let mut log = Log {
+        clock: Some(Instant::now()),
+        ..Log::default()
+    };
     begun(&mut e);
     edit(&t, &mut e, "t03.mjs");
-    let mut log = Log::default();
     log.until(&mut e, |_, _| t.0.join("tmp/started").exists());
     assert_eq!(e.failed_runners().len(), 1);
     failed_runner::install(&t);
