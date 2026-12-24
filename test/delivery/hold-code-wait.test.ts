@@ -143,7 +143,11 @@ async function hook<T>(
 const boundary = (repo: Repo, busyTimeoutMs: number): Promise<Delta | null> =>
   hook(repo, busyTimeoutMs, (context) => context.delivery.onToolBoundary(context.consumer));
 
-describe("a hook beside a daemon that holds the code store (spec 021 D3)", () => {
+// Each starts a process and waits out a bound of a second or two; on a busy machine that is
+// more than Vitest's 5 s. What is measured has limits of its own.
+const HANG = { timeout: 60_000 };
+
+describe("a hook beside a daemon that holds the code store (spec 021 D3)", HANG, () => {
   it("waits for the code store holding no store lock, then tells its code news", async () => {
     const repo = await owedCodeNews();
     const daemon = await holdCode(repo.dir, 2 * WAIT_MS);
