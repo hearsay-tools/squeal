@@ -6,11 +6,15 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use std::{io, thread};
 
+mod rest;
+
 pub(super) struct Worker<'a> {
     pub store: Database,
     pub fence: Option<Arc<Fence>>,
     pub db: Option<Connection>,
     pub queue: &'a Queue,
+    /// The store's file when this writer last began to rest.
+    pub rested: Option<rest::File>,
 }
 
 impl Worker<'_> {
@@ -88,6 +92,12 @@ impl Worker<'_> {
         }
         let before = db.total_changes();
         let fence = self.fence.as_deref();
+        // No SQLite connection sees that a copy was put in the file's place.
+        if let (Some(f), Some(file)) = (fence, self.rested.take())
+            && rest::File::of(db) != Some(file)
+        {
+            f.invalidate();
+        }
         let epoch = fence.and_then(Fence::sample);
         let tx = match begin(db, self.queue, job.behavior) {
             Ok(tx) => tx,
@@ -166,13 +176,20 @@ impl Worker<'_> {
 
     pub fn shrink(&mut self) -> rusqlite::Result<Option<bool>> {
         let Some(db) = &self.db else { return Ok(None) };
-        if let Some(f) = &self.fence {
-            f.invalidate();
-        }
+        let trust = self.fence.as_ref().map(|f| f.rest(db));
+        #[cfg(test)]
+        rest::tests::at(rest::tests::Step::CleanUp);
         crate::inventory::witness::clear();
         let checkpoint = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0));
         db.execute_batch("PRAGMA shrink_memory")?;
-        checkpoint.map(Some)
+        let checkpoint = checkpoint.map(Some)?;
+        #[cfg(test)]
+        rest::tests::at(rest::tests::Step::End);
+        self.rested = rest::File::of(db);
+        if let (Some(f), Some(trust), Some(_)) = (&self.fence, trust, &self.rested) {
+            f.rested(db, trust);
+        }
+        Ok(checkpoint)
     }
 
     pub fn close(self) -> io::Result<()> {
@@ -474,9 +491,8 @@ pub fn snapshot<T>(
     }
 }
 
-#[test]
-fn guard_failure_restores_the_same_connection_before_retirement() {
-    use super::Priority;
+#[cfg(test)]
+fn store() -> (tempfile::TempDir, Scratch, Database) {
     use std::{fs, os::unix::fs::PermissionsExt};
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
@@ -484,11 +500,19 @@ fn guard_failure_restores_the_same_connection_before_retirement() {
     crate::common::git(&root, &["init", "-q"]);
     let scratch = Scratch::initialize(&root).unwrap();
     let store = Database::new(&scratch, StoreKind::Main).unwrap();
+    (tmp, scratch, store)
+}
+
+#[test]
+fn guard_failure_restores_the_same_connection_before_retirement() {
+    use super::Priority;
+    let (_tmp, scratch, store) = store();
     let mut worker = Worker {
         db: Some(store.writer(true).unwrap()),
         fence: Fence::register(&scratch, &store).unwrap(),
         store,
         queue: &Queue::default(),
+        rested: None,
     };
     for panic in [false, true] {
         let job = Job::guarded(
