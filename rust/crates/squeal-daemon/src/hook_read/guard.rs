@@ -46,7 +46,9 @@ pub struct Guard {
     check: Check,
     /// Found by `settle` for a silent hook. It ends so, and marks nothing.
     moved: bool,
+    held: Option<Held>,
 }
+
 impl Guard {
     pub(super) fn new(
         req: &Request<'_>,
@@ -67,7 +69,11 @@ impl Guard {
             end: req.end,
             check,
             moved: false,
+            held: None,
         }
+    }
+    pub(crate) fn take_held(&mut self) -> Option<Held> {
+        self.held.take()
     }
     pub fn external(&self) -> &External {
         &self.external
@@ -145,7 +151,7 @@ impl Step<'_> {
     pub(crate) fn settle(mut self) -> io::Result<(delivery::Delta, Guard)> {
         let (mut draft, mut sides) = self.draft.take().ok_or(io::ErrorKind::InvalidInput)?;
         if let (Mode::Fresh(owner), Some(told)) = (self.mode, draft.take_told()) {
-            self.settle_told(owner, &told, &mut draft, &mut sides)?;
+            self.guard.held = self.settle_told(owner, &told, &mut draft, &mut sides)?;
             return Ok((draft.complete(sides, None)?, self.guard));
         }
         let fresh = matches!(self.mode, Mode::Fresh(_));
@@ -157,7 +163,10 @@ impl Step<'_> {
         }
         match self.recheck() {
             // Another read costs as much again, to say nothing in most cases.
-            Err(e) if fresh && !delta.prepared.vote && published(&e) => self.guard.moved = true,
+            Err(e) if fresh && !delta.prepared.vote && published(&e) => {
+                self.guard.moved = true;
+                self.guard.held = Some(Held::unnamed("the results changed during the read"));
+            }
             result => result?,
         }
         Ok((delta, self.guard))
@@ -172,7 +181,7 @@ impl Step<'_> {
         told: &test_news::Told,
         draft: &mut delivery::Draft<'_>,
         sides: &mut delivery::Reads,
-    ) -> io::Result<()> {
+    ) -> io::Result<Option<Held>> {
         let g = self.guard.fresh.as_ref();
         let g = g.ok_or(io::ErrorKind::InvalidData)?;
         let seen = g.look(owner, told, self.edited && draft.holds())?;
@@ -181,7 +190,7 @@ impl Step<'_> {
             run();
         }
         self.compare_outside()?;
-        writer::snapshot(self.scratch, StoreKind::Main, |tx| {
+        let held = writer::snapshot(self.scratch, StoreKind::Main, |tx| {
             if !self.guard.pinned(tx, g)? {
                 return Err(test_news::changed());
             }
@@ -192,19 +201,21 @@ impl Step<'_> {
                 whole => whole,
             };
             if moved.is_empty() && (!draft.tells_others(sides) || seen.whole && whole()?) {
-                return Ok(());
+                return Ok(None);
             }
+            let held = Held::of(moved.iter(), "its result or key changed during the read");
             let left = draft.leave_out(tx, &self.guard.external, g.evidence(), moved, sides);
             // The slots may be of a later result than the read.
             left.map_err(|e| match e {
                 rusqlite::Error::InvalidQuery => test_news::changed(),
                 e => e,
-            })
+            })?;
+            Ok(held)
         })?;
         if Instant::now() >= self.guard.end {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        Ok(())
+        Ok(held)
     }
 
     /// Only a successful comparison can report movement. A driver may discard

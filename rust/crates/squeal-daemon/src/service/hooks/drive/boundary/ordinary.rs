@@ -156,6 +156,19 @@ fn open(ctx: &mut Live<'_>, step: &Step<'_>, op: Open<'_>) -> Result<()> {
 const RECORDED: Duration = Duration::from_millis(1200);
 
 fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool) -> Result<Reply> {
+    let mut path = trace::Path::new();
+    let reply = tell(ctx, step, event, edited, &mut path);
+    path.log(ctx, &reply);
+    reply
+}
+
+fn tell(
+    ctx: &mut Live<'_>,
+    step: Step<'_>,
+    event: context::Event,
+    edited: bool,
+    path: &mut trace::Path,
+) -> Result<Reply> {
     let mut lease = reserve(ctx)?;
     let mut edited = edited;
     if event == context::Event::Tool && ctx.history.is_none() {
@@ -164,18 +177,18 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
             Asked::Doubt(lease) => lease,
         };
     }
-    let mut reads = 0;
     // An engine publishes also while its runs are open (032-551).
-    let (delta, guard) = loop {
-        reads += 1;
+    let (delta, mut guard) = loop {
+        path.reads += 1;
         let began = Instant::now();
-        let mut miss = match read(ctx, &step, event, edited, reads > 1) {
+        let mut miss = match read(ctx, &step, (event, edited), path) {
             Ok(news) => break news,
             Err(miss) => miss,
         };
         miss.moved &= ctx.history.is_none();
-        reread::again(ctx, miss, reads, began)?;
+        reread::again(ctx, miss, path.reads, began)?;
     };
+    path.held = guard.take_held();
     let wait = step
         .needs_policy()
         .then(|| wait_ms(guard.external().policy()))
@@ -200,6 +213,8 @@ fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool)
             // The engine published since this read. Nothing was to be told and
             // nothing counts as told: the next hook reads again.
             ctx.recheck()?;
+            let why = "the results changed before the end of the hook";
+            path.held.get_or_insert(hook_read::Held::unnamed(why));
             // But the agent works again. Say so, or the session stays idle and
             // the waiter of the ended turn still speaks for it.
             if let Some(turn) = begins {
@@ -289,9 +304,8 @@ fn quiet<'a>(
 fn read(
     ctx: &Live<'_>,
     step: &Step<'_>,
-    event: context::Event,
-    edited: bool,
-    again: bool,
+    (event, edited): (context::Event, bool),
+    path: &mut trace::Path,
 ) -> std::result::Result<(delivery::Delta, hook_read::Guard), Miss> {
     let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     // An engine that lists a large worktree or drives a long catch-up does not
@@ -300,12 +314,14 @@ fn read(
     let (mut owner, mut mode) = (None, hook_read::Mode::History(ctx.env));
     if ctx.history.is_none() {
         let mut live = ctx.bind_owner(unavailable)?;
-        if live
+        let began = Instant::now();
+        let answers = live
             .answers(ctx.deadline, RECORDED, !edited)
-            .map_err(Miss::news)?
-        {
+            .map_err(Miss::news)?;
+        path.engine = Some((began.elapsed(), answers));
+        if answers {
             mode = hook_read::Mode::Fresh(owner.insert(live));
-        } else if again {
+        } else if path.reads > 1 {
             return Err(Refusal::Unavailable.into());
         } else {
             mode = hook_read::Mode::Unanswered(ctx.env);

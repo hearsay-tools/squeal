@@ -1,6 +1,7 @@
 //! One decision step for a pinned hook driver. No reservation, wait or mutation here.
 mod first;
 mod guard;
+mod held;
 mod owner;
 mod presentation;
 mod project;
@@ -20,6 +21,7 @@ use crate::{
 pub use first::{FirstDecision, FirstPlan, FirstRequest, FirstSeed, FirstStop};
 pub use guard::Guard;
 pub(crate) use guard::holds;
+pub(crate) use held::Held;
 use owner::Opening;
 pub(crate) use owner::check_policy;
 pub use owner::{Command, Cut, Guard as CutGuard, Inputs, Owner};
