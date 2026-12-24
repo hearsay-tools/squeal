@@ -18,6 +18,11 @@ temp directory or server log in this layer.
   **Never treat a timeout, full backlog, mismatch, EOF or transient mode
   error as permission to launch, unlink or replace.** A probe is not a lock.
   Reset and EOF only allow another probe (032-542).
+* A valid greeting of another version is `InvalidData` too, and carries
+  `OtherVersion` (032-597). `ping_any` accepts it, for a stop only: `call`
+  sends such an owner `Stats`, `Unregister` and `Shutdown` in its own version
+  and refuses every other request. Never launch beside it or replace it: two
+  installations would end each other's daemon in turns.
 * `Server::bind(&scratch, guard.lifetime_file(), Arc::new(service))?` borrows
   the scratch handle and 66's exclusive `&File` until cleanup. Checks the
   lifetime inode and reasserts nonblocking exclusive flock on that same open

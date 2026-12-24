@@ -134,6 +134,22 @@ impl Request {
         self.packet_on(clone, token, end, false)
     }
 
+    /// To the daemon that greeted with `version`.
+    pub(super) fn packet_to(
+        &self,
+        version: &str,
+        clone: &str,
+        token: &str,
+        end: Instant,
+    ) -> io::Result<Vec<u8>> {
+        let (tag, body) = self.body(clone, token, end, false)?;
+        let Value::Array(mut body) = body else {
+            return Err(invalid());
+        };
+        body[1] = version.into();
+        transport::command(tag, &Value::Array(body))
+    }
+
     pub(super) fn packet_on(
         &self,
         clone: &str,
@@ -141,6 +157,17 @@ impl Request {
         end: Instant,
         private: bool,
     ) -> io::Result<Vec<u8>> {
+        let (tag, body) = self.body(clone, token, end, private)?;
+        transport::command(tag, &body)
+    }
+
+    fn body(
+        &self,
+        clone: &str,
+        token: &str,
+        end: Instant,
+        private: bool,
+    ) -> io::Result<(u8, Value)> {
         if !crate::primitives::valid_token(token) {
             return Err(invalid());
         }
@@ -272,7 +299,7 @@ impl Request {
         let body = array![1, VERSION, clone, token, expires, params];
         // One schema on both sides. Reject bad local inputs before connecting.
         Self::decode_on(tag, &body, clone, token, private)?;
-        transport::command(tag, &body)
+        Ok((tag, body))
     }
 
     pub(super) fn decode(
