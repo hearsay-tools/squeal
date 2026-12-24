@@ -132,7 +132,14 @@ fn poll_snapshot<T>(budget: Duration, mut read: impl FnMut() -> io::Result<T>) -
             .get_ref()
             .and_then(|e| e.downcast_ref::<rusqlite::Error>())
             .and_then(rusqlite::Error::sqlite_error);
-        if !code.is_some_and(|e| e.extended_code.get() == rusqlite::ffi::SQLITE_BUSY) {
+        // 261: another process recovers the log at this moment.
+        if !code.is_some_and(|e| {
+            [
+                rusqlite::ffi::SQLITE_BUSY,
+                rusqlite::ffi::SQLITE_BUSY_RECOVERY,
+            ]
+            .contains(&e.extended_code.get())
+        }) {
             return result;
         }
         let remaining = budget.saturating_sub(start.elapsed());
