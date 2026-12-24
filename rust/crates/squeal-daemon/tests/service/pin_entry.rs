@@ -157,8 +157,52 @@ fn replacement_during_entry_does_not_redirect_either_requester() {
     assert!(matches!(checkout, Err(Refusal::Conflict)));
 }
 
+/// 032-593: a session starts while a tool hook of an older one arrives.
 #[test]
-fn lifecycle_mutation_and_real_bind_conflicts_are_not_waitable() {
+fn a_hook_waits_for_a_running_registration_and_reads_only_after_it() {
+    let f = Fixture::new();
+    let s = &f.service;
+    let g = open(s, &f.settings);
+    let id = f.register();
+    let hook = prepare("main", Some(g));
+    let call = |by| {
+        let reply = s.event(&f.settings.root, &id, &hook, by, |_, _| Ok(Miss));
+        PIN_ENTER.take();
+        reply
+    };
+    let (began, running) = mpsc::channel();
+    let (finish, finished) = mpsc::channel::<()>();
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            let hold = || {
+                began.send(()).unwrap();
+                finished.recv().unwrap();
+                Ok(())
+            };
+            s.lifecycle.exclusive(end(), hold).unwrap();
+        });
+        running.recv().unwrap();
+        // It hangs: the hook answers at its own deadline and has read nothing.
+        PIN_ENTER.set(Some(Box::new(|| panic!("read beside a registration"))));
+        let by = Instant::now() + Duration::from_millis(100);
+        assert!(call(by).is_err());
+        assert!((by..by + Duration::from_millis(500)).contains(&Instant::now()));
+        // It ends while the hook waits.
+        let (entered, read) = mpsc::channel();
+        let waiting = scope.spawn(move || {
+            PIN_ENTER.set(Some(Box::new(move || entered.send(()).unwrap())));
+            call(end())
+        });
+        let early = read.recv_timeout(Duration::from_millis(100));
+        assert_eq!(early, Err(mpsc::RecvTimeoutError::Timeout));
+        finish.send(()).unwrap();
+        read.recv_timeout(Duration::from_secs(3)).unwrap();
+        waiting.join().unwrap().unwrap();
+    });
+}
+
+#[test]
+fn a_real_bind_conflict_is_not_waitable() {
     let f = Fixture::new();
     let s = &f.service;
     let g = open(s, &f.settings);
@@ -166,12 +210,6 @@ fn lifecycle_mutation_and_real_bind_conflicts_are_not_waitable() {
     let root = &f.settings.root;
     let hook = prepare("main", Some(g.clone()));
     let denied = || s.event(root, &id, &hook, end(), |_, _| panic!("not bound"));
-    s.lifecycle
-        .exclusive(end(), || {
-            assert_eq!(denied(), Err(Refusal::Busy));
-            Ok(())
-        })
-        .unwrap();
     // Another harness occupying this identity prevents enrollment. The
     // durable consumer is still Claude, so this is Busy inside the bind.
     let engine = s.registry.lock().unwrap().active(root, &id, end()).unwrap();
