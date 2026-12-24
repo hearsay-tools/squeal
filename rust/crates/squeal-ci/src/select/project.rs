@@ -8,6 +8,7 @@ use super::{
     plan::Scope,
     text,
 };
+use crate::versions;
 use squeal_exec::{Call, Node, Policy, collect};
 use squeal_json::Value;
 use squeal_keys::js::{compare_utf16, sorted_unique};
@@ -94,7 +95,8 @@ fn why_not<'a>(
     if let Some(reason) = c.blocked.as_deref() {
         return Some(reason);
     }
-    if target.mismatched(&env["descriptor"]) {
+    // Results saved before a raise of the adapter version are dropped once.
+    if !versions::current(&env["descriptor"]) || target.mismatched(&env["descriptor"]) {
         return Some("environment-mismatch");
     }
     if !patterned && !c.added_paths.is_empty() {
