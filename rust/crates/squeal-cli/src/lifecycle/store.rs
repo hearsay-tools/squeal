@@ -11,16 +11,16 @@ use std::{
     time::Duration,
 };
 
-/// Absent, or one plain file. While another process ends its transaction or
-/// closes the store, `lstat` can still find a sidecar just unlinked, with no
-/// link left (032-542). The next look can find the same file again, which has
-/// no name and so is absent, or the next one unlinked (032-586). Bound those
-/// looks. What is there under the name needs the full check.
-fn safe(
+/// What a look at `path` really found. While another process ends its
+/// transaction or closes the store, `lstat` can still find a sidecar just
+/// unlinked, with no link left (032-542). The next look can find the same file
+/// again, which has no name and so is absent, or the next one unlinked
+/// (032-586). Bound those looks. The caller checks whatever is returned.
+pub(super) fn settled(
     path: &Path,
     mut seen: Option<Metadata>,
     mut look: impl FnMut(&Path) -> io::Result<Option<Metadata>>,
-) -> io::Result<bool> {
+) -> io::Result<Option<Metadata>> {
     let unlinked = |m: &Metadata| m.is_file() && m.nlink() == 0;
     for _ in 0..5 {
         let Some(gone) = seen.take_if(|m| unlinked(m)) else {
@@ -30,10 +30,19 @@ fn safe(
         seen = look(path)?;
         let same = |m: &Metadata| (m.dev(), m.ino()) == (gone.dev(), gone.ino());
         if seen.as_ref().is_some_and(|m| unlinked(m) && same(m)) {
-            return Ok(true);
+            return Ok(None);
         }
     }
-    Ok(seen.is_none_or(|m| m.is_file() && m.nlink() == 1))
+    Ok(seen)
+}
+/// Absent, or one plain file.
+fn safe(
+    path: &Path,
+    seen: Option<Metadata>,
+    look: impl FnMut(&Path) -> io::Result<Option<Metadata>>,
+) -> io::Result<bool> {
+    let found = settled(path, seen, look)?;
+    Ok(found.is_none_or(|m| m.is_file() && m.nlink() == 1))
 }
 pub(super) fn open(path: &Path, create: bool, timeout: Duration) -> Result<Connection> {
     let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW;
