@@ -255,12 +255,20 @@ describe("waiting", () => {
 
   test("the status repeats at most every statusEveryMs", async () => {
     granted(await acquireExecPermit(options("holder", { hostSlots: 1 })));
-    let calls = 0;
+    // The waiter's own clock, 5 ms further at each look: on a busy machine one real wait of
+    // 10 ms can outlast the whole 200.
+    const from = Date.now();
+    let looks = 0;
+    const told: number[] = [];
+    const now = () => from + 5 * looks++;
+    const onWait = (status: ExecPermitWait) => told.push(status.waitedMs);
     await acquireExecPermit(
-      options("waiter", { hostSlots: 1, waitMs: 200, statusEveryMs: 60, onWait: () => calls++ }),
+      options("waiter", { hostSlots: 1, waitMs: 200, statusEveryMs: 60, onWait, now }),
     );
-    expect(calls).toBeGreaterThanOrEqual(2);
-    expect(calls).toBeLessThanOrEqual(4);
+    expect(told.length).toBeGreaterThanOrEqual(2);
+    expect(told.length).toBeLessThanOrEqual(4);
+    const gaps = told.slice(1).map((at, i) => at - (told[i] ?? at));
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(60);
   });
 
   test("a daemon yields its fair share to a waiting command", async () => {
