@@ -6041,6 +6041,14 @@ Cezar checks of beta.67 and beta.68 (2026-12-24): in a fresh clone the median of
 
 Done when: the parts of the time are named on a generated store of that shape, the largest is gone or its reason is written down, and the median is at most twice that of the stable.
 
+Diagnosis (@6524.25, 2026-12-25) on beta.68, generated stores with 2,471 test files; "used" has 46,949 checks, 90 worktrees and 1.35 million states. The size of the store is not the cause: at rest a hook takes 0.09 s in both. Two things are.
+
+A. A loop. A new test case, or the first run of a test in a new worktree, must be marked as told. That is silent, but the quick path (row 577) counts it as a doubt and goes to the ordinary read, which asks the engine to compare the worktree with the disk. If that takes longer than about 0.5 s it is cut, the answer is thrown away, nothing is marked, and the next hook does the same. With a comparison slowed by 0.5 s, 12 of 12 hooks took 0.85 to 0.9 s, in the fresh store too; with 0.3 s only 1 of 12.
+
+B. A hook with nothing to say records its contact before it answers, and so waits for the store's writer. While an edit rewrites all keys that is 0.4 to 1.6 s. This is the likely source of the hooks cut at 1.8 s.
+
+That the Cezar checks are in the loop A is inferred from the pattern of their times (0.3 and 0.6 s, the two cuts); their logs hold no line that proves it. Rows 616 and 620 make B rarer and the comparison shorter, they do not end the loop. Repairs: 623, 624, 625.
+
 ## 618. The first edit after two quiet minutes rewrites every key
 
 Found in row 616. After 2 minutes without work the daemon closes its test runners. The engine then withdraws every key at the first edit (`assembly/writer.rs`, the `quiet` branch of the watch step sets `force_withdrawal`), whatever the writer knows. beta.56 does it too. The cost is that of row 616.
@@ -6083,3 +6091,21 @@ Measured by @6524.35 (2026-12-25) after the speed part was moved to beta.68's li
 Left: one edit in each quiet round waited 14 to 26 s soon after the start, probably for the full look that follows the first part, and ordinary edits in that time are about 1 s slower than before.
 
 Done when: the waiting time is named by parts; an edit made during the full look does not wait for its end; the longest wait of three rounds is measured beside the version before it and the stable.
+
+## 623. A hook with only a silent mark to write goes the slow way
+
+Loop A of row 617. If the hook has no line to tell and its only marks are recorded passes that are no news, the quick path writes them itself, after the writer has checked that the rows are unchanged, without a look at the disk. The mark says that this recorded pass is known, not that the files are current: a later failure is told as before. A pass after a told failure is news and stays on the way with its proof.
+
+Done when: with a comparison slowed by 0.5 s a hook with nothing to tell takes less than 0.15 s at the median (0.86 to 0.9 before); a failure between the read and the mark is told once; every kind of news is still told exactly once.
+
+## 624. A hook with nothing to tell waits for the store's writer
+
+Part B of row 617. The hook hands in its contact and its marks and answers at once. If they are lost, the next hook writes them again.
+
+Done when: beside a rewrite of all keys no quiet hook waits for the writer; the next hook, a Stop, a second session and the end of the daemon in the meantime lose no message, tell none twice and start no idle waiter for a session that works.
+
+## 625. News beside a slow comparison costs half a second
+
+Part three of row 617. A Read hook counts as an edit until the quick path clears that, so the way out of row 549 (compare once, after the read) stays closed. If the last comparison took longer than a hook can give, the hook should tell what is recorded at once and compare only now and then, so that a change to UNKNOWN is still told. Not before the checks of 623 and 624.
+
+Done when: a hook with news takes at most 0.2 s more than one without beside a comparison of 1 s; the proof before a message is unchanged.
