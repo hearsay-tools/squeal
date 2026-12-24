@@ -412,7 +412,9 @@ impl WorktreeEngine {
             self.scheduler.note_revision(self.now);
             self.note_gap_edit();
             self.note_remote_edit(rev);
-            self.changed.extend(rev.changes().iter().map(|c| c.path));
+            let changes = || rev.changes().iter().map(|c| c.path);
+            self.changed.extend(changes());
+            self.earlier.note(self.ledger.head().is_none(), changes());
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;
         if numbered {

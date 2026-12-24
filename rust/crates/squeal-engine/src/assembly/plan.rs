@@ -243,6 +243,7 @@ impl WorktreeEngine {
         let baseline =
             self.inventory.index.is_none() || std::mem::take(&mut self.remote.lookup.baseline);
         let warm = self.config.facts.baseline_on_start() == "lookup-then-run-missing";
+        let late = baseline && self.earlier.catches_up(next.index.as_ref().unwrap());
         let mut edits = Vec::new();
         for (id, file) in next.files(&self.ledger) {
             // Nothing of a runner's first listing is news, also when it failed at start.
@@ -263,7 +264,7 @@ impl WorktreeEngine {
                 .as_ref()
                 .and_then(|i| i.get(&self.ledger, &file))
                 .is_none_or(|before| before.key != key.key);
-            let work = self.work(&next, id, &file);
+            let mut work = self.work(&next, id, &file);
             if self.hit(&next, id, &file, key) {
                 self.scheduler.cached(work);
                 continue;
@@ -292,6 +293,8 @@ impl WorktreeEngine {
                 }
                 let origin = if baseline && !edited {
                     Origin::Backlog
+                } else if baseline {
+                    self.first_edit_of(&key.inputs, late, &mut work)
                 } else {
                     Origin::Edit
                 };
@@ -304,6 +307,7 @@ impl WorktreeEngine {
             // A tentative list cannot schedule a miss. Keep the numbered
             // changes for the first real baseline, even across repeated lists.
             self.changed.clear();
+            self.earlier.clear();
         }
         self.planner_wake = None;
         self.inventory = next;
