@@ -6018,7 +6018,9 @@ Traced and measured by @6524.27 (2026-12-24) on generated repositories, beta.68 
 
 After 35 s: 2 of 3 edits lost all keys at 2,471 files and 3 of 3 at 500, the same in both betas, so row 577 did not make it more frequent. One such edit at 2,471 files writes 296,630 rows instead of 7,640, puts 150 to 264 MB on the disk instead of 73 to 83, locks the store for 0.4 to 2.3 s in all, and leaves the worktree without any key for 0.5 to 2.2 s. The hooks of beta.68 hardly feel it. Counts are small: orders of size only.
 
-Repair of (b), written on beta.68: the writer keeps its connection in a rest and compares its own `data_version` and the file's identity, so trust ends when somebody else wrote and not when the writer rested. (a) is measured and stays an open part.
+Built (@6524.27, `ac61049c21` on beta.68, about 90 product lines): the clean-up after a pause no longer drops the trust. It ends when another connection wrote before, during or after the clean-up, or when the store's file is not the one the writer left. After 35 s none of 6 edits lost all keys (beta.68 and beta.56 5 of 6 each), one key and 7,640 rows were written. Without hooks at one edit every 1.5 s or slower: 0 of 14, before up to 14 of 14.
+
+(a) stays open: at 0.5 s 9 of 14 edits still take every key, at 1 s 4 of 14, from 1.5 s on none. To close it the engine must keep the last finished index while it makes the next, and carry the files of the unfinished edit: 100 to 200 lines where a mistake leaves an old pass, so it needs a random test of its own. The first edit after a daemon start and the first after another worktree's first list still take every key once, by design.
 
 Done when: one quiet edit after a rest of less than 2 minutes withdraws only the keys it reaches; a foreign write, an older version or a restored copy still makes the next edit check all rows; the time from the edit to its result and of the next hooks is measured before and after at 500 and 2,471 files.
 
@@ -6034,8 +6036,8 @@ Found in row 616. After 2 minutes without work the daemon closes its test runner
 
 Done when: after a rest of the runners the engine proves that the installed packages and the test list are as before and withdraws only what the edit reaches; an install, a new test file or a changed config during the rest still withdraws all, each with a test that fails without its check.
 
-## 619. A narrow edit writes about three rows for every test file
+## 619. A narrow edit writes a row for every test file
 
-Found in row 616. An edit that reaches one test still writes 7,640 rows and 29 to 38 MB at 2,471 test files: for each test file its revision number, the time of its list and the binding of its walk. As in beta.56.
+Found in row 616. An edit that reaches one test still writes 7,640 rows and 29 to 38 MB at 2,471 test files: the revision number in the row of each test file, which a trigger counts twice more. As in beta.56.
 
 Done when: the rows a narrow edit writes grow with the tests it reaches and not with the repository, or the reason they cannot is written down.
