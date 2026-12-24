@@ -1,0 +1,197 @@
+//! 032-560: what changed before the daemon started waits behind newer edits.
+use squeal_scheduler::*;
+
+fn work(path: u32) -> Work {
+    let id = FileId { project: 0, path };
+    Work::new(id, format!("key-{path}"), 1, Lane(0))
+}
+
+fn start(s: &mut Scheduler, now: u64) -> Tier {
+    match s.step(now, |ask| Some(Grant::local(ask.want))) {
+        Step::Start(run) => run,
+        other => panic!("expected a tier, got {other:?}"),
+    }
+}
+
+/// It is an edit's work, behind
+/// each newer edit and before the backlog. A named wait still moves it up.
+#[test]
+fn older_edits_wait_for_newer_ones() {
+    let queue = |named: bool| {
+        let mut s = Scheduler::new(Policy::new(3, 10, None));
+        for i in 0..4 {
+            let mut w = work(i);
+            w.older = i < 2;
+            w.priority = if w.older {
+                Priority::Failing
+            } else {
+                Priority::Transitive
+            };
+            s.enqueue(0, w, Origin::Edit);
+        }
+        s.enqueue(0, work(4), Origin::Backlog);
+        if named {
+            s.promote(0, &[work(1).id], 1_000);
+        }
+        let mut order = vec![];
+        while let Step::Start(run) = s.step(0, |ask| Some(Grant::local(ask.want))) {
+            order.push(run.files.iter().map(|f| f.path).collect::<Vec<_>>());
+            let files = run.files.iter().map(|f| (*f, Report::Accepted));
+            assert!(s.finish(run.id, End::Completed, files));
+        }
+        order
+    };
+    assert_eq!(queue(false), [vec![2, 3, 0], vec![1, 4]]);
+    assert_eq!(queue(true)[0], [1]);
+}
+
+fn older(path: u32, origin: Origin) -> (Work, Origin) {
+    let mut w = work(path);
+    (w.older, w.priority) = (true, Priority::Failing);
+    (w, origin)
+}
+
+/// The files of `n` runs of one file each, with a new edit during every run.
+fn beside_fresh_edits(s: &mut Scheduler, n: u32) -> Vec<u32> {
+    let mut order = vec![];
+    for i in 0..n {
+        let run = start(s, 0);
+        order.push(run.files[0].path);
+        s.enqueue(0, work(100 + i), Origin::Edit);
+        let files = run.files.iter().map(|f| (*f, Report::Accepted));
+        assert!(s.finish(run.id, End::Completed, files));
+    }
+    order
+}
+
+/// Edits that never stop keep four tiers of five. The fifth is for what
+/// waits: first what changed before the start, then the backlog.
+#[test]
+fn older_work_gets_the_turn_beside_edits_that_never_stop() {
+    for origin in [Origin::Edit, Origin::CatchUp] {
+        let mut s = Scheduler::new(Policy::new(1, 1, None));
+        for (w, origin) in [older(0, origin), older(1, origin)] {
+            s.enqueue(0, w, origin);
+        }
+        s.enqueue(0, work(2), Origin::Backlog);
+        s.enqueue(0, work(99), Origin::Edit);
+        let order = beside_fresh_edits(&mut s, 15);
+        let at = |p| order.iter().position(|&f| f == p);
+        assert_eq!([at(0), at(1), at(2)], [Some(4), Some(9), Some(14)]);
+    }
+}
+
+/// Its turn needs no permit, like any edit's work, so a busy host cannot
+/// refuse it for ever.
+#[test]
+fn older_edits_have_their_turn_on_a_full_host() {
+    let mut s = Scheduler::new(Policy::new(1, 1, None));
+    let (w, origin) = older(0, Origin::Edit);
+    s.enqueue(0, w, origin);
+    let mut order = vec![];
+    for i in 0..5 {
+        s.enqueue(0, work(100 + i), Origin::Edit);
+        let Step::Start(run) = s.step(0, |_| None) else {
+            panic!("an edit waits for a permit")
+        };
+        assert_eq!(run.kind, Kind::Edit);
+        order.push(run.files[0].path);
+        s.finish(run.id, End::Completed, [(run.files[0], Report::Accepted)]);
+    }
+    assert_eq!(order, [100, 101, 102, 103, 0]);
+}
+
+/// Without a newer edit the older ones are the edits: the backlog has its turn.
+#[test]
+fn older_edits_alone_share_with_the_backlog() {
+    let mut s = Scheduler::new(Policy::new(1, 1, None));
+    for i in 0..6 {
+        let (w, origin) = older(i, Origin::Edit);
+        s.enqueue(0, w, origin);
+    }
+    s.enqueue(0, work(9), Origin::Backlog);
+    let mut order = vec![];
+    while let Step::Start(run) = s.step(0, |ask| Some(Grant::local(ask.want))) {
+        order.push(run.files[0].path);
+        s.finish(run.id, End::Completed, [(run.files[0], Report::Accepted)]);
+    }
+    assert_eq!(order, [0, 1, 2, 3, 9, 4, 5]);
+}
+
+/// A named batch that follows another leaves the same turn.
+#[test]
+fn older_edits_have_their_turn_after_a_named_batch() {
+    let mut s = Scheduler::new(Policy::new(1, 1, None));
+    let (w, origin) = older(0, Origin::Edit);
+    s.enqueue(0, w, origin);
+    let mut order = vec![];
+    for i in 0..3 {
+        s.enqueue(0, work(100 + i), Origin::Backlog);
+        s.promote(0, &[work(100 + i).id], 1_000);
+        let run = start(&mut s, 0);
+        order.push(run.files[0].path);
+        s.finish(run.id, End::Completed, [(run.files[0], Report::Accepted)]);
+    }
+    assert_eq!(order, [100, 0, 101]);
+}
+
+/// A file that an edit made now reaches only far off is catch-up, before the
+/// catch-up from before the start, also before what failed there.
+#[test]
+fn catch_up_of_a_new_edit_comes_before_older_catch_up() {
+    let mut s = Scheduler::new(Policy::new(1, 1, None));
+    let (w, origin) = older(0, Origin::CatchUp);
+    s.enqueue(0, w, origin);
+    s.enqueue(0, work(1), Origin::EditCatchUp);
+    let first = start(&mut s, 120_000);
+    assert_eq!(first.files, [work(1).id]);
+}
+
+/// Each edit adds catch-up of its own. It has the first turn, the older
+/// catch-up the next one, so neither waits for the other to end.
+#[test]
+fn older_catch_up_shares_the_turns_with_that_of_new_edits() {
+    let mut s = Scheduler::new(Policy::new(1, 1, None));
+    // Its lane waits for no quiet.
+    let light = |mut w: Work| {
+        w.slot = Some(1);
+        w
+    };
+    for i in 0..2 {
+        let (w, origin) = older(i, Origin::CatchUp);
+        s.enqueue(0, light(w), origin);
+    }
+    let mut order = vec![];
+    for i in 0..20 {
+        s.enqueue(0, light(work(100 + i)), Origin::Edit);
+        s.enqueue(0, light(work(200 + i)), Origin::EditCatchUp);
+        let run = start(&mut s, 0);
+        order.push(run.files[0].path);
+        s.finish(run.id, End::Completed, [(run.files[0], Report::Accepted)]);
+    }
+    let turns: Vec<_> = order.into_iter().skip(4).step_by(5).collect();
+    assert_eq!(turns, [200, 0, 201, 1]);
+}
+
+/// The same where free places of an edit's tier take what waits.
+#[test]
+fn older_catch_up_shares_the_free_places_with_that_of_new_edits() {
+    let mut s = Scheduler::new(Policy::new(2, 2, None));
+    for i in 0..2 {
+        let (w, origin) = older(i, Origin::CatchUp);
+        s.enqueue(0, w, origin);
+    }
+    let mut fill = vec![];
+    for i in 0..4 {
+        s.enqueue(0, work(100 + i), Origin::Edit);
+        for n in 0..2 {
+            s.enqueue(0, work(200 + 2 * i + n), Origin::EditCatchUp);
+        }
+        let run = start(&mut s, 0);
+        assert_eq!((run.kind, run.files[0]), (Kind::Edit, work(100 + i).id));
+        fill.push(run.files[1].path);
+        let files = run.files.iter().map(|f| (*f, Report::Accepted));
+        s.finish(run.id, End::Completed, files);
+    }
+    assert_eq!(fill, [200, 0, 201, 1]);
+}

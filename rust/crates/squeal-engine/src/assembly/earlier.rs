@@ -37,14 +37,15 @@ impl Earlier {
 }
 
 impl WorktreeEngine {
-    /// How a file waits that a first inventory finds with changed inputs.
+    /// How a file waits that a first inventory finds with changed inputs. Behind
+    /// what an edit made now reaches, also when that is catch-up.
     pub(super) fn first_edit_of(&self, inputs: &[PathId], late: bool, work: &mut Work) -> Origin {
         let mut changed = inputs.iter().filter(|p| self.changed.contains(p));
         // A group has its own moments.
         if work.group.is_some() || !changed.all(|p| self.earlier.0.contains(p)) {
             return Origin::Edit;
         }
-        work.older = !late;
+        work.older = true;
         if late { Origin::CatchUp } else { Origin::Edit }
     }
 }
