@@ -5336,6 +5336,8 @@ The repair: accept the run and save it under the grown key only if the old input
 
 Done when: such a first run gives a saved result if nothing it read has changed since it started, or the reason why that is not safe is written down here.
 
+Where it helps (@6524.26, 2026-12-24): only in a fresh clone with an empty store and tests on this computer. There 30 of 31 first runs were made twice, and the full answer for 31 files came after 559, more than 590 and 553 s; with the change none was made twice and it came after 283, 285 and 244 s (measured before the repair). In a new worktree of a used clone no file ran twice even before, since the inputs that any worktree recorded are in its first key. On a remote machine the first run is not kept: the guest proves before the start only what the key names.
+
 ## 567. A missing import that appears later
 
 Two faults with `observe.runtimeInputs` turned off, both on beta.31 and beta.33, from the [review of row 560](../reviews/row-560.md) (N1, N2). The default setting is on; there the first run repairs the first one.
@@ -5376,3 +5378,9 @@ In the used-store checks (about 46,000 recorded checks) the tool hooks after an 
 First reading of the code: a hook projects all recorded checks of the worktree, and keeps that projection only until the next write to the store (549). An active run writes all the time.
 
 Done when: what a hook reads depends on what changed since the last one, and the answer is the same as that of a full read.
+
+## 572. A file that comes and goes during a run
+
+Found while row 566 was repaired, on the rule that every beta has. The key of a test holds a name as absent. The file is created during the run, the test reads it, and it is removed before the run ends, all between two looks of the daemon: the pass is saved. The same when a folder above an input is renamed away, another one takes its place and the first comes back. A file that is changed in place and put back is refused. Not checked in the stable.
+
+Done when: both runs are refused, with the same launch evidence as in row 566, also for the names that the key had before; a remote run is judged by the evidence of its own machine.
