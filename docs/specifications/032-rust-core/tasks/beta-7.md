@@ -5300,6 +5300,8 @@ In beta.46's and beta.47's CI, Node 22, first shard, once each, with TypeScript 
 
 In the CI of the same commit, Node 22, on TypeScript product code equal to beta.47, which passed both: `serve-before-lookup.test.ts:243` again ("dormant listing: none, the deadline of 10000 ms passed", the same limit as in `dormant-listing-host.test.ts:75`), and two cases of `hold-code-wait.test.ts:149,160` (the daemon found the store busy once or twice where none is allowed).
 
+`cli/status-full-failures-in-src` of `cli.parity.test.ts` failed once in beta.50's parity run: both outputs name the load average of the moment (2.57), which changed between the two commands. The comparison should replace that number.
+
 `service::lifecycle::crash_after_lost_open_preserves_the_debt_not_the_server_pin` failed once beside a full suite (@6524.27, row 569's repair): the daemon started right after the kill exited without a message. 132 more runs with the repair and 132 without it passed; cause unknown.
 
 `process::group::idle_io_uses_only_registered_path_and_falls_back_when_refused` (`squeal-hosts`) failed once on x64 in beta.44's CI: a parallel test's fork held the just written script open, so Linux refused to run it. A fault of the test, repaired in beta.46.
