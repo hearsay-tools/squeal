@@ -39,9 +39,9 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   retry it as inspection or history.** One exception, before the projection
   and never after it (032-545): when `Owner::answers` got no reply 1.2 s
   before the deadline of a tool or prompt hook (1.5 s during a listing), that hook reads
-  `Mode::Unanswered(env)`. It tells recorded failures only, labelled as not
-  confirmed. A pass waits for a fresh read, as it may be older than the last
-  edit. A reply that refuses (`WouldBlock`) still refuses the hook.
+  `Mode::Unanswered(env)`. It tells recorded failures, labelled as not
+  confirmed. A pass may be older than the last edit: the hook tells it only
+  with its own proof (032-607, below). A reply that refuses (`WouldBlock`) still refuses the hook.
   032-549: where the last comparison with the disk took 0.2 to 0.8 s, a tool
   or prompt hook without an edit takes the publication uncompared, and only
   the guard's comparison after the read proves it. That one is never cut
@@ -144,6 +144,28 @@ and returns it with the guard. Only the tool and prompt news use it.
   for the whole read only when such a claim is there. If anything moved, the
   news goes out at once without all of that (`Report::alone`): no slot of it is
   marked, so it stays owed for a later hook.
+- **Beside a busy engine** (`Mode::Unanswered`) the read has no evidence, and
+  tells the failures. A saved pass can be older than the last edit, so
+  `own_proof.rs` compares it with the disk (032-607). The transaction that
+  stores an edit withdraws the keys of its test files, and the one that writes
+  new keys writes the rows of all their inputs. So a pass that counts at the
+  file's key holds while each path of its list (`test_files.closure_paths`, and
+  the environment's `environment_walks.files`) is on the disk as in
+  `file_hashes`: the same times, size and inode, or absent without a row. The
+  list also names the folders that a glob or the test itself lists (`dir/`).
+  One that changed after the engine's look cannot be judged. Neither can a list
+  that is not of this key, or a path that the store lacks.
+- After that look the store must still have the passes at that key and
+  revision, so an edit that the engine stores meanwhile withholds them. What
+  is proven is told at once. A pass that the hook does not prove stays news.
+- Such a message is always alone: no look proves the other files, so it says
+  nothing of them.
+- The hook does not see what the list does not name: a new file that an import
+  would now find first, an install, another Node or environment. The stable
+  release tells such a fix too. Nor does it see a second write of a file in the
+  same tick of the file system's clock (4 ms on Linux) with the same size, when
+  the engine read the file in between. A later withdrawal is told like any
+  change.
 - **Silence, a commit, a side line alone, a start and a Stop** keep the proof
   of the whole worktree.
 - **A silent hook whose evidence moved** is not read again. `settle` returns a

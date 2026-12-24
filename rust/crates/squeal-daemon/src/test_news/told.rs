@@ -17,6 +17,8 @@ struct Claim {
     /// None for a failure whose check is gone.
     seen: Option<Observation>,
     current: bool,
+    /// Of a read without the engine: the key that the store counts it at.
+    key: Option<String>,
 }
 
 /// What the last look at the disk found.
@@ -34,6 +36,10 @@ impl Read {
             let (_, project, path, _) = identity(e.check);
             let text = |s: &JsString| s.as_str().map(str::to_owned).ok_or(Error::InvalidQuery);
             let member = self.rows.ids.get(&identity(e.check));
+            let member = member.ok_or(Error::InvalidQuery)?;
+            let class = member.state.and_then(|i| self.rows.stored.get(i));
+            let counts = matches!(class, Some(None | Some(RecordedClass::Matched)));
+            let key = |s: &news::State| s.evidence.result_key.clone().filter(|_| counts);
             files
                 .entry(TestFileRef {
                     project: text(&project)?,
@@ -41,9 +47,10 @@ impl Read {
                 })
                 .or_default()
                 .push(Claim {
-                    id: member.ok_or(Error::InvalidQuery)?.id,
+                    id: member.id,
                     seen: e.state.map(|s| s.seen.clone()),
                     current: e.state.is_some_and(|s| s.validity == Validity::Current),
+                    key: e.state.and_then(key),
                 });
         }
         Ok(Told { files })
@@ -51,6 +58,10 @@ impl Read {
 }
 
 impl Told {
+    pub(crate) fn names(&self) -> impl Iterator<Item = &TestFileRef> {
+        self.files.keys()
+    }
+
     /// None when it is not the same workspace: then nothing of the read holds.
     pub(crate) fn moved(
         &self,
@@ -81,6 +92,15 @@ impl Told {
         Some(Movement { told, whole })
     }
 
+    /// Its files whose results, as read, all count at one key, with that key.
+    pub(crate) fn keyed(&self) -> impl Iterator<Item = (&TestFileRef, &str)> {
+        self.files.iter().filter_map(|(name, claims)| {
+            let key = claims.first()?.key.as_deref()?;
+            let all = claims.iter().all(|c| c.key.as_deref() == Some(key));
+            all.then_some((name, key))
+        })
+    }
+
     /// Its files that the store no longer has as the read had them. Each lookup
     /// is by its own key: the cost is that of the message, not of the store.
     pub(crate) fn replaced(
@@ -88,7 +108,19 @@ impl Told {
         tx: &Transaction<'_>,
         read: &Evidence,
     ) -> Result<HashSet<TestFileRef>> {
-        let wt = &read.worktree;
+        self.replaced_since(tx, &read.worktree, |file| {
+            let listed = find(read, file)?;
+            Some((listed.verified_key().map(str::to_owned), read.revision))
+        })
+    }
+
+    /// `at` is the key and the revision that the store had for a file.
+    pub(crate) fn replaced_since(
+        &self,
+        tx: &Transaction<'_>,
+        wt: &str,
+        at: impl Fn(&TestFileRef) -> Option<(Option<String>, i64)>,
+    ) -> Result<HashSet<TestFileRef>> {
         let mut keys = tx.prepare(
             "SELECT key,revision FROM test_file_keys WHERE worktree_id=? AND project=? AND path=?",
         )?;
@@ -103,9 +135,7 @@ impl Told {
                     Ok((r.get::<_, Option<String>>(0)?, r.get(1)?))
                 })
                 .optional()?;
-            let listed = find(read, file);
-            let mut same =
-                row == listed.map(|f| (f.verified_key().map(str::to_owned), read.revision));
+            let mut same = row == at(file);
             for claim in claims {
                 let row = states
                     .query_row(rusqlite::params![wt, claim.id], |r| {

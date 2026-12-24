@@ -92,7 +92,7 @@ pub(super) fn delta(
         )
         .map_err(invalid)?;
     if tests {
-        if matches!(scope, Scope::Failures) {
+        if matches!(scope, Scope::Failures(_)) {
             ctx.header.push(js![
                 "Recorded at revision ",
                 s.header.revision(),

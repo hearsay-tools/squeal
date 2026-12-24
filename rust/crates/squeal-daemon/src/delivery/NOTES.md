@@ -83,7 +83,8 @@ transaction or registry lock over a wait, engine call or side read.
    can be edited. `at_revision` is an optional Stop revision guard. `Peek`
    selects actual PASS -> FAIL only. `Idle` uses the captured idle turn and
    94's `waited_for` at the live keys, with separate missing and null keys.
-   `Without` leaves out files that moved since the read (032-584).
+   `Without` leaves out files that moved since the read (032-584), and
+   `Failures` holds the files whose passes the hook has proven (032-607).
    Only a spoken wake retakes idle. Neither restricted plan advances a birth
    mark. Trimming, timeout contact, prompt reset, interruption policy and
    Stop decisions belong to callers, not the renderer.

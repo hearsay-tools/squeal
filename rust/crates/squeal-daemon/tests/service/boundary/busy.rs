@@ -9,17 +9,21 @@ while [ -e "$0.busy" ]; do /bin/sleep 0.01; done
 exec /usr/bin/git "$@"
 "#;
 
+#[path = "busy/own_proof.rs"]
+mod own_proof;
+
 fn batch(f: &Fixture, id: &str) -> (Option<String>, Duration) {
     batch_of(f, id, false)
 }
 
 fn batch_of(f: &Fixture, id: &str, edited: bool) -> (Option<String>, Duration) {
-    let hook = event(
-        Harness::ClaudeCode,
-        "main",
-        None,
-        Event::PostToolBatch { edited },
-    );
+    batch_in(f, id, "s", edited)
+}
+
+fn batch_in(f: &Fixture, id: &str, session: &str, edited: bool) -> (Option<String>, Duration) {
+    let tool = Event::PostToolBatch { edited };
+    let mut hook = event(Harness::ClaudeCode, "main", None, tool);
+    hook.session = session.into();
     let request = Request::Hook {
         registration: id.into(),
         root: f.settings.root.clone(),
@@ -178,17 +182,23 @@ fn a_busy_engine_costs_no_failure_and_tells_no_old_pass() {
     run(&f, &id, PASS);
     fs::write(&busy, "").unwrap();
     fs::write(&test, format!("{}//", FAIL)).unwrap();
+    logged();
     let (text, took) = batch(&f, &id);
     assert_eq!(text, None);
     assert!(took < Duration::from_millis(1800), "{took:?}");
+    // The daemon's log says why, and nothing of a hook without news.
+    let line = logged().pop().expect("a line");
+    let why = "held back x.test.mjs: an input changed on the disk";
+    assert!(
+        line.contains("no engine answer in ") && line.ends_with(why),
+        "{line}"
+    );
     fs::remove_file(&busy).unwrap();
     // The confirmed fix is told, once.
     run(&f, &id, PASS);
-    logged();
     let text = batch(&f, &id).0.expect("the fix");
     assert!(text.contains("FAIL -> PASS"), "{text}");
     assert_eq!(batch(&f, &id).0, None);
-    // The daemon's log has nothing of a hook that told all or had no news.
     assert_eq!(logged(), [""; 0]);
 }
 

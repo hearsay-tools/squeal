@@ -172,7 +172,7 @@ pub(crate) fn from_read<'a>(
             transitions: entries,
             failed,
             side,
-            alone: false,
+            alone: ext.unanswered,
             files: &files,
         };
         let mut context =
@@ -292,7 +292,7 @@ impl Draft<'_> {
         )
         .map_err(io::Error::other)?;
         // Beside an engine that did not answer nothing is claimed anyway.
-        let partial = matches!(self.scope, Scope::Failures);
+        let partial = matches!(self.scope, Scope::Failures(_));
         if text.is_none() && !missing.is_empty() && !partial {
             return Err(io::Error::other("incomplete silent delivery"));
         }

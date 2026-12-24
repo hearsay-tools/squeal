@@ -2,6 +2,8 @@
 mod first;
 mod guard;
 mod held;
+#[cfg(feature = "daemon-allocator")]
+mod own_proof;
 mod owner;
 mod presentation;
 mod project;
@@ -153,6 +155,8 @@ thread_local! {
     pub(crate) static AFTER_LOOK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// Between the read of a hook with nothing to tell and its write.
     pub(crate) static AFTER_QUIET: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Before a hook compares the inputs of a pass with the disk by itself.
+    pub(crate) static BEFORE_LOOK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// After the read of a hook whose engine did not answer.
     pub(crate) static AFTER_UNANSWERED: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }

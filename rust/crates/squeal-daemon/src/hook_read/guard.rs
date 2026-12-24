@@ -42,7 +42,7 @@ pub struct Guard {
     fresh: Option<CutGuard>,
     pending: Option<Handle>,
     pin: Pin,
-    end: Instant,
+    pub(super) end: Instant,
     check: Check,
     /// Found by `settle` for a silent hook. It ends so, and marks nothing.
     moved: bool,
@@ -155,6 +155,10 @@ impl Step<'_> {
             return Ok((draft.complete(sides, None)?, self.guard));
         }
         let fresh = matches!(self.mode, Mode::Fresh(_));
+        #[cfg(feature = "daemon-allocator")]
+        if let Mode::Unanswered(env) = self.mode {
+            self.guard.held = self.add_passes(env, &mut draft)?;
+        }
         let delta = draft.complete(sides, None)?;
         if self.edited
             && let Some(g) = &mut self.guard.fresh

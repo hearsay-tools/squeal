@@ -82,10 +82,10 @@ pub(super) fn run(f: &Fixture, id: &str, test: &str) {
             )
             .unwrap();
         let known = &v["files"][0]["known"];
-        if test == PASS {
-            known["pass"] == 2
-        } else {
+        if test.starts_with(FAIL) {
             known["fail"] == 1
+        } else {
+            known["pass"] == 2
         }
     });
 }

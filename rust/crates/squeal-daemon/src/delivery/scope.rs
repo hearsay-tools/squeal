@@ -29,8 +29,9 @@ pub(super) enum Scope {
     All,
     Peek,
     /// Read beside an engine that did not answer in time. A recorded pass may
-    /// be older than the last edit, so only failures are told (032-545).
-    Failures,
+    /// be older than the last edit, so only failures are told (032-545), and
+    /// the passes of files that the hook itself has proven (032-607).
+    Failures(HashSet<TestFileRef>),
     Waiter(stop::Idle, Vec<(J, Option<J>)>),
     /// All but the files that moved since the read. They stay news (032-584).
     Without(HashSet<TestFileRef>),
@@ -88,7 +89,7 @@ impl Scope {
                 };
                 Self::Waiter(settlement::idle(&idle).map_err(invalid)?, keys)
             }
-            Event::Tool | Event::Prompt if ext.unanswered => Self::Failures,
+            Event::Tool | Event::Prompt if ext.unanswered => Self::Failures(HashSet::new()),
             Event::Tool | Event::Prompt if !read.withheld().is_empty() => {
                 Self::Without(read.withheld().clone())
             }
@@ -99,11 +100,14 @@ impl Scope {
         match self {
             Self::All => news::plan(snapshot, None),
             Self::Peek => news::plan(snapshot, Some(&|e| e.kind == Kind::PassToFail)),
-            Self::Failures => news::plan(
+            Self::Failures(proven) => news::plan(
                 snapshot,
                 Some(&|e| {
-                    e.state
-                        .is_some_and(|s| s.seen.outcome == news::Outcome::Fail)
+                    e.state.is_some_and(|s| match s.seen.outcome {
+                        news::Outcome::Fail => true,
+                        news::Outcome::Pass => file(e.check).is_ok_and(|f| proven.contains(&f)),
+                        _ => false,
+                    })
                 }),
             ),
             Self::Without(moved) => news::plan(
