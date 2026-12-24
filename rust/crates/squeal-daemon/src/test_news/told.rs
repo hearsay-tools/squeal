@@ -59,6 +59,10 @@ impl Read {
 }
 
 impl Told {
+    pub(crate) fn names(&self) -> impl Iterator<Item = &TestFileRef> {
+        self.files.keys()
+    }
+
     /// None when it is not the same workspace: then nothing of the read holds.
     pub(crate) fn moved(
         &self,

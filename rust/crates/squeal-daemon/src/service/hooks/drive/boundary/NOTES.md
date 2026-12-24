@@ -79,6 +79,11 @@ The engine goes on publishing beside it, so its answer does not compare the
 evidence again. The marks hold the state that was shown, so a later change is
 still news. A silent settlement that finds a publication marks nothing and
 stays silent, also beside an engine that answered (032-551). The 110, 122 and 127 bounds and filesystem races still apply.
+- `drive/trace.rs` writes one line to the daemon's log
+  (`logs/daemon-<worktree>.log`) when such a hook was refused or held news back:
+  its time, its reads, how long it asked the engine and whether that answered,
+  the file and the reason. No line for a hook that had nothing to tell or told
+  all of it. The agent never sees it (032-577).
 
 `tests/service/boundary*` uses disposable writers and `Service::event`.
 Run `--lib service::faults::hooks_test::driver::boundary -- --include-ignored

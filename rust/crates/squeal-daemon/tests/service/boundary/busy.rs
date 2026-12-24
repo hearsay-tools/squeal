@@ -43,6 +43,11 @@ fn batch_of(f: &Fixture, id: &str, edited: bool) -> (Option<String>, Duration) {
     }
 }
 
+/// What the hooks on this thread wrote to the daemon's log since the last call.
+fn logged() -> Vec<String> {
+    crate::service::hooks::drive::LINES.take()
+}
+
 /// The published results, kept in the writer's own connection.
 macro_rules! saved {
     ($name:literal) => {
@@ -173,15 +178,24 @@ fn a_busy_engine_costs_no_failure_and_tells_no_old_pass() {
     run(&f, &id, PASS);
     fs::write(&busy, "").unwrap();
     fs::write(&test, format!("{}//", FAIL)).unwrap();
+    logged();
     let (text, took) = batch(&f, &id);
     assert_eq!(text, None);
     assert!(took < Duration::from_millis(1800), "{took:?}");
+    // The daemon's log says why, and nothing of a hook without news.
+    let line = logged().pop().expect("a line");
+    let why = "held back x.test.mjs: the engine did not confirm it";
+    assert!(
+        line.contains("no engine answer in ") && line.ends_with(why),
+        "{line}"
+    );
     fs::remove_file(&busy).unwrap();
     // The confirmed fix is told, once.
     run(&f, &id, PASS);
     let text = batch(&f, &id).0.expect("the fix");
     assert!(text.contains("FAIL -> PASS"), "{text}");
     assert_eq!(batch(&f, &id).0, None);
+    assert_eq!(logged(), [""; 0]);
 }
 
 /// Before its first report an engine looks like a daemon that starts. The

@@ -8,6 +8,7 @@ mod idle;
 mod reread;
 mod slow;
 mod step;
+mod trace;
 
 use super::{Book, Live, Result, now, refusal};
 use crate::{hook_read, receipts, settlement, socket::Refusal};
@@ -21,6 +22,8 @@ use std::io;
 use std::time::{Duration, Instant};
 pub(crate) use step::Parked;
 pub(in crate::service) use step::*;
+#[cfg(test)]
+pub(in crate::service) use trace::LINES;
 
 /// How long a vote may wait for the store, also after its hook has ended. It
 /// waited up to 1.3 s beside a long write. Each one that waits holds one of the
