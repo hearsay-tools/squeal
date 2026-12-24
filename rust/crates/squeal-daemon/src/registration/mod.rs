@@ -162,7 +162,10 @@ impl Pool {
         admission: Admission,
     ) -> io::Result<Handle> {
         let temp = Arc::new(Temp::create(&self.temp_parent)?);
-        let (handle, mail) = Handle::channel(&temp, &settings, self.origin);
+        let (handle, mail) = Handle::channel(&temp, &settings, self.origin)?;
+        // The owner looks at both after each commit of any worktree.
+        self.writer.attach(mail.bell());
+        self.code.attach(mail.bell());
         let owner = Owner {
             pool: self.clone(),
             id: id.to_owned(),

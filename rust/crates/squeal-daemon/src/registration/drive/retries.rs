@@ -28,6 +28,19 @@ impl Drain {
     pub fn nudge(&mut self) {
         self.next = None;
     }
+    /// The time to the next read of the shared row, which another process can
+    /// write. None: it is due, or a write of ours is under way.
+    pub fn wait(&self, owner_reads: bool, now: Instant) -> Option<Duration> {
+        if !owner_reads {
+            return Some(Duration::MAX);
+        }
+        let next = self.next.filter(|_| self.write.is_none())?;
+        Some(next.saturating_duration_since(now))
+    }
+    #[cfg(test)]
+    pub fn read_at(&mut self, at: Instant) {
+        self.next = Some(at);
+    }
     pub fn tick(&mut self, owner: &Owner, e: &mut WorktreeEngine) {
         if !owner.pool.scratch.is_live() {
             return;

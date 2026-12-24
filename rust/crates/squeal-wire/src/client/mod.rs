@@ -10,6 +10,7 @@ mod tests;
 mod unix;
 
 use std::io;
+use std::os::fd::BorrowedFd;
 use std::process::Command;
 use std::sync::{
     Arc, OnceLock,
@@ -233,6 +234,11 @@ impl Client {
     }
     pub fn lost(&self) -> Option<&ClientError> {
         self.channel.end.get()
+    }
+
+    /// Readable once `lost` answers.
+    pub fn ended(&self) -> BorrowedFd<'_> {
+        self.channel.ended()
     }
 
     /// Submit without waiting for earlier calls. A missed deadline loses the host.

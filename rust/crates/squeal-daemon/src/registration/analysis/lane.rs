@@ -2,6 +2,7 @@
 //! one registration, settled policy, ledger revision and set of input keys.
 use super::*;
 use crate::{
+    bell::Bell,
     journal::queue::Request,
     writer::{Job, Priority, Writer},
 };
@@ -26,6 +27,16 @@ struct Shared {
     generation: AtomicU64,
     wake: Condvar,
     busy: AtomicBool,
+    /// Set just before the worker's thread is over, also by a panic.
+    over: AtomicBool,
+}
+/// The owner may sleep when the worker ends.
+struct Over(Arc<Shared>, Arc<Bell>);
+impl Drop for Over {
+    fn drop(&mut self) {
+        self.0.over.store(true, Ordering::Release);
+        self.1.ring();
+    }
 }
 pub(super) struct Lane {
     shared: Arc<Shared>,
@@ -59,10 +70,15 @@ impl Lane {
             shared: shared.clone(),
             active: AtomicU64::default(),
             broken: Default::default(),
+            bell: owner.mail.bell().clone(),
         };
+        let over = Over(shared.clone(), db.bell.clone());
         let join = thread::Builder::new()
             .name(format!("{}-{}", kind.file_name(), owner.id))
-            .spawn(move || Arc::new(db).drive(make()))?;
+            .spawn(move || {
+                let _over = over;
+                Arc::new(db).drive(make());
+            })?;
         Ok(Self {
             shared,
             permits,
@@ -113,7 +129,8 @@ impl Lane {
         self.shared.slot.lock().unwrap().finished
     }
     pub fn status(&self) -> io::Result<Progress> {
-        if self.join.as_ref().unwrap().is_finished() {
+        let ended = self.join.as_ref().unwrap().is_finished();
+        if ended || self.shared.over.load(Ordering::Acquire) {
             return Err(io::Error::other("analysis worker exited"));
         }
         Ok(self.shared.slot.lock().unwrap().status)
@@ -161,6 +178,8 @@ pub(super) struct Backend {
     shared: Arc<Shared>,
     active: AtomicU64,
     broken: AtomicBool,
+    /// The owner publishes the state of a pass when it ends (032-591).
+    bell: Arc<Bell>,
 }
 impl Backend {
     fn drive(self: Arc<Self>, worker: Box<dyn Consumer>) {
@@ -268,6 +287,8 @@ impl Backend {
                     }
                 };
             }
+            drop(slot);
+            self.bell.ring();
         }
     }
     pub fn busy(&self) -> bool {

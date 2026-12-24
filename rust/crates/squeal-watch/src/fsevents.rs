@@ -10,7 +10,7 @@ use objc2_core_services::*;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, OsStr, c_char, c_void};
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
@@ -158,6 +158,11 @@ pub(super) struct Native {
 }
 
 impl Native {
+    /// Its events come on a thread of the system, so only a look finds them.
+    pub fn input(&self) -> Option<BorrowedFd<'_>> {
+        None
+    }
+
     pub fn new(path: &Path, _: &Rules) -> io::Result<Self> {
         let root = Root::open(path)?;
         let (tx, rx) = mpsc::sync_channel(MAX_HINTS);

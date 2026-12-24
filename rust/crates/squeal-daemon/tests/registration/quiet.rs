@@ -8,7 +8,12 @@ use super::{
 };
 use crate::journal::{Journal, Progress};
 use squeal_scheduler::capacity::{Admission, Capacity, Exchange, Notice, Reply};
-use std::{fs, os::unix::fs::symlink, path::Path};
+use std::{
+    fs,
+    os::unix::fs::symlink,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const DIRECT: &str =
     "import {it} from 'vitest'; import n from './n.mjs'; it('n',()=>{if(!n)throw Error()});";
@@ -118,6 +123,48 @@ impl Root {
         c.ready && !c.running && self.j.engine().pending().is_none()
     }
 
+    /// The turn before `at` sleeps to it and not past it, and so does one
+    /// before each timer of the driver. Far from all of them it sleeps 1 s.
+    fn rests(&mut self, now: u64, at: u64) -> u64 {
+        const S: Duration = Duration::from_secs(1);
+        let ms = Duration::from_millis;
+        let left = |r: &Self, now, live| Some(r.driver.rest(&r.j, true, live, now)?.1);
+        let idle = |r: &mut Self, after| {
+            r.driver.settled = None;
+            r.driver.idle(r.j.engine_mut(), after, Instant::now());
+        };
+        self.driver.remote.checked();
+        // The turns that `edit` left open: a plan and the last looks.
+        let mut now = now;
+        wait(|| {
+            now += 25;
+            self.turn(now);
+            idle(self, S * 120);
+            left(self, now, false) == Some(S)
+        });
+        assert!(self.driver.rest(&self.j, false, false, now).is_none());
+        // The clock of the retries and of the idle end is the real one.
+        assert_eq!(left(self, now, true), None, "the retry row is unread");
+        self.driver.retries.read_at(Instant::now() + S * 60);
+        assert_eq!(left(self, now, true), Some(S));
+        self.driver.retries.read_at(Instant::now() + ms(300));
+        assert!(left(self, now, true).unwrap() <= ms(300));
+        idle(self, ms(300));
+        assert!(left(self, now, false).unwrap() <= ms(300));
+        idle(self, S * 120);
+        self.turn(at - 300);
+        // A full pass of the watch is due by then. Let it end.
+        let mut now = at - 300;
+        wait(|| {
+            now += 1;
+            self.turn(now);
+            idle(self, S * 120);
+            left(self, now, false).is_some()
+        });
+        assert_eq!(left(self, now, false), Some(ms(at - now)), "{now} {at}");
+        now
+    }
+
     /// Edits the bare source and advances the owner clock 25 ms a turn
     /// (the watch debounces on it) until the revision settles. Returns the
     /// clock then and the demand's next deadline.
@@ -159,6 +206,8 @@ fn an_edit_states_its_catch_up_at_the_lead_withdraws_on_restart_and_retires_once
     let (now, lead) = r.edit(now, 2);
     assert!(lead > now + 60_000 && lead <= now + 90_000, "{now} {lead}");
     assert_eq!(r.j.engine().quiet_demand(now).0, 0);
+    // 032-591: it rests, never past the lead, the retry read or the idle end.
+    let now = r.rests(now, lead);
     // The planner's sleep is the wait's end; the owner wakes at the lead.
     assert!(r.turn(now) <= lead);
     assert!(r.turn(lead - 1) <= lead);
