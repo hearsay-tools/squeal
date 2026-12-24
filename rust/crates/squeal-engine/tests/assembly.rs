@@ -279,6 +279,8 @@ mod ignored_seed;
 mod lanes;
 #[path = "assembly/left_out.rs"]
 mod left_out;
+#[path = "assembly/linked_modules.rs"]
+mod linked_modules;
 #[path = "assembly/listings.rs"]
 mod listings;
 #[path = "assembly/look_again.rs"]
