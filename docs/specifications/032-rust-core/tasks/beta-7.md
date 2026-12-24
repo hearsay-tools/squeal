@@ -5983,6 +5983,8 @@ Repair: such an answer is read like no answer. Recorded failures are told, passe
 
 Built `c637ae1855` (2026-12-24, on beta.67; joins row 606 without a conflict). Not ready in all its causes (an edit to read, a listing, a full queue, a comparison for another hook, lists that moved) counts as no answer, for tool and prompt hooks only; a stop, a removed or replaced clone, another store version, another engine and evidence that is not whole still refuse. A failure whose file has another key by now waits for its new run. Measured with 2,471 generated files and hooks every 2 s, hook that told it: with 400 files changed at once, failures at 2, 1, 3 before row 607 and at the first or second with 607 and 612; with both worktrees edited every 0.7 s, every failure at the first hook (before: third hook in two of five). Fixes do not gain there, since the store holds no key at that time. No hook was cut; the longest took 958 ms. Failures at the second hook that are left are row 606's case. Open: right after an edit in a small repository a failure of the content before it can be told, labelled; how often, beside the stable, is being measured.
 
+On beta.68: `6025cdb7ab` (`9e1cf3d8ce..6025cdb7ab`). 51 test files, 30 rounds of break, saved failure, fix, hook 0 to 100 ms after it: the old failure came at the first hook in 30 of 30 with the stable, 7 of 30 with 612, 0 of 30 with beta.67; always one 'fixed' after it, never a message twice. Left as it is. With row 606, 400 files at once: 6 of 6 failures and 6 of 6 fixes at the first hook, longest hook 351 ms; an edit every 0.7 s in both worktrees: 4 of 4 failures at the first hook, fixes at hook 5, 2, none in ten, 7.
+
 Correction: all 2,471 keys go at nearly every edit of that test, and NOT because the other worktree changed the shared lists (their counter did not move). The real condition is being traced.
 
 ## 613. A package linked to a folder outside the worktree
@@ -6002,3 +6004,11 @@ Done when: a red test on the current beta, and the edit makes the results old th
 `leaving_run::an_owner_that_never_serves_is_named_at_the_deadline` failed 10 of 72 times on beta.67 with the deadline spread over 1.4 to 1.6 s, and 3 of 72 on 7096b4b704 (@6524.37, 2026-12-24): `squeal run --wait` then prints the general text 'the deadline passed before the daemon answered' and not that the daemon is ending its work. By reading, `serving.rs`, `opened()`, looks every 50 ms and forgets the end it met when the deadline falls inside a look. The verdict is the same, only the reason is missing, so it holds back no beta. It can fail the CI of any beta.
 
 Done when: the last end that was met is named, with a red test that places the deadline inside a look.
+
+## 616. A quiet edit rewrites every key after a pause
+
+Traced by @6524.27 (2026-12-24) from the correction in row 612. In a store of 2,471 test files all keys are withdrawn and written again in two cases: (a) an edit less than about 2 s after the one before, while the engine has not finished listing that one and cannot name the files it reaches; (b) an edit after the store's writer rested: after 1 s without a write (30 s if a recent hook left its cached copy) the writer cleans up and forgets that the rows are trusted. (b) is the ordinary way an agent works. Whether row 577 made it more frequent is being measured.
+
+Repair, direction: the trust ends when somebody else can have written the rows, not when the writer rests. (a) is only estimated for now.
+
+Done when: one quiet edit after a rest writes only the rows it changed; a foreign write, an older version or a restored copy still makes the next edit check all rows; the time from the edit to its result and of the next hooks is measured before and after at 500 and 2,471 files.
