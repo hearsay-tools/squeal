@@ -282,6 +282,8 @@ struct Flight {
 struct Turns {
     recent_tiers: usize,
     batch_turn: bool,
+    /// The last turn took nothing older, so the next one does.
+    older: bool,
 }
 
 pub struct Scheduler {
