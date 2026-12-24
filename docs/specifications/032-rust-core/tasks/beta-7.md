@@ -6007,6 +6007,8 @@ Correction: all 2,471 keys go at nearly every edit of that test, and NOT because
 
 **Proposal (@6524.35, 2026-12-24).** The installed lockfile names the folder for npm `file:`, `npm link` and pnpm `link:`. New rule in place of "an entry outside the worktree is left out": a package that the installed lockfile links to a folder outside is keyed by the files in that folder, without `node_modules` and `.git`, and by that folder's own install; any other outside path stays left out. A: whole folder, found at the full look within 30 s or at the next edit, 100 to 150 lines, no watch. B: A and a watch on the folder, about 1 s, one watch for each directory. C: only the files that a test loaded, by far the largest change. Recommended: A, without a size limit, in Rust only. Vitest needs a step like the one of row 603. **The human chose A on 2026-12-24 ("Yes, within 30 seconds").** The rule in spec 001, "Installed dependencies", changes with the landing.
 
+Built (@6524.35, 2026-12-25, `78c5b496bf`, `3247115a31`, `deda144972`, `33b36fd2d3` on row 603's `334143c330`). Real installs with npm `file:`, `npm link` and pnpm `link:`, a change in the folder, in a third folder it links to and in the folder's own install, for node:test and Vitest: all 14 cases tell the failure after 28 to 29 s; the stable and the build before keep the old pass in all 14. Jest works (one npm case); yarn and bun keep the old pass. A project without such a link keeps every key. The keys of a project with one move once, in the stable too because the Vitest part is shared; that is not tested. `78c5b496bf` is a clippy repair for row 611 and goes out with it.
+
 ## 614. An edited tsconfig base keeps the old pass
 
 Found by @6524.34 in row 598 (2026-12-24), in one worktree and without that row: a tsconfig extends a base whose name has no `config` in it (for example `strict.json`), and an edit of that base leads an alias to another file. The old pass stays; beta.65 and the stable 0.1.812 were watched for 60 s each. Row 598 brings the reader for the chain, so this row stands on it.
@@ -6062,3 +6064,20 @@ Done when: with a live remote runner one ordinary edit withdraws only the keys i
 Found in row 609 (@6524.34, 2026-12-25); older than the betas. (a) With coverage switched off, an edit of an existing file that a test imports by a computed name keeps the old pass; with coverage on, the default, it is caught. (b) A test that found a folder (`existsSync` true) does not notice when the folder goes away.
 
 Done when: both cases run the test again and tell its failure, each with a test that fails before; no result of another state is dropped.
+
+## 622. An edit soon after a start can still wait 14 to 26 seconds
+
+Measured by @6524.35 (2026-12-25) after the speed part was moved to beta.68's line: 2,400 Vitest files, 8 processors, 300 files stale at the start, three rounds in turns.
+
+| | before | with 559 and 560 |
+| --- | --- | --- |
+| first result after a start on a used store | 138, 115, 143 s | 3.3, 2.2, 1.8 s |
+| all files current since the start | 167, 133, 166 s | 109, 160, 127 s |
+| typical edit after the background work | 2.5, 2.6, 2.5 s | 2.3, 2.9, 2.2 s |
+| typical edit soon after catching up | 1.7, 1.9, 2.0 s | 3.0, 2.7, 2.5 s |
+| shared file, first of 8 results | 2.3, 3.4, 3.3 s | 3.2, 2.8, 2.3 s |
+| file that every test imports, first result | 5.3, 7.6, 5.2 s | 6.0, 2.5, 5.0 s |
+
+Left: one edit in each quiet round waited 14 to 26 s soon after the start, probably for the full look that follows the first part, and ordinary edits in that time are about 1 s slower than before.
+
+Done when: the waiting time is named by parts; an edit made during the full look does not wait for its end; the longest wait of three rounds is measured beside the version before it and the stable.
