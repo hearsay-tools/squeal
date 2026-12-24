@@ -10,7 +10,9 @@ fn three(slots: usize, files: usize, separate: bool) -> usize {
     let clones: Vec<(Clone, Daemon)> = ["a", "b", "c"]
         .iter()
         .map(|name| {
-            let mut clone = host.clone(&timed(&log, name, files, 250));
+            // Nothing makes clones with pools of their own overlap but the time a test takes.
+            let ms = if separate { 2000 } else { 250 };
+            let mut clone = host.clone(&timed(&log, name, files, ms));
             if separate {
                 let own = host.path().join(name);
                 fs::create_dir(&own).unwrap();
