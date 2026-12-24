@@ -1,7 +1,7 @@
 use super::{Io, Options, Result, variable};
 
 const RELEASES: &str = "https://github.com/hearsay-tools/squeal/releases";
-const BETA: &str = "0.2.0-beta.68";
+const BETA: &str = "0.2.0-beta.69";
 
 pub(super) fn valid(version: &str) -> bool {
     version.len() <= 128
@@ -178,7 +178,7 @@ mod tests {
             origin: std::time::Instant::now(),
         };
         for (args, tag) in [
-            (vec!["--prerelease"], "squeal--v0.2.0-beta.68"),
+            (vec!["--prerelease"], "squeal--v0.2.0-beta.69"),
             (vec!["--version", "0.1.811"], "squeal--v0.1.811"),
             (
                 vec!["--version", "squeal--v0.2.0-rc.3", "--prerelease"],

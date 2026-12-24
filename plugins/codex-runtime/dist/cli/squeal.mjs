@@ -15904,7 +15904,7 @@ var init_runtime = __esm({
     "use strict";
     init_node_options();
     init_recorders();
-    RECORDER_VERSION = "7";
+    RECORDER_VERSION = "8";
     OBSERVE_VARIABLE = "SQUEAL_OBSERVE";
     CANDIDATES = ["../observe/", "./observe/", "./"];
   }
@@ -45869,7 +45869,7 @@ var VITEST_ADAPTER_VERSION;
 var init_version2 = __esm({
   "src/runners/vitest/version.ts"() {
     "use strict";
-    VITEST_ADAPTER_VERSION = "3";
+    VITEST_ADAPTER_VERSION = "4";
   }
 });
 
@@ -65324,7 +65324,7 @@ var NODE_TEST_ADAPTER_VERSION;
 var init_version3 = __esm({
   "src/runners/node-test/version.ts"() {
     "use strict";
-    NODE_TEST_ADAPTER_VERSION = "12";
+    NODE_TEST_ADAPTER_VERSION = "13";
   }
 });
 
