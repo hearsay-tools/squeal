@@ -5971,6 +5971,10 @@ Found by @6524.27, 2026-12-24, beside the measurements of row 607. After an edit
 
 Repair: such an answer is read like no answer. Recorded failures are told, passes only by the hook's own proof. Refusals that mean something else (a clone that is gone, another store version, a worktree being removed, a stop) keep their silence.
 
+Built `c637ae1855` (2026-12-24, on beta.67; joins row 606 without a conflict). Not ready in all its causes (an edit to read, a listing, a full queue, a comparison for another hook, lists that moved) counts as no answer, for tool and prompt hooks only; a stop, a removed or replaced clone, another store version, another engine and evidence that is not whole still refuse. A failure whose file has another key by now waits for its new run. Measured with 2,471 generated files and hooks every 2 s, hook that told it: with 400 files changed at once, failures at 2, 1, 3 before row 607 and at the first or second with 607 and 612; with both worktrees edited every 0.7 s, every failure at the first hook (before: third hook in two of five). Fixes do not gain there, since the store holds no key at that time. No hook was cut; the longest took 958 ms. Failures at the second hook that are left are row 606's case. Open: right after an edit in a small repository a failure of the content before it can be told, labelled; how often, beside the stable, is being measured.
+
+Correction: all 2,471 keys go at nearly every edit of that test, and NOT because the other worktree changed the shared lists (their counter did not move). The real condition is being traced.
+
 ## 613. A package linked to a folder outside the worktree
 
 `npm install` with `file:../folder` and `npm link` make a link to the folder. Nothing in the worktree changes when a file there changes, and the rule of spec 001 ("Installed dependencies") leaves entries outside the worktree out. The old pass stays, in the stable too (measured 2026-12-24, row 611). Row 603 follows a linked `node_modules`; whether its watch can carry this case is the first question.
