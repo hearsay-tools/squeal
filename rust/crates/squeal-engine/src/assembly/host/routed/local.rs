@@ -201,6 +201,7 @@ impl Local {
                 cli: l.cli.clone(),
                 temp: l.temp.clone(),
                 env: l.env.clone(),
+                nice: l.nice,
             },
             self.kind,
             self.options.clone(),

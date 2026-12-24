@@ -33,6 +33,8 @@ fn start(
         cwd: root.to_owned(),
         temp: temp.to_owned(),
         env: env::vars_os().collect(),
+        // As the stable: only node:test files give way here.
+        nice: entry.map_or(0, |_| squeal_hosts::process::DEFAULT_NICE),
     };
     let coverage = policy["coverage"]["enabled"].as_bool() == Some(true)
         && policy["complexity"]["enabled"].as_bool() == Some(true);
