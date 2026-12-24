@@ -26,6 +26,20 @@ pub(super) fn print(repo: &Repo) -> Option<String> {
 fn mark_path(repo: &Repo) -> std::path::PathBuf {
     repo.lock().with_extension("sqlite.stopped")
 }
+/// Whether a stop that ended this start leaves its mark, which it does once
+/// the daemon is gone. The start cleared every earlier one (032-595).
+pub(super) fn stopped_since(repo: &Repo) -> bool {
+    let end = Instant::now() + SOCKET;
+    loop {
+        if stat(&mark_path(repo)).is_ok_and(|mark| mark.is_some()) {
+            return true;
+        }
+        if Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(POLL);
+    }
+}
 /// `wins` decides under the mark lock whether this edit still applies.
 fn edit(
     repo: &Repo,

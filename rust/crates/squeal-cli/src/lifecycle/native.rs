@@ -334,7 +334,7 @@ fn transitioning(stats: &Value, id: &str) -> bool {
 
 /// The owner left, or is leaving, instead of answering a request.
 #[derive(Debug)]
-struct Left(String);
+pub(super) struct Left(String);
 impl std::fmt::Display for Left {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
