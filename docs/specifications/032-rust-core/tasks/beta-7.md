@@ -5826,6 +5826,10 @@ Found in the fresh check of beta.54, 2026-12-24. A SessionStart hook that follow
 
 Done when: 200 starts in that loop all have the start message, none takes the whole time, and `stop` directly after is never refused, with a forced test for the cause.
 
+Cause proven by trace (@6524.37, 2026-12-24, 46,000 checks, 240 starts: 5 silent, 4 stops refused). The daemon stores a new session in one write transaction that reads every stored result three times: 0.55 to 0.85 s warm, 1.3 to 1.9 s with a cold disk cache or busy processors. Past the hook's 1.8 s nothing is printed, and until the write ends every `stop` gets "Busy". Second way: with a listed engine the start reads all results once more to confirm them (0.8 s) and has nothing to fall back on. The clearing of dead sessions is not the cause. The review of beta.65 also saw `stop` report "Busy" although it had worked.
+
+Repair: one read in place of three if that is small; `stop` asks again for the same registration while it is busy, and reports what happened; a start that runs short of time gives its message with recorded, unconfirmed results.
+
 ## 605. A first listing holds up small writes for two seconds
 
 Found by @6524.27 in row 577's measurement (24 Dec, `81b555291e`, a sandbox, the Cezar clone with about 2,500 test files and two worktrees). A tool hook 35 s after the daemon's start had its answer after 53 ms. Its own small write (session seen) then waited behind one 2.2 s write: the first full listing of the other worktree after a start. The hook was cut at 1.8 s. It had nothing to tell, so nothing was lost. The code before row 577 queues behind the same write.
