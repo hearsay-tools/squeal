@@ -35,6 +35,7 @@ impl WorktreeEngine {
     /// bytes in a file.
     pub(in crate::assembly) fn interrupt_scan(&mut self) {
         let mut scan = std::mem::take(&mut self.scan);
+        self.first.keep(&mut scan);
         self.cache.extend(std::mem::take(&mut scan.cache));
         if let Call::Routed(call) = &scan.call
             && matches!(self.hosts.get(scan.part), Some(Host::Routed(r)) if r.native.is_none())
@@ -47,7 +48,12 @@ impl WorktreeEngine {
 
     /// Another session lists this part from here on.
     pub(in crate::assembly) fn replace_listing(&mut self, part: usize) {
-        let parts = [&mut self.cache, &mut self.scan.cache];
+        let parts = [
+            &mut self.cache,
+            &mut self.scan.cache,
+            &mut self.scan.aside,
+            self.first.aside(),
+        ];
         for part in parts.into_iter().filter_map(|c| c.get_mut(&part)) {
             part.forget_globs();
         }
@@ -137,7 +143,7 @@ impl WorktreeEngine {
     /// reason to doubt the walks published before it.
     pub(in crate::assembly) fn can_regrow_routed(&self) -> bool {
         self.state == State::Ready
-            && self.control().ready
+            && self.published()
             && self.changed.is_empty()
             && self.invalidations.is_empty()
             && !self.withdraw_next
@@ -244,6 +250,11 @@ impl Part {
         self.forget_globs();
         let walks = std::mem::take(&mut self.closures);
         self.packed = Some(super::packed::Packed::new(walks.into_values()));
+    }
+
+    /// How many tests it knows, listed or walked.
+    pub(in crate::assembly) fn size(&self) -> usize {
+        self.files.len().max(self.closures.len())
     }
 
     fn unpack(&mut self) {

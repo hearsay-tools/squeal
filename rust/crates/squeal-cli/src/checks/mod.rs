@@ -114,7 +114,16 @@ fn group_blocks(
                     unlisted.join(", ")
                 )
             };
-            lines.push(format!("  Test files now: {}{excluding}", count.files));
+            // A first part can be all that the store holds (032-560).
+            let so_far = store
+                .filter(|s| s.unlisted)
+                .and_then(|s| s.revision)
+                .map(|n| format!(" (revision {n} is not completely listed yet)"))
+                .unwrap_or_default();
+            lines.push(format!(
+                "  Test files now: {}{excluding}{so_far}",
+                count.files
+            ));
         }
         lines.extend(schedule(group, command, off));
         if let Some(count) = counts.filter(|c| c.files > 0) {

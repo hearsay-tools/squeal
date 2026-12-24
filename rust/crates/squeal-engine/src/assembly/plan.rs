@@ -6,6 +6,8 @@ use squeal_scheduler::{Lane, Origin, Priority, Work};
 #[derive(Default)]
 pub(super) struct Inventory {
     pub index: Option<Index>,
+    /// Only an edit's own tests, ahead of the rest (`first.rs`).
+    pub partial: bool,
     pub cuts: HashMap<usize, edit::Cut>,
     pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,
     pub install_roots: Vec<(String, Option<PathId>)>,
@@ -34,6 +36,7 @@ impl Inventory {
     ) -> io::Result<Self> {
         let mut next = Self {
             index: Some(index),
+            partial: false,
             cuts: HashMap::new(),
             admissions: scan.admissions.clone(),
             install_roots: vec![],
@@ -213,8 +216,12 @@ impl WorktreeEngine {
         }
         // The first complete inventory is also a replacement for the restart seed.
         // A failed runner's files keep their history until it lists again.
-        let back = self.close_gaps();
-        let held = self.withheld();
+        // A first part says nothing of any other file.
+        let (back, held) = if next.partial {
+            (HashSet::new(), Withheld::all())
+        } else {
+            (self.close_gaps(), self.withheld())
+        };
         let mut kept = Vec::new();
         for (project, path) in std::mem::take(&mut self.seeded) {
             let file = TestFileRef::new(
@@ -240,8 +247,9 @@ impl WorktreeEngine {
             }
         }
         self.seeded = kept;
-        let baseline =
-            self.inventory.index.is_none() || std::mem::take(&mut self.remote.lookup.baseline);
+        let baseline = self.inventory.index.is_none()
+            || self.inventory.partial
+            || std::mem::take(&mut self.remote.lookup.baseline);
         let warm = self.config.facts.baseline_on_start() == "lookup-then-run-missing";
         let late = baseline && self.earlier.catches_up(next.index.as_ref().unwrap());
         let mut edits = Vec::new();
@@ -306,13 +314,19 @@ impl WorktreeEngine {
             self.settle_owed(&next);
             // A tentative list cannot schedule a miss. Keep the numbered
             // changes for the first real baseline, even across repeated lists.
-            self.changed.clear();
-            self.earlier.clear();
+            if next.partial {
+                self.hold_first(&next);
+            } else {
+                self.changed.clear();
+                self.earlier.clear();
+            }
         }
         self.planner_wake = None;
+        if !next.partial {
+            self.reschedule.clear();
+            self.affected.clear();
+        }
         self.inventory = next;
-        self.reschedule.clear();
-        self.affected.clear();
         Ok(())
     }
 }
