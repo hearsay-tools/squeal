@@ -44,7 +44,13 @@ pub(crate) enum Effect {
     Unknown,
     Unchanged,
     Settlement,
-    Verified,
+    /// Any row of the job's own worktree, and none of another's.
+    Worktree,
+    /// The same, and it checked them all. Unless `alone`, it also took keys
+    /// from other worktrees.
+    Verified {
+        alone: bool,
+    },
     Files {
         dirty: Vec<TestFileRef>,
         inventory: Option<i64>,

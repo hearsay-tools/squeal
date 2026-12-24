@@ -4,6 +4,7 @@ mod budget;
 pub(crate) mod cache;
 mod changes;
 mod evidence;
+mod images;
 #[cfg(test)]
 mod parity;
 mod proof;

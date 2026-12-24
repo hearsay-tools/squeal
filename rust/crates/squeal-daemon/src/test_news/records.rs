@@ -117,17 +117,22 @@ pub(super) fn load(tx: &Transaction<'_>, pin: &Pin, seed: Option<&cache::Seed>) 
     let mut retired=tx.prepare(&format!("WITH ids(id) AS (SELECT v.check_id FROM consumer_views v WHERE v.worktree_id=?1 AND session_id=?2 AND agent_id=?3 AND NOT EXISTS (SELECT 1 FROM known_states s WHERE s.worktree_id=?1 AND s.check_id=v.check_id)) {SELECT}"))?;
     append(&mut retired.query(params![wt, c.session_id, c.agent_id])?)?;
     if let Some(seed) = seed {
+        // In file order: ask once for each file.
+        let mut last: Option<(&model::CheckId, bool)> = None;
         result.extend(
-            seed.base
-                .records
-                .iter()
+            (seed.base.records.iter())
                 .filter(|saved| {
                     let c = &saved.1.check;
-                    saved.1.state.is_some()
-                        && (seed.dirty.is_empty()
-                            || !seed
-                                .dirty
-                                .contains(&TestFileRef::new(&c.project, &c.test_path)))
+                    let dirty = match last {
+                        Some((l, d))
+                            if (&l.test_path, &l.project) == (&c.test_path, &c.project) =>
+                        {
+                            d
+                        }
+                        _ => seed.dirty.contains(&c.test_file()),
+                    };
+                    last = Some((c, dirty));
+                    saved.1.state.is_some() && !dirty
                 })
                 .cloned(),
         );
