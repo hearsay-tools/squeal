@@ -196,7 +196,12 @@ fn local_rules(after_fast: bool) {
         });
         assert!(s.finish(away.id, End::Returned, []));
         if let Some(open) = blocker {
-            let waits = step(&mut s);
+            let mut waits = step(&mut s);
+            if open.kind == Kind::Backlog && kind == Kind::Slow {
+                // Background work gives way to an asked group (032-574).
+                assert_eq!(waits, Step::Cancel(open.id, Cancel::Backlog), "{name}");
+                waits = step(&mut s);
+            }
             assert!(matches!(waits, Step::Idle(_)), "{name}: {waits:?}");
             done(&mut s, &open);
         }

@@ -85,8 +85,10 @@ impl Scheduler {
                 totals.remove(&rank);
             }
         }
+        let asked = self.asked(now);
         files.retain(|e| {
             e.ready_at <= now
+                && !asked.holds(e)
                 && (hung
                     || e.origin == Origin::Edit
                     || e.batch

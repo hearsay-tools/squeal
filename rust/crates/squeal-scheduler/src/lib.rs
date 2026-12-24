@@ -1,6 +1,7 @@
 //! One worktree's scheduler. All times are caller-supplied monotonic milliseconds.
 //! Drive `Scheduler::step` until idle. Never release a lane on a cancel request.
 
+mod asked;
 pub mod capacity;
 mod groups;
 pub use groups::{Group, Moment};
@@ -259,6 +260,8 @@ struct Entry {
     batch: Option<u64>,
     cut: bool,
     requested: bool,
+    /// Starts since it was asked for that ended before it ran.
+    lost_starts: u8,
     commit_asked: bool,
     ready_at: u64,
 }

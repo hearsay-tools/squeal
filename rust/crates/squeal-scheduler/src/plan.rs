@@ -279,8 +279,10 @@ impl Scheduler {
         beside: Option<&Tier>,
     ) -> Option<Candidate> {
         let busy = Busy::new(self, now);
+        let asked = self.asked(now);
         let mut queue: Vec<_> = self
             .due(now)
+            .filter(|e| !asked.holds(e))
             .filter(|e| match beside {
                 None => !busy.holds(e),
                 Some(tier) => e.work.lane == tier.lane && !tier.files.contains(&e.work.id),

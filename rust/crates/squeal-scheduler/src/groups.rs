@@ -42,7 +42,7 @@ impl Group {
 }
 
 pub(super) struct GroupState {
-    policy: Group,
+    pub(super) policy: Group,
     overloaded: bool,
     deferred: Option<u64>,
     spent: u64,
@@ -116,7 +116,7 @@ impl Scheduler {
         if entry.phase != Phase::Queued || entry.work.key != key {
             return false;
         }
-        entry.requested = true;
+        entry.ask();
         true
     }
 
@@ -170,53 +170,63 @@ impl Scheduler {
             })
     }
 
+    /// The group's queued files that only its trigger, a permit or a run in
+    /// flight can still hold up. What an asked group may expect reads the
+    /// same list.
+    pub(super) fn ready(&self, id: u32, now: u64) -> Vec<&Entry> {
+        let policy = &self.groups[&id].policy;
+        if policy
+            .after
+            .iter()
+            .any(|&other| self.holds_followers(other))
+        {
+            return vec![];
+        }
+        let mut queue: Vec<_> = self
+            .pending()
+            .filter(|e| e.work.group == Some(id) && e.ready_at <= now)
+            .collect();
+        if policy.after_fast && !queue.is_empty() {
+            let edits = self.pending().any(|e| e.work.group.is_none() && e.first())
+                || (self.running()).any(|t| matches!(t.kind, Kind::Edit | Kind::Batch));
+            let fast = self.fast_open();
+            queue.retain(|e| !edits && (!fast || e.requested));
+        }
+        queue
+    }
+
+    /// Is any work outside the groups queued or running?
+    fn fast_open(&self) -> bool {
+        self.pending().any(|e| e.work.group.is_none())
+            || self.flights.values().any(|f| f.group().is_none())
+    }
+
     pub(super) fn slow(
         &mut self,
         now: u64,
         grant: &mut impl FnMut(Ask) -> Option<Grant>,
         wake: &mut Wake,
     ) -> Option<Candidate> {
-        let fast = self.pending().any(|e| e.work.group.is_none())
-            || self.flights.values().any(|f| f.group().is_none());
+        let fast = self.fast_open();
         // An asked group starts without a permit. The stable starts it beside
         // anything, this machine only when it runs nothing else, and then no
         // other group: see NOTES, "Lanes and slots" (032-551).
         let here = (self.running()).any(|t| !matches!(t.allocation, Allocation::Remote(_)));
         let asked =
             (self.running()).any(|t| t.kind == Kind::Slow && t.allocation == Allocation::Unleased);
-        let edits = self.pending().any(|e| e.work.group.is_none() && e.first())
-            || self
-                .running()
-                .any(|t| matches!(t.kind, Kind::Edit | Kind::Batch));
         for id in self.groups.keys().copied().collect::<Vec<_>>() {
             if self.flights.values().any(|f| f.group() == Some(id)) {
                 continue;
             }
-            let group = &self.groups[&id];
-            if group
-                .policy
-                .after
-                .iter()
-                .any(|&other| self.holds_followers(other))
-            {
-                continue;
-            }
-            let mut queue: Vec<_> = self
-                .files
-                .values()
-                .filter(|e| e.phase == Phase::Queued && e.work.group == Some(id))
-                .collect();
-            if queue.is_empty() {
+            if !self.pending().any(|e| e.work.group == Some(id)) {
                 self.groups.get_mut(&id).unwrap().spent = 0;
                 continue;
             }
-            queue.retain(|e| {
-                let waits = edits || (fast && !e.requested);
-                e.ready_at <= now && !(group.policy.after_fast && waits)
-            });
+            let mut queue = self.ready(id, now);
             if queue.is_empty() {
                 continue;
             }
+            let group = &self.groups[&id];
             let explicit = queue.iter().any(|e| e.requested);
             let held = if explicit { here } else { asked };
             queue.retain(|e| (e.requested || !explicit) && (!held || e.work.remote()));
@@ -232,14 +242,13 @@ impl Scheduler {
             }
             let lane = first.work.lane;
             let part = first.work.part;
-            let group = self.groups.get_mut(&id).unwrap();
             let left = group
                 .policy
                 .max_defer_ms
                 .unwrap_or(0)
                 .saturating_sub(group.spent);
             if !explicit && group.overloaded && left > 0 {
-                group.deferred = Some(now);
+                self.groups.get_mut(&id).unwrap().deferred = Some(now);
                 wake.at(now.saturating_add(RECHECK.min(left)));
                 continue;
             }

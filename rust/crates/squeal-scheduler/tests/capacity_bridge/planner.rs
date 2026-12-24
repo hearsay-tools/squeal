@@ -307,7 +307,10 @@ fn a_refused_lane_does_not_hold_the_requested_slow_file() {
         s.enqueue(0, other, Origin::Backlog);
     }
     s.enqueue(0, slow.clone(), Origin::Backlog);
-    assert!(s.request(slow.id, "key-3"));
+    // As `run --all`: background files nobody asked for would not ask first.
+    for id in 1..5 {
+        assert!(s.request(work(id).id, &format!("key-{id}")));
+    }
     let mut turn = a.turn(0);
     assert!(matches!(s.step(0, |q| turn.offer(q)), Step::Idle(_)));
     turn.finish(None);

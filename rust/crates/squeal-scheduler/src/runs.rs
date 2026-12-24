@@ -103,10 +103,13 @@ impl Scheduler {
         if tier.kind != Kind::Batch && left.clone().all(replaced) {
             return Some(Cancel::Superseded);
         }
-        // Only what this lane's fast tiers could start makes one give way.
+        // Only work that could follow makes a run give way: what this lane's
+        // fast tiers may start, or an asked group.
         let due = || self.due(now).filter(|e| e.work.lane == tier.lane);
         let edits = || due().any(|e| e.origin == Origin::Edit);
-        if tier.kind == Kind::Backlog && (left.clone().any(replaced) || edits()) {
+        if tier.kind == Kind::Backlog
+            && (left.clone().any(replaced) || edits() || self.makes_room(f, now))
+        {
             return Some(Cancel::Backlog);
         }
         if tier.kind == Kind::Turn {
@@ -184,7 +187,10 @@ impl Scheduler {
                 continue;
             }
             entry.phase = match results.get(&id) {
-                _ if end == End::NotStarted => Phase::Queued,
+                _ if end == End::NotStarted => {
+                    entry.lost_starts = entry.lost_starts.saturating_add(1);
+                    Phase::Queued
+                }
                 Some(Report::Accepted) => Phase::Settled,
                 Some(Report::Unstable) => {
                     entry.discards += 1;

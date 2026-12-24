@@ -80,7 +80,8 @@ The rules are the stable's (001 "Order", `slots.ts`, `beside.ts`,
 and `finish`, in any order of ending.
 
 - A lane holds up only its own files. A group's tier has a lane of its own,
-  so a group's waiting files never cancel or cut a fast tier.
+  so a group's waiting files never cancel or cut a fast tier. A group that
+  somebody asked for is the exception, see "Room for an asked group".
 - A runner that can cancel (`slot: None`, Vitest) has one fast tier per lane.
   `start_beside` opens a second one, on an instance the engine must supply,
   beside a named batch, or beside a tier that is **hung**: no file ended for
@@ -98,7 +99,20 @@ and `finish`, in any order of ending.
   An asked group (`run --all`) has no permit (`Unleased`), so nothing else
   would bound two such groups. One starts here only when nothing else runs
   here, and no other group starts here beside it; the stable starts it beside
-  the backlog. A fast tier still starts beside a group that runs already.
+  the backlog. A fast tier still starts beside a group that runs already,
+  unless more files of that request wait for this machine.
+- **Room for an asked group** (`asked.rs`, 032-574). Because it needs this
+  machine for itself, background work must make room, or the group waits for
+  the whole queue. While its files wait only for runs in flight, no background
+  file starts that would be in its way, in any lane, and an open backlog tier
+  is cancelled if the group can start right after. A group that waits for
+  anything else (its claim, a group in `after`, edits, the width of the remote
+  machine) holds and cancels nothing, nor does one whose start was lost three
+  times (`End::NotStarted`) since it was asked for. Edits, named waits and
+  files that were asked for too (`run --all`) keep their place before it. A
+  slot tier, a fair turn and an edit's tier are not cut; it waits for that one.
+  Remote work and work here are not in each other's way, except on a host that
+  takes one run at a time.
 - **Back from the remote machine.** A tier that the planner counts as remote
   (`Allocation::Remote`) never runs here in the same dispatch, whatever its
   kind (`Entitlement::queues`). It ends with `End::Returned`: proven files

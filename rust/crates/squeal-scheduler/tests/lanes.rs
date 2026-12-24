@@ -228,9 +228,9 @@ fn a_requested_slow_file_waits_for_a_local_backlog_run_only() {
         let (id, key) = (slow.id, slow.key.clone());
         s.enqueue(0, place(slot(0, 1), fast_away), Origin::Backlog);
         s.enqueue(0, slow, Origin::Backlog);
-        s.request(id, &key);
         let fast = start(&mut s, 0);
         assert_eq!(fast.kind, Kind::Backlog);
+        s.request(id, &key);
         if !fast_away && !slow_away {
             idle(&mut s, 0);
             s.finish(fast.id, End::Completed, [(work(0).id, Report::Accepted)]);
