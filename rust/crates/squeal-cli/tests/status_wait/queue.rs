@@ -124,8 +124,8 @@ fn a_group_that_waits_for_a_request_keeps_no_wait_open() {
 
 fn hook(r: &Repo, session: &str, name: &str, event: &str) -> String {
     let payload = object! {
-        "cwd"=>r.root.to_str().unwrap(), "session_id"=>session, "hook_event_name"=>event,
-        "source"=>"startup", "prompt"=>"go on"
+        "cwd"=>r.root.to_str().unwrap(),
+        "session_id"=>session, "hook_event_name"=>event, "source"=>"startup", "prompt"=>"go on"
     };
     let mut child = r
         .cmd(env!("CARGO_BIN_EXE_squeal"))
