@@ -106,10 +106,10 @@ describe("install.sh with the fixed Codex plugin", { timeout: 30_000 }, () => {
     expect(currentOf(m)).toBe(RELEASE);
   });
 
-  // Row 032-440: the native 0.2.0-beta.56 stamp asks for the stable Codex runtime its fixed
+  // Row 032-440: the native 0.2.0-beta.67 stamp asks for the stable Codex runtime its fixed
   // adapter runs, 0.1.812, never a prerelease runtime tag; failure and retry name that pin.
-  it("provisions the stable 0.1.812 Codex runtime from the native 0.2.0-beta.56 installer", () => {
-    const [native, stable] = ["0.2.0-beta.56", "0.1.812"];
+  it("provisions the stable 0.1.812 Codex runtime from the native 0.2.0-beta.67 installer", () => {
+    const [native, stable] = ["0.2.0-beta.67", "0.1.812"];
     const m = machine(["codex"]);
     m.publish(native, RELEASE_LAUNCHER, FIXED);
     writeRuntime(join(m.hub, "runtime", `squeal--v${stable}`), stable, RELEASE_LAUNCHER);
