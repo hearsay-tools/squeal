@@ -19,6 +19,8 @@ pub(crate) struct Budget {
 
 thread_local! {
     static BY: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// The limit refused a row of the read that runs now.
+    static REFUSED: Cell<bool> = const { Cell::new(false) };
     /// The time of every limited read on this thread is over.
     #[cfg(test)]
     pub(crate) static LATE: Cell<bool> = const { Cell::new(false) };
@@ -33,20 +35,23 @@ fn over(by: Option<Instant>) -> bool {
 }
 
 /// A read that has no use after `by`, and refuses its rows from then on:
-/// `None`. Without `by` it is not limited.
+/// `None`. Without `by` it is not limited. An error that the limit did not
+/// make is the read's own, however late.
 pub(crate) fn within<T>(
     by: Option<Instant>,
     read: impl FnOnce() -> Result<T>,
 ) -> Result<Option<T>> {
-    struct Reset(Option<Instant>);
+    struct Reset(Option<Instant>, bool);
     impl Drop for Reset {
         fn drop(&mut self) {
             BY.set(self.0);
+            REFUSED.set(self.1);
         }
     }
-    let _reset = Reset(BY.replace(by));
+    let _reset = Reset(BY.replace(by), REFUSED.replace(false));
     match read() {
-        _ if over(by) => Ok(None),
+        Ok(_) if over(by) => Ok(None),
+        Err(_) if REFUSED.get() => Ok(None),
         read => read.map(Some),
     }
 }
@@ -75,6 +80,7 @@ impl Budget {
     }
     pub fn row(&mut self, row: &Row<'_>) -> Result<()> {
         if over(self.by) {
+            REFUSED.set(true);
             return Err(Error::InvalidQuery);
         }
         let Some(rows) = &mut self.recording else {
@@ -188,4 +194,28 @@ impl Rows {
         b.hash.update(&self.bytes);
         Ok(())
     }
+}
+
+/// 032-604: only the limit's own refusal means "no time". A damaged row says
+/// so at any hour.
+#[cfg(test)]
+#[test]
+fn an_error_of_the_read_itself_is_told_after_the_limit() {
+    let mut db = rusqlite::Connection::open_in_memory().unwrap();
+    let tx = db.transaction().unwrap();
+    let over = Some(Instant::now());
+    let own = within::<()>(over, || Err(Error::InvalidQuery));
+    assert!(matches!(own, Err(Error::InvalidQuery)));
+    let sql = within(over, || {
+        tx.query_row("SELECT 'x'", [], |r| r.get::<_, i64>(0))
+    });
+    assert!(matches!(sql, Err(Error::InvalidColumnType(..))));
+
+    let refused = within(over, || {
+        tx.query_row("SELECT 1", [], |r| Budget::default().row(r))
+    });
+    assert_eq!(refused.unwrap(), None);
+    assert_eq!(within(over, || Ok(1)).unwrap(), None);
+    // One refusal does not excuse the next read's own error.
+    assert!(within::<()>(over, || Err(Error::InvalidQuery)).is_err());
 }
