@@ -1,7 +1,7 @@
 //! 032-589: the clone is deleted under its daemon, and maybe cloned again at
 //! the same path. The daemon leaves, and the new clone gets its own.
 use super::*;
-use std::{io::Write, process::Stdio, thread};
+use std::thread;
 
 /// Stable 0.1.812 ends within 10 s.
 const LEAVES: Duration = Duration::from_secs(10);
@@ -102,25 +102,7 @@ fn a_hook_in_a_new_clone_at_the_path_starts_its_daemon() {
     let (r, old) = served();
     deleted(&r);
     cloned(&r);
-    let mut hook = r
-        .cli()
-        .args(["hook", "claude-code", "session-start"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap();
-    let input = squeal_json::object! {
-        "hook_event_name" => "SessionStart", "source" => "startup",
-        "session_id" => "s",
-        "cwd" => r.root.to_str().unwrap()
-    };
-    let input = squeal_json::to_string(&input);
-    hook.stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    assert!(hook.wait().unwrap().success());
+    r.session_start();
     assert_ne!(owner(&r), old.name);
     passes(&r);
 }

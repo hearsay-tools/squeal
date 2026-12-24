@@ -5,12 +5,14 @@ use squeal_daemon::{
 };
 use std::{
     fs,
+    io::Write,
     path::PathBuf,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
     time::{Duration, Instant},
 };
 
 mod bounds;
+mod busy_store;
 mod gone;
 mod handoff;
 mod leaving;
@@ -62,6 +64,24 @@ impl Repo {
         let out = self.cli().args(args).output().unwrap();
         assert_eq!(out.status.code(), Some(code), "{args:?} {out:?}");
         out
+    }
+    /// The hook of a session that starts here.
+    fn session_start(&self) {
+        let mut hook = self
+            .cli()
+            .args(["hook", "claude-code", "session-start"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let input = squeal_json::to_string(&squeal_json::object! {
+            "hook_event_name" => "SessionStart", "source" => "startup",
+            "session_id" => "s", "cwd" => self.root.to_str().unwrap()
+        });
+        let mut stdin = hook.stdin.take().unwrap();
+        stdin.write_all(input.as_bytes()).unwrap();
+        drop(stdin);
+        assert!(hook.wait().unwrap().success());
     }
     fn mark(&self) -> PathBuf {
         self.dir.join(format!("locks/{}.sqlite.stopped", self.id))
