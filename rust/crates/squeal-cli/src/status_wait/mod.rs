@@ -296,7 +296,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 // The deadline still ends a retry that hangs.
             } else if selected.failed && !yes(&status["testFilesListed"]) {
                 outcome = Some("runner-failed");
-            } else if !yes(&status["runnerPartPending"]) && yes(&status["testFilesListed"]) {
+            } else if !yes(&status["runnerPartPending"]) && selected.listed(&status) {
                 let reread = opts.wait.is_some()
                     && live.as_ref().is_some_and(|l| {
                         asks.decide(l, &store, &selected, !opts.checks.is_empty(), end, io)

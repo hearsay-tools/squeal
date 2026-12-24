@@ -59,6 +59,18 @@ impl Selection {
             .filter(|p| !self.not_run.iter().any(|n| n == p))
             .collect()
     }
+    /// Whether the runners have listed their files. The header reads that from
+    /// a listed file or a full checkpoint, so for it an empty list is no list.
+    /// The daemon stores `refinedRevision` in the transaction of each list. It
+    /// decides here only for a file that the setting leaves out (032-587).
+    pub fn listed(&self, status: &Value) -> bool {
+        yes(&status["testFilesListed"])
+            || (!self.not_run.is_empty()
+                && !self.failed
+                && !status["refinedRevision"].is_null()
+                && !yes(&status["awaitingInstall"])
+                && status["remoteState"] != "dormant")
+    }
     /// Only a failed runner's retry can still answer for these paths.
     pub fn awaits_runner(&self, obs: &Value) -> bool {
         yes(&obs["failedRetrying"])

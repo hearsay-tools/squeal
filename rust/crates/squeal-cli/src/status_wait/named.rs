@@ -266,7 +266,14 @@ pub(super) fn named(
     if !paths.is_empty() && !matches!(reason, Some("unmatched" | "not-run" | "runner-failed")) {
         line += &format!("; {paths}");
     }
-    line += &worktree(&a.status);
+    line += &if unlisted || yes(&a.status["testFilesListed"]) {
+        worktree(&a.status)
+    } else {
+        // The decision took an empty list for a list, so its line does too.
+        let mut listed = a.status.clone();
+        insert(&mut listed, "testFilesListed", true);
+        worktree(&listed)
+    };
     if matches!(
         reason,
         Some("no-daemon" | "pending" | "unlisted" | "unsynced" | "deadline")

@@ -39,7 +39,7 @@ impl<'a> Decision<'a> {
             counts[f.state.index()] += 1;
         }
         let unlisted = yes(&a.status["runnerPartPending"])
-            || !yes(&a.status["testFilesListed"])
+            || !sel.listed(&a.status)
             || yes(&a.status["awaitingInstall"]);
         let failures: Vec<_> = list(&a.status["knownFailures"])
             .iter()
