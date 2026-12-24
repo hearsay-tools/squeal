@@ -91,7 +91,7 @@ impl Journal {
                         }
                     } else {
                         results::invalidate(tx, &id, None)?;
-                        Effect::Unknown
+                        Effect::Worktree
                     };
                     Ok((
                         Commit {
@@ -137,7 +137,9 @@ impl Journal {
                         }
                     } else {
                         results::reclassify(tx, &id, &removed)?;
-                        Effect::Verified
+                        Effect::Verified {
+                            alone: growth.before == growth.after,
+                        }
                     };
                     let cursor = ledger::replace_exact(tx, &exact)?;
                     // Row 032-448: the same transaction lists this checked revision.

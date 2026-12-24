@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn fixture() -> (tempfile::TempDir, Scratch, Writers, Connection, Pin, Pin) {
+pub(super) fn fixture() -> (tempfile::TempDir, Scratch, Writers, Connection, Pin, Pin) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -376,7 +376,7 @@ fn verified_inventory_lineage_stops_at_arbitrary_external_and_rollback() {
     };
     let inventory = |want| {
         let job = Job::journal("w", Priority::Reconcile, move |_, verified| {
-            Ok((verified, Effect::Verified))
+            Ok((verified, Effect::Verified { alone: true }))
         });
         assert!(matches!(run(job),Completion::Committed(got) if got==want));
     };
@@ -497,4 +497,6 @@ fn patching_replays_identical_digest_including_revision_and_told_only_rows() {
     }
 }
 
+mod images;
+mod kept;
 mod witnesses;

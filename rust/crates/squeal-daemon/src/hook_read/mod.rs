@@ -32,7 +32,7 @@ use std::{io, sync::Arc, time::Instant};
 /// caller must refuse; a registration may also discard everything it read
 /// and start again (032-521). Never a reason to compare less.
 #[derive(Debug)]
-struct Moved(&'static str);
+pub(crate) struct Moved(&'static str);
 impl std::fmt::Display for Moved {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.0)
@@ -40,7 +40,7 @@ impl std::fmt::Display for Moved {
 }
 impl std::error::Error for Moved {}
 impl Moved {
-    fn sql(what: &'static str) -> rusqlite::Error {
+    pub(crate) fn sql(what: &'static str) -> rusqlite::Error {
         rusqlite::Error::ToSqlConversionFailure(Box::new(Self(what)))
     }
 }

@@ -133,14 +133,14 @@ impl Worker<'_> {
         let error = match result {
             Err(error) => error,
             Ok(None) => io::ErrorKind::Interrupted.into(),
-            Ok(Some(value)) => match tx.execute_batch("COMMIT") {
+            Ok(Some(value)) => match fence.map_or_else(
+                || tx.execute_batch("COMMIT"),
+                |f| f.commit(&tx, version, epoch, &job.root, effect),
+            ) {
                 Ok(()) => {
                     let committed = Instant::now();
                     if let Some(stamp) = &job.result {
                         let _ = stamp.set(committed);
-                    }
-                    if let Some(f) = fence {
-                        f.committed(db, version, epoch, &job.root, effect);
                     }
                     self.queue
                         .record(&job, committed - start, db.total_changes() - before, false);
@@ -302,19 +302,22 @@ fn data_version(db: &Connection) -> Option<i64> {
 impl Fence {
     // Sample the observer *before* rechecking the writer handle. Our own
     // COMMIT moves only the observer. An external write through that sample
-    // moves the writer too; a later one is caught by the next sample().
-    fn committed(
+    // moves the writer too; a later one is caught by the next sample(). A
+    // reader that samples during the COMMIT waits for it: between the two it
+    // would take our own write for an external one.
+    fn commit(
         &self,
         db: &Connection,
         version: Option<i64>,
         prior: Option<Arc<Epoch>>,
         root: &Arc<str>,
         effect: Effect,
-    ) {
-        if prior.is_some() && matches!(effect, Effect::Unchanged) {
-            return;
-        }
+    ) -> rusqlite::Result<()> {
         let mut state = self.observer.lock().unwrap();
+        db.execute_batch("COMMIT")?;
+        if prior.is_some() && matches!(effect, Effect::Unchanged) {
+            return Ok(());
+        }
         let (observer, last, epoch) = &mut *state;
         *last = data_version(observer);
         if last.is_none()
@@ -323,9 +326,10 @@ impl Fence {
             || !prior.as_ref().is_some_and(|p| Arc::ptr_eq(p, epoch))
         {
             *epoch = Arc::default();
-            return;
+        } else {
+            *epoch = Arc::new(epoch.successor(root, effect));
         }
-        *epoch = Arc::new(epoch.successor(root, effect));
+        Ok(())
     }
 
     pub fn register(scratch: &Scratch, store: &Database) -> io::Result<Option<Arc<Self>>> {
@@ -346,7 +350,7 @@ impl Fence {
     }
 
     fn sample(&self) -> Option<Arc<Epoch>> {
-        let mut state = self.observer.try_lock().ok()?;
+        let mut state = self.observer.lock().unwrap();
         let (db, last, epoch) = &mut *state;
         let version = data_version(db);
         if *last != version {
@@ -437,16 +441,37 @@ pub fn snapshot<T>(
     } else {
         None
     };
-    let before = fence.as_deref().and_then(Fence::sample);
-    let result = super::database::snapshot(scratch, kind, |tx| {
-        scoped(fence.as_deref(), before, tx, || read(tx))
-    });
-    if result.is_err()
-        && let Some(f) = fence
-    {
-        f.invalidate();
+    let mut read = Some(read);
+    let mut attempts = 0..3;
+    loop {
+        attempts.next();
+        let before = fence.as_deref().and_then(Fence::sample);
+        let result = super::database::snapshot(scratch, kind, |tx| {
+            // A commit between the sample and the snapshot: neither epoch is
+            // proven. Open another, that costs less than a whole read.
+            if let (Some(a), Some(f)) = (&before, &fence)
+                && !attempts.is_empty()
+                && !f.sample().is_some_and(|b| Arc::ptr_eq(a, &b))
+            {
+                return Ok(None);
+            }
+            let read = read.take().unwrap();
+            scoped(fence.as_deref(), before, tx, || read(tx)).map(Some)
+        });
+        match result {
+            Ok(None) => continue,
+            Ok(Some(value)) => return Ok(value),
+            Err(error) => {
+                // The engine or a run moved on: that says nothing of the image.
+                if let Some(f) = fence
+                    && !crate::hook_read::published(&error)
+                {
+                    f.invalidate();
+                }
+                return Err(error);
+            }
+        }
     }
-    result
 }
 
 #[test]
