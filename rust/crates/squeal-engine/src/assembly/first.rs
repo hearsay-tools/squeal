@@ -17,6 +17,9 @@ pub(super) struct First {
     /// A scan since `open` left tests out, so its lists are not whole.
     left_out: bool,
     changed: HashSet<PathId>,
+    /// Those of `changed` that a first part was published for, and that did
+    /// not change again.
+    told: HashSet<PathId>,
     affected: HashSet<FileId>,
     invalidations: Vec<InvalidatedPath>,
     /// The walks of what is left out, for the listing that follows.
@@ -60,8 +63,20 @@ impl Pick {
 }
 
 impl First {
-    pub fn note_edit(&mut self) {
+    pub fn note_edit(&mut self, changes: impl Iterator<Item = PathId>) {
         self.due = true;
+        for path in changes {
+            self.told.remove(&path);
+        }
+    }
+    /// The first part before this publication had this change too, so it is no
+    /// new edit of a file that rests (032-585).
+    pub fn told(&self, path: &PathId) -> bool {
+        self.told.contains(path)
+    }
+    /// The whole inventory is published.
+    pub fn listed(&mut self) {
+        self.told.clear();
     }
     /// A scan ends here, complete or not.
     pub fn keep(&mut self, scan: &mut Scan) {
@@ -139,6 +154,7 @@ impl WorktreeEngine {
         if !self.inventory.partial {
             self.first.cold = self.inventory.index.is_none();
         }
+        self.first.told.extend(&self.changed);
         self.first.changed.extend(self.changed.drain());
         let affected = std::mem::take(&mut self.affected).into_iter();
         let left = affected.filter(|&id| !next.contains(id));

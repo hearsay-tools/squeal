@@ -389,6 +389,69 @@ fn the_rest_still_asks_for_another_worktrees_results() {
     e.shutdown().unwrap();
 }
 
+/// It changes its own input with every run. Neither the whole listing nor a
+/// first part of another edit is news to it, so both let it rest (032-585).
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_test_that_rests_after_its_first_part_is_not_woken_by_the_rest() {
+    for case in ["before", "after", "another"] {
+        let (t, seed) = stopped(&format!("rests-{case}"), 0);
+        let mut e = (case != "before").then(|| restart(&t, seed.clone()));
+        if let Some(e) = &mut e {
+            begun(e);
+        }
+        t.write(
+            &test(13),
+            "import test from 'node:test';import fs from 'node:fs';
+test('x',()=>fs.writeFileSync('data.txt',String(process.hrtime.bigint())));",
+        );
+        let mut e = e.unwrap_or_else(|| restart(&t, seed));
+        e.reconcile();
+        let mut log = Log::default();
+        let own = |log: &Log| {
+            log.runs
+                .iter()
+                .flatten()
+                .filter(|f| **f == test(13))
+                .count()
+        };
+        log.until(&mut e, |log, _| own(log) == 3);
+        assert_eq!(log.first_parts()[0], [test(13)]);
+        if case == "another" {
+            edit(&t, &mut e, "t05.mjs");
+            log.until(&mut e, |log, _| log.ran().contains(test(5).as_str()));
+        }
+        log.rest(&mut e);
+        assert_eq!(e.status().files.len(), 14);
+        assert_eq!(own(&log), 3, "{case}: {:?}", log.runs);
+        let files = e.status().files;
+        let file = files.iter().find(|f| f.file.path == test(13)).unwrap();
+        assert_eq!(file.phase, Some(Phase::Unknown));
+        // An edit of it starts anew.
+        edit(&t, &mut e, &test(13));
+        log.until(&mut e, |log, _| own(log) == 4);
+        e.shutdown().unwrap();
+    }
+}
+
+/// The same path again is a new edit, also when a first part has had it.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn edits_during_every_run_of_a_first_part_never_make_its_test_rest() {
+    let (t, mut e, mut log) = running("again");
+    for _ in 0..4 {
+        fs::remove_file(t.0.join("tmp/started")).unwrap();
+        edit(&t, &mut e, "t05.mjs");
+        log.until(&mut e, |_, _| t.0.join("tmp/started").exists());
+    }
+    release(&t);
+    log.rest(&mut e);
+    let files = e.status().files;
+    let file = files.iter().find(|f| f.file.path == test(5)).unwrap();
+    assert!(file.current, "{file:?}");
+    e.shutdown().unwrap();
+}
+
 /// The short one is listed at once, but its tests wait for the rest.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
