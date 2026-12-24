@@ -10,7 +10,7 @@ mod told;
 pub(crate) use registration::saved;
 pub use registration::{Admission, Budget, Debt, debt};
 pub use render::status;
-pub(crate) use sides::Reads;
+pub(crate) use sides::{Reads, read as sides};
 
 use crate::{
     consumers::{Patch, Pin, Slot},

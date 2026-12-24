@@ -89,6 +89,8 @@ struct Shared {
     compared: AtomicU64,
     /// The last tool or prompt hook ended in its final comparison.
     late: AtomicBool,
+    /// Edits that no hook could judge yet: `Handle::edit`.
+    edits: Mutex<std::collections::HashMap<String, i64>>,
     /// Waits that an answer of the test pool ended.
     #[cfg(test)]
     answers: AtomicU64,
@@ -164,6 +166,26 @@ impl Handle {
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn late(&self, late: bool) -> bool {
         self.0.shared.late.swap(late, Ordering::Relaxed)
+    }
+    /// The revision before the last edit of this consumer, while no hook has
+    /// said or ruled out that no test reads it. Only a hook after an edit says
+    /// that, and the engine may read the edit after that hook (032-577).
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn edit(&self, consumer: &str) -> Option<i64> {
+        self.0.shared.edits.lock().unwrap().get(consumer).copied()
+    }
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn set_edit(&self, consumer: String, before: Option<i64>) {
+        let mut edits = self.0.shared.edits.lock().unwrap();
+        match before {
+            // Of sessions that ended meanwhile nothing is asked again.
+            Some(_) if edits.len() >= 256 && !edits.contains_key(&consumer) => edits.clear(),
+            None => drop(edits.remove(&consumer)),
+            Some(_) => {}
+        }
+        if let Some(before) = before {
+            edits.insert(consumer, before);
+        }
     }
     pub fn last(&self) -> io::Result<Observation> {
         let last = *self.0.shared.last.lock().unwrap();

@@ -1,22 +1,11 @@
 //! Random commits of two worktrees, with reads between them and across them:
 //! an image must read as the store does, and fetch only what was touched.
 use super::*;
-use crate::{results, writer::Effect};
+use crate::{random::Random, results, writer::Effect};
 use squeal_engine::outcomes::{Check, Known, State};
 use std::collections::{BTreeMap, BTreeSet};
 
-struct Random(u64);
-impl Random {
-    fn below(&mut self, n: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 11) as usize % n
-    }
-    fn of<T: Copy>(&mut self, items: &[T]) -> T {
-        items[self.below(items.len())]
-    }
-}
+mod concerned;
 
 const ROOTS: [&str; 2] = ["w", "peer"];
 const FILES: [&str; 6] = ["a.js", "b.js", "c.js", "d.js", "new.js", "x.js"];
@@ -350,7 +339,7 @@ fn same(warm: &Collected, cold: &Collected) {
 fn an_image_reads_as_the_store_after_any_commits() {
     let (mut total, mut kept) = ((0, 0), 0);
     for seed in 1..=15u64 {
-        let mut r = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut r = Random::seeded(seed);
         let mut bed = Bed::new();
         for _ in 0..40 {
             for _ in 0..r.below(3) {

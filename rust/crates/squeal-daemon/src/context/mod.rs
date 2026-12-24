@@ -6,6 +6,8 @@ mod external;
 mod paths;
 mod producer;
 mod proof;
+#[cfg(feature = "daemon-allocator")]
+mod quiet;
 mod recorded;
 mod seed;
 mod timing;

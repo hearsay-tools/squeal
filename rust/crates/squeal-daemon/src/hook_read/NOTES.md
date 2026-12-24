@@ -220,3 +220,37 @@ No external waits inside `decide`. Supply any tree evidence independently
 and check the actual resumed view. The final disk-to-submit race remains.
 No side CAS, lifecycle publication, Fast envelope, binding or output here.
 Only publish the returned value after guarded registration succeeds.
+
+## A hook with nothing to tell (032-577)
+
+Most tool hooks say nothing. `Request::quiet` answers those from the stores
+alone: no wait for the engine, no look at the disk, no count of every result.
+It runs before the ordinary read, and any doubt or error goes on to that read.
+
+- *Tests.* `test_news/concerned.rs` lists the files that can have news: a
+  result that is not a pass and is not told as it is, a told result that
+  changed or is gone, a birth after the consumer's mark. The planner then
+  decides over these files only. Every check elsewhere is told as recorded, and
+  the planner says and marks nothing of such a check. Without a mark there is
+  no such list, so the ordinary read decides.
+- *All else.* `context/quiet.rs` stands for each other source of a message:
+  the daemon's state, holds, the commit, the consumer's own edits, code that no
+  test reads. `delivery::sides` is the ordinary read of lint and code.
+- *What it claims.* Nothing. The bundle has the contact and what the side
+  stores mark in silence. So its writer compares the consumer and no result: a
+  result that lands meanwhile is news for the next hook, as it was before when
+  the last comparison found one.
+- *An edit that the engine has not read.* The hook of that edit cannot know it.
+  "Squeal saw your edit" comes with a later hook in any case. That no test reads
+  a file is said only by a hook after an edit, so `Handle::edit` keeps the
+  revision before the edit, and the hooks after it count as edited until a later
+  revision is listed. In memory only: a restart forgets it.
+- *An engine that lists an edit now.* The recorded results stand meanwhile, so
+  the hook does not wait. The answer still counts as one before the listing:
+  what depends on the edit is left to a later hook.
+- *Files that the watch missed.* The engine compares every file with the disk at
+  the latest 30 s after its last comparison ended. No hook has to.
+
+`tests/hook_read/quiet.rs` and `test_news/parity/images/concerned.rs` compare
+it with the ordinary read over random stores. A new source of a message needs
+its part here and in the first of them.

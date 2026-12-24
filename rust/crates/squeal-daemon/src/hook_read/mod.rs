@@ -4,6 +4,8 @@ mod guard;
 mod owner;
 mod presentation;
 mod project;
+#[cfg(feature = "daemon-allocator")]
+mod quiet;
 
 use crate::{
     consumers::Pin,
@@ -147,6 +149,8 @@ thread_local! {
     pub(crate) static BEFORE_FRESH: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// Between the last look at the disk and the last snapshot.
     pub(crate) static AFTER_LOOK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Between the read of a hook with nothing to tell and its write.
+    pub(crate) static AFTER_QUIET: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// After the read of a hook whose engine did not answer.
     pub(crate) static AFTER_UNANSWERED: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }

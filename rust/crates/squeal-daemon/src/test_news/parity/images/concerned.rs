@@ -1,0 +1,193 @@
+//! 032-577: a read of only the concerned files plans what the whole read
+//! plans, over random stores, commits and marks.
+use super::*;
+use crate::{random::in_place, test_news::concerned};
+
+#[derive(Default)]
+struct Count {
+    nothing: usize,
+    news: usize,
+    /// Nothing by the whole read, and a doubt here.
+    doubts: usize,
+    unmarked: usize,
+    files: usize,
+    whole: usize,
+}
+
+const STEP: &str =
+    "INSERT INTO transitions(worktree_id,check_id,kind,from_outcome,to_outcome,to_fingerprint,revision,at)
+     SELECT worktree_id,check_id,?2,?3,?4,?5,1,?6 FROM known_states
+     WHERE worktree_id=?1 AND check_id=1+?7%(SELECT max(id) FROM checks)";
+
+impl Bed {
+    /// What a daemon writes beside results: steps, marks, and what another
+    /// release or a lost vote leaves of them.
+    fn aside(&self, r: &mut Random) {
+        let pin = self.pins[r.below(self.pins.len())].clone();
+        let root = r_of(&pin);
+        let (n, at) = (r.below(1000) as i64, r.below(1000) as i64);
+        let steps = [
+            ("pass-to-fail", "pass", "fail"),
+            ("fail-to-pass", "fail", "pass"),
+            ("to-unknown", "pass", "unknown"),
+        ];
+        let step = r.of(&steps);
+        let print = format!("print {}", r.below(3));
+        let sql = match r.below(16) {
+            // The whole message was told, or a hook had nothing to say.
+            0..6 => return self.settle(&pin, at, true),
+            6 => return self.settle(&pin, at, false),
+            7 | 8 => {
+                return self.submit(root, move |tx| {
+                    let (kind, from, to) = step;
+                    tx.execute(STEP, rusqlite::params![root, kind, from, to, print, at, n])?;
+                    Ok(Effect::Unknown)
+                });
+            }
+            // A run of this worktree.
+            12..16 => {
+                let path = r.of(&FILES);
+                let known = known(r, "A");
+                return self.submit(root, move |tx| {
+                    let file = TestFileRef::new("p", path);
+                    let sql = "UPDATE test_file_keys SET key='A',pending=NULL WHERE worktree_id=?1 AND path=?2";
+                    if tx.execute(sql, [root, path])? != 0 {
+                        in_place(tx, root, || {
+                            results::reclassify_files(tx, root, std::slice::from_ref(&file), &[])?;
+                            results::dormant::adopt(tx, root, &[(file.clone(), known.clone())].into())
+                        })?;
+                    }
+                    Ok(Effect::Unknown)
+                });
+            }
+            // A result that is not compared with anything any more.
+            9 => {
+                "UPDATE known_states SET outcome='unknown',fingerprint=NULL WHERE worktree_id=?1
+                 AND check_id=1+?2%4"
+            }
+            10 => {
+                "UPDATE known_states SET outcome='skip',fingerprint=NULL WHERE worktree_id=?1
+                 AND check_id=1+?2%4"
+            }
+            // The check itself is gone.
+            _ => "DELETE FROM known_states WHERE worktree_id=?1 AND check_id=1+?2%4",
+        };
+        self.submit(root, move |tx| {
+            tx.execute(sql, rusqlite::params![root, n])?;
+            Ok(Effect::Unknown)
+        });
+    }
+
+    /// Records what the whole plan marks, or a kept part of it as an idle
+    /// waiter does.
+    fn settle(&self, pin: &Pin, at: i64, whole: bool) {
+        let pin = pin.clone();
+        self.submit(r_of(&pin), move |tx| {
+            let roots = news::TempRoots::new(&["/tmp"]);
+            let (prior, rows) = cache::scan(tx, &pin, None)?;
+            let read = Read {
+                prior,
+                installed: rows.installed,
+                guard: rows.guard.clone(),
+                rows: std::sync::Arc::new(rows),
+                at,
+            };
+            let fails = |e: &news::Entry<'_>| e.kind == news::Kind::PassToFail;
+            let keep: &dyn Fn(&news::Entry<'_>) -> bool = &fails;
+            let patch = news::plan(&read.snapshot(&roots), (!whole).then_some(keep)).patch;
+            let p = read.prepare(patch)?;
+            let done = match p.advance {
+                Some(at) => p.view.commit_complete(tx, &p.updates, &[], at)?,
+                None => p.view.commit(tx, &p.updates, &[])?,
+            };
+            assert!(done);
+            Ok(Effect::Settlement)
+        });
+    }
+
+    fn compare(&self, tx: &Transaction<'_>, pin: &Pin, count: &mut Count) -> Result<()> {
+        let roots = news::TempRoots::new(&["/tmp"]);
+        let at = 2000;
+        let (prior, rows) = cache::scan(tx, pin, None)?;
+        let whole = Read {
+            prior,
+            installed: rows.installed,
+            guard: rows.guard.clone(),
+            rows: std::sync::Arc::new(rows),
+            at,
+        };
+        let snapshot = whole.snapshot(&roots);
+        let full = news::plan(&snapshot, None);
+        let silent = full.entries.is_empty() && full.patch == news::Patch::default();
+        let nothing = concerned::nothing(tx, pin, at, &roots)?;
+        assert!(!nothing || silent, "{:?}", full.patch);
+        for changed_only in [true, false] {
+            let Some(files) = concerned::files(tx, pin, changed_only)? else {
+                count.unmarked += 1;
+                assert!(!nothing);
+                return Ok(());
+            };
+            count.files += files.len();
+            count.whole += whole.history_keys().len();
+            let limited = cache::limited(tx, pin, at, files)?;
+            let limited = limited.snapshot(&roots);
+            let part = news::plan(&limited, None);
+            assert_eq!(part.patch, full.patch);
+            let text = |plan: &news::Plan<'_>| {
+                let show = |e: &news::Entry<'_>| {
+                    let state = e.state.map(|s| (&s.seen, &s.summary, s.observed_at));
+                    let of = (e.check, e.kind, e.from, e.observed_at, e.baseline);
+                    format!("{of:?} {state:?} {:?}", (e.retired_fingerprint, e.validity))
+                };
+                plan.entries.iter().map(show).collect::<Vec<_>>()
+            };
+            assert_eq!(text(&part), text(&full));
+            if !changed_only {
+                assert_eq!(part.still_failing, full.still_failing);
+            }
+        }
+        count.nothing += usize::from(nothing);
+        count.news += usize::from(!silent);
+        count.doubts += usize::from(silent && !nothing);
+        Ok(())
+    }
+}
+
+#[test]
+fn the_concerned_files_plan_as_the_whole_store() {
+    let mut count = Count::default();
+    for seed in 1..=8u64 {
+        let mut r = Random::seeded(seed);
+        let mut bed = Bed::new();
+        for step in 0..60 {
+            if r.below(3) == 0 {
+                bed.commit(&mut r);
+            } else {
+                bed.aside(&mut r);
+            }
+            // A session of a release that wrote no marks.
+            if seed % 4 == 0 && step % 20 == 0 {
+                let sql = "DELETE FROM meta WHERE key GLOB 'view-mark:*'";
+                bed.db.execute_batch(sql).unwrap();
+            }
+            let s = bed.s.clone();
+            writer::snapshot(&s, Main, |tx| {
+                let mut pins = bed.pins.iter();
+                pins.try_for_each(|pin| bed.compare(tx, pin, &mut count))
+            })
+            .unwrap();
+        }
+    }
+    let Count {
+        nothing,
+        news,
+        doubts,
+        unmarked,
+        files,
+        whole,
+    } = count;
+    // Each case occurred often enough to mean something.
+    assert!(nothing > 300 && news > 300 && unmarked > 50);
+    assert_eq!(doubts, 0);
+    assert!(files * 2 < whole);
+}

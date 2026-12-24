@@ -94,6 +94,30 @@ pub(super) fn project(
     Ok(cached.read(prior, at))
 }
 
+/// The recorded results of these files alone, for the planner. No guard of it
+/// is ever compared, and no other read may take it for a whole one.
+pub(super) fn limited(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    at: i64,
+    files: HashSet<TestFileRef>,
+) -> Result<Read> {
+    let seed = Seed {
+        base: Arc::new(Base::empty(pin)),
+        dirty: files,
+        revision: None,
+    };
+    let base = Base::load(tx, pin, Some(&seed))?;
+    let (prior, read) = project_rows(tx, pin, None, Some(&base), false)?;
+    Ok(Read {
+        prior,
+        installed: read.installed,
+        guard: read.guard.clone(),
+        rows: Arc::new(read),
+        at,
+    })
+}
+
 /// The guard digest of this snapshot, from the image where one is pinned.
 pub(super) fn digest(tx: &Transaction<'_>, pin: &Pin, marked: bool) -> Result<[u8; 32]> {
     #[cfg(test)]
@@ -319,6 +343,17 @@ pub(super) struct Seed {
     pub revision: Option<i64>,
 }
 impl Base {
+    fn empty(pin: &Pin) -> Self {
+        Self {
+            pin: pin.clone(),
+            records: vec![],
+            witnesses: vec![],
+            revision: None,
+            #[cfg(test)]
+            fetched: 0,
+        }
+    }
+
     fn load(tx: &Transaction<'_>, pin: &Pin, seed: Option<&Seed>) -> Result<Self> {
         let wt = &pin.key().identity().worktree_id;
         let records = records::load(tx, pin, seed)?;

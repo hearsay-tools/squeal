@@ -3,6 +3,7 @@ mod attribution;
 mod budget;
 pub(crate) mod cache;
 mod changes;
+mod concerned;
 mod evidence;
 mod images;
 #[cfg(test)]
@@ -14,6 +15,8 @@ mod told;
 
 use crate::consumers::{Entry, Pin, View};
 pub(crate) use budget::{Budget, FILES};
+#[cfg(feature = "daemon-allocator")]
+pub(crate) use concerned::nothing;
 use rusqlite::{Error, Result, Transaction};
 use squeal_engine::outcomes::Outcome;
 use squeal_hooks::news::{self, CheckId, Mark};

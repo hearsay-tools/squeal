@@ -64,26 +64,43 @@ impl Draft<'_> {
                 .ok_or(io::ErrorKind::InvalidData)?,
             blocking: false,
         };
-        let mut missing = vec![];
-        let mut lint = Lint::default();
-        if req.sides.lint {
-            match surfaces::prepare_lint(scratch, read) {
-                Ok(l) => lint = l,
-                Err(e) => missing.push((Side::Lint, e)),
-            }
-        }
-        let mut code = Code::default();
-        if let Some(policy) = req.sides.code {
-            let other = Alongside {
-                lint_news: !lint.lines.is_empty(),
-                test_entries: self.entries,
-                loaders: self.loaders.as_ref(),
-            };
-            match surfaces::prepare_code(scratch, read, policy, other) {
-                Ok(c) => code = c,
-                Err(e) => missing.push((Side::Code, e)),
-            }
-        }
-        Ok((code, lint, missing))
+        self::read(
+            scratch,
+            read,
+            req.sides,
+            self.entries,
+            self.loaders.as_ref(),
+        )
     }
+}
+
+/// What the lint and code stores have for a consumer.
+pub(crate) fn read(
+    scratch: &Scratch,
+    read: Read<'_>,
+    sides: &lifecycle::Sides,
+    test_entries: bool,
+    loaders: Option<&HashMap<String, usize>>,
+) -> io::Result<Reads> {
+    let mut missing = vec![];
+    let mut lint = Lint::default();
+    if sides.lint {
+        match surfaces::prepare_lint(scratch, read) {
+            Ok(l) => lint = l,
+            Err(e) => missing.push((Side::Lint, e)),
+        }
+    }
+    let mut code = Code::default();
+    if let Some(policy) = sides.code {
+        let other = Alongside {
+            lint_news: !lint.lines.is_empty(),
+            test_entries,
+            loaders,
+        };
+        match surfaces::prepare_code(scratch, read, policy, other) {
+            Ok(c) => code = c,
+            Err(e) => missing.push((Side::Code, e)),
+        }
+    }
+    Ok((code, lint, missing))
 }

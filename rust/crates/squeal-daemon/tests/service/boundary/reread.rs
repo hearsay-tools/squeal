@@ -7,6 +7,8 @@ use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 
 #[path = "reread/lost.rs"]
 mod lost;
+#[path = "reread/quiet.rs"]
+mod quiet;
 #[path = "reread/stop.rs"]
 mod stop;
 #[path = "reread/tool.rs"]

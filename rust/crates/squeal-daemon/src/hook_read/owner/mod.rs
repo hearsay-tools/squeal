@@ -3,6 +3,8 @@ mod command;
 mod durable;
 mod projection;
 pub use command::Command;
+#[cfg(all(test, feature = "daemon-allocator"))]
+pub(super) use durable::closures;
 pub(crate) use projection::Opening;
 
 use super::{Moved, Walks};
