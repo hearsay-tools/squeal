@@ -259,6 +259,8 @@ fn directory_only_pass_bars_even_a_reverted_listing() {
 mod beyond_boundary;
 #[path = "assembly/cancel.rs"]
 mod cancel;
+#[path = "assembly/edit_first.rs"]
+mod edit_first;
 #[path = "assembly/failed_runner.rs"]
 mod failed_runner;
 #[path = "assembly/globs.rs"]
