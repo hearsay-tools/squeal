@@ -166,9 +166,28 @@ impl Bed {
 
     /// A run ended: its results stand, and the edit is owed nothing of it.
     fn result(&mut self, r: &mut Random, path: &'static str, again: bool) {
-        let wt = self.r.root.clone();
         let (known, own) = (known(r), again || r.of(&[true, false]));
-        self.moved.get_mut(path).unwrap().0 = None;
+        self.record(path, known, own, again);
+    }
+
+    /// A run of this worktree, whose one case ended so.
+    pub fn runs(&mut self, path: &'static str, outcome: Outcome) {
+        let mut known = known(&mut Random::seeded(1));
+        known.states.truncate(2);
+        for state in &mut known.states {
+            state.outcome = outcome;
+            state.fingerprint = (outcome == Outcome::Fail).then(|| "print".into());
+            state.summary = (outcome == Outcome::Fail).then(|| "broken".into());
+        }
+        self.at += 1000;
+        self.record(path, known, true, false);
+    }
+
+    fn record(&mut self, path: &'static str, known: Known, own: bool, again: bool) {
+        let wt = self.r.root.clone();
+        if let Some(owed) = self.moved.get_mut(path) {
+            owed.0 = None;
+        }
         let rekeyed = self.rekeyed();
         self.r.write(move |tx| {
             let file = TestFileRef::new("p", path);
@@ -205,7 +224,7 @@ impl Bed {
 
     pub fn change(&mut self, r: &mut Random) {
         self.at += r.of(&[1, 400, 5_000, 70_000]);
-        let what = r.below(22);
+        let what = r.below(24);
         self.log.push(format!("{} {what}", self.at));
         match what {
             0..3 => {
@@ -280,6 +299,18 @@ impl Bed {
                     let told = pin.patch(tx, consumers::Change::Liveness(gone))?;
                     consumers::apply(tx, &[told])
                 });
+            }
+            // The cases of a file are new ones, and all pass.
+            22 | 23 => {
+                if self.listed {
+                    let path = r.of(&FILES);
+                    let wt = self.r.root.clone();
+                    self.r.write(move |tx| {
+                        let sql = "DELETE FROM known_states WHERE worktree_id=? AND check_id IN (SELECT id FROM checks WHERE test_path=?)";
+                        tx.execute(sql, [&wt, path])
+                    });
+                    self.runs(path, Outcome::Pass);
+                }
             }
             // A session more, or one whose start had no vote.
             _ if self.agents.len() < 6 => {

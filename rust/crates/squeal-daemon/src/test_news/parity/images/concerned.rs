@@ -7,6 +7,8 @@ use crate::{random::in_place, test_news::concerned};
 struct Count {
     nothing: usize,
     news: usize,
+    /// Of `news`, first passes alone.
+    passes: usize,
     /// Nothing by the whole read, and a doubt here.
     doubts: usize,
     unmarked: usize,
@@ -250,8 +252,22 @@ impl Bed {
         let snapshot = whole.snapshot(&roots);
         let full = news::plan(&snapshot, None);
         let silent = full.entries.is_empty() && full.patch == news::Patch::default();
-        let nothing = concerned::nothing(tx, pin, at, &roots)?;
+        let silence = concerned::silence(tx, pin, at, &roots)?;
+        let nothing = matches!(silence, Some(concerned::Silence::Nothing));
         assert!(!nothing || silent, "{:?}", full.patch);
+        // Passes alone, which the mark tells.
+        let passes = news::Patch {
+            advance: full.patch.advance,
+            ..Default::default()
+        };
+        let passes = !silent && full.entries.is_empty() && full.patch == passes;
+        let marked = match &silence {
+            Some(concerned::Silence::Passes(p)) => p.advance,
+            _ => None,
+        };
+        let unmarked = concerned::files(tx, pin, true)?.is_none();
+        assert_eq!(marked, (passes && !unmarked).then_some(at));
+        count.passes += usize::from(marked.is_some());
         for changed_only in [true, false] {
             let Some(files) = concerned::files(tx, pin, changed_only)? else {
                 count.unmarked += 1;
@@ -318,6 +334,7 @@ fn the_concerned_files_plan_as_the_whole_store() {
     let Count {
         nothing,
         news,
+        passes,
         doubts,
         unmarked,
         files,
@@ -326,7 +343,7 @@ fn the_concerned_files_plan_as_the_whole_store() {
         refused,
     } = count;
     // Each case occurred often enough to mean something.
-    assert!(nothing > 300 && news > 300 && unmarked > 50);
+    assert!(nothing > 300 && news > 300 && passes > 10 && unmarked > 50);
     println!("held {held} refused {refused}");
     assert!(held > 100 && refused > 100);
     assert_eq!(doubts, 0);

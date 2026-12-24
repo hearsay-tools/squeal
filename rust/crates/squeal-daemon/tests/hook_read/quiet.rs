@@ -10,6 +10,7 @@ use crate::{
 };
 use bed::{Agent, Bed, FILES};
 use rig::*;
+use squeal_engine::outcomes::{Known, Outcome};
 use squeal_hooks::news::TempRoots;
 use squeal_scheduler::Phase;
 use squeal_store::repos::TestFileRef;
@@ -21,6 +22,8 @@ mod bed;
 mod rig;
 #[path = "quiet/started.rs"]
 mod started;
+#[path = "quiet/unknown.rs"]
+mod unknown;
 
 #[derive(Default, Debug)]
 struct Count {
@@ -28,8 +31,22 @@ struct Count {
     after_an_edit: usize,
     unlisted: usize,
     spoken: usize,
+    /// Quiet, with first passes to mark.
+    passes: usize,
     /// Silent by the whole read, and a doubt here.
     doubts: usize,
+}
+
+fn marks(updates: &[(i64, Option<consumers::Entry>)], advance: Option<i64>) -> String {
+    let marks: Vec<_> = (updates.iter())
+        .map(|(id, e)| {
+            (
+                id,
+                e.as_ref().map(|e| (e.outcome, &e.fingerprint, e.told_at)),
+            )
+        })
+        .collect();
+    format!("{marks:?} {advance:?}")
 }
 
 /// Every message source but the side stores, whose read is the same one.
@@ -43,20 +60,13 @@ struct Whole {
 impl Whole {
     /// All that the hook would print and store.
     fn settles(&self) -> String {
-        let tests = self.bundle.tests.as_ref().unwrap();
         let slots = self.bundle.patches.iter().map(|p| p.retained());
         let slots: Vec<_> = slots
             .map(|(_, slot, prior, next)| (slot as u8, prior, next))
             .collect();
-        let marks: Vec<_> = (tests.updates.iter())
-            .map(|(id, e)| {
-                (
-                    id,
-                    e.as_ref().map(|e| (e.outcome, &e.fingerprint, e.told_at)),
-                )
-            })
-            .collect();
-        format!("{} {marks:?} {:?} {slots:?}", self.text, tests.advance)
+        let tests = self.bundle.tests.as_ref().unwrap();
+        let marks = marks(&tests.updates, tests.advance);
+        format!("{} {marks} {slots:?}", self.text)
     }
 }
 
@@ -77,7 +87,8 @@ impl Bed {
         {
             let (path, key, pending): (String, String, Option<String>) = row?;
             let known = known.get(&TestFileRef::new("p", &path).id());
-            let holds = known.is_some_and(|k| k.key.as_ref() == Some(&key));
+            let proven = |k: &&Known| k.states.iter().all(|s| s.outcome != Outcome::Unknown);
+            let holds = known.is_some_and(|k| proven(&k) && k.key.as_ref() == Some(&key));
             let phase = match pending.as_deref() {
                 Some("queued") => Phase::Queued,
                 Some(_) => Phase::Running(run),
@@ -201,13 +212,7 @@ impl Bed {
             > 0
     }
 
-    /// One tool hook, asked both ways and then settled as one of them.
-    fn hook(&mut self, r: &mut Random, count: &mut Count) {
-        let i = r.below(self.agents.len());
-        let (edited, busy) = (r.below(2) == 0, self.busy() || r.below(4) == 0);
-        // It can also list what the store does not know of yet.
-        self.answers = self.listed && r.below(6) != 0;
-        let agent = &self.agents[i];
+    fn ask(&self, agent: &Agent, edited: bool, busy: bool) -> Option<Quiet> {
         let command = "my sq".into();
         let request = Request {
             pin: &agent.consumer,
@@ -222,7 +227,25 @@ impl Bed {
         let presence = self.presence();
         let asked = request.quiet(&self.r.scratch, &self.r.env, presence, (edited, busy), None);
         // The service would take a refusal as a doubt. None of these is one.
-        let quiet = asked.unwrap();
+        asked.unwrap()
+    }
+
+    fn settle(&mut self, i: usize, bundle: crate::settlement::Bundle) {
+        let agent = &self.agents[i];
+        let lease = self.r.book.reserve(&agent.pin, end()).unwrap();
+        let c = agent.consumer.clone();
+        let done = (self.r.book).silent(lease, bundle, self.at, end(), move |tx| c.current(tx));
+        self.agents[i].pin = done.unwrap().pin;
+    }
+
+    /// One tool hook, asked both ways and then settled as one of them.
+    fn hook(&mut self, r: &mut Random, count: &mut Count) {
+        let i = r.below(self.agents.len());
+        let (edited, busy) = (r.below(2) == 0, self.busy() || r.below(4) == 0);
+        // It can also list what the store does not know of yet.
+        self.answers = self.listed && r.below(6) != 0;
+        let agent = &self.agents[i];
+        let quiet = self.ask(agent, edited, busy);
         self.log.push(format!(
             "hook of {i}: edited {edited}, quiet {}",
             quiet.is_some()
@@ -245,12 +268,18 @@ impl Bed {
         }
         let whole = self.whole(agent, edited, busy).unwrap();
         if let Some(q) = &quiet {
-            assert!(
-                !whole.says && !whole.marks,
-                "{}\n{:#?}",
-                whole.text,
-                self.log
-            );
+            assert!(!whole.says, "{}\n{:#?}", whole.text, self.log);
+            // First passes are marked as the whole read marks them. Without an
+            // answer of the engine it reads failures alone.
+            let tests = whole.bundle.tests.as_ref().unwrap();
+            let passes = q.bundle.passes.as_ref();
+            if self.answers {
+                let found = passes.map_or((&[][..], None), |p| (&p.updates[..], p.advance));
+                let whole = marks(&tests.updates, tests.advance);
+                assert_eq!(marks(found.0, found.1), whole, "{:#?}", self.log);
+            }
+            assert_eq!(whole.marks, self.answers && passes.is_some());
+            count.passes += usize::from(passes.is_some());
             assert!(q.bundle.contact == whole.bundle.contact);
             assert_eq!(q.revision, self.revision);
             assert_eq!(q.unlisted, !self.answers);
@@ -268,27 +297,19 @@ impl Bed {
             );
         }
         count.spoken += usize::from(whole.says);
-        let lease = self.r.book.reserve(&agent.pin, end()).unwrap();
         let (vote, at) = (r.below(4) != 0, self.at);
-        let settled = if whole.says {
+        if whole.says {
+            let lease = self.r.book.reserve(&agent.pin, end()).unwrap();
             let id = self.r.book.offer(lease, whole.bundle).unwrap();
-            self.r
-                .book
-                .verdict(&agent.pin, &id, vote, at, end())
-                .unwrap()
+            let voted = (self.r.book).verdict(&agent.pin, &id, vote, at, end());
+            if let Some(settled) = voted.unwrap() {
+                self.agents[i].pin = settled.pin;
+            }
         } else {
             let bundle = quiet
                 .filter(|_| r.below(2) == 0)
                 .map_or(whole.bundle, |q| q.bundle);
-            let c = agent.consumer.clone();
-            let done = self
-                .r
-                .book
-                .silent(lease, bundle, at, end(), move |tx| c.current(tx));
-            Some(done.unwrap())
-        };
-        if let Some(settled) = settled {
-            self.agents[i].pin = settled.pin;
+            self.settle(i, bundle);
         }
     }
 }
@@ -310,5 +331,5 @@ fn a_quiet_hook_leaves_nothing_unsaid() {
     }
     // Each case occurred often enough to mean something.
     assert!(count.quiet > 120 && count.after_an_edit > 50 && count.unlisted > 10);
-    assert!(count.spoken > 100, "{count:?}");
+    assert!(count.spoken > 100 && count.passes > 5, "{count:?}");
 }

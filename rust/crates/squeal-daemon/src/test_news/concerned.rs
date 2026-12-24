@@ -123,18 +123,27 @@ pub(super) fn files(
     rows.collect::<Result<_>>().map(Some)
 }
 
-/// Whether the whole read would plan no entry and no mark. False on any doubt.
-pub(crate) fn nothing(
+/// What a hook that tells nothing leaves of the tests.
+pub(crate) enum Silence {
+    Nothing,
+    /// First passes, which are told by the mark alone (032-623). Only the
+    /// writer that finds the same rows may set it.
+    Passes(Box<Prepared>),
+}
+
+/// None where the whole read would plan an entry or any other mark, and on any
+/// doubt.
+pub(crate) fn silence(
     tx: &Transaction<'_>,
     pin: &Pin,
     at: i64,
     roots: &news::TempRoots,
-) -> Result<bool> {
+) -> Result<Option<Silence>> {
     let Some(files) = files(tx, pin, true)? else {
-        return Ok(false);
+        return Ok(None);
     };
     if files.is_empty() {
-        return Ok(true);
+        return Ok(Some(Silence::Nothing));
     }
     if part(tx, pin, at, true)?.is_some() {
         return Ok(false);
@@ -143,5 +152,17 @@ pub(crate) fn nothing(
     // planner decides.
     let read = cache::limited(tx, pin, at, files, None, false)?;
     let plan = news::plan(&read.snapshot(roots), None);
-    Ok(plan.entries.is_empty() && plan.patch == news::Patch::default())
+    let news::Patch {
+        writes,
+        removals,
+        advance,
+    } = &plan.patch;
+    if !plan.entries.is_empty() || !writes.is_empty() || !removals.is_empty() {
+        return Ok(None);
+    }
+    if advance.is_none() {
+        return Ok(Some(Silence::Nothing));
+    }
+    let patch = plan.patch;
+    Ok(Some(Silence::Passes(Box::new(read.prepare(patch)?))))
 }

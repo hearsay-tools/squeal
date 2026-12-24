@@ -132,11 +132,11 @@ pub(crate) fn told(
     }
     read.rest = rest;
     read.guard.digest = with_others(tx, pin, read.guard.digest)?;
-    if let Some(epoch) = crate::writer::epoch(tx) {
-        read.guard.epoch = Arc::downgrade(&epoch);
-        if let Some(evidence) = evidence {
-            let _ = epoch.told.set(evidence.clone());
-        }
+    read.guard.others = true;
+    if let Some(epoch) = crate::writer::epoch(tx)
+        && let Some(evidence) = evidence
+    {
+        let _ = epoch.told.set(evidence.clone());
     }
     Ok(read)
 }
@@ -207,6 +207,9 @@ pub(super) fn limited(
     let base = Base::of(tx, pin, &files)?;
     let (prior, mut read) = project_rows(tx, pin, proof, Some(&base), marked)?;
     read.guard.files = Some(files.into());
+    if let Some(epoch) = crate::writer::epoch(tx) {
+        read.guard.epoch = Arc::downgrade(&epoch);
+    }
     Ok(Read {
         prior,
         rest: Default::default(),
@@ -234,17 +237,18 @@ fn with_others(tx: &Transaction<'_>, pin: &Pin, read: [u8; 32]) -> Result<[u8; 3
 }
 
 /// The guard digest of this snapshot, from the image where one is pinned.
-pub(super) fn digest(
-    tx: &Transaction<'_>,
-    pin: &Pin,
-    marked: bool,
-    files: Option<&HashSet<TestFileRef>>,
-) -> Result<[u8; 32]> {
+pub(super) fn digest(tx: &Transaction<'_>, guard: &Guard) -> Result<[u8; 32]> {
+    let (pin, marked) = (&guard.pin, guard.marked);
     #[cfg(test)]
     DIGESTS.set(DIGESTS.get() + 1);
-    if let Some(files) = files {
+    if let Some(files) = &guard.files {
         let base = Base::of(tx, pin, files)?;
-        return with_others(tx, pin, proof::digest(tx, pin, Some(&base), marked)?);
+        let read = proof::digest(tx, pin, Some(&base), marked)?;
+        return if guard.others {
+            with_others(tx, pin, read)
+        } else {
+            Ok(read)
+        };
     }
     let base = crate::writer::epoch(tx)
         .map(|e| e.base(tx, pin))
@@ -293,6 +297,7 @@ fn project_rows(
             digest: [0; 32],
             marked,
             files: None,
+            others: false,
             epoch: Default::default(),
             equal: Default::default(),
         },

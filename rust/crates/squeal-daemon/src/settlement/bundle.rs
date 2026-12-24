@@ -2,6 +2,7 @@ use super::{Error, Pin, Result, matches};
 use crate::{
     consumers::{self, Change, Entry, LeaveStamp, Patch, Slot, View},
     surfaces::{self, Side},
+    test_news::Prepared,
     writer::Effect,
 };
 use rusqlite::Transaction;
@@ -46,6 +47,10 @@ pub struct Bundle {
     /// News of a hook in the middle of a turn. A Stop does not wait for its
     /// vote and tells the message again (032-569).
     pub(crate) yields: bool,
+    /// First passes that a hook found and says nothing of (032-623). Marked
+    /// where the results are still those that it read, else left to the next
+    /// hook. The rest of the bundle is stored in both cases.
+    pub(crate) passes: Option<Box<Prepared>>,
 }
 
 impl Bundle {
@@ -62,6 +67,7 @@ impl Bundle {
             child: None,
             cleanup: None,
             yields: false,
+            passes: None,
         }
     }
     /// Only the driver that decided departure can attach it to a held answer.
@@ -194,6 +200,11 @@ impl Bundle {
             + key.session_id.len()
             + c.generation().0.len();
         budget.charge(identity)?;
+        if let Some(p) = &self.passes
+            && (!silent || self.tests.is_some() || p.view.retained().0 != c)
+        {
+            return Err(Error::Stale);
+        }
         if let Some(t) = &self.tests {
             let (owner, mark, implied) = t.view.retained();
             if owner != c {
@@ -286,7 +297,16 @@ impl Bundle {
     }
 
     pub(super) fn commit(&self, tx: &Transaction<'_>, at: i64) -> rusqlite::Result<bool> {
-        let ok = if let Some(t) = &self.tests {
+        let mut passes = None;
+        if let Some(p) = &self.passes
+            && p.guard.holds(tx)?
+        {
+            passes = p.advance.map(|time| (p, time));
+        }
+        let ok = if let Some((p, time)) = passes {
+            p.view
+                .commit_complete(tx, &p.updates, &self.patches, time)?
+        } else if let Some(t) = &self.tests {
             if let Some(time) = t.advance {
                 t.view
                     .commit_complete(tx, &t.updates, &self.patches, time)?

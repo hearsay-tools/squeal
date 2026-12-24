@@ -7,8 +7,8 @@ use crate::{settlement::Bundle, surfaces};
 use squeal_hooks::PiRegistration;
 
 pub(crate) struct Quiet {
-    /// Contact, and what the side stores mark in silence. It claims nothing of
-    /// the tests, so nothing of them is compared again in the writer.
+    /// Contact, what the side stores mark in silence, and first passes. Only
+    /// these are compared again in the writer.
     pub bundle: Bundle,
     pub external: External,
     pub pi: Option<PiRegistration>,
@@ -45,17 +45,21 @@ impl Request<'_> {
         let roots = Presentation::new(env)?.roots;
         let pin = self.pin;
         let found = writer::snapshot(scratch, StoreKind::Main, |tx| {
-            if delivery::debt(tx, pin, self.harness, handed)? != delivery::Debt::Clear
-                || !test_news::nothing(tx, pin, self.at, &roots)?
-            {
+            if delivery::debt(tx, pin, self.harness, handed)? != delivery::Debt::Clear {
                 return Ok(None);
             }
+            let Some(tests) = test_news::silence(tx, pin, self.at, &roots)? else {
+                return Ok(None);
+            };
             let Some(quiet) = external.quiet(tx, pin, edited, busy)? else {
                 return Ok(None);
             };
             let mut bundle = Bundle::new(pin);
             let owed = pin.read(tx, crate::consumers::Slot::RegistrationOwed)?;
             bundle.patches.push(owed.guard());
+            if let test_news::Silence::Passes(passes) = tests {
+                bundle.passes = Some(passes);
+            }
             let since = stop_facts::code_seen_up_to(tx, pin.key())?;
             let cold = test_news::cache::cold(tx, pin);
             Ok(Some((quiet, bundle.heard(tx, false)?, since, cold)))

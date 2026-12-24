@@ -65,6 +65,7 @@ pub fn peer_config() -> Value {
     )
 }
 
+/// Without complexity: the notice of its first count comes at any time.
 pub fn files(root: &Path, projects: &[&str]) {
     let project = |name| format!(r#"{{"name":"{name}","include":["**/*.test.mjs"]}}"#);
     let projects: Vec<_> = projects.iter().map(project).collect();
@@ -74,7 +75,8 @@ pub fn files(root: &Path, projects: &[&str]) {
         format!(
             r#"{{"checks":[{{"name":"suite","runner":"nodeTest","at":"edit"}}],
         "nodeTest":[{}],
-        "baseline":{{"onStart":"lookup-only"}},"coverage":{{"enabled":false}}}}"#,
+        "baseline":{{"onStart":"lookup-only"}},"coverage":{{"enabled":false}},
+        "complexity":{{"enabled":false}}}}"#,
             projects.join(",")
         ),
     )
