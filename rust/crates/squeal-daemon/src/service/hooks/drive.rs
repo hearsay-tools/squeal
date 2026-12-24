@@ -5,6 +5,7 @@ mod clock;
 mod effects;
 pub(in crate::service) mod fast;
 mod idle;
+mod reread;
 mod slow;
 mod step;
 
@@ -13,6 +14,7 @@ use crate::{hook_read, receipts, settlement, socket::Refusal};
 pub(in crate::service) use clock::Clock;
 pub(in crate::service) use effects::*;
 pub(in crate::service) use fast::first::recorded::{FirstResume, FirstStep};
+use reread::Miss;
 pub(in crate::service) use slow::history::*;
 use squeal_hooks::{Action, Event, Harness, Hook, Prepare, Reply, stop};
 use std::io;

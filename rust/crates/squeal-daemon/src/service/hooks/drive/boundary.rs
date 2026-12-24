@@ -1,10 +1,8 @@
 //! Ordinary live events. A paired prepare collects an earlier lifecycle
 //! result. Only a later prompt or tool can replace an unpaid registration.
 mod ordinary;
-mod reread;
 use super::*;
 use crate::{delivery, hook_read, service::unavailable, writer};
-use reread::Miss;
 use squeal_hooks::{Answer, Generation, PiRegistration, ReportId, header};
 use squeal_json::{JsString, Value};
 use squeal_store::StoreKind;
@@ -103,17 +101,12 @@ impl Step<'_> {
         loop {
             reads += 1;
             let began = Instant::now();
-            let miss = match self.read(ctx, c, display, owner.as_ref(), &mut seen) {
+            let mut miss = match self.read(ctx, c, display, owner.as_ref(), &mut seen) {
                 Ok(read) => return Ok(read),
                 Err(miss) => miss,
             };
-            let left = ctx.deadline.saturating_duration_since(Instant::now());
-            let pause = (miss.moved && owner.is_some())
-                .then(|| reread::pause(reads, began.elapsed(), left))
-                .flatten()
-                .ok_or(miss.refusal)?;
-            std::thread::sleep(pause);
-            ctx.recheck()?;
+            miss.moved &= owner.is_some();
+            reread::again(ctx, miss, reads, began)?;
         }
     }
 

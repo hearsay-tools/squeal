@@ -17,6 +17,31 @@ pub(super) fn register(
     step: Step<'_>,
     state: FastState,
 ) -> Result<Reply> {
+    let (mut reads, mut head) = (0, None);
+    loop {
+        reads += 1;
+        let began = Instant::now();
+        match read(ctx, owner, &step, &state, &mut head) {
+            Ok(reply) => return Ok(reply),
+            Err(miss) => {
+                if miss.moved {
+                    ctx.fence.unopened()?;
+                }
+                reread::again(ctx, miss, reads, began)?;
+            }
+        }
+    }
+}
+
+/// One read, from a new comparison with the disk to the opening. `head` keeps
+/// the one Git probe, as a registered Stop's step does.
+fn read(
+    ctx: &mut Live<'_>,
+    owner: &hook_read::Owner<'_>,
+    step: &Step<'_>,
+    state: &FastState,
+    head: &mut Option<Option<String>>,
+) -> std::result::Result<Reply, Miss> {
     let at = now()?;
     let request = FirstRequest {
         key: &ctx.key,
@@ -31,10 +56,12 @@ pub(super) fn register(
             ctx.presence()
                 .map_err(|_| io::ErrorKind::NotConnected.into())
         })
-        .map_err(unavailable)?;
+        .map_err(miss)?;
     let clock = step.entry().clock;
-    let head = probe_by(clock, &request, &plan)?
-        .map(|by| stop_facts::clean_head(ctx.scratch, ctx.env, by));
+    if head.is_none() {
+        *head = probe_by(clock, &request, &plan)?
+            .map(|by| stop_facts::clean_head(ctx.scratch, ctx.env, by));
+    }
     ctx.recheck()?;
     let engine = ctx.engine_source()?;
     let service = ctx.engine_fence()?.service;
@@ -42,7 +69,7 @@ pub(super) fn register(
         request,
         plan,
         clock,
-        head,
+        head: head.clone(),
     };
     // Revoke advances the absence epoch. Sample the pinned engine directly
     // during the transition, not ctx.presence() on the pre-revoke absence.
@@ -92,16 +119,17 @@ pub(super) struct Opening<'a> {
 
 impl Opening<'_> {
     /// Call only after winning absence. Adopt on success. Only Fresh calls
-    /// sample again or can request a nudge after adoption.
+    /// sample again or can request a nudge after adoption. A miss that moved
+    /// ended before the opening was submitted.
     pub(super) fn open(
         self,
         owner: &Owner,
         fence: &mut impl Fence,
         scratch: &Scratch,
         root: &std::path::Path,
-        state: FastState,
+        state: &FastState,
         sample: impl FnOnce() -> Result<context::Presence>,
-    ) -> Result<(Opened, (Reply, bool))> {
+    ) -> std::result::Result<(Opened, (Reply, bool)), Miss> {
         let Self {
             request,
             plan,
@@ -111,7 +139,8 @@ impl Opening<'_> {
         let command = request.command.as_str().ok_or(Refusal::Invalid)?;
         let policy = hook_registration::sides(plan.external().policy())?;
         let harness = request.harness;
-        owner.first_stop(
+        let mut evidence_moved = false;
+        let opened = owner.first_stop(
             root,
             request.key,
             state.absence.as_ref().ok_or(Refusal::Conflict)?,
@@ -126,9 +155,13 @@ impl Opening<'_> {
                     .recheck(now()?, || {
                         sample().map_err(|_| io::ErrorKind::NotConnected.into())
                     })
-                    .map_err(unavailable)?;
+                    .map_err(|e| {
+                        let miss = miss(e);
+                        evidence_moved = miss.moved;
+                        miss.refusal
+                    })?;
                 let first = First {
-                    machine: state.machine,
+                    machine: state.machine.clone(),
                     harness,
                     clock,
                     head,
@@ -148,7 +181,11 @@ impl Opening<'_> {
                     },
                 ))
             },
-        )
+        );
+        opened.map_err(|refusal| Miss {
+            refusal,
+            moved: evidence_moved,
+        })
     }
 }
 

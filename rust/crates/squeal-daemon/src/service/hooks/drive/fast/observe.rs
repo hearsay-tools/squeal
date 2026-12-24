@@ -24,7 +24,12 @@ impl<'a> Driver<'a> {
         }
     }
 
-    pub(super) fn observe(&mut self, ctx: &mut Live<'_>, source: Source<'_>) -> Result<Next> {
+    /// A miss that moved had no effect and left the machine as it was.
+    pub(super) fn observe(
+        &mut self,
+        ctx: &mut Live<'_>,
+        source: Source<'_>,
+    ) -> std::result::Result<Next, Miss> {
         let lease = if self.phase == Phase::Precheck {
             None
         } else if self.phase == Phase::Decide && self.state.machine.ensure_if_stale() {
@@ -81,7 +86,7 @@ impl<'a> Driver<'a> {
             req,
             mode,
             plan,
-            unavailable,
+            miss,
             #[cfg(test)]
             history,
             |cut, ctx, started| {
@@ -122,6 +127,7 @@ impl<'a> Driver<'a> {
                 Ok(self.decide(ctx, lease, cut))
             },
         )?
+        .map_err(Miss::from)
     }
 }
 

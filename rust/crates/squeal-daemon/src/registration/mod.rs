@@ -332,6 +332,7 @@ fn epoch() -> io::Result<i64> {
 #[cfg(test)]
 thread_local! {
     pub(crate) static AFTER_FRESH_SENT: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    pub(crate) static BEFORE_CONFIRM: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     pub(crate) static BEFORE_GROUPS: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     pub(crate) static AFTER_GROUPS_SENT: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }

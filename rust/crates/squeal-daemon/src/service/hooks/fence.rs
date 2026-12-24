@@ -105,6 +105,21 @@ impl<'a> LiveFence<'a> {
     pub(super) fn absence_epoch(&self) -> u64 {
         self.changes
     }
+    /// The opening behind this driver's transition wrote nothing. Let go of
+    /// the transition and stand on the epoch that it made itself, so that the
+    /// driver can try again. Not if anything else moved the epoch.
+    fn unopened(&mut self) -> Result<()> {
+        if !self.revoked {
+            return Ok(());
+        }
+        if self.driver.is_none() || self.expected.is_some() || self.bound.is_some() {
+            return Err(Refusal::Conflict);
+        }
+        self.changes += 1;
+        self.check_absent()?;
+        self.release();
+        Ok(())
+    }
     pub(super) fn check_absent(&self) -> Result<()> {
         if self
             .binding()
@@ -215,6 +230,13 @@ impl EventFence<'_> {
         match self {
             Self::Service(f) => f.check_absent(),
             Self::Private(f) => f.check_absent(),
+        }
+    }
+    pub(super) fn unopened(&mut self) -> Result<()> {
+        match self {
+            Self::Service(f) => f.unopened(),
+            // Its one transition is spent.
+            Self::Private(_) => Err(Refusal::Conflict),
         }
     }
     pub(super) fn take_bound(&mut self) -> Option<Pins> {

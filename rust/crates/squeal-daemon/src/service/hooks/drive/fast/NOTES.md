@@ -19,7 +19,19 @@ with a report id **still requires a verdict**. There is no new wire field.
   failure. Re-read under claim with `Both` for an existing nonquiet consumer.
   Confirm the actual observation, then revalidate its guard in immediate
   writers or the snapshot adding nested effects. At vote only the original
-  patches count. Refusal is not silence. Never retry a failed Fresh as Pending.
+  patches count. Refusal is not silence. A Fresh that did not answer is never
+  replaced by a Pending for the same read.
+- A read whose evidence moved before any effect is discarded whole and made
+  again, under the rule and bounds of
+  [`reread`](../boundary/NOTES.md#a-read-whose-evidence-moved-032-521)
+  (032-556). The next read starts from a new comparison with the disk, in the
+  same phase, with the machine as it was. With the shared pool a run starts
+  some ms after the result before it, so "a run started" is a change of its
+  own and meets a Stop in normal use. Without the second read that Stop was
+  silent. A first Stop's opening ends inside its transition: `unopened` lets
+  go of it and stands on the epoch that it made itself, and refuses if
+  anything else moved it. Never after a submitted opening, offer or write.
+  `tests/service/fast/moved.rs` starts a run just before the comparison.
 - Speaking deltas nest main hold count or child Leaving clear. A departing
   child retains the mark guard through acceptance, even for suppressed Codex
   output. Fork cleanup and departures without a delta are immediate. For a

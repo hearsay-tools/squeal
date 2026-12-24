@@ -29,6 +29,14 @@ fn unavailable(e: io::Error) -> Refusal {
     }
 }
 
+/// A read that ended before any effect. Its evidence may have moved.
+fn miss(error: io::Error) -> Miss {
+    Miss {
+        moved: hook_read::moved(&error),
+        refusal: unavailable(error),
+    }
+}
+
 fn consumer<'a>(ctx: &'a Live<'_>) -> Result<&'a consumers::Pin> {
     Ok(&ctx.pins.as_ref().ok_or(Refusal::Conflict)?.0)
 }
@@ -250,8 +258,21 @@ fn drive_step(
         driver.probe = probe;
     }
     owner.start_stop_attempt();
+    let mut reads = 0;
     loop {
-        match driver.observe(ctx, observe::Source::Live(&owner))? {
+        reads += 1;
+        let began = Instant::now();
+        let next = match driver.observe(ctx, observe::Source::Live(&owner)) {
+            Ok(next) => next,
+            Err(miss) => {
+                // The same phase again, from new evidence.
+                reread::again(ctx, miss, reads, began)?;
+                owner.start_stop_attempt();
+                continue;
+            }
+        };
+        reads = 0;
+        match next {
             Next::Pending(retry) => {
                 return driver.step.pending(ctx, State::Fast(driver.state), retry);
             }
