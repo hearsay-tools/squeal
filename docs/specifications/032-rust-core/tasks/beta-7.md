@@ -5392,6 +5392,10 @@ Losing an alert is worse than telling it twice, so the order (print, then confir
 
 Done when: the hook starts no output it cannot confirm in time, or the confirmation is finished after the hook's end without a new process. A real-daemon test with a slow vote shows one alert; a test with lost output shows that it is told again.
 
+Built (@6524.27, `2e3ed6b8b4`): the cause was the write, not the vote's way to the daemon (median 3 ms). The write waited behind another worktree's store write, up to 1.3 s, and the daemon dropped the vote when the hook's 1.8 s ended. Now a vote that arrives in time gets 5 s for its write, and a hook with less than 200 ms left prints no news and leaves it to the next hook; Stop and tool refusals have no such reserve. Measured with 47,000 checks: 3 of 249 votes dropped before, 0 of 1,208 after.
+
+Left: a hook killed between print and vote is told again, and so is a write that waits more than 5 s. While a vote waits, the next hook of that session gets Busy and says nothing.
+
 ## 570. Scratch files of a remote run
 
 Row 526 saves a test that makes and removes its own files in the repository: nothing had the name at the start, and nothing has it at the end. For a run on a remote machine no evidence of the start is taken, so nothing is excused there. This is why `test-task-env.test.ts` never got a saved result in the used-store checks ("inputs changed during 3 runs in a row").
@@ -5447,6 +5451,10 @@ New order, each its own beta with review and checks: 34 row 574; 35 row 571; 36 
 While the daemon runs, status and hooks read the queue from the store, and the queue is written there only when the daemon stops. After an edit they say "Squeal has not queued them" about manual files, and "nothing queued them" about files left for the background, though both are queued. After a restart the text is right. Found by @6524.26 beside row 574.
 
 Done when: status and hooks tell the queue as the running daemon has it.
+
+Built (@6524.26, `8ce763eb9f`): `squeal status` asks the running daemon for its queue in the one bounded read it already makes. The answer holds keys, at most 1 MB; a larger queue is sent as "not told", never cut. Without an answer, or with one for another revision, the text says that a run may already be queued, and JSON has `queueUnknown`. `status --wait` without a path now waits for queued background files, as TypeScript does; files of an on-request group hold no wait. The harness settle waits in `bench/` read these counts, which were 0 with a Rust daemon before.
+
+Left: `squeal retry` and `why` read the queue from the store alone, and a daemon that does not answer in 750 ms is shown as not running. `run --all` met "daemon refused the request (Unavailable)" in 7 of 37 test runs on the base and 6 of 36 with this change; cause not proven.
 
 ## 576. A failure is never told after a lost vote
 
