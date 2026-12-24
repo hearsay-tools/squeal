@@ -5546,6 +5546,8 @@ Measured on beta.42 (@6524.25) in a repository with two test files: with `"vites
 
 Done when: files left out by a setting do not stop the others, status says which files are left out and why, a list that is really incomplete is still refused, and typecheck test files are tried.
 
+Built by @6524.25 as `0ab6985220` on beta.43, to be put on beta.45: the runner now also says why it left a file out, by the setting or because it is a typecheck file; a list is refused only while it lacks a file that no reason explains. Typecheck files had the same fault. `squeal status <excluded file>` says, as the stable does, that Squeal does not run it.
+
 ## 584. A pass is not told while other tests still run
 
 Beta.40's used-store check, 2026-12-24 (`86b3071334`): the edited test failed and that was told; its fix was saved as a pass 28 s after the edit, and 30 tool hooks in the next 145 s did not tell it. Ten were cut at 1.8 s, twenty answered in time and were empty. The session's view in the store stayed `fail`. Three to five runs of the rest of that edit were open at any moment, in beta.37 one or two; there the pass was told on the fourth hook. Beta.40 is not published for this reason, and betas 38 and 39 are checked alone.
