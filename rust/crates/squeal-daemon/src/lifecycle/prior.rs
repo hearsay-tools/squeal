@@ -14,7 +14,7 @@ pub enum OpenTarget<'a> {
     Inactive { history: Option<&'a str> },
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum OpenPrior {
     Present(Stamp),
     Absent(Harness, Absence),

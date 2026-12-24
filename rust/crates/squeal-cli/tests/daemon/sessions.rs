@@ -11,6 +11,18 @@ impl Repo {
         event: &str,
         env: &[(&str, &str)],
     ) -> std::process::Output {
+        let child = self.hook_child(h, session, name, event, env);
+        child.wait_with_output().unwrap()
+    }
+
+    pub(super) fn hook_child(
+        &self,
+        h: &str,
+        session: &str,
+        name: &str,
+        event: &str,
+        env: &[(&str, &str)],
+    ) -> std::process::Child {
         use std::{io::Write, process::Stdio};
         let payload = if h == "antigravity" {
             squeal_json::object! {
@@ -47,7 +59,7 @@ impl Repo {
             .unwrap()
             .write_all(squeal_json::to_string(&payload).as_bytes())
             .unwrap();
-        child.wait_with_output().unwrap()
+        child
     }
 }
 
