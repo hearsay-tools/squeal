@@ -59,7 +59,10 @@ impl Step<'_> {
             };
             return plain(ctx, self.answer(text, None));
         }
-        self.collect(ctx, None, false)
+        let start = matches!(p.event, Event::Start { .. } | Event::SubagentStart { .. });
+        let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
+        let short = start && !leaves_time(ctx.deadline, now()?, c.registered_at());
+        self.collect(ctx, None, short)
     }
 
     /// `saved` tells the record as history, without the read that confirms it.
@@ -220,6 +223,15 @@ impl Step<'_> {
             _ => text.map_or(Answer::Silent, Answer::Context),
         }
     }
+}
+
+/// Whether a start has the time to confirm what its own registration, just
+/// stored, has recorded. That reads the same rows again, and takes up to twice
+/// as long beside an engine that works. A hook that ends in it tells nothing
+/// (032-604); the record is told as history then.
+fn leaves_time(end: Instant, at: i64, registered: i64) -> bool {
+    let took = Duration::from_millis(at.saturating_sub(registered).max(0) as u64);
+    end.saturating_duration_since(Instant::now()) >= took.saturating_mul(2)
 }
 
 fn response(
