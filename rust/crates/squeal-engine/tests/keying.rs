@@ -131,6 +131,8 @@ mod accept;
 mod contracts;
 #[path = "keying/globs.rs"]
 mod globs;
+#[path = "keying/graphs.rs"]
+mod graphs;
 #[path = "keying/impact.rs"]
 mod impact;
 #[path = "keying/inventory.rs"]
