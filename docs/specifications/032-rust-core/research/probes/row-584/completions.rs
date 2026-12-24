@@ -18,6 +18,12 @@ fn runner_settings(s: &mut crate::socket::Settings) {
     fs::create_dir(s.root.join("node_modules")).unwrap();
 }
 
+// Seeding the large store takes longer on the pre-optimization bases.
+// This does not change BUDGET, the 1.8 s limit of every measured hook.
+fn wait(done: impl FnMut() -> bool) {
+    crate::poll::until(Instant::now() + Duration::from_secs(120), 20, done);
+}
+
 fn remote_pair() -> Pair {
     let mut f = Fixture::new();
     runner_settings(&mut f.settings);
