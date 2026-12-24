@@ -5259,6 +5259,8 @@ Before and after every run the daemon asks the runner again for the walks that c
 
 A second part is in the stable too: Vitest 4 walks the whole import tree once for each test file to say which tests an edit reaches, 8 to 10 s there. A prototype in `related.ts` needs 0.2 s with the same answer for four edits. Not started: the rule is to leave TypeScript alone for now; the human is asked.
 
+Second part, beta.35 candidate `7fbbeced24` (author's `7176f08251`, @6524.25): the packed import graph of a test with a glob was packed again at every save, and the remote settings were read twice for each queued file. In the daemon's own timers, five warm edits each with 2,471 test files: packing 1,927 to 19 ms and routing 826 to 10 ms per edit. End to end the median result came 0.5 s (unit) and 1.2 s (web) sooner; one of three rounds showed no gain.
+
 Done when: an edit and a run ask only for walks that the edit can have changed, also with globs, ignored files and new folders.
 
 What is left of the daemon's own time in a warm edit, one profile on beta.31: 2.3 s before the run and 2.9 s after it, on one thread. Agreed: keep the packed import graph of a walk with a glob, and read the policy once per planning step (one change); do not key a second time when nothing moved (its own change). Not planned yet: key only what changed, write only changed rows, save each file's result when that file ends and not when the run ends.
