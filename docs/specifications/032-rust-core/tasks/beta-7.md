@@ -5287,6 +5287,8 @@ Also: `test_news::parity::witnesses::only_dirty_witnesses_are_rechecked_until_li
 
 The helper behind that second test (`register` in `tests/daemon/restart.rs`, 21 callers) also failed `a_first_scan_runs_misses_when_the_policy_asks` on arm64 in beta.36's CI. It now asks again when the hook ran out of time and said nothing (`956b00d239`, for the next candidate). With a first answer that is always dropped 53 of 56 tests pass; the three in `restart/notice.rs` need the first start itself and can still fail on a slow runner.
 
+`test/cli/install-sh-removed-worktree.test.ts` (TypeScript) is flaky: the daemon's `logs` folder sometimes appears between its two reads of the store's file list (first seen 2026-12-23).
+
 `hold_exec::admission::daemon_starts_held_and_prunes_a_dead_wrapper_only_once_its_child_exits` failed once on x64 in beta.36's second CI run (`fixture.rs:20`, a wait of 12 s); 12 of 12 passes on this host.
 
 TypeScript, once each in beta.33's two CI runs, on code that differs from beta.32 only in version numbers: `pi-silence.test.ts:91` and `spec-026-slice2-wait.test.ts:77` ("waiting for a lease" was not in the answer yet). The same in beta.35's two CI runs, again on version-only changes: `spec-026-slice2-wait.test.ts` (the same answer) and `serve-before-lookup.test.ts:243` ("the apply turn not met in 60000 ms"; the start had given up on its listing after 10 s). Beta.36 and beta.37 passed both.
@@ -5530,7 +5532,7 @@ Measured on beta.42 with real Vitest (@6524.26): a test that writes new content 
 
 Done when: the limit counts per test file as long as only the run itself changes the inputs, an edit from outside starts the count again, and status names the file and the reason.
 
-Built by @6524.26 as `bd8ed10cab`: refused runs in a row count per test file, over the keys. The count ends after 3 when the run itself reports the write or git ignores the file, after 10 when nothing proves whose change it was. With a real daemon: 5 runs, then status names the file and `squeal retry`. Not covered: two tests that each write a file the other reads. The TypeScript stable has the same loop when a child process writes the file (136 runs in 25 s, `src/core/scheduler/ledger.ts:706`); not changed there.
+Built by @6524.26 as `915b2da4c0`: refused runs in a row count per test file, over the keys. The count ends after 3 when the run itself reports the write or git ignores the file, after 10 when nothing proves whose change it was. With a real daemon: 5 runs, then status names the file and `squeal retry`. Not covered: two tests that each write a file the other reads. The TypeScript stable has the same loop when a child process writes the file (136 runs in 25 s, `src/core/scheduler/ledger.ts:706`); not changed there.
 
 ## 583. No result at all when a setting leaves out a test file
 
