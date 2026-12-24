@@ -21,9 +21,11 @@ writeFileSync(LOADED, "");
 for (const until = Date.now() + 60000; !existsSync(GO) && Date.now() < until; )
   await new Promise((r) => setTimeout(r, 20));
 "#;
-// The native stub. Its Codex stop-slow holds, as a slow native hook does.
+// The native stub. Its Codex stop-slow holds, as a slow native hook does. It
+// ends by itself after a minute or without its HOME: its parent can go first.
 const NATIVE: &str = r#"if [ "$3" = stop-slow ] && [ -n "${GO-}" ]; then
-  : > "$LOADED"; while [ ! -e "$GO" ]; do sleep 0.02; done
+  : > "$LOADED"; i=0
+  while [ ! -e "$GO" ] && [ -d "$HOME" ] && [ $i -lt 3000 ]; do sleep 0.02; i=$((i+1)); done
 fi
 echo native "$@""#;
 
