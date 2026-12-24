@@ -42,6 +42,8 @@ pub(super) struct Scan {
     pub closures: Vec<Closure>,
     pub incomplete: HashMap<TestFileRef, String>,
     moved: bool,
+    /// A native runner was asked again after the keys were made from this.
+    pub asked_again: bool,
 }
 #[derive(Default)]
 enum Call {
@@ -368,5 +370,10 @@ impl WorktreeEngine {
     /// only: resets on discard or release, not evidence of a complete inventory.
     pub fn discovered_closures(&self) -> usize {
         self.scan.closures.len()
+    }
+
+    /// How often this engine keyed its whole inventory. Diagnostic only.
+    pub fn key_steps(&self) -> u64 {
+        self.keying.steps
     }
 }

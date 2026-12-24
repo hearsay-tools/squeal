@@ -52,6 +52,8 @@ pub struct Keying {
     observed: Observed,
     names: names::Names,
     selection: policy::Selection,
+    /// How often this made an index. Diagnostic only.
+    pub(crate) steps: u64,
 }
 
 fn invalid(reason: impl Into<String>) -> io::Error {
@@ -213,6 +215,7 @@ impl Keying {
             return Ok(None);
         }
         self.waiting = None;
+        self.steps += 1;
         for &id in &extras {
             if ledger.hash(id) == Content::Unknown {
                 return Err(invalid(format!("no observation of {}", path(ledger, id)?)));
