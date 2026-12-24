@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
+import { leftIn } from "./removed-worktree-fixture.js";
 
 const script = resolve("install.sh");
 const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
@@ -33,11 +34,14 @@ if (LOADED) writeFileSync(LOADED, String(process.pid));
 for (const until = Date.now() + 60000; GO && !existsSync(GO) && Date.now() < until; )
   await new Promise((r) => setTimeout(r, 20));
 `;
-// The native stub. Its Codex stop-slow holds, as a slow native hook does.
+// The native stub. Its Codex stop-slow holds, as a slow native hook does. A
+// shell that holds ends by itself after a minute or without its HOME: its
+// parent can go first, and then nothing else ends it.
 const NATIVE = `#!/bin/sh
 [ "$1" = --version ] && echo ${VERSION} && exit
 if [ "$3" = stop-slow ] && [ -n "\${GO-}" ]; then
-  : > "$LOADED"; while [ ! -e "$GO" ]; do sleep 0.02; done
+  : > "$LOADED"; i=0
+  while [ ! -e "$GO" ] && [ -d "$HOME" ] && [ $i -lt 3000 ]; do sleep 0.02; i=$((i+1)); done
 fi
 echo "$@"
 `;
@@ -54,7 +58,11 @@ PATH=/usr/bin:/bin exec ps "$@"
 
 function fixture() {
   const home = realpathSync(mkdtempSync("/tmp/sq-446-"));
-  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  onTestFinished(async () => {
+    const left = await leftIn(home);
+    rmSync(home, { recursive: true, force: true });
+    expect(left, "processes that outlived their test").toEqual([]);
+  }, 60000);
   const tools = join(home, "tools");
   const env: NodeJS.ProcessEnv = {
     HOME: home,
@@ -250,7 +258,10 @@ it("refuses a writer arriving after the early check and restores the stable inst
   // Its argv names no stable path until it starts, as a fork of a hook would.
   const arriving = spawn(
     "sh",
-    ["-c", 'until [ -e "$ARRIVE" ]; do sleep 0.02; done; exec node "$ENTRY" daemon "$HOME"'],
+    [
+      "-c",
+      'i=0; until [ -e "$ARRIVE" ]; do [ -d "$HOME" ] && [ $i -lt 3000 ] || exit; sleep 0.02; i=$((i+1)); done; exec node "$ENTRY" daemon "$HOME"',
+    ],
     {
       env: {
         ...f.env,
