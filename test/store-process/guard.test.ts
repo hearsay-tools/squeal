@@ -106,6 +106,7 @@ describe("the batch mark", () => {
     }
     expect(writes.length).toBeGreaterThan(0);
     expect(writes[0]?.database).toBe("code.sqlite");
-    expect(writes[0]?.ms).toBeGreaterThan(250);
+    // The log rounds: a write of 250.3 ms says 250.
+    expect(writes[0]?.ms).toBeGreaterThanOrEqual(250);
   });
 });
