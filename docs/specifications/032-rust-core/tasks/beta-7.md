@@ -5781,6 +5781,16 @@ The rule was narrowed on the same day, before any code. Names in any folder ask 
 
 The stable has a fault here that Rust does not have: when a joining worktree has a new file that takes over an import (`value.js` beside `value.ts`, or the first of two alias places), the stable takes the sibling's old pass and calls it current, while the test fails. Two cases, one run each, 0.1.812. It ends with the change to Rust; a script that shows it is kept with the task.
 
+Built (@6524.34, 2026-12-24, `5ae0428f1c`, about 440 product lines). Seconds until a joining worktree has all results, before / with this row / stable:
+
+| | 500 files | 2,500 files (two rounds) |
+| --- | --- | --- |
+| nothing new | 2.7 / 0.9 / 1.2 | 12.6, 12.1 / 2.8, 2.9 / 2.3, 2.5 |
+| ordinary new file | 2.8 / 0.8 / 1.2 | 13.9, 10.4 / 2.4, 2.8 / 2.4, 2.3 |
+| new file that repeats a name | 2.8 / 3.1 / 1.4 | 13.2, 12.7 / 14.1, 17.1 / 2.2, 2.3 |
+
+Replayed on main's history, 32 of 80 joins one hour apart ask for more than a third of the unchanged tests. Open before the review: a tsconfig base whose path has no `config` in it, and a plugin with its own import rules, can give an old result until the lists are confirmed after 120 s of quiet.
+
 ## 599. A working session is taken for an idle one
 
 The cause of the test `contender_cannot_follow_a_prompt_or_reopened_generation` that fails now and then (15 of 290 alone on beta.58), found by @6524.26, 2026-12-24, with a trace of 100 runs: 14 failed, and exactly 14 took this path. The session is idle and its waiter is parked. Its first tool hook reads the results and has nothing to tell; the engine publishes between that read and the hook's write; the write is refused, rightly for the results, but the same write also says that the agent works again. So the session stays idle for Squeal until the next tool hook that meets no publication. Older than row 551.
