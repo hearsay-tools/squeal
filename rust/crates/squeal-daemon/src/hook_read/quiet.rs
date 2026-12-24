@@ -15,6 +15,8 @@ pub(crate) struct Quiet {
     pub revision: i64,
     /// Whether an edit of before `revision` can still be one that no test reads.
     pub unlisted: bool,
+    /// The next Stop would have to decode every result.
+    pub cold: bool,
 }
 
 impl Request<'_> {
@@ -55,9 +57,10 @@ impl Request<'_> {
             let owed = pin.read(tx, crate::consumers::Slot::RegistrationOwed)?;
             bundle.patches.push(owed.guard());
             let since = stop_facts::code_seen_up_to(tx, pin.key())?;
-            Ok(Some((quiet, bundle.heard(tx, false)?, since)))
+            let cold = test_news::cache::cold(tx, pin);
+            Ok(Some((quiet, bundle.heard(tx, false)?, since, cold)))
         })?;
-        let Some((quiet, mut bundle, since)) = found else {
+        let Some((quiet, mut bundle, since, cold)) = found else {
             return Ok(None);
         };
         if quiet.uncovered.iter().any(|p| env.root().join(p).exists()) {
@@ -89,6 +92,7 @@ impl Request<'_> {
             pi: (self.harness == Harness::Pi).then_some(PiRegistration::Cleared),
             revision: quiet.revision,
             unlisted: quiet.refining,
+            cold,
         }))
     }
 }

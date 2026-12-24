@@ -10,16 +10,18 @@ use super::{
 use squeal_store::repos::TestFileRef;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
 
 /// An agent that reads for minutes calls no tool. After this its next hook
 /// reads the whole worktree once.
 const UNREAD: Duration = Duration::from_secs(300);
+/// No tool hook and no Stop lives longer, so none waits longer for a decode.
+const WAIT: Duration = Duration::from_millis(1800);
 
 #[derive(Default)]
-pub(crate) struct Images(Mutex<HashMap<Arc<str>, Line>>);
+pub(crate) struct Images(Mutex<HashMap<Arc<str>, Line>>, Condvar);
 
 /// What is known of one worktree. A worktree without a line has had no commit.
 #[derive(Default)]
@@ -31,6 +33,21 @@ struct Line {
     touched: HashMap<TestFileRef, u64>,
     /// The inventories that gave every row a new revision.
     revisions: Vec<(u64, i64)>,
+    /// The commit that `decode` reads now. A commit that ends the line ends
+    /// the use of it too.
+    decoding: Option<u64>,
+}
+
+/// From `begin` to the end of a decode, also of one that failed.
+pub(super) struct Decoding<'a>(&'a Images, &'a str, u64);
+impl Drop for Decoding<'_> {
+    fn drop(&mut self) {
+        let mut lines = self.0.0.lock().unwrap();
+        if let Some(line) = lines.get_mut(self.1).filter(|l| l.decoding == Some(self.2)) {
+            line.decoding = None;
+        }
+        self.0.1.notify_all();
+    }
 }
 
 struct Image {
@@ -51,10 +68,34 @@ impl Line {
 }
 
 impl Images {
+    /// None beside another, or where a commit has made it worthless.
+    pub fn begin<'a>(&'a self, wt: &'a str, commit: u64) -> Option<Decoding<'a>> {
+        let mut lines = self.0.lock().unwrap();
+        let line = lines.entry(wt.into()).or_default();
+        if line.decoding.is_some() || commit < line.since {
+            return None;
+        }
+        line.decoding = Some(commit);
+        Some(Decoding(self, wt, commit))
+    }
+
+    /// Whether a decode has work and none runs. `more`: also with an image.
+    pub fn missing(&self, wt: &str, more: bool) -> bool {
+        let lines = self.0.lock().unwrap();
+        let none = |l: &Line| l.decoding.is_none() && (more || l.image.is_none());
+        lines.get(wt).is_none_or(none)
+    }
+
     /// The image as of `commit`. A file that a later commit touched too is
     /// read again as well: its rows are read from the snapshot either way.
+    /// Waits for a decode that it can use: that ends sooner than its own.
     pub fn seed(&self, wt: &str, commit: u64) -> Option<Seed> {
-        let mut lines = self.0.lock().unwrap();
+        let coming = |lines: &mut HashMap<_, Line>| {
+            let at = lines.get(wt).and_then(|line| line.decoding);
+            at.is_some_and(|at| at <= commit)
+        };
+        let lines = self.0.lock().unwrap();
+        let (mut lines, _) = self.1.wait_timeout_while(lines, WAIT, coming).unwrap();
         let line = lines.get_mut(wt)?;
         let image = line.image.as_mut().filter(|i| i.commit <= commit)?;
         image.read = Instant::now();
@@ -138,6 +179,7 @@ impl Images {
             .entry(wt.clone())
             .or_default()
             .end(commit);
+        self.1.notify_all();
     }
 
     pub fn warm(&self) -> bool {
@@ -205,5 +247,45 @@ fn an_image_that_does_not_fit_twice_in_a_row_is_dropped() {
     for (fits, kept) in [(false, true), (true, true), (false, true), (false, false)] {
         images.fitted("w", fits);
         assert_eq!(images.seed("w", 1).is_some(), kept);
+    }
+}
+
+#[test]
+fn a_read_takes_the_decode_that_runs_and_not_a_worthless_one() {
+    let (_tmp, _s, _writers, mut db, pin, _) = super::parity::fixture();
+    let base = Arc::new(Base::sized(&db.transaction().unwrap(), &pin, 1).unwrap());
+    // Kept, ended by a commit of the same files, failed, and a panic.
+    for case in 0..4 {
+        let images = Images::default();
+        let decoding = images.begin("w", 5).unwrap();
+        assert!(images.begin("w", 6).is_none(), "one at a time");
+        assert!(images.seed("w", 4).is_none(), "of an older snapshot");
+        std::thread::scope(|scope| {
+            let read = scope.spawn(|| images.seed("w", 7).is_some());
+            let end = Instant::now() + Duration::from_millis(50);
+            while Instant::now() < end {
+                assert!(!read.is_finished(), "it did not wait");
+                std::thread::yield_now();
+            }
+            match case {
+                0 => images.keep("w", 5, &base),
+                1 => images.end(&"w".into(), 6),
+                _ => {}
+            }
+            if case == 1 {
+                assert!(!read.join().unwrap(), "it goes on at once");
+                images.keep("w", 5, &base);
+                assert!(images.missing("w", false));
+                drop(decoding);
+            } else {
+                let end = scope.spawn(move || {
+                    let _decoding = decoding;
+                    assert!(case != 3, "on purpose");
+                });
+                assert_eq!(end.join().is_err(), case == 3);
+                assert_eq!(read.join().unwrap(), case == 0);
+            }
+        });
+        assert_eq!(images.missing("w", false), case != 0);
     }
 }

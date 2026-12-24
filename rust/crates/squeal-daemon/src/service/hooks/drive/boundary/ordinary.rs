@@ -275,6 +275,9 @@ fn quiet<'a>(
     let current = c.clone();
     let check = move |tx: &rusqlite::Transaction<'_>| current.current(tx);
     let settled = lease.ordinary().silent(ctx, quiet.bundle, check, reply());
+    if quiet.cold && !quiet.unlisted {
+        crate::test_news::cache::decode_beside(ctx.scratch, &c);
+    }
     if matches!(settled, Err(Refusal::Conflict)) {
         ctx.recheck()?;
         return Ok(Asked::Nothing(reply()));
