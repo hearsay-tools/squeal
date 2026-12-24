@@ -5124,6 +5124,12 @@ message. On beta.20 it fails with the Cezar store at the first session start.
   before. In one phase 19 of 28 hooks were cut and a fix was told 139 s after its result (row 571); else 13 to 27 s, stable 11
   to 12. Fresh clone, all steps passed: first failures after 135.0, 110.1 and 100.2 s (stable 55.5 and 53.1), fixes after 21.9,
   15.6 and 21.6 s (stable 9.4 and 13.0).
+- beta.32, 2026-12-24 05:17Z, `b6b1629ae4`: row 556. Review [PASS](../reviews/row-556.md), Linux CI passed. Used store, calm
+  host: the fix in worktree A was never told in the 138 s that the check watched (row 571); the other alerts once, 13 to 27 s
+  after their results, stable 11. First failures after 258.8, 112.4 and 104.9 s (stable 56.4 and 88.6), fixes after 35.6, 17.4
+  and 19.2 s (stable 10.7 and 12.3), rollback and second upgrade passed; `test-task-env.test.ts` as before. Published because
+  every beta from 24 on is late in the same phase; named in the notes. Fresh clone, all steps passed: first failures after
+  145.8, 107.1 and 99.9 s (stable 52.7 and 53.3), fixes after 22.2, 14.1 and 21.6 s (stable 9.0 and 12.7).
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
