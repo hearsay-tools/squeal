@@ -5317,6 +5317,8 @@ Beta.38 and beta.39, 2026-12-24, once each: `fixture::start::expired_after_prepa
 
 Repeated alone by @6524.26, 2026-12-24: `results::cutover::real_typescript_store` fails 1 of 3 on Node 22 at its 15 s deadline, on row 585 and on plain beta.47 alike.
 
+Beta.52's first build, 2026-12-24, once each: `handover.test.ts:66` (setup hook over 10 s, second time) and `serve-before-lookup.test.ts:183` (the dormant listing's 10 s, fifth time in ten candidates).
+
 `install-sh-removed-worktree.test.ts` (or its `unpruned` twin) leaves native daemons behind when a debug build is there: 32 on one host in 30 minutes, 3 to 4 inotify instances each, until new watchers failed with EMFILE. @6524.25 repairs the test and measures whether a daemon ends when its clone is deleted.
 
 Done when: each named test waits for its event and passes 100 times beside other work.
