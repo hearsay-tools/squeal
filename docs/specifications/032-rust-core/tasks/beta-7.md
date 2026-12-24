@@ -5793,7 +5793,7 @@ Cause (@6524.26, 2026-12-24, `5500db21b0`, one sandbox with 4 processors, 23 edi
 1. Every edit keys all test files again (105 ms with 500 files, 390 with 2,000), and the check after a run does it once more (230 ms). The kept keys are found; the time goes into working out each file's installed packages again and into hashing every module and test file twice.
 2. A question (`status --wait`) that comes during a run starts the listing over: 0.6 to 0.9 s with 2,000 files, 7 of 23 edits there, 17 of 23 with 500.
 3. `status --wait` looks once a second on both sides, so a result is seen about 1 s after it is saved. No part of the gap.
-4. By reading, not proven: the hook write that begins a turn makes a revision write all rows twice (23 of 23 edits with 500 files). Goes to row 577's worker after 577.
+4. A revision writes all rows twice (23 of 23 edits with 500 files). Traced since: row 606.
 
 Decided, coordinator, 2026-12-24: A, keep the package answer per set of imports and a file's hash while its ledger record stands (keys stay byte for byte the same); B, a question during a run compares instead of starting over. In a trial of both, one leg: benign edits 2.22 s, saved result 1.10 s (stable 1.02), 25-file edits 7.8 s. Not measured apart. C, a cheaper look while `status --wait` waits (about 0.3 s, estimated), stays open for later.
 
@@ -5840,3 +5840,11 @@ Repair: `stop` asks again for the same registration while it is busy, and report
 Found by @6524.27 in row 577's measurement (24 Dec, `81b555291e`, a sandbox, the Cezar clone with about 2,500 test files and two worktrees). A tool hook 35 s after the daemon's start had its answer after 53 ms. Its own small write (session seen) then waited behind one 2.2 s write: the first full listing of the other worktree after a start. The hook was cut at 1.8 s. It had nothing to tell, so nothing was lost. The code before row 577 queues behind the same write.
 
 After row 577 this is one of the few cases left in which a tool call waits. Look at writing the first listing in parts, or at hooks that do not wait for the "session seen" write. Rows 600 and 594 change how listings are written; look at their result first.
+
+## 606. A hook that reads beside a starting run counts as a damaged store
+
+Traced by @6524.26 in row 600 (2026-12-24, `5500db21b0`, 500 test files; the code is the same in beta.66). About 70 to 120 ms after an edit is saved the hook reads the store, while the daemon has just claimed the files for the run. The engine's facts and the rows then differ, and `context/proof.rs:48` answers `InvalidQuery`. `writer/transaction.rs:469` takes any failed read for a damaged store and forgets that the rows were checked, because `hook_read::published` knows the error `Moved` only. Two costs at each edit: the next revision withdraws and writes all rows (11,958 with 500 files), and the daemon refuses that hook after 240 to 406 ms, so it takes its slower way and asks again. After one second without a write the writer forgets the check as well (`transaction.rs:170`).
+
+Repair: the difference is a moved engine, not a damaged store, and must be told apart from one. Which of the five compared things differed is still to be shown.
+
+Done when: a hook beside a starting run is neither refused for this reason nor makes the next revision write all rows, a really damaged store is still noticed, and the hook's time after an edit is measured before and after.
