@@ -5111,6 +5111,13 @@ message. On beta.20 it fails with the Cezar store at the first session start.
   109.6 and 170.1 s, fixes after 39.1, 21.2 and 29.5 s (stable 10.8 and 24.5), rollback and second upgrade passed. Known
   findings: one alert told twice (row 569), `test-task-env.test.ts` without a saved result (row 570). Fresh clone: fixes
   after 22.3, 18.6 and 21.1 s (stable 10.1 and 13.3).
+- beta.30, 2026-12-24 03:27Z, `e199d0da94`: row 551. Review [PASS](../reviews/row-551.md). Linux CI passed after one arm64
+  test was run again. Used store: first failures after 299.1, 119.2 and 105.8 s, fixes after 41.7, 21.9 and 24.5 s (stable
+  11.2 and 13.3), rollback and second upgrade passed; `test-task-env.test.ts` as before. While local test runs kept the host
+  busy and two remote runs were open, 16 of 20 hooks were cut at 1.8 s and a fix was told 82 s after its result (beta.29: 30);
+  on a calm host 14 to 33 s. Fresh clone, host load 30 to 44 from another project: fixes after 35.7 and 25.3 s (stable
+  25.5 and 21.8); the last step, a session start after the second upgrade, was cut at 1.812 s and said nothing (known, in the
+  notes since beta.16); cleanup proven at the second try.
 
 **Install command corrected, 2026-12-23 08:56Z (found by @7127).** The notes of beta.7 to beta.20 said that
 Codex and Antigravity stay on stable, but their command had no tool flag, and then `install.sh` switches every
@@ -5261,7 +5268,7 @@ A second part is in the stable too: Vitest 4 walks the whole import tree once fo
 
 Second part, beta.35 candidate `7fbbeced24` (author's `7176f08251`, @6524.25): the packed import graph of a test with a glob was packed again at every save, and the remote settings were read twice for each queued file. In the daemon's own timers, five warm edits each with 2,471 test files: packing 1,927 to 19 ms and routing 826 to 10 ms per edit. End to end the median result came 0.5 s (unit) and 1.2 s (web) sooner; one of three rounds showed no gain.
 
-Third part, beta.36 candidate `b7ede971cd` (author's `2b00794962`): after a run whose tests had to be keyed again, all keys were made a second time to see that nothing had moved. Now only what a key step reads beside the ledger is compared (`keying/index/stands.rs`). Seven warm edits per arm: completing runs took 1,126 ms per edit instead of 4,459; the edited web test had its result after 13.0 s instead of 14.8, a unit test after 10.3 instead of 10.5 (no clear gain); all work was done after 22.5 and 18.5 s instead of 25.7 and 21.1. A new disk read in the key step needs its comparison there.
+Third part, beta.36 candidate `693b1cbce6` (author's `2b00794962`): after a run whose tests had to be keyed again, all keys were made a second time to see that nothing had moved. Now only what a key step reads beside the ledger is compared (`keying/index/stands.rs`). Seven warm edits per arm: completing runs took 1,126 ms per edit instead of 4,459; the edited web test had its result after 13.0 s instead of 14.8, a unit test after 10.3 instead of 10.5 (no clear gain); all work was done after 22.5 and 18.5 s instead of 25.7 and 21.1. A new disk read in the key step needs its comparison there. The first review session (@6524.23, on `b7ede971cd`) was ended by its provider before the report; its last probe showed that `.git` was read once for the comparison and again for each key. `693b1cbce6` reads it once. Round 1 of the review then failed that commit: the files that declared `inputs` select come from a fresh git listing, and a new one that appeared just before the comparison was not seen, so a pass could be saved without it. `0e7a43507c` keeps the listing of the key step and compares it with a new one (about 10 ms); any new or gone name means a full key step.
 
 Done when: an edit and a run ask only for walks that the edit can have changed, also with globs, ignored files and new folders.
 
@@ -5271,9 +5278,11 @@ What is left of the daemon's own time in a warm edit, one profile on beta.31: 2.
 
 After an upgrade, in a new worktree or after a restart the first edit has its result after 110 to 330 s, stable 53 to 92 s. The daemon asks its runners one after another and walks all files again; the stable asks all at once and keys files from the walks any worktree of the clone stored. In one check the stable listed 2,471 files within 14 s of getting the remote machine, the beta needed about 105 s.
 
-Main cause, found on 2026-12-24: after the first listing the engine looks for the first time at the folders its keys need. If one of them belongs to a glob, it starts the runners again and asks for every walk a second time (52 to 96 s in a sandbox). Agreed order, each its own beta: (0) do not list twice; (3) run the edited file first when a start finds many changed files; (1) ask all runners at once; (2) reuse stored walks. (1) and (2) need a new decision.
+Main cause, found on 2026-12-24: after the first listing the engine looks for the first time at the folders its keys need. If one of them belongs to a glob, it starts the runners again and asks for every walk a second time (52 to 96 s in a sandbox). Agreed order, each its own beta: (0) do not list twice; (3) run the edited file first when a start finds many changed files; (1) ask all runners at once; (2) reuse stored walks. (1) is undecided.
 
 Part 0 in a sandbox with 2,471 test files and a used store, three paired starts: the first run began 49, 105 and 76 s earlier, with the same saved results.
+
+Part 2, measured before any code (@6524.25; three paired starts on the beta.35 bundle, recorded walks answered for): the result of an edit about 12 s after the start came after 26, 18 and 17 s instead of 42, 52 and 56 s. The walks of 2,471 test files take 0.84 MB per worktree, in a file beside the store, since every beta refuses a store with an unknown table. A stored walk may only be used if every module in it is unchanged and no name was added or removed. Rust cannot see which imports have more than one possible target, so the proof looks at the names of ignored files and at changed files that no walk names. It is built only if such changes are rare enough in practice. Not covered: a plugin that decides by something outside the project; `squeal stop` removes the file.
 
 Done when: the first edit takes no longer than with the stable on the same store.
 
