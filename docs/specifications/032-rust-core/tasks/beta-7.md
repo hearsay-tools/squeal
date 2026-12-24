@@ -5861,3 +5861,11 @@ Repair: for each file whose pass is held back, in one snapshot: key present, res
 What it cannot see until the engine reads it: a new file that changes how an import resolves or that a glob takes in, a changed install, Node version or environment. The stable's behaviour in these cases is the measure: not weaker than it.
 
 Done when: a saved fix is told by the next tool hook while the engine is held, an unread edit of any input keeps it silent, the fix is told once, and the used-store check tells every fix.
+
+## 608. A Stop waiter can end silently beside another Stop
+
+Under suspicion, not proven. `history::waiting::private_during_record` failed three times in CI (beta.35, an older candidate, beta.65). @6524.37 looped it on 2026-12-24 (`7dab5780cd`, one sandbox, 16 at once on 8 processors): 2 of 74 runs failed, at `waiting.rs:215` with epoch 2 in place of 3 and no hold. The slow Stop hook had written its record, a fast Stop came, and the slow hook ended with exit code 0, no error text and without holding the Stop. The path is the native hook without an engine.
+
+If that is the product, a session that ends its turn is left without a waiter and is not woken for a failure that comes later; the next prompt or tool call still tells it.
+
+Done when: the cause is shown with the hook's output and the refusal it met, the case is repaired or shown to be the test's, and the loop passes 300 times.
