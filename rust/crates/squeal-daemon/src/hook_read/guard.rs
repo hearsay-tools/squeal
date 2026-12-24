@@ -4,6 +4,13 @@ use rusqlite::{Result, Transaction};
 use squeal_store::repos::Registration;
 
 impl Plan<'_> {
+    /// A walk read for a tool's news stays true while this worktree's key
+    /// holds. All other plans keep the whole mark: a start confirms the
+    /// inventory, a Stop acts on it.
+    pub(super) fn allows_foreign_walks(&self) -> bool {
+        matches!(self, Self::News(news) if news.event == Event::Tool)
+    }
+
     pub(super) fn allows_edit_launch(&self, delta: &delivery::Delta) -> bool {
         let Self::News(news) = self else { return false };
         // Tool delivery always guards Holds. Clearing the last told hold

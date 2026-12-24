@@ -140,6 +140,8 @@ mod history;
 
 mod first;
 
+mod walks;
+
 #[test]
 #[ignore = "requires paired Node executables"]
 fn large_walks_keep_news_and_guard_but_not_optional_coverage() {
