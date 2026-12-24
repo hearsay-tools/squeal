@@ -187,7 +187,16 @@ impl WorktreeEngine {
         {
             self.withdraw_producers();
         }
-        let mut check = pass?;
+        let mut check = match pass {
+            // Not confirmed, and the next look takes the hints. The runs go on.
+            Err(e) if self.looks_again(&e) => {
+                if moved {
+                    self.withdraw_producers();
+                }
+                return Ok(Some(false));
+            }
+            pass => pass?,
+        };
         check.environment_confirmed = !moved;
         if moved {
             self.invalidate_hosts();
