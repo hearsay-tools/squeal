@@ -5869,3 +5869,9 @@ Under suspicion, not proven. `history::waiting::private_during_record` failed th
 If that is the product, a session that ends its turn is left without a waiter and is not woken for a failure that comes later; the next prompt or tool call still tells it.
 
 Done when: the cause is shown with the hook's output and the refusal it met, the case is repaired or shown to be the test's, and the loop passes 300 times.
+
+## 609. Two ways to a wrong pass that every beta has
+
+Found by @6524.34 while building row 598 (2026-12-24), without that change: (1) a test that calls `import()` with a computed name, when a file of that name appears later; (2) a new `__mocks__` file for a package. In both the old pass stays although the test would now read the new file. Whether the stable has them too is open.
+
+Done when: for both, a red test on the current beta, the stable's behaviour written down, and either the result becomes old when the file appears or the limit is in the notes with the reason.
