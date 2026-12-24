@@ -5335,6 +5335,8 @@ Beta.54, 2026-12-24, once: `contender_cannot_follow_a_prompt_or_reopened_generat
 
 Also found on 2026-12-24: `update::live::both_switches_stop_renamed_node_writers_after_plugin_removal` waits at most 10 s for the TypeScript daemon's store socket (once in 36 runs on plain beta.53). `daemon_starts_held_and_prunes_a_dead_wrapper_only_once_its_child_exits` fails about half the time on Node 22, with and without row 589 (4 of 8 and 5 of 8); whether it is only the test's 12 s limit is being looked at (@6524.25).
 
+Beta.56's CI, 2026-12-24 (`c61abb5c20`): Node 22 (2/6) failed `serve-before-lookup.test.ts:183` ("dormant listing: none, the deadline of 10000 ms passed"), the cause repaired in `79d0c0512e`. The `hold` test is not a Node 22 matter: it fails 3 of 6 on Node 26 too, because the daemon ends at its start with "store.sqlite: database is locked" (@6524.25 looks for the holder and for what a user sees).
+
 Repeated alone by @6524.26, 2026-12-24: `results::cutover::real_typescript_store` fails 1 of 3 on Node 22 at its 15 s deadline, on row 585 and on plain beta.47 alike.
 
 Beta.52's first build, 2026-12-24, once each: `handover.test.ts:66` (setup hook over 10 s, second time) and `serve-before-lookup.test.ts:183` (the dormant listing's 10 s, fifth time in ten candidates).
