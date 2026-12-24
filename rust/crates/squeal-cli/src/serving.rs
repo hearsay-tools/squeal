@@ -102,17 +102,25 @@ pub(crate) fn opened<T>(
     until: Instant,
     mut open: impl FnMut() -> io::Result<T>,
 ) -> io::Result<T> {
-    let mut since = None;
+    let unserved = |e: io::Error, since: Instant| {
+        let waited = since.elapsed().as_secs();
+        io::Error::other(format!("{e}; none served it for {waited} s"))
+    };
+    let mut met: Option<(io::Error, Instant)> = None;
     loop {
         let e = match open() {
             Ok(done) => return Ok(done),
             Err(e) => e,
         };
         let Some(end) = e.get_ref().and_then(|e| e.downcast_ref::<Ended>()) else {
-            return Err(e);
+            // The deadline cut this look short, and says less than the end before it (032-615).
+            return Err(match met {
+                Some((end, since)) if e.kind() == io::ErrorKind::TimedOut => unserved(end, since),
+                _ => e,
+            });
         };
         let now = Instant::now();
-        let since = *since.get_or_insert(now);
+        let since = met.as_ref().map_or(now, |(_, since)| *since);
         let by = until.min(since + START);
         if end.ours {
             let by = by.min(now + SETTLE);
@@ -122,11 +130,9 @@ pub(crate) fn opened<T>(
             return Err(e);
         }
         if now + LOOK >= by {
-            let waited = since.elapsed().as_secs();
-            return Err(io::Error::other(format!(
-                "{e}; none served it for {waited} s"
-            )));
+            return Err(unserved(e, since));
         }
+        met = Some((e, since));
         thread::sleep(LOOK);
     }
 }
