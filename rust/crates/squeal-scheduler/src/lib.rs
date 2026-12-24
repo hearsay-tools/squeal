@@ -79,6 +79,8 @@ pub struct Work {
     /// Set by the scheduler until its key changes: it came back from the
     /// remote machine, which can refuse it again, so it runs here.
     pub here: bool,
+    /// Changed before the daemon started: a newer edit goes first.
+    pub older: bool,
 }
 
 impl Work {
@@ -104,6 +106,7 @@ impl Work {
             slot: None,
             alone: false,
             here: false,
+            older: false,
         }
     }
 

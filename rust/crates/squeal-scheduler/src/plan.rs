@@ -8,7 +8,7 @@ impl Entry {
         self.origin == Origin::Edit || self.batch.is_some()
     }
 
-    pub(super) fn order(&self) -> (Origin, u64, bool, Priority, u64, u64) {
+    pub(super) fn order(&self) -> (Origin, u64, bool, bool, Priority, u64, u64) {
         let catch_up = self.origin == Origin::CatchUp && !self.first();
         let edited = self.work.priority == Priority::Edited;
         let unknown = if edited && !catch_up { 0 } else { u64::MAX };
@@ -24,6 +24,7 @@ impl Entry {
                 self.origin
             },
             self.batch.unwrap_or(u64::MAX),
+            self.work.older && self.batch.is_none(),
             self.cut,
             priority,
             self.work.duration_ms.unwrap_or(unknown),
