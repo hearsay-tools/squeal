@@ -24,6 +24,7 @@ use squeal_keys::{
 };
 mod imports;
 mod memo;
+use memo::Graphs;
 pub(super) use memo::Memo;
 use std::{
     cell::Cell,

@@ -191,8 +191,14 @@ impl Runner {
             Route::Stack(r) => r.current().lane.clone(),
         }
     }
-    pub fn runs_remotely(&self, tier: RemoteTier, file: &Value) -> bool {
-        self.lane().is_some_and(|l| l.runs_remotely(tier, file))
+    pub fn runs_remotely(
+        &self,
+        tier: RemoteTier,
+        file: &Value,
+        policy: &std::cell::OnceCell<RemotePolicy>,
+    ) -> bool {
+        self.lane()
+            .is_some_and(|l| l.runs_remotely(tier, file, policy))
     }
     pub fn remote_grant(&self) -> Option<usize> {
         self.lane()?.remote_grant()
