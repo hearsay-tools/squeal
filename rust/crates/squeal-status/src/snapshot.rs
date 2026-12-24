@@ -15,7 +15,9 @@ use squeal_sections::lint::{LintInputs, lint_status_of};
 use squeal_sections::notes::notes;
 use squeal_sections::remote::{containers_of, remote_of};
 use squeal_sections::runtime::runtime_files;
-use squeal_states::{FingerprintRules, Inputs, Queue, StatesSections, states_sections};
+use squeal_states::{
+    FingerprintRules, Inputs, QUEUE_UNKNOWN, Queue, StatesSections, states_sections,
+};
 use squeal_store::layout::{StorePaths, worktree_id_for};
 use squeal_store::repos::{ShellSession, latest_revision, worktree};
 use squeal_store::{SCHEMA_VERSION, Snapshot, StoreError};
@@ -172,6 +174,9 @@ pub(super) fn snapshot(
     o.insert("worktreeRoot", at.as_str());
     for (key, value) in header.iter() {
         o.insert(key.clone(), value.clone());
+    }
+    if !queue_known {
+        o.insert(QUEUE_UNKNOWN, true);
     }
     for (key, value) in identity.fields() {
         o.insert(key, value);

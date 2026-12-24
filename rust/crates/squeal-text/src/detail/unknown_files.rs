@@ -4,7 +4,7 @@
 
 use squeal_json::{JsString, Value};
 
-use crate::decode::{Decoded, Fields, boolean, list, number, text, texts};
+use crate::decode::{Decoded, Fields, boolean, list, number, only_true, text, texts};
 use crate::js;
 use crate::js::num;
 use crate::views::TestFileRef;
@@ -39,6 +39,8 @@ impl UnknownTestFile {
 pub struct UnknownTestFiles {
     pub total: f64,
     pub files: Vec<UnknownTestFile>,
+    /// The daemon did not tell its queue, which may hold some of them.
+    pub queue_unknown: bool,
 }
 
 impl UnknownTestFiles {
@@ -47,6 +49,7 @@ impl UnknownTestFiles {
         Ok(UnknownTestFiles {
             total: f.req("total", number)?,
             files: f.req("files", |v, w| list(v, w, UnknownTestFile::decode))?,
+            queue_unknown: f.opt("queueUnknown", only_true)?.is_some(),
         })
     }
 }
@@ -57,9 +60,14 @@ pub fn unknown_files_lines(listed: Option<&UnknownTestFiles>) -> Vec<JsString> {
         return Vec::new();
     };
     let more = listed.total - listed.files.len() as f64;
+    let queued = if listed.queue_unknown {
+        "some may already be queued"
+    } else {
+        "none queued"
+    };
     let mut out: Vec<JsString> = vec![
         format!(
-            "Test files without a result: {} (nothing current at their inputs, none queued)",
+            "Test files without a result: {} (nothing current at their inputs, {queued})",
             num(listed.total)
         )
         .into(),

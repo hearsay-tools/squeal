@@ -1,11 +1,15 @@
 //! What a running daemon has queued is in its memory: the store learns it when
 //! the daemon stops. Status must tell it all the same (032-575).
-use super::{Repo, readers::readers_with};
+use super::{Repo, readers::readers_with, relay::Relay};
 use squeal_json::{Value, object, to_string};
 use std::{
     fs,
     io::Write,
     process::Stdio,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -120,6 +124,97 @@ fn a_group_that_waits_for_a_request_keeps_no_wait_open() {
     let v = r.status(&["--wait=20000"], 0);
     assert_eq!(v["wait"]["outcome"], "quiet", "{v}");
     assert_eq!(suite(&v)["pending"], Value::Int(1), "{v}");
+    let text = r.run(&["status", "--wait=20000"], 0);
+    assert!(!text.contains("nothing pending"), "{text}");
+    assert!(text.contains("nothing more runs by itself"), "{text}");
+    assert!(text.contains("1 test file waits for a request"), "{text}");
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_queue_the_daemon_does_not_tell_keeps_the_wait_open() {
+    let r = Repo::new();
+    ready(&r, 8);
+    edit(&r);
+    // As for a queue too large to send.
+    let relay = Relay::telling(
+        &r,
+        |_| false,
+        |cut| {
+            cut.insert("queue", Value::Null);
+        },
+    );
+    let run = |args: &[&str]| {
+        let mut cmd = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+        let out = cmd.env("XDG_RUNTIME_DIR", relay.runtime()).args(args);
+        String::from_utf8(out.output().unwrap().stdout).unwrap()
+    };
+    let v = squeal_json::parse(&run(&["status", "--json", "--wait=1500"])).unwrap();
+    let text = run(&["status", "--full", "--wait=1500"]);
+    relay.drain();
+    let calls = relay.timeline();
+    assert_eq!(v["wait"]["outcome"], "timeout", "{v}\n{calls}");
+    assert_eq!(v["queueUnknown"], Value::Bool(true), "{v}\n{calls}");
+    assert!(
+        text.contains("so a run may still be queued"),
+        "{text}\n{calls}"
+    );
+    assert!(!text.contains("none queued"), "{text}");
+    assert!(!text.contains("not queued"), "{text}");
+}
+
+/// The answer names a file as running, and its timeout is stored while the answer travels.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_result_stored_after_the_answer_wins() {
+    let r = Repo::new();
+    let config = r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"coverage":{"enabled":false},"runner":{"timeoutMs":3000}}"#;
+    fs::write(r.root.join("squeal.config.json"), config).unwrap();
+    r.run(&["warmup"], 0);
+    let store = r.root.join(".git/squeal/store.sqlite");
+    let timed_out = move || {
+        let db = rusqlite::Connection::open(&store).unwrap();
+        let sql = "SELECT count(*) FROM known_states WHERE validity='unknown'";
+        db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap() > 0
+    };
+    let hang = "import test from 'node:test';test('hang',()=>new Promise(r=>setTimeout(r,20000)));";
+    fs::write(r.root.join("x.test.mjs"), hang).unwrap();
+    let late = Arc::new(AtomicBool::new(false));
+    let seen = late.clone();
+    // Hold each answer that names a running file, inside the command's budget of 750 ms, until
+    // the timeout is stored.
+    let relay = Relay::telling(
+        &r,
+        |_| false,
+        move |cut| {
+            let running = |q: &Value| q["running"].as_array().is_some_and(|r| !r.is_empty());
+            let by = Instant::now() + Duration::from_millis(500);
+            while cut.get("queue").is_some_and(running) && Instant::now() < by {
+                if timed_out() {
+                    seen.store(true, Ordering::Release);
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        },
+    );
+    let end = Instant::now() + Duration::from_secs(20);
+    let v = loop {
+        let mut cmd = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+        let out = cmd
+            .env("XDG_RUNTIME_DIR", relay.runtime())
+            .args(["status", "--json"])
+            .output()
+            .unwrap();
+        let v = squeal_json::parse(&String::from_utf8_lossy(&out.stdout)).unwrap();
+        if late.load(Ordering::Acquire) {
+            break v;
+        }
+        assert!(Instant::now() < end, "{v}\n{}", relay.timeline());
+    };
+    relay.drain();
+    assert_eq!(v["testFilesByPhase"]["running"], Value::Int(0), "{v}");
+    assert_eq!(v["testFileCounts"]["unknown"], Value::Int(1), "{v}");
 }
 
 fn hook(r: &Repo, session: &str, name: &str, event: &str) -> String {

@@ -240,8 +240,9 @@ impl Analysis {
     ) -> io::Result<Value> {
         let c = e.control();
         let revision = c.revision;
-        // Before the inventory is published its misses are not queued yet.
-        let whole = c.ready && !e.tentative_inventory();
+        // Before the inventory is published its misses are not queued yet. With a dormant remote
+        // none is: nothing here runs until something wakes it.
+        let whole = c.ready;
         let ready = c.ready
             && !c.quiet
             && !c.conflict

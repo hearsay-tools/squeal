@@ -45,7 +45,7 @@ use live::Live;
 use selection::{Selection, Store};
 use squeal_daemon::socket::Checkpoint;
 use squeal_json::{Value, object};
-use squeal_states::model::Validity;
+use squeal_states::{QUEUE_UNKNOWN, model::Validity};
 use squeal_status::Daemon;
 use std::{path::Path, time::Instant};
 
@@ -59,7 +59,7 @@ pub(super) fn daemon(cwd: &Path) -> Daemon {
         return Daemon::default();
     };
     match Live::connect(&root, false, end) {
-        Ok((live, _)) => snapshot::daemon(live.checkpoint(Checkpoint::report(), end).ok().as_ref()),
+        Ok((live, _)) => snapshot::daemon(live.report(end).ok().as_ref()),
         Err(e) if live::silent(&e) => snapshot::daemon(None),
         Err(_) => Daemon::default(),
     }
@@ -190,7 +190,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let before = live
             .as_ref()
             .filter(|_| observation.is_some())
-            .and_then(|l| l.checkpoint(Checkpoint::report(), by).ok());
+            .and_then(|l| l.report(by).ok());
         let told = before.as_ref().map(|b| snapshot::daemon(Some(b)));
         let status = snapshot::read(io, opts, told.as_ref().unwrap_or(&unasked));
         // The socket may answer ping while registration still creates the schema.
@@ -284,6 +284,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     && !yes(&obs["running"])
                     && !yes(&status["runnerPartPending"])
                     && yes(&status["testFilesListed"])
+                    // An unknown queue is not an empty one.
+                    && !yes(&status[QUEUE_UNKNOWN])
                     // A group's file that waits for a request holds no wait.
                     && n(&status["testFilesByPhase"]["running"]) == 0
                     && n(&status["testFilesByPhase"]["queued"]) == 0

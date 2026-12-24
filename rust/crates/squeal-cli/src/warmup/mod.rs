@@ -177,7 +177,7 @@ fn checkpoint(root: &Path, io: &mut Io<'_>, setup: bool) -> io::Result<End> {
                         Some("fail") => 1,
                         _ => 3,
                     };
-                    let told = live.checkpoint(Checkpoint::report(), end)?;
+                    let told = live.report(end)?;
                     if crate::status_wait::same_cut(&sample, &told)
                         && let Some(text) = warmup_text(io, &told)
                     {

@@ -1,5 +1,5 @@
 //! The CLI waits for a greeting. A ping then closes without a request.
-use super::{Log, Pass, Rule};
+use super::{Log, Pass, Rule, Told};
 use squeal_json::{Value, parse};
 use std::{
     io::{self, Read, Write},
@@ -55,6 +55,24 @@ fn upstream(stream: &mut UnixStream) -> io::Result<Vec<u8>> {
     read_frame(stream)?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
 }
 
+/// Pass an answer that tells the queue to `told`; any other stays as it is.
+fn told_queue(reply: Vec<u8>, told: &Told) -> Vec<u8> {
+    let Ok(Value::Array(mut fields)) = parse(&String::from_utf8_lossy(&reply[4..])) else {
+        return reply;
+    };
+    match fields.get_mut(3) {
+        Some(Value::Object(cut)) if cut.get("queue").is_some() => told(cut),
+        _ => return reply,
+    }
+    framed(&Value::Array(fields).to_string())
+}
+
+fn framed(text: &str) -> Vec<u8> {
+    let mut out = (text.len() as u32).to_be_bytes().to_vec();
+    out.extend_from_slice(text.as_bytes());
+    out
+}
+
 fn moved(reply: &[u8]) -> io::Result<Vec<u8>> {
     let invalid = || io::Error::other("not a successful checkpoint with pending");
     let Value::Array(mut fields) =
@@ -70,17 +88,14 @@ fn moved(reply: &[u8]) -> io::Result<Vec<u8>> {
         .and_then(Value::as_bool)
         .ok_or_else(invalid)?;
     cut.insert("pending", !pending);
-    let text = Value::Array(fields).to_string();
-    let mut out = (text.len() as u32).to_be_bytes().to_vec();
-    out.extend_from_slice(text.as_bytes());
-    Ok(out)
+    Ok(framed(&Value::Array(fields).to_string()))
 }
 
 pub(super) fn relay(
     mut client: UnixStream,
     real: &Path,
     started: Instant,
-    rule: &Rule,
+    (rule, told): (&Rule, &Told),
     log: &Log,
     pass: &Pass,
 ) -> io::Result<()> {
@@ -94,7 +109,7 @@ pub(super) fn relay(
     let (mark, marked) = std::sync::mpsc::channel::<(usize, bool)>();
     thread::scope(|scope| {
         scope.spawn(move || {
-            let _ = respond(&mut up_read, &mut client_write, log, marked, started);
+            let _ = respond(&mut up_read, &mut client_write, log, marked, started, told);
             let _ = client_write.shutdown(Shutdown::Write);
         });
         if let Ok(Some(frame)) = log.record("request", request(&mut client)) {
@@ -122,6 +137,7 @@ fn respond(
     log: &Log,
     marked: std::sync::mpsc::Receiver<(usize, bool)>,
     started: Instant,
+    told: &Told,
 ) -> io::Result<()> {
     let hello = log.record("greeting", upstream(up_read))?;
     match client_write.write_all(&hello) {
@@ -137,6 +153,7 @@ fn respond(
         }
         return log.record("early reply EOF", Err(io::ErrorKind::UnexpectedEof.into()));
     };
+    let reply = told_queue(reply, told);
     let reply = if flip {
         log.record("move proof", moved(&reply))?
     } else {

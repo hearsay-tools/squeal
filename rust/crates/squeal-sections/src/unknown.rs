@@ -82,6 +82,9 @@ pub fn unknown_test_files(
     let mut listed = Object::new();
     listed.insert("total", i64::try_from(total).unwrap_or(i64::MAX));
     listed.insert("files", Value::Array(files));
+    if !reads.queue_known {
+        listed.insert("queueUnknown", true);
+    }
     out.insert("unknownTestFiles", listed);
     Ok(out)
 }

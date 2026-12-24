@@ -90,6 +90,10 @@ pub(super) struct Seen {
 /// reply as moved.
 pub(super) type Rule = dyn Fn(&Seen) -> bool + Send + Sync;
 
+/// Runs on each answer that tells the daemon's queue before the CLI gets it. It may change the
+/// answer, or hold it by sleeping.
+pub(super) type Told = dyn Fn(&mut squeal_json::Object) + Send + Sync;
+
 /// The pass the CLI is in: its call's arrival and plain checkpoints since.
 type Pass = Mutex<(Duration, usize)>;
 
@@ -154,6 +158,14 @@ pub(super) struct Relay {
 
 impl Relay {
     pub fn new(r: &Repo, rule: impl Fn(&Seen) -> bool + Send + Sync + 'static) -> Self {
+        Self::telling(r, rule, |_| {})
+    }
+
+    pub fn telling(
+        r: &Repo,
+        rule: impl Fn(&Seen) -> bool + Send + Sync + 'static,
+        told: impl Fn(&mut squeal_json::Object) + Send + Sync + 'static,
+    ) -> Self {
         let real = real_socket(&r.home);
         let runtime = tempfile::tempdir_in("/tmp").unwrap();
         let dir = runtime.path().canonicalize().unwrap().join("squeal");
@@ -176,7 +188,12 @@ impl Relay {
                             Ok((client, _)) => {
                                 scope.spawn(|| {
                                     let _ = transport::relay(
-                                        client, &real, started, &rule, &log, &pass,
+                                        client,
+                                        &real,
+                                        started,
+                                        (&rule, &told),
+                                        &log,
+                                        &pass,
                                     );
                                 });
                             }

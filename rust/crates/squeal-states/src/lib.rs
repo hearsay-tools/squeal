@@ -59,7 +59,7 @@ pub use input::{
     DaemonView, Group, HarnessProcess, HeldPermit, HostLoad, Inputs, PolicyView, Probes, SlowFacts,
 };
 pub use policy_facts::PolicyFacts;
-pub use queue::Queue;
+pub use queue::{NEWEST_RUN, QUEUE_UNKNOWN, Queue, newest_run};
 pub use results::FingerprintRules;
 
 /// One attempt's sections and the data behind them. Imports, runtime and unknown files borrow
@@ -83,7 +83,11 @@ pub fn states_sections(
     let row = inputs.worktree;
     let mut states = states::read_worktree_states(s, wt)?;
     let mut keys = reads::key_rows(s, wt)?;
-    inputs.queue.mark(&mut states, &mut keys);
+    let queue = inputs.queue.mark(s, wt, &mut states, &mut keys)?;
+    let inputs = &Inputs {
+        queue: &queue,
+        ..*inputs
+    };
     let live_started = row
         .and_then(|w| w.daemon.as_ref())
         .filter(|_| inputs.daemon.alive())

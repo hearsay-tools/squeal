@@ -6,7 +6,8 @@ use squeal_daemon::{
     socket::{self, Checkpoint, Explicit, Lifecycle, Pong, Refusal, Request},
 };
 use squeal_json::Value;
-use squeal_store::{layout::worktree_id_for, repos::TestFileRef};
+use squeal_states::{NEWEST_RUN, newest_run};
+use squeal_store::{StoreKind, layout::worktree_id_for, repos::TestFileRef};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -127,6 +128,15 @@ impl Live {
             query,
         })
     }
+    /// The read behind one status report. It notes the store's newest run first: what a later
+    /// one stored is newer than the answer (032-575).
+    pub(crate) fn report(&self, end: Instant) -> io::Result<Value> {
+        let newest = squeal_store::read(&self.database()?, StoreKind::Main, newest_run)
+            .map_err(io::Error::other)?;
+        let mut reply = self.checkpoint(Checkpoint::report(), end)?;
+        super::insert(&mut reply, NEWEST_RUN, newest);
+        Ok(reply)
+    }
     pub(crate) fn status(&self, refresh: bool, end: Instant) -> io::Result<Value> {
         self.call(end, |root, registration| {
             if refresh {
@@ -161,7 +171,7 @@ impl Live {
         .map(drop)
     }
     pub(super) fn database(&self) -> io::Result<PathBuf> {
-        self.layout.database(squeal_store::StoreKind::Main)
+        self.layout.database(StoreKind::Main)
     }
     pub(super) fn registrations(&self, id: &str, end: Instant) -> io::Result<Value> {
         let stats = self.call(end, |_, _| Request::Stats)?;
