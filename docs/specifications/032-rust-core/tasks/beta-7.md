@@ -5295,6 +5295,8 @@ TypeScript, once each in beta.33's two CI runs, on code that differs from beta.3
 
 `service::lifecycle::crash_after_lost_open_preserves_the_debt_not_the_server_pin` failed once beside a full suite (@6524.27, row 569's repair): the daemon started right after the kill exited without a message. 132 more runs with the repair and 132 without it passed; cause unknown.
 
+`process::group::idle_io_uses_only_registered_path_and_falls_back_when_refused` (`squeal-hosts`) failed once on x64 in beta.44's CI: a parallel test's fork held the just written script open, so Linux refused to run it. A fault of the test, repaired in beta.46.
+
 Beta.43's code, 2026-12-24, two CI runs, the second with `--no-fail-fast`: x64 failed `status_wait::pace::a_result_in_the_last_second_settles_the_wait` once and then passed everything; arm64 passed everything and then failed `status_at::live::regressions::cap_wait_times_out_cleanly_during_concurrent_retirement_overlap` (`regressions.rs:339`) once.
 
 Rust, once each on 2026-12-24: `history::waiting::private_during_record` (`waiting.rs:182`, "hook already gone", beta.35, dev-first; seen before in an older candidate) and `registration::evidence::required_groups_request_lookup_misses_not_named_batches_or_unrelated_files` (`evidence.rs:216`, a second start, in the review of row 571; passed alone).
