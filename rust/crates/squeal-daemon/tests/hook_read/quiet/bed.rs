@@ -9,7 +9,7 @@ use squeal_store::repos::TestFileRef;
 use std::collections::BTreeMap;
 
 const REKEYED: &str = "INSERT OR REPLACE INTO meta VALUES('rekeyed.'||?1,?2)";
-const FILES: [&str; 5] = ["a.js", "b.js", "c.js", "d.js", "e.js"];
+pub(super) const FILES: [&str; 5] = ["a.js", "b.js", "c.js", "d.js", "e.js"];
 
 pub(super) struct Agent {
     pub pin: super::rig::Pin,

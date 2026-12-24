@@ -2,7 +2,7 @@
 //! effect, the observation time, consumer authority or any external probes.
 use super::{images::Images, *};
 use sha2::{Digest, Sha256};
-use std::sync::OnceLock;
+use std::{sync::OnceLock, time::Instant};
 
 #[derive(Default)]
 pub(crate) struct Epoch {
@@ -20,6 +20,8 @@ pub(crate) struct Epoch {
     told: OnceLock<Arc<Evidence>>,
     pub(crate) current: OnceLock<Arc<Evidence>>,
     pub(crate) context: OnceLock<(String, Arc<crate::context::Inventory>)>,
+    /// The worktree whose engine first differed on a file's phase, and when.
+    pub(crate) disputed: OnceLock<(String, Instant)>,
 }
 struct Cached {
     rows: Arc<Collected>,
@@ -303,6 +305,9 @@ impl Epoch {
         }
         if (self.current.get()).is_some_and(|e| effect.spares(root, &e.worktree)) {
             next.current.clone_from(&self.current);
+        }
+        if (self.disputed.get()).is_some_and(|(wt, _)| effect.spares(root, wt)) {
+            next.disputed.clone_from(&self.disputed);
         }
         match effect {
             // Nothing carries over an arbitrary write.

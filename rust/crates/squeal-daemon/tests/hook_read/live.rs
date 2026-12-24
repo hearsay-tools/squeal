@@ -147,6 +147,41 @@ fn uncovered_edit_is_probed_before_sql_and_checked_again_before_offer() {
     h.retire(end()).unwrap();
 }
 
+/// 032-606: the hook asked while the file was queued, and read the store after
+/// its run had started. The evidence moved. Nothing is wrong with the store.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_run_that_starts_beside_the_read_is_no_damage() {
+    let repo = Repo::live(BLOCK, true);
+    let _guard = daemon::launch::ServerGuard::acquire(&repo.scratch).unwrap();
+    let (pool, _) = single_slot(&repo);
+    let s = settings(&repo.root);
+    let pin = consumer(&repo);
+    let h = pool.start(s.clone()).unwrap();
+    let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
+    let phase = |cut: &daemon::hook_read::Cut<'_>| cut.evidence().files[0].phase;
+    let cut = owner.fresh(end()).unwrap();
+    assert_eq!(phase(&cut), Some(squeal_scheduler::Phase::Queued));
+    wait(|| h.temp().join("starts").exists());
+    // The claim, which an engine writes only for a live registration.
+    write(&repo, |tx, id| {
+        let sql = "UPDATE test_file_keys SET pending='running' WHERE worktree_id=?";
+        assert_eq!(tx.execute(sql, [id])?, 1);
+        Ok(())
+    });
+    let read = |cut: daemon::hook_read::Cut<'_>| {
+        cut.project(&pin, 200, None, live(), |_, i| {
+            Ok(i.status.raw["testFilesByPhase"]["running"].as_i64())
+        })
+        .map(|(running, _)| running)
+    };
+    let error = read(cut).unwrap_err();
+    assert_eq!(error.to_string(), "a run started or ended");
+    assert_eq!(read(owner.fresh(end()).unwrap()).unwrap(), Some(1));
+    fs::write(h.temp().join("go"), "").unwrap();
+    h.retire(end()).unwrap();
+}
+
 #[test]
 #[ignore = "requires paired Node executables"]
 fn edited_post_confirms_dispatch_but_not_result_or_disk_movement() {

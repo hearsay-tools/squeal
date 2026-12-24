@@ -8,7 +8,7 @@ use crate::{
     registration::evidence::{Evidence, File, Run},
     results,
 };
-use bed::{Agent, Bed};
+use bed::{Agent, Bed, FILES};
 use rig::*;
 use squeal_hooks::news::TempRoots;
 use squeal_scheduler::Phase;
@@ -19,6 +19,8 @@ use std::collections::BTreeMap;
 mod bed;
 #[path = "../delivery/rig.rs"]
 mod rig;
+#[path = "quiet/started.rs"]
+mod started;
 
 #[derive(Default, Debug)]
 struct Count {

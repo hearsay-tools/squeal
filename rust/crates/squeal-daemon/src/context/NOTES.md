@@ -37,6 +37,13 @@ the stop (032-575). A live proof puts its phases on the key rows. Any other read
 beside a live daemon marks its lines `queueUnknown`, so no text says that a file
 is not queued. With the daemon down the stored rows tell it.
 
+A run writes its start beside the engine's own step, so for a moment a row and
+the engine's copy can hold different phases (032-606). `proof::check` then says
+that the read has `Moved`: the caller reads again and the store stays trusted.
+If a phase still differs one second later, with no write to the rows of that
+worktree since, it is damage. Then, as for any other difference, the read is
+refused and the next publication writes every row.
+
 ## Lifecycle (104), then delivery (103)
 
 - Adapter for `lifecycle::Seed`: `type Data = context::Seed`. In `read` return
