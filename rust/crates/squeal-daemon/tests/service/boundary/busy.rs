@@ -112,17 +112,29 @@ fn write(writer: &writer::Writer, sql: &'static str) {
 }
 
 /// A hook beside an engine that does not answer. `sql` is published after the
-/// hook has read the recorded results and before it settles.
-fn beside(f: &Fixture, id: &str, sql: &'static str) -> Option<String> {
+/// hook has read the recorded results and before it settles. `quiet`: it asks
+/// the store alone.
+fn beside(f: &Fixture, id: &str, quiet: bool, sql: &'static str) -> Option<String> {
     let (writer, (tell, told)) = (f.service.writers[0].clone(), mpsc::channel());
-    crate::hook_read::AFTER_UNANSWERED.set(Some(Box::new(move || {
+    let publish = Some(Box::new(move || {
         write(&writer, sql);
         tell.send(()).unwrap();
-    })));
+    }) as Box<dyn FnOnce()>);
+    if quiet {
+        crate::hook_read::AFTER_QUIET.set(publish);
+    } else {
+        crate::hook_read::AFTER_UNANSWERED.set(publish);
+    }
     let (text, _) = batch(f, id);
-    told.try_recv().expect("a read beside the engine");
+    told.try_recv().expect("a read of the asked kind");
     text
 }
+
+/// Only an engine that answers can tell a commit, so each hook until then
+/// reads in full.
+const COMMIT: &str = r#"INSERT INTO meta SELECT 'commit-reports:'||id,
+    '{"seen":"abcdef12","reports":[{"commit":"abcdef12","revision":1,"at":1,"failed":"unknown"}]}'
+    FROM worktrees;"#;
 
 /// A session starts while its engine still lists: each hook then ended with
 /// "hook unavailable". What a hook marks as told is what it has shown, not
@@ -148,10 +160,14 @@ fn a_publication_beside_the_read_costs_no_hook_and_is_told_later() {
     fs::write(&busy, "").unwrap();
 
     // A failure that appears after a read without news is still told, also
-    // when its fix is published after that read.
+    // when its fix is published after that read. The first hook marks a first
+    // pass (032-685), the second one has nothing to mark.
     write(main, restored!("passed"));
-    assert_eq!(beside(&f, &id, restored!("failed")), None);
-    let text = beside(&f, &id, restored!("passed")).expect("the recorded failure");
+    assert_eq!(beside(&f, &id, true, restored!("failed")), None);
+    write(main, restored!("passed"));
+    write(main, COMMIT);
+    assert_eq!(beside(&f, &id, false, restored!("failed")), None);
+    let text = beside(&f, &id, false, restored!("passed")).expect("the recorded failure");
     assert!(text.contains("PASS -> FAIL"), "{text}");
 
     // Told is the failure, not what replaced it. So its fix is told, once.
