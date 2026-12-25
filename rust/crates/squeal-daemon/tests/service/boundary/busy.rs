@@ -294,7 +294,8 @@ fn a_part_beside_a_busy_engine_counts_the_failures_and_no_fix() {
     assert_eq!(part(&f, &id), None);
 
     fs::remove_file(&busy).unwrap();
-    both(PASS);
+    // A state that has not run, as in `fixed` (032-655).
+    both(&format!("{PASS}// fixed"));
     let mut told = part(&f, &id).unwrap_or_default();
     assert!(!told.contains("more test file"), "{told}");
     fs::remove_file(&busy).unwrap();
