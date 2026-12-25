@@ -262,6 +262,13 @@ function installVitest(root: string, name: string | undefined): void {
   symlinkSync(dirname(manifest), join(root, "node_modules/vitest"), "dir");
 }
 
+/** Row 032-603: writes `packages` beside the worktree, as the install its `node_modules` links to. */
+function linkInstall(root: string, scratch: string, packages: VitestInput["linkedInstall"]): void {
+  if (packages === undefined) return;
+  const install = writeTree(join(scratch, "elsewhere/node_modules"), packages);
+  symlinkSync(install, join(root, "node_modules"), "dir");
+}
+
 /** Row 032-580: what each path the case names affects, direct and not, as an output. */
 async function affectedOf(
   adapter: Omit<RunnerAdapter, "traits">,
@@ -288,6 +295,7 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
   );
   const root = writeTree(join(scratch, "worktree"), files);
   installVitest(root, input.install);
+  linkInstall(root, scratch, input.linkedInstall);
   const exclude = input.exclude ?? [];
   const heard = new Set<string>();
   const hook = fileStartedOf(input);
