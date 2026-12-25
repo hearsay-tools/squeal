@@ -191,7 +191,8 @@ fn newer_own_witness_between_lookup_and_ack_wins_in_store_and_engine() {
     let repo = Repo::live(FAIL, true);
     let peer = repo.linked();
     // Run the producer on the journal fixture's frozen clock. Preserve a
-    // real candidate but break its witness: a results row alone is no hit.
+    // real candidate but break its witness. Without one a whole set of rows
+    // is a hit only as a pass (032-657, `moved_on.rs`), and this is a failure.
     let mut first = repo.start("first");
     settle(&mut first);
     let older = first.engine().status().files.remove(0).known.unwrap();

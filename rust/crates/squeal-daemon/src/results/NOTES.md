@@ -79,10 +79,16 @@ replaces a file's whole set, so `stored.rs` takes a set only if it is whole and
 of one run of this worktree. Whole means that the file's row has the lowest
 rowid: the writer puts it first, and a clean-up takes it first. A run that was
 refused or cut stores none. An own failure stands too, as in the TypeScript
-daemon, and each change is told once. A set that another worktree's later run
-replaced is that worktree's and needs its witness. A run or a retry that
-somebody asked for is not answered from the store. Local pytest does
-not ask after the start.
+daemon, and each change is told once. A run or a retry that somebody asked for
+is not answered from the store. Local pytest does not ask after the start.
+
+Another worktree's pass comes from its rows too, once that worktree has run
+another state (032-657): its witness is then of the later run. The set must be
+whole and of one run, as above, and `runs` must have that run as completed,
+ended when the rows were recorded, and with this file. A failure in the set
+needs the witness and a run here (001-170). No other writer can fill such a
+set: TypeScript and the betas up to 81 put the file's row last, a CI import has
+no run, and a copy to another key keeps the order.
 
 Tests that run on another machine ask in the same way (032-663). The machine is
 in the key, but the install in the key is the local one, so nothing is taken

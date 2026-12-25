@@ -1,5 +1,6 @@
-//! Adopt only a whole result: another worktree's by its witness, our own
-//! earlier one by its rows at the key (032-655). The inventory transaction
+//! Adopt only a whole result: another worktree's by its witness, or a pass by
+//! its rows at the key once the witness is of a later run (032-657), and our own
+//! earlier one by its rows too (032-655). The inventory transaction
 //! records the original run, not a new one. What it changes here is a
 //! transition of this worktree, once, as from a run (032-649).
 use super::*;
@@ -56,17 +57,20 @@ pub(crate) fn lookup(
             .query_row([&f.project, &f.path, key], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
         let Some((wt, id)) = source else { continue };
-        if !matches!(
-            own(&mut evidence, &mut occupied, target, f, key)?,
-            Own::Stays(_)
-        ) && let Some(k) = if wt == target {
+        if let Own::Stays(_) = own(&mut evidence, &mut occupied, target, f, key)? {
+            continue;
+        }
+        let known = if wt == target {
             earlier.read(target, f, key)?
         } else {
-            history::read(&mut evidence, &wt, f)?
-        } && k.run.run_id == id
-            && k.run.worktree == wt
-            && k.key.as_ref() == Some(key)
-        {
+            match history::read(&mut evidence, &wt, f)? {
+                Some(k) if k.key.as_ref() == Some(key) => {
+                    (k.run.run_id == id && k.run.worktree == wt).then_some(k)
+                }
+                _ => earlier.pass(&wt, f, key)?,
+            }
+        };
+        if let Some(k) = known {
             found.insert(f.clone(), k);
         }
     }
