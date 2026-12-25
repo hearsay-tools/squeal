@@ -187,7 +187,13 @@ impl Selection {
             let fast = plan.args.mode == Mode::Fast;
             let rests = self.files.iter().any(|f| f.rests);
             if let Err(e) = live.wait_checkpoint(&receipt.id, self.revision, fast, rests) {
-                return (e.to_string(), 3);
+                let late = e.kind() == io::ErrorKind::TimedOut && !serving::is_busy(&e);
+                let why = if late {
+                    "the deadline passed before every test file had a result at its present inputs; the checkpoint goes on in the daemon".into()
+                } else {
+                    e.to_string()
+                };
+                return (why, 3);
             }
             confirm = true;
         }

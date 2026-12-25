@@ -377,6 +377,23 @@ fn a_changed_install_counts_with_its_new_key() {
     });
 }
 
+/// The wait ends, not the checkpoint, and the answer says so.
+#[test]
+fn a_deadline_says_that_the_checkpoint_goes_on() {
+    let r = repo();
+    let text = end(begin(&r, &["run", "--all", "--wait", "3000"]), 3);
+    let why = "has no verdict: the deadline passed before every test file had a result";
+    assert!(text.contains(why), "{text}");
+    assert!(
+        text.contains("the checkpoint goes on in the daemon"),
+        "{text}"
+    );
+    r.put("../done-x", "");
+    let text = r.cli(&["run", "--all", "--wait", "20000"], 0);
+    assert!(text.contains("completed at revision 0"), "{text}");
+    assert_eq!(starts(&r), 1);
+}
+
 /// A forced request needs a run of its own at the new key.
 #[test]
 fn a_forced_checkpoint_runs_an_edited_file_again() {
