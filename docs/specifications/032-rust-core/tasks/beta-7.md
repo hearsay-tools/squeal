@@ -6962,3 +6962,10 @@ module does not load (syntax error, an error while it loads, or missing). The ru
 not in its key, so its repair runs nothing and is never told; `status --wait <module>` says that no test file holds it. It ends
 with another change the test reads, or with `squeal retry`. Possible repair: the file of the error, or the missing module's
 name, belongs to the reads of a failed run, and without it such a failure is not called current. Parity, so no blocker.
+
+### 713 A resting daemon whose runtime folder is removed stays out of reach
+
+2026-12-25, found in the review of row 711 (@6524.41, script `deaf.py`), on the 113 build and on 711's. While the daemon rests,
+`<runtime>/squeal` is removed; a last logout does this to the whole runtime folder and leaves the daemon alive. It holds the
+clone's lock, but nobody can reach its socket. Each `squeal start` waits 30 s and ends with 1 without a cause, each session start is
+silent, and it was not over after 120 s. Stable 0.1.812 recovers in 13 s. Way out: `squeal stop`, then `squeal start`.
