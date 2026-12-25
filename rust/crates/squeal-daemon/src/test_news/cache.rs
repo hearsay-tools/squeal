@@ -110,25 +110,34 @@ pub(crate) fn told(
     marked: bool,
 ) -> Result<Read> {
     let proof = evidence.map(AsRef::as_ref);
-    let Some(files) = concerned::files(tx, pin, false)? else {
+    let Some(all) = concerned::files(tx, pin, false)? else {
         return project(tx, pin, at, proof, evidence, marked);
     };
+    let known = || {
+        let sql = "SELECT count(*) FROM known_states WHERE worktree_id=? AND outcome='fail'";
+        let count = tx.query_row(sql, [&pin.key().identity().worktree_id], |r| r.get(0));
+        count.map(|n: i64| n as usize)
+    };
+    let (most_files, most_checks) = concerned::most();
     // Beside a busy engine no fix is told: its proof is a later hook's.
     let part = concerned::part(tx, pin, at, proof.is_some())?;
-    let whole = part.is_none();
-    let (files, mut rest) = part.unwrap_or_else(|| (files, Default::default()));
+    let (files, mut rest, whole) = match part {
+        Some((files, rest)) => (files, rest, false),
+        // A failure that was told is read only for the names of what still
+        // fails. A hook has no time to read so many of them (032-668).
+        None if all.len() > most_files || known()? > most_checks => {
+            let news = concerned::files(tx, pin, true)?.unwrap_or_default();
+            (news, Default::default(), false)
+        }
+        None => (all, Default::default(), true),
+    };
     let mut read = limited(tx, pin, at, files, proof, marked)?;
     if proof.is_some() {
         let rows = Arc::get_mut(&mut read.rows).expect("a new read is not shared");
         rows.withheld.extend(rest.files.iter().cloned());
     }
     if !whole {
-        let sql = "SELECT count(*) FROM known_states WHERE worktree_id=? AND outcome='fail'";
-        let wt = &pin.key().identity().worktree_id;
-        let all: i64 = tx.query_row(sql, [wt], |r| r.get(0))?;
-        let read = read.rows.states.iter();
-        let read = read.filter(|s| s.seen.outcome == news::Outcome::Fail);
-        rest.failing = (all as usize).saturating_sub(read.count());
+        rest.failing = concerned::unread(tx, pin, &read)?;
     }
     read.rest = rest;
     read.guard.digest = with_others(tx, pin, read.guard.digest)?;

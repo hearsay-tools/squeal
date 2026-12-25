@@ -37,7 +37,7 @@ SELECT c.project,c.test_path,id,fixed,print FROM news JOIN checks c USING(id) OR
 /// time, also on a slow machine (032-662). It reads whole files, and one always.
 const MOST: (usize, usize) = (250, 1500);
 
-fn most() -> (usize, usize) {
+pub(super) fn most() -> (usize, usize) {
     #[cfg(test)]
     if let n @ 1.. = super::cache::PART.get() {
         return (n, n);
@@ -53,7 +53,7 @@ pub(crate) struct Rest {
     pub files: HashSet<TestFileRef>,
     pub checks: Vec<(i64, Entry)>,
     /// All known failures of the files that were not read, told ones too.
-    pub failing: usize,
+    pub failing: news::Unread,
 }
 
 impl Rest {
@@ -98,6 +98,26 @@ pub(super) fn part(
         rest.files.insert(file);
     }
     Ok(more.then_some((read, rest)))
+}
+
+/// The known failures of the files that `read` leaves out.
+pub(super) fn unread(tx: &Transaction<'_>, pin: &Pin, read: &Read) -> Result<news::Unread> {
+    let sql = "SELECT count(*),count(DISTINCT c.project||char(0)||c.test_path) FROM known_states s
+        JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? AND s.outcome='fail'";
+    let wt = &pin.key().identity().worktree_id;
+    let count = |r: &rusqlite::Row<'_>| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?));
+    let (checks, files) = tx.query_row(sql, [wt], count)?;
+    let states = read.rows.states.iter();
+    let failing = states.filter(|s| s.seen.outcome == news::Outcome::Fail);
+    let names: Vec<_> = failing.map(|s| identity(&s.check)).collect();
+    let own: HashSet<_> = names
+        .iter()
+        .map(|(_, project, path, _)| (project, path))
+        .collect();
+    Ok(news::Unread {
+        files: (files as usize).saturating_sub(own.len()),
+        checks: (checks as usize).saturating_sub(names.len()),
+    })
 }
 
 /// None where the store cannot say: without the marks every check is one.

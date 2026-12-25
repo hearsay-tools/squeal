@@ -1,5 +1,6 @@
 //! Compare epoch-backed reads with an untracked connection or a full scan in the same transaction.
 mod guarded;
+mod known;
 mod settlement;
 use super::*;
 use crate::{

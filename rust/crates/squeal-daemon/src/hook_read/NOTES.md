@@ -332,6 +332,18 @@ fingerprint that were counted: a result that lands meanwhile differs from it.
   passes.
 - A start, a Stop and the hook before an edit read the whole worktree.
 
+## Many known failures (032-668)
+
+A told failure is no news. A message reads its file only for the names of what
+still fails, and it prints those only where they are fewer lines than what
+recovered. Each costs a hook up to six questions to the store, 0.1 ms. So
+`cache::told` reads the files with news alone where more than 250 files or
+1,500 failures are known, and `concerned::unread` counts the others.
+`news::Unread` weighs them as the lines that their names would take: beside more
+files than recovered the message is the same as with all of them read. With
+fewer files it counts them in the sentence of a part. `asks.rs` compiles each
+question once for a read, at every size.
+
 ## The results for the next Stop (032-577)
 
 A Stop reads every result and counts them for its status. The commits of an

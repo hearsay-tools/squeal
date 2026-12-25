@@ -21,8 +21,14 @@ pub struct Context {
     /// Code and lint title words, in order, to append to a test title.
     pub side_words: Vec<JsString>,
     pub tail: Vec<JsString>,
-    /// Known failures of test files that the plan did not read.
-    pub unread_failing: usize,
+    pub unread_failing: Unread,
+}
+
+/// Known failures of test files that the plan did not read.
+#[derive(Clone, Copy, Default)]
+pub struct Unread {
+    pub files: usize,
+    pub checks: usize,
 }
 
 fn title(plan: &Plan<'_>, context: &Context) -> Option<JsString> {

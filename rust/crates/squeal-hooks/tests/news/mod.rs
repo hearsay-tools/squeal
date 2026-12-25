@@ -18,7 +18,7 @@ fn skip_never_erases_a_told_failure() {
 }
 
 use squeal_hooks::news::{
-    CheckId, History, Kind, Mark, Outcome, Patch, Snapshot, State, Validity, View, plan,
+    CheckId, History, Kind, Mark, Outcome, Patch, Snapshot, State, Unread, Validity, View, plan,
 };
 
 fn state(name: &str, outcome: Outcome, fp: Option<&str>) -> State {
@@ -103,16 +103,20 @@ fn failures_of_unread_files_are_counted_beside_recovered_tests() {
         mark: None,
         high_mark: None,
     };
-    let text = |unread_failing| {
+    let text = |files, checks| {
         let context = Context {
-            unread_failing,
+            unread_failing: Unread { files, checks },
             ..Default::default()
         };
         let text = render(&plan(&snapshot, None), &"sq".into(), 9000, &context);
         text.unwrap().as_str().unwrap().to_owned()
     };
-    assert!(text(0).contains("still failing: 0"), "{}", text(0));
-    let text = text(7);
+    assert!(text(0, 0).contains("still failing: 0"), "{}", text(0, 0));
+    // The names of more files than recovered would be the longer list.
+    let many = text(files.len(), 7000);
+    assert!(!many.contains("still failing"), "{many}");
+    assert!(many.contains(files[0]), "{many}");
+    let text = text(2, 7);
     let still = "still failing: 7\n      7 checks in test files not read for this message";
     assert!(text.contains(still), "{text}");
 }
