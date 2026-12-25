@@ -302,6 +302,26 @@ Each cell also records the machine speed around it in `cell.json` under `machine
 | `store.prune.s`, `store.fullCheck.s` | report | | Churn cell: how long the prune deleted for, and the restart until the integrity check passed |
 | `store.process.queueWaitMax`, `.busy`, `.direct`, `.stops` | report | | From the store process's per-minute log and the daemons' matching lines: the longest wait of a batch in its queue, time spent writing, batches a daemon wrote itself because the process was gone, and its stops |
 
+## Runners, Docker and Agent37
+
+The other cells test only Vitest on the machine itself. `runners/run.sh` compares a published beta with a stable release on the setups that a stable release also needs: Vitest, Jest, pytest, a project half Vitest and half pytest (`mixed`), Jest, node:test and pytest in a Docker container, and all four runners on an Agent37 instance.
+
+```sh
+bench/runners/run.sh --beta squeal--v0.2.0-beta.98 --stable squeal--v0.1.812 --out <new directory> --agent37 <pool>
+bench/runners/run.sh --beta <tag> --stable <tag> --out <new directory> --legs jest --files 60    # one setup, a quick look
+bench/runners/run.sh --beta <tag> --stable <tag> --out <new directory> --legs none --agent37 <pool>
+```
+
+It takes both versions as users get them: the beta's release archive and the plugin at the stable tag. Each group of legs has its own boat.dev sandbox (4 vCPUs, 8 GB, no account secrets), and all groups run at the same time. In a sandbox the legs run one after another, stable first. The sandboxes are deleted at the end. A run that is killed cannot do that: delete the sandboxes named `squeal-bench-runners` by hand then.
+
+**The Agent37 leg** starts from this host, but no test runs here. `<pool>` names an Agent37 pool in `~/.config/squeal/remote.json`. The leg copies it into a configuration of its own with one instance, no fallback to this host, and its own HOME and store. It runs once with a pytest project and once without, because a refused pytest project also stops the other runners. At the end it asks Agent37 whether every instance it used is gone. If one may be left, the report says so and the leg keeps its work directory, `/tmp/bench37-*`, whose state `squeal pools prune` needs.
+
+**Each local leg** has a project of 100 test files (`--files`) in two worktrees: the first full pass, four breaks and fixes of a source file, a broken and fixed data file, a new failing test, a broken and fixed setup file, a return to an earlier branch, and a second worktree that should reuse the results. The edits go through the plugin's hooks, as in a Claude Code session.
+
+**The report** (`report.md`) has stable and beta side by side. A result is wrong when it is the opposite of what the edit did; no verdict is counted apart. The command exits 1 only when the beta has more wrong or repeated results than stable. It is one run, so a small time difference means nothing.
+
+Not covered: Compose services, a container on a remote machine, a Proxmox pool, real projects.
+
 ## When to run
 
 Agreed with the human on 2026-11-20 (paired runs the same day); `docs/process.md` step 6c holds the same rule.
@@ -330,11 +350,12 @@ Agreed with the human on 2026-11-20 (paired runs the same day); `docs/process.md
 | `machine.mjs` | The SHA-256 calibration and CPU steal around each cell |
 | `trend.mjs` | `results/TREND.md`, every committed run by CPU model; `boat-run.sh` runs it |
 | `lib.mjs` | Timing, `/proc` reading, the seeded random generator, the settle wait and the daemon-log parsers |
+| `runners/` | The comparison on other runners, in Docker and on Agent37: `run.sh` (local driver), `sandbox.sh` (on the sandbox), `local.mjs` and `agent37.mjs` (one leg), `project.mjs`, `side.mjs`, `report.mjs` |
 | `results/` | Committed scorecards and raw data of past runs |
 
 ## What it does not cover yet
 
 - **Store fragmentation.** Aged rows are inserted in one go, so the file has few free pages and its pages are in order. A store that has lived for weeks is more scattered.
-- **Other runners and harnesses.** It tests only Vitest through the Claude Code plugin; not node:test, pytest, Codex, OpenCode or Pi.
+- **Other runners and harnesses.** The scored cells test only Vitest through the Claude Code plugin. `runners/` compares Jest, node:test and pytest without a score. Codex, OpenCode and Pi are not tested.
 - **Disk and memory pressure.** The ambient load is CPU only.
 - **Real model sessions.** The edit rhythm is scripted. `evals/` has real sessions.
