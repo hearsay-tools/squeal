@@ -471,7 +471,8 @@ fn compares_once(test: &str, owed: &str, edited: usize) {
     fixed(&p);
     if test != PASS {
         assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
-        run(&p.f, &p.id, test);
+        // A state that has not run, as in `fixed` (032-655).
+        run(&p.f, &p.id, &format!("{test}// again"));
         p.settled(&p.f.settings.root, &p.id);
     }
     let count = |edited| {
