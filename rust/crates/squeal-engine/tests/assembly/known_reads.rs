@@ -249,6 +249,17 @@ fn meanwhile(what: Meanwhile, ended: bool) {
         CaseAdded => t.write("a.test.mjs", &format!("{text}\ntest('more',()=>{{}});")),
         MissingImportAdded => t.write("later.mjs", "export default 1;"),
     }
+    if ended {
+        // The clock of the watch stands still, so it reports nothing: only the
+        // look between the end of the run and its save can find the change.
+        let clock = super::discovery::busy::now();
+        let seen = w.e.control().revision;
+        until(|| {
+            w.batches.extend(pump(&mut w.e, clock));
+            !w.batches.is_empty() || w.e.control().revision > seen
+        });
+        assert!(w.said("a.test.mjs").iter().all(|s| *s != PASS), "{label}");
+    }
     FILES.iter().for_each(|name| {
         let _ = fs::remove_file(t.0.join(format!("hold-{name}")));
     });
