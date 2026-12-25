@@ -251,7 +251,7 @@ impl Queue {
             }
         }
         send.sort_by(|x, y| compare_utf16(&x.path, &y.path));
-        live.queue(send)?;
+        live.queue(&send)?;
         for chunk in force.chunks(1024) {
             live.explicit(squeal_daemon::socket::Explicit::Force(chunk.to_vec()))?;
         }

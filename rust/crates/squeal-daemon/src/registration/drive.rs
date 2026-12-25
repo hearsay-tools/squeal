@@ -448,6 +448,7 @@ impl Driver {
                     .map(|()| e.reconcile()),
                 Explicit::Wake => Ok(()),
                 Explicit::Force(files) => e.request_live_forced(files),
+                Explicit::Again(files) => e.request_again(files, false),
                 Explicit::MoveUp {
                     revision,
                     files,

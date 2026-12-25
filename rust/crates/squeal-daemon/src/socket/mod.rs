@@ -127,6 +127,9 @@ pub enum Explicit {
         force: bool,
     },
     Force(Vec<TestFileRef>),
+    /// A request follows its files to the keys they have now. Runs that were
+    /// refused before still count (032-697).
+    Again(Vec<TestFileRef>),
     /// A named wait's source readers (011 C15, 024 D1): move up fast work
     /// already queued at this revision and key; `release` also ends
     /// catch-up's quiet wait. Never enqueues, asks a run or opens a group's

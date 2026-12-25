@@ -161,8 +161,27 @@ impl Live {
         })
         .map(drop)
     }
-    pub fn queue(&self, files: Vec<TestFileRef>) -> io::Result<()> {
-        let mut pending = files.as_slice();
+    pub fn queue(&self, files: &[TestFileRef]) -> io::Result<()> {
+        self.ask(files, |root, registration, files| Request::Run {
+            root,
+            registration,
+            files,
+            promote_ms: 60_000,
+        })
+    }
+    /// The same request, for files whose keys moved since.
+    pub fn queue_again(&self, files: &[TestFileRef]) -> io::Result<()> {
+        self.ask(files, |root, registration, files| Request::Explicit {
+            root,
+            registration,
+            action: Explicit::Again(files),
+        })
+    }
+    fn ask(
+        &self,
+        mut pending: &[TestFileRef],
+        request: impl Fn(PathBuf, String, Vec<TestFileRef>) -> Request,
+    ) -> io::Result<()> {
         while !pending.is_empty() {
             // Count the escaped names too. Leave room for root, pins and framing.
             let mut left = 220 * 1024usize;
@@ -183,12 +202,7 @@ impl Live {
             }
             let (chunk, rest) = pending.split_at(count);
             pending = rest;
-            self.send(|root, registration| Request::Run {
-                root,
-                registration,
-                files: chunk.to_vec(),
-                promote_ms: 60_000,
-            })?;
+            self.send(|root, registration| request(root, registration, chunk.to_vec()))?;
         }
         Ok(())
     }

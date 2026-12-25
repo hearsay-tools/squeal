@@ -31,12 +31,13 @@ pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
             force,
         } => array!["checkpoint", *revision, *withdrawals, *fast, *force],
         Explicit::Retries => array!["retries"],
-        Explicit::Force(files) => {
+        Explicit::Force(files) | Explicit::Again(files) => {
             if !selection::valid(files, 1) {
                 return Err(invalid());
             }
+            let forced = matches!(action, Explicit::Force(_));
             array![
-                "force",
+                if forced { "force" } else { "again" },
                 files
                     .iter()
                     .map(|f| array![&f.project, &f.path])
@@ -86,6 +87,7 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
         }),
         [op] if *op == "retries" => Ok(Explicit::Retries),
         [op, files] if *op == "force" => Ok(Explicit::Force(run_files(files, 1)?)),
+        [op, files] if *op == "again" => Ok(Explicit::Again(run_files(files, 1)?)),
         [op, rev, release, files] if *op == "move-up" => {
             let revision = rev.as_i64().filter(|n| *n >= 0).ok_or_else(invalid)?;
             let release = super::flag(release)?;

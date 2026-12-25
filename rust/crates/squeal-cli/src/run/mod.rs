@@ -1,6 +1,5 @@
-//! Explicit validation. A group's request keeps its file identities fixed
-//! across the wait, also when discovery or a policy reload changes the next
-//! inventory. A checkpoint follows its files to their present keys (032-735).
+//! Explicit validation. A request follows its files to the keys they have now
+//! (032-735, 032-697): a verdict is of the worktree as it was read last.
 mod args;
 mod lint;
 pub(crate) mod live;
@@ -161,13 +160,7 @@ impl Plan {
         if matches!(self.args.mode, Mode::All | Mode::Fast) {
             selection.admitted(live.begin(self, &first, &selection)?);
         } else {
-            let queue = selection
-                .files
-                .iter()
-                .filter(|f| !f.initial)
-                .map(|f| f.file.clone())
-                .collect();
-            live.queue(queue)?;
+            live.queue(&selection.owed())?;
         }
         let mut verdict = None;
         let mut status = None;

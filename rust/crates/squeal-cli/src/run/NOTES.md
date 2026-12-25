@@ -1,29 +1,32 @@
 # `squeal run`: a revision newer than the request's (011-500)
 
-Two kinds of request, two rules:
+A request follows the worktree until each listed file of its lane, group or
+paths has a result at the key it has now, or the wait is over. An edit is not
+the common cause: the first run of a test learns what it reads, which moves its
+key without any change on disk. Before, a `run --all` or `run <group>` right
+after `squeal start` had no verdict because of that.
 
-- **A group** (`run <group> --wait`, `holds` in `selection.rs`), 005 D1, amended
-  2026-12-22: a later revision ends it without a verdict only when it moved the
-  covered set, a covered file's key or the settings.
-- **A checkpoint** (`run --all`, `--fast`; 032-735) follows the worktree until
-  each listed file of its lane has a result at the key it has now, or the wait
-  is over. The daemon does it in `check`
-  (`squeal-daemon/src/registration/drive/checkpoint.rs`), the CLI's last read in
-  `follow`. An edit is not the common cause: the first run of a test learns what
-  it reads, which moves its key without any change on disk. Before, `run --all`
-  right after `squeal start` ended abandoned because of that.
+- **A checkpoint** (`run --all`, `--fast`; 032-735): the daemon follows in
+  `check` (`squeal-daemon/src/registration/drive/checkpoint.rs`), and the CLI's
+  last read in `follow` (`selection/follow.rs`).
+- **A group's request** (`run <group>`, `run <group> <paths>`, `--slow`;
+  032-697): the daemon has no record of it. The CLI follows, and `ask` sends
+  what is owed, only while it waits.
+- **Paths** select again by what the tests read now. When the tier cut left
+  files out, no new file joins: durations move that cut, and runs move those.
+- **Other settings** end every request but `--all`: they can mean another group.
 
 - **Published only.** While a listing, a keying or a write is pending, neither
   side completes or refuses.
-- **What a moved key does to a checkpoint.** The new key counts. A result that
+- **What a moved key does.** The new key counts. A result that
   is current there is enough, else the file is asked for once more at that key.
   A new file joins, a deleted one leaves.
-- **What still ends it abandoned.** A file that was asked for at its present key
+- **What still ends it without a verdict.** A file that was asked for at its present key
   and has neither a result nor a run open. A file that rests, below. A moved
   key in the time between two daemons, see Handoff.
 - **No run without end.** The second ask is `request_again`: the refused runs
   of a file still count, so a test that moves its own key with every run rests
-  after three, also under `--force`.
+  after three, also under `--force`. The CLI asks with `Explicit::Again`.
 - **Equal keys are not the proof.** The engine discards a run when any input
   moved since the run's ledger epoch, also on a revert or a same-byte rewrite
   (`Ledger::moved_at`), and stats its inputs again when it ends (`reobserve`).
@@ -34,8 +37,6 @@ Two kinds of request, two rules:
 - **Limit.** A directory that a covered test lists is in its key. A scratch file
   there moves the key, so the test runs again once a published revision shows
   it. Node's test runner reports no listing; Vitest does.
-- **Narrow runs** compare the files the paths reach, not the tier cut from
-  them: the cut follows durations, which a run changes.
 
 ## Which revision the row names
 

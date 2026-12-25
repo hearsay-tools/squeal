@@ -46,13 +46,19 @@ impl Cut {
             } else {
                 let reply = live.checkpoint(Some(path), false)?;
                 if reply["revision"] != revision {
-                    return Err(io::Error::other("revision changed during selection"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::WouldBlock,
+                        "revision changed during selection",
+                    ));
                 }
                 let tests = reply["tests"]
                     .as_array()
                     .ok_or(io::ErrorKind::InvalidData)?;
                 if reply["total"] != tests.len() as i64 {
-                    return Err(io::Error::other("the test inventory is not ready"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::WouldBlock,
+                        "the test inventory is not ready",
+                    ));
                 }
                 let paths: HashSet<_> = tests.iter().filter_map(Value::as_str).collect();
                 for (i, (f, g, _)) in inventory.iter().enumerate() {
