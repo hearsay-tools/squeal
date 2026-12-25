@@ -6624,7 +6624,9 @@ Found by @6524.25 with row 671, 2026-12-25. A second edit, of a file that only t
 
 ## 675. A start beside many checks can end without its proof
 
-Found by @6524.34 with row 662, 2026-12-25. `large::every_hook_answers_with_many_checks` fails now and then under load at the same place: a start or a resume whose proof does not end in its time. In 20 pairs on one sandbox row 662 passed 10 and row 665 13; in 10 earlier pairs 9 and 10; it also fails on beta.81. So it is not row 662's, and a small difference is not excluded. Which step runs out is looked for.
+Found by @6524.34 with row 662, 2026-12-25. `large::every_hook_answers_with_many_checks` fails now and then under load at the same place: a start or a resume whose proof does not end in its time. In 20 pairs on one sandbox row 662 passed 10 and row 665 13; in 10 earlier pairs 9 and 10; it also fails on beta.81. So it is not row 662's, and a small difference is not excluded.
+
+**Cause (@6524.34, 2026-12-25): the test, not the product.** A start proves the recorded results and then reads the same again to confirm them for the present files; the second read is skipped when less than twice the first one's time is left (row 604), and the text is then "5 of 5 test files matched recorded inputs" in place of "... are current". The test knew only the second wording, so it passed with the weakest text and failed with the better one. All six measured starts answered in time, 1.0 to 1.6 s with a debug build and 20,006 checks. Repaired in the test alone, `89decfa4a3` on row 668's A: each of the three texts counts, a silent start still fails.
 
 ## 676. A file with a new inode and old content retires every runner at the first edit
 
