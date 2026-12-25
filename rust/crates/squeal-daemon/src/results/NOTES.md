@@ -57,7 +57,20 @@ can fail the snapshot.
 Reclassification verifies the same evidence without building a state tree.
 The digest guards consistency, not a hostile writer. It is not a TS key.
 A verified historical key stays historical until the engine independently
-validates all inputs and matches it. No peer lookup or healing.
+validates all inputs and matches it.
+
+## A result of another worktree (032-318, 032-649)
+
+A listing asks `dormant::lookup` for the files whose key it moved and that
+have no own result at the new key. A hit needs the other worktree's whole
+witness at that key, so it must still be that one's last result of the file:
+once it has moved on, the test runs here. `dormant::adopt` checks again in the
+inventory transaction. An own set at the present key, or one that cannot be
+read, stays. An older one is replaced, and its failed checks that pass now
+write `fail-to-pass` in that transaction, at this worktree's revision. The
+adopted set then has the present key, so no later listing writes them again.
+A result with a failure is confirmed by a run here (001-170). Only a worktree
+without results still takes one over at its start.
 
 The run and accepted results carry the **selected** revision. Transitions
 and unknown observations use the **completion** revision. D5's run ends

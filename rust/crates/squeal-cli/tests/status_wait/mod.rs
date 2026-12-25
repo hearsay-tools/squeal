@@ -10,6 +10,7 @@ mod queue;
 mod readers;
 mod relay;
 mod remote;
+mod taken_over;
 mod unseen;
 use std::process::Command;
 

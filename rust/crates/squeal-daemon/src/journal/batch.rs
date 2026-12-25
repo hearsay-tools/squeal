@@ -126,7 +126,8 @@ impl Journal {
                 let last = Arc::new(move |tx: &Transaction<'_>, verified, end: Instant| {
                     let (removed, mut dirty) = inventory.replace_tracked(tx)?;
                     let growth = shared::publish(tx, &id, &delta, Some(applied))?;
-                    let retained = results::dormant::adopt(tx, &id, &inherited)?;
+                    let (retained, notifications) =
+                        results::dormant::adopt(tx, &id, &inherited, revision, at)?;
                     let stable = applied == growth.before && growth.before == growth.after;
                     let effect = if verified && stable && retained.is_empty() {
                         dirty.extend(inherited.keys().cloned());
@@ -159,6 +160,7 @@ impl Journal {
                             retained,
                             cursor: Some(cursor),
                             growth: Some(growth),
+                            notifications,
                             sweep: sweep.map_or(Ok(None), |s| s.until(tx, end))?,
                             ..Default::default()
                         },

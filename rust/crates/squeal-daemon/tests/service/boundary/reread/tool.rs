@@ -29,7 +29,7 @@ impl Pair {
         (reply, self.calls() - before)
     }
 
-    fn vote_for(&self, reply: &Reply, delivered: bool) {
+    pub(super) fn vote_for(&self, reply: &Reply, delivered: bool) {
         let Reply::Answer {
             report: Some(r), ..
         } = reply

@@ -89,6 +89,24 @@ impl Outcomes {
         Ok(())
     }
 
+    /// Another worktree's result replaces an older one here, with the
+    /// inventory that has its key. A run of the older state says nothing more.
+    pub(crate) fn take_over(
+        &mut self,
+        ledger: &Ledger,
+        file: &TestFileRef,
+        known: Known,
+    ) -> io::Result<()> {
+        self.ready()?;
+        let id = id(ledger, file).ok_or_else(|| io::Error::other("uninterned result"))?;
+        if !distinct_checks(&known.states) {
+            return Err(io::Error::other(format!("ambiguous result for {file:?}")));
+        }
+        self.running.remove(&id);
+        self.known.insert(id, known);
+        Ok(())
+    }
+
     /// Last acknowledged observation, not necessarily current. Compare its key.
     pub fn known(&self, ledger: &Ledger, file: &TestFileRef) -> Option<&Known> {
         self.known_by_id(&id(ledger, file)?)

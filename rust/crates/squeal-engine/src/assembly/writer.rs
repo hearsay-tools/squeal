@@ -187,7 +187,7 @@ impl WorktreeEngine {
                     return Err(io::Error::other("no matching inherited candidate"));
                 }
                 if let Some(k) = kept {
-                    self.outcomes.seed(&self.ledger, &file, k)?;
+                    self.outcomes.take_over(&self.ledger, &file, k)?;
                 }
             }
             next.index.as_mut().unwrap().release_closures();
