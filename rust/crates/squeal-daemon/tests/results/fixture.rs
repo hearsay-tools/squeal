@@ -89,6 +89,9 @@ pub fn selected(
     let mut out = Outcomes::new(wt, TempRoots::new(&["/tmp"]));
     let input = ledger.intern(b"x.js").unwrap();
     for (f, k) in history(db, wt) {
+        if f.path != file().path {
+            continue;
+        }
         out.seed(&ledger, &f, k).unwrap();
     }
     for name in ["x.js", "unrelated"] {
