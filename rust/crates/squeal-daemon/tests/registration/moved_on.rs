@@ -194,27 +194,32 @@ fn damaged(sqls: &[&str], shared: &str, why: &str) {
     assert_eq!(failed, shared == FAIL, "{why}");
 }
 
-const LAST: &str = "UPDATE results SET rowid=(SELECT max(rowid)+1 FROM results) WHERE key='K'
-    AND check_id IN (SELECT id FROM checks WHERE kind='file')";
+const RUN: &str = "WHERE id=(SELECT run_id FROM results WHERE key='K' LIMIT 1)";
 
-/// The clean-up of a TypeScript daemon deletes the first rows first.
+/// A clean-up of a TypeScript daemon can keep any of the rows.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_set_with_a_check_missing_runs_here() {
-    let first = "DELETE FROM results WHERE rowid=(SELECT min(rowid) FROM results WHERE key='K')";
+    for n in 0..3 {
+        let row = format!(
+            "DELETE FROM results WHERE rowid=(SELECT rowid FROM results WHERE key='K'
+             ORDER BY rowid LIMIT 1 OFFSET {n})"
+        );
+        damaged(&[&row], PASS, &row);
+    }
+    // The file's own row says pass there.
     let failed = "DELETE FROM results WHERE key='K' AND outcome='fail' AND check_id IN
         (SELECT id FROM checks WHERE kind='test')";
     let file = "UPDATE results SET outcome='pass' WHERE key='K'";
-    damaged(&[first], PASS, "without the file's row");
-    // What a set of the TypeScript daemon is when its failure is gone.
-    damaged(&[LAST, failed, file], FAIL, "without its failure");
+    damaged(&[failed, file], FAIL, "without its failure");
 }
 
-/// Its rows look alike, but it is none that says that a set is whole.
+/// Its rows look alike, but no run has recorded that they are the whole set.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_set_of_another_writer_runs_here() {
-    damaged(&[LAST], PASS, "TypeScript, and betas up to 81");
+    let record = format!(r#"UPDATE runs SET test_files=replace(test_files,'"sets"','"x"') {RUN}"#);
+    damaged(&[&record], PASS, "TypeScript, and older betas");
     let import = "UPDATE results SET worktree_id='import:x',run_id='import:x',revision=0
         WHERE key='K'";
     damaged(&[import], PASS, "CI import");
@@ -226,7 +231,6 @@ fn a_set_of_another_writer_runs_here() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_set_whose_run_was_refused_runs_here() {
-    const RUN: &str = "WHERE id=(SELECT run_id FROM results WHERE key='K' LIMIT 1)";
     for (change, why) in [
         ("UPDATE runs SET end_state='crashed'", "crashed"),
         ("UPDATE runs SET end_state='timed-out'", "timed out"),

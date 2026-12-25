@@ -21,6 +21,8 @@ enum Runner {
 }
 use Runner::*;
 
+mod pruned;
+
 fn source(n: usize) -> String {
     format!("s{n:02}.mjs")
 }
