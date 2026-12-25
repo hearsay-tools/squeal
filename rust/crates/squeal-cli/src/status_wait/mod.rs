@@ -31,6 +31,7 @@ mod decision;
 mod details;
 mod focus;
 pub(crate) mod live;
+mod move_up;
 mod named;
 mod pace;
 mod phases;
@@ -361,6 +362,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         };
         if let Some(rest) = rest {
             std::thread::sleep(rest);
+            asks.readers.unheard(io);
             return report::print(
                 Answer {
                     status,

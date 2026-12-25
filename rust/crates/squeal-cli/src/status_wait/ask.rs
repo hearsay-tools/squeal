@@ -1,4 +1,5 @@
-//! 011 C15: a single decision at the first synchronized listing. A promotion
+//! 011 C15: a single decision at the first synchronized listing. Only the
+//! question about a source path's readers can come again (`move_up`). A promotion
 //! is not a request record. Only the transaction can give us a run to report.
 use super::*;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
@@ -26,6 +27,7 @@ pub(super) struct Wait {
     decided: bool,
     focused: Vec<TestFileRef>,
     pub committed: Vec<Ask>,
+    pub readers: move_up::MoveUp,
 }
 
 impl Wait {
@@ -59,6 +61,18 @@ impl Wait {
     }
     /// A mutation (or a race lost at the lock) invalidates the first cut.
     pub fn decide(
+        &mut self,
+        live: &Live,
+        store: &Store,
+        selected: &Selection,
+        focused: bool,
+        end: Instant,
+        io: &mut Io<'_>,
+    ) -> bool {
+        let own = self.once(live, store, selected, focused, end, io);
+        self.readers.ask(live, store, selected, end, io) || own
+    }
+    fn once(
         &mut self,
         live: &Live,
         store: &Store,
@@ -114,11 +128,6 @@ impl Wait {
                 }
             }
         }
-        // The readers a source path selects, as TS promotes them (row 024-01).
-        let readers = promote::readers(store, selected).unwrap_or_else(|e| {
-            let _ = writeln!(io.stderr, "squeal status: readers not moved up: {e}");
-            promote::Readers::default()
-        });
         for chunk in promote::chunks(&promote) {
             if Instant::now() >= end {
                 break;
@@ -128,21 +137,6 @@ impl Wait {
                     self.focused.extend_from_slice(chunk);
                 }
                 reread = true;
-            }
-        }
-        // One queue-only move at the observed revision and keys: no run is
-        // asked and no group opened for a reader (spec 032 D15).
-        if !readers.is_empty() && Instant::now() < end {
-            let action = Explicit::MoveUp {
-                revision: readers.revision,
-                files: readers.promote,
-                release: readers.release,
-            };
-            match live.explicit(action, end) {
-                Ok(()) => reread = true,
-                Err(e) => {
-                    let _ = writeln!(io.stderr, "squeal status: readers not moved up: {e}");
-                }
             }
         }
         reread

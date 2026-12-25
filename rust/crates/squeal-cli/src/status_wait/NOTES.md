@@ -58,6 +58,16 @@ kept: `named` for a snapshot, `wait` for a wait.
   the wait read. The daemon moves only fast work still queued at that
   revision and key: it never enqueues, records a request or retry, or opens
   a group's moment, so a reader asks no run a plain edit would not make.
+  A daemon that is busy for that moment did nothing, so the wait asks again
+  at its next look, at the look rate it has (`move_up.rs`, 032-635). Before,
+  it asked once, and the readers stayed in the quiet wait to the deadline.
+  Taken once, the question is not repeated at that revision. A new edit
+  during the wait queues its readers again: the next synced look asks for
+  the readers selected then, at the new revision. The daemon also takes a
+  question at a revision it has just left and moves nothing; that look asks
+  for the new one in the same way. Any other refusal is told at once and ends
+  the asking. A daemon still busy at the last question is told at the end.
+  The rest of the first decision (own files, stored requests) stays once.
   A page row marks a file queued for a manual, commit, pause or stop
   group's moment that no request opened (`awaitsMoment`, phase `Awaits`):
   such a file is never held, never current, and so never a pass (TS
