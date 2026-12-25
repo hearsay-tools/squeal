@@ -324,6 +324,10 @@ most `whole_listing` test files, and with a kit or an analysis of a commit.
   the stored keys for all.
 - The changes, the hosts' invalidations and what `affected` still owes go back
   to the engine before the next listing. That one is the baseline.
+- Its walks and lists hold only what it named. Only the first scan that leaves
+  tests out has a list from before to put aside; a later scan of the same first
+  part would put aside the short one, and the listing of the rest would take it
+  for the whole. A commit or a refresh meanwhile asks for such a scan (032-677).
 - It ends when its tests have run or cannot, at a lost runner and at a new
   configuration. An edit meanwhile gets a first part of its own.
 - The next publication enqueues a file of the first part only if its key moved,

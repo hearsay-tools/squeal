@@ -80,8 +80,12 @@ impl First {
     }
     /// A scan ends here, complete or not.
     pub fn keep(&mut self, scan: &mut Scan) {
+        let aside = std::mem::take(&mut scan.aside);
+        // What a later scan puts aside is the list of the first part itself.
+        if !self.left_out {
+            self.aside.extend(aside);
+        }
         self.left_out |= scan.left_out;
-        self.aside.extend(std::mem::take(&mut scan.aside));
     }
     pub fn aside(&mut self) -> &mut scan::Cache {
         &mut self.aside

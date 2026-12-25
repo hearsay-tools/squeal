@@ -277,3 +277,38 @@ fn a_runner_lost_while_it_answers_again() {
     assert_eq!((walks, seen(&t)), fresh(&t));
     e.shutdown().unwrap();
 }
+
+/// A second listing of an edit's own test, here for a refresh before it runs,
+/// names no more than the first. That is not the list for the rest (032-677).
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_first_part_that_is_listed_twice_is_not_taken_for_the_whole() {
+    let t = project("twice");
+    let mut reg = t.reg();
+    reg.whole_listing = 3;
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    let test = fs::read_to_string(t.0.join("repo/g0.test.mjs")).unwrap();
+    until(|| {
+        pump(&mut e, now());
+        !e.status().hosts.is_empty()
+    });
+    t.write("g0.test.mjs", &format!("{test}\n// edited"));
+    e.reconcile();
+    let partial = |e: &mut WorktreeEngine| {
+        until(|| {
+            e.step(now(), 1000).unwrap();
+            let Some((token, write)) = e.pending() else {
+                return false;
+            };
+            let listed = matches!(write, Write::Inventory(_));
+            assert!(!listed || e.partial_inventory(), "listed everything");
+            e.ack(token).unwrap();
+            listed
+        });
+    };
+    partial(&mut e);
+    e.reconcile();
+    partial(&mut e);
+    as_fresh(&t, &mut e);
+    e.shutdown().unwrap();
+}
