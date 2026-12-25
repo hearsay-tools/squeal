@@ -1,6 +1,6 @@
 set	file	line	class	name	text
 A	complete.rs	65	place-fact	tentative_keys	if !matches!(self.hosts[part], Host::Js(_))
-A	complete.rs	69	runner-fact	imports_can_be_missing	Spec::Js(squeal_wire::HostRunner::NodeTest, _)
+A	complete.rs	69	runner-fact	missing_imports_block_reuse	Spec::Js(squeal_wire::HostRunner::NodeTest, _)
 A	complete.rs	135	place-fact	records_empty_crash	&& matches!(self.hosts[f.part], Host::Js(_))
 A	complete.rs	211	exception	vitest-session-beside	Some(host @ Host::Js(_)) if f.beside_batch() => {
 A	complete.rs	311	place-fact	producer_proof	Some(Host::Pytest(_) | Host::Container(_))

@@ -1,6 +1,6 @@
 # Execution contract and runner facts (draft)
 
-Status: **draft for the human, 2026-12-25** (written by `1d14fa2f`, owned since the same day by coordinator `c15c0ec0`, which corrected contract rule 3). Nothing here is decided. On approval it becomes D17 of `../spec.md`. Row 032-720.
+Status: **draft for the human, 2026-12-25** (written by `1d14fa2f`, owned since the same day by coordinator `c15c0ec0`, which corrected contract rules 3 and 6 and one fact's name). An independent reader checked every rule and cell: [runner-contract-challenge.md](runner-contract-challenge.md). Nothing here is decided. On approval it becomes D17 of `../spec.md`. Row 032-720.
 
 Read at `afa251cac3` (the candidate of 0.2.0-beta.100, not published on that day); `main` was 488 files behind it. Findings are `read in source code` unless tagged. Paths starting `E/` are under `rust/crates/squeal-engine/src/assembly/`.
 
@@ -40,7 +40,7 @@ pytest can run here, in a container or on another machine. So there are two tabl
 | `slot` (files in one backlog slot) | none | 1 | `batchSize`, 5 | `batchSize`, 5 | `host/mod.rs`, `Spec::lane` |
 | `separate_pass` (a second session may run beside the first) | yes | no | no | no | `drive.rs` 194, `run/launch.rs` 75, 98 |
 | `startup_reads` | if `observe` | never | if `observe` | always | `run/claims.rs` 64 to 66 |
-| `imports_can_be_missing` | no | yes | no | no | `complete.rs` 69 |
+| `missing_imports_block_reuse` (a file listed without its imports takes no result from another worktree) | no | yes | no | not asked | `complete.rs` 69 |
 | `dormant_listing` | yes | yes | no | no | `remote/dormant/mod.rs` 150 |
 
 **Place facts**, by the form a host has:
@@ -57,6 +57,8 @@ pytest can run here, in a container or on another machine. So there are two tabl
 | `evidence` | local | remote, per file | local | remote, per file | local | local |
 
 The other seven place facts answer one or two lines each and are in the inventory: `routable`, `joins_discovery`, `compares_routed`, `first_look`, `tentative_keys`, `records_empty_crash`, `host_logs`.
+
+`missing_imports_block_reuse` was first named `imports_can_be_missing`. The reader rightly called that wrong for Jest and pytest, which never supply imports. The code asks something else, and only of local JS (`complete.rs` 62 to 74), so the values stand and the name changed.
 
 A place can override a runner fact. The only case found is `startup_reads`, which is "always" in a container. The process host, which has no `Kind`, answers "never" (`run/claims.rs` 64). Both answers are written once, in the place table.
 
@@ -77,7 +79,7 @@ Each rule holds today by reading the source. Rows 032-721 and 032-722 prove or d
    The first draft said that every stop-only runner has a slot. That is wrong for routed Vitest. No test found so far cuts a native host with another cause; row 032-722 looks for one that covers the routed conversion.
 4. **Every completed file names where it ran**, also after a fallback.
 5. **Losing a host costs only its own runs**, if the engine owns the loss. If the lane owns it, the lane recovers and the engine does not contain it.
-6. **After shutdown nothing is left**: no process, container, lease or permit. A failed cleanup is reported.
+6. **A shutdown that ends within its deadline leaves nothing**: no process, container, lease or permit. Past the deadline it returns an error and a background thread finishes the cleanup (`host/worker/retirement.rs`, `drain_workers`). One path breaks this today: the listing for a sleeping remote only prints "dormant listing: shutdown deadline", and shutdown can still answer that all is well (`remote/dormant/mod.rs`, `drain`; row 032-729).
 
 Not unified, on purpose: container consent, the per-run install proof of pytest and containers, remote runs taking no local permit, and the three ways to cancel. The contract says what each must report, not how it works.
 

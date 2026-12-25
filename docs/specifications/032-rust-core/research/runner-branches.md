@@ -43,7 +43,7 @@ Line numbers are those of `afa251cac3`.
 | `runner_id` | 3 | `gap.rs` 85; `remote/discover.rs` 379, 380 |
 | `startup_reads` | 3 | `run/claims.rs` 64, 65, 66 |
 | `own_node` | 2 | `config.rs` 196; `gap.rs` 303 |
-| `imports_can_be_missing` | 1 | `complete.rs` 69 |
+| `missing_imports_block_reuse` | 1 | `complete.rs` 69 |
 | `native` | 1 | `config.rs` 79 |
 | `dormant_listing` | 1 | `remote/dormant/mod.rs` 150 |
 | `wake_globs` | 1 | `remote/wake.rs` 27 |
