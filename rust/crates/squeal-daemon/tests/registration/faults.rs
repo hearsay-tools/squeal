@@ -8,6 +8,9 @@ mod first_part;
 pub(super) mod fixture;
 #[path = "publication.rs"]
 mod publication;
+#[cfg(feature = "daemon-allocator")]
+#[path = "moves.rs"]
+mod moves;
 #[path = "remote_fixture.rs"]
 mod remote_fixture;
 #[path = "remote_retirement.rs"]
