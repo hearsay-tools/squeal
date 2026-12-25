@@ -359,6 +359,8 @@ mod edit;
 
 #[path = "discovery/kept_walks.rs"]
 mod kept_walks;
+#[path = "discovery/longer_extension.rs"]
+mod longer_extension;
 #[path = "discovery/second_edit.rs"]
 mod second_edit;
 

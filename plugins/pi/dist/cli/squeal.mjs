@@ -45122,19 +45122,21 @@ function resolutionBases(path, extensions) {
   const ext = extname2(path);
   const bases5 = [path];
   if (ext === "") return bases5;
-  if (extensions.includes(ext)) {
-    bases5.push(path.slice(0, -ext.length));
-    if (basename16(path) === `index${ext}`) bases5.push(dirname44(path));
+  const name3 = basename16(path);
+  for (const e of new Set(extensions)) {
+    if (e === "" || e === name3 || !name3.endsWith(e)) continue;
+    bases5.push(path.slice(0, -e.length));
+    if (name3 === `index${e}`) bases5.push(dirname44(path));
   }
   for (const [js, twins] of Object.entries(TYPESCRIPT_TWINS)) {
     if (twins.includes(ext)) bases5.push(path.slice(0, -ext.length) + js);
   }
   return bases5;
 }
-function isMissingTarget(closure, path) {
-  if (closure.missing.has(path)) return true;
+function isMissingTarget(closure, path, extensions) {
   const ext = extname2(path);
-  return ext !== "" && closure.missing.has(path.slice(0, -ext.length));
+  if (ext !== "" && closure.missing.has(path.slice(0, -ext.length))) return true;
+  return resolutionBases(path, extensions).some((base) => closure.missing.has(base));
 }
 var BUILTINS, NO_TARGETS, MADE_FROM, REQUIRE_EXTENSIONS, TYPESCRIPT_TWINS;
 var init_graph = __esm({
@@ -65572,9 +65574,10 @@ async function affectedTestFiles(vitest, specs, changed2) {
       if (snapshots.includes(snapshotPath(project, spec.moduleId))) add4(spec, "snapshot");
     }
     if (gone6.length === 0) continue;
+    const extensions = resolveExtensions(project);
     for (const spec of projectSpecs) {
       const closure = await importClosure(project, [spec.moduleId]);
-      if (gone6.some((p) => isMissingTarget(closure, p))) add4(spec, "graph");
+      if (gone6.some((p) => isMissingTarget(closure, p, extensions))) add4(spec, "graph");
     }
   }
   for (const id of imported) {
@@ -65585,7 +65588,9 @@ async function affectedTestFiles(vitest, specs, changed2) {
       continue;
     }
     const imports2 = await directImports(spec.project, spec.moduleId);
-    if (changed2.some((p) => imports2.files.has(p) || isMissingTarget(imports2, p))) direct2.add(id);
+    const extensions = resolveExtensions(spec.project);
+    const names9 = (p) => imports2.files.has(p) || isMissingTarget(imports2, p, extensions);
+    if (changed2.some(names9)) direct2.add(id);
   }
   const result = { direct: [], transitive: [] };
   for (const [id, spec] of affected2)
@@ -65596,7 +65601,9 @@ async function walkRelated(specs, changed2) {
   const hits = [];
   for (const spec of specs) {
     const closure = await importClosure(spec.project, [spec.moduleId]);
-    if (changed2.some((p) => closure.files.has(p) || isMissingTarget(closure, p))) hits.push(spec);
+    const extensions = resolveExtensions(spec.project);
+    const names9 = (p) => closure.files.has(p) || isMissingTarget(closure, p, extensions);
+    if (changed2.some(names9)) hits.push(spec);
   }
   return hits;
 }

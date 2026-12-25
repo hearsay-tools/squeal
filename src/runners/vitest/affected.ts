@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import type { TestSpecification, Vitest } from "vitest/node";
 import type { AbsolutePath } from "../../core/types/common.js";
 import { directImports, importClosure, isMissingTarget } from "./graph.js";
-import { isProjectInput, projectInputs, snapshotPath } from "./project.js";
+import { isProjectInput, projectInputs, resolveExtensions, snapshotPath } from "./project.js";
 import { relatedSpecifications } from "./related.js";
 
 /** Affected test specifications, split as `AffectedTestFiles` (D5 step 4). */
@@ -67,9 +67,10 @@ export async function affectedTestFiles(
       if (snapshots.includes(snapshotPath(project, spec.moduleId))) add(spec, "snapshot");
     }
     if (gone.length === 0) continue;
+    const extensions = resolveExtensions(project);
     for (const spec of projectSpecs) {
       const closure = await importClosure(project, [spec.moduleId]);
-      if (gone.some((p) => isMissingTarget(closure, p))) add(spec, "graph");
+      if (gone.some((p) => isMissingTarget(closure, p, extensions))) add(spec, "graph");
     }
   }
 
@@ -81,7 +82,10 @@ export async function affectedTestFiles(
       continue;
     }
     const imports = await directImports(spec.project, spec.moduleId);
-    if (changed.some((p) => imports.files.has(p) || isMissingTarget(imports, p))) direct.add(id);
+    const extensions = resolveExtensions(spec.project);
+    const names = (p: AbsolutePath) =>
+      imports.files.has(p) || isMissingTarget(imports, p, extensions);
+    if (changed.some(names)) direct.add(id);
   }
   const result: AffectedSpecifications = { direct: [], transitive: [] };
   for (const [id, spec] of affected)
@@ -96,7 +100,10 @@ async function walkRelated(
   const hits: TestSpecification[] = [];
   for (const spec of specs) {
     const closure = await importClosure(spec.project, [spec.moduleId]);
-    if (changed.some((p) => closure.files.has(p) || isMissingTarget(closure, p))) hits.push(spec);
+    const extensions = resolveExtensions(spec.project);
+    const names = (p: AbsolutePath) =>
+      closure.files.has(p) || isMissingTarget(closure, p, extensions);
+    if (changed.some(names)) hits.push(spec);
   }
   return hits;
 }

@@ -399,15 +399,18 @@ export function missingCandidates(
  * The inverse of `resolutionCandidates`: every import target that has `path`
  * among its candidates. An import of one of these targets may resolve to
  * `path` once it exists, whether it was unresolved or resolved to another
- * candidate before.
+ * candidate before. A configured extension can have several parts, so
+ * `foo.web.js` can be meant by `./foo` and by `./foo.web` (row 032-700).
  */
 export function resolutionBases(path: AbsolutePath, extensions: readonly string[]): AbsolutePath[] {
   const ext = extname(path);
   const bases = [path];
   if (ext === "") return bases;
-  if (extensions.includes(ext)) {
-    bases.push(path.slice(0, -ext.length));
-    if (basename(path) === `index${ext}`) bases.push(dirname(path));
+  const name = basename(path);
+  for (const e of new Set(extensions)) {
+    if (e === "" || e === name || !name.endsWith(e)) continue;
+    bases.push(path.slice(0, -e.length));
+    if (name === `index${e}`) bases.push(dirname(path));
   }
   for (const [js, twins] of Object.entries(TYPESCRIPT_TWINS)) {
     if (twins.includes(ext)) bases.push(path.slice(0, -ext.length) + js);
@@ -416,8 +419,12 @@ export function resolutionBases(path: AbsolutePath, extensions: readonly string[
 }
 
 /** True when `path` is a missing import target, allowing for a specifier written without extension. */
-export function isMissingTarget(closure: ImportClosure, path: AbsolutePath): boolean {
-  if (closure.missing.has(path)) return true;
+export function isMissingTarget(
+  closure: ImportClosure,
+  path: AbsolutePath,
+  extensions: readonly string[],
+): boolean {
   const ext = extname(path);
-  return ext !== "" && closure.missing.has(path.slice(0, -ext.length));
+  if (ext !== "" && closure.missing.has(path.slice(0, -ext.length))) return true;
+  return resolutionBases(path, extensions).some((base) => closure.missing.has(base));
 }
