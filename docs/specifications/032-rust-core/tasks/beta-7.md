@@ -6382,8 +6382,20 @@ Found by @6524.35 in row 636, 2026-12-25. When a test already has an older resul
 
 Done when: a red test in two worktrees shows it beside the stable; the reason in the code is named; the result is taken over under the same conditions as in the stable, a failure as well as a pass, told as the stable tells it; the runs after a merge of main in a second worktree are counted before and after.
 
+**Cause (@6524.35, 2026-12-25), beta.81 and stable 0.1.812 beside each other, by edit and by merge.** A pass that stays a pass: the beta runs it again, the stable takes it over with 0 runs. A failure that became a pass: the beta runs it again, the stable takes it over, tells it once and names the worktree it came from. A pass that became a failure: both run it here (001-170, a failure of another worktree counts only after a run here), and that stays. Three places prevent the take-over: other worktrees are asked only until a daemon's first full listing (`assembly/complete.rs`, `key()`), a test with any own result is skipped (`peer_results()`), and so is one with any stored state (`results/dormant.rs`). No rule in the specs asks for it; spec 011 C4 step 3 says the opposite.
+
+Repair: ask after each full listing for the tests whose key has no own result; replace an own result only if it is for another key; write the transition once, with its origin.
+
 ## 650. Clones that share the test slots leave them empty for up to two seconds
 
 From beta.81's CI, 2026-12-25: `three_clones_together_never_run_more_than_the_shared_slots` ran out of its 20 s. Alone on a slow sandbox it failed in 5 of 20 rounds on beta.80 and on beta.81 alike (median 17.8 and 17.6 s, longest 23.7 and 30.2 s). All twelve files ran in every round, only late. Three daemons share two slots. A freed slot goes to the clone that has waited longest, but that one notices it only at its own next look, up to 2 s later, and a younger one is refused meanwhile. The code says that the stable looks as often.
 
 Done when: the test needs fewer turns, forces its peak of two instead of hoping for it, and still fails when three run at once; the empty time is measured beside the stable, and repaired only if the Rust one is longer or a repair is small.
+
+## 651. A new worktree takes over a failure without a run
+
+Found by @6524.35 in row 649, 2026-12-25. When a worktree without own results starts, beta.81 takes over the failures of another worktree without a run (2 of 2); the stable ran both itself, by the human's decision of 2026-10-09 (001-170). The accepted test `unchanged_sibling_inherits_without_a_run` of row 318 uses a failing test and fixes today's behaviour. Seen beside it, cause not looked for: the stable runs a new own failure a second time, the beta does not.
+
+## 652. A test runs although another worktree is running the same state
+
+Left out of row 649. When another worktree finishes a state only after this one has queued the test, this one runs it too. The stable looks once more just before the run and can wait for the other worktree's run.
