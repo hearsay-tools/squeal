@@ -11,7 +11,7 @@ One proven blocker and two non-blocking observations. The committed numbers do n
 - `pnpm run build`: passed.
 - `pnpm run check:private`: passed. It reported 892 added lines over the range and no private material. A direct scan of the committed result directory found no home paths, host names, tokens or e-mail addresses.
 - `git diff --check`: passed. `bench/run-all.mjs`, `bench/run-cell.mjs`, `bench/boat-run.sh` and `bench/results/TREND.md` are unchanged. The only existing result additions are the new `2026-12-25-runners-0.1.812-vs-0.2.0-beta.99/` directory.
-- Squeal: `/home/agent/.codex/plugins/data/squeal-hearsay/bin/squeal status --wait 60000 bench/README.md bench/runners/measure-report.mjs bench/runners/measure.mjs bench/runners/run.sh bench/runners/sandbox.sh bench/runners/local.mjs bench/runners/side.mjs` returned revision 11, 0 known failures, and 1 unknown because no test closure owns these benchmark paths.
+- Squeal: `squeal status --wait 60000 bench/README.md bench/runners/measure-report.mjs bench/runners/measure.mjs bench/runners/run.sh bench/runners/sandbox.sh bench/runners/local.mjs bench/runners/side.mjs` returned revision 11, 0 known failures, and 1 unknown because no test closure owns these benchmark paths.
 - No CI result was available for this exact SHA.
 
 ## Required runs
