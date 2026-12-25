@@ -6490,6 +6490,8 @@ Found by @6524.35 in row 655, 2026-12-25. A results row is accepted from another
 
 The rule was there to reject rows that no accepted run wrote. So first a list of every writer of results rows (Rust, stable, remote runs, imports, migration, rows from before beta.69): is the set complete, are refused runs left out, does the key hold what the proof checked. Only proven writers count. Passes only (001-170). Its own beta, after 655.
 
+**Built (@6524.35, 2026-12-25, `f5a080cc75`, `c37c368ba3` on 663).** All writers of results were listed from the code. A pass of another worktree now stands without its witness if its rows prove it: the file's row has the lowest rowid and a test after it, one run and one time, the run is on record as completed for that worktree, revision, time and file, and no row is a failure. Sets of the stable, of `squeal code --base`, of betas up to 81 and of a CI import never meet this and run again. The clean-up of row 666 must therefore remove whole sets, the file's row first. 300 files, 200 differ, the source worktree back on main: 200 runs and 16.6 s before, 0 and 0.45 s now, stable 0 and 0.78 s.
+
 ## 658. An UNKNOWN after a crash is told after 20 seconds
 
 Seen in row 625, 2026-12-25, with git calls slowed by 0.25 s. After a crash of the daemon the stable tells the UNKNOWN after 2 s, the beta after 20 to 26 s: its engine is not ready for that long, and no hook has the proof before. Rare in daily use, so later. `squeal status` shows it at once.
