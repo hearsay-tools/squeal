@@ -261,16 +261,15 @@ impl Owner<'_> {
 
     /// Until when the last comparison may take. What is recorded then has as
     /// much time as after a comparison before the read, or at least the time
-    /// of another read, and a little more. Where the first read left
+    /// of another read, and that of the vote. Where the first read left
     /// no such time, the comparison has it all. After a slow read it gets as
     /// long as that read took: what slowed one slows the other.
     fn look_until(&self, end: Instant) -> Instant {
-        const ROOM: Duration = Duration::from_millis(100);
         let Some(once) = &self.once else { return end };
         let now = Instant::now();
         let took = now - once.began;
         let by = once.by.max(now + took.max(self.handle.comparison() * 2));
-        if by + took + ROOM < end { by } else { end }
+        if by + took < end { by } else { end }
     }
 
     #[cfg(feature = "daemon-allocator")]

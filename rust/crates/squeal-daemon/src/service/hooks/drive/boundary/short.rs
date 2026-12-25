@@ -170,7 +170,7 @@ impl Short {
 }
 
 /// Kept of the hook's 1.8 s for its message and the vote, or for its silent end.
-pub(super) const ROOM: Duration = Duration::from_millis(300);
+const ROOM: Duration = Duration::from_millis(300);
 /// Each hook can wait for that.
 const FAST: Duration = Duration::from_millis(200);
 

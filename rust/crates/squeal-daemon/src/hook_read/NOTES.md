@@ -56,7 +56,7 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   a comparison before the read would have given up, the hook reads
   `Mode::Unanswered` once (`Owner::unproven`). After a slow read it may take at
   least as long as that read did. If the read left no time for
-  another one, the comparison has all but the last 0.3 s of the hook, as that of
+  another one, the comparison has all but the last 0.5 s of the hook, as that of
   any other hook. If it has not ended then, the hook drops that read whole and
   makes one in `Mode::Unanswered` (032-702, `ordinary::reads`), and the next
   such hook reads so at once. If the store contradicts that first read, the

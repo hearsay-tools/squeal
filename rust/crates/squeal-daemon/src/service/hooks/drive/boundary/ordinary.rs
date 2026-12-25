@@ -1,7 +1,4 @@
-use super::{
-    short::{Asked, ROOM},
-    *,
-};
+use super::{short::Asked, *};
 use crate::{
     context,
     delivery::Debt,
@@ -218,12 +215,16 @@ fn tell(
     settle(ctx, step, lease, news, path)
 }
 
+/// Of the hook's 1.8 s, after a last comparison that does not end. The vote
+/// needs 0.2 s of it (`time_to_vote`), so 0.3 s are left to read what is recorded.
+const AFTER_CUT: Duration = Duration::from_millis(500);
+
 /// Again while the results move and there is time. An engine publishes also
 /// while its runs are open (032-551).
 ///
 /// The last comparison of a read may not end either. It gets the time of this
-/// hook but for `ROOM`, which is enough to tell what is recorded: the failures,
-/// not the passes (032-702). An UNKNOWN has its own rule, see `short`.
+/// hook but for `AFTER_CUT`, which is enough to tell what is recorded: the
+/// failures, not the passes (032-702). An UNKNOWN has its own rule, see `short`.
 pub(super) fn reads(
     ctx: &mut Live<'_>,
     step: &Step<'_>,
@@ -233,7 +234,7 @@ pub(super) fn reads(
 ) -> Result<News> {
     let end = ctx.deadline;
     let cut = ctx.history.is_none() && compare != Compare::Once;
-    let by = end.checked_sub(ROOM).filter(|_| cut).unwrap_or(end);
+    let by = end.checked_sub(AFTER_CUT).filter(|_| cut).unwrap_or(end);
     loop {
         path.reads += 1;
         let began = Instant::now();
@@ -249,7 +250,7 @@ pub(super) fn reads(
         };
         // The one comparison found a change, or did not end. What is recorded
         // is still told, as when a comparison before the read says so (032-691).
-        // There is time: `ROOM` is left at least.
+        // There is time: `AFTER_CUT` is left at least.
         if path.recorded {
             ctx.recheck()?;
             continue;
@@ -370,10 +371,10 @@ pub(super) fn read(
         let answers = if compare == Compare::Soon {
             live.answers(began + short::soon(ctx)?, Duration::ZERO, compare)
         } else {
-            // `reads` has taken the room off already.
+            // `reads` has taken `AFTER_CUT` off already.
             let rest = match compare {
                 Compare::Once => RECORDED,
-                _ => RECORDED - ROOM,
+                _ => RECORDED - AFTER_CUT,
             };
             live.answers(ctx.deadline, rest, compare)
         };
