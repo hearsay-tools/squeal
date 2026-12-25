@@ -111,3 +111,49 @@ fn a_python_that_changed_during_a_run_is_read_again() {
     assert!(w.said("test_a.py").len() > 1, "{:?}", w.said("test_a.py"));
     w.e.shutdown().unwrap();
 }
+
+/// A module that does not parse leaves its mark in the graph (032-740). The
+/// graph is kept with it, and goes with the repair, also of an ignored file.
+#[test]
+fn a_kept_graph_keeps_no_mark_of_a_source_that_was_repaired() {
+    for ignored in [false, true] {
+        let t = project(if ignored {
+            "py-mark-ignored"
+        } else {
+            "py-mark"
+        });
+        if ignored {
+            t.write(".gitignore", ".venv/\nmod_a.py\n");
+        }
+        let mut w = started(&t);
+        let marks = |w: &Watched| -> Vec<(String, String)> {
+            let view = w.e.status_view();
+            let rows = view.file_details();
+            rows.filter_map(|r| Some((r.file.path.to_owned(), r.learned?.to_owned())))
+                .collect()
+        };
+        for round in 1..3 {
+            let (said, built) = (w.said("test_a.py").len(), graphs(&t));
+            t.write("mod_a.py", "N = 1\nbroken = (\n");
+            w.e.reconcile();
+            w.until("broken", |w| w.said("test_a.py").len() > said);
+            w.settled();
+            assert_eq!(w.said("test_a.py").last(), Some(&FAIL));
+            let mark = (
+                "test_a.py".to_owned(),
+                "mod_a.py:2: does not parse".to_owned(),
+            );
+            assert_eq!(marks(&w), [mark], "ignored {ignored}");
+            assert!(graphs(&t) > built);
+
+            let said = w.said("test_a.py").len();
+            t.write("mod_a.py", &format!("N = 1  # {round}\n"));
+            w.e.reconcile();
+            w.until("repaired", |w| w.said("test_a.py").len() > said);
+            w.settled();
+            assert_eq!(w.said("test_a.py").last(), Some(&PASS));
+            assert_eq!(marks(&w), [], "ignored {ignored}");
+        }
+        w.e.shutdown().unwrap();
+    }
+}
