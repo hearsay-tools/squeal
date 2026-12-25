@@ -6093,6 +6093,13 @@ Built (@6524.35, 2026-12-25, `78c5b496bf`, `3247115a31`, `deda144972`, `33b36fd2
 
 **Third look, part B still wrong (@6524.31, 2026-12-25, `bcb18107df`).** The linked package is broken and the failure known; an edit in the app starts the test (6 s); during the run the good text is saved in the package, the test loads it, and the save is undone before the run ends. The pass is kept and is still there 150 s later; the other way round a wrong failure stays. node:test 4 of 4, Vitest 4 of 4 in the first run after a save in the package. The same folder inside the worktree: refused and repeated, 4 of 4 right. Cause: `Folders::moved` compares the digest before and after, which is the same again. The two builds before have it as well. Decided: a blocker for this row, since undoing a change for a moment to see a test fail is ordinary work. One repair by @6524.26: the comparison around a run also looks at the newest change time; a run that rewrites a file with unchanged content keeps its result and that file stays in the keys. If it does not hold, the row is dropped for now.
 
+Fourth look, 25 December: FAIL ([row-613-4.md](../reviews/row-613-4.md)). A 20 s test that loads the package half-way, and two tries in
+the package 20 to 30 s apart, can end with a wrong pass that stays until the next save. Over 16 paired sessions the answer was wrong for
+6 of 224 minutes with the row and 29 without, but some cases are wrong only with it, so it is not published yet. Left to do: while a run
+is open, look at the linked folders it uses once a second and refuse the run when they differ; such a run does not count as a try; forget
+what is known when a run leaves the file alone. If the cases of this look still find a wrong result that the line without it does not
+have, the row is dropped.
+
 ## 614. An edited tsconfig base keeps the old pass
 
 Found by @6524.34 in row 598 (2026-12-24), in one worktree and without that row: a tsconfig extends a base whose name has no `config` in it (for example `strict.json`), and an edit of that base leads an alias to another file. The old pass stays; beta.65 and the stable 0.1.812 were watched for 60 s each. Row 598 brings the reader for the chain, so this row stands on it.
