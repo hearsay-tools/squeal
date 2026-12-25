@@ -6477,6 +6477,13 @@ Seen in row 625, 2026-12-25, with git calls slowed by 0.25 s. After a crash of t
 
 Found by @6524.25, 2026-12-25, in the saved evidence of the checks of beta.76 to beta.78. In worktree B the fix comes in the second in which other tests of the failure edit start. The edited test starts only after all of these groups have ended, 4.5 to 13.9 s later; in A behind a group of 32 files up to 35.8 s. With nothing running before, the wait is 0. The stable starts the new tests beside an older group. Saving a result takes 3.4 to 4.0 s in the used store (1.1 in a fresh clone, stable 0 to 0.3), and the engine starts nothing meanwhile, so it counts twice. "Keys ready" takes 3 to 14 s, the stable 0.2 to 0.7; rows 622 and 626 shorten that.
 
+**Two faults found (@6524.25, 2026-12-25), both reproduced on generated repositories with beta.82; no built row repairs them.**
+
+1. *Saving makes all keys a second time.* After a run the engine asks whether new keys would be the same (`keying/index/stands.rs:46`, row 559). It says no as soon as one learned input name without a file is a folder in the worktree, although the key maker leaves folders out. Such a name gets in when a test asks for a path while nothing is there and a folder comes later, and it is never removed. With 2,331 test files a result is readable after 0.25 to 0.56 s in place of 0.12 to 0.21. Counted in the used store of beta.79's check: 4 such names in 9 test files in A, 3 in 6 in B. Repair: a folder that the last look knew does not count as a change; a new or vanished one still does (row 609).
+2. *An edit before the first whole listing takes every test it reaches into its own groups.* Any later edit is cut to its own test, its namesakes and a few nearest readers, and the rest follow one by one. The edited test starts beside single tests but not beside a group in the same lane, and all node:test projects share one lane. The stable cuts at the start too (`edit-cut.ts`). Repair: the same cut at the first listing.
+
+Expected in Cezar, an estimate: saving 1 to 1.5 s in place of 3.4 to 4.0 after every run; B's wait 0 to 1 s in place of 4.5 to 13.9. Open: why a group whose edit was overtaken ran on for 12.6 to 20.7 s there.
+
 ## 660. `squeal status --full` takes 24 seconds after a fix
 
 Same source. After a fix in the used store: 26.5, 8.1, 23.7 s in B (stable 14.4, 10.3, 12.9), 6.8 to 8.6 in A (stable 10.5 to 12.7); fresh clone about 1 s for both. Its text said "stale" and "workspace not confirmed" although no file had changed.
@@ -6514,3 +6521,5 @@ Check of beta.79 in a fresh clone, 2026-12-25, once in 43 checks. The stop at th
 ## 665. A session that starts beside thousands of failures hears nothing
 
 Found by @6524.34 beside row 662, 2026-12-25, with the published beta.79, 2,000 test files, 14,000 current results, two new sessions for each count. With 6, 102 and 1,002 known failures the start names them (0.7 to 1.0 s). With 3,000 the start gives nothing (exit 0, 0 bytes, 0.8 s), and so do the first tool hook and the prompt. So it is no lack of time. Smallest count, reason and first beta are being looked for.
+
+**Reason (@6524.34, 2026-12-25):** the daemon saves the start's record, all known failures with their text, in the store and refuses one above 1 MiB ("invalid query"); the opening is rolled back and the hook answers nothing. 1,602 failures of about 600 bytes are told, 1,800 are not. With long texts it begins earlier, estimated at 800 to 1,000. The session stays unregistered while the failures last, so it misses later failures and fixes too. The limit is from `0b3aaee162` and in every beta. Repair: the record keeps what a start text can show and the total. **Decision (@6524):** 662 and 665 go ahead of the queue as the next beta that is not yet in its check.
