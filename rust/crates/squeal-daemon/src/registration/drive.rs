@@ -19,7 +19,7 @@ use super::*;
 use crate::journal::Progress;
 use crate::socket::Explicit;
 use handle::{Call, Command, Counters, Response};
-use squeal_engine::assembly::{Standing, WorktreeEngine};
+use squeal_engine::assembly::{Standing, WorktreeEngine, Write};
 
 #[derive(Default)]
 struct Driver {

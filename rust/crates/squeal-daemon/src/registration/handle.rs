@@ -367,7 +367,7 @@ impl Handle {
         remaining(deadline)?;
         let (reply, rx) = mpsc::sync_channel(1);
         #[cfg(test)]
-        let fresh = matches!(command, Command::Fresh { .. });
+        let fresh = matches!(command, Command::Fresh { .. } | Command::Confirm { .. });
         #[cfg(test)]
         let groups = matches!(command, Command::Groups(_));
         #[cfg(test)]

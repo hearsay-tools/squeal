@@ -5,6 +5,15 @@ use super::*;
 use std::io::ErrorKind;
 
 fn terminal(repo: &Repo, fault: impl FnOnce(&Handle)) -> (Handle, io::Result<evidence::Evidence>) {
+    let (h, (), release) = saving(repo, |_| ());
+    fault(&h);
+    AFTER_FRESH_SENT.set(Some(Box::new(move || release.send(()).unwrap())));
+    let result = h.fresh(end());
+    (h, result)
+}
+
+/// The owner stands before the save of the run that ended, up to the release.
+fn saving<T>(repo: &Repo, during: impl FnOnce(&Handle) -> T) -> (Handle, T, mpsc::Sender<()>) {
     let (mut pool, _) = single_slot(repo);
     let (pause, release) = gate();
     let (signal, rx) = mpsc::channel();
@@ -20,12 +29,24 @@ fn terminal(repo: &Repo, fault: impl FnOnce(&Handle)) -> (Handle, io::Result<evi
     });
     let h = pool.start(settings(&repo.root)).unwrap();
     wait(|| h.temp().join("starts").exists());
+    let seen = during(&h);
     fs::write(h.temp().join("go"), "").unwrap();
     rx.recv_timeout(Duration::from_secs(10)).unwrap();
-    fault(&h);
+    (h, seen, release)
+}
+
+/// Beside many short runs a save is nearly always under way. A hook that was
+/// refused for one told its news seconds later (032-602).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_hook_that_confirms_waits_for_a_save_under_way() {
+    let repo = Repo::live(BLOCK, true);
+    let (h, proof, release) = saving(&repo, |h| h.fresh(end()).unwrap());
     AFTER_FRESH_SENT.set(Some(Box::new(move || release.send(()).unwrap())));
-    let result = h.fresh(end());
-    (h, result)
+    // The run that ended is not in the proof.
+    let after = h.look(&proof, false, end()).unwrap().unwrap();
+    assert!(!proof.files[0].current && after.files[0].current);
+    assert!(!h.retire(end()).unwrap().failed);
 }
 
 #[test]
