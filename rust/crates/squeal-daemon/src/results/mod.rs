@@ -5,6 +5,7 @@ mod inventory;
 mod legacy;
 mod metadata;
 pub(crate) mod remote;
+mod stored;
 mod unresolved;
 mod write;
 

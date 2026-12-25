@@ -72,6 +72,16 @@ adopted set then has the present key, so no later listing writes them again.
 A result with a failure is confirmed by a run here (001-170). Only a worktree
 without results still takes one over at its start.
 
+This worktree's own earlier result (032-655), after an undo, a stash or a
+branch switch, comes from the `results` rows at the key instead: the witness is
+of its last run only. The rows name their key and run, and an accepted run
+replaces a file's whole set, so `stored.rs` takes a set only if it is whole and
+of one run of this worktree. A run that was refused or cut stores none. An own
+failure stands too, as in the TypeScript daemon, and each change is told once.
+A set that another worktree's later run replaced is that worktree's and needs
+its witness. A run or a retry that somebody asked for is not answered from the
+store. Local pytest and remote runners do not ask after the start.
+
 The run and accepted results carry the **selected** revision. Transitions
 and unknown observations use the **completion** revision. D5's run ends
 are `completed` (including cancellation, as in `not-run.ts`), `timed-out`
