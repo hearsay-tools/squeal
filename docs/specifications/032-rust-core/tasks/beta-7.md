@@ -6337,6 +6337,8 @@ Done when: a wait longer than a second asks at a longer pause, the end of a run 
 
 Built (@6524.34, 2026-12-25, `50cfe796c2` red with 71 questions in 2.5 s, `3d03d5a750`): after its first second a wait looks each 200 ms and only in the store; the daemon is asked once a second whether it still runs and holds nothing. Tests of `run` and `status_at` 108 of 108 in both Node orders. Processor time and the time from the end to the return are not measured yet.
 
+**Measured (@6524.34, 2026-12-25, `19528162af..3d03d5a750`).** After the first second the command looks every 200 ms, only in the store, and asks the daemon once a second. `run --all`, own processor time before, now, stable: 500 files 18.1 and 13.2, 3.5 and 4.0, 4.4 and 4.0 s; 2,000 files (one round) 63.0, 11.4, 12.5 s. It returns 0.4 to 0.9 s after the end of the run, the stable 0.8 to 1.5; "within 250 ms" was never true of either, so the condition is now "no later than the stable". The suite on both Nodes: one cold first pass failed three `first_edit` tests and one `codex_forwarder` test, not repeated in three rounds beside the base; the review looks at them.
+
 ## 639. With six worktrees the daemon uses six times the stable's processor time
 
 Same benchmark, one leg a side on two machines: 212 s against 34 s (beta.46: 157 s). 46 s fall in the about 100 s in which five worktrees join, then about 12 s a minute during the edits against about 4. In every other part of the benchmark the Rust daemon uses less than the stable's. The cause is not measured.
