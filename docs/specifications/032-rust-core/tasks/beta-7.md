@@ -4948,6 +4948,8 @@ and at the same line in parity 50506083995 (see `reviews/wave-11a-3-r4.md`). It 
 of the three parity workflows before. The test waits for the fake Git to report `ls-tree`. Print which
 step it reached, then lengthen the barrier or name what is slow.
 
+Again on 2026-12-25, same line, in beta.80's second parity run (51732502994, one of two jobs; 180 others passed). It passed in the other job, in beta.79's repeat and in both jobs of beta.81, which contains beta.80's code.
+
 ## 544. A lost-vote test is refused while it sets up
 
 `votes::recovery::news::a_lost_positive_vote_cannot_be_recovered_even_when_its_guard_missed` failed once
@@ -5896,7 +5898,7 @@ changed lines of `src/runners/vitest/packages.ts`. A case was added (`e9baa05c55
 `node_modules` is a link): against 0.1.812 its keys differ and its stored outputs are equal, so no
 version has to move. `service::shared_pool::shared::three_clones_together_never_run_more_than_the_shared_slots`
 also ran out of time in one of two jobs (over 20 s, normally 10.5 s; it passed in the other job and in
-78, 79 and 80). Cause open; @6524.37 runs it 40 times each on 80 and 81. The candidate is now
+78, 79 and 80). It is only late, on beta.80 as on beta.81: 5 of 20 rounds each on a slow sandbox (row 650). The candidate is now
 `69e12f5fe0`: the case and row 644's CI split on top; its Rust code did not change.
 
 ## 604. A session start right after a start says nothing
@@ -6282,6 +6284,10 @@ Diagnosis (@6524.35, 2026-12-25). It is a loss, not a delay. With the default `b
 
 Repair in work, without a mark or a schema change: a test is an edit's test at a start if it has no result at its present key, reads a path of a stored revision and its last run began before that revision; a revision of ten or more paths makes catch-up. Open for the hand-over: weeks of small untested revisions in a long-used store must not all start at once.
 
+**Built (@6524.35, 2026-12-25, `197f2f33d4` on row 631).** A start looks at the last 64 stored revisions; ten paths over all of them together, newest first, count as edits, the rest is catch-up, and all of it goes behind an edit made now. Restart to the result of the edit's own test, 2,400 test files, three rounds, in seconds: stop at rest 0.9 / 1.2 / 1.1 (before: never; stable 4.1 / 4.8 / 4.8); stop during the full look 0.7 / 1.6 / 1.4 (before: never); daemon replaced during the look 0.8 / 1.8 / 2.1 (before 10.7 / never / never). "Never" is: not within 8 s after the full look. The query costs 1.4 to 1.7 ms, 28 to 38 ms in the worst store built. The first numbers above (26.4, 13.3, 8.7) are withdrawn: that script did not find the Rust daemon's process. Nothing runs when the edit was undone, when another worktree has the result and this one has none, or when no last run is known.
+
+Limits: an undone edit followed by a change of environment can cause one extra run; paths that are not UTF-8 are not covered; a sleeping remote is not woken by such an edit. A kill while the test runs is row 648. This also answers row 416.
+
 ## 637. After a break of hundreds of tests, most "recovered" messages come minutes later
 
 Found by the nightly check of beta.70 (@6156, 2026-12-25, large used-store benchmark, 2,550 test files, two worktrees, 4 vCPU). An edit broke 425 tests, twice, in the new worktree. The first message after the fix named 136 as recovered; the other 289 were told about 2 minutes after the fix the first time and about 25 minutes the second time (the script made few or no tool calls in that time). Stable told its rest after 40 s and about 7 minutes. No message was lost and none was wrong.
@@ -6324,6 +6330,8 @@ Done when: that is known; a gap is repaired with a forced test, a test that paus
 
 **Cause (@6524.37, 2026-12-25).** Neither the waiter nor the tests: a tool hook before it has nothing to tell, the engine publishes, the hook's write is refused and the start of the turn is lost with it. That is row 599, repaired in `11aa2d5f02` and shipped since beta.67; rows 608 and 627 are built on beta.56 and lack it. Beta.77's code: 0 failures in the first 26 runs; 80 runs of the branch with and without that commit are under way.
 
+**Result (@6524.37, 2026-12-25).** 8 of 80 failed at `07bf103ab7`; with `11aa2d5f02` added 1 of 80, then 0 of 240; beta.77's code 0 of 80. The one failure has the same line and no known cause. Its 80 rounds are run again when rows 608 and 627 are on the beta line. `lost_live_vote` is a test fault, repaired in `72f6425561` (row 627), so it can still fail on betas before that.
+
 ## 642. `squeal status --wait` uses four times the stable's processor time
 
 Found in the benchmark of `19528162af` (@6524.34, 2026-12-25). The command's own processor time while it waits for the edit that reaches every test, Rust against the stable: size-l 17 to 25 s against 4.5 to 6, load-50 6 to 9 against 1 to 2.4, wt-3 6 to 8 against 1.2 to 2.9, ref 1.2 to 1.9 against 0.2 to 0.3 in most legs, stress 12 to 15 against 2.0 to 2.3 in each of six worktrees. In size-l that is about a tenth of a core for three minutes. Guess, not measured: each look reads the row of every test file. Rows 632 and 635 change the same command, so measure on top of them.
@@ -6356,8 +6364,26 @@ Found by @6524.35, 2026-12-25, with a forced case on row 631's head. A test that
 
 Repair planned: a running test without any result joins the edit's other tests, inside the limit they have today. The limit stays; an edit that has fewer others today can start up to it.
 
+**Built (@6524.35, 2026-12-25, `d440d753fc` on row 631).** A second fault was found by the limit's test and repaired with it: when a run ended while the edit was being listed, the next listing no longer knew which tests the edit reaches and started all of them at once (five with a limit of two). Both tests are red on row 631.
+
 ## 647. The first tool call that tells a failure after a start waits for the engine
 
 Measured by @6524.34, 2026-12-25, on row 634: such a hook takes 518 to 575 ms inside the daemon: 10 to 18 ms to ask the store, 270 to 277 ms waiting for an engine that is still starting (its limit), 230 to 290 ms reading the results. The store alone could answer in about 0.3 s, as the stable does. Once per start and inside the hook's limit, so it waits.
 
 The same worker traced `a_stop_after_a_quiet_hook_decodes_no_result`, which failed now and then (1 of 32 on `19528162af`, 2 of 32 with 623 and 624, 4 of 32 with 634, always in its group, never alone): the edited file's failure is recorded between the Stop's two looks. The Stop is then silent and the waiting hook tells the failure at once, exactly once. The stable's code has the same gap and the same net (`src/core/delivery/turn.ts:175`, read, not measured). Repaired in the test (`168881c319`), with a second test that forces the other order.
+
+## 648. A daemon killed while the edited test runs starts it again late
+
+Left open by row 636 on purpose. After a hard kill in the middle of the edit's own test, that test runs again only after the full look, 13 to 36 s after the restart, as before row 636. The test itself may be what killed the daemon, so starting it early at every start could end every start. "Early once, late after that" needs a count in the store. An ordinary stop and an update are not affected.
+
+## 649. A result of another worktree is not taken over beside an older own one
+
+Found by @6524.35 in row 636, 2026-12-25. When a test already has an older result in this worktree and its present state has passed in another one, the stable takes that result over and the Rust daemon runs the test again, for an edit made now too. A worktree that has no result of its own takes it over in both. It costs runs after a merge, a rebase or a branch switch, where another worktree has usually run the same state.
+
+Done when: a red test in two worktrees shows it beside the stable; the reason in the code is named; the result is taken over under the same conditions as in the stable, a failure as well as a pass, told as the stable tells it; the runs after a merge of main in a second worktree are counted before and after.
+
+## 650. Clones that share the test slots leave them empty for up to two seconds
+
+From beta.81's CI, 2026-12-25: `three_clones_together_never_run_more_than_the_shared_slots` ran out of its 20 s. Alone on a slow sandbox it failed in 5 of 20 rounds on beta.80 and on beta.81 alike (median 17.8 and 17.6 s, longest 23.7 and 30.2 s). All twelve files ran in every round, only late. Three daemons share two slots. A freed slot goes to the clone that has waited longest, but that one notices it only at its own next look, up to 2 s later, and a younger one is refused meanwhile. The code says that the stable looks as often.
+
+Done when: the test needs fewer turns, forces its peak of two instead of hoping for it, and still fails when three run at once; the empty time is measured beside the stable, and repaired only if the Rust one is longer or a repair is small.
