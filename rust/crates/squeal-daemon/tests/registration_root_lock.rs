@@ -306,6 +306,43 @@ fn a_dropped_run_or_runner_is_logged_once_with_its_reason() {
     );
 }
 
+/// They went to stderr, which a detached daemon does not have. So nobody could
+/// tell how long a new machine took.
+#[test]
+fn a_remote_lane_writes_its_lines_to_the_daemon_log() {
+    let live = Live::new();
+    let mut s = settings(&live.root);
+    let home = s.home.clone();
+    fs::create_dir_all(home.join(".config/squeal")).unwrap();
+    let pools = r#"{"repositories":{"ROOT":{"provider":"command","providerConfig":{
+        "acquire":["/bin/echo","{\"v\":1,\"id\":\"one\",\"destination\":\"box\"}"],
+        "release":["/bin/true"]},"start":"eager","runners":"all","lanes":"all",
+        "whenLost":"not-run","diskCheck":{"enabled":false}}}}"#;
+    fs::write(
+        home.join(".config/squeal/pools.json"),
+        pools.replace("ROOT", live.root.to_str().unwrap()),
+    )
+    .unwrap();
+    // No machine is there, and no test may look for one.
+    symlink("/bin/false", home.join("ssh")).unwrap();
+    let path = s.env.remove(std::ffi::OsStr::new("PATH")).unwrap();
+    let path = squeal_worktree::path_first(&home.join("ssh"), Some(&path)).unwrap();
+    s.env.insert("PATH".into(), path);
+    let owners = live.owners();
+    let h = owners.start(s).unwrap();
+    let log = format!("squeal/logs/daemon-{}.log", id(&live.root));
+    let log = live.scratch.common_dir().join(log);
+    let at = |text: &str| {
+        let log = fs::read_to_string(&log).unwrap_or_default();
+        log.lines()
+            .position(|l| l.ends_with(&format!("squeal daemon: {text}")))
+    };
+    wait(|| at("remote machine cmd:one acquired at box").is_some());
+    let asked = at("remote machine asked for (command)");
+    assert!(asked.is_some() && asked < at("remote machine cmd:one acquired at box"));
+    h.retire(end()).unwrap();
+}
+
 /// 032-665: a session without its registration hears nothing. Its hook had
 /// ended with no output, and the daemon's log did not say why.
 #[test]

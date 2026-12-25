@@ -118,6 +118,12 @@ impl Owner<'_> {
             return Err(ENDING.into());
         }
         if self.machine.is_none() {
+            // How long a machine takes is else not known: the provider names it
+            // only when it is there.
+            if claimed.is_none() {
+                let kind = self.provider.traits().kind;
+                self.log(format!("remote machine asked for ({kind})"));
+            }
             let r = MachineRequest {
                 claimed,
                 ..self.request()
