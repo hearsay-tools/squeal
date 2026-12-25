@@ -107,6 +107,9 @@ impl Owner {
             if self.mail.stopped() {
                 break;
             }
+            if self.mail.pool_answered() {
+                j.engine_mut().pool_answered();
+            }
             if j.engine().pending().is_none() {
                 j.sync_shared()?;
             }
@@ -268,9 +271,9 @@ impl Driver {
         // demand that it did see.
         let planned = !refused && !e.kept_ask() && !unplanned(&e.control());
         let decision = if !planned {
-            turn.interrupted(e.active_tiers())
+            turn.interrupted(e.charged_tiers())
         } else {
-            turn.finish(e.active_tiers())
+            turn.finish(e.charged_tiers())
         };
         self.counters.unsatisfiable = decision.unsatisfiable;
         let retry = decision.retry_at.unwrap_or(u64::MAX);
@@ -555,7 +558,7 @@ impl Driver {
 /// The observation right after a journal commit is not a planned step. It
 /// releases an acknowledged tier but keeps a waiter's place (032-353).
 fn acknowledged(admission: &mut Admission, now: u64, e: &WorktreeEngine) {
-    admission.turn(now).interrupted(e.active_tiers());
+    admission.turn(now).interrupted(e.charged_tiers());
 }
 
 /// The engine plans only when ready: no deferred watch batch, reconciliation,

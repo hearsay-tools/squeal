@@ -103,6 +103,13 @@ impl WorktreeEngine {
         self.asking && !self.planned
     }
 
+    /// The pool has an answer to the refused request: plan at the next step.
+    pub fn pool_answered(&mut self) {
+        if self.asking {
+            self.planner_wake = None;
+        }
+    }
+
     fn runnable(&mut self) -> bool {
         match self.plan(|ask| Some(Grant::local(ask.want))) {
             Step::Start(tier) => {
@@ -138,23 +145,30 @@ impl WorktreeEngine {
         self.follow(next, wake, at, sample)
     }
 
-    /// Several slots can have ended, and each result is saved on its own. An
-    /// edit does not wait for that: it needs no grant (032-602).
+    /// A slot whose run has ended while files can start: they do so before
+    /// the listing and the save that this run needs (`start_before_saving`).
+    pub(super) fn refills_first(&self) -> bool {
+        self.state == State::Ready
+            && !self.can_record_empty_crash()
+            && (self.flights.first())
+                .is_some_and(|f| !f.active() && self.scheduler.in_slot(f.tier.id))
+    }
+
+    /// Several slots can have ended, and each result is saved on its own.
+    /// Neither an edit nor the next waiting files wait for that (032-602).
     pub(super) fn start_before_saving(
         &mut self,
         at: i64,
+        grant: impl FnMut(Ask) -> Option<Grant>,
         sample: impl FnOnce() -> Option<f64>,
     ) -> io::Result<bool> {
         let slot = self.flights.first().map(|f| f.tier.id);
-        if self.planner_wake.is_some_and(|at| at > self.now)
-            || !slot.is_some_and(|id| self.scheduler.in_slot(id))
-        {
+        if !slot.is_some_and(|id| self.scheduler.in_slot(id)) {
             return Ok(false);
         }
-        self.refresh_routes();
-        match self.scheduler.step(self.now, |_| None) {
-            Step::Idle(_) => Ok(false),
-            next => self.follow(next, self.now, at, sample).map(|_| true),
+        match self.plan_beside(grant) {
+            None | Some(Step::Idle(_)) => Ok(false),
+            Some(next) => self.follow(next, self.now, at, sample).map(|_| true),
         }
     }
 

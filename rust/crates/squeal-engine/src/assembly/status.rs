@@ -96,6 +96,12 @@ impl WorktreeEngine {
     pub fn active_tiers(&self) -> impl Iterator<Item = &squeal_scheduler::Tier> {
         self.flights.iter().map(|f| &f.tier)
     }
+    /// Those that hold a place in the pool: not a slot whose run has ended,
+    /// which is active up to its save (032-602).
+    pub fn charged_tiers(&self) -> impl Iterator<Item = &squeal_scheduler::Tier> {
+        self.active_tiers()
+            .filter(|t| self.scheduler.holds_place(t.id))
+    }
     /// The tier of a lone run, else the first that is not beside another.
     pub fn active_tier(&self) -> Option<&squeal_scheduler::Tier> {
         self.flights

@@ -127,6 +127,9 @@ and `finish`, in any order of ending.
   so the host's pool decides how many of them start. No slot opens while
   edit work of that lane is due; an edit tier starts beside the open slots and
   does not wait for one. A file that still runs waits for its run.
+  `answered` says that the run of a slot has ended: its place is free, though
+  its file stays taken up to `finish`. With `tier_size` of those no slot opens,
+  so where saving is slower than running, the runs wait for it.
 - An asked group (`run --all`) has no permit (`Unleased`), so nothing else
   would bound two such groups. One starts here only when nothing else runs
   here, and no other group starts here beside it; the stable starts it beside

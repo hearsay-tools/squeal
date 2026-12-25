@@ -99,6 +99,10 @@ impl WorktreeEngine {
             if !f.clean() || f.bar_all || f.needs_proof() && f.observed_env.is_none() {
                 self.cache.remove(&f.part);
             }
+            // Its processes are gone: another file can have its place (032-602).
+            if f.clean() && self.scheduler.answered(f.tier.id) {
+                self.planner_wake = None;
+            }
             ended = true;
         }
         if let Some((part, e)) = lost

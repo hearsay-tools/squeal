@@ -72,7 +72,7 @@ impl Desk {
         let asked = (decision.waits.iter())
             .filter_map(|w| Some((name(w.ask.lane, w.ask.pool.group)?, w.gate)))
             .collect();
-        let running = (e.active_tiers())
+        let running = (e.charged_tiers())
             .filter_map(|t| {
                 let local = matches!(t.allocation, Allocation::Local(_));
                 Some((name(t.lane, t.pool.group)?, local))

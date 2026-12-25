@@ -281,6 +281,8 @@ struct Flight {
     /// When it started or last ended a file.
     progress: u64,
     slot: bool,
+    /// Its runner has answered. The result is not yet saved.
+    answered: bool,
     seq: u64,
     cancelled: Option<Cancel>,
     ended: BTreeSet<FileId>,

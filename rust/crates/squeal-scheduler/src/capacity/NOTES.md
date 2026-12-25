@@ -19,7 +19,7 @@ let mut turn = admission.turn(now);
 let stepped = engine.step_with(now, epoch_ms, |ask| turn.offer(ask), event);
 // A step that returned before planning, or kept a refused plan
 // (`engine.kept_ask()`): `interrupted`, else `finish`.
-let decision = turn.finish(engine.active_tiers()); // before ?, publish or wait
+let decision = turn.finish(engine.charged_tiers()); // before ?, publish or wait
 let mut wake = stepped?;
 if let Some(retry) = decision.retry_at {
     wake = wake.min(retry);
@@ -28,9 +28,11 @@ if let Some(retry) = decision.retry_at {
 ```
 
 After `engine.ack(token)?`, immediately call
-`admission.turn(now).interrupted(engine.active_tiers())`. No other step between
-ack and that observation. A tier stays in `active_tiers()` through cancel,
-report, rekey, write and rollback. Neither `executing == false` nor a failed
+`admission.turn(now).interrupted(engine.charged_tiers())`. No other step between
+ack and that observation. A tier stays in `charged_tiers()` through cancel,
+report, rekey, write and rollback, except a backlog slot whose run ended
+cleanly: it runs nothing more, and the next file can have its place while the
+result is saved (032-602). For every other tier, neither `executing == false` nor a failed
 ack is release. Fence and retire on ambiguity. Resolve outstanding writes,
 shut down the engine, then drop `Admission`. On owner panic discard that
 engine, never resume an interrupted turn. Dropping an unfinished turn clears

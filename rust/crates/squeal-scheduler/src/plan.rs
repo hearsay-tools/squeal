@@ -123,8 +123,10 @@ impl Candidate {
 /// What stands in one lane's way (TS `busyLanes`).
 #[derive(Default)]
 struct Held {
-    /// Backlog slots in flight, on any machine.
+    /// Backlog slots with a run, on any machine.
     slots: usize,
+    /// Those whose run has ended, up to the save.
+    unsaved: usize,
     /// Another fast tier is in flight.
     tier: bool,
     /// First-group work of a slot runner is due.
@@ -143,7 +145,8 @@ impl<'a> Busy<'a> {
         for f in scheduler.flights.values().filter(|f| f.group().is_none()) {
             let held = lanes.entry(f.tier.lane).or_default();
             if f.slot {
-                held.slots += 1;
+                held.slots += usize::from(!f.answered);
+                held.unsaved += usize::from(f.answered);
             } else {
                 held.tier = true;
             }
@@ -176,6 +179,8 @@ impl<'a> Busy<'a> {
             // Here the pool bounds them too: one grant for each slot.
             held.edits
                 || held.slots >= self.scheduler.policy.tier_size
+                // Where saving is slower than running, the runs wait for it.
+                || held.unsaved >= self.scheduler.policy.tier_size
                 || self.scheduler.runs(e.work.id)
         }
     }
@@ -189,6 +194,18 @@ impl Scheduler {
     /// One of the backlog slots of a runner that has several.
     pub fn in_slot(&self, id: RunId) -> bool {
         self.flights.get(&id).is_some_and(|f| f.slot)
+    }
+
+    /// The run of a slot has ended: another file can have its place. The
+    /// file itself stays taken until `finish`. Says whether it was a slot.
+    pub fn answered(&mut self, id: RunId) -> bool {
+        let slot = self.flights.get_mut(&id).filter(|f| f.slot);
+        slot.map(|f| f.answered = true).is_some()
+    }
+
+    /// Has a run, or is no slot: only then it holds a place in the pool.
+    pub fn holds_place(&self, id: RunId) -> bool {
+        self.flights.get(&id).is_none_or(|f| !f.answered)
     }
 
     /// Its host takes one run at a time and has one.
@@ -405,6 +422,7 @@ impl Scheduler {
                 tier: tier.clone(),
                 selected,
                 slot: next.slot,
+                answered: false,
                 seq: self.seq,
                 cancelled: None,
                 ended: BTreeSet::new(),

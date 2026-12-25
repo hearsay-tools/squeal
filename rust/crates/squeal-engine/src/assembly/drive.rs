@@ -140,7 +140,11 @@ impl WorktreeEngine {
         }
         // A second reply during writer retry belongs to the next turn.
         // Its own verification starts only after the front result's exact ack.
-        if ended && self.outcomes.pending().is_none() && !self.can_verify_tier() {
+        if ended
+            && self.outcomes.pending().is_none()
+            && !self.can_verify_tier()
+            && !self.refills_first()
+        {
             let empty_crash = self.can_record_empty_crash();
             self.relist_ended();
             if empty_crash {
@@ -360,7 +364,7 @@ impl WorktreeEngine {
             State::Key => self.key()?,
             State::Publish => unreachable!("waiting for inventory ack"),
             State::Ready if self.flights.first().is_some_and(|f| !f.active()) => {
-                if self.start_before_saving(at, sample)? {
+                if self.start_before_saving(at, grant, sample)? {
                     return Ok(now);
                 }
                 if self.is_proven() {
@@ -370,7 +374,11 @@ impl WorktreeEngine {
                 // A full discovery leaves its scan for complete(). An unchanged
                 // local run has only the published index, never a new scan.
                 if self.scan.parts.is_empty() {
-                    self.verify_tier(at)?;
+                    if !self.can_verify_tier() && self.refills_first() {
+                        self.relist_ended();
+                    } else {
+                        self.verify_tier(at)?;
+                    }
                     return Ok(now);
                 }
                 if self.flights.first().is_some_and(|f| !f.covered) {
