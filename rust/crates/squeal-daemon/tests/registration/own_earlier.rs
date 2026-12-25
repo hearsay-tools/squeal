@@ -231,6 +231,35 @@ fn a_result_of_another_environment_is_not_an_earlier_one() {
     assert_eq!((&all[0].key, &all[0].run), (&all[2].key, &all[2].run));
 }
 
+/// The same bytes beside another version of a package have another key.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_result_beside_another_install_is_not_an_earlier_one() {
+    let repo = Repo::live(&format!("import 'a';{PASS}"), true);
+    let modules = repo.root.join("node_modules");
+    let (pool, _) = single_slot(&repo);
+    let (mut all, mut count) = (vec![], vec![]);
+    // The third one is the first install again.
+    for version in ["1.0.0", "2.0.0", "1.0.0"] {
+        let dir = modules.join("a");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("index.js"), "").unwrap();
+        let package = format!(r#"{{"name":"a","version":"{version}"}}"#);
+        fs::write(dir.join("package.json"), &package).unwrap();
+        let lock = format!(r#"{{"packages":{{"node_modules/a":{package}}}}}"#);
+        fs::write(modules.join(".package-lock.json"), lock).unwrap();
+        let h = pool.start(settings(&repo.root)).unwrap();
+        all.push(current(&h, None));
+        count.push(runs(&repo));
+        assert!(!h.retire(end()).unwrap().failed);
+    }
+    assert_ne!(all[0].key, all[1].key);
+    assert_ne!(all[0].run, all[1].run);
+    assert!(count[1] > count[0]);
+    assert_eq!((&all[0].key, &all[0].run), (&all[2].key, &all[2].run));
+    assert_eq!(count[1], count[2]);
+}
+
 /// Somebody asked for a run. The state that comes back before it can start
 /// has a result, and is run.
 #[test]
