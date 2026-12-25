@@ -277,6 +277,43 @@ fn a_group_tier_does_not_hold_its_runners_fast_lane() {
     assert!(!s.is_beside(edit.id));
 }
 
+/// 032-602. The processes of an ended run are gone before its result is saved.
+/// Its place goes to the next file, but its own file stays taken.
+#[test]
+fn an_ended_slot_gives_its_place_to_the_next_file() {
+    let mut s = scheduler();
+    for n in 0..6 {
+        s.enqueue(0, slot(n, 1), Origin::Backlog);
+    }
+    let runs = [start(&mut s, 0), start(&mut s, 0)];
+    idle(&mut s, 0);
+    assert!(s.holds_place(runs[0].id));
+    assert!(s.answered(runs[0].id));
+    assert!(!s.holds_place(runs[0].id) && s.holds_place(runs[1].id));
+    // Its file changed meanwhile: not a second run before the first is saved.
+    let mut again = slot(0, 1);
+    (again.key, again.revision) = ("new".into(), 2);
+    s.enqueue(1, again, Origin::Backlog);
+    let third = start(&mut s, 1);
+    assert_eq!(third.files, [work(2).id]);
+    idle(&mut s, 1);
+    // Two results wait: whatever is free, the next file waits for a save.
+    assert!(s.answered(runs[1].id));
+    idle(&mut s, 2);
+    s.finish(runs[0].id, End::Completed, [(work(0).id, Report::Accepted)]);
+    assert_ne!(start(&mut s, 3).files, third.files);
+}
+
+/// Every other tier keeps its place up to `finish`.
+#[test]
+fn an_edit_keeps_its_place_until_it_is_saved() {
+    let mut s = scheduler();
+    s.enqueue(0, slot(0, 1), Origin::Edit);
+    let edit = start(&mut s, 0);
+    assert!(!s.answered(edit.id));
+    assert!(s.holds_place(edit.id));
+}
+
 /// `run --all` asks for a slow file while the backlog runs. On this machine it
 /// waits for the fast run; a remote machine takes both, as the stable does.
 #[test]

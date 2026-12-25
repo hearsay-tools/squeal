@@ -441,3 +441,30 @@ fn an_edit_starts_before_the_runs_that_ended_are_saved() {
     assert_eq!(ran(&t).len(), 3);
     w.e.shutdown().unwrap();
 }
+
+/// 032-602. A waiting file starts once a run has ended, before that is saved.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_waiting_file_starts_before_the_run_that_ended_is_saved() {
+    let t = both("lanes-refill", r#","runner":{"tierSize":2}"#);
+    fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
+    for path in ["b.test.mjs", "c.test.mjs", "d.test.mjs"] {
+        file(&t, path);
+    }
+    hold(&t, &["b", "c", "d"]);
+    let mut w = Watched::start(&t);
+    w.until("two slots", |_| ran(&t).len() == 2);
+    release(&t, &ran(&t)[0]);
+    w.until("a third tier", |w| open(&w.e) == 3);
+    assert!(w.batches.is_empty(), "{:?}", w.batches);
+    assert_eq!(w.e.charged_tiers().count(), 2, "the ended one has no place");
+    w.until("the third file", |_| ran(&t).len() == 3);
+    for name in &ran(&t)[1..] {
+        release(&t, name);
+    }
+    w.settled();
+    for name in ["b", "c", "d"] {
+        assert_eq!(w.said(&format!("{name}.test.mjs")), [PASS]);
+    }
+    w.e.shutdown().unwrap();
+}
