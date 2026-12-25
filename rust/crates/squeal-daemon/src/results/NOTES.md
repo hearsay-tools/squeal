@@ -78,19 +78,24 @@ This worktree's own earlier result (032-655), after an undo, a stash or a
 branch switch, comes from the `results` rows at the key instead: the witness is
 of its last run only. The rows name their key and run, and an accepted run
 replaces a file's whole set, so `stored.rs` takes a set only if it is whole and
-of one run of this worktree. Whole means that the file's row has the lowest
-rowid: the writer puts it first, and a clean-up takes it first. A run that was
+of one run of this worktree. The rows cannot show that they are whole: stable's
+clean-up keeps the newest result of the main worktree for each check, not for
+each set, so an old set can lose only its failure while the file's own row
+stays. So the run's row records it: beside the file's name in `runs.test_files`,
+`sets` has a digest of each set that the run stored for that file, over the key
+and each row's kind, name and outcome. It is written with the rows, read with
+them, and lives as long as any result names the run. No row has a new column or
+table: TypeScript and older betas read only the name there. What they write names
+a run without `sets`, a CI import names none, and a copy to another key has
+another digest, so none of these counts and the test runs. A run that was
 refused or cut stores none. An own failure stands too, as in the TypeScript
 daemon, and each change is told once. A run or a retry that somebody asked for
 is not answered from the store. Local pytest does not ask after the start.
 
 Another worktree's pass comes from its rows too, once that worktree has run
 another state (032-657): its witness is then of the later run. The set must be
-whole and of one run, as above, and `runs` must have that run as completed,
-ended when the rows were recorded, and with this file. A failure in the set
-needs the witness and a run here (001-170). No other writer can fill such a
-set: TypeScript and the betas up to 81 put the file's row last, a CI import has
-no run, and a copy to another key keeps the order.
+whole and of one run, as above, and `runs` must have that run as completed. A
+failure in the set needs the witness and a run here (001-170).
 
 Tests that run on another machine ask in the same way (032-663). The machine is
 in the key, but the install in the key is the local one, so nothing is taken

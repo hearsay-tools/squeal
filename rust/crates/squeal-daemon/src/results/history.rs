@@ -75,7 +75,8 @@ impl<'a> Evidence<'a> {
         Ok(Some(squeal_keys::digest::hex(&hash.finalize())))
     }
 
-    fn run_sum(&mut self, id: &str) -> Result<Option<[u8; 32]>> {
+    /// None if the run is not on record.
+    pub fn run_sum(&mut self, id: &str) -> Result<Option<[u8; 32]>> {
         if !self.runs.contains_key(id) {
             let mut rows = self.run.query([id])?;
             let Some(row) = rows.next()? else {

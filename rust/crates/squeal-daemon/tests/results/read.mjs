@@ -34,7 +34,11 @@ conn.read(() => {
   const { runId } = results[0].provenance;
   const run = createRunRepo(conn).get(runId);
   assert.equal(run.end, "completed");
-  assert.deepEqual(run.testFiles, [key.testFile]);
+  // The file's item also says which sets the run stored (032-655).
+  const { sets, ...testFile } = run.testFiles[0];
+  assert.equal(run.testFiles.length, 1);
+  assert(sets.every((s) => /^[0-9a-f]{32}$/.test(s)));
+  assert.deepEqual(testFile, key.testFile);
   assert.equal(run.worktreeId, worktree);
   if (worktree === "w") {
     const failed = results.find((r) => r.outcome === "fail");

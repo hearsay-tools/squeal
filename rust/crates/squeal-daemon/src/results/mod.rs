@@ -19,7 +19,7 @@ use squeal_engine::{
     assembly::{PendingRun, Unresolved, WorktreeEngine, Write},
     outcomes::{Check, Decision, End, Failure, Outcome, Provenance, State, Transition},
 };
-use squeal_json::{Value, to_string};
+use squeal_json::{Value, object, to_string};
 use squeal_store::repos::TestFileRef;
 use std::{
     collections::{BTreeSet, HashMap},
@@ -27,7 +27,8 @@ use std::{
 };
 
 /// No ledger ids or scheduler tokens leave the engine. Empty decisions are
-/// still in the ordered selection in runs.test_files.
+/// still in the ordered selection in runs.test_files, which also records what
+/// sets the run stored.
 #[derive(Clone, Debug)]
 pub struct Captured {
     run: Provenance,
@@ -97,8 +98,12 @@ impl TryFrom<PendingRun<'_>> for Captured {
     fn try_from(pending: PendingRun<'_>) -> io::Result<Self> {
         let b = pending.batch;
         let mut changes = vec![];
+        let mut selection = vec![];
         for f in &b.files {
             let accepted = f.decision == Decision::Accepted;
+            let own = accepted.then_some((f.key.as_str(), &f.states[..]));
+            let other = f.other.as_ref().map(|(k, s)| (k.as_str(), &s[..]));
+            selection.push(stored::recorded(&f.file, own.into_iter().chain(other)));
             if !accepted && f.states.is_empty() {
                 continue;
             }
@@ -136,9 +141,7 @@ impl TryFrom<PendingRun<'_>> for Captured {
                 .ok_or_else(|| io::Error::other("non-UTF-8 run log directory"))?
                 .into(),
             end: b.end,
-            selection: to_string(&Value::Array(
-                b.files.iter().map(|f| f.file.json()).collect(),
-            )),
+            selection: to_string(&Value::Array(selection)),
             changes,
             not_run: None,
             unresolved: vec![],

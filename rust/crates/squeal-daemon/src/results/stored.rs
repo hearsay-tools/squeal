@@ -5,22 +5,67 @@
 //! key and which run they are of. A set that a later run elsewhere replaced is
 //! that run's.
 //!
-//! They do not say how many they were, and the clean-up of a TypeScript daemon
-//! (`prune.ts`) can end inside a set: it takes the least recently used first,
-//! and of one time the lowest rowid. A set has one such time. So `Writer`
-//! gives the file's row the lowest rowid, and a set that starts with it has
-//! lost none. TypeScript and the betas up to 81 have that row last: such a set
-//! never counts, also not one that is down to that row. The rows of a CI import
-//! have no run at all, and `import:` as their worktree.
+//! They do not say how many they were, and a clean-up of a TypeScript daemon
+//! (`prune.ts`) can take any of them: it keeps the newest result of the main
+//! worktree for each check, not for each set. So the run records a digest of
+//! each set beside the file's name in its own row (`recorded`), and a set counts
+//! only if it still has that digest at that key. That row stays while a result
+//! names the run. TypeScript and older betas read only the name there and
+//! record nothing: a set that one of them has written, a CI import or a copy to
+//! another key does not count.
 use super::*;
-use rusqlite::{Error, Row, Statement};
+use rusqlite::{Error, OptionalExtension, Row, Statement};
+use sha2::{Digest, Sha256};
 use squeal_engine::outcomes::Known;
 use squeal_json::parse;
 use squeal_keys::failure::SourceLocation;
 
+/// The file's item in the `test_files` of the run that stores these sets.
+pub(super) fn recorded<'a>(
+    file: &TestFileRef,
+    sets: impl Iterator<Item = (&'a str, &'a [State])>,
+) -> Value {
+    let sets: Vec<_> = sets.map(|(k, s)| Value::from(digest(k, s))).collect();
+    if sets.is_empty() {
+        return file.json();
+    }
+    object! { "project" => &file.project, "path" => &file.path, "sets" => sets }
+}
+
+/// Of a set at its key, in the order and the text form of its rows.
+fn digest(key: &str, states: &[State]) -> String {
+    let mut hash = Sha256::new();
+    let mut put = |text: &str| {
+        hash.update((text.len() as u64).to_le_bytes());
+        hash.update(text);
+    };
+    put(key);
+    for s in states {
+        match &s.check {
+            Check::File => put("file"),
+            Check::Test(name) => {
+                put("test");
+                put(&name.to_string_lossy());
+            }
+        }
+        put(write::outcome(s.outcome));
+    }
+    squeal_keys::digest::hex(&hash.finalize()[..16])
+}
+
+struct Run {
+    worktree: String,
+    revision: i64,
+    ended_at: Option<i64>,
+    completed: bool,
+    sets: HashMap<TestFileRef, Vec<String>>,
+}
+
 pub(super) struct Stored<'a> {
     rows: Statement<'a>,
     run: Statement<'a>,
+    /// Decoded once in this transaction, however many of its files are asked for.
+    runs: HashMap<String, Option<Run>>,
 }
 
 impl<'a> Stored<'a> {
@@ -36,11 +81,18 @@ impl<'a> Stored<'a> {
              ORDER BY r.rowid",
             )?,
             run: tx.prepare(
-                "SELECT 1 FROM runs WHERE id=? AND worktree_id=? AND revision=? AND ended_at=?
-                 AND end_state='completed' AND EXISTS (SELECT 1 FROM json_each(test_files)
-                 WHERE value->>'project'=? AND value->>'path'=?)",
+                "SELECT worktree_id,revision,ended_at,end_state,test_files FROM runs WHERE id=?",
             )?,
+            runs: HashMap::new(),
         })
+    }
+
+    fn run(&mut self, id: &str) -> Result<Option<&Run>> {
+        if !self.runs.contains_key(id) {
+            let run = self.run.query_row([id], decode).optional()?;
+            self.runs.insert(id.into(), run);
+        }
+        Ok(self.runs[id].as_ref())
     }
 
     /// None also for a set that is not whole or of one run, or that cannot be
@@ -57,16 +109,14 @@ impl<'a> Stored<'a> {
         }
     }
 
-    /// Another worktree's: only a pass (001-170), and only of a run that is on
-    /// record as completed with this file.
+    /// Another worktree's: only a pass (001-170), and only of a completed run.
     pub fn pass(&mut self, wt: &str, f: &TestFileRef, key: &str) -> Result<Option<Known>> {
         let Some(k) = self.read(wt, f, key)? else {
             return Ok(None);
         };
-        let p = &k.run;
-        let run = params![p.run_id, wt, p.revision, k.recorded_at, f.project, f.path];
         let failed = k.states.iter().any(|s| s.outcome == Outcome::Fail);
-        Ok((!failed && self.run.exists(run)?).then_some(k))
+        let completed = self.run(&k.run.run_id)?.is_some_and(|r| r.completed);
+        Ok((!failed && completed).then_some(k))
     }
 
     fn set(&mut self, wt: &str, f: &TestFileRef, key: &str) -> Result<Option<Known>> {
@@ -93,8 +143,40 @@ impl<'a> Stored<'a> {
             }
             k.states.push(state(r)?);
         }
-        Ok(known.filter(|k| k.states[0].check == Check::File && k.states.len() > 1))
+        drop(rows);
+        // A file without a test says too little: it runs.
+        let Some(k) = known.filter(|k| k.states.len() > 1) else {
+            return Ok(None);
+        };
+        let whole = self.run(&k.run.run_id)?.is_some_and(|r| {
+            r.worktree == wt
+                && r.revision == k.run.revision
+                && r.ended_at == Some(k.recorded_at)
+                && (r.sets.get(f)).is_some_and(|sets| sets.contains(&digest(key, &k.states)))
+        });
+        Ok(whole.then_some(k))
     }
+}
+
+fn decode(r: &Row<'_>) -> Result<Run> {
+    let files = parse(r.get_ref(4)?.as_str()?).map_err(|_| Error::InvalidQuery)?;
+    let item = |v: &Value| {
+        let text = |v: &Value| v.as_str().map(str::to_owned);
+        let sets = v.get("sets")?.as_array()?.iter().filter_map(text);
+        Some((TestFileRef::from_json(v)?, sets.collect()))
+    };
+    Ok(Run {
+        worktree: r.get(0)?,
+        revision: r.get(1)?,
+        ended_at: r.get(2)?,
+        completed: r.get_ref(3)?.as_str_or_null()? == Some("completed"),
+        sets: files
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(item)
+            .collect(),
+    })
 }
 
 fn state(r: &Row<'_>) -> Result<State> {

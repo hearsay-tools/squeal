@@ -131,7 +131,7 @@ fn settled(h: &Handle, red: &[usize]) -> BTreeMap<String, Known> {
             let (true, Some(mut known)) = (f.current, known) else {
                 return false;
             };
-            // The rows of an earlier run have the file first.
+            // A report and the rows can differ in their order.
             known.states.sort_by_key(|s| format!("{:?}", s.check));
             all.insert(f.file.path, known);
         }

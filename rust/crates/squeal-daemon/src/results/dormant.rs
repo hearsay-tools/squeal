@@ -126,7 +126,10 @@ pub(crate) fn adopt(
             Own::Older(k) => Some(k),
         };
         let ours = p.worktree == wt;
-        if !keyed.exists(params![wt, f.project, f.path, key])? {
+        // A clean-up can drop the run after the look-up: a result needs it.
+        if !keyed.exists(params![wt, f.project, f.path, key])?
+            || evidence.run_sum(&p.run_id)?.is_none()
+        {
             retained.push((f.clone(), None));
             continue;
         }
