@@ -80,3 +80,31 @@ fn an_unrelated_edit_lists_but_cuts_nothing() {
     );
     e.shutdown().unwrap();
 }
+
+/// 032-696. The new file makes every walk doubtful, and the edit has a test of
+/// its own. But the open run is judged by the whole listing, and a first part
+/// would hold the rest back until that run ends. So everything is listed.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_edit_beside_a_new_file_lists_everything_while_a_run_is_open() {
+    let t = Scratch::new("busy-created");
+    let mut reg = t.reg();
+    reg.whole_listing = 1;
+    let mut e = busy(&t, reg);
+    let f0 = backlog(&t, &mut e);
+    e.hold_until(Some(u64::MAX));
+    let rev = e.control().revision;
+    t.write("notes.txt", "no test reads this");
+    t.write("leaf.mjs", "export default 2;");
+    settle(&mut e, rev);
+    assert!(!e.partial_inventory());
+    assert_eq!(e.status().files.len(), 3);
+    assert_eq!(e.active_tier().unwrap().id, f0);
+    fs::remove_file(t.0.join("gate")).unwrap();
+    let batch = outcome(&mut e);
+    for path in ["slow.test.mjs", "other.test.mjs"] {
+        let r = batch.files.iter().find(|r| r.file.path == path).unwrap();
+        assert_eq!(r.decision, Decision::Accepted, "{path}");
+    }
+    e.shutdown().unwrap();
+}

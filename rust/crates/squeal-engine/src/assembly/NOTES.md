@@ -380,6 +380,24 @@ does not know that wait.
   the file at the new key, though its edit is told by now: an entry left at the
   old key is a stale selection (032-671).
 
+**After a whole inventory (032-696).** A file that came, went or was renamed
+and a new configuration make every kept walk doubtful, and a pause ends the
+runner that could tell. An edit beside it gets a first part too, when a runner
+has more than `whole_listing` tests to walk again. Differences to the above:
+
+- It also takes tests that named an edited file in the last whole inventory, up
+  to `tierSize`: first those that import it directly, then the shortest. This is
+  an order only. Every walk is asked for again, there and in the rest, so no
+  result is accepted on an old one.
+- Not when the last inventory names no test for the edit and no source file is
+  new: a new document alone would cost a listing for nothing. Not beside an open
+  run either: that one is judged by the whole inventory, and the rest would wait
+  for its end.
+- `First::before` keeps the whole inventory until the next one. Keys, Python
+  selections and settled evidence are compared with it, so the rest runs only
+  what moved. `First::queue` keeps the others' queue, rests and waits
+  (`Scheduler::set_aside`), also for a hand-over at a stop.
+
 ## Several tiers at once (032-551)
 
 `flights` holds every open run in order of start; there is no special first

@@ -218,6 +218,12 @@ impl WorktreeEngine {
                     .push((self.inventory.file(&self.ledger, w.id), w.key.clone()));
             }
         }
+        if let Some(before) = &self.first.before {
+            for w in self.first.queue.owed().filter(|w| before.contains(w.id)) {
+                out.queued
+                    .push((before.file(&self.ledger, w.id), w.key.clone()));
+            }
+        }
         // Indexed membership: one pass over each list, however many files.
         let named: HashSet<&TestFileRef> = (out.claimed.iter().map(|c| &c.file))
             .chain(out.queued.iter().map(|(f, _)| f))

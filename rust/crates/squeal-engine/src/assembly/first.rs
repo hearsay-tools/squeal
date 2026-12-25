@@ -3,6 +3,10 @@
 //! an edited source are walked, keyed, published and run. Then the rest is
 //! listed as if that had not been.
 //!
+//! 032-696. The same when a file that came or went, or a new configuration,
+//! makes every walk of a long listing doubtful. The inventory before it stays
+//! the measure of what moved, and the queue its files had waits beside it.
+//!
 //! The publication of such a first part is `Inventory::partial`. To every
 //! reader outside the engine it is a listing that still goes on. What it left
 //! out waits here for the whole publication.
@@ -10,6 +14,8 @@ mod lanes;
 pub(super) use lanes::Lanes;
 
 use super::*;
+use crate::keying::FileKey;
+use squeal_scheduler::Aside;
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -29,12 +35,18 @@ pub(super) struct First {
     aside: scan::Cache,
     /// No inventory at all came before the first part.
     cold: bool,
+    /// The whole inventory before the first part, until the next one.
+    pub(super) before: Option<Inventory>,
+    /// The scheduled work of the files that are in `before` only.
+    pub(super) queue: Aside,
 }
 
 /// Which tests a scan is about, if not all.
 #[derive(Clone)]
 pub(super) struct Pick {
     paths: Arc<HashSet<String>>,
+    /// The tests that named an edited file before, the likeliest first.
+    read: Arc<[TestFileRef]>,
     /// A part with no more tests than this is listed whole.
     over: usize,
     /// More tests than this are no first part.
@@ -46,7 +58,7 @@ impl Pick {
     }
     fn covers(&self, c: &squeal_wire::runner::Closure) -> bool {
         let named = |p: &String| self.paths.contains(p);
-        named(&c.test_file.path) || c.paths.iter().any(named)
+        named(&c.test_file.path) || c.paths.iter().any(named) || self.read.contains(&c.test_file)
     }
     /// The listed files that the edits name. Of a name that several tests have
     /// and none near the source, `covers` finds out which ones load it. They
@@ -74,8 +86,18 @@ impl Pick {
         };
         maybe.extend(&own);
         let picks = [of(&maybe), of(&own)];
-        let small = picks.into_iter().find(|p| p.len() <= self.most);
-        small.unwrap_or_default()
+        let Some(mut picked) = picks.into_iter().find(|p| p.len() <= self.most) else {
+            return vec![];
+        };
+        // With the source's name first, as in `enqueue_edits` (032-761).
+        let (named, others): (Vec<_>, Vec<_>) =
+            (self.read.iter()).partition(|f| maybe.contains(f.path.as_str()));
+        for file in named.into_iter().chain(others) {
+            if picked.len() < self.most && !picked.contains(file) && files.contains(file) {
+                picked.push(file.clone());
+            }
+        }
+        picked
     }
 }
 
@@ -110,6 +132,20 @@ impl First {
     pub fn is_cold(&self) -> bool {
         self.cold
     }
+    /// What was last known of this file, whichever inventory held it.
+    pub fn known<'a>(
+        &'a self,
+        now: &'a Inventory,
+        ledger: &Ledger,
+        file: &TestFileRef,
+    ) -> Option<&'a FileKey> {
+        let mut last = [Some(now), self.before.as_ref()].into_iter().flatten();
+        last.find_map(|i| i.index.as_ref()?.get(ledger, file))
+    }
+    pub fn selection<'a>(&'a self, now: &'a Inventory, project: &str) -> Option<&'a Arc<str>> {
+        let before = || self.before.as_ref()?.selection(project);
+        now.selection(project).or_else(before)
+    }
 }
 
 impl WorktreeEngine {
@@ -124,7 +160,10 @@ impl WorktreeEngine {
         let due = std::mem::take(&mut self.first.due);
         let unlisted =
             self.inventory.index.is_none() || self.inventory.partial || self.remote.lookup.baseline;
-        if !unlisted || !(due || self.first.open) || self.kit.is_some() || self.reg.commit_tree {
+        if !(due || self.first.open) || self.kit.is_some() || self.reg.commit_tree {
+            return;
+        }
+        if !unlisted && !self.walks_again() {
             return;
         }
         // Changes that the start found are an edit too, but not beside a new one.
@@ -138,17 +177,81 @@ impl WorktreeEngine {
         if paths.is_empty() {
             return;
         }
+        let pick = Pick {
+            paths: Arc::new(paths),
+            read: self.read_before().into(),
+            over: self.reg.whole_listing,
+            most: self.config.policy["tierSize"].as_i64().unwrap_or(1) as usize,
+        };
+        if !unlisted && !self.may_pick(&pick) {
+            return;
+        }
         if due && self.first.left_out {
             // These lists hold only what the earlier edits named.
             self.scan.cache.clear();
         }
         self.first.open = true;
         self.scan.left_out = self.first.left_out;
-        self.scan.pick = Some(Pick {
-            paths: Arc::new(paths),
-            over: self.reg.whole_listing,
-            most: self.config.policy["tierSize"].as_i64().unwrap_or(1) as usize,
+        self.scan.pick = Some(pick);
+    }
+
+    /// The scan that begins has to walk a long listing, though one is
+    /// published. An open run belongs to that one and is judged by it.
+    fn walks_again(&self) -> bool {
+        self.flights.is_empty()
+            && !self.tentative_inventory()
+            && self.inventory.sizes().into_iter().any(|(part, listed)| {
+                let kept = self.scan.cache.get(&part).map_or(0, scan::Part::walked);
+                listed.saturating_sub(kept) > self.reg.whole_listing
+            })
+    }
+
+    /// Whether the last listing names a test for the edit, or a new file may
+    /// be one. Without this, a new document costs a listing for nothing.
+    fn may_pick(&self, pick: &Pick) -> bool {
+        let files: Vec<_> = self.inventory.files(&self.ledger).map(|(_, f)| f).collect();
+        let added = |c: &InvalidatedPath| {
+            c.kind == squeal_wire::runner::Change::Add && edit::is_source(&c.path)
+        };
+        self.invalidations.iter().any(added) || !pick.of(&files).is_empty()
+    }
+
+    /// The tests that named an edited file in the last whole inventory. Their
+    /// walks are asked for again like all others: this is an order, no answer.
+    fn read_before(&self) -> Vec<TestFileRef> {
+        let first = self.first.before.as_ref();
+        let whole = first.unwrap_or(&self.inventory);
+        let Some(index) = whole.index.as_ref().filter(|_| !whole.partial) else {
+            return vec![];
+        };
+        let changed = |p: &PathId| self.changed.contains(p) || self.first.changed.contains(p);
+        let ids = self.affected.iter().chain(&self.first.affected);
+        let mut read: Vec<_> = ids
+            .filter(|&&id| whole.contains(id))
+            .filter_map(|&id| {
+                let file = whole.file(&self.ledger, id);
+                let key = index.get(&self.ledger, &file)?;
+                let own = self.ledger.paths().lookup(file.path.as_bytes())?;
+                // Settings are an input of every test, and say nothing of any.
+                let hops = key.imports.as_deref()?.iter();
+                let mut hops = hops
+                    .filter(|i| i.static_paths.iter().chain(&i.dynamic).any(changed))
+                    .peekable();
+                hops.peek()?;
+                let direct = hops.any(|i| i.path == own);
+                let known = self.outcomes.known(&self.ledger, &file);
+                let ms = known.and_then(plan::duration).unwrap_or(u64::MAX);
+                Some((!direct, ms, file))
+            })
+            .collect();
+        read.sort_by(|a, b| {
+            let path = |f: &TestFileRef| (f.path.clone(), f.project.clone());
+            (a.0, a.1)
+                .cmp(&(b.0, b.1))
+                .then_with(|| path(&a.2).cmp(&path(&b.2)))
         });
+        read.dedup();
+        read.into_iter().map(|(_, _, file)| file).collect()
     }
 
     /// All parts have answered. False: no first part, so list everything.
@@ -214,20 +317,25 @@ mod tests {
         let names = (0..5).map(|n| format!("t{n}.test.ts"));
         let names = names.chain(["a/t5.test.ts".into(), "b/t5.test.ts".into()]);
         let files: Vec<_> = names.map(|p| TestFileRef::new("app", p)).collect();
-        let of = |paths: &[&str]| {
+        let pick = |paths: &[&str], read: &[TestFileRef]| {
             let paths = paths.iter().map(|p| p.to_string()).collect();
             Pick {
                 paths: Arc::new(paths),
+                read: read.into(),
                 over: 3,
                 most: 2,
             }
             .of(&files)
-            .len()
         };
+        let of = |paths: &[&str]| pick(paths, &[]).len();
         assert_eq!(of(&["t1.ts", "t1.test.ts", "t4.test.ts"]), 2);
         assert_eq!(of(&["t1.ts", "t2.ts", "t4.test.ts"]), 0);
         // Two folders have a test of this name, and none is near its source.
         assert_eq!(of(&["src/t5.ts"]), 2);
         assert_eq!(of(&["src/t5.ts", "t1.ts"]), 1);
+        // One of them loaded the source before, so it goes before other readers.
+        let read = [files[2].clone(), files[6].clone()];
+        let both = pick(&["src/t5.ts", "t1.ts"], &read);
+        assert_eq!(both, [files[1].clone(), files[6].clone()]);
     }
 }

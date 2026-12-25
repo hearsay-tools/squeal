@@ -29,8 +29,18 @@ impl Inventory {
     pub fn len(&self) -> usize {
         self.entries.len()
     }
+    /// How many files each host part has.
+    pub fn sizes(&self) -> HashMap<usize, usize> {
+        let mut sizes = HashMap::new();
+        for entry in self.entries.values() {
+            *sizes.entry(entry.part as usize).or_default() += 1;
+        }
+        sizes
+    }
+    /// `before`: the whole inventory that this one, a first part, came after.
     pub fn replace(
         &self,
+        before: Option<&Self>,
         scan: &Scan,
         index: Index,
         ledger: &mut Ledger,
@@ -77,6 +87,7 @@ impl Inventory {
                 id,
                 Entry {
                     settled: (self.entries.get(&id))
+                        .or_else(|| before?.entries.get(&id))
                         .map(|e| e.settled.clone())
                         .unwrap_or_default(),
                     gap: scan.incomplete.get(f).cloned(),
@@ -237,6 +248,13 @@ impl WorktreeEngine {
         } else {
             (self.close_gaps(), self.withheld())
         };
+        let baseline = self.inventory.index.is_none()
+            || (self.inventory.partial && self.first.before.is_none())
+            || std::mem::take(&mut self.remote.lookup.baseline);
+        // The whole inventory from before is what the next one is compared with.
+        let ahead = next.partial && !baseline;
+        self.scheduler
+            .take_back(std::mem::take(&mut self.first.queue));
         let mut kept = Vec::new();
         for (project, path) in std::mem::take(&mut self.seeded) {
             let file = TestFileRef::new(
@@ -251,8 +269,15 @@ impl WorktreeEngine {
                 }
             }
         }
-        for (id, file) in self.inventory.files(&self.ledger).collect::<Vec<_>>() {
+        let whole = self.first.before.as_ref();
+        let known = whole.into_iter().chain([&self.inventory]);
+        let known: BTreeMap<_, _> = known.flat_map(|i| i.files(&self.ledger)).collect();
+        for (id, file) in known {
             if !next.entries.contains_key(&id) {
+                let whole = self.first.before.as_ref().unwrap_or(&self.inventory);
+                if ahead && whole.contains(id) {
+                    continue;
+                }
                 if held.covers(&file.project) {
                     self.scheduler.unlist(id);
                     kept.push((file.project, self.ledger.intern(file.path.as_bytes())?));
@@ -263,9 +288,9 @@ impl WorktreeEngine {
             }
         }
         self.seeded = kept;
-        let baseline = self.inventory.index.is_none()
-            || self.inventory.partial
-            || std::mem::take(&mut self.remote.lookup.baseline);
+        if ahead {
+            self.first.queue = self.scheduler.set_aside(|id| next.contains(id));
+        }
         let warm = self.config.facts.baseline_on_start() == "lookup-then-run-missing";
         let late = baseline && self.earlier.catches_up(next.index.as_ref().unwrap());
         let moved_late = self.moves.late(next.index.as_ref().unwrap());
@@ -281,14 +306,10 @@ impl WorktreeEngine {
                 .unwrap()
                 .get(&self.ledger, &file)
                 .unwrap();
-            let changed_selection =
-                self.inventory.selection(&file.project) != next.selection(&file.project);
-            let moved = self
-                .inventory
-                .index
-                .as_ref()
-                .and_then(|i| i.get(&self.ledger, &file))
-                .is_none_or(|before| before.key != key.key);
+            let changed_selection = self.first.selection(&self.inventory, &file.project)
+                != next.selection(&file.project);
+            let last = self.first.known(&self.inventory, &self.ledger, &file);
+            let moved = last.is_none_or(|last| last.key != key.key);
             // The first part has queued it, or had it run or rest, at this key.
             let decided = self.inventory.partial
                 && !moved
@@ -334,11 +355,10 @@ impl WorktreeEngine {
                 let alone = work.group.is_none();
                 // As in the stable: a runner's settings and the installed
                 // packages name no test, so all of them run in the background.
-                let old = (self.inventory.index.as_ref()).and_then(|i| i.get(&self.ledger, &file));
                 if alone
                     && self
                         .keying
-                        .by_settings(&self.ledger, &file, index, old, &self.changed)
+                        .by_settings(&self.ledger, &file, index, last, &self.changed)
                 {
                     self.scheduler.enqueue(self.now, work, Origin::Backlog);
                     continue;
@@ -391,8 +411,12 @@ impl WorktreeEngine {
         if !next.partial {
             self.reschedule.clear();
             self.affected.clear();
+            self.first.before = None;
         }
-        self.inventory = next;
+        let last = std::mem::replace(&mut self.inventory, next);
+        if ahead {
+            self.first.before.get_or_insert(last);
+        }
         Ok(())
     }
 }

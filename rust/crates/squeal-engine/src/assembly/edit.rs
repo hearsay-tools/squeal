@@ -139,11 +139,7 @@ impl WorktreeEngine {
                 continue;
             }
             tests.insert(f.path.as_str());
-            let old = self
-                .inventory
-                .index
-                .as_ref()
-                .and_then(|i| i.get(&self.ledger, f));
+            let old = self.first.known(&self.inventory, &self.ledger, f);
             // Count stored runtime reads as well as a newly resolved import.
             // A declared input alone reaches a file but does not spend a slot.
             let mut reads = false;
@@ -303,20 +299,25 @@ impl WorktreeEngine {
     }
 }
 
+/// The name of a source without its extension, and whether it is Python.
+fn split(path: &str) -> Option<(&str, bool)> {
+    let (stem, ext) = path.rsplit('/').next()?.rsplit_once('.')?;
+    match ext {
+        "py" => Some((stem, true)),
+        "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => Some((stem, false)),
+        _ => None,
+    }
+}
+pub(super) fn is_source(path: &str) -> bool {
+    split(path).is_some()
+}
+
 // As in namesakes.ts, prefer siblings, __tests__ and mirrored src trees.
 // Only a unique name can match outside those directories. Beside these: all
 // tests of that name, wherever they are.
 pub(super) fn namesakes<'a>(
     tests: &HashSet<&'a str>,
 ) -> impl Fn(&str) -> (Vec<&'a str>, Vec<&'a str>) {
-    fn split(path: &str) -> Option<(&str, bool)> {
-        let (stem, ext) = path.rsplit('/').next()?.rsplit_once('.')?;
-        match ext {
-            "py" => Some((stem, true)),
-            "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => Some((stem, false)),
-            _ => None,
-        }
-    }
     let mut by_name = HashMap::<_, Vec<&str>>::new();
     for &test in tests {
         let Some((stem, python)) = split(test) else {
