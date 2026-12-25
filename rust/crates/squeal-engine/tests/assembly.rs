@@ -339,6 +339,8 @@ fn separate_tiers_cannot_learn_one_anothers_graphs() {
 
 #[path = "assembly/python.rs"]
 mod python;
+#[path = "assembly/python_again.rs"]
+mod python_again;
 #[path = "assembly/python_kit.rs"]
 mod python_kit;
 #[path = "assembly/twice.rs"]
