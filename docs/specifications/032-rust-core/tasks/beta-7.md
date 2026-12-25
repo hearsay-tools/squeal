@@ -6129,8 +6129,16 @@ Found by @6524.27 in row 618 (2026-12-25): after the runners rested 2 minutes, t
 
 Done when: after a rest the first edit with a remote runner has its result within 1 s of the time with a live one; a random test finds no file that the runner reaches and the walks do not; both times are measured beside the version before and the stable.
 
+Built (@6524.27, 2026-12-25, `e50a6d271f` on row 618, 77 product lines added, 52 removed). The engine answers from the imports it keeps of every test file, as it did for a runner on this machine; the runner is asked after an edit of a config or setup file and when it sends no imports. First edit after 2.5 quiet minutes, remote runner, 2,471 files, 5 rests each, in turn: 11.1 s with 620, 9.4 with 618, 3.6 (3.3 to 6.1) with this. 800 random rounds against the real Vitest and node:test gave the same answer; one gap found there (a changed snapshot) is repaired. Of row 622 only the local half (`183032fdbb`) is still needed; the merge of both is described in @6524.27's hand-over: `reached` and `affected` from 626, the import line of 626 in `scan.rs`, `&& pick.is_none()` at both conditions after the walks in `discover.rs`.
+
 ## 627. A refused Stop records no end of the turn
 
 Found by @6524.37 in row 608 (2026-12-25). When the store or the engine refuses the fast Stop for a moment, no end of the turn is recorded, and neither the slow Stop nor the waiter has anything to tell: 3 of 40 Stop pairs with beta.56 and 4 of 40 with row 608, release packages at 4 at once.
 
 Done when: the fast Stop asks again inside its own time while its turn is the same, and never after a lost answer; the end of the turn takes no longer than its limit today; 40 pairs of release packages lose nothing, beside beta.56 and the stable; the silent case with a daemon that just starts has a named cause. Goes out together with row 608.
+
+## 628. After a rest, a Node from a shim costs every key
+
+Found in row 618 (@6524.27, 2026-12-25). Squeal takes the first `node` on the PATH of whoever starts it, or the real binary when the repository pins one exact version in `.node-version` or `.nvmrc`. nvm, fnm and mise in an activated shell give the real binary. mise's shims, Volta and asdf give a script or a link to their own program, which may pick another Node, so the first edit after two quiet minutes withdraws every key there, as before row 618.
+
+Done when: after a rest the shim is asked once which Node it picks, within a limit, and the same Node leaves the keys that the edit does not reach; another Node, a failing or a slow shim withdraws all; measured with the real tools and with a version switched during the rest.
