@@ -559,3 +559,9 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 | 032-579 | done (beta.46 `96a927d469`, [review](../../specifications/032-rust-core/reviews/row-579.md); on main `0f7c7f71a2`, 2026-12-24) | [The last look before a result is saved can still drop all runs](../../specifications/032-rust-core/tasks/beta-7.md#579-the-last-look-before-a-result-is-saved-can-still-drop-all-runs) (573). | A file written during that look costs no run. |
 | 032-580 | done (beta.44 `abb9633ef0`, [review](../../specifications/032-rust-core/reviews/row-580.md); on main `0f7c7f71a2`, 2026-12-24) | [Which tests an edit reaches is found in seconds](../../specifications/032-rust-core/tasks/beta-7.md#580-which-tests-an-edit-reaches-is-found-in-seconds) (559). | With 2,471 test files the walk takes about 0.2 s and names the same tests as Vitest's own walk in every supported version. |
 | 032-610 | closed: 0 of 200 starts with beta.56 and with the stable; comes back only if a user sees it | [A config file that is empty for an instant ends a starting engine](../../specifications/032-rust-core/tasks/beta-7.md#610-a-config-file-that-is-empty-for-an-instant-ends-a-starting-engine). | A `squeal.config.json` written in place while the engine starts does not end it; a file that stays broken is named as before. |
+
+### Runner contract, wave 1 (2026-12-25; brief `specifications/032-rust-core/tasks/runner-contract-1.md`)
+
+| Task | Status | Scope | Done when |
+| --- | --- | --- | --- |
+| 032-724 | done 2026-12-25 (worker @3118.4; 255 lines classified, 47 left out as tests, `use` lines or `failed_runners`; sample read by the coordinator) | [Inventory of the other crates](../../specifications/032-rust-core/tasks/runner-contract-1.md#724-inventory-of-the-other-crates). | The 302 lines outside the engine's assembly are classified and the check exits 0 |
