@@ -223,7 +223,7 @@ Approved by the human, 2026-12-25 (task `c15c0ec0`, decision 528). The full text
 - **`Kind` stays closed, with four runners.** No plugin system, registry or trait objects. The wire's `HostRunner` does not change (D3). Each table names every runner, without a default arm. Facts are never stored, sent or part of a key.
 - **The six contract rules** hold for every runner and place, with a test for each (rows 032-721, 032-722). How hosts cancel, prove an install and recover stays different on purpose.
 - **Migration in six slices**, S1 to S6. Each keeps behaviour, is reviewed and can be reverted alone. S1 starts after the hook checkpoint beta. A slice that changes a verdict, key, provenance or message stops.
-- **Speed.** Timing still gates no release. The human decides on limits for node:test, pytest and Jest after row 032-723 has measured them.
+- **Speed.** Timing gates no beta. Before a stable Rust release, every runner (Vitest, node:test, Jest, pytest, and Vitest with pytest) is as fast as the TypeScript stable, with 10% slack (the human, 2026-12-25): the median of `bench/runners/run.sh --measure 3` is at most 1.1 times stable's, for the first full pass and for a branch switch. The coordinator reads the limit as holding for the hook times of that report too. Beta.99 meets it for catch-up on Vitest only (rows 032-723, 032-734).
 - **Coverage of node:test and Jest** (row 032-726) must work as in stable before a stable Rust release. It is not started now.
 
 ## Testing

@@ -336,6 +336,7 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 - 2026-12-25, coordinator `c15c0ec0` (progress, no decision): took the runner contract over from `1d14fa2f`. Contract rule 3 of the draft is corrected: routed Vitest is stop-only without a slot, and `yield_tier` turns its cuts into a stop. Rows 720, 721, 722 and 724 start.
 
 - 2026-12-25, the human (task `c15c0ec0`, decision 528): design "Approve", speed "Decide after measuring", coverage "Before stable, not now". [D17](spec.md#d17-runner-contract-and-declared-facts-2026-12-25) records it.
+- 2026-12-25, the human (`askSeq: 1088`), coordinator `c15c0ec0`: the speed limit of D17 is set. Before a stable Rust release every runner is as fast as the TypeScript stable, with 10% slack. Betas go on without a limit. Row 032-723 measured beta.99 against 0.1.812: only Vitest meets it for catch-up.
 
 ## Open questions
 

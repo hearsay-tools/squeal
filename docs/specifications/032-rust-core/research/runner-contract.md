@@ -123,5 +123,5 @@ The checkpoint is **the first published beta that holds rows 634, 640, 625 and 6
 ## Decisions of the human, 2026-12-25
 
 1. **Direction:** approved, in the six slices, starting after the freeze.
-2. **Speed limits for the other runners:** decided after row 032-723 has measured them. The planning session proposed an edit's result and hook p95 within 1.25 times stable, and catch-up at least 0.8 times stable, for each runner. At beta.98 pytest and Jest would fail it.
+2. **Speed limits for the other runners:** as fast as stable, with 10% slack, before a stable Rust release (2026-12-25, after row 032-723 had measured them; spec D17). The planning session proposed an edit's result and hook p95 within 1.25 times stable, and catch-up at least 0.8 times stable, for each runner. At beta.98 pytest and Jest would fail it.
 3. **Coverage of node:test and Jest** (row 032-726): before a stable Rust release, not now.
