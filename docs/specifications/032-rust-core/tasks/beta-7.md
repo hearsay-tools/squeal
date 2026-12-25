@@ -6794,3 +6794,7 @@ From the same table: 145 ms per telling tool hook, 178 ms before an edit, where 
 ## 693. The beta never says how many test files the session's own edit touched
 
 Nothing in the Rust daemon writes `rekeyed.<worktree>`, which stable writes and the hook text reads (@6524.27, by reading the code). Later.
+
+## 694. A run planned here whose remote machine comes back stays not current
+
+Found by @6524.37 with row 733, 2026-12-25, seen once in a probe. pytest runs here because its machine is away, and the machine comes back during the run: the result is saved under the same key, the file stays not current, and nothing runs it again until an edit. Proposal: a saved result whose selection no longer fits queues its file once more, as a settled file already is. It costs one run and can give no wrong "current".
