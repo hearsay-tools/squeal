@@ -157,3 +157,42 @@ fn an_edit_at_the_end_of_a_run_refuses_its_result() {
     w.settled();
     w.e.shutdown().unwrap();
 }
+
+/// Two files run. The module of one is edited, and once put back again, and the
+/// look at the end of the other run is not its own: its old run still counts
+/// for nothing.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_during_two_runs_refuses_the_one_that_loaded_it() {
+    for reverted in [false, true] {
+        let t = project(if reverted { "known-back" } else { "known-two" }, |_| {
+            String::new()
+        });
+        FILES.iter().for_each(|name| hold(&t, name));
+        let mut w = Watched::new(WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap());
+        w.until("two run", |_| ran(&t).len() == 2);
+        let [other, edited] = <[String; 2]>::try_from(ran(&t)).unwrap();
+        let module = format!("{edited}.mjs");
+        let start = w.e.control().revision;
+        t.write(&module, "export default 2;");
+        w.until("the edit", |w| w.e.control().revision == start + 1);
+        if reverted {
+            t.write(&module, "export default 1;");
+            w.until("the way back", |w| w.e.control().revision == start + 2);
+        }
+        release(&t, &other);
+        w.until("the other result", |w| {
+            !w.said(&format!("{other}.test.mjs")).is_empty()
+        });
+        for name in FILES.iter().filter(|n| **n != other) {
+            release(&t, name);
+        }
+        w.settled();
+        let file = format!("{edited}.test.mjs");
+        let fresh = if reverted { PASS } else { FAIL };
+        assert_eq!(w.said(&file), [(Decision::Stale, None), fresh]);
+        let runs = ran(&t).iter().filter(|n| **n == edited).count();
+        assert_eq!(runs, 2, "reverted {reverted}");
+        w.e.shutdown().unwrap();
+    }
+}
