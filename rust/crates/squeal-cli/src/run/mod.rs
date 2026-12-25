@@ -1,5 +1,6 @@
-//! Explicit validation. Keep the request's file identities fixed across the
-//! wait, even if discovery or policy reload changes the next inventory.
+//! Explicit validation. A group's request keeps its file identities fixed
+//! across the wait, also when discovery or a policy reload changes the next
+//! inventory. A checkpoint follows its files to their present keys (032-735).
 mod args;
 mod lint;
 pub(crate) mod live;

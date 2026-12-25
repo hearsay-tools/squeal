@@ -127,15 +127,39 @@ impl Selection {
     }
     pub fn queued(&self, plan: &Plan) -> usize {
         if let Some(receipt) = &self.checkpoint {
-            return receipt.queued;
+            // Of the files as they are now: one that it queued can be gone.
+            let rests = self.files.iter().filter(|f| f.rests).count();
+            return receipt.queued.min(self.files.len() - rests);
         }
         self.files
             .iter()
             .filter(|f| plan.args.force || !f.initial)
             .count()
     }
-    /// 005 D1 (011-500): a later revision ends the request only when it moved
-    /// the covered set, a selected file's key or the settings that chose them.
+    /// A checkpoint follows the worktree (032-735), here as in the daemon: its
+    /// files are those of this inventory, each at its present key. What the
+    /// request knew of a file stays. False when other settings chose the lane.
+    fn follow(&mut self, plan: &Plan, live: &Live, reply: &Value) -> io::Result<bool> {
+        if plan.args.mode == Mode::Fast
+            && Value::Object(load_policy(&plan.root).policy) != plan.settings
+        {
+            return Ok(false);
+        }
+        let known = std::mem::take(&mut self.files);
+        let mut known: HashMap<_, _> = known.into_iter().map(|f| (f.file.clone(), f)).collect();
+        self.files = Self::new(plan, live, reply)?.files;
+        for f in &mut self.files {
+            if let Some(was) = known.remove(&f.file) {
+                (f.initial, f.rests, f.prior) =
+                    (was.initial, was.rests && was.key == f.key, was.prior);
+            } else {
+                (f.initial, f.prior) = (false, Value::Null);
+            }
+        }
+        Ok(true)
+    }
+    /// 005 D1 (011-500): a later revision ends a group's request only when it
+    /// moved the covered set, a selected file's key or the settings that chose them.
     fn holds(&self, plan: &Plan, live: &Live, reply: &Value) -> io::Result<bool> {
         let later = Self::new(plan, live, reply)?;
         let mut keys = HashMap::new();
@@ -225,8 +249,14 @@ impl Selection {
             if rows(&reply).is_ok()
                 && let Ok(rev) = revision(&reply)
             {
-                if rev != self.revision && (confirm || rev != self.read) {
-                    match self.holds(plan, live, &reply) {
+                let checkpoint = self.checkpoint.is_some();
+                if checkpoint || rev != self.revision && (confirm || rev != self.read) {
+                    let holds = if checkpoint {
+                        self.follow(plan, live, &reply)
+                    } else {
+                        self.holds(plan, live, &reply)
+                    };
+                    match holds {
                         Ok(true) => (),
                         Ok(false) => return self.moved(rev),
                         // Yet another revision landed under this look.

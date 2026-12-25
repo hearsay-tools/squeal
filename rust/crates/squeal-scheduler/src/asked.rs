@@ -71,6 +71,11 @@ impl Entry {
 
     pub(super) fn ask(&mut self) {
         self.wake();
+        self.ask_again();
+    }
+
+    /// The same ask, for a key that moved since: its refused runs still count.
+    pub(super) fn ask_again(&mut self) {
         self.requested = true;
         self.lost_starts = 0;
     }

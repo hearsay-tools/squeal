@@ -155,11 +155,11 @@ impl Tracker {
             withdrawals: view.withdrawals() as i64,
             since: c.revision,
             policy: view.policy(),
-            unsent: true,
             force: None,
             queue: vec![],
             selected: HashMap::new(),
             dirty: true,
+            asks: vec![],
         };
         let forced = debt.original.as_ref().is_some_and(|o| o.forced);
         let mut ran = debt.original.as_ref().map(|o| o.ran.clone());
@@ -181,11 +181,10 @@ impl Tracker {
             active.selected.insert(
                 file,
                 Input {
-                    key: f.key.into(),
                     requested,
-                    strict: forced,
                     unknown: f.rests && !forced,
                     run,
+                    ..Input::new(&f, forced)
                 },
             );
         }
@@ -233,7 +232,7 @@ impl Tracker {
         let wt = owner.id.clone();
         // As selected, also when what moved since was never looked at.
         let digest = active.digest();
-        let forced = active.selected.values().any(|input| input.strict);
+        let forced = active.forced();
         let save = Job::new(wt.clone(), Priority::Ledger, move |tx| {
             let (revision, started): (i64, i64) = tx.query_row(
                 "SELECT revision,started_at FROM checkpoints

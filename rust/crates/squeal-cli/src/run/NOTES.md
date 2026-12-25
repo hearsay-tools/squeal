@@ -1,27 +1,39 @@
 # `squeal run`: a revision newer than the request's (011-500)
 
-005 D1, amended 2026-12-22: a later revision ends a request without a verdict
-only when it moved the covered set, a covered file's key or the settings. The
-daemon's checkpoint (`squeal-daemon/src/registration/drive/checkpoint.rs`,
-`check`) and the CLI's last read (`selection.rs`, `holds`) both apply it.
+Two kinds of request, two rules:
+
+- **A group** (`run <group> --wait`, `holds` in `selection.rs`), 005 D1, amended
+  2026-12-22: a later revision ends it without a verdict only when it moved the
+  covered set, a covered file's key or the settings.
+- **A checkpoint** (`run --all`, `--fast`; 032-735) follows the worktree until
+  each listed file of its lane has a result at the key it has now, or the wait
+  is over. The daemon does it in `check`
+  (`squeal-daemon/src/registration/drive/checkpoint.rs`), the CLI's last read in
+  `follow`. An edit is not the common cause: the first run of a test learns what
+  it reads, which moves its key without any change on disk. Before, `run --all`
+  right after `squeal start` ended abandoned because of that.
 
 - **Published only.** While a listing, a keying or a write is pending, neither
-  side completes or refuses. A listing can wait for the running tier, so exit 3
-  after a real edit can come at the end of that tier, not at the edit. It does
-  not wait for the work after it.
-- **At once, not at the end.** The first published revision with a moved key
-  ends the checkpoint, also when a later one moves it back. A change and its
-  revert that no published inventory showed do not end it: the run they
-  overlapped is discarded and runs again first.
+  side completes or refuses.
+- **What a moved key does to a checkpoint.** The new key counts. A result that
+  is current there is enough, else the file is asked for once more at that key.
+  A new file joins, a deleted one leaves.
+- **What still ends it abandoned.** A file that was asked for at its present key
+  and has neither a result nor a run open. A file that rests, below. A moved
+  key in the time between two daemons, see Handoff.
+- **No run without end.** The second ask is `request_again`: the refused runs
+  of a file still count, so a test that moves its own key with every run rests
+  after three, also under `--force`.
 - **Equal keys are not the proof.** The engine discards a run when any input
   moved since the run's ledger epoch, also on a revert or a same-byte rewrite
   (`Ledger::moved_at`), and stats its inputs again when it ends (`reobserve`).
   Only an accepted result is current. `--force` also needs the run to be the
   checkpoint's own: started no earlier than its selection, at the selected key,
-  accepted.
+  accepted. A credited run stays credited over a moved key only while it is the
+  run of the file's current result, which is so when the run itself moved it.
 - **Limit.** A directory that a covered test lists is in its key. A scratch file
-  there moves the key, so it ends the checkpoint once a published revision
-  shows it. Node's test runner reports no listing; Vitest does.
+  there moves the key, so the test runs again once a published revision shows
+  it. Node's test runner reports no listing; Vitest does.
 - **Narrow runs** compare the files the paths reach, not the tier cut from
   them: the cut follows durations, which a run changes.
 
@@ -43,22 +55,22 @@ The CLI reads after the daemon completed. A harmless revision between the two
 makes the verdict line name a later revision than `fullSuite`, which then says
 `atCurrentRevision: false`, as after any later revision.
 
-## Nothing replaces the selection of an open checkpoint
+## Who writes the selection of an open checkpoint
 
-`selected` and `policy` are set once, at admission. `check` and `holds` compare
-the published inventory with them and never write them. Each place that could
-swap them, and why it cannot certify a moved selection:
+Admission, `resume` and `check` alone. `check` holds it against a published
+inventory, and in that same look decides whether every file of it is current.
+So no completion can speak for another selection than the one it looked at:
 
 | Place | Why |
 | --- | --- |
 | admission | a new row, taken from the inventory at exactly the request's revision |
 | join, same request | needs the same revision, lane and force kind, and under `--force` no credited run; it returns the receipt and leaves the selection alone |
-| join, covered fast lane | has its own selection, each file at the parent's key; its own `check` ends it |
-| relisting, new keys, wake from idle | only compared; `capture` adds a run, at the selected key, and never a key |
-| settings reload | only compared with the stored policy |
+| join, covered fast lane | has its own selection; its own `check` follows and ends it |
+| relisting, new keys, wake from idle | `check` takes the new keys and asks for what is not current at them; `capture` adds a run and never a key |
+| settings reload | taken like a new listing. The CLI still refuses `--fast` then, since other settings can choose another lane |
 | refused completion | the same selection goes back to running and is checked again |
-| handoff between daemons | the only rebuild, `resume`; see below |
-| the CLI's `Selection` | one registration only: a restart while it waits is exit 3 |
+| handoff between daemons | the only other rebuild, `resume`; see below |
+| the CLI's `Selection` | read again from the inventory after the daemon's end; one registration only: a restart while it waits is exit 3 |
 
 **Handoff.** The stopping daemon stores a digest of the lane, the settings and
 every covered file at its key, current files included, and the runs a `--force`
@@ -78,8 +90,8 @@ stored value is consumed. Joined lanes end as their owner does.
 ## A file that rests after refused runs (032-585)
 
 `squeal run --all` and `--fast` take a resting file (`Scheduler::rests`
-at admission; the receipt names them in `unknown`) as unknown: it gets no run,
-and its key may move, since no run of it is waited for. When all others are done, the row ends
+at admission; the receipt names them in `unknown`) as unknown: it gets no run
+unless its key moves. When all others are done, the row ends
 `abandoned`, because `completed` tells every reader that each covered file was
 current. The CLI knows from the receipt that a file rests, reads the inventory
 itself and exits 3 with the file and the reason from the store. `--force` runs
