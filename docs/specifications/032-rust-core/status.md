@@ -333,6 +333,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-25, coordinator `1d14fa2f` (progress, no decision): a [draft](research/runner-contract.md) of the execution contract and declared runner facts, an [inventory](research/runner-branches.md) of 111 engine lines and [wave 1](tasks/runner-contract-1.md), rows 032-720 to 032-725. The draft waits for the human. No product code changes before the hook checkpoint.
 
+- 2026-12-25, coordinator `c15c0ec0` (progress, no decision): took the runner contract over from `1d14fa2f`. Contract rule 3 of the draft is corrected: routed Vitest is stop-only without a slot, and `yield_tier` turns its cuts into a stop. Rows 720, 721, 722 and 724 start.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).

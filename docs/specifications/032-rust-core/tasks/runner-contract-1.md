@@ -1,6 +1,6 @@
 # Runner contract, wave 1: write it down, prove it, measure it
 
-Coordinator `1d14fa2f` (@6465), 2026-12-25. Rows 032-720 to 032-725. @6524 confirmed that 720 to 739 are free for this work.
+Written by `1d14fa2f`; coordinator since 2026-12-25 `c15c0ec0` (@3118), after the human closed the first session. Rows 032-720 to 032-725. @6524 confirmed that 720 to 739 are free for this work.
 
 **Outcome:** the rules every runner and place must keep are approved, proved by tests and measured per runner, before any product line moves. No product code changes in this wave.
 
@@ -10,9 +10,9 @@ Read first: [the design draft](../research/runner-contract.md), [the inventory](
 
 - **Do not touch:** `squeal-hooks`; the daemon's hook, readiness and delivery paths; the engine's `assembly/{confirm,standing,status,drive,rest,quiet}.rs`; `squeal-store`; `squeal-scheduler`; `squeal-wire`; Cargo profiles and dependencies; the existing benchmark cells (`CELLS` in `bench/run-all.mjs`, `run-cell.mjs`, `boat-run.sh`, the score).
 - **No product change.** A test that finds a fault records today's behaviour and names the fault in the final message. The coordinator opens a row.
-- **Base:** the newest published beta's tag, not `main`, which is far behind it in `rust/`. Write the full SHA in the notes.
-- **Landing:** test and bench rows go to one candidate with an independent review. The coordinator agrees its place in the beta order with @6524 before dispatch.
-- **Checks:** `squeal status --wait 60000 <changed-path>...`, then the targeted commands of the row. No full suite. Cargo with `-j 2` from `rust/`.
+- **Base:** the newest published beta's tag, not `main`, which is far behind it in `rust/`. Write the full SHA in the notes. On 2026-12-25 that is `squeal--v0.2.0-beta.99`; the tests' tree has no copy of this brief, so read it with `git show origin/main:<path>`.
+- **Landing:** test and bench rows go to one candidate with an independent review. The coordinator agrees its place in the beta order with @6524 before landing. The rows only add test files, so they start without it.
+- **Checks:** `squeal status --wait 60000 <changed-path>...`, then the targeted commands of the row. No full suite. Build and run Rust tests on your own boat.dev sandbox (shared note `topics/boat-dev.md`), because this host is loaded; delete it at the end.
 - **Models:** the board's standing ones. The effort is on the row.
 
 ## What runs when
@@ -30,7 +30,7 @@ Read first: [the design draft](../research/runner-contract.md), [the inventory](
 
 Use /researcher. Codex `gpt-6-astra`, high. An early challenge by a reader who did not write the draft.
 
-- **Do:** look for the smallest counterexample to each of the six contract rules and to each cell of the two fact tables. Start with a routed run that falls back in part, a host lost between a cut and its receipt, and a configuration reload during a run.
+- **Do:** look for the smallest counterexample to each of the six contract rules and to each cell of the two fact tables. Rule 3 was already wrong once (routed Vitest, corrected 2026-12-25): check the correction, and look for the same mistake elsewhere, a rule read from local hosts and stated for all. Then a routed run that falls back in part, a host lost between a cut and its receipt, and a configuration reload during a run.
 - **Owns:** new `research/runner-contract-challenge.md`.
 - **Done when:** every rule and every table cell is marked confirmed (with `file:line`), wrong, or not decidable from the source. The coordinator then corrects the draft and, after the human's approval, adds it to `spec.md` as D17 with a line in `status.md`.
 
@@ -45,7 +45,7 @@ Use /worker. Claude Opus, high.
 - **Cases for each place:** a policy cut; a stop in the middle of a file; the host lost after one of two files; shutdown during a run; the place each completed file names. Skip a case that has a test already and name that test.
 - **Done when:**
   1. Contract rules 1, 2, 3, 5 and 6 have one named test per place, or a named existing one.
-  2. A test fails if a stop-only runner has no slot.
+  2. A test fails if a stop-only host **here** (pytest, container, process) has no slot. Not for routed hosts: routed Vitest has none on purpose (contract rule 3).
   3. Each new test has failed once against a deliberately broken copy, with the output in the notes.
   4. The new tests pass on Node 22.19 and 26, and `rust-parity.yml` runs them by name.
 
@@ -57,8 +57,8 @@ Use /worker. Claude Opus, high.
 - **Owns:** new `rust/crates/squeal-engine/tests/assembly/remote/routing/contract.rs` and its one `mod` line in `remote/routing.rs`.
 - **Leaves alone:** `contract.rs` and `contract/` of 721, `squeal-remote/`, and every existing test.
 - **First edit:** a run of two files where the machine is lost after the first and the second runs here; assert the place of each.
-- **Cases:** that one for Jest and for pytest; the fallback's Python differing from the machine's; a stop during a fallback; shutdown during a remote run. The existing `routing/{proof,abort,lanes,passes,pytest}.rs` cover part of it. Name what they cover.
-- **Done when:** contract rules 2, 4, 5 and 6 have one named test for routed JS and routed pytest, and points 3 and 4 of row 721 hold here too. The peer is the existing fake. No real machine.
+- **Cases:** that one for Jest and for pytest; the fallback's Python differing from the machine's; a stop during a fallback; shutdown during a remote run; and a scheduler cut of routed Vitest, which must arrive as a stop, not end in an error, and leave the file without a pass (rule 3, `quiet.rs` 222). The existing `routing/{proof,abort,lanes,passes,pytest}.rs` cover part of it. Name what they cover.
+- **Done when:** contract rules 2, 4, 5 and 6 have one named test for routed JS and routed pytest, rule 3 has one for routed Vitest that fails when line 222 is removed, and points 3 and 4 of row 721 hold here too. The peer is the existing fake. No real machine.
 
 ## 723. Performance of the other runners
 

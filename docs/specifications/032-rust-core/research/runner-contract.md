@@ -1,8 +1,8 @@
 # Execution contract and runner facts (draft)
 
-Status: **draft for the human, 2026-12-25** (coordinator `1d14fa2f`). Nothing here is decided. On approval it becomes D17 of `../spec.md`. Row 032-720.
+Status: **draft for the human, 2026-12-25** (written by `1d14fa2f`, owned since the same day by coordinator `c15c0ec0`, which corrected contract rule 3). Nothing here is decided. On approval it becomes D17 of `../spec.md`. Row 032-720.
 
-Read at `afa251cac3` (0.2.0-beta.100); `main` was 488 files behind it. Findings are `read in source code` unless tagged. Paths starting `E/` are under `rust/crates/squeal-engine/src/assembly/`.
+Read at `afa251cac3` (the candidate of 0.2.0-beta.100, not published on that day); `main` was 488 files behind it. Findings are `read in source code` unless tagged. Paths starting `E/` are under `rust/crates/squeal-engine/src/assembly/`.
 
 ## The problem
 
@@ -58,7 +58,7 @@ pytest can run here, in a container or on another machine. So there are two tabl
 
 The other seven place facts answer one or two lines each and are in the inventory: `routable`, `joins_discovery`, `compares_routed`, `first_look`, `tentative_keys`, `records_empty_crash`, `host_logs`.
 
-A place can override a runner fact. The only case found is `startup_reads`, which is "always" in a container. The override is written once, in the place table.
+A place can override a runner fact. The only case found is `startup_reads`, which is "always" in a container. The process host, which has no `Kind`, answers "never" (`run/claims.rs` 64). Both answers are written once, in the place table.
 
 `Spec` is what the configuration asks for and `Host` is what runs now: a JS spec can be running here or routed. A fact is asked of the one today's line asks, and changing that is a behaviour change.
 
@@ -70,7 +70,11 @@ Each rule holds today by reading the source. Rows 032-721 and 032-722 prove or d
 
 1. **An interrupted file never counts as a pass**, whatever cut it.
 2. **Delivery is stated, never assumed.** A cut ends as delivered, not delivered or unsupported. A routed stop flag is not delivery.
-3. **A stop-only host never gets a policy cut.** `Run::cancel` answers `Unsupported` for any cause but `Stop`, and `Flight::request` passes that error up. Nothing sends one today: outside tests, only the scheduler's own cuts (`yield_tier`) carry another cause, and the scheduler never preempts work with a slot (`squeal-scheduler/src/runs.rs`, `preempt`). Every stop-only runner happens to have a slot. So `cancel = stop only` requires `slot`. No test says so, and no test cuts a native host with another cause.
+3. **A stop-only host is never sent another cause than `Stop`.** `Run::cancel` answers `Unsupported` for any other cause, and `Flight::request` passes that error up. Outside tests, only the scheduler's own cuts (`quiet.rs`, `yield_tier`) carry another cause. Two different things keep them away from a stop-only host:
+   - **Native hosts here** (pytest, container, process) have a slot, and the scheduler never preempts work with a slot (`squeal-scheduler/src/runs.rs`, `preempt`). So here `cancel = stop only` requires `slot`. A container takes node:test, Jest and pytest, never Vitest, so each of them has one.
+   - **Routed Vitest has no slot and is preempted.** `yield_tier` turns the cause into `Stop` when the run is routed (`quiet.rs` 222). Without that line the cut returns an error in place of a stop. Slice S4 must keep it: the place decides the cause, the scheduler does not.
+
+   The first draft said that every stop-only runner has a slot. That is wrong for routed Vitest. No test found so far cuts a native host with another cause; row 032-722 looks for one that covers the routed conversion.
 4. **Every completed file names where it ran**, also after a fallback.
 5. **Losing a host costs only its own runs**, if the engine owns the loss. If the lane owns it, the lane recovers and the engine does not contain it.
 6. **After shutdown nothing is left**: no process, container, lease or permit. A failed cleanup is reported.
@@ -96,7 +100,7 @@ Each slice keeps behaviour, reverts alone, and moves no key, schema or protocol.
 | S1 | Both tables and the conversion. A test compares them with today's branches. No caller changes. | 0 | new `E/host/facts.rs`, one line in `E/host/mod.rs` | the freeze |
 | S2 | Runner facts replace branches | 17 | `config`, `complete`, `gap`, `run/claims`, `run/launch`, `remote/{discover,wake,dormant/mod}` | S1, 613, 621, 676 |
 | S3 | Place facts, unprotected files | 30 | `complete`, `config`, `first_look`, `gap`, `learn`, `plan`, `run`, `run/*`, `scan*`, `remote/*` | S2, 649, 655, 663, 657, 682 |
-| S4 | One cancel outcome: delivered, not delivered, unsupported | 3 | `host/mod`, `run/{flight,poll}`, `quiet` | S3; `quiet` released |
+| S4 | One cancel outcome: delivered, not delivered, unsupported. The routed conversion to `Stop` moves with it (rule 3) | 3 | `host/mod`, `run/{flight,poll}`, `quiet` | S3; `quiet` released |
 | S5 | Other operations become methods on `Host` and `Run`. The 9 lines that build a host stay, in one place | 28 | `run/*`, `scan`, `edit`, `plan`, `rest` | S4 |
 | S6 | Facts in the hook path: `confirm`, `drive`, `standing` | 7 | those three | S3; its own `@hooks` pair |
 
