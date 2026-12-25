@@ -336,6 +336,11 @@ fn a_failure_of_what_is_on_disk_is_told_without_a_doubt() {
     // It counts as told, also when the engine answers again.
     b.free();
     assert_eq!(batch(&b.f, &b.id).0, None);
+    // Another test file is no input of it.
+    let b = bed_of(false);
+    let new = b.f.settings.root.join("new.test.mjs");
+    BEFORE_LOOK.set(Some(Box::new(move || fs::write(new, PASS).unwrap())));
+    assert!(b.sure() && BEFORE_LOOK.take().is_none());
 }
 
 /// No proof costs the failure its place in the message.

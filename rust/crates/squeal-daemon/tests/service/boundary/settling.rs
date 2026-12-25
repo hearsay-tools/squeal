@@ -58,8 +58,13 @@ fn a_result_whose_inputs_moved_in_the_window_is_not_confirmed() {
                 t.window(&f, "b.test.mjs");
                 change(&t.root);
                 eprintln!("{what}");
-                t.unconfirmed(&f);
-                t.unconfirmed(&f);
+                for _ in 0..2 {
+                    if what == "a new test file" {
+                        t.unanswered(&f); // No input of the failure.
+                    } else {
+                        t.unconfirmed(&f);
+                    }
+                }
             });
         }
     });
