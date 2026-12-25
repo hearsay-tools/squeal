@@ -306,6 +306,8 @@ mod lost_root;
 mod moved_keys;
 #[path = "assembly/moving_folder.rs"]
 mod moving_folder;
+#[path = "assembly/lost_temp.rs"]
+mod lost_temp;
 #[path = "assembly/nice.rs"]
 mod nice;
 #[path = "assembly/open_modules.rs"]
