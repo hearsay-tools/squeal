@@ -6621,3 +6621,9 @@ Found by @6524.25 with row 671, 2026-12-25. A second edit, of a file that only t
 ## 675. A start beside many checks can end without its proof
 
 Found by @6524.34 with row 662, 2026-12-25. `large::every_hook_answers_with_many_checks` fails now and then under load at the same place: a start or a resume whose proof does not end in its time. In 20 pairs on one sandbox row 662 passed 10 and row 665 13; in 10 earlier pairs 9 and 10; it also fails on beta.81. So it is not row 662's, and a small difference is not excluded. Which step runs out is looked for.
+
+## 676. A file with a new inode and old content retires every runner at the first edit
+
+Found by @6524.25 with row 671, 2026-12-25; reproduced on a bed. In the used-store checks of betas 80 to 88 the test machine is awake 44 s after the first edit, connects again at 46 s and lists everything until 100 to 117 s; no first part is published. The edit comes before the background listing ended, the first part looks at its inputs, and `node_modules/.package-lock.json` has the content the store knows but another inode and time, because the check copies the store into a new folder. The engine takes that for a change, retires every runner session and gives the first part up. Bed, 2,334 test files, with row 671: 45 to 82 s to the told failure this way (4 runs), 10 to 13 s when the listing ended before the edit (8). A user meets it after an install while Squeal was stopped, or with a moved store; whether an upgrade in place has it is tested next. About 40 s of the check's 105 to 125 s pass before the machine connects, for another reason.
+
+Decided: on row 671's head, a file that this start sees for the first time, with the stored content, is no change for a runner this start began, but only when its times are before that runner's start or nothing ran in it yet; otherwise as today.
