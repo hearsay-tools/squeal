@@ -33,6 +33,7 @@ impl WorktreeEngine {
             return Err(io::Error::other("engine monotonic clock went backwards"));
         }
         self.now = now;
+        self.look_at_folders();
         self.planned = false;
         if self.lost_temp() {
             return Ok(now.saturating_add(1_000));

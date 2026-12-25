@@ -139,7 +139,14 @@ which of the two it was. So the run is refused once, and the runners start again
 If the next run of that test finds the same files changed, the test does it, and
 such files refuse it no more. They stay in the key. The list is per test file and
 not saved, so a test of a package that rewrites its files with the same text runs
-twice, once in each daemon.
+twice, once in each daemon. A run that changes nothing there empties the list.
+
+The refusal itself starts that next run, so a person who tries something twice
+could fall into both. So each open run looks at its folders once a second. If one
+holds something else than before the run, the run is refused as for a save that
+stays, and nothing is learned of the test. The price: a build that takes a second
+or more, with the same text in the end, looks like that too. Its first result
+comes as for a package that writes a new text, after about 6 runs.
 
 Runners keep more than modules, as Vitest does with its configuration. So
 `runners_are_behind` compares each folder in the new keys with what it held when
@@ -148,8 +155,8 @@ and list once more, at most three times in a row.
 
 What remains wrong:
 
-- The same file saved and taken back in two runs of a test in a row, or in any run
-  if the test rewrites that file itself.
+- The same file saved and taken back within a second, between two looks, in two
+  runs of a test in a row, or in any run if the test rewrites that file itself.
 - A file that is known as the runs' own and that somebody saves only while such a
   run is open. The next save outside a run ends that.
 - With Vitest, a listing beside a run that loads a module after that drop and

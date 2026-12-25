@@ -36,6 +36,8 @@ use std::{
 const RUNS: u32 = 2;
 const QUIET_MS: u64 = 30_000;
 const QUIETER: u64 = 2;
+/// How long after the last look at the folders an open run needs another.
+const LOOK_MS: u64 = 1_000;
 
 #[derive(Default)]
 struct Watched {
@@ -133,23 +135,55 @@ pub(crate) fn watch(folder: &str, now: u64) {
 
 /// What the linked folders hold before a run.
 #[derive(Default)]
-pub(crate) struct Before(BTreeMap<String, Look>);
+pub(crate) struct Before {
+    folders: BTreeMap<String, Look>,
+    /// Those that held something else during the run, with the file that
+    /// changed last.
+    pub seen: BTreeMap<String, String>,
+    looked: u64,
+}
 
 impl Before {
+    pub fn new(now: u64) -> Self {
+        Self {
+            looked: now,
+            ..Self::default()
+        }
+    }
+
+    /// While the run is open, once a second.
+    pub fn look_again(&mut self, now: u64) {
+        if now < self.looked + LOOK_MS {
+            return;
+        }
+        self.looked = now;
+        for (folder, before) in &self.folders {
+            if self.seen.contains_key(folder) {
+                continue;
+            }
+            // A file that is written right now can fail one look.
+            let look = seen(folder).or_else(|_| seen(folder)).unwrap_or_default();
+            if look.digest != before.digest {
+                self.seen.insert(folder.clone(), look.last);
+            }
+        }
+    }
+
     /// Its digest. A folder that cannot be read counts as one that moves.
     pub fn look(&mut self, folder: &str) -> &str {
         let look = seen(folder).unwrap_or_default();
-        &self.0.entry(folder.to_owned()).or_insert(look).digest
+        &self.folders.entry(folder.to_owned()).or_insert(look).digest
     }
 
     /// After the run, the folders with a file that changed meanwhile. None if
-    /// one holds something else now, or else the files: somebody took the save
-    /// back, or the text that was written is the same.
+    /// one holds something else now or a look saw that, or else the files:
+    /// somebody took the save back, or the text that was written is the same.
     pub fn changed(self) -> Vec<(String, Option<BTreeSet<String>>)> {
         let mut found = vec![];
-        for (folder, before) in self.0 {
+        for (folder, before) in self.folders {
             let now = seen(&folder).unwrap_or_default();
-            if before.digest.is_empty() || before.digest != now.digest {
+            let moved = before.digest.is_empty() || before.digest != now.digest;
+            if moved || self.seen.contains_key(&folder) {
                 found.push((folder, None));
                 continue;
             }

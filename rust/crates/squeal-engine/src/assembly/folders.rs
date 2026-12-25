@@ -36,6 +36,9 @@ struct Rewritten {
 impl Rewritten {
     /// If the run with these stands.
     fn stands(&mut self, mut files: BTreeSet<String>) -> bool {
+        if files.is_empty() {
+            self.known.clear(); // a test that writes there does it each time
+        }
         files.retain(|file| !self.known.contains(file));
         let last = std::mem::take(&mut self.last);
         if files.is_subset(&last) {
@@ -122,7 +125,7 @@ impl WorktreeEngine {
     pub(super) fn open_folders(&mut self, files: &[FileId]) -> Option<(Open, Before)> {
         let index = self.inventory.index.as_ref()?;
         let folders = index.projects.values().flat_map(|p| &p.folders.read);
-        let (mut used, mut before) = (vec![], Before::default());
+        let (mut used, mut before) = (vec![], Before::new(self.now));
         for (name, (digest, _)) in folders.collect::<BTreeMap<_, _>>() {
             let held = before.look(name);
             if !is_watched(name) {
@@ -144,12 +147,21 @@ impl WorktreeEngine {
         Some((Open::new(used, self.now), before))
     }
 
+    /// While runs are open. Somebody who tries something and takes it back
+    /// before the run ends is seen here, and nobody takes that for the test's.
+    pub(super) fn look_at_folders(&mut self) {
+        for f in &mut self.flights {
+            f.before.look_again(self.now);
+        }
+    }
+
     /// Before the results of the first run are judged. True if some of them
     /// are refused here: a file that the run may have loaded was another one
     /// meanwhile. The runners start again, since they may have kept that.
     pub(super) fn judge_folders(&mut self) -> bool {
         let f = &mut self.flights[0];
-        let changed = std::mem::take(&mut f.before).changed();
+        let before = std::mem::take(&mut f.before);
+        let (seen, changed) = (before.seen.clone(), before.changed());
         if f.bar_all || changed.is_empty() && self.linked.rewritten.is_empty() {
             return false;
         }
@@ -167,6 +179,10 @@ impl WorktreeEngine {
                     continue;
                 }
                 moved |= files.is_none();
+                if let Some(last) = seen.get(name) {
+                    f.moved.users.insert(*id);
+                    f.moved.folders.insert(name.clone(), last.clone());
+                }
                 let files = files.iter().flatten();
                 same.extend(files.map(|file| format!("{name}/{file}")));
             }
