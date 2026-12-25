@@ -227,12 +227,9 @@ impl<'a> Writer<'a> {
             }
         }
         let mut ids = HashMap::new();
-        for s in file_first(&c.states) {
+        for s in &c.states {
             let id = self.ensure(f, &s.check, b.at)?;
             ids.insert(&s.check, id);
-            if let Some(k) = &c.key {
-                self.result(b, c, id, k, s)?;
-            }
             let (validity, phase) = classify(
                 s.outcome,
                 c.key.as_deref(),
@@ -255,6 +252,11 @@ impl<'a> Writer<'a> {
                 text(&s.summary),
                 text(&s.fingerprint)
             ])?;
+        }
+        if let Some(k) = &c.key {
+            for s in file_first(&c.states) {
+                self.result(b, c, ids[&s.check], k, s)?;
+            }
         }
         // Diff against disk, not only the engine's retired list: after a partial
         // restart the engine may not even know the rows which must be retired.
