@@ -60,20 +60,25 @@ fn a_hook_without_an_edit_compares_once() {
 }
 
 /// Two comparisons found such a change before the read, and told the failure
-/// as recorded. So does one.
+/// as recorded. So does one, also after a read that took half of the time.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_change_that_the_one_comparison_finds_costs_no_failure_its_hook() {
-    let (text, recorded) = beside(|p| {
-        let file = p.f.settings.root.join("x.test.mjs");
-        Box::new(move || fs::write(file, format!("{FAIL}//newer")).unwrap())
-    });
-    let text = text.expect("the failure");
-    assert!(recorded, "{text}");
-    assert!(
-        text.contains("PASS -> FAIL") && text.contains("Recorded at revision"),
-        "{text}"
-    );
+    for read in [0, 900].map(Duration::from_millis) {
+        let (text, recorded) = beside(|p| {
+            let file = p.f.settings.root.join("x.test.mjs");
+            Box::new(move || {
+                thread::sleep(read);
+                fs::write(file, format!("{FAIL}//newer")).unwrap();
+            })
+        });
+        let text = text.expect("the failure");
+        assert!(recorded, "{text}");
+        assert!(
+            text.contains("PASS -> FAIL") && text.contains("Recorded at revision"),
+            "{text}"
+        );
+    }
 }
 
 /// A comparison that was fast and now does not end leaves the time to tell the

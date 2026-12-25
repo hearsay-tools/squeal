@@ -566,7 +566,7 @@ fn a_comparison_that_does_not_end_costs_no_failure() {
         let (report, _) = told(call(&p.f, &p.id, hook.clone()).unwrap());
         vote(&p.f, &p.id, &hook, report, true);
         run(&p.f, &p.id, FAIL);
-        let (first, took) = cut(&p, edited);
+        let (first, took) = cut(&p, edited, !edited);
         assert!(took < BUDGET, "{took:?}");
         // Not delivered, so the next hook owes it again. That one does not wait.
         let hook = after_a_tool(edited);
@@ -587,22 +587,31 @@ fn a_comparison_that_does_not_end_costs_no_failure() {
     }
 }
 
-/// A fix is told only with its proof, so that hook holds it back.
+/// A fix is never told as current then. With time left the hook proves the
+/// inputs of that file itself (032-607), without it the next one tells the fix.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_comparison_that_does_not_end_tells_no_fix() {
-    let p = Pair::new();
-    fixed(&p);
-    let (reply, took) = cut(&p, false);
-    assert!(took < BUDGET, "{took:?}");
-    assert_eq!(news(reply), None);
-    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
-    p.silent();
+fn a_comparison_that_does_not_end_calls_no_fix_current() {
+    for slow in [false, true] {
+        let p = Pair::new();
+        fixed(&p);
+        let (reply, took) = cut(&p, false, slow);
+        assert!(took < BUDGET, "{took:?}");
+        let told = news(reply);
+        assert_eq!(told.is_none(), slow, "{told:?}");
+        if let Some(text) = told {
+            let label = "Recorded at revision 2; workspace not confirmed.";
+            assert!(text.contains(label) && text.contains("stale"), "{text}");
+        }
+        assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+        p.silent();
+    }
 }
 
 /// A hook whose last comparison hangs, after a slow one, so it makes only that.
-/// With an edit it makes one before that ends.
-fn cut(p: &Pair, edited: bool) -> (Reply, Duration) {
+/// With an edit it makes one before that ends. After a slow read there is no
+/// time for another one, and the comparison has all that is left (032-691).
+fn cut(p: &Pair, edited: bool, slow: bool) -> (Reply, Duration) {
     fs::write(p.file(".slow"), "").unwrap();
     p.compared();
     fs::remove_file(p.file(".slow")).unwrap();
@@ -611,8 +620,7 @@ fn cut(p: &Pair, edited: bool) -> (Reply, Duration) {
         let stuck = stuck.clone();
         move || fs::write(stuck, "").unwrap()
     })));
-    if !edited {
-        // The read leaves no time for another one after the comparison.
+    if slow {
         BEFORE_FRESH.set(Some(Box::new(|| {
             thread::sleep(Duration::from_millis(900));
         })));
