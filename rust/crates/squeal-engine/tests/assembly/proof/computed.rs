@@ -251,15 +251,13 @@ fn a_later_run_is_the_first_to_reach_the_import() {
     e.shutdown().unwrap();
 }
 
-/// The names come from a folder. A file that was loaded is an input. A new
-/// file in the folder is not seen before the next run: a limit that the
-/// stable has as well (0.1.812, 032-740).
+/// The names come from a folder. Each file that was loaded is an input.
 #[test]
 fn names_from_a_folder_hold_the_files_that_were_loaded() {
     let t = project("test_sample.py");
     fs::create_dir(t.0.join("repo/plugins")).unwrap();
     t.write("plugins/a.py", "value = 1\n");
-    t.write("test_sample.py", "import importlib, os\ndef test_sample():\n    for f in sorted(os.listdir('plugins')):\n        if f.endswith('.py'):\n            assert importlib.import_module('plugins.' + f[:-3]).value == 1\n");
+    t.write("test_sample.py", FOLDER);
     let mut e = start(&t);
     assert_stored(&mut e, Outcome::Pass);
     t.write("plugins/a.py", "value = 2\n");
@@ -269,6 +267,59 @@ fn names_from_a_folder_hold_the_files_that_were_loaded() {
     e.reconcile();
     assert_stored(&mut e, Outcome::Pass);
     e.shutdown().unwrap();
+}
+const FOLDER: &str = "import importlib, os
+def test_sample():
+    for f in sorted(os.listdir('plugins')):
+        if f.endswith('.py'):
+            assert importlib.import_module('plugins.' + f[:-3]).value == 1
+";
+
+/// Known limits, the same in the stable (0.1.812, `verified by experiment`): a
+/// run does not say which folders and data files it read, nor which import it
+/// tried in vain. So the pass stands after these edits, though a new run would
+/// fail. A change that makes one of them run again is an improvement.
+#[test]
+fn what_a_run_does_not_say_it_read_keeps_the_pass() {
+    let tried = "import importlib
+def test_sample():
+    name = 'late'
+    try: value = importlib.import_module(name).value
+    except (ImportError, SyntaxError): value = 1
+    assert value == 1
+";
+    let data = "import importlib
+def test_sample():
+    with open('which.txt') as f: name = f.read()
+    assert importlib.import_module(name).value == 1
+";
+    let bad = "value = 2\n";
+    for (test, before, path, after) in [
+        (FOLDER, "", "plugins/late.py", bad),
+        (tried, "", "late.py", bad),
+        (tried, "value = (\n", "late.py", bad),
+        (data, "hidden", "which.txt", "other"),
+    ] {
+        let t = project("test_sample.py");
+        fs::create_dir(t.0.join("repo/plugins")).unwrap();
+        t.write("other.py", bad);
+        t.write("test_sample.py", test);
+        if !before.is_empty() {
+            t.write(path, before);
+        }
+        let mut e = start(&t);
+        let pass = assert_stored(&mut e, Outcome::Pass);
+        let revision = e.ledger().number();
+        t.write(path, after);
+        e.reconcile();
+        until(|| {
+            assert!(pump(&mut e, 0).is_none(), "{path} ran again");
+            e.ledger().number() > revision && e.status().ready
+        });
+        let row = &e.status().files[0];
+        assert!(row.current && row.key == pass.files[0].key, "{path}");
+        e.shutdown().unwrap();
+    }
 }
 
 /// The name comes from a variable that the project lists, so it is in the key.
