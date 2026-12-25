@@ -92,7 +92,8 @@ fn a_wait_after_an_undo_ends_with_the_own_earlier_result() {
     fs::write(&test, fail).unwrap();
     r.status(&["--wait", "20000", "x.test.mjs"], 1);
     assert_eq!(runs(), ran + 1);
-    r.run(&["retry", "x.test.mjs", "--reason", "load"], 0);
+    // Not `load`: that one waits until the machine is quiet.
+    r.run(&["retry", "x.test.mjs", "--reason", "environment"], 0);
     let until = Instant::now() + Duration::from_secs(20);
     while runs() < ran + 2 {
         assert!(Instant::now() < until, "the retry never ran");
