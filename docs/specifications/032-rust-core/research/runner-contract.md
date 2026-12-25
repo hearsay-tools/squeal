@@ -108,7 +108,7 @@ Each slice keeps behaviour, reverts alone, and moves no key, schema or protocol.
 
 S6 goes alone because it can change hook time. `confirms_refresh` is "no" for anything but local JS, so one pytest project may switch that shortcut off for the whole worktree (`inferred`; row 032-723 measures it).
 
-**Every slice:** the contract tests are unchanged and pass, an independent review passes, and one paired `@quick` run on boat.dev shows no correctness failure. S6 runs `@hooks`.
+**Every slice:** the contract tests are unchanged and pass, an independent review passes, and `@quick` on boat.dev shows no correctness failure: the same command once with `--rust <base>` and once with `--rust <head>`, because `boat-run.sh` takes Rust on one side only (found by @3118.14). A slice that leaves the release binary unchanged needs only the head. S6 runs `@hooks`.
 
 **Stop and revert** when a slice changes a verdict, key, provenance or message, or needs a wire or schema change.
 
