@@ -206,6 +206,9 @@ impl Bed {
             } else {
                 record()?;
             }
+            // As the engine stores it. It is no result of any key.
+            let sql = "UPDATE known_states SET validity='unknown' WHERE worktree_id=? AND outcome='unknown'";
+            tx.execute(sql, [&wt])?;
             tx.execute(REKEYED, [&wt, &rekeyed])
         });
     }
@@ -222,9 +225,18 @@ impl Bed {
         });
     }
 
+    /// The checks of a file are gone.
+    pub fn forget(&self, path: &'static str) {
+        let wt = self.r.root.clone();
+        self.r.write(move |tx| {
+            let sql = "DELETE FROM known_states WHERE worktree_id=? AND check_id IN (SELECT id FROM checks WHERE test_path=?)";
+            tx.execute(sql, [&wt, path])
+        });
+    }
+
     pub fn change(&mut self, r: &mut Random) {
         self.at += r.of(&[1, 400, 5_000, 70_000]);
-        let what = r.below(24);
+        let what = r.below(30);
         self.log.push(format!("{} {what}", self.at));
         match what {
             0..3 => {
@@ -304,12 +316,30 @@ impl Bed {
             22 | 23 => {
                 if self.listed {
                     let path = r.of(&FILES);
-                    let wt = self.r.root.clone();
-                    self.r.write(move |tx| {
-                        let sql = "DELETE FROM known_states WHERE worktree_id=? AND check_id IN (SELECT id FROM checks WHERE test_path=?)";
-                        tx.execute(sql, [&wt, path])
-                    });
+                    self.forget(path);
                     self.runs(path, Outcome::Pass);
+                }
+            }
+            // They are new ones that say nothing.
+            24 | 25 => {
+                if self.listed {
+                    let path = r.of(&FILES);
+                    self.forget(path);
+                    self.runs(path, Outcome::Skip);
+                }
+            }
+            // A run without an answer.
+            26 | 27 => {
+                if self.listed {
+                    self.runs(r.of(&FILES), Outcome::Unknown);
+                }
+            }
+            // One that passed breaks.
+            28 | 29 => {
+                if self.listed {
+                    let path = r.of(&FILES);
+                    self.runs(path, Outcome::Pass);
+                    self.runs(path, Outcome::Fail);
                 }
             }
             // A session more, or one whose start had no vote.

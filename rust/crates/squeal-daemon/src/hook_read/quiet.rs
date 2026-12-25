@@ -8,7 +8,7 @@ use rusqlite::OptionalExtension;
 use squeal_hooks::PiRegistration;
 
 pub(crate) struct Quiet {
-    /// Contact, what the side stores mark in silence, and first passes. Only
+    /// Contact, and what the side stores and the tests mark in silence. Only
     /// these are compared again in the writer.
     pub bundle: Bundle,
     pub external: External,
@@ -20,6 +20,9 @@ pub(crate) struct Quiet {
     pub unlisted: bool,
     /// The next Stop would have to decode every result.
     pub cold: bool,
+    /// A test became UNKNOWN, which needs the proof of the whole read. Nothing
+    /// here says or marks it (032-625).
+    pub unknown: bool,
 }
 
 /// What the store alone can say to a hook after a tool.
@@ -73,9 +76,14 @@ impl Request<'_> {
             if delivery::debt(tx, pin, self.harness, handed)? != delivery::Debt::Clear {
                 return Ok(Err("a registration that is owed"));
             }
-            let first = match test_news::owed(tx, pin, self.at, &roots)? {
+            let mut unknown = false;
+            let marks = match test_news::owed(tx, pin, self.at, &roots)? {
                 test_news::Owed::Nothing => None,
-                test_news::Owed::FirstPasses(first) => Some(first),
+                test_news::Owed::Marks(marks) => Some(marks),
+                test_news::Owed::Unknown => {
+                    unknown = true;
+                    None
+                }
                 test_news::Owed::Fixes => {
                     fixes = before_this_hook(tx, pin)?;
                     return Ok(Err("news of tests"));
@@ -89,12 +97,13 @@ impl Request<'_> {
             let mut bundle = Bundle::new(pin);
             let owed = pin.read(tx, crate::consumers::Slot::RegistrationOwed)?;
             bundle.patches.push(owed.guard());
-            bundle.passes = first;
+            bundle.marks = marks;
             let since = stop_facts::code_seen_up_to(tx, pin.key())?;
             let cold = test_news::cache::cold(tx, pin);
-            Ok(Ok((quiet, bundle.heard(tx, false)?, since, cold)))
+            let heard = bundle.heard(tx, false)?;
+            Ok(Ok((quiet, heard, since, cold, unknown)))
         })?;
-        let (quiet, mut bundle, since, cold) = match found {
+        let (quiet, mut bundle, since, cold, unknown) = match found {
             Ok(found) => found,
             Err(doubt) => return Ok(fixes.map_or(Asked::Doubt(doubt), Asked::Fixes)),
         };
@@ -129,6 +138,7 @@ impl Request<'_> {
             commit: quiet.commit,
             unlisted: quiet.refining,
             cold,
+            unknown,
         })))
     }
 

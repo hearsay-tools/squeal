@@ -17,10 +17,11 @@ mod stop;
 #[path = "reread/tool.rs"]
 mod tool;
 
-const GIT: &str = r#"#!/bin/sh
+pub(super) const GIT: &str = r#"#!/bin/sh
 umask 077
 while [ -e "$0.stuck" ]; do /bin/sleep 0.01; done
 if [ -e "$0.slow" ]; then /bin/sleep 0.15; fi
+if [ -e "$0.crawl" ]; then /bin/sleep 0.9; fi
 if [ -e "$0.armed" ]; then
     echo call >> "$0.calls"
     n=$(($(/usr/bin/wc -l < "$0.calls")))

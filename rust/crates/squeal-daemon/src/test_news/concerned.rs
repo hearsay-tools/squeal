@@ -152,23 +152,16 @@ const FIRST_SQL: &str = "SELECT EXISTS(SELECT 1 FROM state_born b
         WHERE v.worktree_id=?1 AND v.session_id=?2 AND v.agent_id=?3 AND v.check_id=b.check_id))";
 
 /// A mark up to `?5` would tell such a one as passed.
-const OTHER_SQL: &str =
-    "SELECT EXISTS(SELECT 1 FROM known_states s INDEXED BY known_states_non_pass
+const OTHER_SQL: &str = "SELECT s.check_id FROM known_states s INDEXED BY known_states_non_pass
     JOIN state_born b ON b.worktree_id=?1 AND b.check_id=s.check_id AND b.id>?4 AND b.id<=?5
     WHERE s.worktree_id=?1 AND s.outcome!='pass' AND NOT EXISTS (SELECT 1 FROM consumer_views v
-        WHERE v.worktree_id=?1 AND v.session_id=?2 AND v.agent_id=?3 AND v.check_id=s.check_id))";
+        WHERE v.worktree_id=?1 AND v.session_id=?2 AND v.agent_id=?3 AND v.check_id=s.check_id)";
 
 /// Births after the mark of a consumer, up to the newest that its read saw.
 #[derive(Clone, Copy)]
 pub(super) struct Births(i64, i64);
 
 impl Births {
-    fn ask(self, tx: &Transaction<'_>, pin: &Pin, sql: &str) -> Result<bool> {
-        let c = pin.key().identity();
-        let born = params![c.worktree_id, c.session_id, c.agent_id, self.0, self.1];
-        tx.query_row(sql, born, |r| r.get(0))
-    }
-
     /// Those that hold a first pass which this consumer has no row of.
     pub fn of(tx: &Transaction<'_>, view: &View) -> Result<Option<Self>> {
         let (pin, mark, _) = view.retained();
@@ -176,12 +169,25 @@ impl Births {
         let Some(births) = mark.zip(view.high()).map(|(m, high)| Self(m, high)) else {
             return Ok(None);
         };
-        Ok(births.ask(tx, pin, FIRST_SQL)?.then_some(births))
+        let c = pin.key().identity();
+        let born = params![c.worktree_id, c.session_id, c.agent_id, births.0, births.1];
+        let first: bool = tx.query_row(FIRST_SQL, born, |r| r.get(0))?;
+        Ok(first.then_some(births))
     }
 
-    /// Whether the mark may pass them all: each that is no pass has its row.
-    pub fn plain(self, tx: &Transaction<'_>, pin: &Pin) -> Result<bool> {
-        Ok(!self.ask(tx, pin, OTHER_SQL)?)
+    /// Whether the mark may pass them all: each that is no pass has its row, or
+    /// is `given` one with the mark.
+    pub fn plain(self, tx: &Transaction<'_>, pin: &Pin, given: &[i64]) -> Result<bool> {
+        let c = pin.key().identity();
+        let born = params![c.worktree_id, c.session_id, c.agent_id, self.0, self.1];
+        let mut q = tx.prepare(OTHER_SQL)?;
+        let mut rows = q.query(born)?;
+        while let Some(r) = rows.next()? {
+            if given.binary_search(&r.get(0)?).is_err() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }
 
@@ -189,11 +195,14 @@ impl Births {
 pub(crate) enum Owed {
     /// No entry and no mark.
     Nothing,
-    /// First passes, which are told by the mark alone (032-623). Only the
-    /// writer that finds nothing else among them may set it.
-    FirstPasses(Box<Prepared>),
+    /// What counts as told though no message says it: first passes (032-623),
+    /// and a skip, an UNKNOWN or an end of a check that is no news (032-625).
+    /// Only the writer that finds the same rows may store it.
+    Marks(Box<Prepared>),
     /// Entries, all of tests that pass now (032-640).
     Fixes,
+    /// Entries, all of tests that became UNKNOWN. Nothing is marked beside it.
+    Unknown,
     /// Anything else, and any doubt.
     Other(Doubt),
 }
@@ -216,23 +225,37 @@ pub(crate) fn owed(
     // An unproved result, a withheld one or a fingerprint of older rules: the
     // planner decides.
     let read = cache::limited(tx, pin, at, files, None, false)?;
-    let plan = news::plan(&read.snapshot(roots), None);
-    if !plan.entries.is_empty() {
+    let news::Plan { entries, patch, .. } = news::plan(&read.snapshot(roots), None);
+    if !entries.is_empty() {
         let passes = |e: &news::Entry<'_>| {
             let state = e.state;
             state.is_some_and(|s| s.seen.outcome == news::Outcome::Pass)
         };
-        let fixes = plan.entries.iter().all(passes);
-        return Ok(if fixes {
+        return Ok(if entries.iter().all(passes) {
             Owed::Fixes
+        } else if entries.iter().all(|e| e.kind == news::Kind::ToUnknown) {
+            Owed::Unknown
         } else {
             Owed::Other("news of tests")
         });
     }
-    if !plan.patch.writes.is_empty() || !plan.patch.removals.is_empty() {
-        return Ok(Owed::Other("results to mark"));
+    marks(tx, read, patch)
+}
+
+/// The rows that a patch without an entry writes, and the first passes.
+fn marks(tx: &Transaction<'_>, read: Read, mut patch: news::Patch) -> Result<Owed> {
+    // The store says it for the files too that the read leaves out.
+    patch.advance = None;
+    if patch == news::Patch::default() {
+        return passes(tx, read.prior, read.at);
     }
-    passes(tx, read.prior, at)
+    let (births, at) = (Births::of(tx, &read.prior)?, read.at);
+    let mut marks = read.prepare(patch)?;
+    marks.advance = births.map(|_| at);
+    marks.guard.births = births;
+    marks.guard.given = marks.updates.iter().map(|(id, _)| *id).collect();
+    marks.guard.given.sort_unstable();
+    Ok(Owed::Marks(Box::new(marks)))
 }
 
 /// No result is read for it, here or in the writer. With 47,000 of them a hook
@@ -244,7 +267,7 @@ fn passes(tx: &Transaction<'_>, view: View, at: i64) -> Result<Owed> {
     let mut guard = Guard::new(view.retained().0, false);
     guard.births = Some(births);
     guard.epoch = crate::writer::epoch(tx).map_or_else(Weak::new, |e| Arc::downgrade(&e));
-    Ok(Owed::FirstPasses(Box::new(Prepared {
+    Ok(Owed::Marks(Box::new(Prepared {
         view,
         updates: vec![],
         advance: Some(at),

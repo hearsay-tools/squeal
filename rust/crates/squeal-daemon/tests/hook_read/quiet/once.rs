@@ -154,7 +154,7 @@ impl Store {
             return;
         };
         let mark = first::mark(&self.bed, agent);
-        assert!(bundle.tests.is_none() && bundle.passes.is_none());
+        assert!(bundle.tests.is_none() && bundle.marks.is_none());
         self.bed.settle(agent, bundle);
         assert_eq!(first::mark(&self.bed, agent), mark);
         count.edits += usize::from(!owed.is_empty());
@@ -184,7 +184,7 @@ impl Store {
         let lands = (r.below(3) == 0).then(|| r.of(&self.files));
         if let Some(quiet) = self.bed.ask(&self.bed.agents[agent], false, false) {
             assert!(owed.is_empty(), "{owed:?}");
-            count.marks += usize::from(quiet.bundle.passes.is_some());
+            count.marks += usize::from(quiet.bundle.marks.is_some());
             if let Some(path) = lands {
                 self.lands(r, path, false);
             }
@@ -271,7 +271,7 @@ fn each_failure_and_each_fix_is_told_once_beside_first_passes() {
             assert!(votes(&s.bed, prepared));
             assert!(tells(&s.bed, agent).0.is_empty());
             let quiet = s.bed.ask(&s.bed.agents[agent], false, false);
-            assert!(quiet.is_none_or(|q| q.bundle.passes.is_none()));
+            assert!(quiet.is_none_or(|q| q.bundle.marks.is_none()));
         }
         s.bed.r.writers.close().unwrap();
     }

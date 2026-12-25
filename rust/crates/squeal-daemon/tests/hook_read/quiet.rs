@@ -11,7 +11,7 @@ use crate::{
 use bed::{Agent, Bed, FILES};
 use rig::*;
 use squeal_engine::outcomes::{Known, Outcome};
-use squeal_hooks::news::TempRoots;
+use squeal_hooks::news::{self, TempRoots};
 use squeal_scheduler::Phase;
 use squeal_store::repos::TestFileRef;
 use std::collections::BTreeMap;
@@ -35,8 +35,11 @@ struct Count {
     after_an_edit: usize,
     unlisted: usize,
     spoken: usize,
-    /// Quiet, with first passes to mark.
+    /// Quiet, with first passes to mark, or only others.
     passes: usize,
+    others: usize,
+    /// Quiet, though a test became UNKNOWN.
+    unknown: usize,
     /// Silent by the whole read, and a doubt here.
     doubts: usize,
     /// Before an edit: silent by the store alone, and a regression told.
@@ -107,10 +110,12 @@ impl Bed {
             let known = known.get(&TestFileRef::new("p", &path).id());
             let proven = |k: &&Known| k.states.iter().all(|s| s.outcome != Outcome::Unknown);
             let holds = known.is_some_and(|k| proven(&k) && k.key.as_ref() == Some(&key));
+            // One that ended without an answer does not run again by itself.
+            let ended = known.is_some_and(|k| !proven(&k) && k.key.as_ref() == Some(&key));
             let phase = match pending.as_deref() {
                 Some("queued") => Phase::Queued,
                 Some(_) => Phase::Running(run),
-                None if busy && !holds => Phase::Queued,
+                None if busy && !holds && !ended => Phase::Queued,
                 None => Phase::Settled,
             };
             files.push(File {
@@ -277,8 +282,7 @@ impl Bed {
             let owed = self.r.read(|tx| {
                 test_news::owed(tx, &agent.consumer, self.at, &TempRoots::new::<&str>(&[]))
             });
-            count.edits_beside_passes +=
-                usize::from(matches!(owed, test_news::Owed::FirstPasses(_)));
+            count.edits_beside_passes += usize::from(matches!(owed, test_news::Owed::Marks(_)));
         }
     }
 
@@ -319,20 +323,29 @@ impl Bed {
             assert_eq!(grown(true), grown(false), "{:#?}", self.log);
         }
         self.before_an_edit(agent, busy, count);
-        let whole = self.whole(agent, edited, busy).unwrap();
-        if let Some(q) = &quiet {
+        let whole = self.whole(agent, edited, busy);
+        let whole = whole.unwrap_or_else(|e| panic!("{e:?}\n{:#?}", self.log));
+        if let Some(q) = quiet.as_ref().filter(|q| q.unknown) {
+            // Only that. Neither says nor marks it, and it stays news.
+            assert!(only_unknown(&self.r, &agent.consumer, self.at));
+            assert!(q.bundle.marks.is_none());
+            assert!(!self.answers || whole.says, "{:#?}", self.log);
+            count.unknown += 1;
+        } else if let Some(q) = &quiet {
+            assert!(!only_unknown(&self.r, &agent.consumer, self.at));
             assert!(!whole.says, "{}\n{:#?}", whole.text, self.log);
-            // First passes are marked as the whole read marks them. Without an
-            // answer of the engine it reads failures alone.
+            // It marks as the whole read does. Without an answer of the engine
+            // that one reads failures alone.
             let tests = whole.bundle.tests.as_ref().unwrap();
-            let passes = q.bundle.passes.as_ref();
+            let found = q.bundle.marks.as_ref();
             if self.answers {
-                let found = passes.map_or((&[][..], None), |p| (&p.updates[..], p.advance));
+                let found = found.map_or((&[][..], None), |p| (&p.updates[..], p.advance));
                 let whole = marks(&tests.updates, tests.advance);
                 assert_eq!(marks(found.0, found.1), whole, "{:#?}", self.log);
             }
-            assert_eq!(whole.marks, self.answers && passes.is_some());
-            count.passes += usize::from(passes.is_some());
+            assert_eq!(whole.marks, self.answers && found.is_some());
+            count.passes += usize::from(found.is_some_and(|p| p.advance.is_some()));
+            count.others += usize::from(found.is_some_and(|p| p.advance.is_none()));
             assert!(q.bundle.contact == whole.bundle.contact);
             assert_eq!(q.revision, self.revision);
             assert_eq!(q.unlisted, !self.answers);
@@ -367,6 +380,17 @@ impl Bed {
     }
 }
 
+/// Whether all news of the tests, by the whole read, is what became UNKNOWN.
+fn only_unknown(r: &Rig, pin: &consumers::Pin, at: i64) -> bool {
+    r.read(|tx| {
+        let roots = TempRoots::new::<&str>(&[]);
+        let read = test_news::read(tx, pin, at, None)?;
+        let entries = news::plan(&read.snapshot(&roots), None).entries;
+        let unknown = |e: &news::Entry<'_>| e.kind == news::Kind::ToUnknown;
+        Ok(!entries.is_empty() && entries.iter().all(unknown))
+    })
+}
+
 #[test]
 fn a_quiet_hook_leaves_nothing_unsaid() {
     let mut count = Count::default();
@@ -387,4 +411,5 @@ fn a_quiet_hook_leaves_nothing_unsaid() {
     assert!(count.spoken > 100 && count.passes > 5, "{count:?}");
     assert!(count.edits > 200 && count.regressions > 10, "{count:?}");
     assert!(count.edits_beside_passes > 5, "{count:?}");
+    assert!(count.others > 5 && count.unknown > 5, "{count:?}");
 }

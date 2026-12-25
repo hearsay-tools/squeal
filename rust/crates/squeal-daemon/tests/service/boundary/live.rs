@@ -288,6 +288,10 @@ mod part;
 mod start_many;
 #[path = "told.rs"]
 mod told;
+#[path = "unknown.rs"]
+mod unknown;
+#[path = "waited.rs"]
+mod waited;
 
 #[path = "growth.rs"]
 mod growth;

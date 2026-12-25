@@ -44,7 +44,7 @@ fn the_first_hook_marks_50_000_first_passes_beside_results_that_land() {
         assert_eq!(FETCHED.take(), 0);
         let quiet = quiet.unwrap();
         bed.runs(path, Outcome::Pass);
-        let passes = quiet.bundle.passes.as_ref().unwrap();
+        let passes = quiet.bundle.marks.as_ref().unwrap();
         assert!(bed.r.read(|tx| passes.guard.holds(tx)));
         assert_eq!(FETCHED.take(), 0);
         bed.settle(agent, quiet.bundle);
@@ -71,7 +71,7 @@ fn a_failure_among_50_000_first_passes_is_told_with_their_mark() {
     assert_eq!(mark(&bed, 0), owed);
     // Told once, and its fix is told as one.
     let quiet = bed.ask(&bed.agents[0], false, false).unwrap();
-    assert!(quiet.bundle.passes.is_none());
+    assert!(quiet.bundle.marks.is_none());
     bed.runs("a.js", Outcome::Pass);
     let (fixes, _) = tells(&bed, 0);
     assert!(fixes.iter().all(|(_, fix)| *fix) && fixes.len() == 2);
@@ -114,6 +114,39 @@ fn a_hook_with_more_news_than_it_can_read_leaves_the_mark() {
     }
 }
 
+/// The skip gets its row (032-625) in the write that sets their mark, and one
+/// that has become a failure since stops both.
+#[test]
+fn a_first_skip_among_50_000_first_passes_is_told_with_their_mark() {
+    for fails in [true, false] {
+        let mut bed = Bed::new();
+        bed.answers = true;
+        takes_over(&bed);
+        bed.runs("a.js", Outcome::Skip);
+        let (before, owed) = (mark(&bed, 0), newest(&bed));
+        FETCHED.take();
+        let quiet = bed.ask(&bed.agents[0], false, false).unwrap();
+        assert_eq!(FETCHED.take(), 1);
+        if fails {
+            bed.runs("a.js", Outcome::Fail);
+        }
+        let marks = quiet.bundle.marks.as_ref().unwrap();
+        assert_eq!(bed.r.read(|tx| marks.guard.holds(tx)), !fails);
+        bed.settle(0, quiet.bundle);
+        assert_eq!(mark(&bed, 0), if fails { before } else { owed });
+        if !fails {
+            let quiet = bed.ask(&bed.agents[0], false, false).unwrap();
+            assert!(quiet.bundle.marks.is_none());
+            bed.runs("a.js", Outcome::Fail);
+        }
+        let (told, prepared) = tells(&bed, 0);
+        assert!(told.iter().all(|(_, fix)| !fix) && told.len() == 2);
+        assert!(votes(&bed, prepared));
+        assert!(mark(&bed, 0) >= owed);
+        bed.r.writers.close().unwrap();
+    }
+}
+
 /// A session that starts after the take-over was told of it at its start.
 #[test]
 fn a_later_session_owes_no_mark() {
@@ -122,7 +155,7 @@ fn a_later_session_owes_no_mark() {
     takes_over(&bed);
     bed.start("late", true);
     let quiet = bed.ask(&bed.agents[2], false, false).unwrap();
-    assert!(quiet.bundle.passes.is_none());
+    assert!(quiet.bundle.marks.is_none());
     bed.r.writers.close().unwrap();
 }
 

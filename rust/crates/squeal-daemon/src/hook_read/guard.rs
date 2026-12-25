@@ -75,6 +75,10 @@ impl Guard {
     pub(crate) fn take_held(&mut self) -> Option<Held> {
         self.held.take()
     }
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn holds_back(&self) -> bool {
+        self.held.is_some()
+    }
     pub fn external(&self) -> &External {
         &self.external
     }

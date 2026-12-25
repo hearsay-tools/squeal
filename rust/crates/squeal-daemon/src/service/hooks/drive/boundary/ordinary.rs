@@ -3,6 +3,7 @@ use crate::{
     context,
     delivery::Debt,
     hook_presence::Decision,
+    hook_read::Compare,
     hook_registration::{self, Inputs},
     lifecycle::Open,
 };
@@ -151,6 +152,8 @@ fn open(ctx: &mut Live<'_>, step: &Step<'_>, op: Open<'_>) -> Result<()> {
     ctx.adopt(opened.consumer)
 }
 
+pub(super) type News = (delivery::Delta, hook_read::Guard);
+
 fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool) -> Result<Reply> {
     let mut path = trace::Path::new();
     let reply = tell(ctx, step, event, edited, &mut path);
@@ -166,40 +169,81 @@ fn tell(
     path: &mut trace::Path,
 ) -> Result<Reply> {
     let lease = reserve(ctx)?;
-    let (mut edited, mut short, mut proven) = (edited, None, None);
+    let (now_edited, mut edited, mut short) = (edited, edited, None);
     if event == context::Event::Tool && ctx.history.is_none() {
         match short::ask(ctx, &step, &mut edited)? {
-            Asked::Quiet(quiet) if !quiet.commit() => return quiet.settle(ctx, &step, lease),
-            Asked::Quiet(quiet) => {
-                path.doubt = Some("the report of a commit");
-                short = Some(quiet);
+            Asked::Quiet(quiet) if quiet.waits_for_a_proof(ctx)? => {
+                return short::unknown(ctx, step, edited, lease, quiet, path);
             }
+            Asked::Quiet(quiet) if !quiet.commit() => return quiet.settle(ctx, &step, lease),
+            Asked::Quiet(quiet) => short = Some(quiet),
             Asked::Fixes(before) => {
                 path.doubt = Some("news of tests");
-                proven = passes(ctx, &step, before)?;
+                if let Some(news) = passes(ctx, &step, before)? {
+                    return settle(ctx, step, lease, news, path);
+                }
             }
             Asked::Doubt(doubt) => path.doubt = Some(doubt),
         }
-    }
-    // An engine publishes also while its runs are open (032-551).
-    let (delta, mut guard) = loop {
-        if let Some(news) = proven.take() {
-            break news;
+        if let Some(quiet) = short {
+            // Without an answer there is only a commit, which waits (032-690).
+            path.reads += 1;
+            return match read(ctx, &step, (event, edited), Compare::Soon, path) {
+                Ok(news) => {
+                    path.doubt = Some("the report of a commit");
+                    settle(ctx, step, lease, news, path)
+                }
+                Err(_) => {
+                    let answered = path.engine.is_some_and(|e| e.1);
+                    path.doubt = answered.then_some("the report of a commit");
+                    quiet.settle(ctx, &step, lease)
+                }
+            };
         }
+        // The engine takes the edit of this hook in before it answers, and the
+        // record says nothing of it.
+        if !now_edited && let Some(news) = short::recorded(ctx, &step, edited, path)? {
+            return settle(ctx, step, lease, news, path);
+        }
+    }
+    let compare = if edited {
+        Compare::Twice
+    } else {
+        Compare::OnceIfSlow
+    };
+    let news = reads(ctx, &step, (event, edited), compare, path)?;
+    settle(ctx, step, lease, news, path)
+}
+
+/// Again while the results move and there is time. An engine publishes also
+/// while its runs are open (032-551).
+pub(super) fn reads(
+    ctx: &Live<'_>,
+    step: &Step<'_>,
+    asked: (context::Event, bool),
+    compare: Compare,
+    path: &mut trace::Path,
+) -> Result<News> {
+    loop {
         path.reads += 1;
         let began = Instant::now();
-        let mut miss = match read(ctx, &step, (event, edited), short.is_some(), path) {
-            Ok(news) => break news,
+        let mut miss = match read(ctx, step, asked, compare, path) {
+            Ok(news) => return Ok(news),
             Err(miss) => miss,
         };
-        // Without an answer there was only a commit, which waits (032-690).
-        if let Some(quiet) = short.take() {
-            path.doubt = path.doubt.filter(|_| path.engine.is_some_and(|e| e.1));
-            return quiet.settle(ctx, &step, lease);
-        }
         miss.moved &= ctx.history.is_none();
         reread::again(ctx, miss, path.reads, began)?;
-    };
+    }
+}
+
+/// Offers the message, or stores what a hook without one leaves.
+pub(super) fn settle(
+    ctx: &mut Live<'_>,
+    step: Step<'_>,
+    lease: Lease<'_>,
+    (delta, mut guard): News,
+    path: &mut trace::Path,
+) -> Result<Reply> {
     path.held = guard.take_held();
     let wait = step
         .needs_policy()
@@ -278,32 +322,36 @@ fn passes(
 }
 
 /// One read of the news. It offers and marks nothing, so it can be made again.
-/// `commit`: without an answer of the engine there is nothing to read for.
-fn read(
+pub(super) fn read(
     ctx: &Live<'_>,
     step: &Step<'_>,
     (event, edited): (context::Event, bool),
-    commit: bool,
+    compare: Compare,
     path: &mut trace::Path,
-) -> std::result::Result<(delivery::Delta, hook_read::Guard), Miss> {
+) -> std::result::Result<News, Miss> {
     let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     // An engine that lists a large worktree or drives a long catch-up does not
     // answer in time. Then read what is recorded, as without an engine. Decide
     // before the projection, never from its outcome (032-545).
     let (mut owner, mut mode) = (None, hook_read::Mode::History(ctx.env));
-    if ctx.history.is_none() {
+    if compare == Compare::Never {
+        mode = hook_read::Mode::Unanswered(ctx.env);
+    } else if ctx.history.is_none() {
         let mut live = ctx.bind_owner(unavailable)?;
         let began = Instant::now();
-        let answers = if commit {
-            live.answers(began + short::soon(ctx)?, Duration::ZERO, false)
+        let answers = if compare == Compare::Soon {
+            live.answers(began + short::soon(ctx)?, Duration::ZERO, compare)
         } else {
-            live.answers(ctx.deadline, RECORDED, !edited)
+            live.answers(ctx.deadline, RECORDED, compare)
         };
         let answers = answers.map_err(Miss::news)?;
         path.engine = Some((began.elapsed(), answers));
+        if !answers && compare != Compare::Soon {
+            short::waited(ctx)?;
+        }
         if answers {
             mode = hook_read::Mode::Fresh(owner.insert(live));
-        } else if commit || path.reads > 1 {
+        } else if path.reads > 1 || matches!(compare, Compare::Once | Compare::Soon) {
             return Err(Refusal::Unavailable.into());
         } else {
             mode = hook_read::Mode::Unanswered(ctx.env);

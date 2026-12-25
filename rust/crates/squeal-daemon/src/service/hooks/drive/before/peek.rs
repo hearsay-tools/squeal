@@ -1,5 +1,8 @@
 use super::*;
-use crate::{context, hook_read};
+use crate::{
+    context,
+    hook_read::{self, Compare},
+};
 use squeal_hooks::{
     PiRegistration,
     before::{self, Consumer, Decision, Immediate, Peek},
@@ -51,7 +54,7 @@ pub(super) fn edit<'a>(
     let (mode, unanswered) = match &mut owner {
         // An engine that lists a large worktree does not answer in time. Then
         // tell what is recorded, as after a tool (032-630).
-        Some(owner) => match owner.answers(ctx.deadline, RECORDED, true) {
+        Some(owner) => match owner.answers(ctx.deadline, RECORDED, Compare::OnceIfSlow) {
             Ok(true) => (hook_read::Mode::Fresh(owner), false),
             Ok(false) => (hook_read::Mode::Unanswered(ctx.env), true),
             Err(e) => return Err(unavailable(e)),

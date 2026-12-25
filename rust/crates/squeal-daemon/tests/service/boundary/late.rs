@@ -35,7 +35,7 @@ impl Held {
     }
 }
 
-fn flush(f: &Fixture, t: &Tree) {
+pub(super) fn flush(f: &Fixture, t: &Tree) {
     let id = squeal_store::layout::worktree_id_of_real_path(t.root.to_str().unwrap());
     let writer = f.writers.as_ref().unwrap().writer(StoreKind::Main);
     let done = writer.fence(&id).unwrap().wait_until(end());
@@ -61,7 +61,7 @@ fn seen(f: &Fixture, t: &Tree) -> i64 {
 }
 
 /// Another session of the same worktree.
-fn other(f: &Fixture, t: &Tree) -> Tree {
+pub(super) fn other(f: &Fixture, t: &Tree) -> Tree {
     let other = Tree {
         root: t.root.clone(),
         home: t.home.clone(),
