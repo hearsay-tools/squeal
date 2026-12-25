@@ -5402,6 +5402,8 @@ Done when: the first edit takes no longer than with the stable on the same store
 
 Open before this goes out again (2026-12-24): in both used-store checks with this change on (beta.59 and the trial `0c0ec328a2`) one ordinary passing test file ran two or three times after the upgrade and never got a saved result (`project-migration/engine.test.ts`, then `external-runner-plugin.test.ts`; at the end its state was "unknown"). beta.56 has this only for the known `test-task-env.test.ts`. The reason is not known; @6524.25 looks for it in the rebuilt state.
 
+The used-store check does not compare like with like here (2026-12-25): the beta's first edit meets the old store with its out-of-date results, the stable's comes later, after the rollback. The beta's second switch is the fairer pair (beta.70: 92 s, stable 107). To do once, outside the queue: stable 0.1.812 on an untouched copy, first edit in the used worktree, beside beta.76.
+
 ## 561. The first ignored file in a folder no listing names
 
 A test lists `src/parts/**/*.mjs`. The git-ignored folder `src/parts/out/in/` has no matching file. When the first one appears there, no listing that Squeal watches changes, and the old pass stays current. A test that uses only the names (`Object.keys(import.meta.glob(...))`) is missed also when the folder had a match. If the test itself is edited next, the live Vitest host still has the old list and the wrong pass is saved again. An edit of the module with the glob, or a restart, repairs it; in the stable a restart does not. The stable and all betas have it; found in the [review of row 559](../reviews/row-559.md) (N1).
