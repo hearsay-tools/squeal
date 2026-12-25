@@ -2,22 +2,53 @@ use super::{Value, args, array, invalid, io, run_files, selection, text};
 use crate::socket::Explicit;
 use squeal_store::repos::TestFileRef;
 
-/// A named wait moves up at most 50 readers (TS `SOURCE_PROMOTE_CAP`).
-const MOVE_UP: usize = 64;
+/// A named wait moves up at most 50 readers (TS `SOURCE_PROMOTE_CAP`), and
+/// asks after fewer.
+const KEYED: usize = 64;
 const MAX_KEY_BYTES: usize = 4096;
 
-/// Bounded like a run's files, with a non-empty key each. No file is
-/// meaningful only as a release of catch-up.
-fn moved_valid(files: &[(TestFileRef, String)], release: bool) -> bool {
-    if files.is_empty() {
-        return release;
-    }
+/// Bounded like a run's files, with a non-empty key each.
+fn keyed_valid(files: &[(TestFileRef, String)]) -> bool {
     let refs = files.iter().map(|(f, _)| f.clone()).collect::<Vec<_>>();
-    files.len() <= MOVE_UP
+    files.len() <= KEYED
         && selection::valid(&refs, 1)
         && files
             .iter()
             .all(|(_, k)| !k.is_empty() && k.len() <= MAX_KEY_BYTES && !k.contains('\0'))
+}
+
+/// No file is meaningful only as a release of catch-up.
+fn moved_valid(files: &[(TestFileRef, String)], release: bool) -> bool {
+    if files.is_empty() {
+        return release;
+    }
+    keyed_valid(files)
+}
+
+fn keyed(files: &[(TestFileRef, String)]) -> Vec<Value> {
+    files
+        .iter()
+        .map(|(f, key)| array![&f.project, &f.path, key])
+        .collect()
+}
+
+fn from_keyed(value: &Value) -> io::Result<Vec<(TestFileRef, String)>> {
+    let rows = args(value)?;
+    // Reject an oversized array before copying its names.
+    if rows.len() > KEYED {
+        return Err(invalid());
+    }
+    rows.iter()
+        .map(|row| {
+            let [project, path, key] = args(row)? else {
+                return Err(invalid());
+            };
+            Ok((
+                TestFileRef::new(text(project)?, text(path)?),
+                text(key)?.into(),
+            ))
+        })
+        .collect()
 }
 
 pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
@@ -52,15 +83,13 @@ pub(super) fn encode(action: &Explicit) -> io::Result<Value> {
             if *revision < 0 || !moved_valid(files, *release) {
                 return Err(invalid());
             }
-            array![
-                "move-up",
-                *revision,
-                *release,
-                files
-                    .iter()
-                    .map(|(f, key)| array![&f.project, &f.path, key])
-                    .collect::<Vec<_>>()
-            ]
+            array!["move-up", *revision, *release, keyed(files)]
+        }
+        Explicit::Holding { revision, files } => {
+            if *revision < 0 || !keyed_valid(files) {
+                return Err(invalid());
+            }
+            array!["holding", *revision, keyed(files)]
         }
         Explicit::Lint { group, paths } => array!["lint", group, paths.clone()],
     })
@@ -91,21 +120,7 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
         [op, rev, release, files] if *op == "move-up" => {
             let revision = rev.as_i64().filter(|n| *n >= 0).ok_or_else(invalid)?;
             let release = super::flag(release)?;
-            let rows = args(files)?;
-            // Reject an oversized array before copying its names.
-            if rows.len() > MOVE_UP {
-                return Err(invalid());
-            }
-            let mut moved = Vec::with_capacity(rows.len());
-            for row in rows {
-                let [project, path, key] = args(row)? else {
-                    return Err(invalid());
-                };
-                moved.push((
-                    TestFileRef::new(text(project)?, text(path)?),
-                    text(key)?.into(),
-                ));
-            }
+            let moved = from_keyed(files)?;
             if !moved_valid(&moved, release) {
                 return Err(invalid());
             }
@@ -114,6 +129,14 @@ pub(super) fn decode(value: &Value) -> io::Result<Explicit> {
                 files: moved,
                 release,
             })
+        }
+        [op, rev, files] if *op == "holding" => {
+            let revision = rev.as_i64().filter(|n| *n >= 0).ok_or_else(invalid)?;
+            let files = from_keyed(files)?;
+            if !keyed_valid(&files) {
+                return Err(invalid());
+            }
+            Ok(Explicit::Holding { revision, files })
         }
         [op, group, files] if *op == "lint" => {
             let group = text(group)?;

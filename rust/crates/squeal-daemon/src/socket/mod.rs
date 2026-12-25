@@ -139,6 +139,12 @@ pub enum Explicit {
         files: Vec<(TestFileRef, String)>,
         release: bool,
     },
+    /// Whether one of these files is still queued or running at this revision
+    /// and key. A wait asks it between two full looks (032-642).
+    Holding {
+        revision: i64,
+        files: Vec<(TestFileRef, String)>,
+    },
     Lint {
         group: String,
         paths: Vec<String>,

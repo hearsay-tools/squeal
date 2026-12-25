@@ -21,6 +21,12 @@ fn move_up_pins_revision_and_key_and_grants_no_group_authority() {
         "import test from 'node:test'; test('m',()=>{});",
     );
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    // Before the listing nobody can say.
+    let early = TestFileRef::new("app", "a.test.mjs");
+    assert_eq!(
+        e.holding(e.control().revision, &[(early, "k".into())]),
+        None
+    );
     // Nothing starts until the hold ends: the fast reader stays queued.
     e.hold_until(Some(1_000_000));
     until(|| {
@@ -74,18 +80,42 @@ fn move_up_pins_revision_and_key_and_grants_no_group_authority() {
             .unwrap(),
         1
     );
+    let (m, m_key, _) = keyed(&e, "m.test.mjs");
+    let (_, a_key, _) = keyed(&e, "a.test.mjs");
+    let a_row = (a.clone(), a_key);
+    // Queued, but on hold: a wait has to hear of the hold.
+    assert_eq!(e.holding(r, std::slice::from_ref(&a_row)), Some(false));
     e.hold_until(None);
+    assert_eq!(e.holding(r, std::slice::from_ref(&a_row)), Some(true));
+    assert_eq!(
+        e.holding(r, &[(m.clone(), m_key.clone()), a_row.clone()]),
+        Some(true)
+    );
+    for no in [
+        (r + 1, a_row.clone()),
+        (r, (a.clone(), "old".into())),
+        (r, (unseen.clone(), a_row.1.clone())),
+        (r, (m, m_key)),
+    ] {
+        assert_eq!(
+            e.holding(no.0, std::slice::from_ref(&no.1)),
+            Some(false),
+            "{no:?}"
+        );
+    }
     until(|| {
         pump(&mut e, 0);
         e.active_tier().is_some()
     });
     // A batch this small may start as an unleased edit tier: either way, alone.
     assert_eq!(e.active_tier().unwrap().files.len(), 1);
+    assert_eq!(e.holding(r, std::slice::from_ref(&a_row)), Some(true));
     assert_eq!(result(&mut e, 0).files[0].file, a);
     for now in 1..20 {
         pump(&mut e, now * 1_000);
         assert!(e.active_tier().is_none(), "{:?}", e.active_tier());
     }
+    assert_eq!(e.holding(r, &[a_row]), Some(false));
     assert!(awaits(&e, "m.test.mjs"));
     assert_eq!(keyed(&e, "m.test.mjs").2, Some(Phase::Queued));
     assert!(!e.status().files.iter().any(|f| f.file == unseen));

@@ -364,3 +364,34 @@ fn move_up_round_trips_keys_and_is_bounded() {
     }
     assert!(explicit::decode(&raw).is_err());
 }
+
+#[test]
+fn a_question_for_held_files_round_trips_and_is_bounded() {
+    use crate::socket::Explicit;
+    let keyed = |n: usize, key: &str| {
+        (0..n)
+            .map(|i| {
+                (
+                    TestFileRef::new("app", format!("t{i}.test.mjs")),
+                    key.into(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let ask = |revision, files| Explicit::Holding { revision, files };
+    let encoded = explicit::encode(&ask(7, keyed(2, "k"))).unwrap();
+    let Explicit::Holding { revision, files } = explicit::decode(&encoded).unwrap() else {
+        panic!("expected a question for held files")
+    };
+    assert_eq!((revision, files), (7, keyed(2, "k")));
+    for (revision, bad) in [
+        (7, keyed(0, "k")),
+        (-1, keyed(1, "k")),
+        (7, keyed(1, "")),
+        (7, keyed(65, "k")),
+    ] {
+        assert!(explicit::encode(&ask(revision, bad)).is_err());
+    }
+    let nothing = squeal_json::array!["holding", 7, Value::Array(vec![])];
+    assert!(explicit::decode(&nothing).is_err());
+}
