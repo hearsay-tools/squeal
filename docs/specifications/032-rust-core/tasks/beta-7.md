@@ -6952,3 +6952,12 @@ start `service/temp.rs` calls `cleanup_abandoned`, whose `validate` wants exactl
 canonical private registration temp parent"). Nothing removes the folder. The session start exits 0 and says nothing.
 Way out, in the notes since beta.111: `chmod 700` on the folder. Repair: a leftover folder of the own user inside the private
 parent is made private and cleared, or left alone; it never ends a start. And a start that fails is told at the session start.
+
+### 712 A pytest failure through a computed import stays after the repair
+
+2026-12-25, found by the joint review of beta.105 to beta.113 (@6524.41), 1 of about 1,000 random rounds, forced 4 of 4 on the
+113 build and 4 of 4 on stable 0.1.812; beta.104 says "unknown". A new test file loads a module through a computed import and the
+module does not load (syntax error, an error while it loads, or missing). The run is saved as "fail, current", but the module is
+not in its key, so its repair runs nothing and is never told; `status --wait <module>` says that no test file holds it. It ends
+with another change the test reads, or with `squeal retry`. Possible repair: the file of the error, or the missing module's
+name, belongs to the reads of a failed run, and without it such a failure is not called current. Parity, so no blocker.
