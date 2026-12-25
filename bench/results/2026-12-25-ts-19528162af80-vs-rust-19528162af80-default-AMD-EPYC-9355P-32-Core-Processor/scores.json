@@ -1,0 +1,188 @@
+{
+  "meta": {
+    "startedAt": "2026-12-25T03:45:58.321Z",
+    "format": "squeal-pair/1",
+    "profile": "default",
+    "steps": 24,
+    "squealVersion": "ts-19528162af80 vs rust-19528162af80",
+    "plugins": [
+      {
+        "version": "0.2.0-beta.76",
+        "label": "ts-19528162af80",
+        "backend": "ts",
+        "sha": "19528162af808cb048280d9632295d138aee7b18",
+        "bundleSha256": "47031bdba179a7de645bba84768ef748a1d28e215fd5e7c9ae1a01f365b8cb4f",
+        "launcherSha256": "629b746b9cf1c984ac00b83aa1df65629a0b9e725cb6ec84ed00ec8aaeae0e7d"
+      },
+      {
+        "version": "0.2.0-beta.76",
+        "backend": "rust",
+        "label": "rust-19528162af80",
+        "sha": "19528162af808cb048280d9632295d138aee7b18",
+        "target": "x86_64-unknown-linux-gnu",
+        "allocator": "jemalloc",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+        "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+        "archiveSha256": "80ea8a5e76e8cf35710038352a8d710d0704a541a4c53024557880e9c166a5d3",
+        "binSha256": "8762b1e0d399c8397d25eb03c989698d4c363c39eec41bfb002c19a373810880"
+      }
+    ],
+    "repeat": 1,
+    "node": "v26.13.0",
+    "cpuModel": "AMD EPYC 9355P 32-Core Processor",
+    "vcpus": 4,
+    "memGiB": 7.7,
+    "freeMemGiB": 6.6,
+    "sha256MiBPerS": [
+      1898,
+      1906,
+      1889
+    ],
+    "loadavgAtStart": "1.82 1.65 0.88 1/397 19618",
+    "cells": [
+      {
+        "name": "size-l@ts-19528162af80",
+        "files": 2000,
+        "worktrees": 1,
+        "load": 0,
+        "profile": "default",
+        "backend": "ts",
+        "base": "size-l",
+        "plugin": "ts-19528162af80",
+        "rep": 1,
+        "postStop": false,
+        "exit": 0
+      },
+      {
+        "name": "size-l@rust-19528162af80",
+        "files": 2000,
+        "worktrees": 1,
+        "load": 0,
+        "profile": "default",
+        "backend": "rust",
+        "base": "size-l",
+        "plugin": "rust-19528162af80",
+        "rep": 1,
+        "postStop": false,
+        "exit": 1
+      }
+    ],
+    "deps": {
+      "p2000": {
+        "vitest": "5.0.3",
+        "vite": "8.4.0",
+        "@vitest/coverage-v8": "5.0.3"
+      }
+    },
+    "partial": "failed size-l@rust-19528162af80 exit 1",
+    "endedAt": "2026-12-25T04:20:04.451Z"
+  },
+  "correctness": "failed",
+  "overall": null,
+  "gateFails": {
+    "size-l@ts-19528162af80": [
+      "missing leg or unmatched clone, keys, work or edits"
+    ],
+    "size-l@rust-19528162af80": [
+      "wt0: wrong or late broad 23",
+      "stale or missing result e977562890919d96/m11 revision 19",
+      "Error: stale or missing result e977562890919d96/m11 revision 19\n    at testProof (file:///home/user/bench/evidence.mjs:177:13)\n    at file:///home/user/bench/evidence.mjs:109:44\n    at read (file:///home/user/bench/evidence.mjs:17:12)\n    at evidence (file:///home/user/bench/evidence.mjs:109:17)\n    at file:///home/user/bench/paired-start.mjs:97:19\n    at Array.map (<anonymous>)\n    at verified (file:///home/user/bench/paired-start.mjs:96:16)\n    at offlineImpact (file:///home/user/bench/paired-cell.mjs:93:16)\n    at measure (file:///home/user/bench/paired-cell.mjs:173:9)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)",
+      "wrong or late broad 23",
+      "wrong backend, shape or exit",
+      "missing leg or unmatched clone, keys, work or edits"
+    ]
+  },
+  "scores": {
+    "size-l@ts-19528162af80": null,
+    "size-l@rust-19528162af80": null
+  },
+  "values": {
+    "size-l@ts-19528162af80": {
+      "hook.preToolUse.p50": 105.48336199999903,
+      "hook.preToolUse.p95": 120.56561530000161,
+      "hook.preToolUse.p99": 125.63068786000946,
+      "hook.preToolUse.max": 126.89695600001141,
+      "hook.postToolBatch.p50": 170.15059449999717,
+      "hook.postToolBatch.p95": 368.41186875000494,
+      "hook.postToolBatch.p99": 419.2084294700037,
+      "hook.postToolBatch.max": 435.4200230000024,
+      "hook.sessionStart.max": 448.255992,
+      "hook.stop.max": 410.27785100002075,
+      "hook.overTimeout": 0,
+      "cmd.status.p95": 395.58329240000455,
+      "cmd.statusJson.p95": 316.79392099999677,
+      "cmd.start.main": 690.7949930000177,
+      "cmd.start.others.max": null,
+      "cmd.runAll.overhead": 1.3540312176181537,
+      "cmd.runAll": 213.949214484,
+      "cold.analysisSettle ms": 1395.4996199999587,
+      "session.pushFail.p50": 1508.9806854999988,
+      "session.pushFail.missed": 0,
+      "session.pushRecovery.missed": 0,
+      "session.verdict.p50": 2524.642893999997,
+      "session.verdict.p95": 6960.9264067500035,
+      "session.verdict.within60s": 100,
+      "session.verdict.wrong": 0,
+      "session.broad.verdict": 227.95779267999998,
+      "notice.falseAlarm": 0,
+      "notice.unnamed": 0,
+      "notice.wrongTest": 0,
+      "notice.wrongSession": 0,
+      "cold.ready ms": 691.0280429999984,
+      "cold.returned ms": 691.0415429999994,
+      "cold.publication ms": 19299.29069200001,
+      "cold.firstResult ms": 41385.38268000001,
+      "cold.settled ms": 216035.969696,
+      "cold.quiet ms": 218036.72149199998,
+      "peak.rss MiB": 1187.609375,
+      "peak.pss MiB": 899.0400390625,
+      "peak.rssPerRoot MiB": 1187.609375,
+      "peak.pssPerRoot MiB": 899.0400390625,
+      "idle.rss MiB": 790.569611210151,
+      "idle.pss MiB": 647.3373482723364,
+      "idle.rssPerRoot MiB": 790.569611210151,
+      "idle.pssPerRoot MiB": 647.3373482723364,
+      "foreground peak.rss MiB": 252.48046875,
+      "foreground peak.pss MiB": 204.69140625,
+      "foreground peak.rssPerRoot MiB": 252.48046875,
+      "foreground peak.pssPerRoot MiB": 204.69140625,
+      "Stop +0s.rss MiB": 816.640625,
+      "Stop +0s.pss MiB": 671.3369140625,
+      "Stop +0s.rssPerRoot MiB": 816.640625,
+      "Stop +0s.pssPerRoot MiB": 671.3369140625,
+      "Stop +0s.observed children": 1,
+      "Stop +0s.boundary PSS MiB": 671.3369140625,
+      "Stop +0s.boundary RSS MiB": 816.640625,
+      "Stop +0s.store bytes": 24588288,
+      "Stop +0s.store WAL bytes": 7539632,
+      "Stop +0s.code bytes": 27222016,
+      "Stop +0s.code WAL bytes": 25107312,
+      "Stop +0s.lint bytes": null,
+      "Stop +0s.lint WAL bytes": null,
+      "wait.p95 ms": 28960.68683509953,
+      "session.pushRecovery.p50 ms": 1417.5942185000022,
+      "clone.idle CPU %": 1.1000000000001362,
+      "clone.session CPU s": 743.1899999999999,
+      "clone.session CPU s/root": 743.1899999999999,
+      "res.cpuPerEdit": 39.11526315789473,
+      "cmd.impact.s": 1.0605762010000181,
+      "res.impact.rss": 230.171875,
+      "store.longWrites": 16,
+      "store.longWrite.maxMs": 1359
+    }
+  },
+  "diagnostics": {
+    "size-l@ts-19528162af80": {
+      "lockFailures": 0,
+      "storeExecutionMs": 6986,
+      "hookWriteWait": {
+        "seen": true,
+        "taken": 51,
+        "p95MaxMs": 61,
+        "maxMs": 61,
+        "longWaitsMs": []
+      },
+      "sqliteBusyUs": null
+    }
+  }
+}
