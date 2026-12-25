@@ -7025,3 +7025,11 @@ that catch-up several files at a time, so a call meets a run that ends or a list
 @6524.25: a call is slow when a run has ended and its results are not settled (109 to 112 median 0.139 s, 113 and 114 0.167); the read
 of all recorded results takes about 0.1 s of it, and the calls of 0.5 s fit the 0.3 s wait on top. The check did not keep the beta's
 daemon log, which names the reason of each hook; it will.
+
+### 742 The first tool call after a branch switch
+
+2026-12-25 (@6524.25, evidence only; the row is on the board since beta.113's runner numbers). The hook waits, at most 0.5 s, until the
+engine has published the new HEAD, so that a commit's report comes with the same call. The engine publishes it after the new listing;
+stable lists later. Sandbox, 100 files, 30 changed: pytest 442 to 480 ms, of which the listing 273; the same switch with a reading tool 14 and
+140 ms; 200 files 516 to 629. The daemon's log line starts after this wait and does not show it; 715 adds it. Later: (a) wait only for the
+commit's report; (b) pytest: keep the environment that was read while its files are the same.
