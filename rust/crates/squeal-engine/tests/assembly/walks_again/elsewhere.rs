@@ -217,3 +217,66 @@ fn an_import_that_means_another_file_now_is_never_missed() {
 fn an_import_that_means_another_file_after_a_pause_is_never_missed() {
     follow("elsewhere-paused", true);
 }
+
+/// Its name, what it does, and what the own test gets then.
+type Step = (&'static str, fn(&Scratch), &'static str);
+
+/// The first part's own import moves, though nobody touched that test. It runs
+/// once, with the file that its import means now, before the rest is listed.
+fn the_first_test_follows(name: &str, paused: bool) {
+    let t = project(name);
+    let old = fs::read_to_string(t.0.join("repo/own.test.mjs")).unwrap();
+    t.write("own.test.mjs", &old.replace("own.mjs", "own"));
+    let mut e = restart(&t, Seed::default());
+    let mut log = timed();
+    settle(&mut log, &mut e);
+    let clock = log.clock;
+    let steps: [Step; 3] = [
+        (
+            "created",
+            |t| t.write("src/own.mts", &value("typed")),
+            "typed",
+        ),
+        ("deleted", |t| remove(t, "src/own.mts"), "deleted"),
+        (
+            "renamed",
+            |t| fs::rename(t.0.join("repo/a/own.mts"), t.0.join("repo/src/own.mts")).unwrap(),
+            "moved",
+        ),
+    ];
+    t.write("a/own.mts", &value("moved"));
+    settle(&mut log, &mut e);
+    for (what, make, now) in steps {
+        let mut log = Log {
+            clock,
+            ..Log::default()
+        };
+        if paused {
+            log.until(&mut e, |_, e| e.control().ready);
+            assert!(e.quiet().unwrap());
+        }
+        make(&t);
+        t.write("src/own.mjs", &value(what));
+        e.reconcile();
+        log.until(&mut e, |log, _| !log.runs.is_empty());
+        assert!(log.lists.iter().all(|l| l.0), "{what}: {:?}", log.lists);
+        assert_eq!(log.runs, [["own.test.mjs"]], "{what}");
+        assert_eq!(seen(&t)[4], now, "{what}");
+        let keys = settle(&mut log, &mut e);
+        assert_eq!(log.runs, [["own.test.mjs"]], "{what}");
+        let mut fresh = restart(&t, Seed::default());
+        assert_eq!(keys, settle(&mut timed(), &mut fresh), "{what}");
+        fresh.shutdown().unwrap();
+    }
+    e.shutdown().unwrap();
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn the_first_test_gets_the_file_its_import_means_now() {
+    the_first_test_follows("first-follows", false);
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn the_first_test_gets_the_file_its_import_means_after_a_pause() {
+    the_first_test_follows("first-follows-paused", true);
+}
