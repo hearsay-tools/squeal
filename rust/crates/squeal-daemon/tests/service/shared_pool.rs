@@ -103,7 +103,8 @@ impl Clone {
     }
 }
 
-/// Test files that say in `log` when they start and end.
+/// Test files that say in `log` when they start and end. None ends while the
+/// file `log.hold` exists.
 fn timed(log: &Path, name: &str, n: usize, ms: u64) -> Vec<(String, String)> {
     (0..n)
         .map(|i| {
@@ -116,9 +117,11 @@ fn timed(log: &Path, name: &str, n: usize, ms: u64) -> Vec<(String, String)> {
 }
 fn logged(log: &Path, name: &str, ms: u64) -> String {
     format!(
-        "import test from 'node:test';import {{appendFileSync}} from 'node:fs';
+        "import test from 'node:test';import {{appendFileSync,existsSync}} from 'node:fs';
 const say = c => appendFileSync({log:?}, c+' {name} '+Date.now()+'\\n');
-say('S');test('x',async()=>{{await new Promise(r=>setTimeout(r,{ms}));say('E')}});"
+const ms = n => new Promise(r=>setTimeout(r,n));
+say('S');test('x',async()=>{{while(existsSync({hold:?}))await ms(20);await ms({ms});say('E')}});",
+        hold = log.with_extension("hold")
     )
 }
 fn text(log: &Path) -> String {
