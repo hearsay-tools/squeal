@@ -138,10 +138,13 @@ fn a_second_worktree_gets_its_own_news_only() {
 fn a_file_that_no_test_reads_is_named_after_the_run_has_settled() {
     use crate::registration::AFTER_FRESH_SENT;
     let (f, t) = start(peer_config());
-    let revision = || t.status(&f)["observation"]["revision"].as_i64();
-    let before = revision();
+    let before = t.status(&f)["observation"]["revision"].as_i64();
     fs::write(t.root.join("other.mjs"), "export default 1;").unwrap();
-    wait(|| revision() > before);
+    // The window must not hold the listing of this file.
+    wait(|| {
+        let o = &t.status(&f)["observation"];
+        o["revision"].as_i64() > before && o["ready"].as_bool() == Some(true)
+    });
     t.window(&f, "d.test.mjs");
     t.stands(&f);
     let asks = |edited| {
