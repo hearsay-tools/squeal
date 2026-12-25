@@ -21,49 +21,50 @@ fn named(text: &str) -> Vec<&'static str> {
     FILES.into_iter().filter(entry).collect()
 }
 
-/// Hooks until one is silent: the files of each, which are told once.
-fn told_by_each(f: &Fixture, t: &Tree, change: &str) -> Vec<Vec<&'static str>> {
-    let mut each = vec![];
-    loop {
-        let text = batch(f, t);
-        if text.is_empty() {
-            return each;
-        }
-        assert!(text.contains(change), "{text}");
-        let rest = FILES.len() - each.iter().map(Vec::len).sum::<usize>() - named(&text).len();
-        let more = text.contains(&format!("{rest} more test file"));
-        assert_eq!(more, rest > 0, "{rest}: {text}");
-        assert!(FETCHED.take() <= 3 * 2, "a hook reads a part alone");
-        each.push(named(&text));
-        assert!(each.len() < 5, "{each:?}");
-    }
+/// One message: it names two files and counts the other two.
+fn one_message(f: &Fixture, t: &Tree, change: &str, now: &str) {
+    let text = batch(f, t);
+    assert!(text.contains(change), "{text}");
+    assert_eq!(named(&text), FILES[..2], "{text}");
+    let rest = format!("2 more test files with recorded changes, 2 more checks {now}.");
+    assert!(text.contains(&rest), "{text}");
+    assert!(FETCHED.take() <= 3 * 2, "a hook reads a part alone");
 }
 
+/// What a message counts is told, as its named files are: the next hooks are
+/// silent, and only a change of it is news again.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn more_failures_and_fixes_than_a_hook_can_read_are_told_in_parts() {
+fn more_news_than_a_hook_can_read_is_named_in_part_and_counted() {
     let (f, t) = start(peer_config());
     all(&f, &t, &FILES, false, "listed");
     t.silent(&f);
-    for (fail, change) in [(true, FAILED), (false, FIXED)] {
-        all(&f, &t, &FILES, fail, &format!("{change} once"));
-        let each = told_by_each(&f, &t, change);
-        assert_eq!(each, [FILES[..2].to_vec(), FILES[2..].to_vec()], "{change}");
+    for round in ["once", "twice"] {
+        all(&f, &t, &FILES, true, &format!("broken {round}"));
+        one_message(&f, &t, FAILED, "failing");
+        assert_eq!(batch(&f, &t), "", "{round}");
+        t.silent(&f);
+        all(&f, &t, &FILES, false, &format!("fixed {round}"));
+        one_message(&f, &t, FIXED, "passing again");
+        assert_eq!(batch(&f, &t), "", "{round}");
+        t.silent(&f);
     }
 }
 
-/// A part that is told leaves the other files as they were for a Stop, which
-/// has the time to read them all.
+/// The files that were only counted are named when they alone are fixed, and
+/// when they then break again.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_part_marks_nothing_else_as_told() {
+fn counted_files_are_news_again_when_they_change() {
     let (f, t) = start(peer_config());
     all(&f, &t, &FILES, false, "listed");
     t.silent(&f);
     all(&f, &t, &FILES, true, "broken");
-    assert_eq!(named(&batch(&f, &t)), FILES[..2]);
-    let rest = told(t.batch(&f), FAILED, FILES[2]);
-    assert_eq!(named(&rest), FILES[2..]);
-    assert!(!rest.contains("more test file"), "{rest}");
-    t.silent(&f);
+    one_message(&f, &t, FAILED, "failing");
+    for (fail, change) in [(false, FIXED), (true, FAILED)] {
+        all(&f, &t, &FILES[2..], fail, change);
+        let text = told(t.batch(&f), change, FILES[2]);
+        assert_eq!(named(&text), FILES[2..], "{text}");
+        t.silent(&f);
+    }
 }

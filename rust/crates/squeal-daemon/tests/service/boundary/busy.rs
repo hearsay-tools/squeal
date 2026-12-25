@@ -221,6 +221,61 @@ fn a_busy_engine_costs_no_failure_and_tells_no_old_pass() {
     assert_eq!(logged(), [""; 0]);
 }
 
+/// 032-662: two broken files, and time to read one. The fix of the other is
+/// only told by a hook that can prove it.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_part_beside_a_busy_engine_counts_the_failures_and_no_fix() {
+    let part = |f: &Fixture, id: &str| {
+        crate::test_news::cache::PART.set(1);
+        let text = batch(f, id).0;
+        crate::test_news::cache::PART.take();
+        text
+    };
+    let (f, id) = live_with(|s| {
+        s.git = s.root.parent().unwrap().join("git");
+        fs::write(&s.git, GIT).unwrap();
+        fs::set_permissions(&s.git, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(s.root.join("y.test.mjs"), PASS).unwrap();
+    });
+    let busy = PathBuf::from(format!("{}.busy", f.settings.git.display()));
+    let both = |text: &str| {
+        fs::write(f.settings.root.join("y.test.mjs"), text).unwrap();
+        run(&f, &id, text);
+        let request = Request::Run {
+            root: f.settings.root.clone(),
+            registration: id.clone(),
+            files: vec![TestFileRef::new("app", "y.test.mjs")],
+            promote_ms: 5000,
+        };
+        f.service.dispatch(request, end()).unwrap();
+        fs::write(&busy, "").unwrap();
+    };
+    let start = Origin::Start {
+        source: Some("startup".into()),
+    };
+    lifecycle(&f, Harness::ClaudeCode, "main", start);
+    batch(&f, &id).0.expect("the start message");
+    both(FAIL);
+    let text = part(&f, &id).expect("the recorded failures");
+    let rest = "1 more test file with recorded changes, 1 more check failing.";
+    assert!(text.contains(rest), "{text}");
+    assert!(text.contains("[app] x.test.mjs > works"), "{text}");
+    assert!(text.contains("workspace not confirmed"), "{text}");
+    assert_eq!(part(&f, &id), None);
+
+    fs::remove_file(&busy).unwrap();
+    both(PASS);
+    let mut told = part(&f, &id).unwrap_or_default();
+    assert!(!told.contains("more test file"), "{told}");
+    fs::remove_file(&busy).unwrap();
+    told += &batch(&f, &id).0.unwrap_or_default();
+    for name in ["x.test.mjs", "y.test.mjs"] {
+        assert!(told.contains(&format!("[app] {name}")), "{told}");
+    }
+    assert_eq!(batch(&f, &id).0, None);
+}
+
 /// Before its first report an engine looks like a daemon that starts. The
 /// daemon runs, so an edit is not told that none does.
 #[test]

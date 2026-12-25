@@ -1,5 +1,6 @@
 use super::*;
 use crate::stop_text;
+use squeal_engine::outcomes::Outcome;
 use squeal_hooks::header::{self, Headline};
 use squeal_text::{js, words::plural};
 
@@ -43,7 +44,7 @@ fn label(s: &Status) -> Option<J> {
 
 pub(super) fn delta(
     req: &Request<'_>,
-    (s, d, scope): (&Status, &Delivery, &Scope),
+    (s, d, scope, rest): (&Status, &Delivery, &Scope, &test_news::Rest),
     plan: &news::Plan<'_>,
     code: surfaces::Code,
     lint: surfaces::Lint,
@@ -59,7 +60,10 @@ pub(super) fn delta(
     let stop = req.event == Event::Stop;
     let tests = !plan.entries.is_empty();
     let cmd = req.display.command;
-    let mut ctx = news::Context::default();
+    let mut ctx = news::Context {
+        unread_failing: rest.failing,
+        ..Default::default()
+    };
     ctx.side_words.extend(code.title.map(J::from));
     if lint.changes > 0 {
         ctx.side_words
@@ -99,6 +103,23 @@ pub(super) fn delta(
                 s.header.revision(),
                 "; workspace not confirmed."
             ]);
+        }
+        if !rest.files.is_empty() {
+            let (broken, fixed) = (rest.count(Outcome::Fail), rest.count(Outcome::Pass));
+            let mut says = js![
+                "Not read for this message: ",
+                plural(rest.files.len() as f64, "more test file"),
+                " with recorded changes"
+            ];
+            for (n, now) in [(broken, " failing"), (fixed, " passing again")] {
+                if n > 0 {
+                    says = js![says, ", ", plural(n as f64, "more check"), now];
+                }
+            }
+            if broken > 0 {
+                says = js![says, ". `", cmd, " status` names each failing check"];
+            }
+            ctx.header.push(js![says, "."]);
         }
         if !head.is_empty() {
             ctx.header.push(head.slice(1, head.len_utf16()));
