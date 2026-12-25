@@ -70,6 +70,53 @@ fn accept(view: &mut Vec<View>, patch: Patch) {
     view.extend(patch.writes);
 }
 
+/// A plan of some test files alone does not say that nothing fails any more
+/// (032-662).
+#[test]
+fn failures_of_unread_files_are_counted_beside_recovered_tests() {
+    use squeal_hooks::news::{Context, render};
+    let files = ["a", "b", "c", "d", "e", "f"];
+    let of = |file: &str, outcome| {
+        let mut s = state("t", outcome, (outcome == Fail).then_some("A"));
+        s.check = CheckId::Test {
+            project: "".into(),
+            test_path: file.into(),
+            full_name: "t".into(),
+        };
+        s
+    };
+    let view = files.map(|f| View {
+        check: of(f, Fail).check,
+        seen: of(f, Fail).seen,
+        told_at: 1,
+    });
+    let states = files.map(|f| of(f, Pass));
+    let roots = TempRoots::new(&["/fixture/tmp"]);
+    let snapshot = Snapshot {
+        roots: &roots,
+        fresh: true,
+        changes: None,
+        revision: 7,
+        at: 8,
+        view: &view,
+        states: &states,
+        mark: None,
+        high_mark: None,
+    };
+    let text = |unread_failing| {
+        let context = Context {
+            unread_failing,
+            ..Default::default()
+        };
+        let text = render(&plan(&snapshot, None), &"sq".into(), 9000, &context);
+        text.unwrap().as_str().unwrap().to_owned()
+    };
+    assert!(text(0).contains("still failing: 0"), "{}", text(0));
+    let text = text(7);
+    let still = "still failing: 7\n      7 checks in test files not read for this message";
+    assert!(text.contains(still), "{text}");
+}
+
 #[test]
 fn lost_peek_consumes_nothing_and_a_late_vote_records_only_what_was_shown() {
     let mut a = prepare(

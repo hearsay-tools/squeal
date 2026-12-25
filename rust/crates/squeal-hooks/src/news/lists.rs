@@ -116,7 +116,7 @@ impl<'a> Block<'a> {
 
 pub(super) fn resolved<'a>(
     entries: &[Entry<'a>],
-    still: &[&CheckId],
+    (still, unread): (&[&CheckId], usize),
     revision: i64,
     retired: bool,
     pointed: &mut bool,
@@ -150,9 +150,13 @@ pub(super) fn resolved<'a>(
     let checks: Vec<_> = rows.iter().map(|e| e.check).collect();
     let mut lines = names(&checks, false);
     let mut failing = names(still, true);
+    if unread > 0 {
+        let n = plural(unread as f64, "check");
+        failing.push(js![n, " in test files not read for this message"]);
+    }
     if failing.len() < lines.len() {
-        let count = if still.is_empty() {
-            "0".into()
+        let count = if still.is_empty() || unread > 0 {
+            (still.len() + unread).to_string()
         } else {
             format!("{} ({})", still.len(), parts(still, true))
         };

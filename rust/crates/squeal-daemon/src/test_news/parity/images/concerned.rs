@@ -44,7 +44,8 @@ impl Bed {
         let print = format!("print {}", r.below(3));
         let sql = match r.below(16) {
             // The whole message was told, or a hook had nothing to say.
-            0..6 => return self.settle(&pin, at, true),
+            0..3 => return self.settle(&pin, at, true),
+            3..6 => return self.parts(&pin, at),
             6 => return self.settle(&pin, at, false),
             7 | 8 => {
                 return self.submit(root, move |tx| {
@@ -95,6 +96,7 @@ impl Bed {
             let roots = news::TempRoots::new(&["/tmp"]);
             let (prior, rows) = cache::scan(tx, &pin, None)?;
             let read = Read {
+                rest: Default::default(),
                 prior,
                 installed: rows.installed,
                 guard: rows.guard.clone(),
@@ -114,6 +116,81 @@ impl Bed {
         });
     }
 
+    /// Hooks that have time for one or two files each, until one is silent. They
+    /// name or count all that one message of the whole store names, each once.
+    fn parts(&self, pin: &Pin, at: i64) {
+        let pin = pin.clone();
+        self.submit(r_of(&pin), move |tx| {
+            let roots = news::TempRoots::new(&["/tmp"]);
+            let of = |read: &Read, plan: &news::Plan<'_>| -> Vec<i64> {
+                let id = |e: &news::Entry<'_>| read.rows.ids[&identity(e.check)].id;
+                plan.entries.iter().map(id).collect()
+            };
+            let whole = |tx: &Transaction<'_>| -> Result<_> {
+                let all = concerned::files(tx, &pin, false)?;
+                let Some(all) = all else { return Ok(None) };
+                let read = cache::limited(tx, &pin, at, all, None, false)?;
+                let plan = news::plan(&read.snapshot(&roots), None);
+                // A test that is gone or unknown now is left for a later hook.
+                let later = |e: &&news::Entry<'_>| {
+                    use news::Kind::{FailRetired, ToUnknown};
+                    matches!(e.kind, FailRetired | ToUnknown)
+                };
+                let later: Vec<_> = plan.entries.iter().filter(later).collect();
+                let id = |e: &&news::Entry<'_>| read.rows.ids[&identity(e.check)].id;
+                let later: Vec<_> = later.iter().map(id).collect();
+                Ok(Some((of(&read, &plan), later)))
+            };
+            let Some((mut owed, _)) = whole(tx)? else {
+                return Ok(Effect::Settlement);
+            };
+            cache::PART.set(1 + at as usize % 2);
+            let mut hooks = 0;
+            while let Some((news, later)) = whole(tx)?
+                && !news.is_empty()
+            {
+                let (files, rest) = match concerned::part(tx, &pin, at, true)? {
+                    Some(part) => part,
+                    None => (
+                        concerned::files(tx, &pin, false)?.unwrap(),
+                        Default::default(),
+                    ),
+                };
+                let mut read = cache::limited(tx, &pin, at, files, None, false)?;
+                let told = |e: &news::Entry<'_>| {
+                    let (_, project, path, _) = identity(e.check);
+                    let file = TestFileRef::new(project.as_str().unwrap(), path.as_str().unwrap());
+                    !rest.files.contains(&file)
+                };
+                let keep: &dyn Fn(&news::Entry<'_>) -> bool = &told;
+                let plan = news::plan(
+                    &read.snapshot(&roots),
+                    (!rest.files.is_empty()).then_some(keep),
+                );
+                let mut said = of(&read, &plan);
+                said.extend(rest.checks.iter().map(|c| c.0));
+                for id in &news {
+                    let once = said.iter().filter(|s| *s == id).count();
+                    assert!(once == 1 || once == 0 && later.contains(id), "{once} {id}");
+                }
+                owed.retain(|id| !said.contains(id));
+                let patch = plan.patch;
+                read.rest = rest;
+                let p = read.prepare(patch)?;
+                let done = match p.advance {
+                    Some(at) => p.view.commit_complete(tx, &p.updates, &[], at)?,
+                    None => p.view.commit(tx, &p.updates, &[])?,
+                };
+                assert!(done);
+                hooks += 1;
+                assert!(hooks < 20, "{news:?}");
+            }
+            cache::PART.take();
+            assert!(owed.is_empty(), "{owed:?}");
+            Ok(Effect::Settlement)
+        });
+    }
+
     /// Where the guard of a part holds, all that a message says does too.
     fn keep(
         &self,
@@ -128,6 +205,7 @@ impl Bed {
         let counts: Option<String> = tx.query_row(counts, [r_of(pin)], |r| r.get(0))?;
         let (prior, rows) = cache::scan(tx, pin, None)?;
         let whole = Read {
+            rest: Default::default(),
             prior,
             installed: rows.installed,
             guard: rows.guard.clone(),
@@ -162,6 +240,7 @@ impl Bed {
         let at = 2000;
         let (prior, rows) = cache::scan(tx, pin, None)?;
         let whole = Read {
+            rest: Default::default(),
             prior,
             installed: rows.installed,
             guard: rows.guard.clone(),

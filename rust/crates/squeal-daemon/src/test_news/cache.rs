@@ -36,6 +36,7 @@ impl Cached {
     fn read(&self, prior: View, at: i64) -> Read {
         Read {
             prior,
+            rest: Default::default(),
             installed: self.rows.installed,
             rows: self.rows.clone(),
             guard: self.guard.clone(),
@@ -112,7 +113,24 @@ pub(crate) fn told(
     let Some(files) = concerned::files(tx, pin, false)? else {
         return project(tx, pin, at, proof, evidence, marked);
     };
+    // Beside a busy engine no fix is told: its proof is a later hook's.
+    let part = concerned::part(tx, pin, at, proof.is_some())?;
+    let whole = part.is_none();
+    let (files, mut rest) = part.unwrap_or_else(|| (files, Default::default()));
     let mut read = limited(tx, pin, at, files, proof, marked)?;
+    if proof.is_some() {
+        let rows = Arc::get_mut(&mut read.rows).expect("a new read is not shared");
+        rows.withheld.extend(rest.files.iter().cloned());
+    }
+    if !whole {
+        let sql = "SELECT count(*) FROM known_states WHERE worktree_id=? AND outcome='fail'";
+        let wt = &pin.key().identity().worktree_id;
+        let all: i64 = tx.query_row(sql, [wt], |r| r.get(0))?;
+        let read = read.rows.states.iter();
+        let read = read.filter(|s| s.seen.outcome == news::Outcome::Fail);
+        rest.failing = (all as usize).saturating_sub(read.count());
+    }
+    read.rest = rest;
     read.guard.digest = with_others(tx, pin, read.guard.digest)?;
     if let Some(epoch) = crate::writer::epoch(tx) {
         read.guard.epoch = Arc::downgrade(&epoch);
@@ -191,6 +209,7 @@ pub(super) fn limited(
     read.guard.files = Some(files.into());
     Ok(Read {
         prior,
+        rest: Default::default(),
         installed: read.installed,
         guard: read.guard.clone(),
         rows: Arc::new(read),
