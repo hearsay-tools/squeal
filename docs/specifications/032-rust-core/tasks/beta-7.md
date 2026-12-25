@@ -5416,7 +5416,7 @@ The used-store check does not compare like with like here (2026-12-25): the beta
 
 Both are limits of the check, and the check is changed (`d000d04054` on `cez/60735288-check-76`): it waits up to 120 s for the list, and up to 600 s for the files selected when it begins to look. That the file gets its saved result is likely, not proven, so this part of the check runs once more on the same commit, and beta.76 is not published before. This is a changed measurement and not a repeat until it passes: if the file has no result after 600 s, it counts as a fault of the beta.
 
-**Beta.76, fresh clone (2026-12-25).** First failure 115 s after the edit (stable 108), 22 s in the second worktree (stable 72; beta.75: 71), 18 s after the second switch (beta.75: 76); fixes 12.6, 11.8 and 3.8 s (stable 10.3 and 14.9); told after 1 to 2 s; hooks 0.03 s (0.09), none of 56 cut. One line failed: `pid-file.testkit.test.ts` in the second worktree had no saved result. Its first run began 0.7 s before the fix edit and was rightly refused, and the status said unknown. Stable starts this file two quiet minutes after the edit; the check looked 37 s after it and did not wait, because the file has no older result that could be shown as stale. The corrected check makes this race each time, as it sends the fix when the list is there. That a test which a second edit overtakes waits two quiet minutes is row 631's gap, older than this beta. In a small project both beta.75 and beta.76 ran such a test again at once, within 0.4 s, when it could be interrupted. The check now also waits for such files, at most 300 s (`88afb8e8d3` on `cez/60735288-check-76b`), and runs once more on the same commit after the used store.
+**Beta.76, fresh clone (2026-12-25).** First failure 115 s after the edit (stable 108), 22 s in the second worktree (stable 72; beta.75: 71), 18 s after the second switch (beta.75: 76); fixes 12.6, 11.8 and 3.8 s (stable 10.3 and 14.9); told after 1 to 2 s; hooks 0.03 s (0.09), none of 56 cut. One line failed: `pid-file.testkit.test.ts` in the second worktree had no saved result. Its first run began 0.7 s before the fix edit and was rightly refused, and the status said unknown. Stable starts this file two quiet minutes after the edit; the check looked 37 s after it and did not wait, because the file has no older result that could be shown as stale. The corrected check makes this race each time, as it sends the fix when the list is there. The wait is an old rule (row 321, for remote lanes row 553), the same as the stable's: a test that an edit reaches only through a declared input, and that the runner does not name, waits for two quiet minutes, also when it was running already. Row 559 and 560 did not change it (@6524.25, read in the code); they only start first runs earlier, so a second edit can now hit one. In a small project both beta.75 and beta.76 ran such a test again at once, within 0.4 s, when it could be interrupted. The check now also waits for such files, at most 300 s (`88afb8e8d3` on `cez/60735288-check-76b`), and runs once more on the same commit after the used store.
 
 ## 561. The first ignored file in a folder no listing names
 
@@ -5888,6 +5888,14 @@ Saved results: beta.56 to this build runs all 20 again once, as 65r2 does; 65r2 
 
 **Joined with row 559 (@6524.35, 2026-12-25, `f064a92576` on beta.80).** The look after a run whether anything moved (row 559) now leaves out lockfiles below `node_modules`, as the keys do; the fingerprint of the install, compared right after it, answers for them. Red before: a lockfile changed behind the link, a new one where none was, and a real Vitest worktree whose keys were made once more after each run. Engine tests of the keys and the assembly tests of linked and folder packages pass on Node 22.19 and 26. No contact with rows 560, 591, 600, 601; row 611's test behind a link passes. The review of row 603 ran before this commit.
 
+**beta.81's CI, 2026-12-25 (`bfef2fb827`).** The alarm for key versions failed: no case ran the
+changed lines of `src/runners/vitest/packages.ts`. A case was added (`e9baa05c55`, a worktree whose
+`node_modules` is a link): against 0.1.812 its keys differ and its stored outputs are equal, so no
+version has to move. `service::shared_pool::shared::three_clones_together_never_run_more_than_the_shared_slots`
+also ran out of time in one of two jobs (over 20 s, normally 10.5 s; it passed in the other job and in
+78, 79 and 80). Cause open; @6524.37 runs it 40 times each on 80 and 81. The candidate is now
+`69e12f5fe0`: the case and row 644's CI split on top; its Rust code did not change.
+
 ## 604. A session start right after a start says nothing
 
 Found in the fresh check of beta.54, 2026-12-24. A SessionStart hook that follows directly after `squeal start` sometimes takes its whole 1.8 s and prints nothing; `squeal stop` in that moment is refused, "daemon refused request: Busy". Every other start takes 0.7 to 0.8 s, also at load 30 of 16 processors, so it is a collision and not slowness. 1 of 14 starts with beta.53, 1 of 14 with beta.54, 2 of 44 with beta.64, which holds the repairs of rows 592, 593, 595 and 596. Large repository, two worktrees, the other one stopped.
@@ -6203,6 +6211,8 @@ Done when: a red test shows it; the tests that belong to every edit since the la
 
 Built (@6524.35, 2026-12-25, `183032fdbb..bf9ecae75d` on row 622). Two causes: (1) as described; the choice of an edit's tests is now kept until one is published whole. (2) The first edit often starts the daemon and then counted as older than the start, so beside a second edit its own test waited for the full look. With fewer than ten changed files each is an edit now; that changes the rule of row 560 on purpose. 2,400 files, longest wait for an own test, median (worst), with this / before / stable 0.1.812: two edits 150 ms apart that start the daemon 1.2 (1.6) / 21.6 (32.0) / 11.0 (11.3) s, five 1.6 (2.2) / 11.4 (35.7) / 9.6 (15.5); at rest two 1.8 (2.6) / 1.7 (1.8) / 0.8 (1.4), five 2.1 (2.2) / 2.8 (122.2) / 1.0 (1.9). No file ran twice; the stable ran each own test twice. Five edits within a second start each one's own test and up to `tierSize` others for all together. Not repaired: a killed daemon, row 636.
 
+**Open question (@6524.25, 2026-12-25).** `bf3503415f` keeps an overtaken test with the edit only if its run was an edit run. If the first run was a background or catch-up run, which the first run of a test without any result can be, the test still waits two quiet minutes. Seen in beta.76's check with `pid-file.testkit.test.ts`; the store does not keep the kind of that run. To be shown by a forced case; the stable waits there too.
+
 ## 632. Pauses between the runs of one edit
 
 Found in row 600 (@6524.26, 2026-12-25), 2,000 test files, an edit that 25 of them read, 7 runs, mean of 8 edits: 1.14 s in the pauses between the runs, stable about 0.1 s per pause.
@@ -6328,6 +6338,8 @@ Done when: after a start the tests that such an install concerns run as after an
 The parity step "Clone daemon (dev-first)" of beta.79 (run 51722394221) was cut at its limit of 20 minutes, with 478 tests passed and none failed. Beta.78 needed 1,191 and 1,195 s, betas 74 to 77 between 943 and 1,170 s. Test by test beta.79 is as fast as beta.78 (476 tests in both, median ratio 1.02), so the list has grown to the limit and no code got slower. The tests run one at a time. The job is now two for each Node pair: `service::` and all the rest, exact complements by the same filter. The cut job was started again.
 
 Done when: the two parts together run the same tests as before, each in at most 12 minutes.
+
+The split (`c811c8d9ca`) is in beta.81's candidate since `69e12f5fe0`, not in 82.
 
 ## 645. A session start reads all recorded checks twice
 
