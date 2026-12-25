@@ -6,6 +6,8 @@ pub mod capacity;
 mod groups;
 mod kept;
 pub use groups::{Group, Moment};
+mod aside;
+pub use aside::Aside;
 mod beside;
 mod plan;
 mod queue;

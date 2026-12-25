@@ -45,7 +45,7 @@ pub(super) struct GroupState {
     pub(super) policy: Group,
     overloaded: bool,
     deferred: Option<u64>,
-    spent: u64,
+    pub(super) spent: u64,
 }
 
 impl GroupState {
