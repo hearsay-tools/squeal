@@ -159,6 +159,32 @@ fn an_edit_beside_a_long_look_at_the_disk_does_not_wait() {
     assert!(denied(reply.unwrap()).is_none());
 }
 
+/// 032-630: it waited for that look with its whole time, and then told nothing.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_edit_beside_a_long_look_at_the_disk_is_told_the_recorded_regression() {
+    let p = Pair::new();
+    fixed(&p);
+    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+    run(&p.f, &p.id, FAIL);
+    fs::write(p.file(".stuck"), "").unwrap();
+    let hook = edit("main");
+    let (reply, took) = p.run(&hook, &[], |_| ());
+    // The vote needs no engine either.
+    let told = reply.map(|r| denied(r).map(|(r, text)| (vote(&p.f, &p.id, &hook, r, true), text)));
+    let (again, _) = p.run(&hook, &[], |_| ());
+    fs::remove_file(p.file(".stuck")).unwrap();
+    let ((), text) = told.unwrap().expect("the recorded failure");
+    assert!(text.contains("denied this Edit call"), "{text}");
+    assert!(text.contains("PASS -> FAIL"), "{text}");
+    assert!(text.contains("; workspace not confirmed."), "{text}");
+    assert!(!text.contains("are current"), "{text}");
+    assert!(took < BUDGET, "{took:?}");
+    assert!(denied(again.unwrap()).is_none(), "told once");
+    assert_eq!(p.before("main"), (None, 0));
+    p.silent();
+}
+
 /// What the hook did beside telling: it is contact, it resumes the turn of an
 /// idle session and it ends the leave of a child. The debts stay.
 #[test]
