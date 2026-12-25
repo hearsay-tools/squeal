@@ -76,7 +76,7 @@ impl Bed {
                     if tx.execute(sql, [root, path])? != 0 {
                         in_place(tx, root, || {
                             results::reclassify_files(tx, root, std::slice::from_ref(&file), &[])?;
-                            results::dormant::adopt(tx, root, &[(file.clone(), known.clone())].into())
+                            results::dormant::adopt(tx, root, &[(file.clone(), known.clone())].into(), 1, 1)
                         })?;
                     }
                     Ok(Effect::Unknown)

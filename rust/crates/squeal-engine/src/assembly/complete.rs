@@ -39,25 +39,39 @@ impl WorktreeEngine {
     fn no_whole_inventory(&self) -> bool {
         self.inventory.index.is_none() || self.inventory.partial && self.first.is_cold()
     }
-    /// Reuse is a startup seed, never a replacement for a file already observed
-    /// by this engine. Dormant listings have their own runtime-input proof.
+    /// What another worktree has for the keys that this listing moved. A result
+    /// of our own stays at its key and gives way at any other (032-649). A
+    /// failure from elsewhere is not known here before a run here (001-170),
+    /// except, so far, in a worktree without results at its start (032-651).
+    /// Dormant listings have their own runtime-input proof.
     pub(super) fn peer_results(&self, index: &Index) -> io::Result<HashMap<TestFileRef, Known>> {
         let Some(read) = &self.remote.lookup.results else {
             return Ok(HashMap::new());
         };
         let mut files = Vec::new();
+        let mut vacant = HashSet::new();
+        let cold = self.no_whole_inventory();
+        let before = self.inventory.index.as_ref();
         for c in &self.scan.closures {
             let f = &c.test_file;
+            let Some(key) = index.get(&self.ledger, f) else {
+                continue;
+            };
             // A runner that failed at start gets the same lookup when it returns.
-            if (!self.no_whole_inventory() && !self.returning(&f.project))
-                || self.outcomes.known(&self.ledger, f).is_some()
+            let first = cold || self.returning(&f.project);
+            let own = self.outcomes.known(&self.ledger, f);
+            if own.is_some_and(|k| self.tentative_inventory() || k.key.as_ref() == Some(&key.key))
+                || !first
+                    && before
+                        .and_then(|i| i.get(&self.ledger, f))
+                        .is_some_and(|b| b.key == key.key)
                 || self.scan.incomplete.contains_key(f)
             {
                 continue;
             }
-            let Some(key) = index.get(&self.ledger, f) else {
-                continue;
-            };
+            if first && own.is_none() {
+                vacant.insert(f.clone());
+            }
             if !self.tentative_inventory() {
                 let part = self.scan.parts[&f.project] as usize;
                 // node:test omits imports for an incomplete static closure.
@@ -78,7 +92,12 @@ impl WorktreeEngine {
         if files.is_empty() {
             return Ok(HashMap::new());
         }
-        let mut hits = read(&files)?;
+        let mut hits = match read(&files) {
+            Ok(hits) => hits,
+            // The tests run here then.
+            Err(_) if !cold => return Ok(HashMap::new()),
+            Err(e) => return Err(e),
+        };
         let mut inherited = HashMap::new();
         for (f, key) in files {
             if let Some(k) = hits.remove(&f)
@@ -88,7 +107,11 @@ impl WorktreeEngine {
                 && k.states
                     .iter()
                     .any(|s| s.check == crate::outcomes::Check::File)
-                && k.states.iter().all(|s| s.outcome != Outcome::Unknown)
+                && k.states.iter().all(|s| match s.outcome {
+                    Outcome::Unknown => false,
+                    Outcome::Fail => vacant.contains(&f),
+                    Outcome::Pass | Outcome::Skip => true,
+                })
             {
                 inherited.insert(f, k);
             }
@@ -103,7 +126,7 @@ impl WorktreeEngine {
             if let Some(kit) = &mut self.kit {
                 kit.capture(&self.ledger, &self.scan, &index, &self.inventory)?;
             }
-            if (self.no_whole_inventory() || !self.gaps.is_empty()) && !self.tentative_inventory() {
+            if !self.tentative_inventory() {
                 self.remote.lookup.inherited = self.peer_results(&index)?;
             }
             let mut next =

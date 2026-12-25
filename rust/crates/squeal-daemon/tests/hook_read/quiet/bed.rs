@@ -199,7 +199,7 @@ impl Bed {
             known.key = Some(tx.query_row(sql, [&wt, path], |row| row.get(0))?);
             let record = || {
                 results::reclassify_files(tx, &wt, std::slice::from_ref(&file), &[])?;
-                results::dormant::adopt(tx, &wt, &[(file.clone(), known)].into())
+                results::dormant::adopt(tx, &wt, &[(file.clone(), known)].into(), 1, 1)
             };
             if own {
                 in_place(tx, &wt, record)?;

@@ -152,7 +152,7 @@ impl Bed {
                     let one = format!("{keys} WHERE worktree_id=?2 AND path=?3");
                     if tx.execute(&one, [key, root, path])? != 0 {
                         let hits = [(file.clone(), known.clone())].into();
-                        assert!(results::dormant::adopt(tx, root, &hits)?.is_empty());
+                        assert!(results::dormant::adopt(tx, root, &hits, 1, 1)?.0.is_empty());
                     }
                     // Another worktree reads this row too.
                     let flaky = format!("{{\"{path}\":{}}}", known.recorded_at);

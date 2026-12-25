@@ -16,6 +16,8 @@ mod once;
 mod quiet;
 #[path = "reread/stop.rs"]
 mod stop;
+#[path = "reread/taken.rs"]
+mod taken;
 #[path = "reread/tool.rs"]
 mod tool;
 

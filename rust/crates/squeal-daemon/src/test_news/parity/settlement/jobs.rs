@@ -101,8 +101,9 @@ fn peer_witness_heals_only_at_its_original_key_between_contacts() {
     .unwrap();
     let file = TestFileRef::new("p", "x.js");
     assert!(
-        results::dormant::adopt(&tx, &wt, &[(file.clone(), witnesses::peer())].into())
+        results::dormant::adopt(&tx, &wt, &[(file.clone(), witnesses::peer())].into(), 1, 1)
             .unwrap()
+            .0
             .is_empty()
     );
     tx.commit().unwrap();

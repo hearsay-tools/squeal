@@ -39,8 +39,9 @@ fn history(db: &mut Connection) {
     let known = peer();
     let files = ["a.js", "x.js"].map(|p| (TestFileRef::new("p", p), known.clone()));
     assert!(
-        results::dormant::adopt(&tx, "w", &files.into())
+        results::dormant::adopt(&tx, "w", &files.into(), 1, 1)
             .unwrap()
+            .0
             .is_empty()
     );
     tx.commit().unwrap();

@@ -226,7 +226,7 @@ impl WorktreeEngine {
 
     pub(super) fn publish(&mut self, mut next: Inventory) -> io::Result<()> {
         for (f, k) in self.remote.lookup.inherited.drain() {
-            self.outcomes.seed(&self.ledger, &f, k)?;
+            self.outcomes.take_over(&self.ledger, &f, k)?;
         }
         // The first complete inventory is also a replacement for the restart seed.
         // A failed runner's files keep their history until it lists again.

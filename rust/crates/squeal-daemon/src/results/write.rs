@@ -125,7 +125,30 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    fn append(&mut self, b: &Captured, id: i64, t: &Transition) -> Result<i64> {
+    /// The checks that `order` lacks are no longer in this file.
+    pub(super) fn retire(
+        tx: &Transaction<'_>,
+        wt: &str,
+        f: &TestFileRef,
+        order: &[i64],
+    ) -> Result<()> {
+        tx.execute(
+            "DELETE FROM known_states WHERE worktree_id=? AND check_id IN
+             (SELECT id FROM checks WHERE project=? AND test_path=? AND kind IN ('test','file'))
+             AND check_id NOT IN (SELECT value FROM json_each(?))",
+            params![wt, f.project, f.path, to_string(&Value::from(order))],
+        )?;
+        Ok(())
+    }
+
+    /// At this revision and time of the worktree that is told.
+    pub(super) fn append(
+        &mut self,
+        (wt, revision, at): (&str, i64, i64),
+        file: &TestFileRef,
+        id: i64,
+        t: &Transition,
+    ) -> Result<Notification> {
         let kind = match t.kind {
             Kind::FirstSeenFail => "first-seen-fail",
             Kind::FailChanged => "fail-changed",
@@ -133,17 +156,25 @@ impl<'a> Writer<'a> {
             Kind::FailToPass => "fail-to-pass",
             Kind::ToUnknown => "to-unknown",
         };
-        self.transition.insert(params![
-            b.run.worktree,
+        let row = self.transition.insert(params![
+            wt,
             id,
             kind,
             t.from.map(outcome),
             outcome(t.to),
             text(&t.from_fingerprint),
             text(&t.to_fingerprint),
-            b.revision,
-            b.at
-        ])
+            revision,
+            at
+        ])?;
+        Ok(Notification {
+            id: row,
+            worktree: wt.into(),
+            revision,
+            at,
+            file: file.clone(),
+            transition: t.clone(),
+        })
     }
 
     pub(super) fn replace(
@@ -220,28 +251,11 @@ impl<'a> Writer<'a> {
         // Diff against disk, not only the engine's retired list: after a partial
         // restart the engine may not even know the rows which must be retired.
         let order: Vec<_> = c.states.iter().map(|s| ids[&s.check]).collect();
-        tx.execute(
-            "DELETE FROM known_states WHERE worktree_id=? AND check_id IN
-             (SELECT id FROM checks WHERE project=? AND test_path=? AND kind IN ('test','file'))
-             AND check_id NOT IN (SELECT value FROM json_each(?))",
-            params![
-                p.worktree,
-                f.project,
-                f.path,
-                to_string(&Value::from(&order))
-            ],
-        )?;
+        Self::retire(tx, &p.worktree, f, &order)?;
         history::save(&mut self.evidence, &mut self.witness, b, c, &order)?;
         for t in &c.transitions {
-            let id = self.append(b, *ids.get(&t.check).ok_or(Error::QueryReturnedNoRows)?, t)?;
-            notes.push(Notification {
-                id,
-                worktree: p.worktree.clone(),
-                revision: b.revision,
-                at: b.at,
-                file: f.clone(),
-                transition: t.clone(),
-            });
+            let id = *ids.get(&t.check).ok_or(Error::QueryReturnedNoRows)?;
+            notes.push(self.append((&p.worktree, b.revision, b.at), f, id, t)?);
         }
         Ok(())
     }

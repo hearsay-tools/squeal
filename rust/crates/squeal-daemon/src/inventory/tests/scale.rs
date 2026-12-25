@@ -189,8 +189,9 @@ fn seed_history(db: &mut Connection, inv: &Inventory) {
         })
         .collect();
     assert!(
-        results::dormant::adopt(&tx, ROOT, &known)
+        results::dormant::adopt(&tx, ROOT, &known, 1, 101)
             .unwrap()
+            .0
             .is_empty()
     );
     tx.commit().unwrap();
