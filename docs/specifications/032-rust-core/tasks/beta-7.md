@@ -6597,6 +6597,16 @@ Found by @6524.37 for row 639, 2026-12-25. The counter that starts the coverage 
 
 Found by @6524.25 for row 669, 2026-12-25. In all seven fresh-clone checks since beta.76 the daemon's log says "a run or a runner was dropped: stale scheduler selection" for worktree A's first edit. In beta.79's check the first run ended 43.8 s after the edit; its result was not saved, the remote runner was started again, the project was listed whole, and a second run gave the result at 107.7 s. So about 64 s of the 104 to 131 s are this fault (the stable's 65 to 107). Reading: the first run reads files nobody knew, the file gets a new key, and the publication of a first part does not queue it at that key; the engine then starts the old selection and fails. First in line, on row 665's head.
 
+**Built (@6524.25, 2026-12-25, `5cee099435` on 665).** The result is saved under the new key, as in the stable, if that key differs from the selected one only by contents the run itself read, every one of them stood from before the run to its end, and on a remote the run named each new file; otherwise nothing is saved and the file is queued at the new key. Fresh clone, 2,331 tests, first edit to the told failure: local 44.6, 43.3, 47.8 s before, 3.4, 3.4, 2.9 now; remote 33.8, 39.7, 32.4 before, 4.5, 5.9, 4.1 now; one run in place of two. The stable had its result after 34.0 and 47.4 s. A test that asks for a file that does not exist still needs a second run (2.0 to 8.2 s, before 19 to 35). It came with row 560 in beta.76.
+
 ## 672. A record that says nothing new takes every key away
 
 Found by @6524.25 for row 669, 2026-12-25. The full listing after a first part writes one pass that only says "these paths are absent", and they were known as absent. The store takes any such pass as a reason to withdraw every key of the worktree (`journal/batch.rs`, `revoke`). The keys come back unchanged with the listing. A failure is told meanwhile, a pass is held back: in beta.81's used-store check the fix message waited 28 s, five hooks said nothing; the same in beta.79's. Repair on top of row 671.
+
+## 673. A stale selection costs every runner
+
+Found by @6524.25 with row 671, 2026-12-25. When a selection is stale (`run/launch.rs`), the engine retires every host and waits for a back-off. Row 671 closes the one known way to it. If another exists, it should end that tier as not started and queue its files again at the inventory's key, as the branch below it does.
+
+## 674. An edit during a first run waits two minutes
+
+Found by @6524.25 with row 671, 2026-12-25. A second edit, of a file that only the test's run reads, while its first run is open: the run is refused, and the next one is queued as catch-up work, which waits for 120 s without an edit. The stable keeps the "recent" mark. Rows 622 and 626 are near it; look there first.
