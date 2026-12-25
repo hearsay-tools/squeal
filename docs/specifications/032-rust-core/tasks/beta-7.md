@@ -6384,6 +6384,8 @@ Changed (@6524, 2026-12-25, on @6524.34's finding): not as the stable in every c
 
 **A hook without an answer in beta.110's CI (2026-12-25, 17:19Z).** `busy::a_busy_engine_costs_no_failure_and_tells_no_old_pass`, floor-first: one hook beside a busy engine ended after 1.80 s with nothing. The test passed in 104 to 109; its group took 690 s, before 414 to 529, so the machine may have been slow. A green second run proves nothing here: beta.110 waits for @6524.26, 40 runs each on beta.109 and line110, with the hook's times.
 
+**That hook explained: beta.110 is not slower (@6524.26, 2026-12-25).** 40 runs each, in turns: 40 of 40 passed on beta.109 and beta.110, each hook's median and longest level (beside the busy engine 619 and 643 ms against 617 and 647). A hook there takes 0.62 or 1.80 s, nothing between: after a comparison with the disk of 200 to 800 ms it leaves out its early one (032-549), and the last one waits for the busy engine to the end. Forced, both builds give CI's message, 3 of 3. That hook says nothing, the next one tells the failure. So beta.110 goes on. Open: whether a hook that only waited for a busy engine leaves its wait behind as a comparison's time, which would cut the next one without need (row 699 if so).
+
 ## Benchmark of the code of beta.77, 2026-12-25
 
 `19528162af` beside the stable of the same commit (@6524.34, scorecards in commit `e36ebac080` on `cez/60735288-bench77`, to be landed with the code): complete pairs ref 3, load-50 3, size-l 2, wt-3 2, stress one leg a side. No wrong result and no missed message. Quicker than the stable or level in ref, size-l and wt-3, with about half the memory. Behind in the hook before an edit (row 634) and in the stress project (rows 638, 639). In the stress project neither side finishes the edit that reaches every test in 300 s. The third size-l pair failed three times: once for Rust (row 635), once for each side because the broad edit passed 300 s on machines where other tenants took 13 and 23% of the processor.
@@ -6796,6 +6798,8 @@ Found by @6524.27 with its table of 2026-12-25. A hook with nothing to tell norm
 
 Where the time of a telling tool hook goes (used store, tests running, mean 409 ms): counting the states of the whole worktree 145, the engine's comparison before the read 74 and after it 75, reading the news 43, the short look 20, code and lint stores 16, connect, process, text and delivery 15, rest 22.
 
+**Two hook tests red in beta.109's CI (@6524.26, 2026-12-25): nothing that blocks it.** `late_ready::released_before_the_handoff…`: a fault of the test. A first start creates three stores with 33 disk syncs one after another; with the syncs slowed by 40 or 70 ms beta.109 gives CI's message, with 20 ms it passes. A user on such a disk loses the start message, not the session: 24 of 24 worktrees registered by themselves 0.01 to 0.65 s after Ready and told the next failure (line110). In CI since beta.28 at the latest, 8 of about 189 jobs. `waiter::late_end::the_daemon_restarts_between…`: once in CI's history with this message, not reproduced (127 runs on line110), cause open. Of two forced states one is only the test's; in the other the idle session is not woken, but the next tool call and the next prompt tell the failure. The test keeps its demand and prints which state it had.
+
 ## 691. A ready engine is asked twice for each telling hook
 
 From the same table: 75 to 110 ms per telling hook, and 350 to 540 ms right after an edit that the engine has not seen. Repair: one comparison, after the read.
@@ -6826,9 +6830,25 @@ Found by @6524.34 on 2026-12-25 while explaining the open case of row 640. After
 
 **The rest of 20 s (@6524.25).** `globs::an_ignored_file_meanwhile` sometimes waited more than 11 s: it is the planned rest of background work after a run was cut short, the same number as in the stable (`quiet.ts`). Only the test gets more time.
 
+**Built (@6524.34, 2026-12-25, `3ee5b8191e` on `cez/60735288-696-on-110`), suites running.** 2,000 test files, after a pause, start of the test (told) in s, here / stable: new document 1.27 (1.84), 1.11 (1.81) / 5.57 (6.46), 8.82 (10.59); new source 1.33 (2.13), 1.36 (2.14) / 13.22 (14.4), 11.33 (13.11); deleted file 1.09 (1.77), 1.04 (1.77) / 7.33 (8.53), 8.07 (9.34); new test 1.22 (2.08) / 8.05 (9.19). Without a pause: 0.64 (1.61), 0.67 (1.62), before 1.02 (1.93), 1.14 (2.0).
+
 ## 697. A group's run right after a start ends without a verdict
 
 Found by @6524.37 with row 735, 2026-12-25. `squeal run tests --wait` right after `squeal start` exits 3, "20 test files without a current result", 4 of 4 with Vitest and with Jest, while all 100 are current. A group's request is not a checkpoint, so row 735 does not reach it. Repair: the same rules.
+
+## 699. A wait for a busy engine counts as the time of a comparison
+
+Found by @6524.26, 2026-12-25, from a red test in beta.110's CI. The engine remembers how long its last comparison with the disk took. After 200 to 800 ms a hook leaves out its early comparison (032-549), and its only one is the last, which waits to the end of the 1.8 s if the engine is busy. A comparison that was cut off because the engine was stuck inside it leaves its wait behind as that time. On line110, with an ordinary comparison of 7 to 30 ms: in 10 of 20 rounds the first hook gave up inside a comparison, and 10 of 10 times the next one took 1.80 s and said nothing; the hook after it told the failure. No case with the engine free again, with a refresh between the hooks, or with an engine that lists. Beta.109 has the same code.
+
+Repair: a cut comparison counts as 200 to 800 ms only if the last complete one was not quick (under 200 ms). Kept: every complete comparison, a cut one after a slow one or with none before, and a cut one of 800 ms or more (032-625 needs it). Left: in a repository whose comparison really takes 200 to 800 ms a stall during the last one still costs the hook its time.
+
+## 700. A new file with a longer extension does not run the test again
+
+Found by @6524.34, 2026-12-25; the stable has it too. Vitest is running, `resolve.extensions` has `.web.mjs` before `.mjs`, and a test imports `./foo`, which is `foo.mjs`. Someone creates `foo.web.mjs`: the import now means that file, but the test is not run again and its old pass stays current. After a pause it is right. Cause: `resolutionBases` in `src/runners/vitest/graph.ts` takes off only the last extension of a new file's name. Red test `d3904f45b0` on `cez/60735288-698-red`. Repair: take off every configured extension that the name ends with. Shared TypeScript; it corrects a wrong result, so it is published alone.
+
+## 701. node_modules counts as the project's own files when git does not ignore it
+
+Found by the joint review (@6524.40, 2026-12-25). A repository with an installed `node_modules` and no `.gitignore`, the stock Vitest config, two test files; ten edits, each beside a plain `npx vitest run`: beta.89 and beta.104 end with "unknown" 10 of 10 after "inputs changed during 3 runs", since Vitest writes `node_modules/.vite/vitest/<hash>/results.json`; the stable has a current result 10 of 10 (1.0 to 2.8 s). In that bed `node_modules` was committed as well; with a normal `.gitignore`, also with `node_modules` as a link to another worktree's, beta.104 has a current result in 20 of 20 (0.4 to 1.5 s). Which of the two states does it is being checked first. No result is wrong. Outside the reviewed range, so it does not hold back the landing. Until then: put `node_modules` into `.gitignore`.
 
 ## 698. Any created or deleted file throws away all import lists
 
