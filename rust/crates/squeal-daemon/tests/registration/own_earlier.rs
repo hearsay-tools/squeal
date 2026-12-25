@@ -178,16 +178,37 @@ fn an_unfinished_run_is_no_earlier_result() {
     assert!(!h.retire(end()).unwrap().failed);
 }
 
-/// The clean-up of a TypeScript daemon deletes the first rows first, also
-/// within a set. It and older betas have the file's row last, where the rest
-/// of a set looks whole: here without the test that failed.
+/// What a clean-up leaves of a set, or another writer puts in its place, does
+/// not have what the run recorded of it.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_set_that_may_lack_a_check_is_no_earlier_result() {
-    let first = "DELETE FROM results WHERE rowid=(SELECT min(rowid) FROM results WHERE key=?1)";
-    let file = "UPDATE results SET rowid=(SELECT max(rowid)+1 FROM results) WHERE key=?1
-        AND check_id IN (SELECT id FROM checks WHERE kind='file')";
-    for damage in [&[first][..], &[file], &[file, first]] {
+fn a_set_that_is_not_as_its_run_stored_it_is_no_earlier_result() {
+    const RUN: &str = "WHERE id=(SELECT run_id FROM results WHERE key=?1 LIMIT 1)";
+    let row = |n: usize| {
+        format!(
+            "DELETE FROM results WHERE rowid=(SELECT rowid FROM results WHERE key=?1
+             ORDER BY rowid LIMIT 1 OFFSET {n})"
+        )
+    };
+    let no_record =
+        format!(r#"UPDATE runs SET test_files=replace(test_files,'"sets"','"x"') {RUN}"#);
+    let later = format!(
+        r#"INSERT INTO runs SELECT 'later',worktree_id,revision,replace(test_files,'"sets"','"x"'),
+        checkpoint_id,log_dir,started_at,ended_at,end_state FROM runs {RUN}"#
+    );
+    let of_later = "UPDATE results SET run_id='later' WHERE key=?1".into();
+    let passed = "UPDATE results SET outcome='pass' WHERE key=?1".into();
+    let all = "DELETE FROM results WHERE key=?1".into();
+    let moved = "UPDATE results SET key=?1 WHERE key<>?1".into();
+    for damage in [
+        vec![row(0)],
+        vec![row(1)],
+        vec![row(2)],
+        vec![no_record],
+        vec![later, of_later],
+        vec![passed],
+        vec![all, moved],
+    ] {
         let repo = Repo::live(FAIL, true);
         let (pool, _) = single_slot(&repo);
         let h = pool.start(settings(&repo.root)).unwrap();
@@ -195,8 +216,8 @@ fn a_set_that_may_lack_a_check_is_no_earlier_result() {
         fs::write(repo.root.join(TEST), PASS).unwrap();
         current(&h, Some(&fail));
         let db = repo.fault_db();
-        for sql in damage {
-            assert_eq!(db.execute(sql, [&fail.key]).unwrap(), 1);
+        for sql in &damage {
+            assert!(db.execute(sql, [&fail.key]).unwrap() > 0, "{sql}");
         }
         fs::write(repo.root.join(TEST), FAIL).unwrap();
         let again = current(&h, None);
