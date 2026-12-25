@@ -6834,6 +6834,12 @@ Found by @6524.34 on 2026-12-25 while explaining the open case of row 640. After
 
 Found by @6524.37 with row 735, 2026-12-25. `squeal run tests --wait` right after `squeal start` exits 3, "20 test files without a current result", 4 of 4 with Vitest and with Jest, while all 100 are current. A group's request is not a checkpoint, so row 735 does not reach it. Repair: the same rules.
 
+## 699. A wait for a busy engine counts as the time of a comparison
+
+Found by @6524.26, 2026-12-25, from a red test in beta.110's CI. The engine remembers how long its last comparison with the disk took. After 200 to 800 ms a hook leaves out its early comparison (032-549), and its only one is the last, which waits to the end of the 1.8 s if the engine is busy. A comparison that was cut off because the engine was stuck inside it leaves its wait behind as that time. On line110, with an ordinary comparison of 7 to 30 ms: in 10 of 20 rounds the first hook gave up inside a comparison, and 10 of 10 times the next one took 1.80 s and said nothing; the hook after it told the failure. No case with the engine free again, with a refresh between the hooks, or with an engine that lists. Beta.109 has the same code.
+
+Repair: a cut comparison counts as 200 to 800 ms only if the last complete one was not quick (under 200 ms). Kept: every complete comparison, a cut one after a slow one or with none before, and a cut one of 800 ms or more (032-625 needs it). Left: in a repository whose comparison really takes 200 to 800 ms a stall during the last one still costs the hook its time.
+
 ## 698. Any created or deleted file throws away all import lists
 
 **696 measured (@6524.34, 2026-12-25).** The slow case is not the pause alone, but a file created or deleted after it. Plain edit after 130 s of rest, told by a hook, Rust / stable: 504 tests 1.11 / 1.05 s, 2,004 tests 1.12 / 1.10, 12,000 tests (2,000 files) 1.9 to 2.5 / 1.7 to 2.0. The same with one file beside it, 12,000 tests: new `docs/n.md` 14.1 / 6.8, new source file 10.0 / 6.6, deleted source file 12.5 / 7.6, new test 11.4 / 8.1; without the rest 1.9 / 1.4. One round each. Of the 9.2 s for a new file 8.2 are the import lists of all 2,000 test files, read again in a cold runner: `begin_scan` in `scan/cache.rs` throws all of them away for any created or deleted file. The rest saves about 150 MB per clone (237 to 77; stable 478 to 744, at rest 286) and stays.
