@@ -6830,6 +6830,8 @@ Found by @6524.34 on 2026-12-25 while explaining the open case of row 640. After
 
 **The rest of 20 s (@6524.25).** `globs::an_ignored_file_meanwhile` sometimes waited more than 11 s: it is the planned rest of background work after a run was cut short, the same number as in the stable (`quiet.ts`). Only the test gets more time.
 
+**Built (@6524.34, 2026-12-25, `3ee5b8191e` on `cez/60735288-696-on-110`), suites running.** 2,000 test files, after a pause, start of the test (told) in s, here / stable: new document 1.27 (1.84), 1.11 (1.81) / 5.57 (6.46), 8.82 (10.59); new source 1.33 (2.13), 1.36 (2.14) / 13.22 (14.4), 11.33 (13.11); deleted file 1.09 (1.77), 1.04 (1.77) / 7.33 (8.53), 8.07 (9.34); new test 1.22 (2.08) / 8.05 (9.19). Without a pause: 0.64 (1.61), 0.67 (1.62), before 1.02 (1.93), 1.14 (2.0).
+
 ## 697. A group's run right after a start ends without a verdict
 
 Found by @6524.37 with row 735, 2026-12-25. `squeal run tests --wait` right after `squeal start` exits 3, "20 test files without a current result", 4 of 4 with Vitest and with Jest, while all 100 are current. A group's request is not a checkpoint, so row 735 does not reach it. Repair: the same rules.
@@ -6839,6 +6841,10 @@ Found by @6524.37 with row 735, 2026-12-25. `squeal run tests --wait` right afte
 Found by @6524.26, 2026-12-25, from a red test in beta.110's CI. The engine remembers how long its last comparison with the disk took. After 200 to 800 ms a hook leaves out its early comparison (032-549), and its only one is the last, which waits to the end of the 1.8 s if the engine is busy. A comparison that was cut off because the engine was stuck inside it leaves its wait behind as that time. On line110, with an ordinary comparison of 7 to 30 ms: in 10 of 20 rounds the first hook gave up inside a comparison, and 10 of 10 times the next one took 1.80 s and said nothing; the hook after it told the failure. No case with the engine free again, with a refresh between the hooks, or with an engine that lists. Beta.109 has the same code.
 
 Repair: a cut comparison counts as 200 to 800 ms only if the last complete one was not quick (under 200 ms). Kept: every complete comparison, a cut one after a slow one or with none before, and a cut one of 800 ms or more (032-625 needs it). Left: in a repository whose comparison really takes 200 to 800 ms a stall during the last one still costs the hook its time.
+
+## 700. A new file with a longer extension does not run the test again
+
+Found by @6524.34, 2026-12-25; the stable has it too. Vitest is running, `resolve.extensions` has `.web.mjs` before `.mjs`, and a test imports `./foo`, which is `foo.mjs`. Someone creates `foo.web.mjs`: the import now means that file, but the test is not run again and its old pass stays current. After a pause it is right. Cause: `resolutionBases` in `src/runners/vitest/graph.ts` takes off only the last extension of a new file's name. Red test `d3904f45b0` on `cez/60735288-698-red`. Repair: take off every configured extension that the name ends with. Shared TypeScript; it corrects a wrong result, so it is published alone.
 
 ## 698. Any created or deleted file throws away all import lists
 
