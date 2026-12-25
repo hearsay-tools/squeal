@@ -6715,3 +6715,9 @@ Found by @6524.35 with row 674, 2026-12-25. Six daemons share one remote machine
 ## 683. A test that builds a file it imports runs without end
 
 Found by @6524.26 with row 613, 2026-12-25, on real runs with Vitest 5. A test, or a module it imports, writes a git-ignored `dist/` with a time stamp in each run and then imports it. The file is an input of the test, so each run makes its own result old: 187 to 248 runs in 90 s and never a result. Stable 0.1.812, the build before row 613 and the build of row 613 do the same, so no beta brought it. Nothing wrong is said, but the load never ends. When a `globalSetup` builds the file there is no such loop, and a break is told in 2 s (stable 2 to 22 s).
+
+## 684. Without a daemon an edited file is called current
+
+Found with row 680, 2026-12-25. With no daemon, `status --wait` lists the test of an edited file under "Current: 1 pass" and gives `"state": "current"`, `"verdict": "pass"`; only its last line and exit 3 are right. The stable says "Edited, not tested yet" and `unseen-edit`.
+
+**Built (@6524.34, 2026-12-25, `e7b2d58975`, `3be8ffad93` on `a043013a8e`).** When no daemon runs, each named path is compared by its bytes with what Squeal last recorded; an edit is told in the stable's words, and the tests that read a named source leave "current". A touch with the same bytes is no edit. If only the test file is named and the edit is in a source it reads, both versions still say "current". Exit 3 stays.
