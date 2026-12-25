@@ -118,3 +118,66 @@ fn a_waiting_stop_and_the_hooks_beside_it_tell_a_taken_over_fix_once() {
     }
     once(&p, vec![reply.ok().and_then(news), news(p.batch())]);
 }
+
+/// 032-655: the file has the bytes again that it passed with here.
+impl Pair {
+    fn undo(&self) {
+        let root = &self.f.settings.root;
+        let before = self.own_runs();
+        fs::write(root.join("x.test.mjs"), PASS).unwrap();
+        let request = STATUS(root.clone(), self.id.clone());
+        self.f.service.dispatch(request, end()).unwrap();
+        self.settled(root, &self.id);
+        assert_eq!(self.own_runs(), before);
+    }
+}
+
+/// The peer moves on, so that only the own rows are left.
+fn broken_here() -> Pair {
+    let p = fixed_there();
+    fs::write(p.peer.join("x.test.mjs"), format!("{PASS}//elsewhere")).unwrap();
+    let request = STATUS(p.peer.clone(), p.peer_id.clone());
+    p.f.service.dispatch(request, end()).unwrap();
+    p.settled(&p.peer, &p.peer_id);
+    p
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_undo_while_a_hook_or_a_stop_reads_is_told_once() {
+    let stop = event(
+        Harness::ClaudeCode,
+        "main",
+        None,
+        Event::Stop {
+            active: false,
+            guarded: false,
+        },
+    );
+    for hook in [after_a_tool(false), stop] {
+        for held in 1..=READ {
+            let p = broken_here();
+            p.compared();
+            let n = p.calls() + held;
+            let mut ran = false;
+            let (reply, _) = p.run(&hook, &[n], |_| {
+                p.undo();
+                ran = true;
+            });
+            if let Ok(Reply::Answer {
+                report: Some(r), ..
+            }) = &reply
+            {
+                vote(&p.f, &p.id, &hook, r.clone(), true);
+            }
+            let first = reply.ok().and_then(news);
+            if !ran {
+                p.undo();
+            }
+            let told = [first, news(p.batch())];
+            let fixes = told.iter().flatten().filter(|t| t.contains("FAIL -> PASS"));
+            assert_eq!(fixes.count(), 1, "{told:?}");
+            p.silent();
+        }
+    }
+}
