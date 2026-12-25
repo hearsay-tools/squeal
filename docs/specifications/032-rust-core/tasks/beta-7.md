@@ -6700,7 +6700,16 @@ The words are wrong too: beta.93 prints "Current: 1 pass" and `"state": "current
 
 Decided: a worktree with a registered session counts as used. Sessions leave by today's rules, and the daemon ends ten minutes after the last one. The words are repaired in a commit of their own. Idle memory with one and with ten worktrees decides whether this goes out as it is.
 
-**Built (@6524.34, 2026-12-25, `48266ae55a`, `8bf859ac49` on `a043013a8e`; 23 product lines).** Tests with an injected clock: a session keeps its worktree for ten hours while the unused one beside it goes; it goes 600 s after its last session and the daemon 60 s later; a session whose agent died without SessionEnd holds nothing; a stuck engine goes after 30 minutes as before. Service tests 505 passed. Idle memory of one worktree with 2,000 test files after 150 s: 71 MiB, stable 301 MiB (PSS); ten worktrees and the processor time are being measured. The words went to row 684.
+**Built (@6524.34, 2026-12-25, `48266ae55a`, `8bf859ac49` on `a043013a8e`; 23 product lines).** Tests with an injected clock: a session keeps its worktree for ten hours while the unused one beside it goes; it goes 600 s after its last session and the daemon 60 s later; a session whose agent died without SessionEnd holds nothing; a stuck engine goes after 30 minutes as before. Service tests 505 passed. Idle memory of one worktree with 2,000 test files after 150 s: 71 MiB, stable 301 MiB (PSS); the words went to row 684. Ten worktrees of 2,000 files, each with a session:
+
+| | Stable | Row 680 |
+|---|---|---|
+| Memory right after the start (PSS) | 3,708 MiB | 1,269 MiB |
+| after 150 s of idleness | 1,314 MiB | 1,595 MiB (the test runners close after 120 s of quiet, a little later here) |
+| after 450 s | 1,302 MiB | 364 MiB |
+| Processor time in one idle minute | 0.56 s | 0.98 s |
+
+Decided: it goes out like this; the processor time is row 686.
 
 ## 681. A busy daemon makes a command say there is none
 
@@ -6727,3 +6736,11 @@ Found with row 680, 2026-12-25. With no daemon, `status --wait` lists the test o
 Found by @6524.27 on row 624's line, 2026-12-25. A new worktree takes over 46,949 results while its session is registered. Its first tool hook has to mark all of them as known: it reads them (0.8 to 1.3 s) and reads them again before it stores the mark (0.7 to 1.1 s). If both do not fit into 1.8 s nothing is stored, the next hook starts from zero, and the daemon still works on the old one. Measured with the code of beta.99 and nothing slowed down: 31 hooks in a row cut, a new failure told 52 s after the edit; with a slowed disk comparison 50 hooks and 79 s. It ends when the tests end. In three of the rounds the first or second hook made it. The checks in Cezar never showed it. Whether betas before 99 do the same is being measured.
 
 Decided: one query says that all births since the mark are plain passes, the mark is stored up to that number, and the writer checks only that no birth below it changed; no row is decoded, no stored format changes.
+
+## 686. Ten idle worktrees use more processor time than the stable
+
+Measured by @6524.34 with row 680, 2026-12-25: 0.98 s of processor time in one minute, the stable 0.56. Two causes, from one trace: each engine looks for the folder `test/__snapshots__` once for each test file, 6,000 opens of the same missing folder in one burst; and the daemon's own loop resolves the whole path of every worktree again on each round, 3,520 `readlink` calls in 12 s. Before row 680 nobody saw this, because an idle worktree was let go after ten minutes.
+
+## 687. A rollback can fail once on a process that is just ending
+
+Seen once by @6524.34, 2026-12-25, in the installer's own test: `install.sh --rollback` ended with "EACCES: permission denied, open '/proc/<pid>/environ'"; the next run passed. The script reads all processes, and one that is just ending refuses that for a moment. A comment in the code knows this case, so a path may miss the second try. Not looked into.
