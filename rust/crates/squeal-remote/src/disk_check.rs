@@ -71,7 +71,7 @@ pub fn probe_disk(
     env: &WorktreeEnv,
     target: &SshTarget,
     places: &RemotePlaces,
-    deadline_ms: u64,
+    limit: RunOptions<'_>,
 ) -> Result<DiskProbe, String> {
     let command = [
         places.node.as_str(),
@@ -81,7 +81,7 @@ pub fn probe_disk(
     ]
     .map(shell_quote)
     .join(" ");
-    let ran = ssh_run(env, target, &command, RunOptions::new(deadline_ms));
+    let ran = ssh_run(env, target, &command, limit);
     let what = format!("could not measure the disk of {}", target.destination);
     if ran.code != Some(0) {
         return Err(ssh_failure(&what, &ran));

@@ -131,7 +131,7 @@ fn ssh_looks_on_remote_path_and_compares_first_lines_even_on_nonzero_exit() {
 printf '\n   %s:%s    \r\nnext\n' "${LOCAL:-remote}" "$1" >&2; exit 7"#,
     );
     let p = places();
-    let mut look = ssh_look(&l.env, &l.target, &p, 5000);
+    let mut look = ssh_look(&l.env, &l.target, &p, RunOptions::new(5000));
     let req = needs(r#"{"web":[{"command":"tool","version":"v ' $HOME"},"no-such-tool"]}"#);
     let found = commands_there(&req, &mut look).unwrap();
     assert_eq!(found.missing, ["no-such-tool"]);
@@ -143,7 +143,7 @@ printf '\n   %s:%s    \r\nnext\n' "${LOCAL:-remote}" "$1" >&2; exit 7"#,
 fn transport_and_malformed_results_are_not_refusals() {
     let l = login("echo '[\"unexpected\"]'");
     let p = places();
-    let mut look = ssh_look(&l.env, &l.target, &p, 5000);
+    let mut look = ssh_look(&l.env, &l.target, &p, RunOptions::new(5000));
     let err = commands_there(&needs(r#"["tool"]"#), &mut look).unwrap_err();
     assert!(
         matches!(err,CommandError::Probe(s) if s.starts_with("could not look for tool on box: its Node printed"))
@@ -169,7 +169,7 @@ fn policy_needs(commands: &str) -> CommandNeeds {
 fn lone_surrogate_glob_keeps_global_checks_and_reload_routes() {
     let l = login("echo '[\"git\"]'");
     let p = places();
-    let mut look = ssh_look(&l.env, &l.target, &p, 5000);
+    let mut look = ssh_look(&l.env, &l.target, &p, RunOptions::new(5000));
     let required = policy_needs(r#"{"*":["git"],"\ud800":["node"]}"#);
     assert_eq!(required.names(), ["git", "node"]);
     assert_eq!(
@@ -227,7 +227,7 @@ fn split_stderr_surrogate_refuses_a_replacement_character_version() {
         &format!("printf '\u{fffd}{suffix}'"),
     );
     let p = places();
-    let mut look = ssh_look(&l.env, &l.target, &p, 5000);
+    let mut look = ssh_look(&l.env, &l.target, &p, RunOptions::new(5000));
     let req = policy_needs(r#"{"*":[{"command":"localstub","version":"--version"}]}"#);
     let Err(CommandError::Refusal(text)) = commands_there(&req, &mut look) else {
         panic!("split low surrogate must differ from U+FFFD");
@@ -252,7 +252,7 @@ fn split_tail_keeps_first_line_units_for_file_version_facts_and_route() {
     ));
     executable(l.root.path(), "tool", "echo v");
     let p = places();
-    let mut look = ssh_look(&l.env, &l.target, &p, 5000);
+    let mut look = ssh_look(&l.env, &l.target, &p, RunOptions::new(5000));
     let req = policy_needs(r#"{"test":[{"command":"tool","version":"-v"}]}"#);
     let connected = commands_there(&req, &mut look).unwrap();
     assert_eq!(

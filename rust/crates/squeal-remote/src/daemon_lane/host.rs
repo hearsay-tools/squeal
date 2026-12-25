@@ -53,11 +53,16 @@ pub(super) fn execs(
         .copied()
         .unwrap_or(RemoteRunner::Vitest);
     let lost = config.lane.when_lost;
+    let exit = share.exit_signal();
     ExecLanes::new(
         share,
         config.name.clone().map(Into::into),
         move || slot.as_ref().map_or(lost, |s| s.when_lost(lost)),
-        move |m| (o.open_exec)(&o.launch(m.ssh.clone(), m.places.clone(), runner)?),
+        move |m| {
+            let mut launch = o.launch(m.ssh.clone(), m.places.clone(), runner)?;
+            launch.exit = exit.clone();
+            (o.open_exec)(&launch)
+        },
         Arc::new(move |line| log(&line.to_string())),
     )
 }
@@ -77,6 +82,7 @@ impl Pool {
                     }
                     let mut launch = o.launch(machine.ssh, machine.places, spec.runner)?;
                     launch.before_force = spec.before_force.clone();
+                    launch.exit = share.exit_signal();
                     let mut opts = connect::RemoteHostOptions::new(
                         launch.clone(),
                         spec.options.clone(),

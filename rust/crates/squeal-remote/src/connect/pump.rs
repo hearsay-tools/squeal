@@ -100,8 +100,9 @@ impl Pump {
         let mut stderr = child.stderr.take().unwrap();
         nonblocking(&stderr)?;
         let mut buf = [0; 65536];
+        let mut exiting = None;
         loop {
-            if self.state.lost().is_some() {
+            if self.state.lost().is_some() || self.state.abandon(&mut exiting) {
                 return Ok(());
             }
             if self.closing || self.exit.draining() {

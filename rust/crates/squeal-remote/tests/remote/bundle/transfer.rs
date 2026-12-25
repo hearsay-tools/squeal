@@ -2,6 +2,7 @@ use super::{env, script};
 use squeal_remote::{
     bundle::*,
     provider::{RemotePlaces, SshTarget},
+    ssh::RunOptions,
     tar::*,
 };
 use std::{fs, os::unix::fs::symlink, path::Path};
@@ -73,7 +74,8 @@ exec sh -c "$cmd""#,
         cache: "remote 'cache'".into(),
         tree: None,
     };
-    let run = |p: &RemotePlaces| ensure_bundle(&env, &target, p, "1", &bundle, 30000);
+    let run =
+        |p: &RemotePlaces| ensure_bundle(&env, &target, p, "1", &bundle, RunOptions::new(30000));
     let first = run(&places).unwrap();
     assert!(first.copied);
     assert_eq!(first.check.bundle, "absent");

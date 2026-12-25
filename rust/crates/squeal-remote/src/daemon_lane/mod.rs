@@ -97,7 +97,7 @@ impl DaemonOptions {
             lease_retry: Duration::from_millis(crate::lease_wait::LEASE_RETRY_MS),
             deadlines: connect::Deadlines::default(),
             nice: 10,
-            probe: Arc::new(|l| probe_disk(&l.env, &l.target, &l.places, l.deadlines.ssh_ms)),
+            probe: Arc::new(|l| probe_disk(&l.env, &l.target, &l.places, l.limit())),
             start_host: Arc::new(connect::start_remote_host),
             open_exec: Arc::new(open_exec_tree),
         }

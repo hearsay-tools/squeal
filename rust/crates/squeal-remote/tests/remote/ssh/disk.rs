@@ -21,7 +21,7 @@ fn timed_writes_in_relative_and_absolute_caches_leave_no_file_and_keep_existing_
     let l = login("exec /bin/sh -c \"$7\"");
     let mut p = places();
     assert_eq!((DISK_WRITES, DISK_BLOCK, DISK_PROBE_MS), (20, 4096, 60_000));
-    let run = |p: &_| probe_disk(&l.env, &l.target, p, DISK_PROBE_MS).unwrap();
+    let run = |p: &_| probe_disk(&l.env, &l.target, p, RunOptions::new(DISK_PROBE_MS)).unwrap();
     let result = run(&p);
     assert_eq!(result.samples_ms.len(), DISK_WRITES);
     assert!(result.samples_ms.iter().all(|n| n.is_finite() && *n >= 0.));
@@ -41,7 +41,7 @@ fn timed_writes_in_relative_and_absolute_caches_leave_no_file_and_keep_existing_
     assert_eq!(fs::read_to_string(dir.join("kept")).unwrap(), "x");
     p.node = "/srv/none/node".into();
     assert!(
-        probe_disk(&l.env, &l.target, &p, 5000)
+        probe_disk(&l.env, &l.target, &p, RunOptions::new(5000))
             .unwrap_err()
             .starts_with("could not measure the disk of box:")
     );
@@ -59,7 +59,7 @@ fn reject_wrong_shape_count_type_negative_and_nonfinite() {
         };
         fs::write(l.root.path().join("answer"), &answer).unwrap();
         assert_eq!(
-            probe_disk(&l.env, &l.target, &p, 5000).unwrap_err(),
+            probe_disk(&l.env, &l.target, &p, RunOptions::new(5000)).unwrap_err(),
             format!(
                 "could not measure the disk of box: its Node printed {}",
                 squeal_json::quote(&answer)

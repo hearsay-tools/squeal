@@ -20,7 +20,7 @@ pub fn missing_there(
     target: &SshTarget,
     places: &RemotePlaces,
     commands: &[JsString],
-    deadline_ms: u64,
+    limit: RunOptions<'_>,
 ) -> Result<Vec<JsString>, String> {
     if commands.is_empty() {
         return Ok(vec![]);
@@ -37,7 +37,7 @@ pub fn missing_there(
         )
         .collect::<Vec<_>>()
         .join(" ");
-    let looked = ssh_run(env, target, &command, RunOptions::new(deadline_ms));
+    let looked = ssh_run(env, target, &command, limit);
     let what = format!(
         "could not look for {} on {}",
         commands
@@ -75,20 +75,20 @@ struct Look<'a> {
     env: &'a WorktreeEnv,
     target: &'a SshTarget,
     places: &'a RemotePlaces,
-    deadline_ms: u64,
+    limit: RunOptions<'a>,
 }
 
 pub fn ssh_look<'a>(
     env: &'a WorktreeEnv,
     target: &'a SshTarget,
     places: &'a RemotePlaces,
-    deadline_ms: u64,
+    limit: RunOptions<'a>,
 ) -> impl CommandLook + 'a {
     Look {
         env,
         target,
         places,
-        deadline_ms,
+        limit,
     }
 }
 
@@ -106,13 +106,7 @@ fn first_line(out: &str, err: &JsString) -> JsString {
 
 impl CommandLook for Look<'_> {
     fn missing(&mut self, commands: &[JsString]) -> Result<Vec<JsString>, String> {
-        missing_there(
-            self.env,
-            self.target,
-            self.places,
-            commands,
-            self.deadline_ms,
-        )
+        missing_there(self.env, self.target, self.places, commands, self.limit)
     }
     fn version_here(&mut self, command: &JsString, version: &JsString) -> Option<JsString> {
         let mut cmd = Command::new(command.to_string_lossy().as_ref());
@@ -129,12 +123,7 @@ impl CommandLook for Look<'_> {
             shell_quote(&command.to_string_lossy()),
             shell_quote(&version.to_string_lossy())
         );
-        let ran = ssh_run(
-            self.env,
-            self.target,
-            &remote,
-            RunOptions::new(self.deadline_ms),
-        );
+        let ran = ssh_run(self.env, self.target, &remote, self.limit);
         if matches!(ran.code, None | Some(255)) {
             let what = format!(
                 "could not run {command} {version} on {}",

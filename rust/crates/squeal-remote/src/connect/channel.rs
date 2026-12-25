@@ -10,7 +10,7 @@ use std::{
     process::ExitStatus,
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicI64, Ordering},
+        atomic::{AtomicBool, AtomicI64, Ordering},
         mpsc,
     },
     thread,
@@ -66,7 +66,12 @@ pub(super) struct State {
     on_loss: Mutex<Option<Logger>>,
     lost: OnceLock<Loss>,
     pub values: Mutex<Option<HostValues>>,
+    exit: Arc<AtomicBool>,
+    abandoned: AtomicBool,
 }
+/// How long the guest may take to end its calls when the daemon stops. The
+/// engine gives its hosts 5 s in all; a stop beside a run takes 2 to 3 s.
+const STOP_GRACE: Duration = Duration::from_millis(3500);
 
 pub(crate) struct Channel {
     next: AtomicI64,
@@ -153,6 +158,19 @@ impl State {
             .cloned()
             .unwrap_or_else(|| Error::lost("runner host stopped"))
     }
+    /// The daemon stops, and a guest that is slow or no longer reachable has
+    /// not answered. Its calls have limits of up to two minutes, and a lane
+    /// closes only after its runs, so end them here (032-664).
+    pub(super) fn abandon(&self, exiting: &mut Option<Instant>) -> bool {
+        if !self.exit.load(Ordering::Acquire)
+            || exiting.get_or_insert_with(Instant::now).elapsed() < STOP_GRACE
+        {
+            return false;
+        }
+        self.abandoned.store(true, Ordering::Release);
+        self.lose(Error::lost("no answer when the daemon stopped"));
+        true
+    }
     pub(super) fn event(&self, event: &Event) {
         if let Event::Values(v) = event {
             *self.values.lock().unwrap() = Some(v.clone())
@@ -173,6 +191,8 @@ impl Channel {
             on_loss: Mutex::default(),
             lost: OnceLock::new(),
             values: Mutex::default(),
+            exit: launch.exit.clone(),
+            abandoned: AtomicBool::default(),
         });
         let shared = state.clone();
         thread::Builder::new()
@@ -255,6 +275,10 @@ impl Channel {
             return Err(self.state.error());
         }
         self.state.stopped();
+        // This side is gone, and the guest ends its own with the connection.
+        if self.state.abandoned.load(Ordering::Acquire) {
+            return Ok(());
+        }
         answer.map(|_| ())
     }
     pub(super) fn retire(&mut self, before: Instant) -> Result<()> {

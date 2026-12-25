@@ -13,6 +13,8 @@ fn ended() -> Channel {
             on_loss: Mutex::default(),
             lost: OnceLock::new(),
             values: Mutex::default(),
+            exit: Arc::default(),
+            abandoned: AtomicBool::default(),
         }),
         deadlines: Deadlines::default(),
     }
