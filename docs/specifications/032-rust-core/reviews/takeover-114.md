@@ -1,0 +1,140 @@
+FAIL 27ffc9d2c032f8760bf10f273f40fe07e2b95db2
+
+# Review: results that are taken over (032-649, 655, 657, 663, 651)
+
+Range `2de515c3ef..27ffc9d2c0`, 25 commits, Rust only. One blocker, two should-fix, six notes.
+
+**Blocker:** a stored set that lost a row at its end or in its middle counts as whole. A failing test then disappears and its file shows as passed. Stable's own clean-up makes such sets. The build before the chain ran these files; stable 0.1.812 has the same fault.
+
+## Blocker 1 (proven): a cut set counts as whole
+
+`rust/crates/squeal-daemon/src/results/stored.rs:96`, `Stored::set`. A set counts when its first row is the file's row and it has more than one row. That proves only that nothing was cut from the front. Stable's clean-up keeps the newest result of the main worktree **per check**, not per set (`src/core/store/prune-rules.ts`, `UNPROTECTED`), so it can take any row out of a set. The file's row says `pass` even when a test of the file failed, so what is left reads as a pass.
+
+Steps, the same with Vitest and node:test:
+
+1. In the main worktree a file has state K1 (`one` passes, `two` fails), then K2 (`one`, `two`, both pass), then K3 (`one` only), then K1 again.
+2. Stable's clean-up runs 8 days later, retention 7 days. K1 is the present state and stays whole. Of K2 only `two` stays: it is the newest result of `two`.
+3. A second worktree at K3 runs `squeal run --all --force`. The set at K3 is now the second worktree's.
+4. The main worktree goes to K3 and the clean-up runs again. K1 keeps the file's row and `one`. It loses `two`.
+5. The main worktree goes back to K1. Nothing runs. Status: "Known failures: 0". A direct run: `two` fails.
+
+| build | rounds | files whose set was cut | shown as passed, a direct run fails | ran again |
+|---|---|---|---|---|
+| this commit | 7 | 14 | 14 | 0 |
+| before the chain, 2de515c3ef | 4 | 8 | 0 | 8 |
+| stable 0.1.812 | 3 | 6 | 6 | 0 |
+
+The clean-up is the code of stable (`src/core/store` is the same at the tag of 0.1.812 and here), with its clock set 8 days on. Everything else is the product. How often this happens to users is not measured.
+
+The same hole with one row removed by hand. Each cell is files, taken over / ran:
+
+| removed | own set, this commit | other worktree's pass, this commit | own set, stable |
+|---|---|---|---|
+| nothing | 2 / 0 | 6 / 0 | 2 / 0 |
+| the file's row | 0 / 2 | 0 / 6 | 2 / 0 |
+| first test | 2 / 0, wrong | 6 / 0, wrong | 2 / 0, wrong |
+| middle test (it fails in the own set) | 2 / 0, wrong: the failure is lost | 6 / 0, wrong | 2 / 0, wrong |
+| last test | 2 / 0, wrong | 6 / 0, wrong | 2 / 0, wrong |
+
+`a_cut_set_of_another_worktree_does_not_hide_its_failure` does not see this: it cuts from the front.
+
+**Fix, one worker:** write with each set a record of what it holds (a count or a digest of its rows), in a place that stable's clean-up leaves alone. Compare it on reading. No record or another content: the file runs. Cases for its tests: each row removed in turn, own and other; stable writes a set at a key that has a record already; a later run replaces the set at the same key.
+
+**To judge the repair:** `research/probes/stored-set/clean.py` (these five steps) and `cut.py` (the table above). The numbers of the last rounds come from these files as committed.
+
+## Should-fix
+
+1. **Proven, but only by hand.** `rust/crates/squeal-daemon/src/results/history.rs:224`. If the run of an own stored set is not on record, going back to that state stops the engine: "Squeal's engine stopped with an error: Query returned no rows". The worktree then gets no result at all. A daemon restart, a new state of the file and an edit of another file did not help (one round). The build before the chain is right in the same steps. I removed the row of the run by hand: stable's clean-up keeps every run that a result names, so I know no normal way there. `Stored::pass` already asks for the run; `Stored::read` for the own set should too, and then let the file run.
+2. **Proven, a wrong comment.** `stored.rs:12`: "TypeScript and the betas up to 81 have that row last". The build just before this chain has it last too. So no set of a beta before this one counts after an upgrade. That is safe, the files run once more, but the comment and `NOTES.md` should say so.
+
+## Notes
+
+Differences from a direct run that are not faults of this chain, or follow a ruling:
+
+1. **A pass heals another worktree's failure (001-170, spec 001 D6).** A test that depends on something outside the key fails in one worktree and passes in the other. When the failing worktree leaves the state and comes back, it takes the pass. Fixed order, 4 rounds: this commit 8 wrong files, stable 16, before the chain 0. Both runs ending at the same moment: this commit 6 wrong files in 12 rounds, the other two builds 0 in 10 rounds each.
+2. **Another install with the same lockfile and version.** Package bytes are not in the key, so a pass from the other install is taken over. This commit 54 wrong in 10 rounds; stable 24 in 4, at the same places; before the chain 12 in 4, and only after an install was changed in place. Known limit of stable, now also in the beta between worktrees.
+3. **A declared input that git ignores is missed when nothing else changes. Older than the chain; row 717.** Steps: `"inputs": ["local/**"]` in `squeal.config.json`, `local/` in `.gitignore`, and a test that reads `local/x.txt` through a child process. Change only `local/x.txt` so that the test fails. This commit and stable 0.1.812 show the same, one round each:
+
+   | only change | Vitest | Jest | node:test | pytest |
+   |---|---|---|---|---|
+   | content of an ignored file that was there at the start | right | right | wrong pass | wrong pass |
+   | a new file in the ignored folder | wrong pass | wrong pass | wrong pass | wrong pass |
+
+   `squeal run --all` runs nothing and keeps the wrong pass ("11 already current, 0 run now"); with `--force` all four are right. A later edit of a source does not help. After a daemon restart node:test is still wrong; pytest is right on this commit and wrong on stable. If a declared input that git does not ignore changes at the same moment, all four are right, so the fault is not simply that the file is missing from the key. Cause not traced. The build before the chain: only the first line, only Vitest and node:test, the same result.
+4. A node:test file that reads JSON with `readFileSync` does not run when the JSON changes: the known limit for files a test only opens. The same in all three builds.
+5. If the other worktree and its runs are gone from the store while a state still points to them, that state stays "stale" and nothing runs it again. Status says so. Seen in 1 of 16 rounds, after I had removed the runs by hand. The build before the chain also left files stale after a clean-up.
+6. The remote test `a_result_of_another_environment_is_not_taken_over` needs two different Node versions in its two variables, else it fails.
+
+## The three required runs
+
+Vitest and node:test in one project, two worktrees and more of one clone, every result of a worktree compared with direct runs.
+
+**1. Random steps: 226 on this commit, 0 wrong.** Own script: edit, undo, stash, commit, merge, switch, copy, new worktree, deleted test, change of data, daemon restart, both worktrees at once.
+
+| Node | steps | comparisons | files with a new state | own result taken (failures) | other's taken (failures) | wrong |
+|---|---|---|---|---|---|---|
+| 26.13 | 176 | 7,481 | 341 | 78 (22) | 135 (0) | 0 |
+| 22.19 | 50 | 1,832 | 85 | 13 (1) | 50 (0) | 0 |
+
+Failures and fixes in the hook text: 0 missing, 0 twice, 0 wrong. All hooks of a session came from one living process. Controls: before the chain 25 steps, 0 wrong; stable 25 steps, 0 wrong. A further 37 steps had the file of note 4: every difference was that file, and 12 of these steps gave the same 2 differences in all three builds.
+
+**2. Another worktree's failure runs here first.** Local, 10 rounds: first start 40 of 40 files ran, after a switch 24 of 24, after an edit 16 of 16; 620 comparisons, 0 wrong. With a remote runner, 5 rounds: 10 of 10, 6 of 6 and 4 of 4; 858 comparisons, 0 wrong; the results carried the remote environment's key.
+
+`peer_results` changed to accept failures: 6 tests go red.
+- `crossings::a_checkout_of_a_state_that_another_worktree_passed_runs_only_its_failure`
+- `crossings::a_result_saved_without_a_listing_is_right_in_the_other_worktree`
+- `taken_over::a_cut_set_of_another_worktree_does_not_hide_its_failure`
+- `taken_over::a_failure_of_another_worktree_runs_here_before_it_is_news`
+- `warm::changed_key_runs_only_the_edited_file_before_and_after_join`
+- `warm::unchanged_sibling_inherits_a_pass_and_runs_a_failure`
+
+Without the change these are green. Two others were red once in that control run and green alone afterwards: the test of note 6 with two Node versions, and `stalled_initial_and_obsolete_update_keep_observation_order` (2 of 2 alone, cause not looked for).
+
+**3. A set that is not whole: FAIL,** blocker 1.
+
+## Forced cases
+
+| case | rounds | wrong | remarks |
+|---|---|---|---|
+| two worktrees end a run for one key at the same moment, one passes, one fails | 12 | 6 | note 1; 0 in 10 rounds each before the chain and on stable |
+| the other worktree is removed while its result is taken over | 16 | 0 wrong passes | note 5 |
+| a run ends in the other worktree while this one looks up | 24 | 0 | 1,128 comparisons; 16 failures ran here |
+| daemon restart between switch and take-over, half of them killed | 20 | 0 | 800 comparisons |
+| another install | 10 | 54 | note 2 |
+| declared input differs | 12 | 18 | note 3; every one is node:test with a git-ignored input |
+| beta.115's commit, this commit, stable, this commit, beta.115's commit on one store | 10 | 0 | 352 states, 5,976 comparisons; every failure and fix told once; store integrity "ok" |
+
+## Builds
+
+Built from the commits on my own sandbox, 8 vCPU. sha256 of `/proc/<pid>/exe` read at the start and end of each run, the same both times.
+
+| build | sha256 |
+|---|---|
+| 27ffc9d2c0 | `1ba20125592ef0ef9a212fbd13edba93b6cd08bc8273f4b7d709bfd72d70739f` |
+| 2de515c3ef | `b1063eee3ea8f40eb4997402d3f9c59840d148377c5f3d9a789547761cfc522a` |
+| 4604581812 (beta.115) | `61ef382314c8b6d10e864adcb9eafda783cd5fdf9dd6ed97e229f7f4fc4a681e` |
+| stable 0.1.812 | its script `squeal.mjs`, `a5922d525ecf968e...` |
+
+To run beside each other this commit was stamped beta.120 and 2de515c3ef beta.119. Only the version differs.
+
+The daemon's `registration::` tests on this commit, Node 26: 87 of 89, and the other two green alone (above). `cargo fmt --check`: clean. `cargo clippy` of the engine, daemon and remote crates, all targets and features, warnings denied: clean.
+
+CI: no run exists for this commit.
+
+## What fits
+
+- Another worktree's failure never counted here before the file had run: 0 in every run.
+- Own failures come back with their text and are told once.
+- The way back to stable works on the same store, and forward again.
+- A set without the file's row, and another worktree's pass without its run on record, never counted.
+
+## Not tested
+
+- macOS, containers, Jest (beside note 3), and pytest (beside note 3; it takes nothing over here by design).
+- A separate remote machine: the runner was a second user on the same machine over a real ssh connection.
+- The released beta.115 package: I built its commit.
+- A store that a stable had used for weeks, and a real clean-up after 8 real days.
+- The size cap of stable's clean-up as the cause of a cut.
+- `onStart` in its default, lookup only: all runs used lookup and then the missing ones.
+- The forced cases on Node 22.19, and a real agent session.
+- The author's speed numbers, the benchmark, and any full suite. `pnpm` lint, typecheck and build: the range changes no TypeScript.
