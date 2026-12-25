@@ -6295,3 +6295,9 @@ Done when: a trace names what each look costs; the command's own processor time 
 Read in `plan.rs` by @6524.35 (2026-12-25), not measured. With the default lookup-only, an install in the linked folder while Squeal is not running changes the keys, so the old results are not current. But no path of the worktree changed, so the start runs nothing until an edit or a command asks. An ordinary install is noticed by its lockfile. It was so before row 559 too.
 
 Done when: after a start the tests that such an install concerns run as after an ordinary install, or the notes keep the limit.
+
+## 644. The clone daemon's CI step reaches its time limit
+
+The parity step "Clone daemon (dev-first)" of beta.79 (run 51722394221) was cut at its limit of 20 minutes, with 478 tests passed and none failed. Beta.78 needed 1,191 and 1,195 s, betas 74 to 77 between 943 and 1,170 s. Test by test beta.79 is as fast as beta.78 (476 tests in both, median ratio 1.02), so the list has grown to the limit and no code got slower. The tests run one at a time. The job is now two for each Node pair: `service::` and all the rest, exact complements by the same filter. The cut job was started again.
+
+Done when: the two parts together run the same tests as before, each in at most 12 minutes.
