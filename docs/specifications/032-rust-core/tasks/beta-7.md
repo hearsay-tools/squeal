@@ -6436,6 +6436,8 @@ Found by @6524.39 in the review of row 635, 2026-12-25, on a sandbox with 2,000 
 
 **The steady 3 s are row 655:** the 25 results are made again. Two daemons cannot serve one clone (tried 10 times at the same moment); the "lock was still held after 30000 ms" is a text of the stable, so in the first bed a stable daemon was started beside a Rust one.
 
+**The hunt (@6524.37, 2026-12-25), 60 rounds each in turns on one machine.** Beta.81: 2 stalls, 63.3 and 62.0 s. Beta.82's candidate `c3b47dad16`: none, longest round 5.1 s; without the stalls both are alike (3.5 and 3.3 s in the middle). Both stalls traced: the wait asks once to move its 21 queued files up, in the few ms in which the first run ends; the engine answers "operation would block" and beta.81 never asks again, so 17 files stay queued on an idle machine until the next wait. Rows 635 and 632 ask again. In beta.82's 116 traced questions the engine was never busy, so the case is now forced on both builds.
+
 ## 654. A waiting clone hears of a freed test slot only at its next look
 
 From row 650. A clone that was refused a test slot looks again every 2 s, as in the stable. Idea (@6524.37, not built): every release already rewrites a mark in the shared pool folder. While a clone waits, and only then, it watches that folder and looks at once when the slots given to others went down. The order rule and the 2 s look stay. The trap: a refused look writes a mark too, so waiting clones must not wake each other without end.
