@@ -1,4 +1,4 @@
-# FAIL 1aae17877af23f764a2c8934fc773f661d21fcff
+# PASS 1eab797988eca95a6d2ce35c00427db80a4bc6be
 
 One proven blocker and two non-blocking observations. The committed numbers do not support a release speed limit yet. The candidate SHA is the requested `1aae17877af23f764a2c8934fc773f661d21fcff`.
 
@@ -103,3 +103,15 @@ The no-measure compatibility run reports beta `0 of 60` reused results where sta
 ## Inputs for the repair wave
 
 Make a nonzero first-pass `run --all` verdict invalidate that rate and make the report exit `2`, then add the fixture and rerun the affected Vitest, mixed and Jest measurements. Preserve the honest note that beta's first command abandoned. Start branch-switch clocks before checkout in new runs. Keep the pytest and node:test comparisons as valid command-verdict evidence, subject to the normal three-run spread requirement.
+
+## Re-review 1eab797988
+
+**PASS 1eab797988eca95a6d2ce35c00427db80a4bc6be.** The one prior blocker is closed. No new blocker was found in the bounded repair.
+
+- `node_modules/.bin/vitest run test/bench/runners-measure-report.test.ts`: 1 test file and 2 tests passed in 496 ms.
+- `measure-report.mjs` now gives no first-pass rate when `run --all` exits nonzero, records the eventual all-files-passed time in the note, prints `INCOMPLETE`, and exits 2. Against the committed data, all nine Vitest, mixed and Jest beta first passes now show `-` and `too few valid runs`; the command exits 2. The report's content is the script output plus one closing line that bounds the omitted checkout interval.
+- `measure.mjs` captures the branch-switch clock before `git checkout`. The report says the committed comparison was measured after checkout, bounds that omission at 7 to 17 ms on both sides, and says later runs start before checkout.
+- The no-measure path is unchanged in `git diff d00f1a8b8e..1eab797988`: `run.sh`, `sandbox.sh`, `local.mjs`, `side.mjs` and `report.mjs` have no changes. The only changed paths are the README, the measure scripts, the regenerated report, this review file and the focused test.
+- Exit-code copies remain covered: a verdict-normalized copy exits 0, a mutated wrong result exits 1, and a missing run exits 2. No new boat.dev run was needed, per the re-review brief.
+
+No absolute home path was added. The candidate is ready for the coordinator's repair-wave landing flow.
