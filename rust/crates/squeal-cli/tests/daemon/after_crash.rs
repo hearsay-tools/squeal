@@ -372,3 +372,37 @@ fn a_linked_private_folder_still_refuses_a_start() {
         assert_eq!(outside.metadata().unwrap().mode() & 0o7777, bits);
     }
 }
+
+/// A start that fails is told once, in the first message of a session, with
+/// its reason. A tool call stays quiet.
+#[test]
+fn a_session_start_says_that_the_daemon_could_not_start() {
+    let repo = Repo::new();
+    seed(&repo.root, &repo.runtime);
+    let owners = repo.left();
+    fs::remove_dir(&owners).unwrap();
+    let outside = repo.runtime.join("outside");
+    fs::create_dir(&outside).unwrap();
+    symlink(&outside, &owners).unwrap();
+    let why = format!("not our private folder: {}", owners.display());
+    for harness in ["claude-code", "codex"] {
+        let told = repo.hook(harness, "session-start", "SessionStart");
+        let told = squeal_json::parse(&told).unwrap();
+        assert_eq!(
+            told["hookSpecificOutput"]["additionalContext"].as_str(),
+            Some(&*format!(
+                "SQUEAL · not running: its daemon could not start ({why}), so nothing runs your tests in the background; `squeal start` tries again and shows the error"
+            ))
+        );
+        let tool = repo.hook_output(harness, harness, "post-tool-use", "PostToolUse", &[]);
+        assert!(tool.status.success() && tool.stdout.is_empty(), "{tool:?}");
+    }
+    let start = repo.masked("022", &["start"]);
+    let said = String::from_utf8(start.stderr).unwrap();
+    assert!(said.contains(&why), "{said}");
+    assert!(repo.log().contains(&why));
+    // The next start that works says nothing about it.
+    fs::remove_file(&owners).unwrap();
+    let told = repo.hook("claude-code", "session-start", "SessionStart");
+    assert!(told.contains("SQUEAL · registered"), "{told}");
+}
