@@ -332,9 +332,10 @@ impl WorktreeEngine {
             && (self.flights.iter())
                 .filter(|f| !f.active())
                 .all(|f| f.others.values().all(|o| o.key.is_some()))
-            && self.inventory.files(&self.ledger).all(|(id, f)| {
-                self.scan.incomplete.get(&f).map(String::as_str) == self.inventory.incomplete(id)
-            })
+            && self
+                .inventory
+                .files(&self.ledger)
+                .all(|(id, f)| self.scan.incomplete.get(&f) == self.inventory.gap(id))
             && matches!(
                 (self.keying).stands(index, &self.ledger, &self.listing, &observation),
                 Ok(true)
@@ -356,7 +357,7 @@ impl WorktreeEngine {
                 })
             })
             || self.inventory.files(&self.ledger).any(|(id, f)| {
-                self.scan.incomplete.get(&f).map(String::as_str) != self.inventory.incomplete(id)
+                self.scan.incomplete.get(&f) != self.inventory.gap(id)
                     || index
                         .get(&self.ledger, &f)
                         .is_none_or(|k| k.key != self.inventory.key(&self.ledger, &f))

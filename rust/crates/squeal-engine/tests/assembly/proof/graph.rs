@@ -3,7 +3,7 @@ use crate::python_kit::inventory_paths;
 use squeal_engine::assembly::kit::{Change, Distance};
 
 #[test]
-fn dynamic_import_only_marks_its_own_closure_incomplete() {
+fn dynamic_import_only_notes_its_own_closure() {
     let t = Scratch::new("dynamic");
     python(&t);
     t.write("squeal.config.json",r#"{"pytest":[{"name":"py","include":["test_*.py"],"batchSize":1}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
@@ -14,29 +14,14 @@ fn dynamic_import_only_marks_its_own_closure_incomplete() {
     until(|| {
         pump(&mut e, 0);
         assert!(e.control().problem.is_none(), "{:?}", e.status());
-        e.status()
-            .files
-            .iter()
-            .any(|f| f.file.path == "test_sample.py" && f.current)
+        e.status().files.iter().all(|f| f.current)
     });
-    let status = e.status();
-    let dynamic = status
-        .files
-        .iter()
-        .find(|f| f.file.path == "test_dynamic.py")
-        .unwrap();
-    assert!(!dynamic.current);
     for row in e.status_view().file_details() {
-        if row.file.path == "test_dynamic.py" {
-            assert_eq!(
-                row.incomplete,
-                Some("test_dynamic.py:4: dynamic import_module")
-            );
-            assert!(!row.keyed);
-        } else {
-            assert_eq!(row.incomplete, None);
-            assert!(row.keyed && row.file.current);
-        }
+        let note = "test_dynamic.py:4: dynamic import_module";
+        let dynamic = row.file.path == "test_dynamic.py";
+        assert_eq!(row.learned, dynamic.then_some(note));
+        assert_eq!(row.incomplete, None);
+        assert!(row.keyed && row.file.current);
     }
     e.shutdown().unwrap();
 }
@@ -70,7 +55,7 @@ fn graph_includes_later_slot_plugin_and_import_candidates() {
 }
 
 #[test]
-fn syntax_error_only_marks_readers_and_keeps_sibling_edges() {
+fn syntax_error_only_notes_readers_and_keeps_sibling_edges() {
     let t = Scratch::new("syntax");
     python(&t);
     t.write(
@@ -87,74 +72,117 @@ fn syntax_error_only_marks_readers_and_keeps_sibling_edges() {
     }
     assert_eq!(e.status().files.len(), 2);
     for row in e.status_view().file_details() {
-        if row.file.path == "test_loads.py" {
-            assert_eq!(row.incomplete, Some("leaf.py:2: does not parse"));
-            assert!(!row.keyed);
-        } else {
-            assert_eq!(row.incomplete, None);
-            assert!(row.keyed);
-        }
+        let loads = row.file.path == "test_loads.py";
+        assert_eq!(row.learned, loads.then_some("leaf.py:2: does not parse"));
+        assert_eq!(row.incomplete, None);
+        assert!(row.keyed);
     }
     e.shutdown().unwrap();
 }
 
-fn assert_incomplete(e: &WorktreeEngine, reason: &str) {
+/// The source does not name every import. That is a note, and bars nothing.
+pub(super) fn assert_note(e: &WorktreeEngine, note: Option<&str>) {
     let view = e.status_view();
     let row = view.file_details().next().unwrap();
-    assert_eq!(row.incomplete, Some(reason));
-    assert!(!row.keyed && !row.file.current);
+    assert_eq!((row.learned, row.incomplete), (note, None));
 }
 
-fn assert_pass(e: &mut WorktreeEngine) {
+/// The next result is stored, and is of the files as they are now.
+pub(super) fn assert_stored(e: &mut WorktreeEngine, outcome: Outcome) -> ResultBatch {
     let batch = result(e, 0);
+    assert_eq!(batch.end, End::Completed, "{batch:?}");
     assert_eq!(batch.files[0].decision, Decision::Accepted, "{batch:?}");
-    assert_eq!(batch.files[0].states[0].outcome, Outcome::Pass);
-    let view = e.status_view();
-    let row = view.file_details().next().unwrap();
-    assert_eq!(row.incomplete, None);
-    assert!(row.keyed && row.file.current);
+    let mut states = batch.files[0].states.iter();
+    let failed = states.any(|s| s.outcome == Outcome::Fail);
+    assert_eq!(failed, outcome == Outcome::Fail, "{batch:?}");
+    let row = &e.status().files[0];
+    assert!(row.current && row.key == batch.files[0].key, "{row:?}");
+    batch
+}
+
+const LOADS: &str = "from leaf import value\ndef test_loads(): assert value == 1\n";
+
+fn loads(name: &str) -> Scratch {
+    let t = Scratch::new(name);
+    python(&t);
+    t.write("squeal.config.json",r#"{"pytest":[{"name":"py","include":["test_loads.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    t.write("test_loads.py", LOADS);
+    t.write("leaf.py", "from far import value\n");
+    t.write("far.py", "value = 1\n");
+    t
 }
 
 #[test]
 fn k3_syntax_break_runs_and_recovers() {
-    let t = Scratch::new("k3");
-    python(&t);
-    t.write("squeal.config.json",r#"{"pytest":[{"name":"py","include":["test_loads.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
-    t.write(
-        "test_loads.py",
-        "from leaf import value\ndef test_loads(): assert value == 1\n",
-    );
-    t.write("leaf.py", "value = 1\n");
+    let files = [
+        ("test_loads.py", LOADS),
+        ("leaf.py", "from far import value\n"),
+        ("far.py", "value = 1\n"),
+    ];
+    let t = loads("k3");
     let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
     e.enable_kit();
-    assert_pass(&mut e);
-    t.write("leaf.py", "value = (\n");
+    assert_stored(&mut e, Outcome::Pass);
+    for (path, good) in files {
+        t.write(path, &format!("{good}broken = (\n"));
+        e.reconcile();
+        let walk = inventory_paths(&mut e, "test_loads.py").file;
+        assert!(walk.iter().any(|p| p == path), "{path}: {walk:?}");
+        let line = good.lines().count() + 1;
+        let note = format!("{path}:{line}: does not parse");
+        assert_note(&e, Some(&note));
+        let broken = assert_stored(&mut e, Outcome::Fail);
+        let run = e.take_kit_run().unwrap();
+        let file = run.file(&broken.files[0].file).unwrap();
+        assert!(file.completed && file.file_error && file.results.is_empty());
+        let stack = run.raw.as_ref().unwrap()["fileErrors"][0]["errors"][0]["stack"]
+            .as_str()
+            .unwrap();
+        assert!(
+            stack.contains("SyntaxError") && stack.contains(path),
+            "{stack}"
+        );
+        t.write(path, &format!("{good}# repaired\n"));
+        e.reconcile();
+        assert_stored(&mut e, Outcome::Pass);
+        assert_note(&e, None);
+    }
+    e.shutdown().unwrap();
+}
+
+/// Pytest ends before it takes any test file, so there is no result to keep.
+/// The stable has none here either (0.1.812).
+#[test]
+fn a_conftest_that_does_not_parse_leaves_no_result_and_recovers() {
+    let t = loads("broken-conftest");
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    let pass = assert_stored(&mut e, Outcome::Pass);
+    t.write("conftest.py", "value = (\n");
     e.reconcile();
-    assert!(
-        inventory_paths(&mut e, "test_loads.py")
-            .file
-            .iter()
-            .any(|p| p == "leaf.py")
-    );
-    assert_incomplete(&e, "leaf.py:1: does not parse");
     let broken = result(&mut e, 0);
-    assert_eq!(broken.end, End::Completed, "{broken:?}");
-    assert_eq!(broken.files[0].decision, Decision::Stale);
-    assert!(broken.files[0].states.is_empty());
-    assert_incomplete(&e, "leaf.py:1: does not parse");
-    let run = e.take_kit_run().unwrap();
-    let file = run.file(&broken.files[0].file).unwrap();
-    assert!(file.completed && file.file_error && file.results.is_empty());
-    let stack = run.raw.as_ref().unwrap()["fileErrors"][0]["errors"][0]["stack"]
-        .as_str()
-        .unwrap();
-    assert!(
-        stack.contains("SyntaxError") && stack.contains("leaf.py"),
-        "{stack}"
-    );
-    t.write("leaf.py", "value = 1  # repaired\n");
+    assert_eq!(broken.end, End::Crashed, "{broken:?}");
+    assert_ne!(broken.files[0].key, pass.files[0].key);
+    assert_eq!(broken.files[0].decision, Decision::Unknown);
+    let mut states = broken.files[0].states.iter();
+    assert!(states.all(|s| s.outcome == Outcome::Unknown), "{broken:?}");
+    assert!(format!("{:?}", broken.failure).contains("SyntaxError"));
+    assert!(!e.status().files[0].current);
+    t.write("conftest.py", "value = 1\n");
     e.reconcile();
-    assert_pass(&mut e);
+    assert_stored(&mut e, Outcome::Pass);
+    e.shutdown().unwrap();
+}
+
+#[test]
+fn a_syntax_error_from_before_the_first_start_fails_at_once() {
+    let t = loads("born-broken");
+    t.write("far.py", "value = (\n");
+    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
+    assert_stored(&mut e, Outcome::Fail);
+    assert_note(&e, Some("far.py:1: does not parse"));
+    t.write("far.py", "value = 1\n");
+    e.reconcile();
+    assert_stored(&mut e, Outcome::Pass);
     e.shutdown().unwrap();
 }
 
@@ -180,77 +208,8 @@ fn k9_missing_candidate_recovers_on_creation() {
     assert_eq!(missing.files[0].states[0].outcome, Outcome::Fail);
     t.write("later.py", "value = 1\n");
     e.reconcile();
-    assert_pass(&mut e);
-    e.shutdown().unwrap();
-}
-
-#[test]
-fn k4_and_k10_dynamic_import_survives_restart_without_certifying_the_graph() {
-    dynamic("test_sample.py");
-}
-
-#[test]
-fn k5_dynamic_import_in_plugin_and_conftest() {
-    dynamic("setup_hook.py");
-    dynamic("conftest.py");
-}
-
-fn dynamic(source: &str) {
-    let t = Scratch::new("computed");
-    python(&t);
-    t.write("hidden.py", "value = 1\n");
-    let args: &[&str] = if source == "setup_hook.py" {
-        &["-p", "setup_hook"]
-    } else {
-        &[]
-    };
-    if source == "test_sample.py" {
-        t.write(source, "import importlib\ndef test_sample():\n    name = 'hidden'\n    assert importlib.import_module(name).value == 1\n");
-    } else {
-        let project =
-            object! {"name"=>"py", "include"=>array!["test_sample.py"], "args"=>args.to_vec()};
-        let config = object! {"pytest"=>array![project], "baseline"=>object!{"onStart"=>"lookup-then-run-missing"}};
-        t.write("squeal.config.json", &squeal_json::to_string(&config));
-        t.write(source, "import builtins\nimport importlib\nname = 'hidden'\nbuiltins.answer = importlib.import_module(name).value\n");
-        t.write("test_sample.py", "def test_sample(): assert answer == 1\n");
-    }
-    let reason = format!("{source}:4: dynamic import_module");
-    let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
-    e.enable_kit();
-    let walk = inventory_paths(&mut e, "test_sample.py");
-    assert!(
-        !walk
-            .file
-            .iter()
-            .chain(&walk.project)
-            .any(|p| p == "hidden.py")
-    );
-    assert_incomplete(&e, &reason);
-    let observed = python_kit::learned(&mut e, false);
-    assert_incomplete(&e, &reason);
-    python_kit::assert_raw(&mut e, source, "pass");
-    let key = e.status().files[0].key.clone();
-    e.shutdown().unwrap();
-    let mut e = python_kit::restart(&t, observed);
-    let walk = inventory_paths(&mut e, "test_sample.py");
-    let paths = if source == "setup_hook.py" {
-        walk.project
-    } else {
-        walk.file
-    };
-    assert!(
-        paths.iter().any(|p| p == "hidden.py"),
-        "{source}: {paths:?}"
-    );
-    assert_incomplete(&e, &reason);
-    assert_eq!(key, e.status().files[0].key);
-    t.write("hidden.py", "value = 2\n");
-    e.reconcile();
-    let batch = result(&mut e, 0);
-    assert_ne!(batch.files[0].key, key);
-    assert_eq!(batch.files[0].decision, Decision::Stale);
-    assert_incomplete(&e, &reason);
-    python_kit::assert_raw(&mut e, source, "fail");
+    assert_stored(&mut e, Outcome::Pass);
+    assert_note(&e, None);
     e.shutdown().unwrap();
 }
 

@@ -229,8 +229,11 @@ pub struct FileDetailView<'a> {
     pub runtime: &'a str,
     pub view: Option<&'a str>,
     pub unmade: usize,
-    /// A native closure that could not resolve every dependency, with source lines.
+    /// Why the file can keep no result: nothing answers for some of its inputs.
     pub incomplete: Option<&'a str>,
+    /// The source does not name every import, with source lines. What the runs
+    /// import is in the key, so this is a note and no reason to lack a result.
+    pub learned: Option<&'a str>,
 }
 
 impl<'a> StatusView<'a> {
@@ -316,6 +319,10 @@ impl<'a> StatusView<'a> {
                 view: key.view.as_deref(),
                 unmade: key.unmade.len(),
                 incomplete: e.inventory.incomplete(id),
+                learned: match e.inventory.gap(id) {
+                    Some(host::Gap::Learned(reason)) => Some(reason),
+                    _ => None,
+                },
             }
         })
     }

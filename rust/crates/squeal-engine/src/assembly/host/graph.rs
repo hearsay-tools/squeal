@@ -15,7 +15,7 @@ use std::{ffi::OsStr, fs, io::Read};
 pub(super) struct Graph {
     files: Vec<String>,
     paths: Vec<Vec<String>>,
-    incomplete: HashMap<TestFileRef, String>,
+    incomplete: HashMap<TestFileRef, Gap>,
     pub plugins: Vec<String>,
     pub image: Value,
 }
@@ -126,7 +126,8 @@ pub(super) fn build(
                 .iter()
                 .map(python::string)
                 .collect::<io::Result<Vec<_>>>()?;
-            incomplete.insert(TestFileRef::new(&p.name, file), reasons.join("; "));
+            let gap = Gap::Learned(reasons.join("; "));
+            incomplete.insert(TestFileRef::new(&p.name, file), gap);
         }
         if !paths.contains(file) {
             return Err(invalid());

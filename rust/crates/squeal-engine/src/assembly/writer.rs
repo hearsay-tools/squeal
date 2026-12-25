@@ -92,7 +92,7 @@ impl WorktreeEngine {
         for (id, _, key) in self.inventory.rows() {
             if key.globs
                 || !key.unmade.is_empty()
-                || self.inventory.incomplete(id).is_some()
+                || self.inventory.gap(id).is_some()
                 || key
                     .imports
                     .as_ref()
