@@ -155,6 +155,16 @@ impl Pair {
         &self,
         hook: &Hook,
         held: &[usize],
+        during: impl FnMut(usize),
+    ) -> (Result<Reply, Refusal>, Duration) {
+        self.run_in(BUDGET, hook, held, during)
+    }
+
+    fn run_in(
+        &self,
+        budget: Duration,
+        hook: &Hook,
+        held: &[usize],
         mut during: impl FnMut(usize),
     ) -> (Result<Reply, Refusal>, Duration) {
         for n in held {
@@ -169,7 +179,7 @@ impl Pair {
         let result = thread::scope(|scope| {
             let began = Instant::now();
             let start = scope.spawn(move || {
-                let reply = self.f.service.dispatch(request, began + BUDGET);
+                let reply = self.f.service.dispatch(request, began + budget);
                 (reply.map(|v| Reply::decode(&v).unwrap()), began.elapsed())
             });
             for n in held {

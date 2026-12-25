@@ -18,7 +18,9 @@ impl Pair {
         let before = self.calls();
         let held: Vec<_> = held.iter().map(|n| before + n).collect();
         let (mut during, mut ran) = (during, 0);
-        let (reply, took) = self.run(&after_a_tool(false), &held, |n| {
+        // What the peer does in a held call is not the time of a comparison.
+        let budget = Duration::from_secs(8);
+        let (reply, took) = self.run_in(budget, &after_a_tool(false), &held, |n| {
             ran += 1;
             during(n - before)
         });
