@@ -215,6 +215,17 @@ Use the same instant for eligibility and `waitedMs`, after checking the local st
 - **Known Vitest minimum (032-376, decision 19219).** Keep [026-33](../026-tiered-and-cloud-execution/tasks/wave-13.md). If a leased multi-file tier needs two workers but the execution host or project can never grant more than one, take one permit and submit the batch intact. Vitest can still run two processes. If two permits can fit but only one is free, wait for two. Neither a background budget nor a fair share is a permanent cap. This does not change foreground exceptions, explicit group limits or the lazy first return without a local width table.
 - **Personal capacity settings (032-403, decision 25924).** Honor valid regular personal settings files that 0.1.812 accepts, including files over 1 MiB and values nested more than 1,000 levels deep. Do not lose a host limit, repository limit or background share because another field is large or deep. Honor equivalent numeric spellings. If Rust cannot safely process the file, or it is a pipe or device, explain the problem and refuse affected work rather than guessing a limit. Keep stable's handling of missing files, ordinary read errors and malformed data. This concerns the user's `config.json`, not project policy or Git config. See [the reader comparison](research/beta-5-r6-capacity-inputs.md).
 
+### D17. Runner contract and declared facts (2026-12-25)
+
+Approved by the human, 2026-12-25 (task `c15c0ec0`, decision 528). The full text is [research/runner-contract.md](research/runner-contract.md); this section holds what binds.
+
+- **Runner and place are separate.** What is known about a runner or a place before anything runs, and never changes, is a declared fact in one of two tables. What the engine does with a host stays a method of that host. A case with its own reason stays a named function.
+- **`Kind` stays closed, with four runners.** No plugin system, registry or trait objects. The wire's `HostRunner` does not change (D3). Each table names every runner, without a default arm. Facts are never stored, sent or part of a key.
+- **The six contract rules** hold for every runner and place, with a test for each (rows 032-721, 032-722). How hosts cancel, prove an install and recover stays different on purpose.
+- **Migration in six slices**, S1 to S6. Each keeps behaviour, is reviewed and can be reverted alone. S1 starts after the hook checkpoint beta. A slice that changes a verdict, key, provenance or message stops.
+- **Speed.** Timing still gates no release. The human decides on limits for node:test, pytest and Jest after row 032-723 has measured them.
+- **Coverage of node:test and Jest** (row 032-726) must work as in stable before a stable Rust release. It is not started now.
+
 ## Testing
 
 - Wave 0: the contract files regenerate identically (`test/contracts/**/*.test.ts`), and a deliberate edit of one key input fails the Vitest drift test; the `Rust` job runs green on all three runners on the scaffold; a push touching only `rust/` starts no TypeScript run; with `SQUEAL_BIN` pointing at the TypeScript bundle, the parity harness passes against itself.

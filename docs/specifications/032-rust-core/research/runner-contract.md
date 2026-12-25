@@ -1,6 +1,6 @@
-# Execution contract and runner facts (draft)
+# Execution contract and runner facts
 
-Status: **draft for the human, 2026-12-25** (written by `1d14fa2f`, owned since the same day by coordinator `c15c0ec0`, which corrected contract rules 3 and 6 and one fact's name). An independent reader checked every rule and cell: [runner-contract-challenge.md](runner-contract-challenge.md). Nothing here is decided. On approval it becomes D17 of `../spec.md`. Row 032-720.
+Status: **approved by the human, 2026-12-25**; what binds is [D17](../spec.md#d17-runner-contract-and-declared-facts-2026-12-25) (written by `1d14fa2f`, owned since the same day by coordinator `c15c0ec0`, which corrected contract rules 3 and 6 and one fact's name). An independent reader checked every rule and cell: [runner-contract-challenge.md](runner-contract-challenge.md). Row 032-720.
 
 Read at `afa251cac3` (the candidate of 0.2.0-beta.100, not published on that day); `main` was 488 files behind it. Findings are `read in source code` unless tagged. Paths starting `E/` are under `rust/crates/squeal-engine/src/assembly/`.
 
@@ -120,7 +120,8 @@ Protected until the hook checkpoint: `squeal-hooks`; the daemon's hook, readines
 
 The checkpoint is **the first published beta that holds rows 634, 640, 625 and 669 part B**. It has no SHA yet (@6524, 2026-12-25), and @6524 sends it when it is published. `c55d308df2` is not it. Rows 613, 621 and 682 move the host files most, so the inventory is run again after them.
 
-## For the human
+## Decisions of the human, 2026-12-25
 
-1. **Approve this direction?** Declared facts over the current enum, in the six slices, starting after the freeze.
-2. **Do speed limits for the other runners block a stable release?** `docs/process.md` says timing alone never gates. The proposal of the planning session was an edit's result and hook p95 within 1.25 times stable, and catch-up at least 0.8 times stable, for each runner. At beta.98 pytest and Jest would fail it.
+1. **Direction:** approved, in the six slices, starting after the freeze.
+2. **Speed limits for the other runners:** decided after row 032-723 has measured them. The planning session proposed an edit's result and hook p95 within 1.25 times stable, and catch-up at least 0.8 times stable, for each runner. At beta.98 pytest and Jest would fail it.
+3. **Coverage of node:test and Jest** (row 032-726): before a stable Rust release, not now.

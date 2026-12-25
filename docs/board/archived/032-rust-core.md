@@ -565,3 +565,4 @@ Briefs in `specifications/032-rust-core/tasks/wave-6.md`. Scratch only. The deve
 | Task | Status | Scope | Done when |
 | --- | --- | --- | --- |
 | 032-724 | done 2026-12-25 (worker @3118.4; 255 lines classified, 47 left out as tests, `use` lines or `failed_runners`; sample read by the coordinator) | [Inventory of the other crates](../../specifications/032-rust-core/tasks/runner-contract-1.md#724-inventory-of-the-other-crates). | The 302 lines outside the engine's assembly are classified and the check exits 0 |
+| 032-720 | done 2026-12-25: [challenged](../../specifications/032-rust-core/research/runner-contract-challenge.md), corrected and approved by the human; D17 of the spec | [The runner contract](../../specifications/032-rust-core/tasks/runner-contract-1.md#720-the-contract). | An independent reader confirms or refutes each rule and table cell with `file:line`; after the human's approval the design is D17 of the spec |
