@@ -183,6 +183,15 @@ impl Pair {
         result
     }
 
+    fn undelivered(&self, hook: &Hook, reply: &Reply) {
+        if let Reply::Answer {
+            report: Some(r), ..
+        } = reply
+        {
+            vote(&self.f, &self.id, hook, r.clone(), false);
+        }
+    }
+
     fn batch(&self) -> Reply {
         let hook = event(
             Harness::ClaudeCode,
@@ -516,32 +525,75 @@ fn a_change_before_the_one_comparison_withholds_the_fix() {
     }
 }
 
-/// The one comparison does not end. That hook is silent, the next one tells
-/// the failure as recorded.
+/// The one comparison does not end. The hook tells the failure as recorded, in
+/// its own time, and so does the next one (032-702).
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_comparison_that_ends_late_costs_one_hook_not_the_failure() {
+fn a_comparison_that_does_not_end_costs_no_failure() {
+    for edited in [false, true] {
+        let p = Pair::new();
+        let hook = p.start();
+        let (report, _) = told(call(&p.f, &p.id, hook.clone()).unwrap());
+        vote(&p.f, &p.id, &hook, report, true);
+        run(&p.f, &p.id, FAIL);
+        let (first, took) = cut(&p, edited);
+        assert!(took < BUDGET, "{took:?}");
+        // Not delivered, so the next hook owes it again. That one does not wait.
+        let hook = after_a_tool(edited);
+        let (second, next) = p.run(&hook, &[], |_| ());
+        assert!(next < Duration::from_millis(900), "{next:?}");
+        let second = second.unwrap();
+        p.undelivered(&hook, &second);
+        for reply in [first, second] {
+            let text = news(reply).expect("the recorded failure");
+            assert!(
+                text.contains("PASS -> FAIL") && text.contains("Recorded at revision"),
+                "{text}"
+            );
+        }
+        // With the proof, once.
+        assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
+        p.silent();
+    }
+}
+
+/// A fix is told only with its proof, so that hook holds it back.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_comparison_that_does_not_end_tells_no_fix() {
     let p = Pair::new();
-    let hook = p.start();
-    let (report, _) = told(call(&p.f, &p.id, hook.clone()).unwrap());
-    vote(&p.f, &p.id, &hook, report, true);
+    fixed(&p);
+    let (reply, took) = cut(&p, false);
+    assert!(took < BUDGET, "{took:?}");
+    assert_eq!(news(reply), None);
+    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+    p.silent();
+}
+
+/// A hook whose last comparison hangs, after a slow one, so it makes only that.
+/// With an edit it makes one before that ends.
+fn cut(p: &Pair, edited: bool) -> (Reply, Duration) {
     fs::write(p.file(".slow"), "").unwrap();
     p.compared();
     fs::remove_file(p.file(".slow")).unwrap();
-    run(&p.f, &p.id, FAIL);
-    fs::write(p.file(".slow"), "").unwrap();
-    p.compared();
-    fs::write(p.file(".stuck"), "").unwrap();
-    let (first, _) = p.run(&after_a_tool(false), &[], |_| ());
-    assert_eq!(first.ok().and_then(news), None);
-    let (second, took) = p.run(&after_a_tool(false), &[], |_| ());
-    fs::remove_file(p.file(".stuck")).unwrap();
-    let text = news(second.unwrap()).expect("the recorded failure");
-    assert!(
-        text.contains("PASS -> FAIL") && text.contains("Recorded at revision"),
-        "{text}"
-    );
-    assert!(took < BUDGET, "{took:?}");
+    let stuck = p.file(".stuck");
+    BEFORE_CONFIRM.set(Some(Box::new({
+        let stuck = stuck.clone();
+        move || fs::write(stuck, "").unwrap()
+    })));
+    let hook = after_a_tool(edited);
+    let request = Request::Hook {
+        registration: p.id.clone(),
+        root: p.f.settings.root.clone(),
+        hook: Hook::decode(&hook.encode().unwrap()).unwrap(),
+    };
+    let began = Instant::now();
+    let reply = p.f.service.dispatch(request, began + BUDGET);
+    let took = began.elapsed();
+    fs::remove_file(stuck).unwrap();
+    let reply = Reply::decode(&reply.expect("an answer")).unwrap();
+    p.undelivered(&hook, &reply);
+    (reply, took)
 }
 
 fn after_a_tool(edited: bool) -> Hook {
