@@ -6253,6 +6253,10 @@ Counted by @6524.27 from the log (2026-12-25), release builds, silent starts of 
 
 Decided (@6524): on beta.79 a limit for the second read with a short true text, and a log line that names the part that ended a silent start. Reading only once is row 645.
 
+**Built (@6524.27, 2026-12-25): `26a4a4f8cb` the fix, `2c5775a93e` the log line.** A second read that runs out of time gives the short text, and the first tool call tells once what it left out. Decoding the results and building the status looked at no limit either; now they do. The late read is forced by a pause point: 4 of 8 tests red before, 8 of 8 pass. Starts without a text, 20,000 checks, 40 starts per build: half a core 0, beta.79 1, stable 1; a quarter of a core 0, 0, stable 35. The counts are too small to prove it; the forced tests do. All 17 test targets of the daemon pass on both Nodes. One CLI test failed once and is being repeated.
+
+Still silent: five reads that all disagree (now with a log line), a client that gives up between two requests, a registration that waits for the write lock to the end (now with a log line). For the last one a fixed text was considered and declined (@6524): the agent can do nothing with it, and the next prompt registers the session and tells the state. At half a core nearly every start gives the short text where the stable gives the full one; row 604's rule asks for twice the expected time and could now be relaxed, together with row 645.
+
 ## 634. The hook before an edit does everything before it knows whether there is news
 
 Found in the benchmark of `19528162af` (@6524.34, 2026-12-25): the only typical value that is clearly worse than the stable's. 71 against 53 ms with 500 files, 205 against 67 with 2,000. Two comparisons with the disk of about 15 ms each and about 50 ms to read the results from the store. The hook after a tool had the same three parts until row 577 let it ask first whether there is anything to tell (5 to 7 ms).
