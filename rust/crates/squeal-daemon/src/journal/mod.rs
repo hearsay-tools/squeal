@@ -99,10 +99,13 @@ impl Journal {
             // any later failure in this job rolls it back with the rest.
             ledger::serving(tx, &squeal_keys::files::worktree_id(&root))?;
             let id = ledger::register(tx, &root, &common, main, at)?;
-            results::adopt_legacy(tx, &id)?;
-            Ok(id)
+            let owed = results::owe_legacy(tx, &id)?;
+            Ok((id, owed))
         });
-        let id = Request::new(register).wait(writer)?;
+        let (id, owed) = Request::new(register).wait(writer)?;
+        if owed {
+            results::copy_legacy(writer, &id)?;
+        }
         let (mut seed, unproved, cursor, stamp, owed) = main_snapshot(scratch, |tx| {
             let ledger = ledger::load(tx, &id)?;
             let shared = inventory::load(tx)?;

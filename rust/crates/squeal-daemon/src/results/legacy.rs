@@ -1,5 +1,9 @@
 //! One-time bridge from the TS state sink to the ordinary Rust witness reader.
 use super::*;
+use crate::{
+    journal::queue::Request,
+    writer::{Job, Priority, Writer},
+};
 use rusqlite::{OptionalExtension, Row, Statement};
 use squeal_json::{MAX_SAFE_INTEGER, array, object, parse};
 use squeal_keys::digest::sha256_text;
@@ -185,24 +189,69 @@ impl Bridge<'_> {
     }
 }
 
-/// Registration only, before loading the engine seed. TS leaves Rust meta
-/// alone on rollback. Neither a damaged stamp nor a single orphan witness
-/// permits reconstructing missing evidence from the shared results table.
-pub(crate) fn adopt_legacy(tx: &Transaction<'_>, wt: &str) -> Result<()> {
-    if tx
-        .prepare("SELECT 1 FROM meta WHERE key=?")?
-        .exists([format!("dev.ledger.{wt}.stamp")])?
-        || tx
-            .prepare("SELECT 1 FROM meta WHERE key>=? AND key<?")?
-            .exists(history::witness_range(wt))?
-    {
-        return Ok(());
+/// So many files share one job. The jobs of hooks run between two of them.
+const STEP: usize = 8;
+
+fn note(wt: &str) -> String {
+    format!("dev.ledger.{wt}.copying")
+}
+
+/// In the registration's job, before the engine exists: whether the proofs of
+/// the stable release still have to be copied. TS leaves Rust meta alone on
+/// rollback. Neither a damaged stamp nor a single orphan witness permits
+/// reconstructing missing evidence from the shared results table. Only a note
+/// that this version left, with no engine since, says that a copy goes on.
+pub(crate) fn owe_legacy(tx: &Transaction<'_>, wt: &str) -> Result<bool> {
+    let has = |key: String| -> Result<bool> {
+        tx.prepare("SELECT 1 FROM meta WHERE key=?")?.exists([key])
+    };
+    let noted = has(note(wt))?;
+    // An engine starts only after the copy, so another version wrote it.
+    if has(format!("dev.ledger.{wt}.stamp"))? {
+        if noted {
+            tx.execute("DELETE FROM meta WHERE key=?", [note(wt)])?;
+        }
+        return Ok(false);
     }
+    if noted {
+        return Ok(true);
+    }
+    let owed = !tx
+        .prepare("SELECT 1 FROM meta WHERE key>=? AND key<?")?
+        .exists(history::witness_range(wt))?
+        && tx
+            .prepare("SELECT 1 FROM test_file_keys WHERE worktree_id=? AND key<>'' LIMIT 1")?
+            .exists([wt])?;
+    if owed {
+        tx.execute("INSERT INTO meta(key,value) VALUES (?,'1')", [note(wt)])?;
+    }
+    Ok(owed)
+}
+
+/// Copies what the registration owes, a few files in each job (032-714). In
+/// one job it held the store for up to 12 s. The caller has no engine yet: no
+/// plan or run of this worktree ever sees a part of the copy.
+pub(crate) fn copy_legacy(writer: &Writer, wt: &str) -> io::Result<()> {
+    let mut after = Some(TestFileRef::new("", ""));
+    while let Some(last) = after {
+        let id = wt.to_owned();
+        after = Request::new(Job::new(wt, Priority::Ledger, move |tx| {
+            step(tx, &id, &last)
+        }))
+        .wait(writer)?;
+    }
+    Ok(())
+}
+
+/// The files behind `after`, each against the rows as they are now. Returns
+/// the last one, or `None` when the copy is complete and its note is gone.
+fn step(tx: &Transaction<'_>, wt: &str, after: &TestFileRef) -> Result<Option<TestFileRef>> {
     let mut files = tx.prepare(
         "SELECT project,path,key FROM test_file_keys
-         WHERE worktree_id=? AND key<>'' AND pending IS NULL",
+         WHERE worktree_id=?1 AND (project,path)>(?2,?3) AND key<>'' AND pending IS NULL
+         ORDER BY project,path LIMIT ?4",
     )?;
-    let mut rows = files.query([wt])?;
+    let mut rows = files.query(params![wt, after.project, after.path, STEP as i64])?;
     let mut bridge = Bridge {
         checks: tx.prepare(CHECKS)?,
         runs: tx.prepare(
@@ -214,9 +263,17 @@ pub(crate) fn adopt_legacy(tx: &Transaction<'_>, wt: &str) -> Result<()> {
     };
     let remotes = remote::read(tx, "failed-run-remotes")?.unwrap_or(Value::Null);
     let mut evidence = history::Evidence::new(tx)?;
+    let mut proven = tx.prepare("SELECT 1 FROM meta WHERE key=?")?;
     let mut put = tx.prepare("INSERT INTO meta(key,value) VALUES (?,?)")?;
+    let (mut last, mut seen) = (None, 0);
     while let Some(row) = rows.next()? {
         let file = TestFileRef::new(row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?);
+        seen += 1;
+        last = Some(file.clone());
+        // A proof is of this copy or newer. Leave it alone, even a bad one.
+        if proven.exists([history::name(wt, &file)])? {
+            continue;
+        }
         let Ok(key) = row.get_ref(2)?.as_str() else {
             continue;
         };
@@ -242,5 +299,9 @@ pub(crate) fn adopt_legacy(tx: &Transaction<'_>, wt: &str) -> Result<()> {
             order.len(),
         )?;
     }
-    Ok(())
+    if seen < STEP {
+        tx.execute("DELETE FROM meta WHERE key=?", [note(wt)])?;
+        return Ok(None);
+    }
+    Ok(last)
 }
