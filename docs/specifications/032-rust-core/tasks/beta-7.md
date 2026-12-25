@@ -6206,6 +6206,8 @@ Found by @6524.27 (2026-12-25): the test `large`, run alone on a sandbox with a 
 
 Done when: the cause is named by time marks; the count of the published beta, of beta.76 and of the stable on the same machine is written here; a session that starts on such a machine gets its text, or the reason why it cannot is in the notes.
 
+Counted by @6524.27 from the log (2026-12-25), release builds, silent starts of 10 at a quarter of a core: beta.72 7, beta.76 8, row 628 8, row 628 with row 604 2, the stable 0. Why 604 still leaves 2 is being looked for.
+
 ## 634. The hook before an edit does everything before it knows whether there is news
 
 Found in the benchmark of `19528162af` (@6524.34, 2026-12-25): the only typical value that is clearly worse than the stable's. 71 against 53 ms with 500 files, 205 against 67 with 2,000. Two comparisons with the disk of about 15 ms each and about 50 ms to read the results from the store. The hook after a tool had the same three parts until row 577 let it ask first whether there is anything to tell (5 to 7 ms).
@@ -6213,6 +6215,8 @@ Found in the benchmark of `19528162af` (@6524.34, 2026-12-25): the only typical 
 Done when: the hook before an edit asks the store first, by count of comparisons and not by time; nothing is told less, and its other work (the mark that an edit follows, contact, registration, start of the daemon) is as before; p50 and p95 with 500 and 2,000 files stand beside the version before and the stable.
 
 Beside it, not started: the first hook after an edit that still has an earlier fix to tell takes about 200 ms (stable 80), twice per session, because it waits 145 to 173 ms until the daemon has taken the new edit in.
+
+Built (@6524.34, 2026-12-25, `197869f7f8`). The first 12 s after a start with 2,000 files, 3 rounds, hook before an edit, typical: stable 84 to 95 ms (slowest 385 to 651), `19528162af` 1,810 ms each time, this row 24 to 57 ms (slowest 89). A recorded failure is told by the first hook in the stable (0.28 to 0.33 s) and here (0.57 to 0.96 s); `19528162af` does not tell it within 12 s. Whole daemon suite on Node 26: 793 of 795; the two were expectations of the old way and are corrected, the suite runs again.
 
 ## Benchmark of beta.76 with row 600, `19528162af` (@6524.34, 2026-12-25)
 
@@ -6254,6 +6258,8 @@ Measured in the benchmark of `19528162af` (@6524.34, 2026-12-25): in the project
 
 Done when: a wait longer than a second asks at a longer pause, the end of a run is still shown within a quarter of a second, and the command's own processor time is no more than twice the stable's.
 
+Built (@6524.34, 2026-12-25, `50cfe796c2` red with 71 questions in 2.5 s, `3d03d5a750`): after its first second a wait looks each 200 ms and only in the store; the daemon is asked once a second whether it still runs and holds nothing. Tests of `run` and `status_at` 108 of 108 in both Node orders. Processor time and the time from the end to the return are not measured yet.
+
 ## 639. With six worktrees the daemon uses six times the stable's processor time
 
 Same benchmark, one leg a side on two machines: 212 s against 34 s (beta.46: 157 s). 46 s fall in the about 100 s in which five worktrees join, then about 12 s a minute during the edits against about 4. In every other part of the benchmark the Rust daemon uses less than the stable's. The cause is not measured.
@@ -6275,3 +6281,9 @@ Decided (@6524): do it as the stable does; the message carries the revision the 
 `waiter::contender_cannot_follow_a_prompt` and `waiter::expired_stop_leaves_no_waiter` fail in 3 to 10 of 40 runs, with 608 and with 627 alike (@6524.37, 2026-12-25). In a trace the test pauses the waiter right after its admission, and the waiter then never looks at the moved turn. It is not known whether only the test pauses too early or whether the hook has a gap there.
 
 Done when: that is known; a gap is repaired with a forced test, a test that pauses too early waits for the right moment.
+
+## 642. `squeal status --wait` uses four times the stable's processor time
+
+Found in the benchmark of `19528162af` (@6524.34, 2026-12-25). The command's own processor time while it waits for the edit that reaches every test, Rust against the stable: size-l 17 to 25 s against 4.5 to 6, load-50 6 to 9 against 1 to 2.4, wt-3 6 to 8 against 1.2 to 2.9, ref 1.2 to 1.9 against 0.2 to 0.3 in most legs, stress 12 to 15 against 2.0 to 2.3 in each of six worktrees. In size-l that is about a tenth of a core for three minutes. Guess, not measured: each look reads the row of every test file. Rows 632 and 635 change the same command, so measure on top of them.
+
+Done when: a trace names what each look costs; the command's own processor time is at most twice the stable's, and a verdict shows as soon as it does now.
