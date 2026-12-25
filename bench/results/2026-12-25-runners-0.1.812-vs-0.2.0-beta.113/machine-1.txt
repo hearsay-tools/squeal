@@ -1,0 +1,7 @@
+CPU(s):                                  4
+Model name:                              AMD EPYC
+CPU family:                              26
+Model:                                   2
+BogoMIPS:                                6290.53
+MemTotal:        8126428 kB
+819200 bytes (819 kB, 800 KiB) copied, 0.116861 s, 7.0 MB/s

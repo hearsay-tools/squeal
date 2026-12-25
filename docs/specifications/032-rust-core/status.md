@@ -344,3 +344,4 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).
+- 2026-12-25, coordinator `c15c0ec0`: beta.113 (`a25bbd8c8f`) measured against 0.1.812, 100 files, three runs of each side ([report](../../../bench/results/2026-12-25-runners-0.1.812-vs-0.2.0-beta.113/report.md)). Every valid catch-up time is inside the limit of D17: pytest 1.40x in the first full pass and 1.50x after a branch switch, mixed 1.61x and Jest 1.20x after a switch, Vitest and node:test not slower. The first full pass of Vitest, Jest and mixed has again no verdict (row 032-735); by the time until all files passed they are not slower. They are measured again when 735 is published. Slower than stable: the first hook call after a branch switch (row 032-742).
