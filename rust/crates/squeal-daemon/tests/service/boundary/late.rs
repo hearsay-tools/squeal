@@ -110,6 +110,62 @@ fn quiet_hooks_of_two_sessions_answer_while_the_store_is_held() {
     assert!(seen(&f, &t) > contact);
 }
 
+/// The hook before an edit, which has no failure to tell (032-634).
+fn before_an_edit(f: &Fixture, t: &Tree) {
+    let tool = Event::Before {
+        tool: "Edit".into(),
+        command: None,
+        cwd: "/".into(),
+    };
+    let mut hook = event(Harness::ClaudeCode, "main", None, tool);
+    hook.session = t.session.as_str().into();
+    let reply = t.hook(f, &hook).unwrap();
+    let silent = matches!(
+        reply,
+        Reply::Answer {
+            answer: Answer::Silent,
+            report: None,
+            ..
+        }
+    );
+    assert!(silent);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_edit_begins_while_the_store_is_held() {
+    let (f, t) = begun();
+    let (contact, turn_before) = (seen(&f, &t), turn(&f, &t));
+    let held = Held::new(&f);
+    for _ in 0..3 {
+        before_an_edit(&f, &t);
+    }
+    assert_eq!(seen(&f, &t), contact);
+    held.release(&f, &t);
+    assert!(seen(&f, &t) > contact);
+    assert_eq!(turn(&f, &t), turn_before);
+}
+
+/// As after a tool: what a later hook or a waiter reads is stored first.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_edit_that_begins_a_turn_has_stored_it() {
+    let (f, t) = begun();
+    assert_eq!(stop(&f, &t), None);
+    let ended = turn(&f, &t);
+    assert!(ended.0);
+    let held = Held::new(&f);
+    thread::scope(|scope| {
+        let first = scope.spawn(|| {
+            before_an_edit(&f, &t);
+            turn(&f, &t)
+        });
+        thread::sleep(Duration::from_millis(300));
+        held.release(&f, &t);
+        assert_eq!(first.join().unwrap(), (false, ended.1 + 1));
+    });
+}
+
 /// The contact of the first hook is queued before the vote of the second.
 #[test]
 #[ignore = "requires paired Node executables"]
