@@ -439,9 +439,9 @@ impl<'a> Server<'a> {
     pub fn lifecycle(&self) -> Lifecycle {
         Lifecycle::load(&self.state)
     }
-    /// False once its socket is not at its path: nobody reaches it again.
-    pub fn reachable(&self) -> bool {
-        self.owner.named()
+    /// Its socket was deleted: nobody reaches it again.
+    pub fn deleted(&self) -> bool {
+        self.owner.deleted()
     }
     /// Early exit means the desk failed. `close` returns its error.
     pub fn finished(&self) -> bool {

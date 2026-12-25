@@ -390,9 +390,10 @@ clone, so a Preflight that another worktree reads at that moment ends in
   a daemon. It still holds the clone's lifetime lock, so nobody can replace it,
   and no client finds it. Stable recovers in about 13 s.
 - The look for a gone clone also looks at the socket's path: one more `lstat`
-  every 3 s, on a loop that already wakes. Missing, or another inode, at two
-  looks in a row ends the daemon in the normal way after 3 to 6 s. Another
-  error proves nothing, as for the clone.
+  every 3 s, on a loop that already wakes. Missing at two looks in a
+  row ends the daemon in the normal way after 3 to 6 s. Another error proves
+  nothing, as for the clone, and nor does another socket at the path, which can
+  be a relay.
 - It does not bind again. The temporary folders of its registrations were in
   the same folder, so its runs have lost them too. Their work ends with the
   daemon, and the next one runs again what has no result. Saved results stay.
