@@ -32,9 +32,12 @@ fallback to history here. Registration text itself is always historical.
 - A start that has less than twice the time its own registration took tells
   that record, as history, and does not read a second time (032-604). A hook
   that ends inside that read tells nothing.
-- Known limit: the code store's write follows the registration. On a disk that
-  is saturated it alone can take 0.6 s; the start is then silent and the next
-  hook tells the record.
+- Known limit: the code store's write follows the registration, and its read is
+  one place on the disk for each source file. The first registration of a
+  worktree in a daemon therefore has these rows read beside it
+  (`lifecycle::beside`, 032-714). On a disk that gives 2,500 reads in a second
+  that is not enough; the start is then silent and the next hook tells the
+  record.
 
 ## A read whose evidence moved (032-521)
 

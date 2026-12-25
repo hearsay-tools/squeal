@@ -1,10 +1,13 @@
 //! Clone-wide authority for hook lifecycle operations, independent of engine readiness.
+mod beside;
 mod client;
 mod departure;
 mod open;
 mod prior;
 mod sides;
 
+#[cfg(test)]
+pub(crate) use beside::Watch;
 pub(crate) use client::checked;
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use client::open_inactive;
@@ -45,6 +48,7 @@ pub struct Owner {
     busy: AtomicBool,
     closed: AtomicBool,
     forget: Forget,
+    beside: beside::Beside,
     /// Holds the next registration inside its transaction, then commits or not.
     #[cfg(test)]
     pub(crate) hold: std::sync::Mutex<Option<std::sync::mpsc::Receiver<bool>>>,
@@ -66,6 +70,7 @@ impl Owner {
             busy: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             forget,
+            beside: Default::default(),
             #[cfg(test)]
             hold: Default::default(),
         }

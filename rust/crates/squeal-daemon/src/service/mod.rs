@@ -84,7 +84,8 @@ impl Service {
             registry: Mutex::default(),
             observations: unbound::Table::default(),
             owners,
-            lifecycle: crate::lifecycle::Owner::new(scratch, writers, crate::context::forget),
+            lifecycle: crate::lifecycle::Owner::new(scratch, writers, crate::context::forget)
+                .reading_beside(),
             shared,
             writers: [
                 main,

@@ -293,6 +293,9 @@ impl Owner {
             timely(end)?;
             fence.revoke_and_drain(mode.scope(&key), end)?;
             self.worktree(root)?;
+            if let Some(complexity) = policy.code {
+                self.read_beside(key.identity(), complexity);
+            }
             let forget = self.forget;
             let previous = old.clone();
             #[cfg(test)]
