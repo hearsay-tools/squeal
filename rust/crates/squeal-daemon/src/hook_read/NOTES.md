@@ -332,7 +332,8 @@ listing, and it compares no file with the disk.
 - *What it writes*, as the ordinary read in its silence: contact, the resumed
   turn of an idle session, the end of a leaving child. The registration that is
   still owed is guarded, and one that is owed leaves the hook to the ordinary
-  read. It marks no result as told.
+  read. It marks no result as told, also no first pass (032-623): the hook after
+  the tool does. The contact alone does not wait for the store (032-624).
 - *A failure that lands after the question* is told by the next hook, before an
   edit or after a tool.
 - *Without an engine* the ordinary read of the history decides, as before.

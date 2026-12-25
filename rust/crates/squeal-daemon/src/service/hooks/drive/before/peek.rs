@@ -158,8 +158,10 @@ fn quiet<'a>(ctx: &mut Live<'a>, step: &Step<'_>, lease: Lease<'a>) -> Result<As
     };
     let current = c.clone();
     let check = move |tx: &rusqlite::Transaction<'_>| current.current(tx);
-    lease
-        .ordinary()
-        .silent(ctx, bundle, check, reply)
-        .map(Asked::Nothing)
+    let settled = if bundle.contact_alone() {
+        lease.leave(ctx, bundle, check, reply)
+    } else {
+        lease.ordinary().silent(ctx, bundle, check, reply)
+    };
+    settled.map(Asked::Nothing)
 }
