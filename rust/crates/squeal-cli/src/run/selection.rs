@@ -202,6 +202,7 @@ impl Selection {
             }
             confirm = true;
         }
+        let since = Instant::now();
         loop {
             let reply = match live.inventory(confirm) {
                 Ok(v) => v,
@@ -282,7 +283,7 @@ impl Selection {
                 continue;
             }
             confirm = false;
-            if live.pause().is_err() {
+            if live.rest(since).is_err() {
                 break;
             }
         }

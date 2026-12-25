@@ -120,13 +120,17 @@ impl Live {
         fast: bool,
         rests: bool,
     ) -> io::Result<Option<String>> {
+        let late = |_| {
+            io::Error::new(
+                io::ErrorKind::TimedOut,
+                "the deadline passed before checkpoint completion",
+            )
+        };
         let db = self.layout.database(StoreKind::Main)?;
         let worktree = worktree_id_for(&self.root)?;
+        let since = Instant::now();
+        let mut asked: Option<Instant> = None;
         loop {
-            let obs = self.snapshot(false, false)?;
-            if obs["observation"]["held"].as_bool() == Some(true) {
-                return Err(io::Error::other("validation is on hold"));
-            }
             let remaining = self.end.saturating_duration_since(Instant::now());
             let options = ReadOptions {
                 retry: remaining.min(squeal_store::READ_RETRY),
@@ -142,6 +146,17 @@ impl Live {
                 || row.lane.as_deref() != fast.then_some("fast")
             {
                 return Err(io::Error::other("checkpoint provenance changed"));
+            }
+            // The store alone says when the run ends. Whether the daemon still answers and
+            // holds nothing is asked once a second, and again at the end (032-638).
+            if row.end.is_none() && asked.is_some_and(|at| at.elapsed() < PATIENT) {
+                self.rest(since).map_err(late)?;
+                continue;
+            }
+            let obs = self.snapshot(false, false)?;
+            asked = Some(Instant::now());
+            if obs["observation"]["held"].as_bool() == Some(true) {
+                return Err(io::Error::other("validation is on hold"));
             }
             match row.end.as_deref() {
                 Some("completed") if row.completed_at.is_some() => return Ok(None),
@@ -162,12 +177,7 @@ impl Live {
                     }
                     return Ok(Some(why));
                 }
-                None => self.pause().map_err(|_| {
-                    io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        "the deadline passed before checkpoint completion",
-                    )
-                })?,
+                None => self.rest(since).map_err(late)?,
             }
         }
     }

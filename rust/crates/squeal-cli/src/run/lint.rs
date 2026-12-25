@@ -167,8 +167,9 @@ impl Lint {
                 3,
             ));
         }
+        let since = Instant::now();
         loop {
-            live.pause()?;
+            live.rest(since)?;
             let state = live.snapshot(false, false)?;
             let obs = &state["observation"];
             let lint = &obs["lint"];
