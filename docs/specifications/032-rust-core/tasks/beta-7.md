@@ -7071,8 +7071,11 @@ take-over chain (655) may already answer it: try there first.
 done after 9 minutes, stable needed 35.5 for all. No wrong pass. From the run reports:
 - **760**: the first run of 200 ended after 42 files, "an edit arrived during a backlog tier". Files whose key moves by what their own run
   read are queued as an edit (`plan.rs`, `Origin::Edit` when nothing changed), and an edit cancels a background run. Stable: 13 runs, none
-  cancelled.
-- **762**: the second run ended "crashed" after 52 seconds, the runner host was gone; nothing in the kernel log. Cause open.
+  cancelled. After 27 minutes: 928 files, 3 of 9 runs of 200 cancelled this way, 1 lost to 762. The key can also move before the file's own
+  run, when another running test writes scratch into a folder it lists.
+- **762**: the second run ended "crashed" after 52 seconds. Cause: `listing/inspect.rs` reads a folder twice and refuses when it moved in
+  between; a running test wrote into a folder that some test lists; `step()` counts the error as a fault of the whole engine, loses every
+  open run, retires the host and lists again (200 files, 52 s of run, 58 s of listing). No wrong result.
 - **763** (no board row yet): 10 to 65 seconds between two runs, one engine thread at 100 per cent. Cause open.
 - **761**: at the first list after a start every test that an edited file reaches is edit work, without the cut (`plan.rs`,
   `first_edit_of`). Stable cuts there too (`edit-cut.ts`, `cutAtStart`). The first part of row 560 helps only when exactly one test has the
