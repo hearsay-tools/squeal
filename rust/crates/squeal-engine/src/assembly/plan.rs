@@ -306,7 +306,7 @@ impl WorktreeEngine {
                     || self.reschedule.contains(&id))
             {
                 // The scheduler otherwise coalesces a miss at a settled key.
-                if changed_selection
+                if (changed_selection || self.reschedule.contains(&id))
                     && matches!(self.scheduler.state(id), Some((_, Phase::Settled)))
                 {
                     self.scheduler.forget(id);

@@ -184,6 +184,7 @@ impl WorktreeEngine {
             self.remote.remember(f.valid_report(), batch);
         }
         let end = f.end(batch.end);
+        let outdated = self.outdated(&f, batch);
         if let Some(kit) = &mut self.kit {
             kit.run = Some(kit::KitRun {
                 delivered: f.delivered(),
@@ -212,6 +213,7 @@ impl WorktreeEngine {
             self.scheduler.cached(work);
         }
         self.outcomes.ack(batch.seq)?;
+        self.run_again(outdated, f.tier.kind);
         if let Some((lane, _)) = &self.parked_beside
             && !self.scheduler.has_batch(*lane)
             && let Err(e) = self.close_beside()
