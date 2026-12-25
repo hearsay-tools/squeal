@@ -315,7 +315,20 @@ impl Handle {
         let moved = |seen: &Option<Option<String>>| {
             seen.as_ref().is_some_and(|s| s.as_ref() != Some(&head))
         };
-        if !moved(&published.head.lock().unwrap()) || self.refresh(false, end).is_err() {
+        let known = published.head.lock().unwrap().clone();
+        if !moved(&known) {
+            return;
+        }
+        // 032-742: a switch changes files, so its report comes after a new
+        // listing and with a later hook. Only a commit is worth the wait.
+        let root = &self.0.settings.root;
+        if let Some(Some(known)) = &known
+            && squeal_presence::only_switched(root, known, &head)
+        {
+            let _ = self.ask(Command::Refresh(false), deadline, false);
+            return;
+        }
+        if self.refresh(false, end).is_err() {
             return;
         }
         // Refresh owns the inventory fence only. Wait on publication outside
@@ -395,29 +408,16 @@ impl Handle {
         };
         Ok(snapshot)
     }
-    pub(super) fn send(
+    /// The owner does what is asked also when nobody waits for the reply.
+    fn ask(
         &self,
         command: Command,
         deadline: Instant,
         project: bool,
-    ) -> io::Result<Response> {
-        crate::took::part(crate::took::Part::Engine, || {
-            self.exchange(command, deadline, project)
-        })
-    }
-    fn exchange(&self, command: Command, deadline: Instant, project: bool) -> io::Result<Response> {
+    ) -> io::Result<Receiver<io::Result<Response>>> {
         self.live()?;
-        let deadline = deadline.min(Instant::now() + Duration::from_secs(120));
         remaining(deadline)?;
         let (reply, rx) = mpsc::sync_channel(1);
-        #[cfg(test)]
-        let fresh = matches!(command, Command::Fresh { .. } | Command::Confirm { .. });
-        #[cfg(test)]
-        let groups = matches!(command, Command::Groups(_));
-        #[cfg(test)]
-        if groups && let Some(before) = BEFORE_GROUPS.take() {
-            before();
-        }
         self.0
             .tx
             .try_send(Mail::Call(Call {
@@ -431,6 +431,29 @@ impl Handle {
                 TrySendError::Disconnected(_) => io::ErrorKind::BrokenPipe,
             })?;
         self.0.shared.bell.knock();
+        Ok(rx)
+    }
+    pub(super) fn send(
+        &self,
+        command: Command,
+        deadline: Instant,
+        project: bool,
+    ) -> io::Result<Response> {
+        crate::took::part(crate::took::Part::Engine, || {
+            self.exchange(command, deadline, project)
+        })
+    }
+    fn exchange(&self, command: Command, deadline: Instant, project: bool) -> io::Result<Response> {
+        #[cfg(test)]
+        let fresh = matches!(command, Command::Fresh { .. } | Command::Confirm { .. });
+        #[cfg(test)]
+        let groups = matches!(command, Command::Groups(_));
+        #[cfg(test)]
+        if groups && let Some(before) = BEFORE_GROUPS.take() {
+            before();
+        }
+        let deadline = deadline.min(Instant::now() + Duration::from_secs(120));
+        let rx = self.ask(command, deadline, project)?;
         #[cfg(test)]
         if groups && let Some(after) = AFTER_GROUPS_SENT.take() {
             after();

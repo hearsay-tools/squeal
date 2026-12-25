@@ -6,11 +6,11 @@ use crate::writer::{Job, Priority};
 mod first_part;
 #[path = "../common/engine/mod.rs"]
 pub(super) mod fixture;
-#[path = "publication.rs"]
-mod publication;
 #[cfg(feature = "daemon-allocator")]
 #[path = "moves.rs"]
 mod moves;
+#[path = "publication.rs"]
+mod publication;
 #[path = "remote_fixture.rs"]
 mod remote_fixture;
 #[path = "remote_retirement.rs"]

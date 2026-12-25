@@ -17,6 +17,7 @@ mod js;
 mod marks;
 mod paths;
 mod probes;
+mod reflog;
 mod stored;
 mod sys;
 mod view;
@@ -33,6 +34,7 @@ pub use identity::{RevisionCommit, StatusIdentity, status_identity};
 pub use js::string_to_number;
 pub use marks::{DaemonStart, lock_file_for};
 pub use probes::{Life, Probes, System};
+pub use reflog::only_switched;
 pub use stored::InFlightRun;
 pub use view::{DaemonView, Down, MarkedStart, Short, StartMark, Stopping, status_view};
 
