@@ -268,6 +268,8 @@ struct Entry {
     rest: Option<rest::Rest>,
     batch: Option<u64>,
     cut: bool,
+    /// An edit has queued it, and not only a key that moved by itself.
+    by_edit: bool,
     requested: bool,
     /// Starts since it was asked for that left it queued, without a result.
     lost_starts: u8,

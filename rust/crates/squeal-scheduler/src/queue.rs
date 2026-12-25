@@ -215,6 +215,9 @@ impl Scheduler {
             return;
         }
         let mut entry = Entry::new(work, seq, origin, Phase::Queued);
+        // Whoever names it backlog has no edit that moved the key (032-760).
+        entry.by_edit = origin != Origin::Backlog;
+        let news = entry.by_edit;
         let mut was_catch_up = false;
         if let Some(old) = old {
             let same = old.work.key == entry.work.key;
@@ -229,6 +232,7 @@ impl Scheduler {
             if old.phase == Phase::Queued {
                 entry.seq = old.seq;
                 was_catch_up = old.origin == Origin::CatchUp;
+                entry.by_edit |= old.by_edit;
                 origin = origin.min(old.origin);
                 entry.work.priority = entry.work.priority.min(old.work.priority);
                 entry.work.forced |= old.work.forced;
@@ -247,13 +251,18 @@ impl Scheduler {
                 // this observation too, so a delayed older rekey cannot win.
                 old.work.revision = entry.work.revision;
                 return;
-            } else if old.origin == Origin::Edit && matches!(old.phase, Phase::Running(_)) {
+            } else if matches!(old.phase, Phase::Running(_))
+                && (old.origin == Origin::Edit || !news)
+            {
                 // An edit still waits for this result: its run was overtaken.
                 origin = origin.min(old.origin);
             }
             entry.batch = old.batch;
         }
-        self.quiet.queued(now, &entry.work, origin, was_catch_up);
+        // Neither wait for quiet is about a key that moved by itself.
+        if news {
+            self.quiet.queued(now, &entry.work, origin, was_catch_up);
+        }
         entry.origin = if origin == Origin::EditCatchUp {
             Origin::CatchUp
         } else {
@@ -280,6 +289,7 @@ impl Entry {
             rest: None,
             batch: None,
             cut: false,
+            by_edit: false,
             requested: false,
             lost_starts: 0,
             commit_asked: false,

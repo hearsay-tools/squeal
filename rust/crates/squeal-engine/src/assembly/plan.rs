@@ -336,10 +336,12 @@ impl WorktreeEngine {
                     edits.push((file, work, late));
                     continue;
                 }
-                let origin = if baseline && !edited && !follows {
-                    Origin::Backlog
-                } else if baseline && edited {
+                // Without any change, the key moved by what a run read or wrote:
+                // nobody waits for that (032-760).
+                let origin = if baseline && edited {
                     self.first_edit_of(&key.inputs, late, &mut work)
+                } else if (baseline && !follows) || (self.changed.is_empty() && !owed) {
+                    Origin::Backlog
                 } else {
                     Origin::Edit
                 };
