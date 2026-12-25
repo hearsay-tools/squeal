@@ -6978,6 +6978,13 @@ silent, and it was not over after 120 s. Stable 0.1.812 recovers in 13 s. Way ou
 1.803 s, empty); the message comes with a later tool call. Wanted first: where the time goes, five upgrades, beside a cold start and
 the stable; then a proposal.
 
+Evidence (@6524.27, copy-like store of 46,949 results): not the daemon's start. (1) After an upgrade the first start copies the stable's
+proofs in one write job, 0.5 s with a warm disk cache and 6.5 to 12.5 s with a cold one; every vote waits for it. (2) Each cold start
+reads the code store's line, 4,944 random reads, 0.6 to 0.9 s, after the point where row 604 cuts. Cold, beta.112: 5 of the first 12
+sessions after an upgrade silent, a plain start 4 of 4; stable none. A trial that copies 8 files at a time and reads the line beside the
+registration: 0 of 15 and 0 of 5. On a disk limited to 2,500 reads a second the start stays silent and the first tool call tells it.
+Decided: both. The rule "only the registration's transaction copies" changes to small steps with a note of what is owed.
+
 ### 715 Most messages say "not confirmed" beside a right result
 
 2026-12-25. Beta.109 to 112: 11 of 12 told results per check, stable 0 of 8. The counts of row 669 are older than the faster engine;
