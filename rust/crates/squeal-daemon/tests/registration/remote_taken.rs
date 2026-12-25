@@ -260,6 +260,11 @@ fn a_guest_with_another_install_takes_nothing() {
 fn a_result_of_another_kind_of_machine_stands_for_none() {
     let two = Two::new("remote-key", "remote", guest("remote-key"));
     let (root, peer) = (&two.repo.root, &two.peer);
+    // Whose result stands. A run that was not accepted is repeated.
+    let ours = |known: &Known, root: &Path| {
+        let id = squeal_store::layout::worktree_id_of_real_path(root.to_str().unwrap());
+        assert_eq!(known.run.worktree, id);
+    };
     let first = two.start(root);
     let there = current(&first, None);
     retire(first);
@@ -269,7 +274,8 @@ fn a_result_of_another_kind_of_machine_stands_for_none() {
     let second = two.start(peer);
     let here = current(&second, None);
     assert_ne!(here.key, there.key);
-    assert_eq!((runs(&two.repo, peer), here.remote.is_none()), (1, true));
+    ours(&here, peer);
+    assert!(here.remote.is_none());
     two.edit(peer, 2);
     let here = current(&second, Some(&here));
     retire(second);
@@ -279,7 +285,7 @@ fn a_result_of_another_kind_of_machine_stands_for_none() {
     let there = current(&first, Some(&there));
     assert_ne!(here.key, there.key);
     assert_eq!(there.remote.as_deref(), Some("fake"));
-    assert_eq!(runs(&two.repo, root), 2);
+    ours(&there, root);
     retire(first);
 }
 
