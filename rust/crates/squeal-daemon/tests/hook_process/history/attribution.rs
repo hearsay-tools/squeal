@@ -178,7 +178,7 @@ fn linked_replacement() {
         let server = producer::Server::ensure([a, b], pair.scratch);
         b.register(&server, false);
         let b = &pair.roots[1];
-        let wait = |rev: i64, failures: i64| {
+        let wait = |rev: i64, failures: i64, own: bool| {
             let status = b.until(&server, |v| {
                 v["observation"]["revision"] == rev
                     && v["files"][0]["current"].as_bool() == Some(true)
@@ -187,18 +187,16 @@ fn linked_replacement() {
             assert_eq!(known["fail"], failures);
             assert_eq!(known["pass"], 2 - failures);
             assert_eq!(known["revision"], rev);
-            assert!(
-                known["runId"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with(&format!("{}-", b.reg))
-            );
+            let run = known["runId"].as_str().unwrap();
+            assert_eq!(run.starts_with(&format!("{}-", b.reg)), own);
         };
-        wait(0, 0);
+        // The other worktree's pass stands here, though that one has moved on
+        // (032-657). Its failure at the next key is run here (001-170).
+        wait(0, 0, false);
         assert_eq!(evidence(pair, 0), original);
         let peer_before = first_stop(pair, "peer-before");
         fs::write(b.path.join("helper.mjs"), BROKEN).unwrap();
-        wait(1, 1);
+        wait(1, 1, true);
         assert_eq!(evidence(pair, 1), original);
         let peer_after = first_stop(pair, "peer-after");
         producer::invoke(&b.path, "shutdown", &[&server.id], "", 0);
