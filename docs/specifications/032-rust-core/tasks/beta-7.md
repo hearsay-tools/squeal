@@ -5836,6 +5836,8 @@ Decided, coordinator, 2026-12-24: A, keep the package answer per set of imports 
 
 Done when: the typical edit in `size-l` is no slower than the stable's of the same day, with no wrong result.
 
+On beta.76 (@6524.26, 2026-12-25): A `5aec419c7b` and B `19528162af`, no line differs from the reviewed commits. Tests on both Nodes passed except two that failed once each: `leaving_run::an_owner_that_never_serves_is_named_at_the_deadline` beside a build, 10 of 10 alone; `envelope::combined_overflow_and_lost_vote_leave_both_news_and_count_owed` with a hook answered "Unavailable", not reproduced (its group 300 of 300 with A and B, 299 of 300 without). Paired run on beta.66: benign edits with 2,000 files 3.30 s before, 2.15 with both, stable 2.05. Edits read by 25 files: Squeal's own share is 1.75 s against about 1.0 in the stable at the same boundary (an earlier 1.7 against 0.6 took two different boundaries); the last result is saved after 6.3 and 6.1 s. 1.14 of the 1.75 s lie in the pauses between the runs: row 632.
+
 ## 601. Local test runners run at normal priority
 
 Found by @6524.25, 2026-12-24. The stable starts its local Vitest and node:test runners at nice 10 (`runner.nice`). Rust never passes the value (`squeal-wire/src/client/launch.rs`); only pytest and container runners get it. So the setting has no effect, and background tests compete with the person's own work. It goes out before row 602, which adds load.
@@ -6168,3 +6170,13 @@ Done when: the wait is named by parts; during the full look a hook before an edi
 Found by @6524.35 in row 622 (2026-12-25), older than that row: if a second edit arrives before the tests of the first one have started, the first edit's own test can fall into the catch-up queue, which waits for two quiet minutes. A failure that the first edit causes is then told late.
 
 Done when: a red test shows it; the tests that belong to every edit since the last started group run with the edits, not with the catch-up; the number of tests that an edit starts stays within its limits; measured with two and with five edits within a second, beside the version before and the stable.
+
+## 632. Pauses between the runs of one edit
+
+Found in row 600 (@6524.26, 2026-12-25), 2,000 test files, an edit that 25 of them read, 7 runs, mean of 8 edits: 1.14 s in the pauses between the runs, stable about 0.1 s per pause.
+
+1. 0.30 s: the engine has nothing to start until `status --wait` names the files. It names them only after a look in which nothing moved, tries again after 60 ms and then once a second. New since the hook answers in 30 ms (row 577), as the command now starts before the listing is ready.
+2. 0.20 s: the pool answers the next batch with "wait" and the engine asks again up to 25 ms later, sometimes twice.
+3. 0.56 s: two looks at the whole tree after every run. Not to be built before it is written down what each look proves and which change only the second one catches.
+
+Done when: 1 and 2 are repaired without a check less, no wake-up is lost and the idle processor time is unchanged; the edits of row 600 are measured beside the version before and the stable at one boundary; 3 is decided.
