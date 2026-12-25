@@ -65,7 +65,7 @@ python3 bench/beta-check/check.py run --package <dir> --commit <full SHA> --arch
 
 `<work>/result.json` is the short result: `verdict`, `exit`, `cleanup`, the exact version, commit and archive digest, `not_passed` with details, and `recorded`. Names, addresses and guest numbers are replaced in it, so it may be quoted. If the file is missing, there is no result.
 
-`recorded` never decides the verdict. It holds alert delays and hook times (`MEASURED`) and steps that are only compared, such as the stable's. `<work>/evidence/` has every step (`results.json`), each hook's output (`hooks.txt`), files without a saved result (`unsaved.txt`), unexpected exits (`commands.txt`), the timing samples (`measured.jsonl`, `activity.jsonl`) and the daemons' logs (`logs/`).
+`recorded` never decides the verdict. It holds alert delays and hook times (`MEASURED`) and steps that are only compared, such as the stable's. `<work>/evidence/` has every step (`results.json`), each hook's output (`hooks.txt`), files without a saved result (`unsaved.txt`), unexpected exits (`commands.txt`), the timing samples (`measured.jsonl`, `activity.jsonl`) and the daemons' logs: at the end (`logs/`), and the beta's of both worktrees from before the rollback (`logs/beta/`). They say why a hook was refused or held news back.
 
 ## Clean up
 
