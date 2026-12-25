@@ -426,6 +426,9 @@ fn an_edit_starts_before_the_runs_that_ended_are_saved() {
         })
     });
     t.write(&format!("{last}.mjs"), "export default 2;");
+    // The next step looks. A watch that is late would let the file start as a
+    // waiting one first, in the place of a run that ended.
+    w.e.reconcile();
     let edit = |w: &Watched| {
         w.e.active_tiers()
             .any(|t| t.kind == squeal_scheduler::Kind::Edit)
