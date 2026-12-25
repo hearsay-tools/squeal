@@ -18,6 +18,7 @@ struct Count {
     held: usize,
     refused: usize,
     /// Before an edit: none by the store alone, one, and a doubt for none.
+    fixes: usize,
     no_regression: usize,
     regressions: usize,
     unsure: usize,
@@ -261,8 +262,8 @@ impl Bed {
         let mut full = news::plan(&snapshot, None);
         full.patch = by_the_mark(full.patch, &snapshot);
         let silent = full.entries.is_empty() && full.patch == news::Patch::default();
-        let silence = concerned::silence(tx, pin, at, &roots)?.ok();
-        let nothing = matches!(silence, Some(concerned::Silence::Nothing));
+        let owed = concerned::owed(tx, pin, at, &roots)?;
+        let nothing = matches!(owed, concerned::Owed::Nothing);
         assert!(!nothing || silent, "{:?}", full.patch);
         // Passes alone, which the mark tells.
         let passes = news::Patch {
@@ -270,13 +271,21 @@ impl Bed {
             ..Default::default()
         };
         let passes = !silent && full.entries.is_empty() && full.patch == passes;
-        let marked = match &silence {
-            Some(concerned::Silence::Passes(p)) => p.advance,
+        let marked = match &owed {
+            concerned::Owed::FirstPasses(p) => p.advance,
             _ => None,
         };
         let unmarked = concerned::files(tx, pin, true)?.is_none();
         assert_eq!(marked, (passes && !unmarked).then_some(at));
         count.passes += usize::from(marked.is_some());
+        let pass = |e: &news::Entry<'_>| {
+            let state = e.state;
+            state.is_some_and(|s| s.seen.outcome == news::Outcome::Pass)
+        };
+        let fixes = !full.entries.is_empty() && full.entries.iter().all(pass);
+        let said = matches!(owed, concerned::Owed::Fixes);
+        assert_eq!(said, fixes && !unmarked, "{:?}", shown(&full));
+        count.fixes += usize::from(said);
         let peek = news::plan(&snapshot, Some(&concerned::regression));
         let none = concerned::no_regression(tx, pin, at, &roots)?;
         let quiet = peek.entries.is_empty() && peek.patch == news::Patch::default();
@@ -375,6 +384,7 @@ fn the_concerned_files_plan_as_the_whole_store() {
         whole,
         held,
         refused,
+        fixes,
         no_regression,
         regressions,
         unsure,
@@ -384,6 +394,8 @@ fn the_concerned_files_plan_as_the_whole_store() {
     println!("held {held} refused {refused}");
     assert!(held > 100 && refused > 100);
     assert_eq!(doubts, 0);
+    println!("only fixes {fixes}");
+    assert!(fixes > 5);
     println!("no regression {no_regression}, one {regressions}");
     assert!(no_regression > 500 && regressions > 80);
     assert_eq!(unsure, 0);
@@ -401,8 +413,8 @@ fn a_pass_is_news_only_after_the_mark_that_told_it() {
             let newest = "SELECT max(id) FROM state_born WHERE worktree_id='w'";
             let newest: i64 = tx.query_row(newest, [], |r| r.get(0))?;
             let roots = news::TempRoots::new(&["/tmp"]);
-            let silence = concerned::silence(tx, pin, 5, &roots)?.unwrap();
-            let news = matches!(silence, concerned::Silence::Passes(_));
+            let owed = concerned::owed(tx, pin, 5, &roots)?;
+            let news = matches!(owed, concerned::Owed::FirstPasses(_));
             assert!(concerned::files(tx, pin, false)?.unwrap().is_empty());
             Ok((newest - pin.told_up_to(tx)?.unwrap(), news))
         })

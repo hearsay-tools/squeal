@@ -21,6 +21,14 @@ pub(crate) struct Quiet {
     pub cold: bool,
 }
 
+/// What the store alone can say to a hook after a tool.
+pub(crate) enum Asked {
+    Quiet(Box<Quiet>),
+    /// The only news are tests that pass now, as recorded at this revision.
+    Fixes(i64),
+    Doubt(Doubt),
+}
+
 impl Request<'_> {
     /// On any doubt the ordinary read decides. `busy` is whether the engine has
     /// work.
@@ -31,7 +39,7 @@ impl Request<'_> {
         presence: Presence,
         (edited, busy): (bool, bool),
         handed: Option<&Generation>,
-    ) -> io::Result<Result<Quiet, Doubt>> {
+    ) -> io::Result<Asked> {
         self.check_time()?;
         let external = External::acquire(
             scratch,
@@ -46,13 +54,22 @@ impl Request<'_> {
             hook_registration::sides(external.policy()).map_err(|_| io::ErrorKind::InvalidData)?;
         let roots = Presentation::new(env)?.roots;
         let pin = self.pin;
+        let mut fixes = None;
         let found = writer::snapshot(scratch, StoreKind::Main, |tx| {
             if delivery::debt(tx, pin, self.harness, handed)? != delivery::Debt::Clear {
                 return Ok(Err("a registration that is owed"));
             }
-            let tests = match test_news::silence(tx, pin, self.at, &roots)? {
-                Ok(tests) => tests,
-                Err(doubt) => return Ok(Err(doubt)),
+            let first = match test_news::owed(tx, pin, self.at, &roots)? {
+                test_news::Owed::Nothing => None,
+                test_news::Owed::FirstPasses(first) => Some(first),
+                test_news::Owed::Fixes => {
+                    let wt = pin.key().identity().worktree_id.as_str();
+                    let latest =
+                        "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?";
+                    fixes = Some(tx.query_row(latest, [wt], |r| r.get(0))?);
+                    return Ok(Err("news of tests"));
+                }
+                test_news::Owed::Other(doubt) => return Ok(Err(doubt)),
             };
             let quiet = match external.quiet(tx, pin, edited, busy)? {
                 Ok(quiet) => quiet,
@@ -61,19 +78,17 @@ impl Request<'_> {
             let mut bundle = Bundle::new(pin);
             let owed = pin.read(tx, crate::consumers::Slot::RegistrationOwed)?;
             bundle.patches.push(owed.guard());
-            if let test_news::Silence::Passes(passes) = tests {
-                bundle.passes = Some(passes);
-            }
+            bundle.passes = first;
             let since = stop_facts::code_seen_up_to(tx, pin.key())?;
             let cold = test_news::cache::cold(tx, pin);
             Ok(Ok((quiet, bundle.heard(tx, false)?, since, cold)))
         })?;
         let (quiet, mut bundle, since, cold) = match found {
             Ok(found) => found,
-            Err(doubt) => return Ok(Err(doubt)),
+            Err(doubt) => return Ok(fixes.map_or(Asked::Doubt(doubt), Asked::Fixes)),
         };
         if quiet.uncovered.iter().any(|p| env.root().join(p).exists()) {
-            return Ok(Err("a changed file that no test reads"));
+            return Ok(Asked::Doubt("a changed file that no test reads"));
         }
         let target = surfaces::Target {
             consumer: pin.key().identity().clone(),
@@ -89,13 +104,13 @@ impl Request<'_> {
         };
         let (code, lint, missing) = delivery::sides(scratch, read, &sides, false, None)?;
         if !code.lines.is_empty() || !lint.lines.is_empty() || !missing.is_empty() {
-            return Ok(Err("news of code or lint"));
+            return Ok(Asked::Doubt("news of code or lint"));
         }
         for patch in [code.patch, lint.patch].into_iter().flatten() {
             bundle = bundle.side(patch).map_err(|_| io::ErrorKind::InvalidData)?;
         }
         self.check_time()?;
-        Ok(Ok(Quiet {
+        Ok(Asked::Quiet(Box::new(Quiet {
             bundle,
             external,
             pi: (self.harness == Harness::Pi).then_some(PiRegistration::Cleared),
@@ -103,7 +118,7 @@ impl Request<'_> {
             commit: quiet.commit,
             unlisted: quiet.refining,
             cold,
-        }))
+        })))
     }
 
     /// Before an edit only a regression is told, so the store alone can say

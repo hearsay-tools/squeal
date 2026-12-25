@@ -250,8 +250,10 @@ impl Bed {
         });
         // The service would take a refusal as a doubt. None of these is one. It
         // asks an engine that answers for the report of a commit (032-690).
-        let quiet = asked.unwrap().ok();
-        quiet.filter(|q| !(q.commit && self.answers))
+        match asked.unwrap() {
+            Asked::Quiet(quiet) => Some(*quiet).filter(|q| !(q.commit && self.answers)),
+            Asked::Fixes(_) | Asked::Doubt(_) => None,
+        }
     }
 
     /// The hook before an edit, asked both ways. It settles nothing here.

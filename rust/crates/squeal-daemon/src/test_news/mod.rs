@@ -20,7 +20,7 @@ pub(crate) use budget::LATE;
 pub(crate) use budget::{Budget, FILES, within};
 pub(crate) use concerned::regression;
 #[cfg(feature = "daemon-allocator")]
-pub(crate) use concerned::{Silence, no_regression, silence};
+pub(crate) use concerned::{Owed, no_regression, owed};
 use rusqlite::{Error, Result, Transaction};
 use squeal_engine::outcomes::Outcome;
 use squeal_hooks::news::{self, CheckId, Mark};

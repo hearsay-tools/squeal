@@ -3,12 +3,20 @@ use super::*;
 use crate::context::Doubt;
 
 pub(super) struct Short {
-    quiet: hook_read::Quiet,
+    quiet: Box<hook_read::Quiet>,
     consumer: String,
     /// The revision before an earlier edit of this consumer that is still open.
     before: Option<i64>,
     /// Whether this hook or an open one follows an edit, and whether this does.
     edited: (bool, bool),
+}
+
+pub(super) enum Asked {
+    Quiet(Short),
+    /// The only news are passes, and the agent has just edited. With the
+    /// revision that this edit cannot be in.
+    Fixes(i64),
+    Doubt(Doubt),
 }
 
 /// How long a hook that owes only the report of a commit asks the engine: as
@@ -21,11 +29,7 @@ pub(super) fn soon(ctx: &Live<'_>) -> Result<Duration> {
 
 /// Any doubt or failure leaves the hook to the ordinary read, which then speaks
 /// for an earlier edit of this consumer as well.
-pub(super) fn ask(
-    ctx: &Live<'_>,
-    step: &Step<'_>,
-    edited: &mut bool,
-) -> Result<std::result::Result<Short, Doubt>> {
+pub(super) fn ask(ctx: &Live<'_>, step: &Step<'_>, edited: &mut bool) -> Result<Asked> {
     let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     let engine = ctx.engine()?;
     let id = c.key().identity();
@@ -49,13 +53,19 @@ pub(super) fn ask(
         let asked = request.quiet(ctx.scratch, ctx.env, presence, (*edited, busy), handed);
         asked.ok()
     });
-    let asked = asked.unwrap_or(Err("a look at the store that failed"));
-    Ok(asked.map(|quiet| Short {
+    let short = |quiet| Short {
         quiet,
         consumer,
         before,
         edited: (*edited, now_edited),
-    }))
+    };
+    Ok(match asked {
+        Some(hook_read::Asked::Quiet(quiet)) => Asked::Quiet(short(quiet)),
+        Some(hook_read::Asked::Fixes(revision)) if now_edited => Asked::Fixes(revision),
+        Some(hook_read::Asked::Fixes(_)) => Asked::Doubt("news of tests"),
+        Some(hook_read::Asked::Doubt(doubt)) => Asked::Doubt(doubt),
+        None => Asked::Doubt("a look at the store that failed"),
+    })
 }
 
 impl Short {
@@ -76,7 +86,7 @@ impl Short {
             run();
         }
         let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
-        let (c, quiet) = (c.clone(), self.quiet);
+        let (c, quiet) = (c.clone(), *self.quiet);
         let wait = step
             .needs_policy()
             .then(|| wait_ms(quiet.external.policy()))

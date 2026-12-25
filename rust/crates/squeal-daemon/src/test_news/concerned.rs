@@ -185,55 +185,66 @@ impl Births {
     }
 }
 
-/// What a hook that tells nothing leaves of the tests.
-pub(crate) enum Silence {
+/// What the whole read would find.
+pub(crate) enum Owed {
+    /// No entry and no mark.
     Nothing,
     /// First passes, which are told by the mark alone (032-623). Only the
     /// writer that finds nothing else among them may set it.
-    Passes(Box<Prepared>),
+    FirstPasses(Box<Prepared>),
+    /// Entries, all of tests that pass now (032-640).
+    Fixes,
+    /// Anything else, and any doubt.
+    Other(Doubt),
 }
 
-/// None where the whole read would plan an entry or any other mark, and on any
-/// doubt.
-pub(crate) fn silence(
+pub(crate) fn owed(
     tx: &Transaction<'_>,
     pin: &Pin,
     at: i64,
     roots: &news::TempRoots,
-) -> Result<std::result::Result<Silence, Doubt>> {
+) -> Result<Owed> {
     let Some(files) = files(tx, pin, true)? else {
-        return Ok(Err("a session without a mark"));
+        return Ok(Owed::Other("a session without a mark"));
     };
     if files.is_empty() {
-        return passes(tx, pin.view(tx)?, at).map(Ok);
+        return passes(tx, pin.view(tx)?, at);
     }
     if part(tx, pin, at, true)?.is_some() {
-        return Ok(Err("more news of tests than one hook reads"));
+        return Ok(Owed::Other("more news of tests than one hook reads"));
     }
     // An unproved result, a withheld one or a fingerprint of older rules: the
     // planner decides.
     let read = cache::limited(tx, pin, at, files, None, false)?;
     let plan = news::plan(&read.snapshot(roots), None);
-    let patch = &plan.patch;
     if !plan.entries.is_empty() {
-        return Ok(Err("news of tests"));
+        let passes = |e: &news::Entry<'_>| {
+            let state = e.state;
+            state.is_some_and(|s| s.seen.outcome == news::Outcome::Pass)
+        };
+        let fixes = plan.entries.iter().all(passes);
+        return Ok(if fixes {
+            Owed::Fixes
+        } else {
+            Owed::Other("news of tests")
+        });
     }
-    if !patch.writes.is_empty() || !patch.removals.is_empty() {
-        return Ok(Err("results to mark"));
+    if !plan.patch.writes.is_empty() || !plan.patch.removals.is_empty() {
+        return Ok(Owed::Other("results to mark"));
     }
-    passes(tx, read.prior, at).map(Ok)
+    passes(tx, read.prior, at)
 }
 
 /// No result is read for it, here or in the writer. With 47,000 of them a hook
 /// had no time for that, and each next hook began anew (032-685).
-fn passes(tx: &Transaction<'_>, view: View, at: i64) -> Result<Silence> {
+fn passes(tx: &Transaction<'_>, view: View, at: i64) -> Result<Owed> {
     let Some(births) = Births::of(tx, &view)? else {
-        return Ok(Silence::Nothing);
+        return Ok(Owed::Nothing);
     };
     let mut guard = Guard::new(view.retained().0, false);
     guard.births = Some(births);
     guard.epoch = crate::writer::epoch(tx).map_or_else(Weak::new, |e| Arc::downgrade(&e));
-    Ok(Silence::Passes(Box::new(Prepared {
+    Ok(Owed::FirstPasses(Box::new(Prepared {
         view,
         updates: vec![],
         advance: Some(at),

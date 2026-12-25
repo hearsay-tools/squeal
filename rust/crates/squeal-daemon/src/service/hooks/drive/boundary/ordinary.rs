@@ -1,4 +1,4 @@
-use super::*;
+use super::{short::Asked, *};
 use crate::{
     context,
     delivery::Debt,
@@ -166,19 +166,26 @@ fn tell(
     path: &mut trace::Path,
 ) -> Result<Reply> {
     let lease = reserve(ctx)?;
-    let (mut edited, mut short) = (edited, None);
+    let (mut edited, mut short, mut proven) = (edited, None, None);
     if event == context::Event::Tool && ctx.history.is_none() {
         match short::ask(ctx, &step, &mut edited)? {
-            Ok(quiet) if !quiet.commit() => return quiet.settle(ctx, &step, lease),
-            Ok(quiet) => {
+            Asked::Quiet(quiet) if !quiet.commit() => return quiet.settle(ctx, &step, lease),
+            Asked::Quiet(quiet) => {
                 path.doubt = Some("the report of a commit");
                 short = Some(quiet);
             }
-            Err(doubt) => path.doubt = Some(doubt),
+            Asked::Fixes(before) => {
+                path.doubt = Some("news of tests");
+                proven = passes(ctx, &step, before)?;
+            }
+            Asked::Doubt(doubt) => path.doubt = Some(doubt),
         }
     }
     // An engine publishes also while its runs are open (032-551).
     let (delta, mut guard) = loop {
+        if let Some(news) = proven.take() {
+            break news;
+        }
         path.reads += 1;
         let began = Instant::now();
         let mut miss = match read(ctx, &step, (event, edited), short.is_some(), path) {
@@ -235,6 +242,39 @@ fn tell(
         }
         settled
     }
+}
+
+/// Only for the hook of an edit, which the engine would take in before it
+/// answers. Without one its answer is quick and says more. None: ask it.
+fn passes(
+    ctx: &Live<'_>,
+    step: &Step<'_>,
+    before: i64,
+) -> Result<Option<(delivery::Delta, hook_read::Guard)>> {
+    let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
+    // Of the edit it says nothing, so that stays owed.
+    let plan = hook_read::Plan::Told(hook_read::News {
+        event: context::Event::Tool,
+        edited: false,
+        at_revision: None,
+        handed: step.entry().handed.then_some(c.generation()),
+    });
+    let proven = ctx.project_or(
+        step.entry().harness,
+        step.prepare(),
+        hook_read::Mode::Unanswered(ctx.env),
+        plan,
+        Miss::news,
+        |view, _| view.settle_passes(),
+    );
+    let Some((delta, guard)) = proven.ok().flatten().filter(|(d, _)| !d.forget_rest) else {
+        return Ok(None);
+    };
+    ctx.recheck()?;
+    let id = c.key().identity();
+    let consumer = format!("{}\n{}", id.session_id, id.agent_id);
+    ctx.engine()?.set_edit(consumer, Some(before));
+    Ok(Some((delta, guard)))
 }
 
 /// One read of the news. It offers and marks nothing, so it can be made again.
