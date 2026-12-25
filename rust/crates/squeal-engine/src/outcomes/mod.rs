@@ -40,6 +40,9 @@ pub struct Words {
     pub runner: String,
     /// The run's own time limit, in milliseconds.
     pub limit: Option<u64>,
+    /// Past that limit, the files without a result run again in smaller runs.
+    /// It says nothing of them yet.
+    pub splits: bool,
 }
 
 type Id = (String, PathId);

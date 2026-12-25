@@ -95,6 +95,7 @@ impl WorktreeEngine {
         let words = Words {
             runner: self.config.hosts[f.part].runner().into(),
             limit: self.config.timeout,
+            splits: !(self.scheduler).leaves_unknown(f.tier.id, Finish::TimedOut, None),
         };
         self.outcomes.words(f.sequence, words);
         let batch = self.outcomes.finish_with_source(
