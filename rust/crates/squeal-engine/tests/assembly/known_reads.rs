@@ -389,3 +389,35 @@ while(fs.existsSync({}))await new Promise(r=>setTimeout(r,5));if(n!==1)throw Err
         }
     }
 }
+
+/// An edit can come when the runner has listed its files again and has not
+/// said its environment yet. The next scan must not know them twice.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_at_any_moment_of_a_listing_leaves_each_file_once() {
+    let t = project("known-twice", |_| String::new());
+    let mut w = Watched::new(WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap());
+    w.settled();
+    let mut wait = Duration::ZERO;
+    for i in 0..40 {
+        // What another worktree saw is a reason to list again, without an edit.
+        let row = squeal_json::object! {"project"=>"node","paths"=>squeal_json::array![format!("env{i}")]};
+        let seen = squeal_json::object! {"environmentObserved"=>squeal_json::array![row]};
+        assert!(w.e.merge_shared(Some(&seen), &[]).unwrap());
+        let end = Instant::now() + wait;
+        while Instant::now() < end && w.e.discovered_closures() == 0 {
+            w.batches.extend(pump(&mut w.e, discovery::busy::now()));
+        }
+        // The walks follow the environment, so stay just before the first one.
+        wait = match w.e.discovered_closures() {
+            0 => wait + Duration::from_micros(700),
+            _ => wait.saturating_sub(Duration::from_micros(500)),
+        };
+        t.write("a.mjs", &format!("export default 1;// {i}"));
+        w.e.reconcile();
+        w.settled();
+        assert_eq!(w.e.status().last_loss, None, "{i}");
+        assert_eq!(w.e.status().files.len(), FILES.len());
+    }
+    w.e.shutdown().unwrap();
+}
