@@ -49,11 +49,20 @@ impl Service {
                 consumers::candidates(tx, binding.book.worktree())
             })
             .map_err(|_| Refusal::Failed)?;
+            let mut gone = vec![];
+            let mut held = false;
             for c in candidates {
                 registry::check(end)?;
-                let Some(facts) = evidence(&self.scratch, &c, at)? else {
-                    continue;
-                };
+                match evidence(&self.scratch, &c, at)? {
+                    Some(facts) => gone.push((c, facts)),
+                    None => held = true,
+                }
+            }
+            if let Active::Engine(engine) = &binding {
+                self.registry.lock().unwrap().hold(engine, held);
+            }
+            for (c, facts) in gone {
+                registry::check(end)?;
                 let harness = writer::snapshot(&self.scratch, StoreKind::Main, |tx| {
                     if c.pin.current(tx)? {
                         c.pin.harness(tx).map(Some)

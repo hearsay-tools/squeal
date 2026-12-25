@@ -5,6 +5,7 @@ use crate::common::git;
 use squeal_hooks::Process;
 
 const UNUSED: Duration = Duration::from_secs(600);
+const EMPTY: Duration = Duration::from_secs(60);
 const SECOND: Duration = Duration::from_secs(1);
 
 fn live() -> Fixture {
@@ -134,12 +135,11 @@ fn a_worktree_goes_after_its_last_session_and_the_daemon_after_it() {
         s.tick(last + UNUSED);
         phase(s, &f.settings).is_none()
     });
+    s.tick(last + UNUSED);
     assert!(!s.registry.lock().unwrap().stopping);
     s.tick(last + UNUSED + EMPTY);
     assert!(s.registry.lock().unwrap().stopping);
 }
-const EMPTY: Duration = Duration::from_secs(61);
-
 /// Its process ended without a SessionEnd.
 #[test]
 #[ignore = "requires paired Node executables"]
@@ -152,10 +152,10 @@ fn a_session_of_a_dead_agent_does_not_keep_its_worktree() {
         .spawn()
         .unwrap();
     let stat = fs::read_to_string(format!("/proc/{}/stat", agent.id())).unwrap();
-    let fields = stat.rsplit_once(')').unwrap().1.split_ascii_whitespace();
+    let mut fields = stat.rsplit_once(')').unwrap().1.split_ascii_whitespace();
     let process = Process::Identified {
         pid: agent.id(),
-        start_time: fields.skip(19).next().unwrap().parse().unwrap(),
+        start_time: fields.nth(19).unwrap().parse().unwrap(),
         pid_namespace: squeal_presence::host::pid_namespace().unwrap(),
     };
     begin(s, &f.settings, Some(process));

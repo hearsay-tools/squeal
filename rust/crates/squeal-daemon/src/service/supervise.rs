@@ -10,12 +10,15 @@ const STUCK: Duration = Duration::from_secs(1800);
 pub(super) struct Activity {
     since: Instant,
     progress: Option<(i64, u64, u64)>,
+    /// A session is registered in the worktree, at the last look.
+    pub(super) held: bool,
 }
 impl Activity {
     pub(super) fn new() -> Self {
         Self {
             since: Instant::now(),
             progress: None,
+            held: false,
         }
     }
     pub(super) fn touch(&mut self, now: Instant) {
@@ -36,11 +39,25 @@ impl Activity {
             return false;
         }
         let healthy = o.ready && o.quiet && !o.problem && !o.conflict;
+        // As with the TS daemon: a session has its results at once after any
+        // pause (032-680). An engine that is stuck still goes.
+        if healthy && self.held {
+            self.touch(now);
+        }
         now.duration_since(self.since) >= if healthy { UNUSED } else { STUCK }
     }
 }
 
 impl Registry {
+    /// Whether a session is registered in the worktree of this engine.
+    pub(in crate::service) fn hold(&mut self, of: &Arc<Engine>, held: bool) {
+        if let Some(Slot::Active { engine, activity }) =
+            self.roots.get_mut(of.settings.root.as_os_str())
+            && Arc::ptr_eq(engine, of)
+        {
+            activity.held = held;
+        }
+    }
     fn candidates(&mut self, now: Instant) -> Vec<(OsString, Arc<Engine>)> {
         if self.changing {
             return vec![];
