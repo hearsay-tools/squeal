@@ -18,7 +18,7 @@ fn project(name: &str) -> Scratch {
         r"import {existsSync} from 'node:fs';import {resolve} from 'node:path';
 const two = {name:'two',resolveId(id){ if (id !== '#x') return;
   return [resolve('a/x.mjs'),resolve('b/x.mjs')].find(existsSync); }};
-export default {plugins:[two],resolve:{extensions:['.mts','.mjs']},
+export default {plugins:[two],resolve:{extensions:['.mts','.web.mjs','.mjs']},
   test:{cache:false,include:['*.test.mjs'],maxWorkers:2}};",
     );
     for dir in ["src/__mocks__", "lib/bar", "later", "a", "b"] {
@@ -85,7 +85,7 @@ struct Change {
     moves: &'static str,
     now: &'static str,
 }
-const CHANGES: [Change; 9] = [
+const CHANGES: [Change; 11] = [
     Change {
         what: "an extension that goes first",
         make: |t| t.write("src/foo.mts", &value("typed")),
@@ -119,6 +119,18 @@ const CHANGES: [Change; 9] = [
     Change {
         what: "it is deleted",
         make: |t| remove(t, "src/foo.mts"),
+        moves: "ext",
+        now: "src/foo",
+    },
+    Change {
+        what: "an extension of two parts",
+        make: |t| t.write("src/foo.web.mjs", &value("web")),
+        moves: "ext",
+        now: "web",
+    },
+    Change {
+        what: "that one is deleted",
+        make: |t| remove(t, "src/foo.web.mjs"),
         moves: "ext",
         now: "src/foo",
     },
