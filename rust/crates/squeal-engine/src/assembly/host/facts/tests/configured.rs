@@ -1,0 +1,155 @@
+//! What the engine asks of a project as it is configured.
+use super::bed::*;
+use crate::assembly::{
+    host::{HostRunner, Spec, facts::*},
+    *,
+};
+use std::{fs, os::unix::fs::symlink};
+
+fn read(home: &Home, at: At, more: &str, node: bool) -> (Registration, Config) {
+    home.configure(at, more);
+    let reg = home.registration(at, node);
+    let config = Config::read(&reg).unwrap();
+    (reg, config)
+}
+
+/// `Config::read` makes the part, and that is the one the tables answer for.
+#[test]
+fn native_and_the_two_names_of_a_part() {
+    for at in everywhere() {
+        let home = Home::new();
+        let (_, config) = read(&home, at, "", true);
+        let [spec] = &config.hosts[..] else {
+            panic!("{at:?}")
+        };
+        let place = configured(at);
+        assert_eq!(spec.at(), At { place, ..at });
+        let Some(kind) = at.runner else { continue };
+        assert_eq!(config.facts.runner_kind("p"), kind);
+        if place != Place::Container {
+            let js = matches!(spec, Spec::Js(..));
+            assert_eq!(runner(kind).native, !js, "{at:?}");
+        }
+    }
+}
+/// The wire's four runners are the policy's four, each by its own name.
+#[test]
+fn conversion() {
+    for name in ["vitest", "node-test", "pytest", "jest"] {
+        let wire = HostRunner::try_from(name).unwrap();
+        assert_eq!(kind(wire).id(), name);
+    }
+}
+
+#[test]
+fn needs_node() {
+    for at in everywhere() {
+        let home = Home::new();
+        let lint = r#""lint":{"enabled":false},"#;
+        let (_, config) = read(&home, at, lint, true);
+        let needs = at.place.facts().needs_node;
+        let node = config.effective.session_node();
+        assert_eq!(node.is_some(), needs, "{at:?}");
+
+        // The same question, when `node_modules` leads nowhere.
+        symlink("/no/packages", home.0.join("repo/node_modules")).unwrap();
+        let mut e = WorktreeEngine::start(home.registration(at, true), Seed::default(), 0).unwrap();
+        e.record_gap(0, "its own reason");
+        let said = e.failed_runners().remove(0).reason;
+        assert_eq!(said != "its own reason", needs, "{at:?}: {said}");
+        e.shutdown().unwrap();
+    }
+}
+
+#[test]
+fn own_node() {
+    for at in everywhere() {
+        let home = Home::new();
+        let (mut reg, _) = read(&home, at, "", true);
+        reg.processes.push(command("q"));
+        // The worktree has a Node, but the project's own name for it is not on PATH.
+        let node = home.0.join("session/node");
+        fs::rename(home.0.join("bin/node"), &node).unwrap();
+        let env = &reg.env;
+        reg.env = WorktreeEnv::new(
+            env.root().into(),
+            env.temp().into(),
+            env.home().into(),
+            env.git().into(),
+            Some(node),
+            env.vars().clone(),
+        )
+        .unwrap();
+        let config = Config::read(&reg).unwrap();
+        let error = config.attempt(&reg, 0).err().map(|e| e.to_string());
+        let bad = error
+            .as_ref()
+            .is_some_and(|e| e.contains("verify its Node"));
+        // A container that is not there may give an error of its own.
+        assert_eq!(bad, at.own_node(), "{at:?}: {error:?}");
+
+        let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+        let recorded = e.record_bad_nodes(vec![("p".into(), io::Error::other("bad"))]);
+        assert_eq!(recorded.is_ok(), at.own_node(), "{at:?}");
+        assert_eq!(e.barred.contains(&0), at.own_node(), "{at:?}");
+        e.shutdown().unwrap();
+    }
+}
+
+#[test]
+fn slot() {
+    for at in everywhere() {
+        let options = object! {
+            "batchSize"=>3, "process"=>object!{"project"=>object!{"batchSize"=>3}},
+        };
+        let (_, files) = Spec::lane(&[spec(at, options)], 0);
+        let expected = match at.slot() {
+            Slot::None => None,
+            Slot::One => Some(1),
+            Slot::Batch => Some(3),
+        };
+        assert_eq!(files, expected, "{at:?}");
+    }
+}
+
+/// Of a part that failed while a machine is configured.
+#[test]
+fn starts_with_machine() {
+    each(|at| {
+        let mut bed = Bed::beside(at, "", true);
+        bed.wake();
+        bed.e.record_gap(0, "failed");
+        let failed = bed.e.starts_failed(0);
+        assert_eq!(!failed, at.place.facts().starts_with_machine, "{at:?}");
+        bed.end();
+    });
+}
+
+/// The loss of one part beside another: the engine contains it, or leaves it
+/// to the lane.
+#[test]
+fn loss_owner() {
+    each(|at| {
+        let owner = at.place.facts().loss_owner;
+        let mut bed = Bed::beside(at, "", true);
+        bed.publish();
+        bed.hand_over();
+        let engine = bed.e.fail_part(0, "failed");
+        assert_eq!(engine, owner == LossOwner::Engine, "{at:?}");
+        assert_eq!(bed.host().place().is_none(), engine, "{at:?}");
+        bed.end();
+
+        // A run of each part is under way. A container runs nothing beside it.
+        if at.place.facts().exclusive {
+            return;
+        }
+        let mut bed = Bed::beside(at, "", true);
+        // Neither is sent before its claim, so neither can end meanwhile.
+        bed.e.require_claims();
+        bed.run();
+        bed.until(true, |b| b.e.flights.len() == 2);
+        let engine = bed.e.lose_part(0, "lost");
+        assert_eq!(engine, owner == LossOwner::Engine, "{at:?}");
+        bed.end();
+    });
+}
