@@ -15,6 +15,8 @@ export class Side {
     this.install = install;
     this.sessions = new Map();
     this.uses = 0;
+    this.children = new Set();
+    this.halted = false;
     this.env = {
       HOME: join(work, "home"),
       XDG_RUNTIME_DIR: join(work, "run"),
@@ -32,10 +34,18 @@ export class Side {
       mkdirSync(this.env[key], { recursive: true, mode: 0o700 });
   }
 
+  /** Ends what runs and refuses every later command, so its caller ends too. */
+  halt() {
+    this.halted = true;
+    for (const child of this.children) child.kill("SIGKILL");
+  }
+
   run(command, args, { cwd, input = "", ms = 120_000 }) {
+    if (this.halted) return Promise.reject(new Error("stopped"));
     return new Promise((done) => {
       const began = now();
       const child = spawn(command, args, { cwd, env: { ...this.env, CLAUDE_PROJECT_DIR: cwd } });
+      this.children.add(child);
       let out = "";
       let err = "";
       const limit = setTimeout(() => child.kill("SIGKILL"), ms);
@@ -45,6 +55,7 @@ export class Side {
       child.on("error", (error) => (err += String(error)));
       child.on("close", (code) => {
         clearTimeout(limit);
+        this.children.delete(child);
         done({ code, out, text: (out + err).trim(), ms: now() - began });
       });
       child.stdin.end(input);

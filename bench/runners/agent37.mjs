@@ -23,11 +23,12 @@ const xdg = Object.fromEntries(
 const source = JSON.parse(readFileSync(join(homedir(), ".config/squeal/remote.json"), "utf8"));
 const base = source.pools[poolName];
 if (base?.provider !== "agent37") throw new Error("the named pool is no agent37 pool");
-const side = new Side(name, install, work, {
+const environment = {
   ...xdg,
   npm_config_cache: join(work, "npm"),
   ...pick([base.providerConfig.proxyEnv, "SSL_CERT_FILE"].filter(Boolean)),
-});
+};
+const side = new Side(name, install, work, environment);
 const record = { side: name, runner: "agent37", pytest, files: pytest ? 40 : 30, steps: [] };
 const seen = new Set();
 
@@ -112,8 +113,8 @@ function writeProject() {
 const hide = (text) => text.replace(/[a-z0-9-]+\.agent37\.app/g, "<instance>").slice(0, 400);
 
 /** Remembers instances of this run, so that the end can prove each one is gone. */
-async function remote() {
-  const { text } = await side.squeal(["status", "--full"], { cwd: root });
+async function remote(from = side) {
+  const { text } = await from.squeal(["status", "--full"], { cwd: root });
   for (const [, id] of text.matchAll(/agent37:[a-z]+:[a-z]+:([a-z0-9]+)/g)) seen.add(id);
   const line = text.split("\n").find((l) => /not listed|could not list|unreachable/.test(l)) ?? "";
   return hide(line);
@@ -157,6 +158,7 @@ async function firstPass() {
   let counts = null;
   let reason = "";
   const asked = ask();
+  asked.catch(() => {}); // awaited below, unless the loop fails first
   while (now() - began < 180_000 && counts?.passing !== record.files) {
     await sleep(1500);
     counts = await side.counts(root);
@@ -202,18 +204,17 @@ function gone(id) {
   }
 }
 
-// A stopped run still gives its instance back.
-const stopped = new Promise((_, refuse) => {
-  for (const signal of ["SIGTERM", "SIGINT"])
-    process.once(signal, () => refuse(new Error(`stopped by ${signal}`)));
-});
+// A stopped run still gives its instance back: main ends at its next command.
+for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, () => side.halt());
 try {
-  await Promise.race([main(), stopped]);
+  await main();
 } catch (error) {
   step("error", { ok: false, text: String(error.message).slice(0, 400) });
 }
-await side.squeal(["stop"], { cwd: root });
-await side.squeal(["pools", "prune"], { cwd: root });
+const closing = new Side(name, install, work, environment);
+await remote(closing);
+await closing.squeal(["stop"], { cwd: root });
+await closing.squeal(["pools", "prune"], { cwd: root });
 let left = [...seen];
 for (let i = 0; i < 12 && left.length > 0; i++) {
   left = left.filter((id) => gone(id) !== true);

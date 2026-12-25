@@ -2,7 +2,7 @@
 // the setups that ran (default: those with a file). Exit 1 when the beta gave
 // more wrong results than stable, or told more of them twice or not at all.
 // Exit 2 when a leg is missing or cut short, or stable never passed, so that
-// part compares nothing.
+// part compares nothing. A worse beta wins over an incomplete comparison.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
