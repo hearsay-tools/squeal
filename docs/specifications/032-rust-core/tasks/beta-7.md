@@ -6352,3 +6352,9 @@ Done when: the size of the second read is measured with 20,000 and 46,000 checks
 Found by @6524.35, 2026-12-25, with a forced case on row 631's head. A test that only a declared input reaches has its first run after two quiet minutes. When an edit overtakes that run on a remote, the result is refused and the test waits two more quiet minutes. Row 631 covers the first runs that an edit starts: a new or edited test file, and the first listing after a sleeping remote wakes. beta.76's fresh check (`pid-file.testkit.test.ts`) was of that kind: the run began about 73 s after the first edit, with no two quiet minutes before it.
 
 Repair planned: a running test without any result joins the edit's other tests, inside the limit they have today. The limit stays; an edit that has fewer others today can start up to it.
+
+## 647. The first tool call that tells a failure after a start waits for the engine
+
+Measured by @6524.34, 2026-12-25, on row 634: such a hook takes 518 to 575 ms inside the daemon: 10 to 18 ms to ask the store, 270 to 277 ms waiting for an engine that is still starting (its limit), 230 to 290 ms reading the results. The store alone could answer in about 0.3 s, as the stable does. Once per start and inside the hook's limit, so it waits.
+
+The same worker traced `a_stop_after_a_quiet_hook_decodes_no_result`, which failed now and then (1 of 32 on `19528162af`, 2 of 32 with 623 and 624, 4 of 32 with 634, always in its group, never alone): the edited file's failure is recorded between the Stop's two looks. The Stop is then silent and the waiting hook tells the failure at once, exactly once. The stable's code has the same gap and the same net (`src/core/delivery/turn.ts:175`, read, not measured). Repaired in the test (`168881c319`), with a second test that forces the other order.
