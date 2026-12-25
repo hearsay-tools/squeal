@@ -141,7 +141,7 @@ fn many_failures_share_their_compiled_questions() {
             .collect();
         let tx = db.transaction().unwrap();
         let files = [(TestFileRef::new("p", "x.js"), known)];
-        let missing = results::dormant::adopt(&tx, "w", &files.into()).unwrap();
+        let (missing, _) = results::dormant::adopt(&tx, "w", &files.into(), 1, 1).unwrap();
         assert!(missing.is_empty());
         tx.commit().unwrap();
         COMPILED.store(0, Relaxed);

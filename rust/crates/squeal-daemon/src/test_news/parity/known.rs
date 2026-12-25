@@ -44,7 +44,8 @@ fn messages(files: usize, fixed: usize, checks: usize) -> (String, String, usize
         )
         .unwrap();
     }
-    assert!(results::dormant::adopt(&tx, "w", &ran).unwrap().is_empty());
+    let (kept, _) = results::dormant::adopt(&tx, "w", &ran, 1, 1).unwrap();
+    assert!(kept.is_empty());
     let last = name(files - 1);
     tx.execute(
         "INSERT INTO consumer_views SELECT 'w','a','main',id,'fail','print',5 FROM checks
