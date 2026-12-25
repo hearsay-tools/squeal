@@ -6243,3 +6243,25 @@ Found by the nightly check of beta.70 (@6156, 2026-12-25, large used-store bench
 The same nightly, in short: beta.70 is the first beta that passes this benchmark (36 of 36 edits, 16 of 16 alerts, longest store lock 17 s; stable 35 of 36, 440 s, failed). Slow there: the first start message in the known worktree after 54 s, on the twelfth ask (stable 2.9 s; row 633 and the used-store rows), and 19 of 38 hooks before an edit used the whole 1.8 s (row 634). From now on a failure of a beta in this benchmark blocks by the nightly's rules. Eight macOS tests fail (macOS is deferred).
 
 Done when: it is known whether the 289 waited for their runs, for the next tool call or for a limit of the message; then a repair if they waited with a result already there and a tool call to tell it.
+
+## 638. `squeal run` asks the daemon every 35 ms while it waits
+
+Measured in the benchmark of `19528162af` (@6524.34, 2026-12-25): in the project with six busy worktrees the command `squeal run --all` uses 18.6 s of processor time itself, the stable's 1.4 s; with one worktree of 500 test files 1.0 s of 43 s. While it waits it asks every 35 ms (`squeal-cli/src/run/live.rs`).
+
+Done when: a wait longer than a second asks at a longer pause, the end of a run is still shown within a quarter of a second, and the command's own processor time is no more than twice the stable's.
+
+## 639. With six worktrees the daemon uses six times the stable's processor time
+
+Same benchmark, one leg a side on two machines: 212 s against 34 s (beta.46: 157 s). 46 s fall in the about 100 s in which five worktrees join, then about 12 s a minute during the edits against about 4. In every other part of the benchmark the Rust daemon uses less than the stable's. The cause is not measured.
+
+Done when: a trace names what the time goes into, for the joining and for the edits; then a repair by what it shows.
+
+## 640. A fix is told only after the new edit is taken in
+
+Same benchmark, 500 test files: the slowest 5% of hooks after a tool take 171 ms against 108. It is one call, twice a session: the first hook after an edit while a fix is not told yet. It waits for the engine to take the edit in (145 to 173 ms), then compares and reads. The stable tells the recorded fix in about 77 ms and names the revision before the edit.
+
+Decided (@6524): do it as the stable does; the message carries the revision the result belongs to, so it says nothing that is not true. A failure that the new edit may have changed keeps its present way.
+
+## Benchmark of the code of beta.77, 2026-12-25
+
+`19528162af` beside the stable of the same commit (@6524.34, scorecards in commit `e36ebac080` on `cez/60735288-bench77`, to be landed with the code): complete pairs ref 3, load-50 3, size-l 2, wt-3 2, stress one leg a side. No wrong result and no missed message. Quicker than the stable or level in ref, size-l and wt-3, with about half the memory. Behind in the hook before an edit (row 634) and in the stress project (rows 638, 639). In the stress project neither side finishes the edit that reaches every test in 300 s. The third size-l pair failed three times: once for Rust (row 635), once for each side because the broad edit passed 300 s on machines where other tenants took 13 and 23% of the processor.
