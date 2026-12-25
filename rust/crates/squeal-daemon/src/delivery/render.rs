@@ -16,6 +16,7 @@ pub fn status(s: &Status, display: &Display<'_>) -> Result<J> {
     header::Registration {
         header: &s.header,
         known: &s.known,
+        more: header::More::default(),
         worktree: &J::new(),
         now: 0.,
         code: None,

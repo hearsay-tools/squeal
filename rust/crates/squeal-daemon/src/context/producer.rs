@@ -13,6 +13,7 @@ pub(super) fn annotate<'a>(
     read: &Read,
     failures: impl Iterator<Item = &'a KnownState>,
     rules: &FingerprintRules,
+    named: usize,
 ) -> Result<Vec<Value>> {
     let mut verified = read.failures();
     let mut out = Vec::new();
@@ -53,6 +54,9 @@ pub(super) fn annotate<'a>(
             } else {
                 None
             };
+            if out.len() == named {
+                continue; // Verified, and counted by the record.
+            }
             let mut failure = states::known_failure(state, revision);
             // Verification recovered the JS units that could not round-trip via TEXT.
             if let Some(summary) = &seen.summary {

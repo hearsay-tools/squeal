@@ -6,6 +6,7 @@ mod failures;
 mod holds;
 mod late;
 mod lines;
+mod more;
 mod primer;
 mod recorded;
 mod registration;
@@ -18,6 +19,7 @@ pub use daemon::*;
 pub use failures::Failure;
 pub use late::*;
 pub use lines::*;
+pub use more::More;
 pub use primer::*;
 pub use recorded::*;
 pub use registration::*;
@@ -48,6 +50,8 @@ pub struct Header {
     pub listed: bool,
     pub counts: Option<ValidityCounts>,
     pub changed: Vec<J>,
+    /// Changed paths after `changed`, counted only.
+    pub changed_more: usize,
     pub ignored: Vec<J>,
     pub dormant: bool,
     pub lease: Option<J>,
@@ -105,6 +109,7 @@ impl Header {
             short_id: v["daemon"]["short"]["of"].as_js_str().cloned(),
             listed: f.opt("testFilesListed", boolean)?.unwrap_or(true),
             changed: f.opt("changedPaths", texts)?.unwrap_or_default(),
+            changed_more: f.opt("changedPathsMore", number)?.unwrap_or_default() as usize,
             ignored: f.opt("ignoredPaths", texts)?.unwrap_or_default(),
             dormant: v["remoteState"] == "dormant",
             lease: f.opt("remoteLeaseWait", text)?,

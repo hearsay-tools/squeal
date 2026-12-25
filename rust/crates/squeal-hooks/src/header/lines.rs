@@ -153,8 +153,9 @@ impl Header {
                 })
                 .collect();
             line.push_js(&js![" (changed ", js::join(&paths, ", ")]);
-            if self.changed.len() > 3 {
-                line.push_str(&format!(" and {} more", self.changed.len() - 3))
+            let changed = self.changed.len() + self.changed_more;
+            if changed > 3 {
+                line.push_str(&format!(" and {} more", changed - 3))
             }
             line.push_str(")");
         }

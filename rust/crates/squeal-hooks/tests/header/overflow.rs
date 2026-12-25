@@ -37,6 +37,7 @@ fn first_stop_fits_the_open_manual_action_and_both_sides_before_failures() {
         let live = Registration {
             header: &fresh,
             known: &known,
+            more: Default::default(),
             worktree: &worktree,
             now: 90000.,
             code: Some(&code),

@@ -185,9 +185,10 @@ fn recorded_marks_survive_repeat_payment_and_stop_then_report_real_not_run_once(
     w.close().unwrap();
 }
 
+/// 032-665: 1 MiB was reached at 1,700 short failures, and a session whose
+/// record was refused heard nothing for as long as they lasted.
 #[test]
-fn one_mib_is_inclusive_on_save_and_load_and_legacy_does_not_invent_a_match() {
-    const MAX: usize = 1 << 20;
+fn a_start_beside_any_number_of_failures_is_recorded_with_their_exact_count() {
     let (tmp, s, _guard) = fixture();
     let e = env(tmp.path());
     let w = Writers::open(&s).unwrap();
@@ -196,46 +197,133 @@ fn one_mib_is_inclusive_on_save_and_load_and_legacy_does_not_invent_a_match() {
     write(&w, move |tx| {
         let id = populated(tx, &root)?;
         let key = Key::new(&id, "s", "main")?;
-        let save = |bytes| {
+        for (n, name) in [(3_000, 20), (400, 4_096)] {
+            tx.execute_batch("SAVEPOINT many")?;
             tx.execute(
-                "UPDATE known_states SET summary=? WHERE check_id=1",
-                ["x".repeat(bytes)],
+                "WITH RECURSIVE n(i) AS (SELECT 1000 UNION ALL SELECT i+1 FROM n WHERE i<999+?1)
+                INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
+                SELECT i,'test','app','x.test.mjs',substr('n'||i||?2,1,?3),0,1 FROM n",
+                (n as i64, "x".repeat(name), name as i64),
+            )?;
+            tx.execute(
+                "INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,summary,origin_kind)
+                SELECT ?1,id,'fail',iif(id%2,'current','stale'),7,?2,'own' FROM checks WHERE id>=1000",
+                (&id, "é".repeat(300)),
             )?;
             let (facts, seed) = ext.read(tx, &key, Harness::Codex)?;
             let opened = open(tx, &key, &Origin::Start { source: None }, &facts)?;
             seed.save(tx, &opened)?;
-            Ok(opened.consumer)
-        };
-        let size = || {
-            tx.query_row(
+            let size: i64 = tx.query_row(
                 "SELECT length(CAST(value AS BLOB)) FROM meta WHERE key LIKE 'dev.hook-seed:%'",
                 [],
-                |r| r.get::<_, u32>(0).map(|size| size as usize),
+                |r| r.get(0),
+            )?;
+            assert!(size < 400_000, "{n} of {name}: {size}");
+            let saved = owed(tx, &opened.consumer)?.unwrap().seed;
+            let recorded = saved.recorded().unwrap();
+            for (known, more) in [(&saved.known, saved.more), (&recorded.known, recorded.more)] {
+                assert!((20..=200).contains(&known.len()), "{}", known.len());
+                assert_eq!(known.len() + more.total(), n + 21);
+            }
+            assert_eq!(recorded.origins.len(), recorded.known.len());
+            let display = Display {
+                zone: &UTC,
+                command: &"sq".into(),
+            };
+            let text =
+                saved.render_complete(&display, None, None, squeal_hooks::header::MESSAGE_CAP);
+            let text = text.unwrap();
+            let text = text.as_str().unwrap();
+            let all = format!("{} stale (not counted until a rerun fails)", n + 21);
+            assert!(
+                text.contains(&all) && text.contains("Not shown: "),
+                "{text}"
+            );
+            tx.execute_batch("ROLLBACK TO many; RELEASE many")?;
+        }
+        Ok(())
+    });
+    w.close().unwrap();
+}
+
+/// A checkout can change every file, and a configuration can have any number
+/// of groups. Both are twice in the record of a start.
+#[test]
+fn long_lists_of_the_header_are_counted_in_the_record_of_a_start() {
+    let (tmp, s, _guard) = fixture();
+    let e = env(tmp.path());
+    let groups: Vec<_> = (0..400)
+        .map(|i| {
+            let name = format!("group-{i}-{}", "g".repeat(200));
+            format!(
+                r#"{{"name":"{name}","runner":"nodeTest","tests":["**/x.test.mjs"],"at":"manual"}}"#
             )
-        };
-        tx.execute_batch("SAVEPOINT probe")?;
-        save(1)?;
-        let room = MAX - size()? + 1;
-        tx.execute_batch("ROLLBACK TO probe")?;
-        assert!(matches!(save(room + 1), Err(rusqlite::Error::InvalidQuery)));
-        assert!(matches!(size(), Err(rusqlite::Error::QueryReturnedNoRows)));
-        tx.execute_batch("ROLLBACK TO probe; RELEASE probe")?;
-        let pin = save(room)?;
-        assert_eq!(size()?, MAX);
-        assert_eq!(
-            owed(tx, &pin)?
-                .unwrap()
-                .seed
-                .recorded()
-                .unwrap()
-                .known
-                .len(),
-            21
-        );
+        })
+        .collect();
+    let config = format!(
+        r#"{{"nodeTest":[{{"name":"app","include":["**/*.test.mjs"]}}],"checks":[{}]}}"#,
+        groups.join(",")
+    );
+    fs::write(tmp.path().join("squeal.config.json"), config).unwrap();
+    let w = Writers::open(&s).unwrap();
+    let ext = inputs(&s, &e, 10);
+    let root = e.root().to_str().unwrap().to_string();
+    write(&w, move |tx| {
+        let id = populated(tx, &root)?;
         tx.execute(
-            "UPDATE meta SET value=value||' ' WHERE key LIKE 'dev.hook-seed:%'",
+            "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<9999)
+            UPDATE revisions SET changes=(SELECT json_group_array(json_object(
+                'path',printf('src/a/long/directory/name/file-%05d.ts',i),
+                'newHash','h','ignored',json(iif(i%2,'true','false')))) FROM n)",
             [],
         )?;
+        let key = Key::new(&id, "s", "main")?;
+        let (facts, seed) = ext.read(tx, &key, Harness::Codex)?;
+        let opened = open(tx, &key, &Origin::Start { source: None }, &facts)?;
+        seed.save(tx, &opened)?;
+        let saved = owed(tx, &opened.consumer)?.unwrap().seed;
+        let display = Display {
+            zone: &UTC,
+            command: &"sq".into(),
+        };
+        let text = saved.render_complete(&display, None, None, squeal_hooks::header::MESSAGE_CAP);
+        let text = text.unwrap();
+        let text = text.as_str().unwrap();
+        let file = "src/a/long/directory/name/file-0000";
+        let changed =
+            format!("(changed {file}0.ts, git-ignored {file}1.ts, {file}2.ts and 9997 more)");
+        assert!(text.contains(&changed), "{text}");
+        assert!(text.contains("21 stale"), "{text}");
+        Ok(())
+    });
+    w.close().unwrap();
+}
+
+#[test]
+fn a_record_over_one_mib_is_not_read_and_legacy_does_not_invent_a_match() {
+    let (tmp, s, _guard) = fixture();
+    let e = env(tmp.path());
+    let w = Writers::open(&s).unwrap();
+    let ext = inputs(&s, &e, 10);
+    let root = e.root().to_str().unwrap().to_string();
+    write(&w, move |tx| {
+        let id = populated(tx, &root)?;
+        let key = Key::new(&id, "s", "main")?;
+        let (facts, seed) = ext.read(tx, &key, Harness::Codex)?;
+        let opened = open(tx, &key, &Origin::Start { source: None }, &facts)?;
+        seed.save(tx, &opened)?;
+        let pin = opened.consumer;
+        let pad = |bytes: i64| {
+            tx.execute(
+                "UPDATE meta SET value=rtrim(value)||printf('%*s',?-length(CAST(rtrim(value) AS BLOB)),'')
+                WHERE key LIKE 'dev.hook-seed:%'",
+                [bytes],
+            )
+        };
+        pad(1 << 20)?;
+        let known = owed(tx, &pin)?.unwrap().seed;
+        assert_eq!(known.recorded().unwrap().known.len(), 21);
+        pad((1 << 20) + 1)?;
         assert!(owed(tx, &pin).is_err());
         tx.execute("UPDATE meta SET value=json_remove(json_set(value,'$.data.v',1),'$.data.recorded','$.data.origins','$.data.witness') WHERE key LIKE 'dev.hook-seed:%'",[])?;
         let saved = owed(tx, &pin)?.unwrap().seed;

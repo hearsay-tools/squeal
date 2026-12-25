@@ -94,7 +94,7 @@ fn frame_requires_original_js_throw_not_its_sqlite_spelling() {
 }
 
 #[test]
-fn charge_repeated_placement_before_copy_and_refuse_conflicts() {
+fn charge_repeated_placement_before_copy_then_know_no_source_and_refuse_conflicts() {
     let (_tmp, _scratch, _guard, mut db, ext) = setup();
     db.execute_batch(
         r#"INSERT INTO meta VALUES('failed-run-remotes','{"own":{"p\u0000x.js":"runner"}}')"#,
@@ -121,6 +121,7 @@ fn charge_repeated_placement_before_copy_and_refuse_conflicts() {
             }),
             &mut out,
         )
+        .map(|()| out.get("recordedUnknown").is_none())
     };
     {
         let mut rows = ScratchFailures::new(&s, wt, &rules).unwrap();
@@ -132,24 +133,24 @@ fn charge_repeated_placement_before_copy_and_refuse_conflicts() {
     let mut rows = ScratchFailures::new(&s, wt, &rules).unwrap();
     let name = "x".repeat(128 * 1024);
     for _ in 0..63 {
-        probe(&mut rows, &name).unwrap();
+        assert!(probe(&mut rows, &name).unwrap());
     }
-    assert!(probe(&mut rows, &name).is_err());
+    assert!(!probe(&mut rows, &name).unwrap());
 }
 
+/// 032-665: 8 MiB of recorded errors refused every start beside 240 failures.
 #[test]
-fn enriched_seed_limit_and_oversize_metadata_refuse_not_truncate() {
+fn a_start_beside_oversize_metadata_does_not_know_who_recorded_a_failure() {
     let (_tmp, _scratch, _guard, mut db, ext) = setup();
-    for (size, ok) in [(1024 * 1024 - 8192, true), (1024 * 1024, false)] {
+    for (size, known) in [(64 * 1024, true), (8 * 1024 * 1024, false)] {
         let value = to_string(&object! {"own"=>object! {"p\0x.js"=>"x".repeat(size)}});
         db.execute(
             "INSERT OR REPLACE INTO meta VALUES('failed-run-remotes',?)",
             [value],
         )
         .unwrap();
-        assert_eq!(read(&mut db, &ext).is_ok(), ok);
+        let failure = &read(&mut db, &ext).unwrap().known[0];
+        assert_eq!(failure.recorded.is_some(), known, "{size}");
+        assert_eq!(failure.recorded_unknown, !known, "{size}");
     }
-    // Even unrelated metadata must fit before parsing or building the index.
-    let huge = "UPDATE meta SET value='{' || printf('%*s',8388608,'') || '}' WHERE key='failed-run-remotes'";
-    assert!(changed(&mut db, &ext, huge).is_err());
 }

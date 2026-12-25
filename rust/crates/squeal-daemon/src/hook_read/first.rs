@@ -278,7 +278,7 @@ impl FirstStop {
         if registration
             .recorded()
             .is_none_or(|r| !r.witnessed() || r.header["revision"] != status.revision)
-            || status.known.len() != registration.known.len()
+            || status.known.len() != registration.known.len() + registration.more.total()
             || Instant::now() >= i.end
         {
             return Err(Error::InvalidQuery);

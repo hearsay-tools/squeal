@@ -101,6 +101,7 @@ fn registration<'a>(
     Registration {
         header,
         known,
+        more: Default::default(),
         worktree,
         now: 90000.,
         code: None,
