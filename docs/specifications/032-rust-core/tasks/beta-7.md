@@ -6397,6 +6397,10 @@ From beta.81's CI, 2026-12-25: `three_clones_together_never_run_more_than_the_sh
 
 Done when: the test needs fewer turns, forces its peak of two instead of hoping for it, and still fails when three run at once; the empty time is measured beside the stable, and repaired only if the Rust one is longer or a repair is small.
 
+**The test (@6524.37, 2026-12-25, `60da2ed8f1`).** Two files per clone instead of four; no file ends before every clone runs one or was refused, so the peak is forced. With the limit at 3 or switched off it fails 20 of 20 with "left: 3, right: 2", never on the time. Alone it passes 80 of 80 on both Node orders, median 7.6 s, longest 9.9 s, the 20 s unchanged.
+
+**Beta.82, planned (2026-12-25): rows 615, 635 and 632 together** on beta.81 with this test. All three change what a command that waits for a result does, none changes a result, and each has its own review. They apply without a conflict (`cez/60735288-pre82b`).
+
 ## 651. A new worktree takes over a failure without a run
 
 Found by @6524.35 in row 649, 2026-12-25. When a worktree without own results starts, beta.81 takes over the failures of another worktree without a run (2 of 2); the stable ran both itself, by the human's decision of 2026-10-09 (001-170). The accepted test `unchanged_sibling_inherits_without_a_run` of row 318 uses a failing test and fixes today's behaviour. Seen beside it, cause not looked for: the stable runs a new own failure a second time, the beta does not.
