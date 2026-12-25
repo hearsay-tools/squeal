@@ -34,21 +34,31 @@ export class Side {
       mkdirSync(this.env[key], { recursive: true, mode: 0o700 });
   }
 
-  /** Ends what runs and refuses every later command, so its caller ends too. */
+  /** Ends what runs, with every process it started, and refuses every later command, so its caller ends too. */
   halt() {
     this.halted = true;
-    for (const child of this.children) child.kill("SIGKILL");
+    for (const child of this.children) this.end(child);
+  }
+
+  /** A child leads its own group, so nothing it started keeps its pipes open. */
+  end(child) {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      child.kill("SIGKILL");
+    }
   }
 
   run(command, args, { cwd, input = "", ms = 120_000 }) {
     if (this.halted) return Promise.reject(new Error("stopped"));
     return new Promise((done) => {
       const began = now();
-      const child = spawn(command, args, { cwd, env: { ...this.env, CLAUDE_PROJECT_DIR: cwd } });
+      const env = { ...this.env, CLAUDE_PROJECT_DIR: cwd };
+      const child = spawn(command, args, { cwd, env, detached: true });
       this.children.add(child);
       let out = "";
       let err = "";
-      const limit = setTimeout(() => child.kill("SIGKILL"), ms);
+      const limit = setTimeout(() => this.end(child), ms);
       child.stdout.on("data", (chunk) => (out += chunk));
       child.stderr.on("data", (chunk) => (err += chunk));
       child.stdin.on("error", () => {});

@@ -204,8 +204,9 @@ function gone(id) {
   }
 }
 
-// A stopped run still gives its instance back: main ends at its next command.
-for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, () => side.halt());
+// A stopped run still gives its instance back: main ends at its next command, and
+// a second signal does not end the cleanup.
+for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => side.halt());
 try {
   await main();
 } catch (error) {
