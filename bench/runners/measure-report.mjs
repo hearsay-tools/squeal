@@ -24,6 +24,11 @@ function checkStep(s, say) {
     incomplete = true;
     say(`"${s.step}" did not get there: ${String(s.text ?? s.outcome ?? "").split("\n")[0]}`);
   }
+  // Every file passed in the end, but the command that asked for it had no answer.
+  if ("verdictMs" in s && s.exit !== 0)
+    say(
+      `\`run --all\` in "${s.step}" exited ${s.exit} after ${(s.verdictMs / 1000).toFixed(1)} s: ${s.text.split("\n")[0].replace(/^Checkpoint \S+ /, "")}`,
+    );
   if (s.told === null) say(`"${s.step}" was never told to the agent`);
   if (s.repeated > 0) say(`"${s.step}" was told more than once`);
 }
@@ -86,6 +91,16 @@ const metrics = [
     },
   ],
 ];
+/** These calls are in no phase above: too few for a percentile, and slower than the rest. */
+metrics.push([
+  "PostToolBatch, first call after a branch switch, ms (median of the run's switches)",
+  (leg) => {
+    const first = (leg?.hooks ?? []).filter((h) => h.name === "post-tool-batch").slice(0, 3);
+    return first.length === 3 && first.every((h) => h.phase === null)
+      ? median(first.map((h) => h.ms))
+      : null;
+  },
+]);
 for (const [name, title] of [
   ["post-tool-batch", "PostToolBatch"],
   ["pre-tool-use", "PreToolUse"],

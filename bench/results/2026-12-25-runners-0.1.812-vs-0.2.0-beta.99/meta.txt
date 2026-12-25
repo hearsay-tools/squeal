@@ -1,0 +1,8 @@
+beta squeal--v0.2.0-beta.99
+beta archive sha256 7bede74f5acb6f9a8eb20fab2e96731a39295df00bca5082e5b2ec577c5b0deb
+stable squeal--v0.1.812
+files 100
+beta commit b3ed3eee3547a7c1c30ec6a43023b0962bb024e5
+stable commit ace84ed8f3eb094a23aca0bf28fb20aa36366dfe
+harness commit 73ab6791d3056122090d918123c48b707b51b1de
+report written again from the raw JSON by the measure-report.mjs beside these results
