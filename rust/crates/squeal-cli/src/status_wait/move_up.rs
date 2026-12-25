@@ -5,7 +5,6 @@
 //! is asked again at the next look, and once it took a question it is not
 //! asked that one again. The two are apart: a look asks each that is open.
 use super::*;
-use squeal_daemon::socket::Explicit;
 use squeal_store::repos::TestFileRef;
 use std::{collections::HashSet, io};
 
@@ -48,10 +47,28 @@ const NAMED: &str = "named test files";
 pub(super) struct Readers {
     /// The revision the daemon took the question at.
     taken: Option<i64>,
+    /// What it took from a look without proof, whose list can have gaps.
+    unproven: Option<promote::Readers>,
     question: Question,
 }
 
 impl Readers {
+    /// The same from a look that proved nothing, once for a revision. What
+    /// fails here is left to the next synced look, which also tells it.
+    pub fn ask_unproven(&mut self, live: &Live, store: &Store, selected: &Selection, end: Instant) {
+        let revision = selected.files.first().map(|f| f.row.revision);
+        let before = self.unproven.as_ref().map(|r| r.revision);
+        if self.question.refused || self.taken == revision || before == revision {
+            return;
+        }
+        if let Ok(readers) = promote::readers(store, selected)
+            && !readers.is_empty()
+            && readers.move_up(live, end).is_ok()
+        {
+            self.unproven = Some(readers);
+        }
+    }
+
     /// Whether the daemon took a question now, so that the cut is old.
     pub fn ask(
         &mut self,
@@ -69,14 +86,11 @@ impl Readers {
         self.question.busy = false;
         let answer = match promote::readers(store, selected) {
             Ok(readers) if readers.is_empty() || Instant::now() >= end => return false,
-            Ok(readers) => {
-                let action = Explicit::MoveUp {
-                    revision: readers.revision,
-                    files: readers.promote,
-                    release: readers.release,
-                };
-                live.explicit(action, end)
+            Ok(readers) if self.unproven.as_ref().is_some_and(|u| u.covers(&readers)) => {
+                self.taken = revision;
+                return false;
             }
+            Ok(readers) => readers.move_up(live, end),
             Err(e) => Err(io::Error::other(e)),
         };
         let taken = self.question.answered(answer, READERS, io);

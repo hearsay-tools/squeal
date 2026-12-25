@@ -268,6 +268,19 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let synced = checked && store.unchanged(&selected);
         // Moved under the pass: no proof either way, so worth one recheck.
         let moved = still == Some(false) || (checked && !synced);
+        // Results that land leave a pass without proof. The readers need none
+        // to move up, and the engine may have nothing else to start.
+        if named_wait
+            && !synced
+            && refreshed
+            && yes(&obs["ready"])
+            && ["quiet", "conflict", "problem", "unsatisfiable"]
+                .iter()
+                .all(|k| !yes(&obs[*k]))
+            && let Some(l) = &live
+        {
+            asks.move_up_unproven(l, &store, &selected, by);
+        }
         let transitions = if opts.paths.is_empty() {
             let failures = report::failures(&status);
             let first = initial.get_or_insert_with(|| failures.clone());

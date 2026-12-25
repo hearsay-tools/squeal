@@ -87,6 +87,20 @@ impl Wait {
         }
         self.readers.ask(live, store, selected, end, io) || reread
     }
+    /// Move the readers up from a pass that proved nothing. The daemon does it
+    /// only at its own revision and keys, for work still queued, so a stale
+    /// request changes nothing. Own files go first: they wait for the decision.
+    pub fn move_up_unproven(
+        &mut self,
+        live: &Live,
+        store: &Store,
+        selected: &Selection,
+        end: Instant,
+    ) {
+        if self.decided || named(selected).next().is_none() {
+            self.readers.ask_unproven(live, store, selected, end);
+        }
+    }
     pub fn unheard(&self, io: &mut Io<'_>) {
         move_up::unheard(&self.own, &self.readers, io);
     }

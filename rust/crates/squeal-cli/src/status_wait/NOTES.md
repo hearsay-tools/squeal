@@ -66,6 +66,12 @@ kept: `named` for a snapshot, `wait` for a wait.
   the readers selected then, at the new revision. The daemon also takes a
   question at a revision it has just left and moves nothing; that look asks
   for the new one in the same way.
+  A look whose proof failed asks for the readers as well, once for a
+  revision, when no named test file still waits for the decision
+  (032-632): results that land disturb look after look, and the engine had
+  nothing to start until one held still. The daemon's own check of revision
+  and key makes that safe. Its list can have gaps, so the next synced look
+  asks again unless all it finds was in it. The verdict still needs the proof.
   The request for the queued own files (`Run`) repeats on busy too, for the
   files of the first decision that still wait. It names no revision and the
   daemon keeps a taken file's place through an edit, so taken is for the
