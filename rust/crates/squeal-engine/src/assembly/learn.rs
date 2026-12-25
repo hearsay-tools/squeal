@@ -166,6 +166,24 @@ impl WorktreeEngine {
         Ok(true)
     }
 
+    /// The store got results that no run here gave: an import (032-719). Files
+    /// without a result at their key are listed once more, with a look at the
+    /// store. `merged` as in `restore_keys`. True if there are any.
+    pub fn look_again(&mut self, merged: bool) -> io::Result<bool> {
+        let without = |(id, name, key): (FileId, &_, &crate::keying::FileKey)| {
+            let known = self.outcomes.known_by_id(name);
+            let has = known.is_some_and(|k| k.key.as_ref() == Some(&key.key));
+            (!has).then(|| self.inventory.file(&self.ledger, id))
+        };
+        let files: Vec<_> = self.inventory.rows().filter_map(without).collect();
+        if files.is_empty() {
+            return Ok(false);
+        }
+        self.look.extend(files.iter().cloned());
+        self.restore_keys(&files, merged)?;
+        Ok(true)
+    }
+
     /// Reads that another worktree reported key only the files they name. No
     /// walk of this worktree depends on them, so a listing under way goes on,
     /// and one that is due keeps the walks of the last (032-525). A native

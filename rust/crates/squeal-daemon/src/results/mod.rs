@@ -1,6 +1,7 @@
 //! Scratch result persistence, 032-64. The caller owns commit and acknowledgement.
 pub(crate) mod dormant;
 mod history;
+mod imported;
 mod inventory;
 mod legacy;
 mod metadata;
@@ -11,6 +12,7 @@ mod write;
 
 pub use history::load;
 pub(crate) use history::{load_selected, load_with};
+pub(crate) use imported::{Mark, lost, mark};
 pub use inventory::reclassify;
 pub(crate) use inventory::{Invalidation, invalidate, invalidate_files, reclassify_files};
 pub(crate) use legacy::{copy_legacy, owe_legacy};
@@ -22,10 +24,9 @@ use squeal_engine::{
 use squeal_json::{Value, object, to_string};
 use squeal_store::repos::TestFileRef;
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     io,
 };
-pub(crate) use stored::lost;
 
 /// No ledger ids or scheduler tokens leave the engine. Empty decisions are
 /// still in the ordered selection in runs.test_files, which also records what

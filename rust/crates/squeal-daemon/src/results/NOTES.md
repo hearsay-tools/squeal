@@ -86,11 +86,22 @@ stays. So the run's row records it: beside the file's name in `runs.test_files`,
 and each row's kind, name and outcome. It is written with the rows, read with
 them, and lives as long as any result names the run. No row has a new column or
 table: TypeScript and older betas read only the name there. What they write names
-a run without `sets`, a CI import names none, and a copy to another key has
-another digest, so none of these counts and the test runs. A run that was
+a run without `sets`, and a copy to another key has another digest, so none of these counts and the test runs. A run that was
 refused or cut stores none. An own failure stands too, as in the TypeScript
 daemon, and each change is told once. A run or a retry that somebody asked for
 is not answered from the store. Local pytest does not ask after the start.
+
+An import (032-719), by `squeal import` or a stable daemon that fetched it from
+CI, has no run: its rows name `import:<id>` as worktree and run. `imported.rs`
+takes such a set as a pass if all rows are of that import and time, the file's
+own row is there, none is a failure, `imports` has the import with our key
+format (written last, so it ended) and `import_files` has this file at this key.
+No digest is needed: an export leaves out each file with a failure, so a row that
+is gone hides none, and an import never writes beside other results of a key. Each
+run replaces the file's own row, so what a failed run left of an import lacks it.
+In a witness the import's row stands for the run's. When `imports` changes, the
+next forced snapshot has the files without a result listed and looked up once
+more (`look_again`), also where a start looks up only.
 
 Another worktree's pass comes from its rows too, once that worktree has run
 another state (032-657): its witness is then of the later run. The set must be
