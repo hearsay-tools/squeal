@@ -342,6 +342,8 @@ mod twice;
 use python::python;
 #[path = "assembly/container.rs"]
 mod container;
+#[path = "assembly/contract.rs"]
+mod contract;
 #[path = "assembly/discovery.rs"]
 mod discovery;
 #[path = "assembly/kit.rs"]
