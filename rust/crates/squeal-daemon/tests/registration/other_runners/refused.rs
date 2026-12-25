@@ -1,0 +1,150 @@
+//! What still needs a run here.
+use super::*;
+
+/// 001-170: a failure elsewhere is no evidence here (032-651).
+#[test]
+fn a_failure_of_another_worktree_runs_here_first() {
+    for runner in [Pytest, PytestInContainer] {
+        let two = Two::new(runner, fail(runner));
+        let first = two.start(&two.repo.root);
+        let there = current(&first, None);
+        let second = two.start(&two.peer);
+        let here = current(&second, None);
+        assert_eq!(here.key, there.key, "{runner:?}");
+        assert_eq!(here.run.worktree, id(&two.peer), "{runner:?}");
+        assert!(failed(&here));
+        assert_eq!(two.runs(&two.peer), 1, "{runner:?}");
+        end_all([second, first]);
+    }
+}
+
+/// The first worktree's pass is wrong in the second one for `red` cases.
+#[test]
+fn a_result_of_another_install_or_source_is_not_taken_over() {
+    const TEST: &str = "import helper\ndef test_works(pytestconfig):
+    assert helper.OK and pytestconfig.pluginmanager.hasplugin('demo')\n";
+    let both = |t: &Scratch| {
+        python::plugin(t);
+        t.write("helper.py", "OK = True\n");
+    };
+    type Change = fn(&Scratch);
+    let cases: [(&str, bool, Change); 5] = [
+        ("package", false, |t| {
+            fs::write(python::site(t).join("extra.py"), "").unwrap();
+        }),
+        ("version", false, |t| {
+            let site = python::site(t);
+            fs::rename(site.join("demo-1.dist-info"), site.join("demo-2.dist-info")).unwrap();
+        }),
+        ("entry point", true, |t| {
+            let entry = python::site(t).join("demo-1.dist-info/entry_points.txt");
+            fs::write(entry, python::OTHER).unwrap();
+        }),
+        (".pth", false, |t| {
+            fs::write(python::site(t).join("extra.pth"), "# other\n").unwrap();
+        }),
+        ("source", true, |t| t.write("helper.py", "OK = False\n")),
+    ];
+    for runner in [Pytest, PytestInContainer] {
+        for (name, red, change) in cases {
+            let two = Two::with(runner, TEST, both, change);
+            let first = two.start(&two.repo.root);
+            let there = current(&first, None);
+            assert!(!failed(&there), "{runner:?} {name}");
+            let second = two.start(&two.peer);
+            let here = current(&second, None);
+            assert_ne!(here.key, there.key, "{runner:?} {name}");
+            assert_eq!(here.run.worktree, id(&two.peer), "{runner:?} {name}");
+            assert_eq!(failed(&here), red, "{runner:?} {name}");
+            assert_eq!(two.runs(&two.peer), 1, "{runner:?} {name}");
+            end_all([second, first]);
+        }
+    }
+}
+
+/// The listing cannot name what such a test imports.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_computed_import_runs_here() {
+    let python = "import importlib\nNAME = 'help' + 'er'\n
+def test_works():\n    assert importlib.import_module(NAME).OK\n";
+    let node = "import test from 'node:test';const name=['.','helper.mjs'].join('/');
+        const {OK}=await import(name);test('works',()=>{if(!OK)throw Error()});";
+    for (runner, test) in [
+        (Pytest, python),
+        (PytestInContainer, python),
+        (NodeInContainer, node),
+    ] {
+        let both = |t: &Scratch| {
+            t.write("helper.py", "OK = True\n");
+            t.write("helper.mjs", "export const OK=true;\n");
+        };
+        let two = Two::with(runner, test, both, |_| {});
+        let first = two.start(&two.repo.root);
+        current(&first, None);
+        let second = two.start(&two.peer);
+        let here = current(&second, None);
+        assert_eq!(here.run.worktree, id(&two.peer), "{runner:?}");
+        assert_eq!(two.runs(&two.peer), 1, "{runner:?}");
+        end_all([second, first]);
+    }
+}
+
+/// Neither waits for the other: each has the pass, from one run or two.
+#[test]
+fn both_worktrees_can_start_at_once() {
+    for runner in [Pytest, PytestInContainer] {
+        let two = Two::new(runner, pass(runner));
+        let both = [&two.repo.root, &two.peer].map(|root| two.start(root));
+        let [one, other] = both.each_ref().map(|h| current(h, None));
+        assert_eq!(one.key, other.key, "{runner:?}");
+        assert!(!failed(&one) && !failed(&other), "{runner:?}");
+        let runs = two.runs(&two.repo.root) + two.runs(&two.peer);
+        assert!((1..=2).contains(&runs), "{runner:?} {runs}");
+        end_all(both);
+    }
+}
+
+/// The first worktree's result goes, or gives way to another one, after the
+/// second one has found it and before it has it. What was found was whole and
+/// of this very state, so it stands, and nothing of the later rows with it.
+#[test]
+fn a_result_that_changes_before_it_is_adopted_stands_as_it_was_found() {
+    use journal::{commit, drive};
+    use squeal_engine::assembly::Write;
+    let gone = "DELETE FROM meta WHERE key LIKE 'dev.results.%'";
+    for sql in [
+        "DELETE FROM results",
+        "UPDATE results SET outcome='fail'",
+        "UPDATE known_states SET outcome='fail'",
+    ] {
+        let two = Two::new(Pytest, pass(Pytest));
+        let first = two.start(&two.repo.root);
+        let there = current(&first, None);
+        end_all([first]);
+        let mut j = two.repo.at(&two.peer, "second");
+        let found = there.clone();
+        j.engine_mut().dormant_results(move |files| {
+            let at = |(_, key): &&(_, String)| Some(key) == found.key.as_ref();
+            let hit = files.iter().find(at).map(|(f, _)| f.clone());
+            Ok(hit.map(|f| (f, found.clone())).into_iter().collect())
+        });
+        drive(&mut j, |j| {
+            matches!(j.engine().pending(), Some((_, Write::Inventory(_))))
+        });
+        assert_eq!(j.engine().pending_inherited().len(), 1, "{sql}");
+        let db = two.repo.fault_db();
+        assert!(db.execute(sql, []).unwrap() > 0, "{sql}");
+        assert!(db.execute(gone, []).unwrap() > 0, "{sql}");
+        commit(&mut j);
+        let here = j.engine().status().files.remove(0);
+        assert!(here.current, "{sql}");
+        assert_eq!(here.known.as_ref(), Some(&there), "{sql}");
+        let stored = two
+            .repo
+            .read(|tx| squeal_daemon::results::load(tx, &id(&two.peer)));
+        assert_eq!(stored[0].1, there, "{sql}");
+        assert_eq!(two.runs(&two.peer), 0, "{sql}");
+        j.retire().unwrap();
+    }
+}
