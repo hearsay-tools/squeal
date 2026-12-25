@@ -2,6 +2,7 @@
 //! effect, the observation time, consumer authority or any external probes.
 use super::{images::Images, *};
 use sha2::{Digest, Sha256};
+use squeal_states::counted::Counts;
 use std::{sync::OnceLock, time::Instant};
 
 #[derive(Default)]
@@ -191,7 +192,7 @@ pub(super) fn decode(tx: &Transaction<'_>, pin: &Pin) -> Result<()> {
     }
     if epoch.context.get().is_none() {
         let store = squeal_store::Snapshot::borrowed(tx, squeal_store::StoreKind::Main);
-        let facts = crate::context::facts(&store, wt).map_err(|_| Error::InvalidQuery)?;
+        let facts = epoch.facts(&store, wt)?;
         let _ = epoch.context.set((wt.clone(), facts.into()));
     }
     Ok(())
@@ -420,6 +421,45 @@ impl Epoch {
         self.images.keep(wt, self.commit, &base);
         let _ = self.base.set(base.clone());
         Ok(base)
+    }
+
+    /// `context::facts`. Of the states only the files are counted that a commit
+    /// touched since the last count (032-692).
+    pub(crate) fn facts(
+        &self,
+        s: &squeal_store::Snapshot<'_>,
+        wt: &str,
+    ) -> Result<crate::context::Inventory> {
+        let failed = |_| Error::InvalidQuery;
+        let counts = match self.images.counts(wt, self.commit) {
+            Some((counts, touched)) if touched.is_empty() => counts,
+            // More of them are read sooner all at once.
+            Some((counts, touched)) if touched.len() * 4 <= counts.files() => {
+                #[cfg(test)]
+                COUNTED.set(COUNTED.get() + touched.len());
+                let mut counts = (*counts).clone();
+                counts.reread(s, wt, &touched).map_err(failed)?;
+                Arc::new(counts)
+            }
+            _ => {
+                let counts = Counts::read(s, wt).map_err(failed)?;
+                #[cfg(test)]
+                COUNTED.set(COUNTED.get() + counts.files());
+                counts.into()
+            }
+        };
+        let states = counts.states();
+        #[cfg(test)]
+        {
+            let text = |s: &squeal_states::states::WorktreeStates| {
+                format!("{:?} {:?} {:?}", s.groups, s.files, s.notable)
+            };
+            let whole = Counts::read(s, wt).unwrap().states();
+            assert_eq!(text(&states), text(&whole), "the carried count");
+        }
+        self.images.keep_counts(wt, self.commit, counts);
+        let keys = squeal_store::repos::test_file_keys(s, wt).map_err(failed)?;
+        Ok((states, keys))
     }
 
     /// Holds a worktree's decoded checks.

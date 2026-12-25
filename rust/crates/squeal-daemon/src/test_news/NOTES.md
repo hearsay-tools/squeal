@@ -186,7 +186,7 @@ worktree that edits each 0.7 s, 47,000 checks:
   next hook tells it. A publication during the read costs it only the news of
   the files that this publication moved (032-584).
 - A hook with news reads the files of `concerned.rs` alone (032-577). The status
-  that goes with the news still counts every check, about 0.1 s.
+  that goes with the news counts every check once, then see "Kept counts".
 - A commit that checks a whole inventory ends the image of its own worktree.
   The next whole read is cold, 0.8 s. No tool hook does it: `decode_beside` does,
   for the Stop (`hook_read/NOTES.md`, 032-577).
@@ -200,6 +200,21 @@ worktree that edits each 0.7 s, 47,000 checks:
   that the check passes again when the printed failure has no vote.
 
 `parity/images.rs` compares random commits and reads with whole reads.
+
+**Kept counts (032-692).** The status that goes with news, and the counts of a
+start, need the states of all checks of the worktree. Each saved result ended
+that count, so a hook with news counted 47,000 checks for the one that moved.
+`squeal_states::counted::Counts` holds the count of each test file. It stays in
+the line of the image, as of its own commit N, and the same `touched` notes say
+which files to count again for a later commit. The rules for its end are those
+of an image: `Worktree`, `Verified`, `Unknown`, another process, a restart. More
+than a quarter of the files touched is a whole count too, which is sooner then.
+A read can end after a newer one, and the notes up to the older of image and
+counts are dropped then. So what is older than those is not kept (`Line::since`).
+`WorktreeStates` is built from the files by the same code after either read, in
+the store's order, so nothing in it tells which one it was. A count is bounded
+apart from the images by the same two limits, its rows in place of checks. In
+test builds `Epoch::facts` compares every kept count with a whole one.
 
 **A decode beside the hooks (032-577).** `Images::begin` notes the commit that a
 thread decodes. `seed` waits for it where the reader's snapshot is not older.

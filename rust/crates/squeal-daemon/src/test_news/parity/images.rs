@@ -23,6 +23,8 @@ struct Bed {
     revision: i64,
     /// Files fetched, and files that whole reads would have.
     fetched: (usize, usize),
+    /// The same of files counted.
+    counted: (usize, usize),
     kept: usize,
     _tmp: tempfile::TempDir,
 }
@@ -85,6 +87,7 @@ impl Bed {
             touched: ROOTS.map(|r| (r, None)).into(),
             revision: 1,
             fetched: (0, 0),
+            counted: (0, 0),
             kept: 0,
             _tmp: tmp,
         }
@@ -253,7 +256,13 @@ impl Bed {
             assert_eq!(text(kept), text(&cold(wt)));
             self.kept += 1;
         }
-        let _ = epoch.context.set((root.into(), cold(root).into()));
+        cache::COUNTED.take();
+        let carried = epoch.facts(&store, root).unwrap();
+        assert_eq!(text(&carried), text(&cold(root)));
+        let files = carried.0.files.len();
+        self.counted.0 += cache::COUNTED.take();
+        self.counted.1 += files;
+        let _ = epoch.context.set((root.into(), carried.into()));
     }
 
     /// The decode beside the hooks, also one that commits pass.
@@ -349,8 +358,8 @@ fn same(warm: &Collected, cold: &Collected) {
 
 #[test]
 fn an_image_reads_as_the_store_after_any_commits() {
-    let (mut total, mut kept) = ((0, 0), 0);
-    for seed in 1..=15u64 {
+    let (mut total, mut counted, mut kept) = ((0, 0), (0, 0), 0);
+    for seed in 1..=30u64 {
         let mut r = Random::seeded(seed);
         let mut bed = Bed::new();
         for _ in 0..40 {
@@ -366,10 +375,14 @@ fn an_image_reads_as_the_store_after_any_commits() {
         }
         total.0 += bed.fetched.0;
         total.1 += bed.fetched.1;
+        counted.0 += bed.counted.0;
+        counted.1 += bed.counted.1;
         kept += bed.kept;
     }
     // Every other file or so: many of these commits withdraw a whole worktree.
     assert!(total.0 * 3 < total.1 * 2, "{total:?}");
+    // Two of its six files are more than a quarter, and so a whole count.
+    assert!(counted.0 * 4 < counted.1 * 3, "{counted:?}");
     assert!(kept > 100, "{kept}");
 }
 

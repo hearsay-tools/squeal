@@ -12,6 +12,7 @@
 mod checkpoint;
 mod claims;
 mod commit;
+pub mod counted;
 pub mod counts;
 mod failures;
 mod focused;
