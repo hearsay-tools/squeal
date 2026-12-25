@@ -149,10 +149,9 @@ fn pytest_does_not_come_back_to_another_python() {
     c.e.shutdown().unwrap();
 }
 
-/// What the engine does with a result that came back. Jest's is current.
-/// Today's fault: pytest's is saved and never current, and nothing runs it
-/// again, because it was sent without the selection of the Python here.
-fn a_result_that_came_back(files: Files, current: bool) {
+/// A result that came back is current, and nothing runs it again. Pytest's is
+/// judged by the Python here, not by the one it was sent for (032-733).
+fn a_result_that_came_back_is_current(files: Files) {
     let mut c = fallen_back(files);
     c.release(0);
     c.until("its result", |c| !c.runs.is_empty());
@@ -163,7 +162,7 @@ fn a_result_that_came_back(files: Files, current: bool) {
     c.until("time", |_| Instant::now() > end);
     c.until("idle", idle);
     for f in c.e.status().files {
-        assert_eq!(f.current, current, "{f:?}");
+        assert!(f.current, "{f:?}");
         assert_eq!(f.phase, Some(squeal_scheduler::Phase::Settled));
         assert_eq!(f.known.unwrap().key, Some(f.key));
     }
@@ -173,10 +172,10 @@ fn a_result_that_came_back(files: Files, current: bool) {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn a_jest_result_that_came_back_is_current() {
-    a_result_that_came_back(JEST, true);
+    a_result_that_came_back_is_current(JEST);
 }
 #[test]
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
-fn a_pytest_result_that_came_back_is_not_current_today() {
-    a_result_that_came_back(PYTEST, false);
+fn a_pytest_result_that_came_back_is_current() {
+    a_result_that_came_back_is_current(PYTEST);
 }
