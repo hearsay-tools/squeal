@@ -247,7 +247,7 @@ fn what_comes_beside_a_hook_without_news_is_told_after_it() {
     }
 }
 
-fn stop(f: &Fixture, t: &Tree) -> Option<String> {
+pub(super) fn stop(f: &Fixture, t: &Tree) -> Option<String> {
     let at_end = Event::Stop {
         active: false,
         guarded: false,

@@ -39,6 +39,9 @@ keeps the consumer busy through writer completion, not just enqueue.
    the displayed snapshot against the **prior consumer view**, never today's
    result. For standalone silence only, `book.silent(lease, bundle, at, by,
    check)` settles directly. No delivered contact or owed clear that way.
+   A bundle for which `contact_alone` holds can go by `leave_silent`: no
+   ticket is waited for and the slot stays free (032-624). Never widen that
+   to a slot, a turn or a mark, which the next vote compares.
 5. A `Settled` means main committed. Keep its `pin`. Check `code` and `lint`
    separately: `None` absent, `Some(Ok(true))` committed, `Some(Ok(false))`
    superseded, `Some(Err(e))` definite failure for that side. Submission order

@@ -274,6 +274,22 @@ impl Bundle {
         }
         Ok(())
     }
+    /// Only the time of the contact, beside guards. Whoever reads that time asks
+    /// for minutes. All else is read by the next hook, a Stop or a waiter: that
+    /// a turn began, that a child is not leaving, what counts as told.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn contact_alone(&self) -> bool {
+        self.contact == Contact::Seen
+            && !self.advance
+            && self.turn.is_none()
+            && self.tests.is_none()
+            && self.passes.is_none()
+            && self.child.is_none()
+            && self.cleanup.is_none()
+            && self.sides.iter().all(Option::is_none)
+            && self.view_only()
+    }
+
     // Called after append_guards. Only view/mark and contact may write.
     // Equal slot CASes are guards, except that an end or leave mark can
     // rotate private evidence even when its visible value is unchanged.
