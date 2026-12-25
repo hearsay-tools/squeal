@@ -107,6 +107,7 @@ impl context::Registration {
         // Preserve the original startup advice and its exact cap budget.
         let empty = !self.header.listed
             && self.known.is_empty()
+            && self.more.is_empty()
             && self.header.tiers.slow_tier.is_none()
             && self
                 .header
@@ -117,12 +118,13 @@ impl context::Registration {
         let worktree = &J::from(self.worktree());
         let ignored_config = &self.ignored_config(display.command);
         let now = self.at() as f64;
-        let (header, known) = if let Some(c) = &confirmed {
-            (&c.header, c.known)
+        let (header, known, more) = if let Some(c) = &confirmed {
+            (&c.header, c.known, c.more)
         } else if let Some(r) = self.recorded().filter(|r| !empty && r.witnessed()) {
             let view = header::RecordedRegistration {
                 header: &header::RecordedHeader::decode(&r.header).map_err(invalid)?,
                 known: &r.known,
+                more: r.more,
                 worktree,
                 now,
                 code,
@@ -138,11 +140,12 @@ impl context::Registration {
             // No unwitnessed legacy or empty-startup fallback for first news.
             return Err(Error::InvalidQuery);
         } else {
-            (&self.header, self.known.as_slice())
+            (&self.header, self.known.as_slice(), self.more)
         };
         let view = header::Registration {
             header,
             known,
+            more,
             worktree,
             now,
             code,

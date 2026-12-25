@@ -56,10 +56,23 @@ refused and the next publication writes every row.
   restored gaps, and attaches changed imports only for trustworthy closures
   (same owner or equal non-null keys, no unknown start-scan intersection).
   The scratch-only `dev.hook-seed:<sha256 of worktree + NUL + slot>` value is
-  one v2 row per unpaid consumer, bounded to 1 MiB. It records generation,
+  one v3 row per unpaid consumer, at most 1 MiB. It records generation,
   version, time, historical and recorded headers including original holds,
   annotated failures, origins, comparison digest and ignored-config facts. No display command, primer, skill,
-  environment, wire packet or receipt. Oversize refuses the registration job.
+  environment, wire packet or receipt.
+- No number of failures refuses a start (032-665). Until beta.81 1,700 short
+  ones, or 240 with long messages, did, and that session heard nothing for as
+  long as they lasted. What bounds the row:
+  - failures: the first 200, and 256 KiB of JSON. A start has room for some 30.
+    `more` counts the rest by validity and kind, so the text is the same as
+    with all of them. What a session is told later depends on its views of the
+    checks, which its opening writes for all of them, never on this row.
+  - `changedPaths` and `ignoredPaths`, in both headers: 50 paths, and a count.
+  - a group's `pendingOutside`: left out above 50 paths, its line counts them.
+  - any other header field and `ignoredConfig`: left out above 32 KiB. Such a
+    list never fits the 10,000 characters of a start.
+  A row that is still over 1 MiB refuses the job, and the daemon's log says so
+  with its size. A failed registration write is always in that log.
 - The proof (`witness`) reads every check of the worktree again: 0.4 to 0.5 s
   for 46,000 of them, more on a cold disk or a busy computer. `Seed::by` ends
   that read when its hook needs the time (032-604). The row then has no witness
@@ -114,7 +127,7 @@ refused and the next publication writes every row.
   can prevent a match despite identical test outcomes. No filesystem lock.
   The 102 reader's caps apply (32,768 files, 262,144 checks, 128 MiB charged),
   plus 128 MiB for metadata and slots and 512 MiB for hashing borrowed
-  closure JSON. Two headers leave less room for failure details under 1 MiB. Refuse oversize, never save a prefix.
+  closure JSON.
 
 **D15 comparison.** 0.1.811 (`981fd1f5`) `slow-told.ts` on Node 22.19.0
 and 26.13.0, using the actual registration and tell functions with a 5,000
@@ -145,10 +158,12 @@ before promotion. It never rewrites the seed or refreshes facts at vote.
   field. A caller needs that same producing row, intact `failure_texts`,
   equal first throw in JS units and a matching stack. Never rederive a
   missing fingerprint from damaged text. Reject contradictory evidence.
+- Only the failures that the row keeps are attributed; the rest are verified.
 - Additional 8 MiB for metadata, exact rows and repeated remote/retry text.
+  Above it `recordedUnknown`, never a refusal: the stored errors of 240
+  failures can have 8 MiB, and so have the maps of about 36,000 (032-665).
   Index remotes by run then file, retries by file and historical key. The
-  newest non-`noResult` request wins. Keep the 1 MiB seed limit, including
-  omitted blocks. Scratch records neither load nor flips itself. Preserve
+  newest non-`noResult` request wins. Scratch records neither load nor flips itself. Preserve
   kept load if present, otherwise null. Never infer `noEarlierPass`.
 
 **D15 comparison.** See `research/wave-7-producer.md` (253). TS 0.1.811

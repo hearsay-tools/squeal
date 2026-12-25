@@ -146,6 +146,7 @@ fn ordinary_fresh_output_matches_ts_but_a_cut_group_command_cannot_pay() {
         let r = Registration {
             header: &h,
             known: &known,
+            more: Default::default(),
             worktree: &"w".into(),
             now: 90000.,
             code: None,
@@ -270,6 +271,7 @@ fn irreducible_manual_groups_use_the_ts_preview_not_the_reduced_host_room() {
         let r = Registration {
             header: &h,
             known: &known,
+            more: Default::default(),
             worktree: &"w".into(),
             now: 90000.,
             code: None,

@@ -243,7 +243,12 @@ impl Owner {
                 {
                     job = same;
                 }
-                Some(Completion::RolledBack { .. }) => return Err(Refusal::Failed),
+                Some(Completion::RolledBack { error, .. }) => {
+                    // A session without its registration hears nothing more.
+                    let text = format!("a session's record was not written: {error}");
+                    self.scratch.log_later(&worktree, text);
+                    return Err(Refusal::Failed);
+                }
                 None if !writer.stuck() => return Err(Refusal::Unavailable),
                 _ => {
                     self.closed.store(true, Ordering::Release);

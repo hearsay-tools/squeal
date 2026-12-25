@@ -10,6 +10,7 @@ use squeal_keys::digest::{hex, sha256, sha256_text};
 pub struct Confirmed<'a> {
     pub header: header::Header,
     pub known: &'a [header::Failure],
+    pub more: header::More,
 }
 
 pub(super) fn policy(ext: &External) -> [u8; 32] {
@@ -126,7 +127,8 @@ impl Registration {
         }
         // A later heartbeat proves nothing about the original presence. Keep
         // that observation, and require equality of every other header fact.
-        let mut live = i.status.raw.as_object().ok_or(Error::InvalidQuery)?.clone();
+        let live = seed::bounded(&i.status.raw);
+        let mut live = live.as_object().ok_or(Error::InvalidQuery)?.clone();
         live.insert("daemon", saved.header["daemon"].clone());
         // The seed could not know the queue. This proof does: no file has a
         // phase the seed lacks, so its lines may say so again (032-575).
@@ -141,6 +143,7 @@ impl Registration {
             &i.read,
             recorded::failures(&i.status.states),
             &i.external.rules,
+            seed::named(self.worktree()),
         )?;
         if sha256_text(&to_string(&Value::Array(failures))) != saved.failures {
             return Ok(None);
@@ -148,6 +151,7 @@ impl Registration {
         Ok(Some(Confirmed {
             header: header::Header::decode(&header, i.evidence.fresh).map_err(invalid)?,
             known: &saved.known,
+            more: saved.more,
         }))
     }
 }

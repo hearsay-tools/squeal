@@ -97,6 +97,7 @@ fn registration(
     RecordedRegistration {
         header: &h,
         known: &[failure],
+        more: Default::default(),
         worktree: &"w".into(),
         now: 90000.,
         code,

@@ -278,6 +278,8 @@ mod settling;
 
 #[path = "counts.rs"]
 mod counts;
+#[path = "start_many.rs"]
+mod start_many;
 #[path = "told.rs"]
 mod told;
 

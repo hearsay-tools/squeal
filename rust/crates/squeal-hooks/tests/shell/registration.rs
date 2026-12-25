@@ -63,6 +63,7 @@ fn report(p: &Prepare, n: usize, max: usize) -> Result<JsString, RenderError> {
     let report = header::Registration {
         header: &h,
         known: &failures(n),
+        more: Default::default(),
         worktree: &"w".into(),
         now: 90_000.,
         code: None,
@@ -140,6 +141,7 @@ fn first_stop_brief_keeps_the_standard_scope_and_exact_shell_words_on_stdout() {
     let report = header::Registration {
         header: &h,
         known: &known,
+        more: Default::default(),
         worktree: &"w".into(),
         now: 90_000.,
         code: None,

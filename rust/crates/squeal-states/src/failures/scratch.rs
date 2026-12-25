@@ -30,24 +30,32 @@ pub struct ScratchFailures<'a> {
     remotes: HashMap<String, Index>,
     retries: HashMap<(String, String), (Value, usize)>,
     remaining: usize,
+    /// The indexes are too large to read: whose failure it is stays unknown.
+    unread: bool,
 }
 
-fn spend(s: &Snapshot<'_>, left: &mut usize, bytes: usize) -> Result<(), StoreError> {
-    *left = left
-        .checked_sub(bytes)
-        .ok_or_else(|| bad(s, "failure", "registration evidence too large"))?;
-    Ok(())
+/// Bytes of one read, of the indexes and of the rows of its failures. Above it
+/// the source of a failure is unknown, which never refuses the start of a
+/// session (032-665).
+const BUDGET: usize = 8 * 1024 * 1024;
+
+/// False once the budget is spent.
+fn spend(left: &mut usize, bytes: usize) -> bool {
+    let after = left.checked_sub(bytes);
+    *left = after.unwrap_or(0);
+    after.is_some()
 }
 
-fn charge(s: &Snapshot<'_>, left: &mut usize, row: &Row<'_>) -> Result<(), StoreError> {
+fn charge(s: &Snapshot<'_>, left: &mut usize, row: &Row<'_>) -> Result<bool, StoreError> {
+    let mut size = 0;
     for i in 0..row.as_ref().column_count() {
         if let ValueRef::Text(bytes) | ValueRef::Blob(bytes) =
             row.get_ref(i).map_err(|e| s.error(e))?
         {
-            spend(s, left, bytes.len())?;
+            size += bytes.len();
         }
     }
-    Ok(())
+    Ok(spend(left, size))
 }
 
 impl<'a> ScratchFailures<'a> {
@@ -56,7 +64,7 @@ impl<'a> ScratchFailures<'a> {
         wt: &'a str,
         rules: &'a FingerprintRules,
     ) -> Result<Self, StoreError> {
-        let mut remaining = 8 * 1024 * 1024;
+        let (mut remaining, mut unread) = (BUDGET, false);
         let keys = meta_key("failure-keys:", wt);
         let producers = meta_key("failure-producers:", wt);
         let mut stmt = s
@@ -74,11 +82,15 @@ impl<'a> ScratchFailures<'a> {
             ])
             .map_err(|e| s.error(e))?;
         while let Some(row) = rows.next().map_err(|e| s.error(e))? {
-            charge(s, &mut remaining, row)?;
+            unread |= !charge(s, &mut remaining, row)?;
         }
-        let index = |name| meta_map(s, name).map(|pairs| pairs.into_iter().collect());
+        let map = |name| match unread {
+            true => Ok(Vec::new()),
+            false => meta_map(s, name),
+        };
+        let index = |name| map(name).map(|pairs| pairs.into_iter().collect());
         let mut remotes = HashMap::new();
-        for (run, files) in meta_map(s, "failed-run-remotes")? {
+        for (run, files) in map("failed-run-remotes")? {
             if let Value::Object(files) = files {
                 let mut index = Index::new();
                 for (file, remote) in files.iter() {
@@ -92,7 +104,11 @@ impl<'a> ScratchFailures<'a> {
             }
         }
         let mut retries = HashMap::new();
-        for record in read_retries(s)? {
+        let records = match unread {
+            true => Vec::new(),
+            false => read_retries(s)?,
+        };
+        for record in records {
             if let Some(file) = record_file(&record)
                 && let Some(key) = record["key"].as_str()
                 && let Some(fact) = retry_fact(&[&record])
@@ -110,6 +126,7 @@ impl<'a> ScratchFailures<'a> {
             wt,
             rules,
             remaining,
+            unread,
             exact: s.connection().prepare(&sql).map_err(|e| s.error(e))?,
             keys: index(&keys)?,
             producers: index(&producers)?,
@@ -144,6 +161,9 @@ impl<'a> ScratchFailures<'a> {
         witness: Option<Witness<'_>>,
         out: &mut Object,
     ) -> Result<bool, StoreError> {
+        if self.unread {
+            return Ok(false);
+        }
         let identity = state.check.identity();
         let saved_key = self.keys.get(&identity);
         let saved_producer = self.producers.get(&identity);
@@ -172,7 +192,9 @@ impl<'a> ScratchFailures<'a> {
         let Some(row) = rows.next().map_err(|e| s.error(e))? else {
             return Ok(false);
         };
-        charge(s, &mut self.remaining, row)?;
+        if !charge(s, &mut self.remaining, row)? {
+            return Ok(false);
+        }
         let cols = Cols { row, s };
         let r = result_row(&cols)?;
         if r.check != state.check
@@ -201,17 +223,23 @@ impl<'a> ScratchFailures<'a> {
         // Charge shared metadata again before each copy into a failure.
         let kept = self.remotes.get(run).and_then(|files| files.get(&file));
         if let Some(name) = remote {
-            spend(s, &mut self.remaining, name.len())?;
             if kept.is_some_and(|v| v.as_str() != Some(name)) {
                 return Err(bad(s, "remote", "conflicting producer evidence"));
             }
+            if !spend(&mut self.remaining, name.len()) {
+                return Ok(false);
+            }
         } else if let Some(name) = kept.and_then(Value::as_js_str) {
             let bytes = name.as_str().map_or_else(|| name.len_utf16() * 2, str::len);
-            spend(s, &mut self.remaining, bytes)?;
+            if !spend(&mut self.remaining, bytes) {
+                return Ok(false);
+            }
         }
         let retry = self.retries.get(&(file, key.to_owned()));
-        if let Some((_, bytes)) = retry {
-            spend(s, &mut self.remaining, *bytes)?;
+        if let Some((_, bytes)) = retry
+            && !spend(&mut self.remaining, *bytes)
+        {
+            return Ok(false);
         }
         let mut facts = recorded(
             &r,

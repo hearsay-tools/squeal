@@ -154,7 +154,7 @@ impl Failure {
 const CHANGED: &str = "files changed here since this session started";
 
 /// Pick the most frequent list, breaking ties in original block order.
-pub(super) fn shared(fs: &[Failure], form: Form) -> (Option<&[J]>, Option<J>) {
+pub(super) fn shared(fs: &[Failure], more: usize, form: Form) -> (Option<&[J]>, Option<J>) {
     let mut counts = std::collections::HashMap::new();
     for paths in fs.iter().filter_map(|f| f.changes.as_deref()) {
         *counts.entry(paths).or_insert(0) += 1usize;
@@ -168,6 +168,15 @@ pub(super) fn shared(fs: &[Failure], form: Form) -> (Option<&[J]>, Option<J>) {
         }
     }
     let line = best.map(|paths| {
+        // The files behind a failure that is only counted are not known here.
+        if more > 0 {
+            let which = format!("{n} of the first {} failing tests", fs.len());
+            return if paths.is_empty() {
+                js!["None of the ", CHANGED, " are imported by ", which]
+            } else {
+                js![which, " import ", CHANGED, ": ", list_paths(paths, 3.)]
+            };
+        }
         let which = if n == fs.len() {
             format!("the {n} failing tests")
         } else {
