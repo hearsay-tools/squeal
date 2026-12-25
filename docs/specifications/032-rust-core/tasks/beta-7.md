@@ -6172,11 +6172,15 @@ Found by @6524.35 in row 622 (2026-12-25): soon after a start the hook before an
 
 Done when: the wait is named by parts; during the full look a hook before an edit takes no longer than at rest plus 0.2 s, or the reason why it must is written here; an edit made in that time still counts.
 
+Diagnosed (@6524.35, 2026-12-25): the hook asks the engine for a fresh comparison with its whole time (`before/peek.rs`, `Command::Fresh`), the request joins the listing (`registration/drive.rs`, `join_listing`), and it is answered when the listing ends. 2,400 files, hooks in a row after an edit that started the daemon: 1804, 1805, 1804, 1593 ms, then 74 to 197; stable 63 to 304 throughout; the hook after a tool 345, then 21 to 25 ms. Not 623 or 624. Repair in row 634: ask the store first, and read the recorded results when the engine does not answer in a short time.
+
 ## 631. An edit's own test can wait two minutes when a second edit follows at once
 
 Found by @6524.35 in row 622 (2026-12-25), older than that row: if a second edit arrives before the tests of the first one have started, the first edit's own test can fall into the catch-up queue, which waits for two quiet minutes. A failure that the first edit causes is then told late.
 
 Done when: a red test shows it; the tests that belong to every edit since the last started group run with the edits, not with the catch-up; the number of tests that an edit starts stays within its limits; measured with two and with five edits within a second, beside the version before and the stable.
+
+Built (@6524.35, 2026-12-25, `183032fdbb..bf9ecae75d` on row 622). Two causes: (1) as described; the choice of an edit's tests is now kept until one is published whole. (2) The first edit often starts the daemon and then counted as older than the start, so beside a second edit its own test waited for the full look. With fewer than ten changed files each is an edit now; that changes the rule of row 560 on purpose. 2,400 files, longest wait for an own test, median (worst), with this / before / stable 0.1.812: two edits 150 ms apart that start the daemon 1.2 (1.6) / 21.6 (32.0) / 11.0 (11.3) s, five 1.6 (2.2) / 11.4 (35.7) / 9.6 (15.5); at rest two 1.8 (2.6) / 1.7 (1.8) / 0.8 (1.4), five 2.1 (2.2) / 2.8 (122.2) / 1.0 (1.9). No file ran twice; the stable ran each own test twice. Five edits within a second start each one's own test and up to `tierSize` others for all together. Not repaired: a killed daemon, row 636.
 
 ## 632. Pauses between the runs of one edit
 
@@ -6219,3 +6223,9 @@ Done when: a refusal because the daemon is busy is asked again within the wait, 
 Built (@6524.34, 2026-12-25, `c53ba331cc` on `76548e8238`, red tests `1a53ca8eba`). Row 632 alone does not close it. A second half was found: the daemon also takes a question at a revision that it has just left, and moves nothing, so an edit during the wait lost its readers without any line. Now a busy daemon is asked again at the next look, never after it took the question at that revision; a new edit's readers are asked for at the new revision; another refusal is told at once; a daemon that is busy to the end is told at the end. `status --wait <test file>` asks for a named own file only once in the same way and does not tell a refusal: repaired in the same row before the review. `squeal run`, `run --lint`, `status --at` and `retry` already repeat.
 
 Second part (`8ec5c3938b`, `c09047bbfe`): the request for named files repeats on busy in the same way, once taken never again in that wait. A named file of a manual group had nothing else that held the wait: with a busy daemon `status --wait <file>` ended at once with exit 3 and no line. The two questions are apart, and each still busy at the end has its own line. The tests of the wait pass 57 of 57 on both Nodes.
+
+## 636. After a new start of the daemon an edit's own test waits for the full look
+
+Found by @6524.35 in row 631 (2026-12-25): the daemon was killed 0.1 s after two edits and started again by a session. Longest wait for an own test 26.4, 13.3, 8.7 s, stable 1.7, 5.0, 3.7. No result was lost. By reading: the killed daemon had saved the new file hashes, so the next one finds no change and makes no first part, and the queued rows do not say which came from an edit.
+
+Done when: it is written down how the stable does it, whether a new mark in the store is needed, and how often it matters (a stop and a start, an update with an open session); then a repair if it is small.
