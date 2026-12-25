@@ -7,6 +7,8 @@ use crate::hook_read::Held;
 
 pub(super) struct Path {
     began: Instant,
+    /// How long the hook waited before for the engine to see a moved HEAD.
+    head: Duration,
     pub reads: u32,
     /// How long the hook asked the engine, and whether it answered.
     pub engine: Option<(Duration, bool)>,
@@ -29,9 +31,10 @@ pub(super) struct Path {
 const LONG: Duration = Duration::from_millis(100);
 
 impl Path {
-    pub fn new() -> Self {
+    pub fn new(head: Duration) -> Self {
         Self {
             began: Instant::now(),
+            head,
             reads: 0,
             engine: None,
             named: None,
@@ -57,8 +60,12 @@ impl Path {
             _ if self.named.is_some_and(|(took, yes)| !yes && took >= LONG) => {
                 "told as recorded".into()
             }
+            _ if self.head >= LONG && self.told => "told".into(),
+            _ if self.head >= LONG => "nothing to tell".into(),
             _ => return None,
         };
+        let head = (self.head >= LONG)
+            .then(|| format!(" after {} ms for a moved HEAD", self.head.as_millis()));
         let doubt = self.doubt.map(|why| format!(" for {why}"));
         let engine = match self.engine {
             None => "engine not asked".into(),
@@ -71,7 +78,8 @@ impl Path {
         });
         let took = self.began.elapsed().as_millis();
         Some(format!(
-            "hook, {took} ms, reads {}{}, {engine}{}; {held}",
+            "hook, {took} ms{}, reads {}{}, {engine}{}; {held}",
+            head.unwrap_or_default(),
             self.reads,
             doubt.unwrap_or_default(),
             named.unwrap_or_default()

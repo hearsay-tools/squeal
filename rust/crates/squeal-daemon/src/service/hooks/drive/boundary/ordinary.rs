@@ -33,12 +33,14 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
         ),
         _ => return Err(Refusal::Invalid),
     };
+    let began = Instant::now();
     if edited
         && ctx.history.is_none()
         && let Ok(engine) = ctx.engine()
     {
         engine.sync_on_head_move(ctx.deadline);
     }
+    let head = began.elapsed();
     if let Some(history) = &ctx.history {
         // Existing prompts never ensure. Tools and missing interactive prompts
         // only reach history after a suppressed launch. A newly eligible root
@@ -102,7 +104,7 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     if saved {
         return step.collect(ctx, None, true);
     }
-    news(ctx, step, event, edited)
+    news(ctx, step, event, edited, head)
 }
 
 /// How old a saved registration may be when a later hook tells it.
@@ -154,8 +156,14 @@ fn open(ctx: &mut Live<'_>, step: &Step<'_>, op: Open<'_>) -> Result<()> {
 
 pub(super) type News = (delivery::Delta, hook_read::Guard);
 
-fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool) -> Result<Reply> {
-    let mut path = trace::Path::new();
+fn news(
+    ctx: &mut Live<'_>,
+    step: Step<'_>,
+    event: context::Event,
+    edited: bool,
+    head: Duration,
+) -> Result<Reply> {
+    let mut path = trace::Path::new(head);
     let reply = tell(ctx, step, event, edited, &mut path);
     path.log(ctx, &reply);
     reply

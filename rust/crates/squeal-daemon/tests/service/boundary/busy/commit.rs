@@ -188,3 +188,28 @@ fn a_held_engine_costs_no_full_read_for_a_commit() {
     assert_eq!(batch(&f, &id).0, None);
     assert_eq!(logged(), [""; 0]);
 }
+
+/// The wait for the engine to see a commit is not in the time of the hook's own
+/// work (032-715). The log names it, also where the hook had nothing to tell.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn the_log_names_the_wait_for_a_moved_head() {
+    let (f, t) = start(peer_config());
+    t.window(&f, "b.test.mjs");
+    let hook = || {
+        let tool = Event::PostToolBatch { edited: true };
+        let hook = super::event(Harness::ClaudeCode, "main", None, tool);
+        logged();
+        let reply = t.hook(&f, &hook).unwrap();
+        assert!(matches!(reply, Reply::Answer { report: None, .. }));
+        logged()
+    };
+    assert_eq!(hook(), [""; 0]);
+    repo::git(
+        &t.root,
+        &["commit", "-q", "--allow-empty", "-m", "the agent's"],
+    );
+    let lines = hook();
+    let named = |l: &String| l.contains(" ms for a moved HEAD, ") && l.ends_with("nothing to tell");
+    assert!(lines.len() == 1 && lines.iter().all(named), "{lines:?}");
+}
