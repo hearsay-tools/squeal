@@ -12,7 +12,10 @@ pub(in crate::keying) fn build(
     // always rebuilds its inputs and both machine-specific keys.
     let local = others.iter().all(|map| map.is_empty());
     let mut next = Memo::default();
+    let (mut known, mut graphs) = (std::mem::take(&mut memo.graphs), Graphs::default());
+    let sums = std::mem::take(&mut memo.sums);
     let mut index = Index::new(live, ledger.epoch(), plan.policy.rules);
+    let git = index.observe_git(listing.root());
     let mut checked = BTreeSet::new();
     let mut unproved = names.marks();
     for (name, mut project_plan) in plan.projects {
@@ -21,6 +24,8 @@ pub(in crate::keying) fn build(
             listing,
             names,
             facts: names.each(),
+            git,
+            sums: &sums,
         };
         let source = DiskInstall::new(listing.root())?;
         // 52 drops old members at scope boundaries. That is not proof of
@@ -34,7 +39,10 @@ pub(in crate::keying) fn build(
                 inputs.unlisted(p) || listing.hash(ledger, p).is_some()
             } else {
                 let id = inputs.id(p)?;
-                ledger.hash(id) != Content::Absent || !checked.insert(id) || !source.holds(p)?
+                ledger.hash(id) != Content::Absent
+                    || lockfile(p)
+                    || !checked.insert(id)
+                    || !source.holds(p)?
             };
             if !known {
                 unproved.insert(name);
@@ -134,6 +142,7 @@ pub(in crate::keying) fn build(
                 &mut hashes,
                 local.then_some(&mut attempt),
             )?;
+            graphs.keep(&mut known, test, &mut entry);
             entry.trees = trees;
             for other in others.iter_mut().filter_map(|m| m.get_mut(test)) {
                 if super::super::Identity::container(
@@ -191,6 +200,9 @@ pub(in crate::keying) fn build(
             .collect::<io::Result<_>>()?;
         index.projects.insert(name, project);
     }
+    next.graphs = graphs;
+    sums.retain(|id| matches!(ledger.hash(id), Content::Present(_)));
+    next.sums = sums;
     *memo = next;
     Ok(index)
 }

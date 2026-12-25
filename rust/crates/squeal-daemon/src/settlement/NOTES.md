@@ -39,6 +39,9 @@ keeps the consumer busy through writer completion, not just enqueue.
    the displayed snapshot against the **prior consumer view**, never today's
    result. For standalone silence only, `book.silent(lease, bundle, at, by,
    check)` settles directly. No delivered contact or owed clear that way.
+   A bundle for which `contact_alone` holds can go by `leave_silent`: no
+   ticket is waited for and the slot stays free (032-624). Never widen that
+   to a slot, a turn or a mark, which the next vote compares.
 5. A `Settled` means main committed. Keep its `pin`. Check `code` and `lint`
    separately: `None` absent, `Some(Ok(true))` committed, `Some(Ok(false))`
    superseded, `Some(Err(e))` definite failure for that side. Submission order
@@ -165,7 +168,9 @@ not the service, process, suspension or full event sequence.
 - A writer in flight excludes new submissions for that consumer. Cancellation
   still works. A checked-out claim or defer losing to a write ends with Busy.
   No gate held during ticket waits. A write that has not begun at the
-  deadline is withdrawn: `Expired`, nothing stored, the slot is free. After it has
+  deadline is withdrawn: `Expired`, nothing stored, the slot is free. For a vote
+  that is the deadline of the call, not of the report: the service gives the
+  write 2.5 s from the vote's arrival, and a Stop can end it sooner (032-569). After it has
   begun, a lost completion or none for 30 s means `Ambiguous`, not cancellation. The slot stays quarantined
   even past expiry. Under lifecycle exclusion revoke the pin, drain **outside
   locks**, reread durable state before enrollment. For retirement use `retire`

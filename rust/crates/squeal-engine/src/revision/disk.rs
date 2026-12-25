@@ -2,7 +2,7 @@
 //! never the leaf. Re-resolve the parents at each stat and read.
 
 use super::{FileStat, Source};
-use crate::paths::validate;
+use crate::{install::lockfile, paths::validate};
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, open, openat, readlinkat, statat};
 use rustix::io::Errno;
 use squeal_keys::{
@@ -76,6 +76,11 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
         let path = Path::new(OsStr::from_bytes(name));
         let parent = path.parent().unwrap();
         let leaf = path.file_name().unwrap();
+        // The listing holds a lockfile behind a link as absent. This look must
+        // agree. The fingerprint of the install answers for it (032-603).
+        if !self.listed && str::from_utf8(name).is_ok_and(lockfile) && self.linked(parent) {
+            return Ok(None);
+        }
         let result = if self.listed {
             self.listed_parent(parent)
                 .and_then(|dir| read(dir.as_ref().unwrap_or(&self.fd), leaf))
@@ -95,6 +100,14 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
             }
             other => other,
         }
+    }
+
+    fn linked(&self, dir: &Path) -> bool {
+        let mut dirs = dir.ancestors().filter(|d| !d.as_os_str().is_empty());
+        dirs.any(|d| {
+            statat(&self.fd, d, AtFlags::SYMLINK_NOFOLLOW)
+                .is_ok_and(|s| FileType::from_raw_mode(s.st_mode) == FileType::Symlink)
+        })
     }
 
     // Validated names have no `..` and listed walks never follow links.

@@ -1,7 +1,8 @@
 //! One bounded, successful news projection per Main epoch. Never cache an
 //! effect, the observation time, consumer authority or any external probes.
 use super::{images::Images, *};
-use std::sync::OnceLock;
+use sha2::{Digest, Sha256};
+use std::{sync::OnceLock, time::Instant};
 
 #[derive(Default)]
 pub(crate) struct Epoch {
@@ -10,14 +11,38 @@ pub(crate) struct Epoch {
     commit: u64,
     images: Arc<Images>,
     base: OnceLock<Arc<Base>>,
-    news: OnceLock<Cached>,
+    news: OnceLock<Arc<Cached>>,
+    /// The finished read of an epoch before this one, with only writes to
+    /// consumer rows between them (032-577). A newer read replaces it.
+    carried: Mutex<Option<Arc<Cached>>>,
     pub(super) durable: OnceLock<(String, Arc<evidence::Durable>, Arc<budget::Rows>)>,
+    /// Of the last read for a message, which `news` never is.
+    told: OnceLock<Arc<Evidence>>,
     pub(crate) current: OnceLock<Arc<Evidence>>,
     pub(crate) context: OnceLock<(String, Arc<crate::context::Inventory>)>,
+    /// The worktree whose engine first differed on a file's phase, and when.
+    pub(crate) disputed: OnceLock<(String, Instant)>,
 }
 struct Cached {
     rows: Arc<Collected>,
+    guard: Guard,
     evidence: Option<Arc<Evidence>>,
+}
+impl Cached {
+    fn answers(&self, pin: &Pin, proof: Option<&Evidence>, marked: bool) -> bool {
+        self.guard.pin == *pin && self.guard.marked == marked && self.evidence.as_deref() == proof
+    }
+
+    fn read(&self, prior: View, at: i64) -> Read {
+        Read {
+            prior,
+            rest: Default::default(),
+            installed: self.rows.installed,
+            rows: self.rows.clone(),
+            guard: self.guard.clone(),
+            at,
+        }
+    }
 }
 
 pub(crate) fn live(
@@ -30,7 +55,7 @@ pub(crate) fn live(
     project(tx, pin, at, Some(evidence), Some(evidence), marked)
 }
 
-pub(super) fn project(
+pub(crate) fn project(
     tx: &Transaction<'_>,
     pin: &Pin,
     at: i64,
@@ -40,16 +65,14 @@ pub(super) fn project(
 ) -> Result<Read> {
     let epoch = crate::writer::epoch(tx);
     if let Some(cached) = epoch.as_ref().and_then(|e| e.news.get())
-        && cached.rows.guard.pin == *pin
-        && cached.evidence.as_deref() == proof
-        && cached.rows.guard.marked == marked
+        && cached.answers(pin, proof, marked)
     {
-        return Ok(Read {
-            prior: pin.view(tx)?,
-            installed: cached.rows.installed,
-            rows: cached.rows.clone(),
-            at,
-        });
+        return Ok(cached.read(pin.view(tx)?, at));
+    }
+    if let Some(epoch) = &epoch
+        && let Some((prior, cached)) = epoch.carried(tx, pin, proof, marked)?
+    {
+        return Ok(cached.read(prior, at));
     }
     let wt = &pin.key().identity().worktree_id;
     let (prior, mut read) = if let Some(e) = &epoch {
@@ -63,27 +86,179 @@ pub(super) fn project(
     if let Some(epoch) = &epoch {
         read.guard.epoch = Arc::downgrade(epoch);
     }
-    let rows = Arc::new(read);
+    let cached = Arc::new(Cached {
+        guard: read.guard.clone(),
+        rows: Arc::new(read),
+        evidence: owned.cloned(),
+    });
     if let Some(epoch) = epoch
         && (proof.is_none() || owned.is_some())
     {
-        let _ = epoch.news.set(Cached {
-            rows: rows.clone(),
-            evidence: owned.cloned(),
-        });
+        let _ = epoch.news.set(cached.clone());
+        epoch.carried.lock().unwrap().take();
+    }
+    Ok(cached.read(prior, at))
+}
+
+/// For a message between tool calls: only the files that it can speak of are
+/// read and proven, where the store can name them (032-577).
+pub(crate) fn told(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    at: i64,
+    evidence: Option<&Arc<Evidence>>,
+    marked: bool,
+) -> Result<Read> {
+    let proof = evidence.map(AsRef::as_ref);
+    let Some(all) = concerned::files(tx, pin, false)? else {
+        return project(tx, pin, at, proof, evidence, marked);
+    };
+    let known = || {
+        let sql = "SELECT count(*) FROM known_states WHERE worktree_id=? AND outcome='fail'";
+        let count = tx.query_row(sql, [&pin.key().identity().worktree_id], |r| r.get(0));
+        count.map(|n: i64| n as usize)
+    };
+    let (most_files, most_checks) = concerned::most();
+    // Beside a busy engine no fix is told: its proof is a later hook's.
+    let part = concerned::part(tx, pin, at, proof.is_some())?;
+    let (files, mut rest, whole) = match part {
+        Some((files, rest)) => (files, rest, false),
+        // A failure that was told is read only for the names of what still
+        // fails. A hook has no time to read so many of them (032-668).
+        None if all.len() > most_files || known()? > most_checks => {
+            let news = concerned::files(tx, pin, true)?.unwrap_or_default();
+            (news, Default::default(), false)
+        }
+        None => (all, Default::default(), true),
+    };
+    let mut read = limited(tx, pin, at, files, proof, marked)?;
+    if proof.is_some() {
+        let rows = Arc::get_mut(&mut read.rows).expect("a new read is not shared");
+        rows.withheld.extend(rest.files.iter().cloned());
+    }
+    if !whole {
+        rest.failing = concerned::unread(tx, pin, &read)?;
+    }
+    read.rest = rest;
+    read.guard.digest = with_others(tx, pin, read.guard.digest)?;
+    read.guard.others = true;
+    if let Some(epoch) = crate::writer::epoch(tx)
+        && let Some(evidence) = evidence
+    {
+        let _ = epoch.told.set(evidence.clone());
+    }
+    Ok(read)
+}
+
+/// Decodes and counts a worktree's results beside its hooks, for its next Stop
+/// (032-577). A commit of the same files meanwhile makes that worthless, never
+/// wrong: `Images` counts them. A failure only leaves the work to the Stop.
+#[cfg(feature = "daemon-allocator")]
+pub(crate) fn decode_beside(scratch: &crate::scratch::Scratch, pin: &Pin) {
+    let (scratch, pin) = (scratch.clone(), pin.clone());
+    #[cfg(test)]
+    let run = DECODING.take();
+    let decode = move || {
+        #[cfg(test)]
+        DECODING.set(run);
+        crate::writer::snapshot(&scratch, squeal_store::StoreKind::Main, |tx| {
+            decode(tx, &pin)
+        })
+    };
+    let _ = std::thread::Builder::new()
+        .name("decode".into())
+        .spawn(decode);
+}
+
+#[cfg(feature = "daemon-allocator")]
+pub(super) fn decode(tx: &Transaction<'_>, pin: &Pin) -> Result<()> {
+    let wt = &pin.key().identity().worktree_id;
+    let Some(epoch) = crate::writer::epoch(tx) else {
+        return Ok(());
+    };
+    let kept = epoch.images.seed(wt, epoch.commit);
+    let Some(_until_kept) = epoch.images.begin(wt, epoch.commit) else {
+        return Ok(());
+    };
+    #[cfg(test)]
+    if let Some(run) = DECODING.take() {
+        run();
+    }
+    if kept.is_none() {
+        let base = Arc::new(Base::load(tx, pin, None)?);
+        epoch.images.keep(wt, epoch.commit, &base);
+    }
+    if epoch.context.get().is_none() {
+        let store = squeal_store::Snapshot::borrowed(tx, squeal_store::StoreKind::Main);
+        let facts = crate::context::facts(&store, wt).map_err(|_| Error::InvalidQuery)?;
+        let _ = epoch.context.set((wt.clone(), facts.into()));
+    }
+    Ok(())
+}
+
+/// Whether the next Stop would have to decode or to count every result.
+#[cfg(feature = "daemon-allocator")]
+pub(crate) fn cold(tx: &Transaction<'_>, pin: &Pin) -> bool {
+    let wt = &pin.key().identity().worktree_id;
+    crate::writer::epoch(tx).is_some_and(|e| e.images.missing(wt, e.context.get().is_none()))
+}
+
+/// The recorded results of these files alone, for the planner. No other read
+/// may take it for a whole one.
+pub(super) fn limited(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    at: i64,
+    files: HashSet<TestFileRef>,
+    proof: Option<&Evidence>,
+    marked: bool,
+) -> Result<Read> {
+    let base = Base::of(tx, pin, &files)?;
+    let (prior, mut read) = project_rows(tx, pin, proof, Some(&base), marked)?;
+    read.guard.files = Some(files.into());
+    if let Some(epoch) = crate::writer::epoch(tx) {
+        read.guard.epoch = Arc::downgrade(&epoch);
     }
     Ok(Read {
         prior,
-        installed: rows.installed,
-        rows,
+        rest: Default::default(),
+        installed: read.installed,
+        guard: read.guard.clone(),
+        rows: Arc::new(read),
         at,
     })
 }
 
+/// With what a message counts of the files that it did not read.
+fn with_others(tx: &Transaction<'_>, pin: &Pin, read: [u8; 32]) -> Result<[u8; 32]> {
+    let mut b = Budget::default();
+    for sql in [
+        "SELECT check_id,outcome,validity,pending_phase FROM known_states WHERE worktree_id=? ORDER BY check_id",
+        "SELECT project,path,key,pending FROM test_file_keys WHERE worktree_id=? ORDER BY project,path",
+    ] {
+        let mut q = tx.prepare(sql)?;
+        let mut rows = q.query([&pin.key().identity().worktree_id])?;
+        while let Some(row) = rows.next()? {
+            b.row(row)?;
+        }
+    }
+    Ok(Sha256::digest([read, b.finish()].concat()).into())
+}
+
 /// The guard digest of this snapshot, from the image where one is pinned.
-pub(super) fn digest(tx: &Transaction<'_>, pin: &Pin, marked: bool) -> Result<[u8; 32]> {
+pub(super) fn digest(tx: &Transaction<'_>, guard: &Guard) -> Result<[u8; 32]> {
+    let (pin, marked) = (&guard.pin, guard.marked);
     #[cfg(test)]
     DIGESTS.set(DIGESTS.get() + 1);
+    if let Some(files) = &guard.files {
+        let base = Base::of(tx, pin, files)?;
+        let read = proof::digest(tx, pin, Some(&base), marked)?;
+        return if guard.others {
+            with_others(tx, pin, read)
+        } else {
+            Ok(read)
+        };
+    }
     let base = crate::writer::epoch(tx)
         .map(|e| e.base(tx, pin))
         .transpose()?;
@@ -106,11 +281,14 @@ fn project_rows(
     base: Option<&Base>,
     marked: bool,
 ) -> Result<(View, Collected)> {
+    #[cfg(test)]
+    BUILT.set(BUILT.get() + 1);
     let mut budget = Budget::default();
     budget.marked = marked;
     let wt = &pin.key().identity().worktree_id;
     let (prior, mark, revision) = rows::prior(tx, pin, &mut budget)?;
     let mut read = Collected {
+        told: budget.so_far(),
         mark,
         revision,
         view: vec![],
@@ -122,10 +300,13 @@ fn project_rows(
         history_keys: vec![],
         fresh: proof.is_some(),
         installed: None,
+        withheld: HashSet::new(),
         guard: Guard {
             pin: pin.clone(),
             digest: [0; 32],
             marked,
+            files: None,
+            others: false,
             epoch: Default::default(),
             equal: Default::default(),
         },
@@ -143,6 +324,14 @@ fn project_rows(
 }
 
 impl Epoch {
+    /// Without all that was read. The rows are as they were.
+    pub(crate) fn rested(&self) -> Self {
+        Self {
+            verified: self.verified.clone(),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn successor(&self, root: &Arc<str>, effect: crate::writer::Effect) -> Self {
         use crate::writer::Effect;
         let mut next = Self {
@@ -158,10 +347,17 @@ impl Epoch {
         if (self.current.get()).is_some_and(|e| effect.spares(root, &e.worktree)) {
             next.current.clone_from(&self.current);
         }
+        if (self.disputed.get()).is_some_and(|(wt, _)| effect.spares(root, wt)) {
+            next.disputed.clone_from(&self.disputed);
+        }
         match effect {
             // Nothing carries over an arbitrary write.
             Effect::Unknown | Effect::Unchanged => return Self::default(),
-            Effect::Settlement => next.durable.clone_from(&self.durable),
+            Effect::Settlement => {
+                next.durable.clone_from(&self.durable);
+                let last = || self.carried.lock().unwrap().clone();
+                next.carried = Mutex::new(self.news.get().cloned().or_else(last));
+            }
             Effect::Files { dirty, inventory } => {
                 self.images.touch(root, next.commit, dirty, inventory);
             }
@@ -180,6 +376,39 @@ impl Epoch {
             }
         }
         next
+    }
+
+    /// The carried read, when this consumer was told nothing since. From here on
+    /// it is the read of this epoch. The write that ended the epoch before said
+    /// that it touched consumer rows only, and those are compared here.
+    fn carried(
+        self: &Arc<Self>,
+        tx: &Transaction<'_>,
+        pin: &Pin,
+        proof: Option<&Evidence>,
+        marked: bool,
+    ) -> Result<Option<(View, Arc<Cached>)>> {
+        let old = self.carried.lock().unwrap().clone();
+        let Some(old) = old.filter(|c| c.answers(pin, proof, marked)) else {
+            return Ok(None);
+        };
+        let mut told = Budget::default();
+        let (prior, ..) = rows::prior(tx, pin, &mut told)?;
+        if told.finish() != old.rows.told {
+            return Ok(None);
+        }
+        self.images.used(&pin.key().identity().worktree_id);
+        let cached = Arc::new(Cached {
+            rows: old.rows.clone(),
+            guard: Guard {
+                epoch: Arc::downgrade(self),
+                ..old.guard.clone()
+            },
+            evidence: old.evidence.clone(),
+        });
+        let _ = self.news.set(cached.clone());
+        self.carried.lock().unwrap().take();
+        Ok(Some((prior, cached)))
     }
 
     fn base(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<Arc<Base>> {
@@ -210,13 +439,16 @@ impl Epoch {
     }
 
     pub(crate) fn evidence(&self) -> Option<&Arc<Evidence>> {
-        self.news.get()?.evidence.as_ref()
+        let whole = self.news.get().and_then(|c| c.evidence.as_ref());
+        self.told.get().or(whole)
     }
 
     pub(crate) fn admitted(&self, wt: &str) -> bool {
-        self.news
-            .get()
-            .is_some_and(|c| c.rows.guard.pin.key().identity().worktree_id == wt)
+        self.told.get().is_some_and(|e| e.worktree == wt)
+            || self
+                .news
+                .get()
+                .is_some_and(|c| c.guard.pin.key().identity().worktree_id == wt)
     }
 }
 
@@ -241,10 +473,16 @@ impl Witness {
 
 #[cfg(test)]
 thread_local! {
+    /// `concerned::most` of this thread, where it is set.
+    pub(crate) static PART: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Files read from the store for images on this thread.
-    pub(super) static FETCHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static FETCHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// In the next decode that a hook of this thread starts.
+    pub(crate) static DECODING: std::cell::Cell<Option<Box<dyn FnOnce() + Send>>> = const { std::cell::Cell::new(None) };
     /// Guards compared by their digest on this thread.
     pub(super) static DIGESTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Projections built from every check of a worktree on this thread.
+    pub(crate) static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// One immutable worktree image, as one consumer read it.
@@ -253,6 +491,8 @@ pub(super) struct Base {
     pub records: records::Records,
     pub witnesses: Vec<Arc<Witness>>,
     pub revision: Option<i64>,
+    /// Holds every file of the worktree.
+    pub whole: bool,
     #[cfg(test)]
     fetched: usize,
 }
@@ -262,6 +502,25 @@ pub(super) struct Seed {
     pub revision: Option<i64>,
 }
 impl Base {
+    /// Only these files, and the checks that are gone.
+    fn of(tx: &Transaction<'_>, pin: &Pin, files: &HashSet<TestFileRef>) -> Result<Self> {
+        let nothing = Self {
+            pin: pin.clone(),
+            records: vec![],
+            witnesses: vec![],
+            revision: None,
+            whole: false,
+            #[cfg(test)]
+            fetched: 0,
+        };
+        let seed = Seed {
+            base: Arc::new(nothing),
+            dirty: files.clone(),
+            revision: None,
+        };
+        Self::load(tx, pin, Some(&seed))
+    }
+
     fn load(tx: &Transaction<'_>, pin: &Pin, seed: Option<&Seed>) -> Result<Self> {
         let wt = &pin.key().identity().worktree_id;
         let records = records::load(tx, pin, seed)?;
@@ -308,6 +567,7 @@ impl Base {
             records,
             witnesses,
             revision,
+            whole: seed.is_none_or(|s| s.base.whole),
             #[cfg(test)]
             fetched,
         })

@@ -6,6 +6,8 @@ Under the clone lifetime guard, call `Writers::open(&scratch)?` **once**.
 Use `writers.writer(StoreKind::Main)` (or `Code`, `Lint`) for a cloneable
 `Writer`. All handles for one database share one queue, thread and write
 connection. No ordering or atomicity across databases. Startup is synchronous.
+`open_while` also waits for another process's lock (032-592,
+[service](../service/NOTES.md)).
 It can initialize one file before a later file fails. A failed startup joins
 the threads it already started. Do not serve on partial success.
 
@@ -112,11 +114,17 @@ counts busy BEGINs. `busy` sums their elapsed time including backoff, not
 execution or queue time. Both totals are `Duration`. `closed` means intake
 stopped, not necessarily drained.
 
-After one second empty, attempt `wal_checkpoint(TRUNCATE)` without waiting
-for readers, then `shrink_memory`. That ends the epoch, so Main waits 30 s
-while it keeps a hook's read (032-549). `shrinks` counts successful maintenance
-cycles, `checkpoint_busy` counts reader/lock deferrals and `maintenance_errors`
-counts errors. `idle` marks a parked writer after that pass, including if
-no connection remains. A submission resets it. For allocator purge, observe
-all three idle and shrink counters, purge **once** per idle period, not on
-each poll. Neither a checkpoint nor a shrink proves an RSS reduction.
+After one second empty, attempt `wal_checkpoint(TRUNCATE)` without waiting for
+readers, then `shrink_memory`. That drops what hooks read, so Main waits 30 s
+while it keeps a hook's read (032-549). The trust in the rows stays: a quiet
+edit after a pause withdraws only its own files (032-616). It ends when the
+writer's own `data_version` moved during the clean-up, when the observer's moved
+after it, or when the store's file is not the one the writer left (inode, size
+and times; SQLite does not see a copy put in its place). A checkpoint by another
+connection moves `data_version` too, and so ends it. `shrinks` counts successful
+maintenance cycles, `checkpoint_busy` counts reader/lock deferrals and
+`maintenance_errors` counts errors. `idle` marks a parked writer after that
+pass, including if no connection remains. A submission resets it. For allocator
+purge, observe all three idle and shrink counters, purge **once** per idle
+period, not on each poll. Neither a checkpoint nor a shrink proves an RSS
+reduction.

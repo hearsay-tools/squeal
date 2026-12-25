@@ -3,6 +3,8 @@ mod command;
 mod durable;
 mod projection;
 pub use command::Command;
+#[cfg(all(test, feature = "daemon-allocator"))]
+pub(super) use durable::closures;
 pub(crate) use projection::Opening;
 
 use super::{Moved, Walks};
@@ -12,7 +14,8 @@ use crate::{
     registration::{Handle, evidence::Evidence},
     scratch::Scratch,
     socket::Settings,
-    test_news, writer,
+    test_news::{self, Movement, Told},
+    writer,
 };
 use rusqlite::{Error, Result, Transaction};
 use squeal_hooks::Process;
@@ -78,6 +81,8 @@ pub struct Cut<'a> {
     end: Instant,
     /// For the news of a tool hook, before the projection.
     pub(super) allow_foreign_walks: bool,
+    /// `Plan::Told`: for a draft that names files, and leaves out the withheld.
+    pub(super) told: bool,
 }
 
 /// All borrowed from, or verified in, this one main read. The callback must not wait.
@@ -204,6 +209,7 @@ impl Owner<'_> {
                 end,
                 evidence,
                 allow_foreign_walks: false,
+                told: false,
             },
             true,
         ))
@@ -213,6 +219,10 @@ impl Owner<'_> {
     /// failed registration. Compare the saved seed inside `Cut::project` and
     /// discard the projection on any error, including the final recheck.
     pub fn published(&self, end: Instant) -> io::Result<Option<Cut<'_>>> {
+        #[cfg(test)]
+        if let Some(run) = super::BEFORE_FRESH.take() {
+            run();
+        }
         self.scratch.validate_root(self.env.root())?;
         if Instant::now() >= end {
             return Err(io::ErrorKind::TimedOut.into());
@@ -236,6 +246,7 @@ impl Owner<'_> {
             evidence: Arc::new(e),
             end,
             allow_foreign_walks: false,
+            told: false,
         })
     }
 }
@@ -336,6 +347,29 @@ impl Guard {
             self.allow_edit_launch,
         )
     }
+
+    /// The same look, for a message that names files (032-584).
+    pub(super) fn look(
+        &self,
+        owner: &Owner<'_>,
+        told: &Told,
+        edit_launch: bool,
+    ) -> io::Result<Movement> {
+        let after = projection::look(owner, &self.handle, &self.evidence, self.end, |h| {
+            h.look(&self.evidence, false, self.end)
+        })?;
+        after
+            .and_then(|after| told.moved(&self.evidence, after, edit_launch))
+            .ok_or_else(|| io::Error::other(Moved("engine changed")))
+    }
+
+    pub(super) fn evidence(&self) -> &Evidence {
+        &self.evidence
+    }
+    pub(super) fn live(&self) -> bool {
+        self.handle.live().is_ok()
+    }
+
     /// Supply to 103 in the writer, alongside caller-specific slot/turn and side guards.
     pub fn revalidate(&self, tx: &Transaction<'_>) -> Result<bool> {
         Ok(Instant::now() < self.end

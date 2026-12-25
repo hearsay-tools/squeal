@@ -29,7 +29,7 @@
 squeal-runner-host {"id":13,"e":{"message":"tree taken","ends":true}}
 squeal-runner-host {"ev":"note","text":"a\nb 🐷 \u0001squeal-runner-host \udfff","topic":"setup"}
 squeal-runner-host {"ev":"optimizer","projects":["unit"]}
-squeal-runner-host {"ev":"values","values":{"omittedTestFiles":2,"widths":{"z":1,"a":2}}}
+squeal-runner-host {"ev":"values","values":{"omittedTestFiles":2,"leftOut":{"excluded":1,"typecheck":1},"widths":{"z":1,"a":2}}}
 squeal-runner-host {"ev":"fileEnded","run":10,"testFile":{"project":"unit","path":"test/🐷.mjs"}}
 squeal-runner-host {"ev":"beforeForce","run":10,"env":{"2":2,"10":10,"Z":"z","A":"\ud800"}}
 squeal-runner-host {"ev":"coverage","run":{"runId":"r1","sources":[{"path":"src/a.js","code":"x","map":null}],"tables":[[["/w/src/a.js",0]]],"files":[{"testFile":{"project":"unit","path":"test/🐷.mjs"},"payload":"/tmp/p.json","table":0}]}}

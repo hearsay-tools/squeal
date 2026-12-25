@@ -116,7 +116,7 @@ impl Analysis {
         };
         b.withdraw(self.owner, ANALYSIS);
         drop(state);
-        self.pool.signal.notify_all();
+        self.pool.rouse();
     }
 
     fn ask(&self, now: u64, claim: bool) -> Result<Option<AnalysisPermit>, (usize, AnalysisWait)> {
@@ -141,7 +141,7 @@ impl Analysis {
                     b.want(self.owner, ANALYSIS, LINT, clock);
                 }
                 drop(state);
-                self.pool.signal.notify_all();
+                self.pool.rouse();
                 let wait = match cap {
                     Cap::Refused => AnalysisWait::Busy,
                     _ => AnalysisWait::Pending,
@@ -165,7 +165,7 @@ impl Analysis {
         }
         state.analysis.local += 1;
         drop(state);
-        self.pool.signal.notify_all();
+        self.pool.rouse();
         Ok(Some(AnalysisPermit {
             pool: self.pool.clone(),
             edit: false,
@@ -181,7 +181,7 @@ impl Analysis {
             b.analysis(self.owner, true);
         }
         drop(state);
-        self.pool.signal.notify_all();
+        self.pool.rouse();
         AnalysisPermit {
             pool: self.pool.clone(),
             edit: true,
@@ -211,7 +211,7 @@ impl Drop for AnalysisPermit {
             }
         }
         drop(state);
-        self.pool.signal.notify_all();
+        self.pool.rouse();
     }
 }
 

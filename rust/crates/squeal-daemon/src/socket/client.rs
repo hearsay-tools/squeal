@@ -8,20 +8,47 @@ use std::io;
 use std::os::unix::net::UnixStream;
 use std::time::Instant;
 
+/// 032-597: another installation's daemon answered. Its version is known, so a
+/// caller can name it, and a stop can speak to it (`ping_any`).
+#[derive(Debug)]
+pub struct OtherVersion(pub Pong);
+impl std::fmt::Display for OtherVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let theirs = &self.0.version;
+        write!(
+            f,
+            "the daemon of this clone is Squeal {theirs}, not {VERSION}: run `squeal stop` in each worktree of the clone and end the sessions that use {theirs}, then `squeal start`"
+        )
+    }
+}
+impl std::error::Error for OtherVersion {}
+impl OtherVersion {
+    pub fn of(e: &io::Error) -> Option<&Self> {
+        e.get_ref()?.downcast_ref()
+    }
+}
+
+/// A greeting has no place for text of any length: it ends up in messages.
+fn version(text: &str) -> bool {
+    (1..=64).contains(&text.len())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b))
+}
+
+/// The greeting of a daemon of any version.
 fn open(scratch: &Scratch, deadline: Instant) -> io::Result<(UnixStream, Pong)> {
     check(deadline)?;
     let path = scratch.socket().map_err(io::Error::other)?;
     check(deadline)?;
     let mut stream = sys::connect(&path)?;
     let hello = read_frame(&mut stream, 512, deadline)?;
-    let Some([v, version, id, incarnation, lifecycle]) = hello.as_array().map(Vec::as_slice) else {
+    let Some([v, theirs, id, incarnation, lifecycle]) = hello.as_array().map(Vec::as_slice) else {
         return Err(invalid());
     };
     let token = incarnation.as_str().ok_or_else(invalid)?;
-    if *v != 1
-        || version.as_str() != Some(VERSION)
-        || id.as_str() != Some(scratch.clone_id())
-        || !crate::primitives::valid_token(token)
+    let theirs = theirs.as_str().filter(|v| version(v)).ok_or_else(invalid)?;
+    if *v != 1 || id.as_str() != Some(scratch.clone_id()) || !crate::primitives::valid_token(token)
     {
         return Err(invalid());
     }
@@ -34,7 +61,7 @@ fn open(scratch: &Scratch, deadline: Instant) -> io::Result<(UnixStream, Pong)> 
     Ok((
         stream,
         Pong {
-            version: VERSION.into(),
+            version: theirs.into(),
             clone_id: scratch.clone_id().into(),
             incarnation: token.into(),
             lifecycle,
@@ -43,11 +70,25 @@ fn open(scratch: &Scratch, deadline: Instant) -> io::Result<(UnixStream, Pong)> 
 }
 
 /// Returns a validated greeting only. Timeout and malformed replies are not absence.
+/// A daemon of another version is an error that names it.
 pub fn ping(scratch: &Scratch, deadline: Instant) -> io::Result<Pong> {
+    let pong = ping_any(scratch, deadline)?;
+    if pong.version != VERSION {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            OtherVersion(pong),
+        ));
+    }
+    Ok(pong)
+}
+
+/// `ping` for a stop, which also ends what another version serves here.
+pub fn ping_any(scratch: &Scratch, deadline: Instant) -> io::Result<Pong> {
     open(scratch, deadline).map(|(_, pong)| pong)
 }
 
 /// A validated server refusal is distinct from transport loss (outcome unknown).
+/// Another version is asked only for what a stop needs, in its own version.
 pub fn call(
     scratch: &Scratch,
     owner: &Pong,
@@ -55,8 +96,21 @@ pub fn call(
     deadline: Instant,
 ) -> io::Result<Reply> {
     check(deadline)?;
+    if owner.version != VERSION
+        && !matches!(
+            request,
+            Request::Stats | Request::Unregister { .. } | Request::Shutdown
+        )
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     let data = request
-        .packet(scratch.clone_id(), &owner.incarnation, deadline)
+        .packet_to(
+            &owner.version,
+            scratch.clone_id(),
+            &owner.incarnation,
+            deadline,
+        )
         .map_err(|e| {
             if e.kind() == io::ErrorKind::InvalidData {
                 io::ErrorKind::InvalidInput.into()
@@ -64,13 +118,7 @@ pub fn call(
                 e
             }
         })?;
-    checked_exchange(
-        scratch,
-        owner,
-        &data,
-        Expected::for_request(request),
-        deadline,
-    )
+    checked_exchange(scratch, owner, &data, request, deadline)
 }
 
 /// 032 D16: what a Starting daemon answered SessionStart's intent.
@@ -128,7 +176,7 @@ pub(super) fn checked_exchange(
     scratch: &Scratch,
     owner: &Pong,
     data: &[u8],
-    expected: Expected,
+    request: &Request,
     deadline: Instant,
 ) -> io::Result<Reply> {
     let (stream, current) = open(scratch, deadline)?;
@@ -138,9 +186,16 @@ pub(super) fn checked_exchange(
     {
         return Err(invalid());
     }
-    if current.lifecycle != Lifecycle::Ready {
+    let asks = match current.lifecycle {
+        Lifecycle::Ready => true,
+        // A stop ends a start that waits for a store (032-592).
+        Lifecycle::Starting => matches!(request, Request::Abandon),
+        Lifecycle::Stopping => false,
+    };
+    if !asks {
         return Ok(Err(Refusal::Unavailable));
     }
+    let expected = Expected::for_request(request);
     exchange(stream, &current.incarnation, data, expected, deadline)
 }
 

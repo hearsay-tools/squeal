@@ -7,22 +7,20 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
-  realpathSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
+import { madeHome } from "../helpers/made-home.js";
 
 const script = resolve("install.sh");
 const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
 const target = `${process.arch === "x64" ? "x86_64" : "aarch64"}-${os}`;
-const VERSION = "0.2.0-beta.46";
+const VERSION = "0.2.0-beta.100";
 // A loaded stable entry: it marks itself loaded, then holds until released.
 // With CALL it is a stable command running the installer (an updater).
 const HELD = `import { existsSync, writeFileSync } from "node:fs";
@@ -33,11 +31,14 @@ if (LOADED) writeFileSync(LOADED, String(process.pid));
 for (const until = Date.now() + 60000; GO && !existsSync(GO) && Date.now() < until; )
   await new Promise((r) => setTimeout(r, 20));
 `;
-// The native stub. Its Codex stop-slow holds, as a slow native hook does.
+// The native stub. Its Codex stop-slow holds, as a slow native hook does. A
+// shell that holds ends by itself after a minute or without its HOME: its
+// parent can go first, and then nothing else ends it.
 const NATIVE = `#!/bin/sh
 [ "$1" = --version ] && echo ${VERSION} && exit
 if [ "$3" = stop-slow ] && [ -n "\${GO-}" ]; then
-  : > "$LOADED"; while [ ! -e "$GO" ]; do sleep 0.02; done
+  : > "$LOADED"; i=0
+  while [ ! -e "$GO" ] && [ -d "$HOME" ] && [ $i -lt 3000 ]; do sleep 0.02; i=$((i+1)); done
 fi
 echo "$@"
 `;
@@ -53,8 +54,10 @@ PATH=/usr/bin:/bin exec ps "$@"
 `;
 
 function fixture() {
-  const home = realpathSync(mkdtempSync("/tmp/sq-446-"));
-  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  const { home, runtime, close } = madeHome("sq-446-");
+  onTestFinished(async () => {
+    expect(await close(), "processes that outlived their test").toEqual([]);
+  }, 60000);
   const tools = join(home, "tools");
   const env: NodeJS.ProcessEnv = {
     HOME: home,
@@ -62,7 +65,7 @@ function fixture() {
     XDG_STATE_HOME: join(home, "state"),
     XDG_CONFIG_HOME: join(home, "config"),
     XDG_CACHE_HOME: join(home, "cache"),
-    XDG_RUNTIME_DIR: join(home, "run"),
+    XDG_RUNTIME_DIR: runtime,
     TMPDIR: join(home, "tmp"),
     SQUEAL_BIN_DIR: join(home, "bin"),
     SQUEAL_NATIVE_HOME: join(home, "native"),
@@ -250,7 +253,10 @@ it("refuses a writer arriving after the early check and restores the stable inst
   // Its argv names no stable path until it starts, as a fork of a hook would.
   const arriving = spawn(
     "sh",
-    ["-c", 'until [ -e "$ARRIVE" ]; do sleep 0.02; done; exec node "$ENTRY" daemon "$HOME"'],
+    [
+      "-c",
+      'i=0; until [ -e "$ARRIVE" ]; do [ -d "$HOME" ] && [ $i -lt 3000 ] || exit; sleep 0.02; i=$((i+1)); done; exec node "$ENTRY" daemon "$HOME"',
+    ],
     {
       env: {
         ...f.env,

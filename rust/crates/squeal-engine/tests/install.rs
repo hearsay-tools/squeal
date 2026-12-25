@@ -258,13 +258,12 @@ snapshots:
 }
 
 #[test]
-fn suppressed_manifest_escape_only_invalidates_one_observation() -> io::Result<()> {
+fn suppressed_manifest_loop_only_invalidates_one_observation() -> io::Result<()> {
     let t = Tree::new("manifest");
     let other = Tree::new("independent");
     let manifest = "node_modules/q/package.json";
     t.write(NPM, EMPTY);
-    t.link(manifest, other.0.join("hidden"));
-    other.write("hidden", "{}");
+    t.link(manifest, "package.json");
     let disk = t.observe();
     assert!(installed_dependencies(&disk, "")?.note.is_some());
     let clean = other.observe();
@@ -299,5 +298,182 @@ fn parent_links_are_checked_before_a_missing_leaf() -> io::Result<()> {
             .to_string()
             .contains("list app/alias/path")
     );
+    Ok(())
+}
+
+/// The same disk with the trait's own reader, as CI's export has it.
+struct Plain(DiskInstall);
+impl InstallSource for Plain {
+    fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
+        self.0.read(path)
+    }
+    fn entries(&self, dir: &str) -> io::Result<Vec<(String, EntryKind)>> {
+        self.0.entries(dir)
+    }
+    fn patch_directory_id(&self, path: &str) -> io::Result<Option<String>> {
+        self.0.patch_directory_id(path)
+    }
+    fn modified(&self, path: &str) -> io::Result<Option<f64>> {
+        self.0.modified(path)
+    }
+    fn read_link(&self, path: &str) -> io::Result<String> {
+        self.0.read_link(path)
+    }
+}
+
+/// 032-611: a saved result travels, so every reader makes the same digest.
+#[test]
+fn a_package_folder_has_one_digest_for_every_reader() -> io::Result<()> {
+    let t = Tree::new("folder");
+    for name in ["index.js", "😀", "\u{e000}", "a/b/deep.js", "a-b", "empty"] {
+        t.write(&format!("p/{name}"), name.trim_end_matches("empty"));
+    }
+    t.write("p/node_modules/x/index.js", "1");
+    t.write("p/a/node_modules/x/index.js", "1");
+    t.link("p/a/up", "../..");
+    t.link("p/nowhere", "/no/such/file");
+    let both = || -> io::Result<String> {
+        let digest = t.observe().folder("p")?;
+        assert_eq!(digest, Plain(t.observe()).folder("p")?);
+        // Asked again, without a read.
+        assert_eq!(digest, t.observe().folder("p")?);
+        Ok(digest)
+    };
+    let first = both()?;
+    // Its stats are remembered only once they are old enough to be believed.
+    std::thread::sleep(Duration::from_millis(3_100));
+    assert_eq!(both()?, first);
+    t.write("p/node_modules/x/index.js", "2");
+    assert_eq!(both()?, first);
+    // As many bytes, and the file's old time again.
+    let deep = t.0.join("p/a/b/deep.js");
+    let time = fs::metadata(&deep)?.modified()?;
+    fs::write(&deep, "a/b/DEEP.js")?;
+    fs::File::open(&deep)?.set_modified(time)?;
+    let second = both()?;
+    assert_ne!(second, first);
+    fs::remove_file(t.0.join("p/a/up"))?;
+    t.link("p/a/up", "..");
+    assert_ne!(both()?, second);
+    let missing = t.observe().folder("q").unwrap_err();
+    assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+    Ok(())
+}
+
+/// One package `p` in a folder outside the worktree, as npm leaves it.
+fn outside(t: &Tree, version: &str) {
+    let shared = "../shared/node_modules";
+    t.write(&format!("{shared}/p/index.js"), "1");
+    t.write(
+        &format!("{shared}/p/package.json"),
+        &format!(r#"{{"name":"p","version":"{version}"}}"#),
+    );
+    t.write(
+        &format!("{shared}/.package-lock.json"),
+        &format!(r#"{{"packages":{{"node_modules/p":{{"version":"{version}"}}}}}}"#),
+    );
+    t.at(&format!("{shared}/p"), 1);
+}
+
+fn whole(t: &Tree, project: &str) -> io::Result<String> {
+    let disk = t.observe();
+    let deps = installed_dependencies(&disk, project)?;
+    assert_eq!(deps.note, None);
+    let found = deps.fingerprint.clone();
+    drop(deps);
+    disk.finish()?;
+    Ok(found)
+}
+
+#[test]
+fn a_linked_install_keys_by_what_it_leads_to() -> io::Result<()> {
+    let real = Tree::new("linked-real");
+    outside(&real, "1");
+    fs::rename(
+        real.0.join("../shared/node_modules"),
+        real.0.join("node_modules"),
+    )?;
+    let expected = whole(&real, "")?;
+    assert_ne!(expected, "none");
+    let t = Tree::new("linked");
+    outside(&t, "1");
+    let shared = t.0.parent().unwrap().join("shared/node_modules");
+    symlink(&shared, t.0.parent().unwrap().join("hop"))?;
+    for target in [
+        shared.clone(),
+        "../shared/node_modules".into(),
+        "../hop".into(),
+        "../root/../shared/node_modules".into(),
+    ] {
+        t.link("node_modules", &target);
+        assert_eq!(whole(&t, "")?, expected, "{target:?}");
+        // A lazy scan of the package goes the same way.
+        let disk = t.observe();
+        assert_eq!(disk.read("node_modules/p/index.js")?, Some(b"1".to_vec()));
+        disk.finish()?;
+        fs::remove_file(t.0.join("node_modules"))?;
+    }
+    // An install there is news here, and in every worktree that links to it.
+    t.link("node_modules", &shared);
+    t.link("../second/node_modules", &shared);
+    let second = Tree(t.0.parent().unwrap().join("second"));
+    outside(&t, "2");
+    let moved = whole(&t, "")?;
+    assert_ne!(moved, expected);
+    assert_eq!(whole(&second, "")?, moved);
+    std::mem::forget(second);
+    Ok(())
+}
+
+#[test]
+fn only_a_package_of_a_workspace_is_linked() -> io::Result<()> {
+    let t = Tree::new("linked-package");
+    t.write("node_modules/.pnpm/lock.yaml", "lockfileVersion: '9.0'\n");
+    outside(&t, "1");
+    let root = whole(&t, "packages/a")?;
+    t.link("packages/a/node_modules", "../../../shared/node_modules");
+    let own = whole(&t, "packages/a")?;
+    assert_ne!(own, root);
+    assert_eq!(whole(&t, "")?, root);
+    outside(&t, "2");
+    assert_ne!(whole(&t, "packages/a")?, own);
+    Ok(())
+}
+
+#[test]
+fn a_package_linked_from_outside_does_not_end_the_observation() -> io::Result<()> {
+    let t = Tree::new("npm-link");
+    outside(&t, "1");
+    t.write("packages/w/index.js", "1");
+    t.link("node_modules/w", "../packages/w");
+    t.link("node_modules/p", "../../shared/node_modules/p");
+    t.link("node_modules/gone", "../../nowhere/gone");
+    let packages = r#"{"packages":{"packages/w":{},"node_modules/w":{"link":true,"resolved":"packages/w"},"node_modules/p":{"link":true,"resolved":"../shared/node_modules/p"},"node_modules/gone":{"version":"1"}}}"#;
+    // Links are as new as this test, and an older lock file would be stale.
+    t.write(NPM, packages);
+    t.at(NPM, 1 << 33);
+    let (_, w) = segment(&t, "w")?;
+    let (_, p) = segment(&t, "p")?;
+    let (_, gone) = segment(&t, "gone")?;
+    assert!(w != p && p != gone);
+    let disk = t.observe();
+    assert_eq!(disk.read("node_modules/p/index.js")?, Some(b"1".to_vec()));
+    assert_eq!(disk.read("node_modules/gone/index.js")?, None);
+    disk.finish()
+}
+
+#[test]
+fn a_link_that_leads_nowhere_is_no_install() -> io::Result<()> {
+    let t = Tree::new("nowhere");
+    for target in ["/no/such/folder", "../nowhere/node_modules", "missing"] {
+        t.link("node_modules", target);
+        assert_eq!(whole(&t, "")?, "none", "{target}");
+        fs::remove_file(t.0.join("node_modules"))?;
+    }
+    // Nothing can be read through a loop, which is no missing install.
+    t.link("node_modules", "node_modules");
+    let disk = t.observe();
+    assert!(installed_dependencies(&disk, "").is_err());
+    assert!(disk.finish().is_err());
     Ok(())
 }

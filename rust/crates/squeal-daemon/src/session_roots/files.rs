@@ -55,6 +55,8 @@ pub(super) struct Directory {
     path: PathBuf,
     dev: u64,
     ino: u64,
+    /// How long a change waits for its turn. Without one, 250 ms from each change.
+    pub(super) by: Option<Instant>,
 }
 
 fn private(meta: &Metadata, mode: u32) -> bool {
@@ -93,75 +95,116 @@ impl Directory {
             path: path.to_owned(),
             dev: meta.dev(),
             ino: meta.ino(),
+            by: None,
         })
     }
 
-    // Lock the stable directory, not the snapshot inode that rename will replace.
-    // Open separately each time, so two calls in the same process contend too.
-    fn locked(&self) -> io::Result<File> {
+    fn open(&self) -> io::Result<File> {
         let dir = open_directory(&self.path)?;
-        let end = Instant::now() + Duration::from_millis(250);
+        let meta = dir.metadata()?;
+        require((meta.dev(), meta.ino()) == (self.dev, self.ino))?;
+        Ok(dir)
+    }
+
+    // Lock the stable directory, not the snapshot inode that rename will replace.
+    // Opened separately each time, so two calls in the same process contend too.
+    fn lock(&self, dir: &File) -> io::Result<()> {
+        let end = self
+            .by
+            .unwrap_or_else(|| Instant::now() + Duration::from_millis(250));
         loop {
             match dir.try_lock() {
-                Ok(()) => break,
+                Ok(()) => return Ok(()),
                 Err(TryLockError::WouldBlock) if Instant::now() < end => {
                     std::thread::sleep(Duration::from_millis(1))
                 }
                 Err(e) => return Err(e.into()),
             }
         }
-        let meta = dir.metadata()?;
-        require(private(&meta, 0o700) && (meta.dev(), meta.ino()) == (self.dev, self.ino))?;
-        Ok(dir)
     }
 
+    /// No lock: a rename gives a reader the whole old snapshot or the whole new one.
     pub fn get(&self, key: &Key) -> io::Result<Option<Id>> {
-        let dir = self.locked()?;
-        Ok(read(&dir, key)?.get(&key.slot).copied())
+        Ok(read(&self.open()?, key)?.get(&key.slot).copied())
     }
 
+    /// Takes the lock to change a route, never to find it as it should be. No disk is waited
+    /// for under the lock: the new snapshot is synced before it, the directory after it.
     pub fn update(&self, key: &Key, id: Option<Id>) -> io::Result<()> {
-        let dir = self.locked()?;
-        let mut slots = read(&dir, key)?;
-        match id {
-            Some(id) => {
-                if slots.insert(key.slot, id) == Some(id) {
-                    return Ok(());
-                }
-                require(slots.len() <= MAX_SLOTS)?;
-            }
-            None if key.child => {
-                if slots.remove(&key.slot).is_none() {
-                    return Ok(());
-                }
-            }
-            None if slots.is_empty() => return Ok(()),
-            None => slots.clear(),
+        let dir = self.open()?;
+        let seen = read(&dir, key)?;
+        let Some(next) = changed(&seen, key, id)? else {
+            return Ok(());
+        };
+        let mut new = Snapshot::write(&dir, key, &next)?;
+        self.lock(&dir)?;
+        let now = read(&dir, key)?;
+        if now != seen {
+            // A sibling's change came between. Redone under the lock, so that it ends.
+            let Some(next) = changed(&now, key, id)? else {
+                return Ok(());
+            };
+            new = Snapshot::write(&dir, key, &next)?;
         }
-        if slots.is_empty() {
-            unlinkat(&dir, key.name(), AtFlags::empty())?;
-        } else {
-            replace(&dir, key, slots)?;
+        match new {
+            Some(new) => new.publish()?,
+            None => unlinkat(&dir, key.name(), AtFlags::empty())?,
         }
+        dir.unlock()?;
         rustix::fs::fsync(&dir)?;
         Ok(())
     }
 }
 
+/// `slots` with the route `id` for `key`, or without it. `None`: they are that already.
+fn changed(slots: &Slots, key: &Key, id: Option<Id>) -> io::Result<Option<Slots>> {
+    let mut next = slots.clone();
+    match id {
+        Some(id) => {
+            next.insert(key.slot, id);
+            require(next.len() <= MAX_SLOTS)?;
+        }
+        None if key.child => {
+            next.remove(&key.slot);
+        }
+        None => next.clear(),
+    }
+    Ok((next != *slots).then_some(next))
+}
+
 fn read(dir: &File, key: &Key) -> io::Result<Slots> {
+    loop {
+        if let Some(slots) = read_once(dir, key)? {
+            return Ok(slots);
+        }
+    }
+}
+
+/// `None` when the snapshot was replaced or removed meanwhile: only another change does that.
+fn read_once(dir: &File, key: &Key) -> io::Result<Option<Slots>> {
     let name = key.name();
     let stat = match statat(dir, &name, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(stat) => stat,
-        Err(rustix::io::Errno::NOENT) => return Ok(Slots::new()),
+        Err(rustix::io::Errno::NOENT) => return Ok(Some(Slots::new())),
         Err(e) => return Err(e.into()),
     };
+    if stat.st_nlink == 0 {
+        return Ok(None);
+    }
     // Reject even hard links before opening: an unrelated close could drop SQLite locks.
     require(
         rustix::fs::FileType::from_raw_mode(stat.st_mode) == rustix::fs::FileType::RegularFile
             && stat.st_nlink == 1,
     )?;
-    let file = File::from(openat(dir, &name, FLAGS | OFlags::RDONLY, Mode::empty())?);
+    let file = match openat(dir, &name, FLAGS | OFlags::RDONLY, Mode::empty()) {
+        Ok(file) => File::from(file),
+        Err(rustix::io::Errno::NOENT) => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
     let meta = file.metadata()?;
+    if meta.nlink() == 0 {
+        return Ok(None);
+    }
     require(meta.is_file() && private(&meta, 0o600) && meta.nlink() == 1)?;
     let mut bytes = vec![];
     file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes)?;
@@ -173,32 +216,55 @@ fn read(dir: &File, key: &Key) -> io::Result<Slots> {
     for &[slot, root] in ids.as_chunks::<2>().0 {
         require(slots.insert(slot, root).is_none())?;
     }
-    Ok(slots)
+    Ok(Some(slots))
 }
 
-fn replace(dir: &File, key: &Key, slots: Slots) -> io::Result<()> {
-    let mut body = key.session.to_vec();
-    for (slot, id) in slots {
-        body.extend(slot);
-        body.extend(id);
-    }
-    body.extend(sha256(&[&body]));
-    let tmp = format!(".routes-{}", crate::primitives::random_hex()?);
-    let mut file = File::from(openat(
-        dir,
-        &tmp,
-        FLAGS | OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY,
-        Mode::RUSR | Mode::WUSR,
-    )?);
-    let result = (|| -> io::Result<()> {
+/// A synced snapshot under a name nobody reads, removed unless it is published.
+struct Snapshot<'a> {
+    dir: &'a File,
+    tmp: String,
+    name: String,
+}
+
+impl<'a> Snapshot<'a> {
+    /// `None` for no slots: then the snapshot goes.
+    fn write(dir: &'a File, key: &Key, slots: &Slots) -> io::Result<Option<Self>> {
+        if slots.is_empty() {
+            return Ok(None);
+        }
+        let mut body = key.session.to_vec();
+        for (slot, id) in slots {
+            body.extend(slot);
+            body.extend(id);
+        }
+        body.extend(sha256(&[&body]));
+        let tmp = format!(".routes-{}", crate::primitives::random_hex()?);
+        let mut file = File::from(openat(
+            dir,
+            &tmp,
+            FLAGS | OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY,
+            Mode::RUSR | Mode::WUSR,
+        )?);
+        let new = Self {
+            dir,
+            tmp,
+            name: key.name(),
+        };
         require(private(&file.metadata()?, 0o600))?;
         file.write_all(&body)?;
         file.sync_all()?;
-        renameat(dir, &tmp, dir, key.name())?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = unlinkat(dir, &tmp, AtFlags::empty());
+        Ok(Some(new))
     }
-    result
+
+    fn publish(self) -> io::Result<()> {
+        renameat(self.dir, &self.tmp, self.dir, &self.name)?;
+        Ok(())
+    }
+}
+
+impl Drop for Snapshot<'_> {
+    fn drop(&mut self) {
+        // After a publish the name is gone already.
+        let _ = unlinkat(self.dir, &self.tmp, AtFlags::empty());
+    }
 }

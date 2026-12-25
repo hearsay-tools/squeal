@@ -17,6 +17,8 @@ mod bind;
 #[cfg(target_os = "linux")]
 mod handover;
 #[cfg(target_os = "linux")]
+mod idle_end;
+#[cfg(target_os = "linux")]
 mod lifetime;
 mod notice;
 #[cfg(target_os = "linux")]

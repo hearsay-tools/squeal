@@ -2,6 +2,7 @@ use super::{Error, Pin, Result, matches};
 use crate::{
     consumers::{self, Change, Entry, LeaveStamp, Patch, Slot, View},
     surfaces::{self, Side},
+    test_news::Prepared,
     writer::Effect,
 };
 use rusqlite::Transaction;
@@ -43,6 +44,13 @@ pub struct Bundle {
     pub(super) unmarked_end: bool,
     pub(super) child: Option<Box<ChildStop>>,
     pub(super) cleanup: Option<Cleanup>,
+    /// News of a hook in the middle of a turn. A Stop does not wait for its
+    /// vote and tells the message again (032-569).
+    pub(crate) yields: bool,
+    /// First passes that a hook found and says nothing of (032-623). Marked
+    /// where the results are still those that it read, else left to the next
+    /// hook. The rest of the bundle is stored in both cases.
+    pub(crate) passes: Option<Box<Prepared>>,
 }
 
 impl Bundle {
@@ -58,6 +66,8 @@ impl Bundle {
             unmarked_end: false,
             child: None,
             cleanup: None,
+            yields: false,
+            passes: None,
         }
     }
     /// Only the driver that decided departure can attach it to a held answer.
@@ -155,6 +165,20 @@ impl Bundle {
         }
         Ok(self)
     }
+    /// Only that this hook begins a turn, without its results. Compares the
+    /// same ended turn, so a Stop or a wake that came between them wins.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn beginning(&self) -> Option<Self> {
+        let turn = self.turn.clone().filter(|_| self.advance)?;
+        let leaving = |p: &&Patch| p.retained().1 == Slot::Leaving;
+        Some(Self {
+            patches: self.patches.iter().filter(leaving).cloned().collect(),
+            contact: Contact::Seen,
+            advance: true,
+            turn: Some(turn),
+            ..Self::new(&self.consumer)
+        })
+    }
     pub(super) fn validate(&self, pin: &Pin, root: &str, silent: bool) -> Result<()> {
         let c = &self.consumer;
         if !matches(pin, root, c) || (silent && self.contact == Contact::Delivered) {
@@ -176,6 +200,11 @@ impl Bundle {
             + key.session_id.len()
             + c.generation().0.len();
         budget.charge(identity)?;
+        if let Some(p) = &self.passes
+            && (!silent || self.tests.is_some() || p.view.retained().0 != c)
+        {
+            return Err(Error::Stale);
+        }
         if let Some(t) = &self.tests {
             let (owner, mark, implied) = t.view.retained();
             if owner != c {
@@ -245,6 +274,22 @@ impl Bundle {
         }
         Ok(())
     }
+    /// Only the time of the contact, beside guards. Whoever reads that time asks
+    /// for minutes. All else is read by the next hook, a Stop or a waiter: that
+    /// a turn began, that a child is not leaving, what counts as told.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn contact_alone(&self) -> bool {
+        self.contact == Contact::Seen
+            && !self.advance
+            && self.turn.is_none()
+            && self.tests.is_none()
+            && self.passes.is_none()
+            && self.child.is_none()
+            && self.cleanup.is_none()
+            && self.sides.iter().all(Option::is_none)
+            && self.view_only()
+    }
+
     // Called after append_guards. Only view/mark and contact may write.
     // Equal slot CASes are guards, except that an end or leave mark can
     // rotate private evidence even when its visible value is unchanged.
@@ -268,7 +313,16 @@ impl Bundle {
     }
 
     pub(super) fn commit(&self, tx: &Transaction<'_>, at: i64) -> rusqlite::Result<bool> {
-        let ok = if let Some(t) = &self.tests {
+        let mut passes = None;
+        if let Some(p) = &self.passes
+            && p.guard.holds(tx)?
+        {
+            passes = p.advance.map(|time| (p, time));
+        }
+        let ok = if let Some((p, time)) = passes {
+            p.view
+                .commit_complete(tx, &p.updates, &self.patches, time)?
+        } else if let Some(t) = &self.tests {
             if let Some(time) = t.advance {
                 t.view
                     .commit_complete(tx, &t.updates, &self.patches, time)?

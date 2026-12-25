@@ -18,7 +18,7 @@ fn skip_never_erases_a_told_failure() {
 }
 
 use squeal_hooks::news::{
-    CheckId, History, Kind, Mark, Outcome, Patch, Snapshot, State, Validity, View, plan,
+    CheckId, History, Kind, Mark, Outcome, Patch, Snapshot, State, Unread, Validity, View, plan,
 };
 
 fn state(name: &str, outcome: Outcome, fp: Option<&str>) -> State {
@@ -68,6 +68,57 @@ fn accept(view: &mut Vec<View>, patch: Patch) {
         !patch.removals.contains(&v.check) && !patch.writes.iter().any(|w| w.check == v.check)
     });
     view.extend(patch.writes);
+}
+
+/// A plan of some test files alone does not say that nothing fails any more
+/// (032-662).
+#[test]
+fn failures_of_unread_files_are_counted_beside_recovered_tests() {
+    use squeal_hooks::news::{Context, render};
+    let files = ["a", "b", "c", "d", "e", "f"];
+    let of = |file: &str, outcome| {
+        let mut s = state("t", outcome, (outcome == Fail).then_some("A"));
+        s.check = CheckId::Test {
+            project: "".into(),
+            test_path: file.into(),
+            full_name: "t".into(),
+        };
+        s
+    };
+    let view = files.map(|f| View {
+        check: of(f, Fail).check,
+        seen: of(f, Fail).seen,
+        told_at: 1,
+    });
+    let states = files.map(|f| of(f, Pass));
+    let roots = TempRoots::new(&["/fixture/tmp"]);
+    let snapshot = Snapshot {
+        roots: &roots,
+        fresh: true,
+        changes: None,
+        revision: 7,
+        at: 8,
+        view: &view,
+        states: &states,
+        mark: None,
+        high_mark: None,
+    };
+    let text = |files, checks| {
+        let context = Context {
+            unread_failing: Unread { files, checks },
+            ..Default::default()
+        };
+        let text = render(&plan(&snapshot, None), &"sq".into(), 9000, &context);
+        text.unwrap().as_str().unwrap().to_owned()
+    };
+    assert!(text(0, 0).contains("still failing: 0"), "{}", text(0, 0));
+    // The names of more files than recovered would be the longer list.
+    let many = text(files.len(), 7000);
+    assert!(!many.contains("still failing"), "{many}");
+    assert!(many.contains(files[0]), "{many}");
+    let text = text(2, 7);
+    let still = "still failing: 7\n      7 checks in test files not read for this message";
+    assert!(text.contains(still), "{text}");
 }
 
 #[test]

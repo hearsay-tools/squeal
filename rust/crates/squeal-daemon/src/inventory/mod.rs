@@ -26,6 +26,8 @@ use std::{collections::HashMap, sync::Arc};
 /// One retryable full publication. Membership is local, closures and walks are not.
 pub struct Inventory {
     tentative: bool,
+    /// It says nothing of the tests it does not have (032-560).
+    partial: bool,
     worktree: String,
     revision: i64,
     at: i64,
@@ -73,9 +75,11 @@ impl Inventory {
         let files = self.sorted();
         let mut dirty = Vec::new();
         let removed = self.membership(tx, &files, &mut dirty, &mut mirror)?;
-        let withheld = self.failed.apply(tx, &self.worktree, self.revision)?;
-        mirror.loosen(&withheld);
-        dirty.extend(withheld);
+        if !self.partial {
+            let withheld = self.failed.apply(tx, &self.worktree, self.revision)?;
+            mirror.loosen(&withheld);
+            dirty.extend(withheld);
+        }
         if !self.tentative {
             self.closures(tx, &files, &mut mirror)?;
         }
@@ -117,6 +121,9 @@ impl Inventory {
                 ])?;
             }
         }
+        if self.partial {
+            return Ok(moved != 0);
+        }
         let names: Vec<_> = self.projects.keys().collect();
         moved += tx.execute(
             "DELETE FROM worktree_environment_hashes WHERE worktree_id=?
@@ -154,7 +161,7 @@ impl Inventory {
                 next.next_if(|(f, _)| (f.project.as_str(), f.path.as_str()) == id)
             else {
                 // `failed.apply` handles the files of a failed runner.
-                if !self.failed.covers(project) {
+                if !self.partial && !self.failed.covers(project) {
                     removed.push(TestFileRef::new(project, path));
                 }
                 continue;
@@ -209,10 +216,19 @@ impl Inventory {
         mirror: &mut Mirror,
     ) -> Result<()> {
         // A post-walk view alone cannot prove the before/after equality for an own walk.
-        tx.execute(
-            "DELETE FROM test_file_own_walks WHERE worktree_id=?",
-            [&self.worktree],
-        )?;
+        if self.partial {
+            let mut own = tx.prepare(
+                "DELETE FROM test_file_own_walks WHERE worktree_id=? AND project=? AND path=?",
+            )?;
+            for (file, _) in files {
+                own.execute([&self.worktree, &file.project, &file.path])?;
+            }
+        } else {
+            tx.execute(
+                "DELETE FROM test_file_own_walks WHERE worktree_id=?",
+                [&self.worktree],
+            )?;
+        }
         let mut rows = rows::Rows::new(tx, self)?;
         for &(file, row) in files {
             rows.last(mirror, file, row)?;

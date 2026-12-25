@@ -5,17 +5,23 @@ use squeal_daemon::{
 };
 use std::{
     fs,
+    io::Write,
     path::PathBuf,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
     time::{Duration, Instant},
 };
 
 mod bounds;
+mod busy_register;
+mod busy_store;
+mod gone;
 mod handoff;
 mod leaving;
 mod leaving_run;
 mod native_lock;
+mod other_version;
 mod overlap;
+mod ready_meanwhile;
 
 struct Repo {
     temp: tempfile::TempDir,
@@ -61,6 +67,33 @@ impl Repo {
         let out = self.cli().args(args).output().unwrap();
         assert_eq!(out.status.code(), Some(code), "{args:?} {out:?}");
         out
+    }
+    /// A hook of the session `s` here.
+    fn hook(&self, event: &str) {
+        self.hook_of("s", event)
+    }
+    fn hook_of(&self, session: &str, event: &str) {
+        let name = match event {
+            "SessionStart" => "session-start",
+            "SessionEnd" => "session-end",
+            _ => "post-tool-use",
+        };
+        let mut hook = self
+            .cli()
+            .args(["hook", "claude-code", name])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let input = squeal_json::to_string(&squeal_json::object! {
+            "hook_event_name" => event, "source" => "startup", "session_id" => session,
+            "tool_name" => "Bash", "tool_input" => squeal_json::object! {"command" => "true"},
+            "cwd" => self.root.to_str().unwrap()
+        });
+        let mut stdin = hook.stdin.take().unwrap();
+        stdin.write_all(input.as_bytes()).unwrap();
+        drop(stdin);
+        assert!(hook.wait().unwrap().success());
     }
     fn mark(&self) -> PathBuf {
         self.dir.join(format!("locks/{}.sqlite.stopped", self.id))

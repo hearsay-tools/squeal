@@ -34,8 +34,8 @@ pub(super) fn run<'a>(ctx: &mut Live<'a>, step: Step<'a>) -> Result<Reply> {
 
 // A full reconcile can wait for an active JS call to finish. Choose before
 // reading, not as a fallback for a torn or failed fresh attempt.
-fn busy(owner: &Owner<'_>, by: Instant) -> Result<bool> {
-    let status = owner.inspect(by).map_err(unavailable)?;
+fn busy(owner: &Owner<'_>, by: Instant) -> io::Result<bool> {
+    let status = owner.inspect(by)?;
     Ok(status.refining
         || !status.ready
         || status
@@ -44,7 +44,7 @@ fn busy(owner: &Owner<'_>, by: Instant) -> Result<bool> {
             .any(|f| matches!(f.phase, Some(Phase::Queued | Phase::Running(_)))))
 }
 
-fn end_turn(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
+fn end_turn(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
     let harness = step.entry().harness;
     let reply = Reply::Answer {
         generation: ctx.pins.as_ref().map(|(c, _)| c.generation().clone()),
@@ -76,6 +76,58 @@ fn end_turn(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     ) else {
         return Err(Refusal::Invalid);
     };
+    let mut reads = 0;
+    loop {
+        reads += 1;
+        let began = Instant::now();
+        let (idle, guard) = match ending(ctx, &step, pending_only) {
+            Ok(read) => read,
+            Err(miss) => {
+                reread::again(ctx, miss, reads, began)?;
+                continue;
+            }
+        };
+        step.win(ctx)?;
+        let action = Write::End {
+            at_revision: idle.revision,
+            idle,
+        };
+        // 032-510: Claude's Stop waiter only fills in for a fast Stop that never
+        // got here. An end already recorded keeps its own scope and hand-off.
+        // No hook may have run since that Stop, checked here again at the write.
+        let at = late.clone();
+        let open = move |tx: &rusqlite::Transaction<'_>| match &at {
+            Some((c, scratch, stop))
+                if c.turn(tx)?.idle.is_some()
+                    || !matches!(
+                        crate::waiter_lock::went_on(scratch, c.key(), *stop),
+                        Ok(false)
+                    ) =>
+            {
+                Ok(false)
+            }
+            _ => guard.revalidate(tx),
+        };
+        if immediate(ctx, action, open)? == Applied::Done {
+            break;
+        }
+        // Nothing was written. A late end has its own retry, in the waiter.
+        let miss = Miss {
+            refusal: Refusal::Conflict,
+            moved: late.is_none(),
+        };
+        reread::again(ctx, miss, reads, began)?;
+    }
+    ctx.nudge_lint()?;
+    Ok(reply)
+}
+
+/// What the turn leaves behind, from one read.
+fn ending(
+    ctx: &Live<'_>,
+    step: &Step<'_>,
+    pending_only: bool,
+) -> std::result::Result<(stop::Idle, hook_read::Guard), Miss> {
     let live;
     // Waiting for a complete listing would lose the at-end refinement cut.
     // An inspection can record pending work, never prove current results.
@@ -83,49 +135,26 @@ fn end_turn(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
         Mode::History(ctx.env)
     } else {
         live = ctx.bind_owner(unavailable)?;
-        if busy(&live, ctx.deadline)? {
+        if busy(&live, ctx.deadline).map_err(Miss::read)? {
             Mode::Pending(&live)
         } else {
             Mode::Fresh(&live)
         }
     };
-    let (idle, guard) = observe(
-        ctx,
-        pin.identity().harness,
+    let read = ctx.project_or(
+        pin(ctx)?.identity().harness,
         step.prepare(),
         mode,
         Plan::Facts,
-        |read| {
+        Miss::read,
+        |read, _| {
             read.recheck()?;
             let facts = read.facts.expect("Facts plan");
             Ok((facts.end_turn(pending_only, None), read.guard))
         },
     )?;
-    step.finish(ctx)?;
-    let action = Write::End {
-        at_revision: idle.revision,
-        idle,
-    };
-    // 032-510: Claude's Stop waiter only fills in for a fast Stop that never
-    // got here. An end already recorded keeps its own scope and hand-off.
-    // No hook may have run since that Stop, checked here again at the write.
-    let open = move |tx: &rusqlite::Transaction<'_>| match &late {
-        Some((c, scratch, stop))
-            if c.turn(tx)?.idle.is_some()
-                || !matches!(
-                    crate::waiter_lock::went_on(scratch, c.key(), *stop),
-                    Ok(false)
-                ) =>
-        {
-            Ok(false)
-        }
-        _ => guard.revalidate(tx),
-    };
-    if immediate(ctx, action, open)? != Applied::Done {
-        return Err(Refusal::Conflict);
-    }
-    ctx.nudge_lint()?;
-    Ok(reply)
+    ctx.presence()?;
+    Ok(read)
 }
 
 fn poll(machine: &mut IdleWait, clock: Clock, facts: &Facts<'_>) -> IdleAction {

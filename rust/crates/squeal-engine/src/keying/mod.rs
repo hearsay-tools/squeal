@@ -52,6 +52,8 @@ pub struct Keying {
     observed: Observed,
     names: names::Names,
     selection: policy::Selection,
+    /// How often this made an index. Diagnostic only.
+    pub(crate) steps: u64,
 }
 
 fn invalid(reason: impl Into<String>) -> io::Error {
@@ -112,6 +114,37 @@ impl Keying {
             .is_some_and(|reads| reads.paths.contains(&path))
     }
 
+    /// The test file, a module it loads or its configuration, not data that it
+    /// reads or that the settings declare. The two can be one file: then code.
+    pub(crate) fn is_code(
+        &self,
+        ledger: &Ledger,
+        file: &TestFileRef,
+        index: &Index,
+        path: PathId,
+    ) -> bool {
+        let Some(test) = ledger.paths().lookup(file.path.as_bytes()) else {
+            return false;
+        };
+        let Some(key) = index.get(ledger, file) else {
+            return false;
+        };
+        let walked = |i: &index::Imports| {
+            i.path == path || i.static_paths.contains(&path) || i.dynamic.contains(&path)
+        };
+        if test == path || key.imports.iter().flat_map(|i| i.iter()).any(walked) {
+            return true;
+        }
+        match self.observed.files.get(&(file.project.clone(), test)) {
+            Some(reads) if reads.modules.contains(&path) => true,
+            Some(reads) if reads.paths.contains(&path) => {
+                let runner = &index.projects[&file.project].environment.descriptor;
+                loads(&runner.runner_name, ledger.paths().resolve(path))
+            }
+            _ => !key.declared.contains(&path),
+        }
+    }
+
     /// The pass now due looks at some directories for the first time, and no
     /// runner named one of them itself. That look says nothing about a walk or
     /// a list of files made before it (032-525). A glob is a reason to ask for
@@ -123,6 +156,18 @@ impl Keying {
     /// Retire the last selection on host loss, policy replacement or failed reads.
     pub fn invalidate(&mut self) {
         self.live = Arc::new(());
+    }
+
+    /// Whether a key step now would make `index` again. The caller has just
+    /// compared the ledger with the disk.
+    pub(crate) fn stands(
+        &self,
+        index: &Index,
+        ledger: &Ledger,
+        listing: &Listing,
+        read: &Observation<'_>,
+    ) -> io::Result<bool> {
+        Ok(self.selection.stands(listing)? && index.stands(ledger, listing.root(), read)?)
     }
 
     /// None means register then run a full Listing pass and await its acknowledgement.
@@ -182,6 +227,7 @@ impl Keying {
             return Ok(None);
         }
         self.waiting = None;
+        self.steps += 1;
         for &id in &extras {
             if ledger.hash(id) == Content::Unknown {
                 return Err(invalid(format!("no observation of {}", path(ledger, id)?)));
@@ -197,5 +243,39 @@ impl Keying {
             &mut self.memo,
         )
         .map(Some)
+    }
+}
+
+/// Whether a file that a run read, and that the runner did not name as a
+/// module, counts as one. node:test and pytest report nothing but what a test
+/// loads. Jest reads its modules like data, so there the name has to say it.
+fn loads(runner: &str, name: Option<&[u8]>) -> bool {
+    const MODULES: [&[u8]; 8] = [b"js", b"cjs", b"mjs", b"jsx", b"ts", b"cts", b"mts", b"tsx"];
+    match runner {
+        "node-test" | "pytest" => true,
+        "jest" => name
+            .and_then(|n| n.rsplit(|&b| b == b'.').next())
+            .is_some_and(|end| MODULES.contains(&end)),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn what_a_runner_only_read_is_code_where_it_cannot_say_more() {
+        for (runner, name, code) in [
+            ("node-test", "data.json", true),
+            ("pytest", "helper.py", true),
+            ("jest", "src/cart.tsx", true),
+            ("jest", "data.json", false),
+            ("vitest", "src/cart.ts", false),
+        ] {
+            assert_eq!(
+                super::loads(runner, Some(name.as_bytes())),
+                code,
+                "{runner} {name}"
+            );
+        }
     }
 }

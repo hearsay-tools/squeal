@@ -282,6 +282,8 @@ mod backoff;
 mod discovery;
 #[path = "routing/edit_cut.rs"]
 mod edit_cut;
+#[path = "routing/first_part.rs"]
+mod first_part;
 #[path = "routing/lanes.rs"]
 mod lanes;
 #[path = "routing/listings.rs"]
@@ -373,5 +375,5 @@ test('holds', async () => {{
             Value::from(t.0.join("done").to_str().unwrap()),
         ),
     );
-    crate::cancel::routed::held_node_test(&t, loopback(&t, "node-test"));
+    crate::cancel::routed::held_node_test(&t, loopback(&t, "node-test", "remote"));
 }

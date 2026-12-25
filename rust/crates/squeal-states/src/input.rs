@@ -11,6 +11,7 @@ pub use squeal_presence::host::{HarnessProcess, HeldPermit, HostLoad, Probes};
 use squeal_store::repos::{Revision, WorktreeRecord};
 
 use crate::model::{TestFileRef, number};
+use crate::queue::Queue;
 use crate::results::FingerprintRules;
 
 /// The daemon as status reads it (`DaemonLiveness`, `statusView`), kept whole as JSON.
@@ -117,6 +118,8 @@ pub struct Inputs<'a> {
     pub root: &'a str,
     pub now: i64,
     pub daemon: &'a DaemonView,
+    /// What the daemon has queued, as far as this read knows.
+    pub queue: &'a Queue,
     /// The host load, read at most once and only when a section asks (`once(hostLoad)`).
     pub load: &'a dyn Fn() -> HostLoad,
     /// The policy at a worktree root; `None` when the root has none to read (no such root).

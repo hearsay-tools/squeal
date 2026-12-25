@@ -11,7 +11,12 @@ use super::{
     relay::{REFRESH, Relay, STATUS, Seen},
 };
 use squeal_json::{Value, parse};
-use std::{fs, thread::sleep, time::Duration};
+use std::{
+    fs,
+    sync::atomic::{AtomicBool, Ordering},
+    thread::sleep,
+    time::Duration,
+};
 
 fn passing() -> Repo {
     let r = ready();
@@ -151,4 +156,55 @@ fn an_expensive_first_refresh_that_moves_still_leaves_a_whole_plain_pass() {
     assert_eq!(sel["result"], "pass", "{why}");
     assert!(sel["waitedMs"].as_i64().unwrap() < 900, "{why}");
     assert_fresh_cut(&relay, &why);
+}
+
+// 032-632: the 750 ms of the first pass only bound the refresh, whose late
+// answer can mean a sleeping remote. After the answer they cut the proof off,
+// and a pass without one waited a second before it moved the readers up.
+#[test]
+fn a_first_pass_whose_refresh_answered_ends_with_its_own_proof() {
+    let r = passing();
+    let relay = Relay::new(&r, |s: &Seen| {
+        match (s.tag, s.checkpoint) {
+            (REFRESH, _) => sleep(Duration::from_millis(200)),
+            (_, 1) => sleep(Duration::from_millis(700)),
+            _ => (),
+        }
+        false
+    });
+    let (child, _) = spawn_via(&r, &relay, &["--wait=20000", "x.test.mjs"]);
+    let (code, v, stderr) = finish(child);
+    relay.drain();
+    let why = format!("calls:{}\n{stderr}\n{v}", relay.timeline());
+    assert_eq!(code, Some(0), "{why}");
+    assert_eq!(v["selection"]["outcome"], "settled", "{why}");
+    assert_fresh_cut(&relay, &why);
+    assert_eq!(passes(&relay), 1, "{why}");
+}
+
+// 032-632: a listing that takes longer than those 750 ms goes on in the
+// daemon. The wait asks on at once and joins it, not a second later.
+#[test]
+fn a_first_refresh_without_an_answer_is_asked_again_at_once() {
+    let r = passing();
+    let first = AtomicBool::new(true);
+    let relay = Relay::new(&r, move |s: &Seen| {
+        if s.tag == REFRESH && first.swap(false, Ordering::Relaxed) {
+            sleep(Duration::from_millis(900));
+        }
+        false
+    });
+    let (child, _) = spawn_via(&r, &relay, &["--wait=20000", "x.test.mjs"]);
+    let (code, v, stderr) = finish(child);
+    relay.drain();
+    let why = format!("calls:{}\n{stderr}\n{v}", relay.timeline());
+    assert_eq!(code, Some(0), "{why}");
+    assert_eq!(v["selection"]["outcome"], "settled", "{why}");
+    assert_fresh_cut(&relay, &why);
+    let calls = relay.calls();
+    let asked: Vec<_> = calls.iter().filter(|c| c.tag == REFRESH).collect();
+    assert_eq!(asked.len(), 2, "{why}");
+    // 750 ms of the first and a second's pause are 1750 ms.
+    let after = asked[1].at - asked[0].at;
+    assert!(after < Duration::from_millis(1500), "{after:?} {why}");
 }

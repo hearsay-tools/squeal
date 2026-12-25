@@ -138,10 +138,13 @@ pub enum Standing {
         verdict: Option<Verdict>,
         lookup_only: bool,
         not_current: Option<f64>,
+        /// A running daemon did not tell its queue (032-575).
+        queue_unknown: bool,
     },
     NeverRun {
         lookup_only: bool,
         not_current: Option<f64>,
+        queue_unknown: bool,
     },
     TimedOut {
         reason: JsString,
@@ -212,6 +215,7 @@ impl Standing {
     pub(crate) fn decode_kind(f: &Fields<'_>, kind: usize) -> Decoded<Self> {
         let not_current = || f.opt("notCurrent", number);
         let lookup_only = || f.req("lookupOnly", boolean);
+        let queue_unknown = || Ok(f.opt("queueUnknown", only_true)?.is_some());
         Ok(match kind {
             0 => Standing::NoDaemon {
                 since: f.nullable("since", number)?,
@@ -234,11 +238,13 @@ impl Standing {
                     verdict: f.nullable("verdict", |v, w| one_of(v, w, &verdicts))?,
                     lookup_only: lookup_only()?,
                     not_current: not_current()?,
+                    queue_unknown: queue_unknown()?,
                 }
             }
             3 => Standing::NeverRun {
                 lookup_only: lookup_only()?,
                 not_current: not_current()?,
+                queue_unknown: queue_unknown()?,
             },
             4 => Standing::TimedOut {
                 reason: f.req("reason", text)?,

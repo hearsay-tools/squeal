@@ -118,7 +118,7 @@ impl WorktreeEngine {
         if beside
             && paired_batch
             && owned.as_ref().is_none_or(|host| {
-                !host.healthy() || host.omitted() != 0 || host.pid() == self.hosts[part].pid()
+                !host.healthy() || host.omitted().is_none() || host.pid() == self.hosts[part].pid()
             })
         {
             return Err(io::Error::other("unproven beside Vitest instance"));

@@ -12,6 +12,9 @@ pub struct Launch {
     pub cwd: PathBuf,
     pub temp: PathBuf,
     pub env: BTreeMap<OsString, OsString>,
+    /// The host lowers itself, its threads and so every test process to this
+    /// nice value before it loads a project. Never raised. 0 leaves it alone.
+    pub nice: u8,
 }
 
 impl Launch {
@@ -35,8 +38,11 @@ impl Launch {
             .arg("runner-host")
             .arg(&self.cwd)
             .arg("--runner")
-            .arg(runner.as_str())
-            .current_dir(self.cwd)
+            .arg(runner.as_str());
+        if self.nice > 0 {
+            cmd.arg("--nice").arg(self.nice.to_string());
+        }
+        cmd.current_dir(self.cwd)
             .env_clear()
             .envs(self.env)
             .env("TMPDIR", &self.temp)

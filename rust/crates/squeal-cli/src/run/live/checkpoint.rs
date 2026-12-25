@@ -1,5 +1,6 @@
 use super::*;
 use squeal_store::{ReadOptions, StoreKind, read_with};
+use std::collections::HashSet;
 
 impl Live {
     pub(in crate::run) fn begin(
@@ -33,12 +34,47 @@ impl Live {
             .filter(|id| !id.is_empty())
             .map(String::from)
             .ok_or(io::ErrorKind::InvalidData)?;
+        let unknown: HashSet<_> = receipt["unknown"]
+            .as_array()
+            .ok_or(io::ErrorKind::InvalidData)?
+            .iter()
+            .filter_map(TestFileRef::from_json)
+            .collect();
         let queued = receipt["queued"]
             .as_i64()
             .and_then(|n| usize::try_from(n).ok())
-            .filter(|&n| n <= selection.files.len())
+            .filter(|&n| n + unknown.len() <= selection.files.len())
             .ok_or(io::ErrorKind::InvalidData)?;
-        Ok(selection::Receipt { id, queued })
+        Ok(selection::Receipt {
+            id,
+            queued,
+            unknown,
+        })
+    }
+
+    fn resting(&self) -> io::Result<bool> {
+        let reply = whole(|| self.inventory(false), || self.pause())?;
+        let mut rows = reply["files"].as_array().into_iter().flatten();
+        Ok(rows.any(|row| row["rests"].as_bool() == Some(true)))
+    }
+
+    /// Why a file has no result, as its last run left it in the store.
+    pub(in crate::run) fn reason(&self, file: &TestFileRef) -> Option<String> {
+        let db = self.layout.database(StoreKind::Main).ok()?;
+        let worktree = worktree_id_for(&self.root).ok()?;
+        squeal_store::read(&db, StoreKind::Main, |s| {
+            s.connection()
+                .query_row(
+                    "SELECT s.summary FROM known_states s JOIN checks c ON c.id=s.check_id
+                     WHERE s.worktree_id=? AND c.project=? AND c.test_path=?
+                     AND (s.outcome='unknown' OR s.validity='unknown') AND s.summary<>''
+                     ORDER BY c.id LIMIT 1",
+                    (&worktree, &file.project, &file.path),
+                    |row| row.get(0),
+                )
+                .map_err(|e| s.error(e))
+        })
+        .ok()
     }
 
     /// Completion is a committed writer fact, not a local count of current files.
@@ -49,6 +85,7 @@ impl Live {
         id: &str,
         revision: i64,
         fast: bool,
+        rests: bool,
     ) -> io::Result<()> {
         let db = self.layout.database(StoreKind::Main)?;
         let worktree = worktree_id_for(&self.root)?;
@@ -77,6 +114,8 @@ impl Live {
                 Some("completed") if row.completed_at.is_some() => return Ok(()),
                 // 003-52: the runners that listed are done. The verdict names the other.
                 Some(_) if obs["observation"]["failedRunners"].as_i64().is_some() => return Ok(()),
+                // 032-585: a file that rests got no run, and all others are done.
+                Some(_) if rests || self.resting()? => return Ok(()),
                 Some(end) => {
                     let mut why = format!("checkpoint ended {end}");
                     if let Ok(now) = self.revision()

@@ -6,6 +6,7 @@ use squeal_text::{decode::list, zone::UTC};
 mod compact;
 #[path = "../header/recorded_limits.rs"]
 mod limits;
+mod more;
 #[path = "../header/overflow.rs"]
 mod overflow;
 
@@ -17,6 +18,7 @@ fn report<'a>(
     RecordedRegistration {
         header,
         known,
+        more: Default::default(),
         worktree,
         now: 90000.,
         code: None,

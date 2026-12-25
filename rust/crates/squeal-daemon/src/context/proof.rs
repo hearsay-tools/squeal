@@ -2,7 +2,11 @@ use super::*;
 use squeal_engine::outcomes::{Check, Outcome};
 use squeal_scheduler::Phase;
 use squeal_states::model::Phase as Pending;
-use std::{cell::Cell, collections::HashMap};
+use std::{
+    cell::Cell,
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 /// Bind every current result to the same SQL snapshot. The inventory and
 /// key query are ordered by project/path; the check comparison borrows TEXT.
@@ -42,10 +46,12 @@ pub(super) fn check(
         if f.project != k.test_file.project
             || f.path != k.test_file.path
             || k.key.as_deref() != f.verified_key()
-            || (k.pending.is_some() && k.pending != pending)
             || (pending.is_some() && f.current)
         {
             return Err(Error::InvalidQuery);
+        }
+        if k.pending.is_some() && k.pending != pending {
+            return Err(phase_differs(epoch.as_deref(), id));
         }
         phase_override |= k.pending != pending;
         k.pending = pending;
@@ -117,6 +123,20 @@ pub(super) fn check(
     }
     Ok(phase_override)
 }
+
+/// A run writes its start beside the engine's own step, so the row and the
+/// engine's copy can be of two moments (032-606). That is no damage: another
+/// read finds them equal. A phase that still differs so long after, with no
+/// write to this worktree's rows since, is wrong.
+fn phase_differs(epoch: Option<&crate::test_news::cache::Epoch>, id: &str) -> Error {
+    let first = epoch.map(|e| e.disputed.get_or_init(|| (id.into(), Instant::now())));
+    if first.is_some_and(|(wt, at)| wt == id && at.elapsed() >= SETTLES) {
+        return Error::InvalidQuery;
+    }
+    crate::hook_read::Moved::sql("a run started or ended")
+}
+/// Far more than a claim waits for the writer.
+const SETTLES: Duration = Duration::from_secs(1);
 
 pub(super) fn historical(states: &mut WorktreeStates) {
     for g in &mut states.groups {

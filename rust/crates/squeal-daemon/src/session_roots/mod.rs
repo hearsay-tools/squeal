@@ -19,6 +19,7 @@ use squeal_store::layout;
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 pub const MAX_ROOTS: usize = 32;
 type Id = [u8; 32];
@@ -139,6 +140,12 @@ impl SessionRoots {
             bindings,
             error: None,
         })
+    }
+
+    /// A change of a route waits for its turn until `by`, not 250 ms.
+    pub fn until(mut self, by: Instant) -> Self {
+        self.directory.by = Some(by);
+        self
     }
 
     /// Recheck both literal fields immediately before using the supplied scratch.

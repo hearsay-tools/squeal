@@ -81,6 +81,37 @@ fn manual_and_commit_groups_reject_stale_requests() {
     }
 }
 
+/// 032-585. Such a group has no moment of its own that could end a rest.
+#[test]
+fn a_file_of_a_manual_or_commit_group_rests_until_somebody_asks() {
+    for moment in [Moment::Manual, Moment::Commit] {
+        let mut s = scheduler(moment);
+        let id = slow(0).id;
+        s.enqueue(0, slow(0), Origin::Backlog);
+        let refused = |s: &mut Scheduler| {
+            let t = start(s, 0);
+            let told = s.rests_if_refused(t.id, id);
+            s.finish(t.id, End::Completed, [(id, Report::Unstable)]);
+            told.map(|r| (r.runs, r.wait_ms))
+        };
+        for _ in 0..2 {
+            assert!(s.request(id, "k0"));
+            assert_eq!(refused(&mut s), None);
+            assert_eq!(refused(&mut s), None);
+            assert_eq!(refused(&mut s), Some((3, None)));
+            assert!(s.rests(id));
+            assert_eq!(step(&mut s, 10_000_000), Step::Idle(None));
+        }
+        // A commit without a change of the file's inputs: one run.
+        s.ask_commit(id, "k0");
+        if moment == Moment::Commit {
+            assert_eq!(refused(&mut s), Some((4, None)));
+        }
+        assert!(s.rests(id));
+        assert_eq!(step(&mut s, 10_000_000), Step::Idle(None));
+    }
+}
+
 #[test]
 fn load_budget_only_drains_while_deferred_and_exhaustion_narrows_the_tier() {
     let mut s = scheduler(Moment::Pause);

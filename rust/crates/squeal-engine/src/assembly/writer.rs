@@ -66,6 +66,7 @@ impl WorktreeEngine {
             || !self.hosts.iter().all(Host::healthy)
             || !index.fresh(&self.ledger)
             || self.tentative_inventory()
+            || self.inventory.partial
             || self.restart
             || self.held()
             || batch.lost
@@ -200,6 +201,7 @@ impl WorktreeEngine {
             } else {
                 self.state = State::Ready;
                 self.problem = None;
+                self.failures = 0;
             }
             return Ok(());
         }
@@ -427,7 +429,10 @@ impl WorktreeEngine {
             self.scheduler.note_revision(self.now);
             self.note_gap_edit();
             self.note_remote_edit(rev);
-            self.changed.extend(rev.changes().iter().map(|c| c.path));
+            let changes = || rev.changes().iter().map(|c| c.path);
+            self.changed.extend(changes());
+            self.first.note_edit(changes());
+            self.earlier.note(self.ledger.head().is_none(), changes());
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;
         if numbered {

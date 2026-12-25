@@ -263,7 +263,8 @@ Recorded at revision 2; workspace not confirmed.
 Revision 2 (changed helper.mjs).
 Known failures: 1 (1 test); 1 of 2 test files matched recorded inputs, and `squeal status` counts the rest.
 Recorded tiers: “current” means matched recorded inputs. Revisions show when results were observed.";
-        let body = compact(pair, head, 2, "observed at revision 2. ");
+        // The seed cannot know the queue, and here the file is queued (032-575).
+        let body = compact(pair, head, 2, "observed at revision 2. ").replace(" (not queued)", "");
         let cut = format!("{head}{X_CUT}");
         for h in HOSTS {
             stop(

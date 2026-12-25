@@ -1,7 +1,10 @@
 //! Compare a published selection before spending a denial. No store reads or
 //! writes while waiting for the producer. Keep the final disk pass for ack.
 use super::*;
-use crate::{install::DiskInstall, listing::Pass};
+use crate::{
+    install::{DiskInstall, lockfile},
+    listing::Pass,
+};
 use std::time::Instant;
 
 impl WorktreeEngine {
@@ -15,7 +18,7 @@ impl WorktreeEngine {
             // if none of its walks are reusable. Drift revokes that proof.
             && self.cache.len() == self.hosts.iter().filter(|h| !matches!(h, Host::Failed)).count()
             && self.hosts.iter().all(|h| match h {
-                Host::Js(_) => h.omitted() == 0,
+                Host::Js(_) => h.omitted().is_some(),
                 Host::Failed => true,
                 _ => false,
             })
@@ -52,7 +55,7 @@ impl WorktreeEngine {
             && self.hosts.iter().all(|h| {
                 matches!(h, Host::Routed(r) if r.native.is_none())
                     && h.healthy()
-                    && h.omitted() == 0
+                    && h.omitted().is_some()
             })
     }
 
@@ -140,7 +143,7 @@ impl WorktreeEngine {
             let Ok(path) = str::from_utf8(self.ledger.paths().require(id)?) else {
                 continue;
             };
-            if source.holds(path).unwrap_or(true) {
+            if !lockfile(path) && source.holds(path).unwrap_or(true) {
                 return Ok(true);
             }
         }

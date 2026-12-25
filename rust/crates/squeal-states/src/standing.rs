@@ -13,6 +13,7 @@ use crate::group_lane::lane_for;
 use crate::input::{HostLoad, PolicyView};
 use crate::model::{KeyRow, Kind, KnownState, RunRecord, TestFileRef, Validity};
 use crate::published::{Quiet, published_batches, published_pool_waits, published_waits};
+use crate::queue::QUEUE_UNKNOWN;
 use crate::standing_facts::{Facts, unknown_standing};
 use crate::states::{Tally, WorktreeStates, class_of};
 use crate::unknown::{UnknownReasons, checks_by_file, keyed_unlisted};
@@ -37,6 +38,8 @@ pub struct Reads<'a> {
     /// `readRetries(store)`.
     pub retries: &'a [Value],
     pub load: &'a dyn Fn() -> HostLoad,
+    /// Whether a file with no pending phase is surely not queued.
+    pub queue_known: bool,
 }
 
 /// One worktree's standings, from one read (`standingsOf(...)`).
@@ -83,7 +86,7 @@ impl<'a, 's, 'c> Standings<'a, 's, 'c> {
             wt,
             &r.states.notable,
             (refined, revision),
-            lookup_only,
+            (lookup_only, r.queue_known),
             now,
         )?;
         let setups = r
@@ -169,6 +172,9 @@ impl<'a, 's, 'c> Standings<'a, 's, 'c> {
                 o.insert("verdict", word_of(&own).map_or(Value::Null, Value::from));
                 o.insert("lookupOnly", lookup_only);
                 o.insert("notCurrent", self.not_current());
+                if !self.r.queue_known {
+                    o.insert(QUEUE_UNKNOWN, true);
+                }
                 o
             })));
         }
@@ -197,6 +203,7 @@ impl<'a, 's, 'c> Standings<'a, 's, 'c> {
                     .unwrap_or(Value::Null),
                 load: self.r.load,
                 not_current: &not_current,
+                queue_known: self.r.queue_known,
             };
             return Ok(Some(unknown_standing(&unknown, &facts)));
         }

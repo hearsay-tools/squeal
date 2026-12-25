@@ -18,6 +18,11 @@ temp directory or server log in this layer.
   **Never treat a timeout, full backlog, mismatch, EOF or transient mode
   error as permission to launch, unlink or replace.** A probe is not a lock.
   Reset and EOF only allow another probe (032-542).
+* A valid greeting of another version is `InvalidData` too, and carries
+  `OtherVersion` (032-597). `ping_any` accepts it, for a stop only: `call`
+  sends such an owner `Stats`, `Unregister` and `Shutdown` in its own version
+  and refuses every other request. Never launch beside it or replace it: two
+  installations would end each other's daemon in turns.
 * `Server::bind(&scratch, guard.lifetime_file(), Arc::new(service))?` borrows
   the scratch handle and 66's exclusive `&File` until cleanup. Checks the
   lifetime inode and reasserts nonblocking exclusive flock on that same open
@@ -36,7 +41,10 @@ temp directory or server log in this layer.
   `server.finished()` before close signals an early desk exit. Successful
   `Request::Shutdown` sets Stopping before replying: acknowledge **acceptance**
   with `Ok(object! {})`, not completed teardown. 69 must serialize shutdown
-  against registration and cancel/wake outstanding service waits. No new
+  against registration and cancel/wake outstanding service waits. While
+  `Starting` the desk itself takes `Abandon` (tag 20), the only request beside
+  an intent that a client sends then. It ends the start, and a Ready desk
+  refuses it with `Conflict` (032-592). No new
   dispatch after the desk observes Stopping. Drain the service, then call
   `server.close()?` to stop accepting, drain remaining socket workers (2 s
   total) and remove only the same still-validated inode. Drop is best effort.
@@ -89,7 +97,8 @@ drops its registration buffers after use. This is not memory zeroization.
   escaping. Add `promote_ms` (1 to 120,000) to the **engine** clock for
   `engine.request(&files, until)`, not to an epoch timestamp.
   `Unregister { root, registration }` retires only that root. `Stats` requests clone-wide
-  telemetry. `Shutdown` is clone-wide.
+  telemetry. `Shutdown` is clone-wide, and so is `Abandon`, which ends only an
+  owner that is still `Starting`.
 * 69: `replace: None` (wire null) creates or joins identical settings.
   An explicit replacement requires the expected registration id. All
   existing-owner operations take that id just after root, even status.

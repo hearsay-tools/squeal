@@ -1,4 +1,4 @@
-import { createClient } from "../client/index.mjs";
+import { createClient, sleep } from "../client/index.mjs";
 import { delivery } from "./delivery.mjs";
 
 const readOnly = new Set(["read", "grep", "find", "ls"]);
@@ -25,19 +25,35 @@ function identity(ctx) {
 
 const WAIT_MS = 3540000;
 
+function attended(ctx) {
+  try {
+    return ["rpc", "tui"].includes(ctx.mode);
+  } catch {
+    return false; // Pi can invalidate mode independently of cwd.
+  }
+}
+
 function cancelWake(state) {
   state.wake?.abort();
   state.wake = null;
 }
 
+// The pauses before an end of turn without an answer is sent again (032-562).
+// No wait can wake a session whose end was not recorded.
+const AGAIN = [250, 500, 1000, 2000, 4000, 8000, 16000];
+
+async function endAgain(state, id, { signal }) {
+  for (const ms of state.opened() ? AGAIN : []) {
+    await sleep(ms, { signal, background: true });
+    if (signal.aborted || !id.current()) return;
+    if (await state.ask(id, ["endTurn", false], () => true, signal)) return;
+  }
+}
+
 function arm(pi, state, ctx, wake, retries = 3) {
   if (wake.signal.aborted) return;
   const id = identity(ctx);
-  try {
-    if (!id || id.session !== state.session || !["rpc", "tui"].includes(ctx.mode)) return;
-  } catch {
-    return; // Pi can invalidate mode independently of cwd.
-  }
+  if (!id || id.session !== state.session || !attended(ctx)) return;
   const since = performance.now();
   const until = Date.now() + WAIT_MS;
   let received = false;
@@ -151,11 +167,13 @@ export function squealExtension(resolve, { client = createClient } = {}) {
       // Input may overtake endTurn. Reserve the cancellation handle first.
       const wake = new AbortController();
       state.wake = wake;
-      if (!state.run.ended) {
+      let ended = state.run.ended;
+      if (!ended) {
         state.run.ended = true;
-        await state.ask(id, ["endTurn", false], () => {});
+        ended = await state.ask(id, ["endTurn", false], () => true);
       }
-      arm(pi, state, ctx, wake);
+      if (ended || !attended(ctx)) arm(pi, state, ctx, wake);
+      else void endAgain(state, id, wake).then(() => arm(pi, state, ctx, wake));
     });
 
     pi.on("session_shutdown", (event, ctx) => {

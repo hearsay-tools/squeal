@@ -181,5 +181,5 @@ export function delivery(session, resolve, client, disposed) {
       );
     });
   }
-  return { ask, end, historic: () => historic };
+  return { ask, end, historic: () => historic, opened: () => generation !== null };
 }

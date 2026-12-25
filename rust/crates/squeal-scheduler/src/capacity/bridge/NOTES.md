@@ -200,6 +200,9 @@ today; a requested file behind the head counts as backlog (gated).
 - `wait(timeout)` reads the wake flag under the pool mutex, so a change
   between `poll` and `wait` is never missed. `Stats::wakes` counts
   false-to-true changes; renewals add none.
+- An owner's step notifies the agent only when it left the wake flag or a
+  kick set (`Capacity::rouse`). `Stats::empty_wakes` counts the wakes that
+  found neither; idle owners must add none (032-591).
 
 ## Caller assumptions (wiring rows)
 

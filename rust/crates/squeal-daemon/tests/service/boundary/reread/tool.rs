@@ -63,10 +63,10 @@ fn a_peer_under_another_key_during_every_read_costs_no_hook() {
     p.silent();
 }
 
-/// It saw a name that this worktree's key does not have.
+/// The same key stands for the same imports, however their list is spelled.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_walk_with_new_paths_under_the_same_key_is_read_again() {
+fn a_new_list_under_the_same_key_costs_no_second_read() {
     let p = Pair::new();
     fixed(&p);
     let (reply, calls) = p.tool(&[3], |_| {
@@ -79,7 +79,7 @@ fn a_walk_with_new_paths_under_the_same_key_is_read_again() {
     });
     p.vote_for(&reply, true);
     assert!(news(reply).unwrap().contains("FAIL -> PASS"));
-    assert_eq!(calls, 2 * READ);
+    assert_eq!(calls, READ, "one read");
     p.silent();
 }
 
@@ -149,4 +149,25 @@ fn an_own_key_that_moves_beside_a_failure_withholds_it() {
     own("UPDATE test_file_keys SET key=substr(key,2) WHERE worktree_id=?");
     assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
     p.silent();
+}
+
+/// 032-577: each hook writes that its session was there. That is no reason for
+/// the next one to read every recorded result again.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_second_hook_with_nothing_changed_rebuilds_nothing() {
+    use crate::test_news::cache::BUILT;
+    let p = Pair::new();
+    fixed(&p);
+    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+    // What it told is in the store now.
+    assert!(news(p.batch()).is_none());
+    BUILT.take();
+    for _ in 0..3 {
+        assert!(news(p.batch()).is_none());
+    }
+    assert_eq!(BUILT.take(), 0);
+    run(&p.f, &p.id, FAIL);
+    assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
+    assert_ne!(BUILT.take(), 0);
 }

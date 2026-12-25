@@ -84,6 +84,25 @@ pub struct Transition {
     pub to_fingerprint: Option<JsString>,
 }
 
+/// When a file that rests runs again.
+#[derive(Debug, Clone)]
+pub enum Next {
+    /// Epoch milliseconds.
+    At(i64),
+    /// When somebody runs its group, or, if so said, at a commit.
+    Group { name: String, commit: bool },
+}
+
+/// A file whose next run waits if this one is refused.
+#[derive(Debug, Clone)]
+pub struct Rest {
+    /// Refused runs in a row, with this one.
+    pub runs: u32,
+    pub next: Next,
+    /// The directories of its key as they are now.
+    pub listings: Vec<(Option<PathId>, String)>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum End {
     Completed,
@@ -137,7 +156,8 @@ pub struct Failure {
 pub struct FileOutcome {
     pub file: TestFileRef,
     pub(super) path: PathId,
-    /// Selected key. Write results under it ONLY for Accepted.
+    /// The selected key, or for Accepted the one it grew to by this run.
+    /// Write results under it ONLY for Accepted.
     pub key: String,
     pub decision: Decision,
     /// A proved result for a different machine. Never publish it as current.
@@ -174,9 +194,9 @@ impl FileOutcome {
         }
     }
 
-    /// The last refusal of a row. Without a state nothing would say that this
-    /// file has no result and gets no further run at its key.
-    pub(super) fn give_up(&mut self, previous: &[State], reason: String, roots: &TempRoots) {
+    /// A refusal after which the file rests. Without a state nothing would say
+    /// that it has no result, and why it does not run now.
+    pub(super) fn rest(&mut self, previous: &[State], reason: String, roots: &TempRoots) {
         let summary = JsString::from(reason);
         self.unknown(previous, &summary);
         if !self.states.iter().any(|s| s.check == Check::File) {

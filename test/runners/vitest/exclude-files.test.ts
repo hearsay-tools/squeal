@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { HostedAdapter } from "../../../src/core/runner-host/host.js";
 import type { TestFileRef } from "../../../src/core/types/keys.js";
 import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
 import { openFixture, SLOW } from "./helpers.js";
@@ -39,6 +40,9 @@ describe("vitest.exclude (004 D7, task 004-81)", () => {
       expect(sorted(await fx.adapter.testFiles())).toEqual(FOUR.filter((r) => r.project !== "web"));
       // A bare `vitest run` still runs them, so the hook must not answer it (005 D8 step 3).
       expect(fx.adapter.traits.omittedTestFiles()).toBe(2);
+      // The Rust daemon reads a file left out for no reason as a gap (row 032-583).
+      const hosted: HostedAdapter = fx.adapter;
+      expect(hosted.leftOutFiles?.()).toEqual({ excluded: 2, typecheck: 0 });
       const shared = await fx.adapter.affected(["src/shared.ts"]);
       expect(sorted([...shared.direct, ...shared.transitive])).toEqual(
         FOUR.filter((r) => r.project !== "web"),

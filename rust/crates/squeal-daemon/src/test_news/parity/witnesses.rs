@@ -112,3 +112,48 @@ fn only_dirty_witnesses_are_rechecked_until_lineage_breaks() {
     assert!(matches!(submit(fail), Completion::RolledBack { .. }));
     check(2);
 }
+
+/// 032-668: a read beside many known failures compiled up to five questions
+/// for each of them.
+#[test]
+fn many_failures_share_their_compiled_questions() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    static COMPILED: AtomicUsize = AtomicUsize::new(0);
+    let compiled = |failures: usize| {
+        let (_tmp, _s, _writers, mut db, pin, _) = fixture();
+        db.execute_batch(
+            "DELETE FROM known_states;
+            INSERT INTO runs VALUES ('run','peer',1,'[]',NULL,'logs',1,2,'completed');",
+        )
+        .unwrap();
+        let mut known = peer();
+        known.states = (0..failures)
+            .map(|i| State {
+                check: Check::Test(format!("case {i}").into()),
+                outcome: Outcome::Fail,
+                duration_ms: Some(5.),
+                summary: Some("broken".into()),
+                location: None,
+                fingerprint: Some("print".into()),
+            })
+            .collect();
+        let tx = db.transaction().unwrap();
+        let files = [(TestFileRef::new("p", "x.js"), known)];
+        let missing = results::dormant::adopt(&tx, "w", &files.into()).unwrap();
+        assert!(missing.is_empty());
+        tx.commit().unwrap();
+        COMPILED.store(0, Relaxed);
+        db.authorizer(Some(|c: AuthContext<'_>| {
+            COMPILED.fetch_add(usize::from(c.action == AuthAction::Select), Relaxed);
+            Authorization::Allow
+        }))
+        .unwrap();
+        let tx = db.transaction().unwrap();
+        let (_, read) = cache::scan(&tx, &pin, None).unwrap();
+        let failed = |s: &&news::State| s.evidence.before.is_some();
+        assert_eq!(read.states.iter().filter(failed).count(), failures);
+        COMPILED.load(Relaxed)
+    };
+    assert_eq!(compiled(40), compiled(2));
+}

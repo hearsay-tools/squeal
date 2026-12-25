@@ -282,6 +282,7 @@ fn sections_of(name: &str, input: &Value) -> Value {
             root: input["root"].as_str().unwrap(),
             now: number(&input["now"]).unwrap(),
             daemon: &daemon,
+            queue: &squeal_states::Queue::Stored,
             load: &load_fn,
             policy: &policy_fn,
             probes: &probes,

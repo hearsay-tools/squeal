@@ -51,7 +51,8 @@ fn measures_uncached_node_test_and_reports_missing_loader() {
     r.put("x.cjs", "exports.f=()=>1");
     r.put(
         "x.test.cjs",
-        "require('node:test')('value',()=>require('node:assert').equal(require('./x.cjs').f(),2))",
+        // 032-601: a node:test file gives way to the person's own work.
+        "if(require('node:os').getPriority()<10)throw Error('nice');require('node:test')('value',()=>require('node:assert').equal(require('./x.cjs').f(),2))",
     );
     r.commit();
     r.put("x.cjs", "exports.f=()=>2");

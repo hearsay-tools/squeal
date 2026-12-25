@@ -127,3 +127,34 @@ test("input overtaking endTurn prevents arming; json and print never arm", async
     assert.deepEqual(waits(pi.calls), []);
   }
 });
+
+test("an end without an answer is sent again, a few times, before the one wait", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // The attempt that is answered, or none; or an input after the second.
+  for (const good of [3, Infinity, "input"]) {
+    let ends = 0;
+    const pi = fixture(([tag]) => {
+      if (tag !== "endTurn") return answer(["text", null]);
+      return ++ends === good ? answer(["silent"]) : { kind: "refused", reason: "Unavailable" };
+    });
+    await idle(pi);
+    assert.equal(ends, 1);
+    const seen = [];
+    for (const ms of [250, 500, 1000, 2000, 4000, 8000, 16000]) {
+      t.mock.timers.tick(ms - 1);
+      await setImmediate();
+      const before = ends;
+      if (good === "input" && ends === 2) await pi.fire("input", {}, rpc);
+      t.mock.timers.tick(1);
+      await setImmediate();
+      seen.push(ends - before);
+    }
+    const count = { 3: 3, Infinity: 8, input: 2 }[good];
+    assert.equal(ends, count);
+    assert.deepEqual(
+      seen,
+      seen.map((_, i) => (i < count - 1 ? 1 : 0)),
+    );
+    assert.equal(waits(pi.calls).length > 0, good !== "input");
+  }
+});

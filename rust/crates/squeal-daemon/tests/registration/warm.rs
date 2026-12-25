@@ -261,6 +261,7 @@ fn waiting_checkpoint_joins_a_live_tier_but_rekeys_moved_inputs() {
         refresh: true,
         selection: true,
         analysis: false,
+        queue: false,
     };
     // A forced discovery waits behind the blocked adapter. The comparison
     // must return a pending selection without making the test finish first.

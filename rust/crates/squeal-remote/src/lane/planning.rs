@@ -239,12 +239,16 @@ impl Lane {
         }
         if self.o.config.planning == Planning::Remote && method != Method::Recheck {
             if let Some(h) = self.ready(true, None) {
-                let result = self
-                    .flush(&h)
-                    .and_then(|_| h.call(|host| host.call(method, args.clone())));
+                let result = self.flush(&h).and_then(|_| {
+                    h.call(|host| {
+                        let v = host.call(method, args.clone())?;
+                        Ok((v, host.values()))
+                    })
+                });
                 match result {
-                    Ok(v) => {
+                    Ok((v, values)) => {
                         if method == Method::TestFiles {
+                            (self.o.listed)(&values);
                             self.state.lock().unwrap().unlisted = false;
                             (self.o.log)(&format!(
                                 "remote {}: {}",

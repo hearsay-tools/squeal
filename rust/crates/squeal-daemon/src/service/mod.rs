@@ -16,7 +16,7 @@ use crate::{
     allocator,
     launch::ServerGuard,
     registration::{Handle, Owners},
-    scratch::Scratch,
+    scratch::{Place, Scratch},
     socket::{Handler, Lifecycle, Refusal, Reply, Request, Server, native::Operation},
     writer::{Writer, Writers},
 };
@@ -36,6 +36,11 @@ use std::{
 
 const CONSUMER_EXPIRY: Duration = Duration::from_secs(3);
 const QUIET_AFTER: Duration = Duration::from_secs(120);
+/// Until it is ready the daemon waits this long for a store that another
+/// process holds, as stable does (001-161). A start that gives up leaves
+/// Squeal off until the next hook, and recording a large run was seen to hold
+/// the lock for a minute.
+const STORE_WAIT: Duration = Duration::from_secs(120);
 const TICK: Duration = Duration::from_millis(25);
 
 struct Service {
@@ -155,6 +160,11 @@ impl Service {
                 registration,
                 hook,
             } => self.event(&root, &registration, &hook, end, hooks::drive),
+            // An end waits for the start it ends, which can take as long as its
+            // hook lives while another process writes to the store (032-595).
+            Request::HookLifecycle { root, hook } if intake::ends(&hook) => {
+                in_turn(end, || self.lifecycle(&root, None, &hook, end))
+            }
             Request::HookLifecycle { root, hook } => self.lifecycle(&root, None, &hook, end),
             // 032-384 (dispatch only, agreed with 369's owner via the parent).
             Request::Bind {
@@ -186,10 +196,22 @@ impl Service {
                         Refusal::NotRegistered => Refusal::Conflict,
                         other => other,
                     })?;
+                let starts = engine.is_none() && intake::starts(&hook);
                 let check = Some((target, &check.prior));
-                in_turn(end, || {
+                let reply = in_turn(end, || {
                     self.lifecycle_with(&settings.root, Some(&settings), &hook, check, end)
-                })
+                });
+                // The hook registers its worktree only after this answer. One
+                // refused with time left failed for another reason than a write.
+                let late = Instant::now() + intake::TO_REGISTER > end;
+                let lost = match &reply {
+                    Ok(_) => true,
+                    Err(e) => matches!(e, Refusal::Busy | Refusal::Unavailable | Refusal::Failed),
+                };
+                if starts && late && lost {
+                    let _ = self.start_unattended(settings);
+                }
+                reply
             }
             Request::Native { settings, op, hook } => {
                 let settings = self.hook_inputs(settings, op.engine(), end)?;
@@ -233,8 +255,8 @@ impl Service {
                 Ok(value)
             }),
             Request::Stats => Ok(self.stats()),
-            // The desk answers intent itself, only while Starting.
-            Request::Intend { .. } => Err(Refusal::Invalid),
+            // The desk answers these itself, only while Starting.
+            Request::Intend { .. } | Request::Abandon => Err(Refusal::Invalid),
             Request::Register { settings, replace } => in_turn(end, || {
                 self.register(settings.clone(), replace.clone(), end)
             }),
@@ -424,7 +446,16 @@ fn serve_layout(
     let server = Server::bind(&scratch, guard.lifetime_file(), desk.clone())?;
     after_bind();
     let temp = temp::prepare(&scratch, anchor)?;
-    let writers = Writers::open(&scratch)?;
+    let end = Instant::now() + STORE_WAIT;
+    let starting = || server.lifecycle() == Lifecycle::Starting && !server.finished();
+    let writers = match Writers::open_while(&scratch, || starting() && Instant::now() < end) {
+        // Stopped while it waited.
+        Err(_) if !starting() => {
+            server.close()?;
+            return fs::remove_dir(&temp);
+        }
+        opened => opened?,
+    };
     let service = Service::new(
         &scratch,
         server.incarnation(),
@@ -444,6 +475,7 @@ fn serve_layout(
     let intents = intake::spawn(&desk, service.take_intents(|| server.ready_taking()))?;
     let mut last = [0; 3];
     let mut expiry = Instant::now() + CONSUMER_EXPIRY;
+    let mut away = false;
     loop {
         if server.finished() || server.lifecycle() == Lifecycle::Stopping {
             service.registry.lock().unwrap().stop()
@@ -453,6 +485,10 @@ fn serve_layout(
             break;
         }
         if Instant::now() >= expiry {
+            if stays_away(&mut away, scratch.place()) {
+                service.registry.lock().unwrap().stop();
+                break;
+            }
             let end = Instant::now() + Duration::from_secs(5);
             let result = hooks::now().and_then(|at| service.expire_consumers(at, end));
             service.registry.lock().unwrap().record_expiry(result);
@@ -485,6 +521,23 @@ fn serve_layout(
     }
     socket.and(closed).and(pool)?;
     fs::remove_dir(&service.temp)
+}
+
+/// Whether the clone is gone at two looks in a row (032-589). One look can
+/// fall into a rename away and back.
+fn stays_away(away: &mut bool, now: Place) -> bool {
+    let gone = now != Place::Here;
+    std::mem::replace(away, gone) && gone
+}
+
+#[cfg(test)]
+#[test]
+fn a_clone_that_comes_back_between_two_looks_keeps_its_daemon() {
+    use Place::*;
+    let mut away = false;
+    let ends = [Missing, Here, Another, Here, Missing, Missing, Another]
+        .map(|now| stays_away(&mut away, now));
+    assert_eq!(ends, [false, false, false, false, false, true, true]);
 }
 
 /// Test fixture only (feature `dev-harness`, never the shipping CLI): the

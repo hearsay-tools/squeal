@@ -7,7 +7,7 @@ use squeal_scheduler::capacity::Capacity;
 
 use crate::common::{Runtime, busy_elsewhere};
 use crate::rig::{ack, backlog, config, mark, offer};
-use crate::threaded::Threaded;
+use crate::threaded::{AHEAD, Threaded};
 
 #[test]
 fn limits_reach_the_first_planning_turn_before_the_thread_registers() {
@@ -62,14 +62,17 @@ fn an_unclaimed_stage_lapses_on_the_round_deadline_without_an_owner_call() {
     let mut a = t.admit();
     t.register(&a, &rt, config("a", 2));
     assert!(t.until(2_000, |t| t.snapshot().counts.registrations == 1));
-    // One offer, never renewed.
-    assert!(offer(&mut a, t.now(), backlog(2)).unwrap().wait);
-    assert!(t.until(1_000, |t| t.snapshot().counts.staged == 1));
+    // One offer, never renewed. Its clock is ahead, so that a busy machine
+    // still sees the stage before the deadline.
+    let deadline = t.now() + AHEAD + 250;
+    assert!(offer(&mut a, t.now() + AHEAD, backlog(2)).unwrap().wait);
+    assert!(t.until(AHEAD, |t| t.snapshot().counts.staged == 1));
     let grant = || mark(&rt, "a").map_or(0, |(_, grant, _)| grant);
     assert_eq!(grant(), 2, "the stage holds both");
     // 250 ms of interest, then the agent releases the stage at the
     // deadline it named, with no owner call.
-    assert!(t.until(2_000, |t| t.snapshot().stats.releases == 1));
+    assert!(t.until(2 * AHEAD, |t| t.snapshot().stats.releases == 1));
+    assert!(t.now() >= deadline, "released too soon");
     assert_eq!(grant(), 0);
     assert!(busy_elsewhere(&rt, &[0, 1]).is_empty());
     let s = t.snapshot();

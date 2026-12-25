@@ -88,8 +88,8 @@ fn saves(e: &mut WorktreeEngine) {
     );
 }
 
-/// Never saved, and named with the reason by the very run after which the
-/// scheduler offers the file no more: the third in a row at one key.
+/// Never saved, and named with the reason by the very run after which the next
+/// one waits: the third in a row.
 fn gives_up(e: &mut WorktreeEngine, reason: &str) {
     let mut keys = vec![];
     loop {
@@ -103,13 +103,8 @@ fn gives_up(e: &mut WorktreeEngine, reason: &str) {
         if done {
             break;
         }
-        assert!(keys.len() < 4, "{keys:?}");
+        assert!(keys.len() < 3, "{keys:?}");
     }
-    assert!(
-        keys[keys.len() - 3..]
-            .iter()
-            .all(|k| *k == keys[keys.len() - 1])
-    );
     let state = &e.status().files[0].known.as_ref().unwrap().states[0].clone();
     assert_eq!(state.outcome, Outcome::Unknown);
     let summary = state.summary.as_ref().unwrap().to_string_lossy();
@@ -498,10 +493,9 @@ fn a_scratch_file_left_behind_is_an_input_of_the_test_that_reads_it() {
         e.status().files[0].phase == Some(Phase::Unknown)
     });
     let state = e.status().files[0].known.clone().unwrap().states[0].clone();
-    assert_eq!(
-        state.summary.unwrap().to_string_lossy(),
-        "inputs changed during 3 runs in a row (left)"
-    );
+    let summary = state.summary.unwrap();
+    let summary = summary.to_string_lossy();
+    assert!(summary.starts_with("inputs changed during 3 runs in a row (left); next run"));
     spec(
         &t,
         "b.test.mjs",

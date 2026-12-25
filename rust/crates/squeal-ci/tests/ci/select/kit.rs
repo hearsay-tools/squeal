@@ -3,6 +3,7 @@
 use squeal_ci::{
     codec::gzip,
     select::{read_manifest, run_cli},
+    versions,
 };
 use squeal_json::{Value, array, object, to_string};
 use std::{
@@ -121,9 +122,16 @@ pub(in crate::ci) fn set(value: &mut Value, key: &str, v: impl Into<Value>) {
     o.insert(key, v);
 }
 pub(in crate::ci) fn environment(project: &str, runner: &str, include: &str) -> Value {
+    let version = match runner {
+        "vitest" => versions::VITEST,
+        "node-test" => versions::NODE_TEST,
+        "jest" => versions::JEST,
+        "pytest" => versions::PYTEST,
+        other => panic!("no adapter version for {other}"),
+    };
     object! {
         "project"=>project,"hash"=>"h",
-        "descriptor"=>object!{"runnerName"=>runner,"files"=>array![array!["runner.ts","h"]],"nodeVersion"=>"v26.13.0","platform"=>"linux","arch"=>"x64"},
+        "descriptor"=>object!{"runnerName"=>runner,"adapterVersion"=>version,"files"=>array![array!["runner.ts","h"]],"nodeVersion"=>"v26.13.0","platform"=>"linux","arch"=>"x64"},
         "testPatterns"=>object!{"include"=>array![include]},
     }
 }

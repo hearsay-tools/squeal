@@ -74,11 +74,13 @@ fn every_hook_answers_with_many_checks() {
                 "session-start",
                 inputs::session_start("big", name, source),
             );
-            // A kept registration repeats the primer only.
+            // A kept registration repeats the primer only. On a busy machine a start
+            // tells its record as history, "5 of 5 test files matched recorded inputs"
+            // or "0 of 5 test files are current" (032-675).
             let known = if source == "compact" {
                 "squeal status"
             } else {
-                "test files are current"
+                "5 test files"
             };
             assert!(text.contains(known), "{source}: {text}");
         }

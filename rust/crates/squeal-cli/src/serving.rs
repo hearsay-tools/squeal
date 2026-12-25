@@ -102,17 +102,25 @@ pub(crate) fn opened<T>(
     until: Instant,
     mut open: impl FnMut() -> io::Result<T>,
 ) -> io::Result<T> {
-    let mut since = None;
+    let unserved = |e: io::Error, since: Instant| {
+        let waited = since.elapsed().as_secs();
+        io::Error::other(format!("{e}; none served it for {waited} s"))
+    };
+    let mut met: Option<(io::Error, Instant)> = None;
     loop {
         let e = match open() {
             Ok(done) => return Ok(done),
             Err(e) => e,
         };
         let Some(end) = e.get_ref().and_then(|e| e.downcast_ref::<Ended>()) else {
-            return Err(e);
+            // The deadline cut this look short, and says less than the end before it (032-615).
+            return Err(match met {
+                Some((end, since)) if e.kind() == io::ErrorKind::TimedOut => unserved(end, since),
+                _ => e,
+            });
         };
         let now = Instant::now();
-        let since = *since.get_or_insert(now);
+        let since = met.as_ref().map_or(now, |(_, since)| *since);
         let by = until.min(since + START);
         if end.ours {
             let by = by.min(now + SETTLE);
@@ -122,11 +130,44 @@ pub(crate) fn opened<T>(
             return Err(e);
         }
         if now + LOOK >= by {
-            let waited = since.elapsed().as_secs();
-            return Err(io::Error::other(format!(
-                "{e}; none served it for {waited} s"
-            )));
+            return Err(unserved(e, since));
         }
+        met = Some((e, since));
         thread::sleep(LOOK);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 032-615: the deadline cuts a look short. The answer still names the end met before it.
+    #[test]
+    fn a_deadline_inside_a_look_still_names_the_end_it_met() {
+        let until = Instant::now() + Duration::from_millis(100);
+        let mut looks = 0;
+        let e = opened::<()>(Path::new("/"), until, || {
+            looks += 1;
+            if looks == 1 {
+                return Err(refused(Refusal::Unavailable));
+            }
+            thread::sleep(until.saturating_duration_since(Instant::now()));
+            Err(io::ErrorKind::TimedOut.into())
+        })
+        .unwrap_err();
+        assert_eq!(looks, 2);
+        assert_ne!(e.kind(), io::ErrorKind::TimedOut);
+        let text = e.to_string();
+        assert!(text.contains("ended its work on this worktree"), "{text}");
+        assert!(text.contains("none served it for 0 s"), "{text}");
+    }
+
+    /// A daemon that only takes long keeps the general answer.
+    #[test]
+    fn a_deadline_without_an_end_stays_a_timeout() {
+        let e = opened::<()>(Path::new("/"), Instant::now(), || {
+            Err(io::ErrorKind::TimedOut.into())
+        });
+        assert_eq!(e.unwrap_err().kind(), io::ErrorKind::TimedOut);
     }
 }

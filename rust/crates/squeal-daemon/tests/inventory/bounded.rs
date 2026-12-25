@@ -33,7 +33,7 @@ fn made(repo: &Repo) -> usize {
 }
 
 /// Each run leaves one directory, so they count the runs.
-fn given_up(repo: &Repo, j: &mut Journal, runs: usize) {
+fn rests(repo: &Repo, j: &mut Journal, runs: usize) {
     let done = |j: &Journal| {
         let status = j.engine().status();
         status.ready && !status.running && status.files[0].phase == Some(Phase::Unknown)
@@ -54,10 +54,10 @@ fn file() -> TestFileRef {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
-fn a_test_that_moves_its_own_key_is_given_up_with_no_result() {
+fn a_test_that_moves_its_own_key_rests_with_a_reason() {
     let repo = repo();
     let mut live = repo.start("live");
-    given_up(&repo, &mut live, 4);
+    rests(&repo, &mut live, 3);
     let status = squeal_status::scratch::status(
         &squeal_status::Request {
             cwd: &repo.root,
@@ -77,11 +77,9 @@ fn a_test_that_moves_its_own_key_is_given_up_with_no_result() {
     .0;
     let unknown = &status["unknownTestFiles"];
     assert_eq!(unknown["total"].as_i64(), Some(1));
-    // The store keeps no record of a refused run, so this is all it can say.
-    assert_eq!(
-        unknown["files"][0]["reason"].as_str(),
-        Some("never run at this key, and nothing queued it")
-    );
+    let reason = unknown["files"][0]["reason"].as_str().unwrap();
+    let why = "inputs changed during 3 runs in a row (data/empty/); next run not before ";
+    assert!(reason.starts_with(why), "{reason}");
     for (_, count) in status["breakdown"]["currentByOutcome"]
         .as_object()
         .unwrap()
@@ -94,19 +92,19 @@ fn a_test_that_moves_its_own_key_is_given_up_with_no_result() {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
-fn a_given_up_test_runs_again_when_asked_edited_or_restarted() {
+fn a_resting_test_runs_again_when_asked_edited_or_restarted() {
     let repo = repo();
     let mut live = repo.start("live");
-    given_up(&repo, &mut live, 4);
+    rests(&repo, &mut live, 3);
     live.engine_mut().request(&[file()], 100_000).unwrap();
-    given_up(&repo, &mut live, 8);
+    rests(&repo, &mut live, 6);
     // Somebody else, while nothing runs. An extra round, not a missed run.
     fs::create_dir(repo.root.join("data/other")).unwrap();
     live.engine_mut().reconcile();
-    given_up(&repo, &mut live, 12);
+    rests(&repo, &mut live, 9);
     live.retire().unwrap();
     let mut restored = repo.start("restored");
-    given_up(&repo, &mut restored, 16);
+    rests(&repo, &mut restored, 12);
     fs::write(
         repo.root.join("x.test.mjs"),
         LEAVES.replace("mkdtempSync('data/empty/')", ""),
@@ -116,7 +114,7 @@ fn a_given_up_test_runs_again_when_asked_edited_or_restarted() {
     drive(&mut restored, |j| {
         j.engine().control().ready && j.engine().status().files[0].current
     });
-    assert_eq!(made(&repo), 16);
+    assert_eq!(made(&repo), 12);
     // An accepted run ends the count. Each of these is somebody else's.
     for n in 0..6 {
         let key = restored.engine().status().files.remove(0).key;
@@ -132,12 +130,12 @@ fn a_given_up_test_runs_again_when_asked_edited_or_restarted() {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
-fn an_edit_in_another_worktree_does_not_run_a_given_up_test_again() {
+fn an_edit_in_another_worktree_does_not_run_a_resting_test_again() {
     let repo = repo();
     let peer = repo.linked();
     fs::create_dir_all(peer.join("data/empty")).unwrap();
     let mut live = repo.start("live");
-    given_up(&repo, &mut live, 4);
+    rests(&repo, &mut live, 3);
     let mut other = repo.at(&peer, "linked");
     ready(&mut other);
     fs::write(peer.join("x.test.mjs"), "import 'node:test';").unwrap();
@@ -145,7 +143,7 @@ fn an_edit_in_another_worktree_does_not_run_a_given_up_test_again() {
     ready(&mut other);
     assert_eq!(other.engine().control().revision, 1);
     live.engine_mut().reconcile();
-    given_up(&repo, &mut live, 4);
+    rests(&repo, &mut live, 3);
     other.retire().unwrap();
     live.retire().unwrap();
 }

@@ -88,7 +88,12 @@ The first binding fixes root and clone; a resolution elsewhere is ignored.
 Lookup shares the event's 2 s. Idle uses the last non-null wait, capped at
 1,500 ms, plus 500 ms (2 s until known), including `promptAsync`. Wait is
 59 minutes with unreferenced client I/O, up to three re-arms 1 s apart after
-early empty results or misses. No separate child process to monitor the
+early empty results or misses. An end of turn without an answer is sent again
+first, up to seven times over 32 s, and so is the end that a Stop without an
+answer still owes (032-562): no wait can wake a session whose end was not
+recorded. A new message stops that. A continued turn stays `continued`, so an
+end recorded late leaves its own finished failures to the next prompt, as
+before. No separate child process to monitor the
 host PID. A wake has a fresh 2 s for `promptAsync`. Disposal has 3 s, with
 500 ms reserved for cleanup. Only an outstanding Stop may store on disposal,
 with `session.prompt({body:{noReply:true,parts:[...]},...})` after checking

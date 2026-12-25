@@ -59,7 +59,9 @@ There is no store connection, socket, shared capacity manager or runtime here.
   Inspect the states: accepted includes failures and skips. `phase == None`
   includes not-yet-requested misses. `running` includes verification and
   pending result ack; `executing` is a still outstanding runner call.
-  `problem` means uncertain recovery (retry after 1 s); `last_loss` survives
+  `problem` means uncertain recovery (retry after 1 s, from
+  the third failure in a row after 2 s, doubled up to 30 s; an edit or
+  `retry_failed` ends the pause); `last_loss` survives
   recovery. `conflict` holds dispatch. Native hints may not have arrived or
   finished debouncing. For a fresh observation call `reconcile()` then drive
   through writes to ready. There is no atomic git/filesystem snapshot.
@@ -127,7 +129,9 @@ There is no store connection, socket, shared capacity manager or runtime here.
   Quiet does not reset idle clocks, release a tier, or retire the owner.
 * Keep calling `step_with` on input, writer ack and returned absolute wake.
   Keep polling during writer waits. Native polls (25 ms) and full passes
-  (30 s) continue. Ack even unchanged `Write::Revision` passes. These can
+  (30 s) continue. With nothing under way `rest()` names what to wait for
+  instead of the native poll (032-591). Ack even unchanged
+  `Write::Revision` passes. These can
   advance the ledger epoch without publishing inventory. The engine retains
   the old index for impact and key comparisons only. Named hints, changes,
   touches, moved listings, HEAD state changes, watch loss and project command
@@ -229,7 +233,8 @@ for the union rules.
 * `true` immediately revokes readiness and calls `reconcile()` even without a
   local edit. Drive through new inventory ack. No need to ask again on every
   turn. A flight keeps its original selection. Normal completion rekeys with
-  both local and shared observations. A changed key means stale, not a pass
+  both local and shared observations, or shows that this would make the keys
+  just saved (`stands_keyed`). A changed key means stale, not a pass
   at the larger key. An already submitted result stays history at its own key.
 * `false` leaves readiness and discovery alone, including a capacity retry.
   Losing a turn to reconciliation would withdraw the owner's FIFO request
@@ -302,6 +307,35 @@ remain lookup-only. Do not rely on stopped edit admission until that association
 is available. `tests/assembly/ignored_seed.rs` exercises the in-memory writer
 boundary, not durable recovery. It compares a stopped recreation to a live one
 at the same key and revision, and replays unchanged absence without dispatch.
+
+## An edit's own tests before a long listing (032-560)
+
+While this start has no whole inventory, an edit gives a first part
+(`first.rs`): the edited test files and the tests named after an edited source
+are walked, keyed, published and run. Then everything is listed. No first part:
+without an edit, when more than `tierSize` tests are named, for a runner with at
+most `whole_listing` test files, and with a kit or an analysis of a commit.
+
+- `Inventory::partial` marks its publication. `published()` is true for it, so
+  the engine runs and judges its tests. `control().ready` is false and the
+  view refines: a reader sees a listing that still goes on.
+- The files it leaves out keep their stored rows, history and owed work. The
+  store's `refined.<worktree>` stays below the revision, so no reader takes
+  the stored keys for all.
+- The changes, the hosts' invalidations and what `affected` still owes go back
+  to the engine before the next listing. That one is the baseline.
+- Its walks and lists hold only what it named. Only the first scan that leaves
+  tests out has a list from before to put aside; a later scan of the same first
+  part would put aside the short one, and the listing of the rest would take it
+  for the whole. A commit or a refresh meanwhile asks for such a scan (032-677).
+- It ends when its tests have run or cannot, at a lost runner and at a new
+  configuration. An edit meanwhile gets a first part of its own.
+- The next publication enqueues a file of the first part only if its key moved,
+  and the edits of the first part are no new edits to it. So a file that rests
+  (032-585) keeps its rest and its count of refused runs.
+- A run of the first part can move its file's key. The publication then queues
+  the file at the new key, though its edit is told by now: an entry left at the
+  old key is a stale selection, which costs the runner (032-671).
 
 ## Several tiers at once (032-551)
 
@@ -393,8 +427,11 @@ the file's own run.
 Discovery records a u32 policy owner slot in the inventory. Both the planner
 and daemon use it. Ownership is unavailable while not ready, including reload.
 `view.policy()` shares the immutable settled `LoadedPolicy`. `view.omitted()`
-is unknown without a ready live listing. Hosts reporting omissions already
-block publication. `view.withdrawals()` is registration-local, not a revision:
+is unknown without a ready live listing. It counts what the listing leaves out
+on purpose: `vitest.exclude` and typecheck files (032-583). A host that omits a
+file and gives no reason has no whole listing and blocks publication. On a
+remote lane the count is that of the host that answered `testFiles`, the guest
+or the local one, and no other call changes it (032-587). `view.withdrawals()` is registration-local, not a revision:
 accepted invalidations (including listing movement, stat and head changes)
 and relevant peer merges can invalidate an older view even after a revert.
 

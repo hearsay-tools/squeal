@@ -6,7 +6,8 @@ use squeal_daemon::{
     socket::{self, Checkpoint, Explicit, Lifecycle, Pong, Refusal, Request},
 };
 use squeal_json::Value;
-use squeal_store::{layout::worktree_id_for, repos::TestFileRef};
+use squeal_states::{NEWEST_RUN, newest_run};
+use squeal_store::{StoreKind, layout::worktree_id_for, repos::TestFileRef};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -22,22 +23,35 @@ pub(crate) struct Live {
     ours: bool,
 }
 
+/// A failed connection that a running daemon can cause: busy, starting, of
+/// another version. The others say that none listens here.
+pub(super) fn silent(e: &io::Error) -> bool {
+    use io::ErrorKind::*;
+    matches!(
+        e.kind(),
+        WouldBlock | TimedOut | InvalidData | UnexpectedEof | ConnectionReset | BrokenPipe
+    )
+}
+
 impl Live {
-    pub(super) fn discover(root: &Path, end: Instant) -> Option<Self> {
+    /// `Err`: whether a daemon that did not answer may still run.
+    pub(super) fn discover(root: &Path, end: Instant) -> Result<Self, bool> {
         let mut by = end.min(Instant::now() + super::SETTLE);
         loop {
+            let unanswered;
             match Self::connect(root, false, by) {
-                Ok((live, _)) => return Some(live),
+                Ok((live, _)) => return Ok(live),
                 // The socket answers before the writers and initial root
                 // are ready. Keep waiting while startup progresses, without
                 // waiting out a long --wait on a missing or stopped daemon.
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                     by = end.min(Instant::now() + super::SETTLE);
+                    unanswered = true;
                 }
-                Err(_) => (),
+                Err(e) => unanswered = silent(&e),
             }
             if Instant::now() >= by {
-                return None;
+                return Err(unanswered);
             }
             std::thread::sleep(
                 std::time::Duration::from_millis(40)
@@ -114,6 +128,15 @@ impl Live {
             query,
         })
     }
+    /// The read behind one status report. It notes the store's newest run first: what a later
+    /// one stored is newer than the answer (032-575).
+    pub(crate) fn report(&self, end: Instant) -> io::Result<Value> {
+        let newest = squeal_store::read(&self.database()?, StoreKind::Main, newest_run)
+            .map_err(io::Error::other)?;
+        let mut reply = self.checkpoint(Checkpoint::report(), end)?;
+        super::insert(&mut reply, NEWEST_RUN, newest);
+        Ok(reply)
+    }
     pub(crate) fn status(&self, refresh: bool, end: Instant) -> io::Result<Value> {
         self.call(end, |root, registration| {
             if refresh {
@@ -148,7 +171,7 @@ impl Live {
         .map(drop)
     }
     pub(super) fn database(&self) -> io::Result<PathBuf> {
-        self.layout.database(squeal_store::StoreKind::Main)
+        self.layout.database(StoreKind::Main)
     }
     pub(super) fn registrations(&self, id: &str, end: Instant) -> io::Result<Value> {
         let stats = self.call(end, |_, _| Request::Stats)?;

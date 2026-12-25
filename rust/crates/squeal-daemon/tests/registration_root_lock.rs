@@ -305,3 +305,49 @@ fn a_dropped_run_or_runner_is_logged_once_with_its_reason() {
         "{log}"
     );
 }
+
+/// 032-665: a session without its registration hears nothing. Its hook had
+/// ended with no output, and the daemon's log did not say why.
+#[test]
+fn a_refused_start_is_in_the_log_with_its_reason() {
+    use daemon::{
+        consumers::{Facts, Key, Opened},
+        lifecycle::{Offline, Open, Owner, Seed, Sides},
+    };
+    use squeal_hooks::{Harness, Hook, Lifecycle, Origin};
+    struct Refused;
+    impl Seed for Refused {
+        type Data = ();
+        fn read(&self, _: &rusqlite::Transaction<'_>, _: &Key) -> rusqlite::Result<(Facts, ())> {
+            Ok((Facts::new(1, Harness::ClaudeCode), ()))
+        }
+        fn save(&self, _: &rusqlite::Transaction<'_>, _: &Opened, _: &()) -> rusqlite::Result<()> {
+            let why = "the record of a start has 1048577 bytes, over 1048576";
+            Err(rusqlite::Error::ToSqlConversionFailure(why.into()))
+        }
+    }
+    let live = Live::new();
+    let owner = Owner::new(&live.scratch, &live._keep.0, |_, _| Ok(()));
+    let hook = Hook {
+        harness: Harness::ClaudeCode,
+        session: "s".into(),
+        agent: "main".into(),
+        action: Lifecycle::Open {
+            process: None,
+            origin: Origin::Start {
+                source: Some("startup".into()),
+            },
+        },
+    };
+    let sides = Sides {
+        code: None,
+        not_measured: vec![],
+        lint: false,
+    };
+    let op = Open::Request(&hook);
+    let refused = owner.open(&live.root, op, Refused, sides, &mut Offline, end());
+    assert!(refused.is_err());
+    let log = format!("squeal/logs/daemon-{}.log", id(&live.root));
+    let log = live.scratch.common_dir().join(log);
+    wait(|| fs::read_to_string(&log).is_ok_and(|t| t.contains("has 1048577 bytes, over 1048576")));
+}

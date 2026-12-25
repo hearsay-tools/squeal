@@ -25,7 +25,7 @@ import {
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
-import { base, census, id, version } from "./removed-worktree-fixture.js";
+import { base, census, host, id, version } from "./removed-worktree-fixture.js";
 
 const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
 const REMOVED = " (removed from Git)";
@@ -57,17 +57,15 @@ function fixture(remove: "prune" | "keep" = "prune") {
   };
   const live = linked("live sibling");
   const gone = linked("removed sibling");
+  // Each worktree's daemon, whichever build started it: the installed launcher
+  // runs one build only, and after a native install that is the packed stub.
   cleanups.push(() => {
-    for (const [cwd, args] of [
-      [main, ["stop", gone]],
-      [live, ["stop"]],
-      [main, ["stop"]],
-      [main, ["stop"]],
-    ] as const) {
-      try {
-        at(cwd, existsSync(launcher) ? launcher : squeal, ...args);
-      } catch {}
-    }
+    const listed = git("worktree", "list", "--porcelain").matchAll(/^worktree (.+)$/gm);
+    for (const root of new Set([gone, ...[...listed].map((m) => m[1] ?? main)]))
+      for (const [bin, ...args] of [[squeal], [process.execPath, host]] as [string, ...string[]][])
+        try {
+          at(main, bin, ...args, "stop", root);
+        } catch {} // Not this build's daemon. `base` names a process that is left.
   });
   for (const dir of [main, live, gone]) at(dir, squeal, "start");
   if (remove === "prune") {
@@ -75,7 +73,11 @@ function fixture(remove: "prune" | "keep" = "prune") {
     expect(existsSync(gone)).toBe(false);
   }
   const store = join(main, ".git/squeal");
-  const names = () => readdirSync(store).sort();
+  // The daemon makes `logs` with its first line, whenever that is.
+  const names = () =>
+    readdirSync(store)
+      .filter((name) => name !== "logs")
+      .sort();
   // The listing of a non-interactive run, which stops at the confirmation.
   const listed = (...args: string[]) => {
     try {

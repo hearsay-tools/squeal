@@ -8,7 +8,7 @@ use std::time::Instant;
 /// Not a wire token. Held by the preparer or, after a positive vote, the
 /// submitter. The gate checks it anew on each writer submission.
 pub struct Reservation {
-    pin: Pin,
+    pub(super) pin: Pin,
     id: ReportId,
 }
 

@@ -1,7 +1,9 @@
 //! Resolve check-scoped facts at their recorded keys. Never use a peer's
 //! current runner or infer a baseline from a transition's age.
 use super::{
-    Budget, Collected, attribution, changes,
+    Budget, Collected,
+    asks::Asks,
+    attribution, changes,
     records::{Fact, Record},
 };
 use crate::consumers::Pin;
@@ -116,7 +118,7 @@ impl Durable {
 impl Context<'_> {
     pub fn fill(
         &self,
-        tx: &Transaction<'_>,
+        asks: &mut Asks<'_>,
         record: &Record,
         fact: &Fact,
         failed: bool,
@@ -134,7 +136,7 @@ impl Context<'_> {
         if present {
             e.worktree = self.wt.into();
         }
-        e.origin = attribution::origin(tx, &self.origins, fact, b)?;
+        e.origin = attribution::origin(asks, &self.origins, fact, b)?;
         e.location.clone_from(&fact.location);
         if let Some(name) = self.durable.runners.get(&check.project) {
             b.charge(name.len())?;
@@ -152,7 +154,7 @@ impl Context<'_> {
             .get(&JsString::from(identity.as_str()))
             .and_then(flaky);
         if let Some(note) = &e.flaky {
-            let mut q = tx.prepare(
+            let q = asks.ask(
                 "SELECT run_id,outcome FROM results WHERE check_id=? AND key=? AND worktree_id=?",
             )?;
             if let Some(row) = q.query(params![id, note.key, self.wt])?.next()? {
@@ -166,10 +168,10 @@ impl Context<'_> {
         }
         if failed {
             if let Some(reg) = &self.registration {
-                e.before = Some(attribution::before(tx, reg, check, id, b)?);
-                e.closure = attribution::closure(tx, self.wt, check, b)?;
+                e.before = Some(attribution::before(asks, reg, check, id, b)?);
+                e.closure = attribution::closure(asks, self.wt, check, b)?;
             }
-            e.recent = attribution::recent(tx, id, b)?;
+            e.recent = attribution::recent(asks, id, b)?;
             // Own scratch frames require the exact verified run in proof::verify.
             // A key-only lookup would also charge a second copy of its errors.
             if !matches!(e.origin, news::Origin::Own)
@@ -179,7 +181,7 @@ impl Context<'_> {
                     .get(&identity)
                     .and_then(Value::as_str)
             {
-                e.frame = attribution::frame(tx, id, check, key, None, b)?;
+                e.frame = attribution::frame(asks, id, check, key, None, b)?;
             }
             if let Some(s) = state {
                 s.baseline = self.durable.baseline.get(&identity).cloned();

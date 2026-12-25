@@ -9,7 +9,10 @@ mod peer_start;
 pub(crate) mod remote;
 mod remote_walk;
 mod restart;
+#[cfg(target_os = "linux")]
+mod routes;
 mod sessions;
+mod together;
 
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 

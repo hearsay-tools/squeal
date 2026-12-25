@@ -10,6 +10,8 @@ mod plan;
 mod queue;
 mod remote;
 pub use remote::{RemoteUnbound, heals_on_recovery};
+mod rest;
+pub use rest::Resting;
 mod runs;
 pub use runs::{Cancel, End, Report};
 mod width;
@@ -64,6 +66,9 @@ pub struct Work {
     pub group: Option<u32>,
     pub priority: Priority,
     pub forced: bool,
+    /// Its code or configuration changed: somebody edited it, whatever else
+    /// moved the key. Its refused runs are counted from zero.
+    pub edited: bool,
     pub duration_ms: Option<u64>,
     /// Background route for backlog tiers and turns.
     pub placement: Placement,
@@ -80,6 +85,8 @@ pub struct Work {
     /// Set by the scheduler until its key changes: it came back from the
     /// remote machine, which can refuse it again, so it runs here.
     pub here: bool,
+    /// Changed before the daemon started: a newer edit goes first.
+    pub older: bool,
 }
 
 impl Work {
@@ -96,6 +103,7 @@ impl Work {
             group: None,
             priority: Priority::NeverRun,
             forced: false,
+            edited: false,
             duration_ms: None,
             placement: Placement::Local,
             promoted_placement: Placement::Local,
@@ -105,6 +113,7 @@ impl Work {
             slot: None,
             alone: false,
             here: false,
+            older: false,
         }
     }
 
@@ -254,9 +263,9 @@ struct Entry {
     origin: Origin,
     phase: Phase,
     cap: usize,
-    discards: u8,
-    /// Runs refused in a row at one revision, whatever key each selected.
-    refused: u8,
+    /// Runs refused in a row, whatever key each selected.
+    refused: u32,
+    rest: Option<rest::Rest>,
     batch: Option<u64>,
     cut: bool,
     requested: bool,
@@ -282,6 +291,8 @@ struct Flight {
 struct Turns {
     recent_tiers: usize,
     batch_turn: bool,
+    /// The last turn took nothing older, so the next one does.
+    older: bool,
 }
 
 pub struct Scheduler {
@@ -331,6 +342,15 @@ impl Scheduler {
         self.pending().map(|e| &e.work)
     }
 
+    /// Queued and running work, with its phase.
+    pub fn unfinished(&self) -> impl Iterator<Item = (&Work, Phase)> {
+        let open = |p| matches!(p, Phase::Queued | Phase::Running(_));
+        self.files
+            .values()
+            .filter(move |e| open(e.phase))
+            .map(|e| (&e.work, e.phase))
+    }
+
     fn pending(&self) -> impl Iterator<Item = &Entry> {
         self.files.values().filter(|e| e.phase == Phase::Queued)
     }
@@ -349,6 +369,10 @@ impl Scheduler {
     }
 
     pub fn state(&self, id: FileId) -> Option<(&Work, Phase)> {
-        self.files.get(&id).map(|e| (&e.work, e.phase))
+        self.files.get(&id).map(|e| match e.rest {
+            // Its run is still open, and has not told yet why it rests.
+            Some(_) if self.runs(id) => (&e.work, Phase::Queued),
+            _ => (&e.work, e.phase),
+        })
     }
 }

@@ -1,35 +1,43 @@
 //! One pool for every daemon of the user on this computer.
 use super::*;
 
-/// Three clones that start at the same moment, one node:test file at a time
-/// each. The most files that ran together. A clone that was refused looks
-/// again after 2 s, as stable does.
-fn three(slots: usize, files: usize, separate: bool) -> usize {
+/// Three clones that start at the same moment, each with two node:test files,
+/// one at a time. The most files that ran together. No file ends before every
+/// clone runs one or was refused, so a clone past the limit cannot come too
+/// late to count. A refused clone looks again after 2 s, as stable does.
+fn three(slots: usize, separate: bool) -> usize {
     let host = Host::new(slots);
     let log = host.log();
-    let clones: Vec<(Clone, Daemon)> = ["a", "b", "c"]
-        .iter()
+    let hold = log.with_extension("hold");
+    fs::write(&hold, "").unwrap();
+    let clones: Vec<(&str, Clone, Daemon)> = ["a", "b", "c"]
+        .into_iter()
         .map(|name| {
-            // Nothing makes clones with pools of their own overlap but the time a test takes.
-            let ms = if separate { 2000 } else { 250 };
-            let mut clone = host.clone(&timed(&log, name, files, ms));
+            let mut clone = host.clone(&timed(&log, name, 2, 250));
             if separate {
                 let own = host.path().join(name);
                 fs::create_dir(&own).unwrap();
                 clone.set("XDG_RUNTIME_DIR", own.to_str().unwrap());
             }
             let d = Daemon::init(&clone.root);
-            (clone, d)
+            (name, clone, d)
         })
         .collect();
     // All ask at the same moment, and again at each release.
     std::thread::scope(|s| {
-        for (clone, d) in &clones {
+        for (_, clone, d) in &clones {
             s.spawn(move || clone.register(d, None));
         }
     });
-    wait(|| ends(&log) == 3 * files);
-    for (_, d) in clones {
+    // One clock for both barriers.
+    let by = Instant::now() + Duration::from_secs(20);
+    crate::poll::until(by, 50, || {
+        let ran = text(&log);
+        (clones.iter()).all(|(n, c, d)| ran.contains(&format!("S {n}")) || c.waits(d).is_some())
+    });
+    fs::remove_file(&hold).unwrap();
+    crate::poll::until(by, 10, || ends(&log) == 6);
+    for (_, _, d) in clones {
         d.shutdown();
     }
     peak(&log)
@@ -38,20 +46,20 @@ fn three(slots: usize, files: usize, separate: bool) -> usize {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn three_clones_together_never_run_more_than_the_shared_slots() {
-    assert_eq!(three(2, 4, false), 2);
+    assert_eq!(three(2, false), 2);
 }
 
 #[test]
 #[ignore = "requires paired Node executables"]
 fn three_clones_that_all_want_the_last_slot_run_one_at_a_time() {
-    assert_eq!(three(1, 2, false), 1);
+    assert_eq!(three(1, false), 1);
 }
 
 #[test]
 #[ignore = "requires paired Node executables"]
 fn three_clones_with_their_own_pool_directories_run_more() {
     // The counter sees an overlap when nothing prevents it.
-    assert_eq!(three(2, 2, true), 3);
+    assert_eq!(three(2, true), 3);
 }
 
 #[test]

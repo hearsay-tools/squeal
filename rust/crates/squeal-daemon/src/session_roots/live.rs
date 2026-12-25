@@ -11,6 +11,7 @@ use std::{
     fs, io,
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
+    time::Instant,
 };
 
 pub struct LiveRoots {
@@ -18,15 +19,18 @@ pub struct LiveRoots {
     harness: Harness,
     project: Option<PathBuf>,
     routes: Option<SessionRoots>,
+    by: Instant,
 }
 
 impl LiveRoots {
-    pub fn new(cwd: &Path, harness: Harness, project: Option<&JsString>) -> Self {
+    /// `by`: until when a hook may wait to store its route.
+    pub fn new(cwd: &Path, harness: Harness, project: Option<&JsString>, by: Instant) -> Self {
         Self {
             cwd: cwd.into(),
             harness,
             project: project.and_then(JsString::as_str).map(PathBuf::from),
             routes: None,
+            by,
         }
     }
 
@@ -74,12 +78,8 @@ impl LiveRoots {
             {
                 return Err(e);
             }
-            self.routes = Some(SessionRoots::new(
-                &dir,
-                &self.cwd,
-                self.harness,
-                &[(root, &layout)],
-            )?);
+            let routes = SessionRoots::new(&dir, &self.cwd, self.harness, &[(root, &layout)])?;
+            self.routes = Some(routes.until(self.by));
         }
         Ok(())
     }

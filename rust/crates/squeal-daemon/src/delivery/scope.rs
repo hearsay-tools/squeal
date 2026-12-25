@@ -5,6 +5,7 @@ use squeal_hooks::{
     stop,
 };
 use squeal_store::repos::TestFileRef;
+use std::collections::HashSet;
 
 fn parts(check: &CheckId) -> (&J, &J) {
     match check {
@@ -28,9 +29,12 @@ pub(super) enum Scope {
     All,
     Peek,
     /// Read beside an engine that did not answer in time. A recorded pass may
-    /// be older than the last edit, so only failures are told (032-545).
-    Failures,
+    /// be older than the last edit, so only failures are told (032-545), and
+    /// the passes of files that the hook itself has proven (032-607).
+    Failures(HashSet<TestFileRef>),
     Waiter(stop::Idle, Vec<(J, Option<J>)>),
+    /// All but the files that moved since the read. They stay news (032-584).
+    Without(HashSet<TestFileRef>),
 }
 impl Scope {
     pub(super) fn capture(
@@ -44,7 +48,8 @@ impl Scope {
         if snapshot.fresh != fresh.is_some() {
             return Err(Error::InvalidQuery);
         }
-        if let Some(f) = fresh {
+        // Of a part, `proof::verify` compares each file and the status the rest.
+        if let Some(f) = fresh.filter(|_| read.whole()) {
             let current = snapshot
                 .states
                 .iter()
@@ -84,7 +89,10 @@ impl Scope {
                 };
                 Self::Waiter(settlement::idle(&idle).map_err(invalid)?, keys)
             }
-            Event::Tool | Event::Prompt if ext.unanswered => Self::Failures,
+            Event::Tool | Event::Prompt if ext.unanswered => Self::Failures(HashSet::new()),
+            Event::Tool | Event::Prompt if !read.withheld().is_empty() => {
+                Self::Without(read.withheld().clone())
+            }
             _ => Self::All,
         })
     }
@@ -92,12 +100,19 @@ impl Scope {
         match self {
             Self::All => news::plan(snapshot, None),
             Self::Peek => news::plan(snapshot, Some(&|e| e.kind == Kind::PassToFail)),
-            Self::Failures => news::plan(
+            Self::Failures(proven) => news::plan(
                 snapshot,
                 Some(&|e| {
-                    e.state
-                        .is_some_and(|s| s.seen.outcome == news::Outcome::Fail)
+                    e.state.is_some_and(|s| match s.seen.outcome {
+                        news::Outcome::Fail => true,
+                        news::Outcome::Pass => file(e.check).is_ok_and(|f| proven.contains(&f)),
+                        _ => false,
+                    })
                 }),
+            ),
+            Self::Without(moved) => news::plan(
+                snapshot,
+                Some(&|e| file(e.check).is_ok_and(|f| !moved.contains(&f))),
             ),
             Self::Waiter(idle, keys) => {
                 let files = keys

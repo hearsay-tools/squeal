@@ -116,20 +116,24 @@ impl WorktreeEngine {
         let name = group.map_or("tests".into(), |g| g.name.to_string());
         Some((name, runner.id()))
     }
-    pub fn control(&self) -> Control<'_> {
-        let pending = self.pending().is_some();
-        let (failed_runners, retrying) = self.gap_counts();
-        let ready = self.problem.is_none()
-            && !pending
+    /// The published inventory can be used, by the engine itself also when it
+    /// is a first part.
+    pub(super) fn published(&self) -> bool {
+        self.problem.is_none()
+            && self.pending().is_none()
             && self.deferred.is_none()
             && !self.reconciling
             && !self.restart
             && matches!(self.state, State::Ready | State::Quiet)
             && !self.held()
-            && self.hosts.iter().all(|h| h.healthy());
+            && self.hosts.iter().all(|h| h.healthy())
+    }
+    pub fn control(&self) -> Control<'_> {
+        let pending = self.pending().is_some();
+        let (failed_runners, retrying) = self.gap_counts();
         Control {
             revision: self.ledger.number(),
-            ready,
+            ready: self.published() && !self.inventory.partial,
             standing: self.standing(),
             problem: self.problem.as_deref(),
             last_loss: self.last_loss.as_deref(),
@@ -149,6 +153,13 @@ impl WorktreeEngine {
                 && self.flights.is_empty()
                 && !pending,
         }
+    }
+    /// The key and phase of each file queued or running, a group's that waits
+    /// for its moment too. Not a visit of the inventory.
+    pub fn unfinished(&self) -> impl Iterator<Item = (&str, Phase)> {
+        self.scheduler
+            .unfinished()
+            .map(|(w, phase)| (w.key.as_str(), phase))
     }
     /// Sample readiness once. Inspect counts before asking for ordered row views.
     pub fn status_view(&self) -> StatusView<'_> {
@@ -201,6 +212,9 @@ pub struct FileView<'a> {
     pub phase: Option<Phase>,
     /// Queued for a group's moment that no request opened (`awaits_moment`).
     pub awaits_moment: bool,
+    /// Its runs were refused again and again, so it waits for its next one
+    /// (032-585). `known` says why.
+    pub rests: bool,
 }
 
 /// Borrowed scheduling and key details. Ownership is unavailable during reload.
@@ -262,8 +276,10 @@ impl<'a> StatusView<'a> {
             && (e.reconciling
                 || e.deferred.is_some()
                 || e.restart
+                || e.inventory.partial
                 || !matches!(e.state, State::Ready | State::Quiet))
     }
+    /// How many files the listing leaves out on purpose. None without a whole listing.
     pub fn omitted(&self) -> Option<usize> {
         let e = self.engine;
         if self.control.ready && e.tentative_inventory() {
@@ -274,7 +290,7 @@ impl<'a> StatusView<'a> {
         }
         e.hosts
             .iter()
-            .try_fold(0usize, |n, h| n.checked_add(h.omitted().try_into().ok()?))
+            .try_fold(0usize, |n, h| n.checked_add(h.omitted()?))
     }
     pub fn groups(&self) -> &'a [squeal_policy::ResolvedGroup] {
         self.engine.config.facts.groups()
@@ -336,6 +352,7 @@ impl<'a> StatusView<'a> {
                     known,
                     phase,
                     awaits_moment: e.scheduler.awaits_moment(id),
+                    rests: e.scheduler.rests(id),
                 },
             )
         })

@@ -6,7 +6,7 @@ mod failures;
 mod lists;
 mod provenance;
 mod render;
-pub use render::{Context, MESSAGE_CAP, render, render_complete};
+pub use render::{Context, MESSAGE_CAP, Unread, render, render_complete};
 pub(crate) use render::{Rendered, assemble};
 
 pub use delta::{plan, same_fingerprint, transition};

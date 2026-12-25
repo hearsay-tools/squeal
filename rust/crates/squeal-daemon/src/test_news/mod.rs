@@ -1,8 +1,10 @@
 //! One bounded main-store read. Nothing here opens a connection or mutates a view.
+mod asks;
 mod attribution;
 mod budget;
 pub(crate) mod cache;
 mod changes;
+mod concerned;
 mod evidence;
 mod images;
 #[cfg(test)]
@@ -10,9 +12,14 @@ mod parity;
 mod proof;
 mod records;
 mod rows;
+mod told;
 
 use crate::consumers::{Entry, Pin, View};
-pub(crate) use budget::{Budget, FILES};
+#[cfg(test)]
+pub(crate) use budget::LATE;
+pub(crate) use budget::{Budget, FILES, within};
+#[cfg(feature = "daemon-allocator")]
+pub(crate) use concerned::{Silence, silence};
 use rusqlite::{Error, Result, Transaction};
 use squeal_engine::outcomes::Outcome;
 use squeal_hooks::news::{self, CheckId, Mark};
@@ -20,6 +27,9 @@ use squeal_json::JsString;
 use squeal_store::repos::TestFileRef;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
+pub(crate) use told::{Movement, Told, changed};
+
+pub(crate) use concerned::Rest;
 
 use crate::registration::evidence::Evidence;
 
@@ -49,6 +59,9 @@ struct Member {
 pub struct Read {
     prior: View,
     rows: std::sync::Arc<Collected>,
+    guard: Guard,
+    /// News that this read counts and does not read, for its cost (032-662).
+    rest: Rest,
     at: i64,
     pub installed: Option<bool>,
 }
@@ -65,8 +78,13 @@ struct Collected {
     history_keys: Vec<(TestFileRef, Option<String>)>,
     fresh: bool,
     revision: i64,
+    /// The digest of `rows::prior` alone: all of the read that a write to
+    /// consumer rows can change.
+    told: [u8; 32],
+    /// As built. A `Read` has its own, for the epoch it was read in.
     guard: Guard,
     pub installed: Option<bool>,
+    withheld: HashSet<TestFileRef>,
 }
 
 /// Consumer evidence only. Do not revalidate the state at receipt time.
@@ -85,6 +103,10 @@ pub struct Guard {
     /// Without the walks of failing files, for the news of a tool hook. The
     /// mark that the same guard compares holds them (032-571).
     marked: bool,
+    /// The files that were read, where it is not all of them (032-577).
+    files: Option<Arc<HashSet<TestFileRef>>>,
+    /// Beside `files`, what a message counts of all others.
+    others: bool,
     /// Where it was read. There every fact of the read still holds.
     epoch: Weak<cache::Epoch>,
     /// Where the digest was found equal last. That says nothing of the facts
@@ -93,6 +115,14 @@ pub struct Guard {
 }
 
 impl Guard {
+    /// As `revalidate`. Results that no reader could take are other results.
+    pub(crate) fn holds(&self, tx: &Transaction<'_>) -> Result<bool> {
+        match self.revalidate(tx) {
+            Err(Error::InvalidQuery) => Ok(false),
+            held => held,
+        }
+    }
+
     pub(crate) fn unchanged(&self, tx: &Transaction<'_>) -> bool {
         crate::writer::epoch(tx).is_some_and(|e| Weak::ptr_eq(&self.epoch, &Arc::downgrade(&e)))
     }
@@ -112,7 +142,7 @@ impl Guard {
         {
             return Ok(true);
         }
-        match cache::digest(tx, &self.pin, self.marked) {
+        match cache::digest(tx, self) {
             Ok(now) if now == self.digest => {
                 // The writer that follows then need not hold the store for it.
                 *equal = epoch.unwrap_or_default();
@@ -128,7 +158,11 @@ impl Guard {
 /// `None` reads history only. `Some` must be the complete, reconciled,
 /// nonquiet projection for this pin. Discard a failed read, never plan a prefix.
 pub fn read(tx: &Transaction<'_>, pin: &Pin, at: i64, proof: Option<&Evidence>) -> Result<Read> {
-    cache::project(tx, pin, at, proof, None, false)
+    let read = cache::project(tx, pin, at, proof, None, false)?;
+    if !read.withheld().is_empty() {
+        return Err(Error::InvalidQuery);
+    }
+    Ok(read)
 }
 
 type Identity = (u8, JsString, JsString, Option<JsString>);
@@ -170,8 +204,8 @@ impl Read {
     /// A history read must have verified every claimed match before saving.
     /// The digest includes the prior consumer, ledger, keys and local runs.
     pub(crate) fn registration_digest(&self, pin: &Pin, live: bool) -> Option<[u8; 32]> {
-        let guard = &self.rows.guard;
-        if self.rows.fresh != live || guard.pin != *pin || guard.marked {
+        let guard = &self.guard;
+        if self.rows.fresh != live || guard.pin != *pin || guard.marked || !self.whole() {
             return None;
         }
         if !live
@@ -222,8 +256,24 @@ impl Read {
         }
     }
 
+    /// Files with a result that is not told, from before another worktree's run
+    /// extended their inputs. Their next key decides if it is still true: only
+    /// a message that leaves them out does not wait for that.
+    pub(crate) fn withheld(&self) -> &HashSet<TestFileRef> {
+        &self.rows.withheld
+    }
+
+    pub(crate) fn rest(&self) -> &Rest {
+        &self.rest
+    }
+
+    /// Read every file, not only those that a message can speak of.
+    pub(crate) fn whole(&self) -> bool {
+        self.guard.files.is_none()
+    }
+
     pub fn guard(&self) -> &Guard {
-        &self.rows.guard
+        &self.guard
     }
 
     /// Translate the planner's exact effects, not a second plan at vote time.
@@ -272,6 +322,12 @@ impl Read {
             }
             updates.push((id, None));
         }
+        for (id, entry) in self.rest.checks {
+            if !used.insert(id) {
+                return Err(Error::InvalidQuery);
+            }
+            updates.push((id, Some(entry)));
+        }
         if let Some(mark) = patch.advance {
             if Some(mark.mark) != self.prior.high() || mark.at != self.at {
                 return Err(Error::InvalidQuery);
@@ -307,7 +363,7 @@ impl Read {
             view: self.prior,
             updates,
             advance: patch.advance.map(|m| m.at),
-            guard: self.rows.guard.clone(),
+            guard: self.guard,
         })
     }
 }

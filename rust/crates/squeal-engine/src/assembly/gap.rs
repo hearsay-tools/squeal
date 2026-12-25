@@ -13,11 +13,11 @@ pub(super) struct Gap {
     reason: String,
     delay: u64,
     due: u64,
-    attempt: Option<Attempt>,
+    pub(super) attempt: Option<Attempt>,
     /// The session that failed, until it has ended.
-    old: Option<Worker>,
+    pub(super) old: Option<Worker>,
     /// The retry listed, and the next discovery scans it with the others.
-    recovering: bool,
+    pub(super) recovering: bool,
 }
 
 pub use squeal_store::failed_runners::FailedRunner;
@@ -177,12 +177,22 @@ impl WorktreeEngine {
         e
     }
 
+    /// No runner can be keyed without its packages.
+    pub(super) fn note_unreadable(&mut self, e: &io::Error) {
+        if let Some(why) = crate::install::unreadable(e) {
+            for part in 0..self.config.hosts.len() {
+                self.record_gap(part, &why);
+            }
+        }
+    }
+
     /// Try the failed runners again now, not at their next backoff.
     pub fn retry_failed(&mut self) {
         let now = self.now;
         for gap in self.gaps.values_mut().filter(|g| g.attempt.is_none()) {
             gap.due = gap.due.min(now);
         }
+        self.retry_at = self.retry_at.min(self.retry_from);
     }
     /// New code can repair a runner, so its backoff starts over too.
     pub(super) fn note_gap_edit(&mut self) {
@@ -220,6 +230,7 @@ impl WorktreeEngine {
         let stalled = self.scan.stalled(part);
         self.scan.forget(part);
         self.cache.remove(&part);
+        self.first.aside().remove(&part);
         match self.hosts.get_mut(part) {
             Some(slot) => {
                 let old = std::mem::replace(slot, Host::Failed);
@@ -263,6 +274,10 @@ impl WorktreeEngine {
     }
     pub(super) fn record_gap(&mut self, part: usize, error: &str) {
         let now = self.now;
+        // The runner says only that it, or a package, is not there.
+        let js = matches!(self.config.hosts.get(part), Some(Spec::Js(..)));
+        let why = js.then(|| crate::install::dangling(self.reg.env.root()));
+        let why = why.flatten();
         let gap = self
             .gaps
             .entry(part)
@@ -275,7 +290,7 @@ impl WorktreeEngine {
                 old: None,
                 recovering: false,
             });
-        gap.reason = reason(error);
+        gap.reason = reason(why.as_deref().unwrap_or(error));
         gap.recovering = false;
         gap.due = now.saturating_add(gap.delay);
     }
@@ -348,7 +363,7 @@ impl WorktreeEngine {
 
     /// Drive the retries beside a published inventory, never inside a scan.
     pub(super) fn poll_gaps(&mut self) {
-        if self.gaps.is_empty() || self.state != State::Ready || self.restart {
+        if self.gaps.is_empty() || !self.tries_gaps() || self.restart {
             return;
         }
         let mut listed = false;
@@ -390,8 +405,12 @@ impl WorktreeEngine {
             self.reconcile();
         }
     }
+    /// Not beside a first part: the listing after it takes them in.
+    fn tries_gaps(&self) -> bool {
+        self.state == State::Ready && !self.inventory.partial
+    }
     pub(super) fn gap_wake(&self) -> u64 {
-        if self.state != State::Ready {
+        if !self.tries_gaps() {
             return u64::MAX;
         }
         self.gaps

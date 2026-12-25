@@ -182,13 +182,14 @@ impl Host {
     pub fn comparable(&self) -> bool {
         (matches!(self, Self::Js(_)) || matches!(self, Self::Routed(r) if r.native.is_none()))
             && self.healthy()
-            && self.omitted() == 0
+            && self.omitted().is_some()
     }
-    pub fn omitted(&self) -> i64 {
+    /// `HostValues::left_out`: None while the listing lacks files for no known reason.
+    pub fn omitted(&self) -> Option<usize> {
         match self {
-            Self::Routed(h) => h.omitted.load(Ordering::Acquire),
-            Self::Js(h) => h.values().omitted_test_files,
-            _ => 0,
+            Self::Routed(h) => h.omitted.load(Ordering::Acquire).try_into().ok(),
+            Self::Js(h) => h.values().left_out(),
+            _ => Some(0),
         }
     }
     pub fn pid(&self) -> i64 {

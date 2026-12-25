@@ -1,5 +1,5 @@
 use super::*;
-use queue::{REFUSED, Wake};
+use queue::Wake;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Cancel {
@@ -136,13 +136,6 @@ impl Scheduler {
         None
     }
 
-    /// Is this the last run of the file if it reports `Unstable`?
-    pub fn last_try(&self, run: RunId, id: FileId) -> bool {
-        self.files
-            .get(&id)
-            .is_some_and(|e| e.phase == Phase::Running(run) && e.spent(1))
-    }
-
     /// Close a run once. Missing or contradictory evidence never marks a file settled.
     /// The caller checks key and input stability before passing `Accepted` (032-53).
     pub fn finish(
@@ -180,24 +173,21 @@ impl Scheduler {
         let timeout = end == End::TimedOut || f.cancelled == Some(Cancel::Timeout);
         let split = timeout && f.tier.files.len() > 1 && f.tier.kind != Kind::Slow;
         for id in f.tier.files {
+            let asked = (self.files.get(&id)).is_some_and(|e| self.asked_only(&e.work));
             let Some(entry) = self.files.get_mut(&id) else {
                 continue;
             };
             if entry.phase != Phase::Running(run) {
                 continue;
             }
+            let refused = results.get(&id) == Some(&Report::Unstable);
+            if refused && end != End::NotStarted {
+                entry.refuse(asked);
+            }
             entry.phase = match results.get(&id) {
                 _ if end == End::NotStarted => Phase::Queued,
                 Some(Report::Accepted) => Phase::Settled,
-                Some(Report::Unstable) => {
-                    entry.discards += 1;
-                    entry.refused += 1;
-                    if entry.spent(0) {
-                        Phase::Unknown
-                    } else {
-                        Phase::Queued
-                    }
-                }
+                Some(Report::Unstable) => entry.phase,
                 None if split => {
                     entry.cap = (incomplete / 2).max(1);
                     Phase::Queued
@@ -219,12 +209,5 @@ impl Scheduler {
             }
         }
         true
-    }
-}
-
-impl Entry {
-    /// Would `more` refusals leave no run?
-    fn spent(&self, more: u8) -> bool {
-        self.discards + more >= 3 || self.refused + more >= REFUSED
     }
 }

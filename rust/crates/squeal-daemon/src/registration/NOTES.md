@@ -152,7 +152,9 @@ alone cannot protect against replacement within one daemon.
   nonquiet control. Compact status on live routed JS hosts can join discovery
   and compare the publication against disk instead of restarting the walk.
   So can `fresh`, local or routed, but never on a dormant lane or beside a
-  flight (032-525).
+  flight (032-525). Beside a run of the published keys, compact `refresh` is
+  that comparison too: a new listing proves no more, and the results of the run
+  would wait behind it (032-600).
   A changed route or inputs still require reconciliation. A tentative dormant
   listing never qualifies. After copying requested detail,
   force a shared snapshot and recheck readiness immediately before reply.
@@ -173,13 +175,40 @@ alone cannot protect against replacement within one daemon.
 
 Turn on input, absolute wake or commit. One control per step. Park for 1 ms
 at 16 turns in one millisecond even with input. At most 25 ms sleeps, 5 ms
-with pending writes or ordinary runner polls, absent synchronous work. Keep
-stepping through writer contention. `sync_shared` before nonpending work;
+with pending writes or ordinary runner polls, absent synchronous work, but
+for an owner at rest (below). Keep stepping through writer contention.
+`sync_shared` before nonpending work;
 `Journal::poll` alone acknowledges. Reserve Local before launch and finish
 against the exact active tiers even on a step error and again on commit.
 Unleased edits can exceed the limit and reduce later offers. A step panic
 keeps even an unfinished provisional offer until retirement. No lock spans
 an engine step, host wait, writer wait or cleanup.
+
+### Rest (032-591, `drive/rest.rs`, `crate::bell`)
+
+40 turns a second for each idle worktree cost more than all the rest of an
+idle daemon. An owner with nothing under way sleeps up to 1 s instead, in
+`poll`. These end the sleep at once:
+
+- the bell: each request, each answer of the pool, a stop, each finished job
+  of the Main and Code writers whichever worktree gave it, and the end of an
+  analysis pass or worker. Change first, then ring;
+- input on the watch's inotify descriptor;
+- the end of a runner (`WorktreeEngine::rest`);
+- the next known moment: watch debounce, held file or full pass, planner wake,
+  statement of the catch-up, capacity retry, runner backoff, runner idle exit,
+  `quiet_after`, and the 2 s read of the retry row, which a CLI can write.
+
+The bell closes the gap before the sleep: the owner says that it sleeps, then
+looks at the bell and the mailbox once more, and a ringer writes a byte when it
+sees a sleeper. **Whatever a turn finds only by looking must be one of these, or
+a reason in `Driver::rest` or `WorktreeEngine::rest` not to sleep.** The 1 s is
+for the age of the observation in status, not a net for lost wakes: the tests
+in `tests/registration/rests.rs` fail on a change that only the timer finds.
+
+One look has no event, so at rest it can be 1 s late (25 ms before): a
+replaced Node executable of a `nodeTest` project. An owner never rests with a
+remote lane, in a commit checkout, or on macOS, whose watch has no descriptor.
 
 `quiet_after: Duration` measures settled time. Ready, nonrunning engines
 without a refresh are idle. In this development service, with no harness
@@ -303,7 +332,7 @@ D15 exception or resolution of the D14 patch exception.
    reconciliation until it ends. Use bounded polls under the original budget.
 2. For current claims `let proof = handle.evidence(deadline)?;` takes the
    same refresh slot as `refresh`. Requires ready, nonquiet, nonrefining,
-   `omitted == Some(0)`. `proof.policy()` borrows the settled `squeal_json::Object`
+   `omitted` present (a whole listing, whatever it leaves out on purpose). `proof.policy()` borrows the settled `squeal_json::Object`
    pinned with these rows. Never log it. `files` are in SQLite `(project,path)`
    order. `keyed` validates the inventory key, `current` also requires settled
    history at that key. Current **includes failures**. `known` can be old:

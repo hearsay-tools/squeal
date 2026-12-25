@@ -89,7 +89,9 @@ fn absent_report_is_not_success_and_unstable_retries_are_bounded() {
         assert_eq!(phase(&s, 0), Phase::Unknown);
     }
     assert_eq!(phase(&s, 1), Phase::Unknown);
-    assert_eq!(step(&mut s, 3), Step::Idle(None));
+    // The missing one gets no more runs, the refused one waits.
+    assert_eq!(step(&mut s, 3), Step::Idle(Some(30_003)));
+    assert_eq!(start(&mut s, 30_003).files, [work(1).id]);
 }
 
 fn rekey(s: &mut Scheduler, key: u32, revision: u64) {
@@ -105,76 +107,123 @@ fn moves_its_key(s: &mut Scheduler, key: u32, revision: u64) {
     s.finish(t.id, End::Completed, [(work(0).id, Report::Unstable)]);
 }
 
-/// 032-530
-#[test]
-fn a_key_that_moves_without_an_edit_during_every_run_is_given_up() {
-    let mut s = Scheduler::new(Policy::new(2, 10, None));
-    rekey(&mut s, 0, 1);
-    for key in 1..=4 {
-        assert_eq!(phase(&s, 0), Phase::Queued);
-        moves_its_key(&mut s, key, 1);
-    }
-    assert_eq!(phase(&s, 0), Phase::Unknown);
-    assert_eq!(s.state(work(0).id).unwrap().0.key, "k0.4");
-    assert_eq!(step(&mut s, 1), Step::Idle(None));
-    // Moved while another file runs, perhaps by that run: still given up.
-    s.enqueue(0, work(1), Origin::Edit);
-    let other = start(&mut s, 0);
-    rekey(&mut s, 5, 1);
-    complete(&mut s, &other);
-    assert_eq!(phase(&s, 0), Phase::Unknown);
-    // With nothing running, or by an edit, it is a new selection.
-    for (key, revision) in [(6, 1), (10, 2)] {
-        rekey(&mut s, key, revision);
-        for n in 1..=3 {
-            moves_its_key(&mut s, key + n, revision);
-            assert_eq!(phase(&s, 0), Phase::Queued);
+/// When the file runs next, seen from `now`: 0 is at once.
+fn next(s: &mut Scheduler, now: u64) -> u64 {
+    match step(s, now) {
+        Step::Start(t) => {
+            s.finish(t.id, End::NotStarted, []);
+            0
         }
-        moves_its_key(&mut s, key + 9, revision);
-        assert_eq!(phase(&s, 0), Phase::Unknown);
+        Step::Idle(at) => at.unwrap() - now,
+        step => panic!("{step:?}"),
     }
 }
 
-/// The engine asks before the last refusal, which must carry the reason.
+/// 032-585. Refused at one key, or moving it with every run: the same row.
 #[test]
-fn the_last_try_is_known_before_it_is_refused_by_either_count() {
-    // Refused while its key moved, then refused at one key.
-    for (moving, at_one_key) in [(0, 3), (1, 3), (2, 2), (3, 1)] {
+fn refused_runs_follow_at_once_three_times_and_then_after_a_growing_rest() {
+    for moving in [false, true] {
         let mut s = Scheduler::new(Policy::new(2, 10, None));
         rekey(&mut s, 0, 1);
-        for key in 1..=moving {
-            moves_its_key(&mut s, key, 1);
-        }
-        for n in 1..=at_one_key {
-            let t = start(&mut s, 0);
+        let mut now = 0;
+        let mut waits = vec![];
+        for n in 1..=9 {
+            let t = start(&mut s, now);
             let id = work(0).id;
-            assert_eq!(s.last_try(t.id, id), n == at_one_key, "{moving} {n}");
-            assert!(!s.last_try(t.id, work(1).id));
+            let told = s.rests_if_refused(t.id, id);
+            assert_eq!(s.rests_if_refused(t.id, work(1).id), None);
+            now += 5_000;
+            if moving {
+                rekey(&mut s, n, 1 + u64::from(n));
+                assert_eq!(phase(&s, 0), Phase::Queued, "the run is still open");
+                assert_eq!(s.rests_if_refused(t.id, id), told);
+            }
             s.finish(t.id, End::Completed, [(id, Report::Unstable)]);
-            assert!(!s.last_try(t.id, id));
+            let rests = phase(&s, 0) == Phase::Unknown;
+            assert_eq!((rests, s.resting().count()), (n > 2, usize::from(n > 2)));
+            let wait = next(&mut s, now);
+            assert_eq!(
+                told.map(|r| (r.runs, r.wait_ms)),
+                (n > 2).then_some((n, Some(wait)))
+            );
+            waits.push(wait / 1000);
+            now += wait;
         }
-        assert_eq!(phase(&s, 0), Phase::Unknown);
+        assert_eq!(waits, [0, 0, 30, 60, 120, 240, 480, 600, 600]);
     }
 }
 
+fn rests(s: &mut Scheduler) {
+    for _ in 0..3 {
+        let t = start(s, 0);
+        s.finish(t.id, End::Completed, [(work(0).id, Report::Unstable)]);
+    }
+    assert_eq!(next(s, 0), 30_000);
+    assert_eq!(phase(s, 0), Phase::Unknown);
+}
+
 #[test]
-fn an_edit_or_an_accepted_run_ends_the_count_of_refused_runs() {
+fn what_is_known_as_an_edit_or_asked_for_runs_at_once_and_starts_the_row_again() {
     let mut s = Scheduler::new(Policy::new(2, 10, None));
     rekey(&mut s, 0, 1);
-    for key in 1..=8 {
-        moves_its_key(&mut s, key, u64::from(key) + 1);
-        assert_eq!(phase(&s, 0), Phase::Queued);
-    }
-    for round in 1..=3 {
-        for n in 0..3 {
-            moves_its_key(&mut s, round * 10 + n, 9);
-        }
+    rests(&mut s);
+    // The key moved while no run of the file was open.
+    rekey(&mut s, 1, 2);
+    rests(&mut s);
+    // `squeal run` of the waiting file, and `squeal retry`.
+    assert!(s.request(work(0).id, "k0.1"));
+    rests(&mut s);
+    let mut w = work(0);
+    (w.key, w.revision, w.forced) = ("k0.1".into(), 2, true);
+    s.enqueue(0, w.clone(), Origin::Backlog);
+    rests(&mut s);
+    // Its code changed during the very run after which it would rest.
+    rekey(&mut s, 2, 3);
+    for _ in 0..2 {
         let t = start(&mut s, 0);
-        complete(&mut s, &t);
-        assert_eq!(phase(&s, 0), Phase::Settled);
-        rekey(&mut s, round * 10 + 5, 9);
+        s.finish(t.id, End::Completed, [(w.id, Report::Unstable)]);
     }
-    assert_eq!(phase(&s, 0), Phase::Queued);
+    let t = start(&mut s, 0);
+    (w.key, w.revision, w.forced, w.edited) = ("k0.3".into(), 4, false, true);
+    s.enqueue(0, w, Origin::Edit);
+    assert_eq!(s.rests_if_refused(t.id, work(0).id), None);
+    s.finish(t.id, End::Completed, []);
+    rests(&mut s);
+    // An accepted run after the rest.
+    let t = start(&mut s, 30_000);
+    complete(&mut s, &t);
+    rekey(&mut s, 4, 5);
+    rests(&mut s);
+}
+
+/// The rest begins when the run has ended, also if the key moved at its start.
+#[test]
+fn a_long_run_is_no_part_of_the_rest_and_a_second_move_counts_once() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    rekey(&mut s, 0, 1);
+    for key in 1..=2 {
+        moves_its_key(&mut s, key, 1);
+    }
+    let t = start(&mut s, 0);
+    rekey(&mut s, 3, 2);
+    rekey(&mut s, 4, 3);
+    assert_eq!(step(&mut s, 0), Step::Cancel(t.id, Cancel::Superseded));
+    // Another lane goes on meanwhile.
+    s.enqueue(
+        0,
+        Work {
+            lane: Lane(7),
+            ..work(1)
+        },
+        Origin::Edit,
+    );
+    let other = start(&mut s, 50_000);
+    complete(&mut s, &other);
+    assert!(!matches!(step(&mut s, 90_000), Step::Start(_)));
+    s.finish(t.id, End::Cancelled, []);
+    assert_eq!(next(&mut s, 100_000), 30_000);
+    assert_eq!(next(&mut s, 129_999), 1);
+    assert_eq!(next(&mut s, 130_000), 0);
 }
 
 #[test]

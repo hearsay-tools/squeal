@@ -41,6 +41,8 @@ enum Scope {
 struct Rules {
     links: BTreeMap<PathId, u64>,
     held: BTreeSet<PathId>,
+    /// Exact inputs with no file, but with a directory in their place.
+    standing: BTreeSet<PathId>,
 }
 
 pub struct Listing {
@@ -86,6 +88,13 @@ impl Listing {
     }
     pub(crate) fn root(&self) -> &Path {
         &self.repo.root
+    }
+    fn exact(&self, id: PathId) -> bool {
+        self.extras.as_ref().is_some_and(|ids| ids.contains(&id))
+    }
+    /// Did the last pass find a directory where this input names a file?
+    pub(crate) fn stands(&self, id: PathId) -> bool {
+        self.rules.standing.contains(&id)
     }
 
     /// Declared input membership uses the registration, not any runner's PATH.
@@ -169,6 +178,7 @@ impl Listing {
             ledger.head().is_none() && ledger.number() == 0 && ledger.present().next().is_none();
         let selection = self.select(ledger, hints, full, &membership.ids, &status)?;
         let mut rules = self.rules.clone();
+        rules.standing.retain(|id| self.exact(*id));
         let mut candidates = Vec::with_capacity(selection.len());
         let root = Root::open(&self.repo.root)?;
         let mut walk = inspect::Walk::default();
@@ -204,6 +214,14 @@ impl Listing {
                 rules.held.remove(&id);
             }
             rules.links.remove(&id);
+            // To a read that found nothing a directory is something. Its key
+            // moves and what runs is not accepted, though no bytes changed.
+            let stands = self.exact(id) && matches!(entry, Entry::Directory(_));
+            let turned = if stands {
+                rules.standing.insert(id)
+            } else {
+                rules.standing.remove(&id)
+            };
             // Git exclusion alone cannot retire a restored input before
             // discovery. Leave it unverified through the host scan fence.
             if excluded && self.extras.is_none() && exists && ledger.hash(id) == Content::Unknown {
@@ -238,7 +256,11 @@ impl Listing {
             } else {
                 Candidate::file(id)
             };
-            candidates.push(candidate.ignored(excluded || ignored.contains(&id)));
+            candidates.push(
+                candidate
+                    .ignored(excluded || ignored.contains(&id))
+                    .turned(turned),
+            );
         }
         walk.spill();
         let spec = if hints.lost.is_none()

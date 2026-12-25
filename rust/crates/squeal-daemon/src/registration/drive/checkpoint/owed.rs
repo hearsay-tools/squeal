@@ -141,7 +141,7 @@ impl Tracker {
                 || c.quiet
                 || c.running
                 || e.tentative_inventory()
-                || view.omitted() != Some(0)
+                || view.omitted().is_none()
                 || view.file_details().any(|row| stale(&row)))
         {
             return Ok(());
@@ -171,7 +171,7 @@ impl Tracker {
             let f = row.file;
             let file = TestFileRef::new(f.project, f.path);
             let left = debt.remaining.contains(&file);
-            let requested = left && (forced || !current(&f));
+            let requested = left && (forced || !(f.rests || current(&f)));
             let run = ran.as_mut().and_then(|ran| ran.remove(&file));
             // Each forced file has its run for this request, or still gets it.
             proven &= !forced || left != run.is_some();
@@ -184,6 +184,7 @@ impl Tracker {
                     key: f.key.into(),
                     requested,
                     strict: forced,
+                    unknown: f.rests && !forced,
                     run,
                 },
             );

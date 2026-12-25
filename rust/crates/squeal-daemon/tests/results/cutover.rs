@@ -73,13 +73,14 @@ fn real_typescript_store_is_current_without_rerunning_either_file() {
         squeal_worktree::path_first(&config.node, Some("/usr/bin:/bin".as_ref())).unwrap(),
     );
     // Slow files do not get TS's automatic second run for a new failure.
+    // They start on a busy machine too: the default looks at the load again only after 15 s.
     let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
     fs::write(
         root.join("squeal.config.json"),
         format!(
             r#"{{
         "nodeTest":[{{"name":"app","node":"{node}","include":["**/*.test.mjs"]}}],
-        "slow":{{"include":["fail.test.mjs"]}},"coverage":{{"enabled":false}},
+        "slow":{{"include":["fail.test.mjs"],"maxDeferMs":0}},"coverage":{{"enabled":false}},
         "baseline":{{"onStart":"lookup-then-run-missing"}}
     }}"#
         ),

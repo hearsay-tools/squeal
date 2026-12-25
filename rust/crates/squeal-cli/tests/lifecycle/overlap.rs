@@ -24,7 +24,7 @@ fn active(r: &Repo, owner: &Owner, letter: &str) -> String {
     )
 }
 
-fn root_lock(r: &Repo) -> Connection {
+pub(super) fn root_lock(r: &Repo) -> Connection {
     let db = Connection::open(r.dir.join(format!("locks/{}.sqlite", r.id))).unwrap();
     db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE")
         .unwrap();
@@ -46,11 +46,17 @@ fn stop_meets(r: &Repo, args: &[&str], between: impl FnOnce(Connection)) -> (Out
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    // Who holds the lock, then the stop itself.
-    old.answers(STATS, &active(r, &old, "1"));
-    old.answers(STATS, &active(r, &old, "1"));
-    let (mut stream, tag) = old.asked();
-    assert_eq!(tag, UNREGISTER);
+    // Who holds the lock, again when one read of its holders missed the owner, then the stop
+    // itself.
+    let row = active(r, &old, "1");
+    let mut stream = loop {
+        let (mut stream, tag) = old.asked();
+        if tag == UNREGISTER {
+            break stream;
+        }
+        assert_eq!(tag, STATS);
+        send(&mut stream, &format!(r#"[1,"{}",true,{row}]"#, old.token));
+    };
     old.leaves();
     between(lock);
     let began = Instant::now();
@@ -209,23 +215,19 @@ fn a_busy_successor_is_asked_again_and_never_taken_for_none() {
                     // The silent one is not waited for by its lock.
                     let _lock = healthy.then_some(lock);
                     let end = Instant::now() + Duration::from_secs(30);
-                    let mut busy = 0;
+                    let mut busy = false;
                     while !over.load(Relaxed) && Instant::now() < end {
                         let Ok((stream, _)) = owner.listener.as_ref().unwrap().accept() else {
                             thread::sleep(Duration::from_millis(1));
                             continue;
                         };
                         stream.set_nonblocking(false).unwrap();
-                        let Some((mut stream, _)) = owner.request(stream) else {
-                            continue;
-                        };
-                        let reply = if healthy && busy > 0 {
-                            format!("true,{row}")
+                        // Only a "busy" that was sent counts as the first answer.
+                        if healthy && busy {
+                            owner.serve(stream, |_| Some(format!("true,{row}")));
                         } else {
-                            busy += 1;
-                            "false,0".into()
-                        };
-                        send(&mut stream, &format!(r#"[1,"{}",{reply}]"#, owner.token));
+                            busy |= owner.serve(stream, |_| Some("false,0".into()));
+                        }
                     }
                     owner.leaves();
                 });
@@ -242,4 +244,32 @@ fn a_busy_successor_is_asked_again_and_never_taken_for_none() {
             assert!(err.contains("could not record the stop"), "{err}");
         }
     }
+}
+
+/// 032-596: both starts clear the same stop mark. One waits for the other, and
+/// a stop after them still wins.
+#[test]
+fn two_starts_after_a_stop_get_one_daemon() {
+    let r = Repo::new();
+    r.run(&["start"], 0);
+    for _ in 0..12 {
+        r.run(&["stop"], 0);
+        assert!(r.mark().exists());
+        let starts = [(); 2].map(|()| {
+            let mut start = r.cli();
+            start.arg("start").stdout(Stdio::piped());
+            start.stderr(Stdio::piped()).spawn().unwrap()
+        });
+        let outs = starts.map(|start| start.wait_with_output().unwrap());
+        assert!(outs.iter().all(|out| out.status.success()), "{outs:?}");
+        assert!(!r.mark().exists());
+        let end = Instant::now() + Duration::from_secs(5);
+        let (s, owner) = (r.layout().unwrap(), super::busy_store::owner(&r).unwrap());
+        let stats = socket::call(&s, &owner, &Request::Stats, end)
+            .unwrap()
+            .unwrap();
+        assert_eq!(stats["roots"].as_array().unwrap().len(), 1, "{stats:?}");
+    }
+    r.run(&["stop"], 0);
+    assert!(r.mark().exists() && super::busy_store::owner(&r).is_none());
 }

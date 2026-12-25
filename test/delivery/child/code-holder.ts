@@ -1,34 +1,49 @@
 /*
- * Spec 021 D3 (row 021-09): a daemon that holds the code store's write lock
- * for `holdMs`, for `hold-code-wait.test.ts`. While it holds it, it tries the
- * main store's write lock every 10 ms with a `probeMs` busy timeout and
- * counts the tries that met a holder longer than that.
+ * Spec 021 D3 (row 021-09): a daemon that holds the code store's write lock,
+ * for `hold-code-wait.test.ts`: for `hold` ms, or with `told` until its stdin
+ * ends. While it holds it, it tries the main store's write lock every 10 ms
+ * and measures how long that store stayed taken.
  *
- *   code-holder <code.sqlite> <store.sqlite> <holdMs> <probeMs> [init]
+ *   code-holder <code.sqlite> <store.sqlite> <hold ms | told> [init]
  *
  * With `init` it makes the code store first, a new WAL file at schema 0,
  * and holds the lock as a daemon that initializes it does, an uncommitted
  * table written (review 0.1.434, B5). Prints `held` once the code lock is
- * taken, then `{"free":n,"busy":n}` before it commits, and exits 0.
+ * taken, then `{"free":n,"longestMs":n}` before it commits, and exits 0:
+ * the tries that found the main store free, and the longest time between
+ * two of them, the end counted as one.
  */
 import { DatabaseSync } from "node:sqlite";
 
-const [code, store, hold, probe, mode] = process.argv.slice(2);
-if (code === undefined || store === undefined || hold === undefined || probe === undefined) {
-  throw new Error("usage: code-holder <code.sqlite> <store.sqlite> <holdMs> <probeMs> [init]");
+const [code, store, hold, mode] = process.argv.slice(2);
+if (code === undefined || store === undefined || hold === undefined) {
+  throw new Error("usage: code-holder <code.sqlite> <store.sqlite> <hold ms | told> [init]");
 }
 const held = new DatabaseSync(code);
 if (mode === "init") held.exec("PRAGMA journal_mode = WAL");
 held.exec("BEGIN IMMEDIATE");
 if (mode === "init") held.exec("CREATE TABLE initializing (x)");
 const main = new DatabaseSync(store);
-main.exec(`PRAGMA busy_timeout = ${Number(probe)}`);
+main.exec("PRAGMA busy_timeout = 0");
 console.log("held");
-const counts = { free: 0, busy: 0 };
-const end = Date.now() + Number(hold);
+let ended = false;
+if (hold === "told") {
+  process.stdin.on("end", () => {
+    ended = true;
+  });
+  process.stdin.resume();
+} else {
+  setTimeout(() => {
+    ended = true;
+  }, Number(hold));
+}
+let free = 0;
+let longestMs = 0;
+let last = performance.now();
 const tick = () => {
-  if (Date.now() >= end) {
-    console.log(JSON.stringify(counts));
+  const now = performance.now();
+  if (ended) {
+    console.log(JSON.stringify({ free, longestMs: Math.max(longestMs, now - last) }));
     held.exec("COMMIT");
     held.close();
     main.close();
@@ -37,9 +52,11 @@ const tick = () => {
   try {
     main.exec("BEGIN IMMEDIATE");
     main.exec("ROLLBACK");
-    counts.free++;
+    free++;
+    longestMs = Math.max(longestMs, now - last);
+    last = now;
   } catch {
-    counts.busy++;
+    // taken: the time since the last free try goes on
   }
   setTimeout(tick, 10);
 };

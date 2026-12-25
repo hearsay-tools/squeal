@@ -1,8 +1,8 @@
 //! Independent expectations, not JSON extracted from the frames under test.
 use squeal_json::{JsString, Value, array, object};
 use squeal_wire::{
-    Adapter, Event, Host, HostError, HostRunner, HostStart, HostStarted, HostValues, LineReader,
-    Member, Message, Method, Notice, RUNNER_HOST_PROTOCOL, RootStat, encode_line,
+    Adapter, Event, Host, HostError, HostRunner, HostStart, HostStarted, HostValues, LeftOut,
+    LineReader, Member, Message, Method, Notice, RUNNER_HOST_PROTOCOL, RootStat, encode_line,
 };
 
 const FRAMES: &str = include_str!("../../../../test/contracts/wire/frames.txt");
@@ -57,6 +57,7 @@ fn started() -> HostStarted {
         },
         values: HostValues {
             omitted_test_files: 0,
+            left_out: None,
             widths: Value::Null,
         },
         root_stat: Some(RootStat {
@@ -190,6 +191,10 @@ fn messages() -> Vec<Message> {
         Event::Optimizer(vec!["unit".into()]),
         Event::Values(HostValues {
             omitted_test_files: 2,
+            left_out: Some(LeftOut {
+                excluded: 1,
+                typecheck: 1,
+            }),
             widths: object! {"z" => 1, "a" => 2},
         }),
         Event::FileEnded {
@@ -260,4 +265,33 @@ fn start_reply_keeps_optional_identity_and_does_not_invent_peer_values() {
         object! {"pid" => 42, "platform" => "linux", "arch" => "arm64"},
     );
     assert!(HostStarted::try_from(&Value::Object(raw)).is_err());
+}
+
+/// 032-583. Only a file that a reason explains leaves the listing whole.
+#[test]
+fn omitted_files_are_told_apart_by_reason() {
+    let left = |omitted_test_files, reasons: Option<(i64, i64)>| {
+        HostValues {
+            omitted_test_files,
+            left_out: reasons.map(|(excluded, typecheck)| LeftOut {
+                excluded,
+                typecheck,
+            }),
+            widths: Value::Null,
+        }
+        .left_out()
+    };
+    assert_eq!(left(0, None), Some(0));
+    assert_eq!(left(0, Some((0, 0))), Some(0));
+    assert_eq!(left(3, Some((1, 2))), Some(3));
+    for (omitted, reasons) in [
+        (1, None),
+        (-1, None),
+        (3, Some((1, 1))),
+        (1, Some((1, 1))),
+        (1, Some((2, -1))),
+        (i64::MIN, Some((i64::MAX, 1))),
+    ] {
+        assert_eq!(left(omitted, reasons), None, "{omitted} {reasons:?}");
+    }
 }

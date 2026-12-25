@@ -245,6 +245,7 @@ function run(a, reply, log, id) {
   for (const testFile of config.list ? files : [])
     observed.push({ testFile, paths: [], ...config.list });
   observed.push(...reads(files));
+  Object.assign(proof, guest(proof));
   const record = require("node:zlib")
     .deflateRawSync(
       JSON.stringify({
@@ -283,6 +284,13 @@ function reads(files) {
   return files
     .filter((testFile) => rows[testFile.path])
     .map((testFile) => ({ testFile, paths: [], directories: [], ...rows[testFile.path] }));
+}
+// 032-671: `guest` names paths the proof holds beside those it was asked for:
+// true as they are in the worktree now, false with other contents.
+function guest(proof) {
+  const paths = Object.entries(JSON.parse(steer("guest", "{}")));
+  const held = ([path, same]) => [path, same ? blob(fs.readFileSync(`repo/${path}`)) : "remote"];
+  return Object.fromEntries(paths.filter(([path]) => !proof[path]).map(held));
 }
 function startup(files) {
   const path = steer("startup", "");

@@ -245,11 +245,23 @@ repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
   reseeding. Before reuse, close the receipt gate and fence all three shared
   FIFOs in addition to the owner's retirement. No replay. No cross-store
   atomicity.
+* An accepted vote moves `ctx.deadline` to 2.5 s after its arrival, for its
+  write and for the end of a child. The hook may be gone by then. Until the
+  write answers, the next hook of that consumer gets `Busy`: its preflight asks
+  again, and it can end without a word. A Stop does not wait. No later hook may
+  come to tell what the vote's message left out. So it withdraws the vote of a
+  hook in the middle of a turn (`Bundle::yields`), unless its write has begun,
+  and tells that message again. The vote of a Stop stays: the slow Stop of the
+  same turn would tell the same twice. A refusal of a tool waits: it must write
+  to the same store before it can refuse. Each vote that waits holds one of the
+  eight requests that the socket serves at a time, those of all sessions.
 * A hook's deadline never stops the service (032-545). A lifecycle write still
   queued then is withdrawn: nothing is stored and the next hook registers.
   One that has begun keeps its exclusion until it answers, and a committed
   registration is finished for up to 10 s, so its start message stays owed to
-  the next hook. Meanwhile other lifecycle calls of the clone get `Busy`. A
+  the next hook. Meanwhile other lifecycle calls of the clone get `Busy`:
+  `squeal stop` asks for the same registration again until its deadline, never
+  for a newer one (032-604). A
   drain that misses the deadline leaves its barriers with the book of that
   worktree, which admits no consumer before they are reached. The service
   stops only for a write without an answer for 30 s or a lost reply. The
@@ -337,9 +349,76 @@ Open and Register. The startup intent waits the same way for its Preflight and
 its reservation. This is not a replayed mutation: their `Busy` comes before
 any write (reservation, lifecycle exclusion, or a writer queue that took no
 job), except from a side seed after Main committed, and then the checked prior
-of tag 11 answers `Conflict`. All other calls keep the refusal at once.
+of tag 11 answers `Conflict`. A session's end waits in the same way for the
+start it ends (032-595). All other calls keep the refusal at once.
 
 A session-wide Open also moves the revocation mark of every binding in the
 clone, so a Preflight that another worktree reads at that moment ends in
 `Conflict`. It wrote nothing: `dispatch` reads it once more, and a second
 `Conflict` (other settings, another engine) is the answer.
+
+## A clone that is gone (032-589)
+
+- The rule is stable's (`storeCondemned`, `store-file.ts`): the store file at
+  the path is missing, or is another device and inode. Stable also ends on any
+  error of its look at the root. Here an error other than `NotFound` or
+  `NotADirectory` proves nothing, so an unreadable tree or a failing mount
+  keeps its daemon.
+- The supervisor looks every 3 s, in the step that expires consumers: one
+  `lstat` on a loop that already wakes. It stops at the second look in a row,
+  so 3 to 6 s after the clone went. A rename away and back does not end it, a
+  rename that lasts does, as in stable. The next hook or `start` at the new
+  path starts a daemon on the moved store.
+- A new clone at the same path has the same clone id and socket name. The desk
+  looks at each connection too. When the file is another one it greets as
+  stopping, which every starting client waits out, and the service stops at
+  once. The new daemon has its own lock and store.
+- The leaving daemon finds no valid layout, so it writes nothing at the path.
+  It unlinks its socket while it still listens: the lifetime lock of the new
+  clone is another file and would not keep the two apart.
+
+## A start beside another process that writes (032-592)
+
+- The rule is stable's (task 001-161, `src/core/daemon/open.ts`): a start waits
+  up to 120 s for a store that another process writes to. `squeal hold`, a
+  stable daemon beside this one, a backup and a checkpoint all take that lock.
+  Before this, one look at a locked store ended the daemon, and Squeal was off,
+  silently, until a later hook launched it again.
+- `Writers::open_while` tries again every 20 ms and only on `BUSY` or `LOCKED`.
+  Each attempt opens the store by its path again, so a deleted clone ends the
+  wait. Only the daemon's start waits: `Writers::open` and the writers of a
+  daemon that serves keep their short retries.
+- Meanwhile the socket greets as starting. A hook leaves its intent and returns
+  at its own deadline, `start` says after 30 s that the daemon is still starting.
+- A stop reaches a starting daemon with its own request, `Abandon`. The desk
+  decides it (`Intake::abandon`) under the lock that also decides Ready: it
+  ends the wait, or is refused because the daemon serves by now, perhaps other
+  worktrees too. The condition is the request's and not the client's, whose
+  look is old by the time the request arrives. A daemon that does not know the
+  request hangs up. After any refusal `squeal stop` looks again and stops its
+  own worktree only. `Shutdown` stays unconditional, and only a daemon that
+  serves takes it. `squeal stop` sends `Abandon` only when the
+  start has lasted 1 s, since a normal one takes about 0.1 s and is then stopped
+  as before. It ends the start for every worktree of the clone: no worktree is
+  registered yet. Their next hook launches a daemon again.
+- An intent lives 30 s. After a longer wait the worktree registers at its next
+  hook.
+
+## A session that starts beside another process that writes (032-595)
+
+- Here the daemon serves already, for another worktree. The writer gives up on a
+  locked store after 63 ms. A SessionStart's Open then failed, its hook never
+  sent Register, and the worktree stayed without an engine until its next hook.
+- `Owner::persist` submits a start's own writes again until the caller's
+  deadline. Only a job that came back with `WouldBlock` is repeated: it never
+  began. The other lifecycle writes keep one submission.
+- When that Open ends, stored or not, with less than `TO_REGISTER` left, the
+  daemon registers the worktree itself (`start_unattended`), as from a
+  startup intent: only if absent, and only if no stop holds it. This writes no
+  session, so a session that ended or was replaced cannot come back. The next
+  hook registers its own session. The hook does not wait for it: it ends at its
+  own deadline as before.
+- An Open refused earlier than that failed for another reason, such as a legacy
+  daemon that still beats, and nothing is registered for it.
+- The retry holds the worktree's lifecycle reservation for as long as the hook
+  lives. An end that comes meanwhile waits (above) and wins.

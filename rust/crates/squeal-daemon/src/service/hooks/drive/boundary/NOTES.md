@@ -29,6 +29,12 @@ fallback to history here. Registration text itself is always historical.
   that never offered a report (`Authority::offered`), a complete record and an
   age under 5 minutes. A prompt still resets first. After an offer the text may
   have been seen, so open again as above.
+- A start that has less than twice the time its own registration took tells
+  that record, as history, and does not read a second time (032-604). A hook
+  that ends inside that read tells nothing.
+- Known limit: the code store's write follows the registration. On a disk that
+  is saturated it alone can take 0.6 s; the start is then silent and the next
+  hook tells the record.
 
 ## A read whose evidence moved (032-521)
 
@@ -52,6 +58,11 @@ publication, presence, projection and both comparisons, none of them weaker.
   read refuses at once, and a second read never tells what is only recorded.
   An offer that finds a publication leaves its news for the next batch.
 
+- A message about test files needs the proof of those files only (032-584, see
+  [hook_read](../../../../hook_read/NOTES.md)). Runs that end one after another
+  then cost no second read, which a large store has no time for. A hook with
+  nothing to tell does not read again either: it ends silent and marks nothing.
+
 - Fast Stop too since 032-556, first and registered: the rule is
   `drive/reread.rs`.
 
@@ -72,6 +83,13 @@ The engine goes on publishing beside it, so its answer does not compare the
 evidence again. The marks hold the state that was shown, so a later change is
 still news. A silent settlement that finds a publication marks nothing and
 stays silent, also beside an engine that answered (032-551). The 110, 122 and 127 bounds and filesystem races still apply.
+- `drive/trace.rs` writes one line to the daemon's log
+  (`logs/daemon-<worktree>.log`) when such a hook was refused or held news back:
+  its time, its reads, how long it asked the engine and whether that answered,
+  the file and the reason. No line for a hook that had nothing to tell or told
+  all of it. The agent never sees it. A thread of its own writes the line
+  (`Scratch::log_later`), so no answer waits for the disk. With 64 lines
+  waiting, further ones are dropped (032-577).
 
 `tests/service/boundary*` uses disposable writers and `Service::event`.
 Run `--lib service::faults::hooks_test::driver::boundary -- --include-ignored

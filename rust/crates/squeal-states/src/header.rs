@@ -17,6 +17,7 @@ use crate::lanes::{
     slow_tier,
 };
 use crate::model::{KeyRow, Kind, Origin, Phase, TestFileRef, Validity, by_phase, validity_counts};
+use crate::queue::QUEUE_UNKNOWN;
 use crate::reads::{
     checkpoint_by_id, last_at_other_head, last_completed, last_completed_full, meta_json, meta_key,
 };
@@ -76,6 +77,7 @@ pub fn read_header(
     let policy = inputs.worktree.and_then(|w| (inputs.policy)(&w.root));
     let policy = policy.as_deref();
     let on_request = on_request_files(s, wt, keys, policy, &reads)?;
+    let queue_known = inputs.queue.known(revision);
     let part = HeaderPart::of(states, keys, policy, held, &on_request, collation);
     let optimizer_off = s
         .meta(&meta_key("optimizer-off.", wt))?
@@ -138,11 +140,15 @@ pub fn read_header(
     {
         let in_lane = |f: &TestFileRef| policy.is_slow(f);
         let activity = live_activity(&reads, keys, &in_lane, "slow", inputs.probes)?;
-        o.insert("slowTier", slow_tier(lane, activity, view));
+        let mut tier = slow_tier(lane, activity, view);
+        if !queue_known && lane.not_run > 0 {
+            tier.insert(QUEUE_UNKNOWN, true);
+        }
+        o.insert("slowTier", Value::Object(tier));
     }
     if let (Some(policy), Some(groups)) = (policy, &part.groups) {
         let line = commit_line(s, wt)?;
-        let tiers = group_tiers(&reads, keys, policy, &groups.lanes, inputs)?;
+        let tiers = group_tiers(&reads, keys, policy, &groups.lanes, inputs, queue_known)?;
         o.insert("groupTiers", tiers);
         o.insert("lanePending", groups.lane_pending.clone());
         if !groups.tests_at_edit {
@@ -299,6 +305,7 @@ pub struct GroupLane {
     pub name: String,
     pub at: String,
     pub head: Object,
+    pub not_run: i64,
     pub stop_wait_ms: Option<f64>,
 }
 
@@ -565,6 +572,7 @@ fn group_lane_counts(
                 name: group.name.clone(),
                 at: group.at.clone(),
                 head,
+                not_run: counts.not_run,
                 stop_wait_ms: group.stop_requires.then_some(wait),
             }
         })
@@ -572,7 +580,7 @@ fn group_lane_counts(
 }
 
 /// `testsAtEdit`: a tests group runs at `edit` and owns a listed file, or is configured.
-fn tests_at_edit(policy: &dyn PolicyView, listed: &[KeyRow]) -> bool {
+pub fn tests_at_edit(policy: &dyn PolicyView, listed: &[KeyRow]) -> bool {
     let owns = |name: &str| {
         listed
             .iter()
@@ -597,6 +605,7 @@ fn group_tiers(
     policy: &dyn PolicyView,
     lanes: &[GroupLane],
     inputs: &Inputs<'_>,
+    queue_known: bool,
 ) -> Result<Value, StoreError> {
     let any_held = lanes
         .iter()
@@ -641,6 +650,9 @@ fn group_tiers(
                 "pendingOutside",
                 Value::Array(outside.into_iter().map(Value::from).collect()),
             );
+        }
+        if !queue_known && lane.not_run > 0 {
+            o.insert(QUEUE_UNKNOWN, true);
         }
         out.push(Value::Object(o));
     }

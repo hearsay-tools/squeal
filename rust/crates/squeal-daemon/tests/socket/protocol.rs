@@ -303,6 +303,35 @@ fn a_delayed_shutdown_cannot_stop_a_successor() {
     next.close().unwrap();
 }
 
+/// 032-592: two clients act on one greeting. Only the end of a start may
+/// come late, and it never ends a daemon that serves by then.
+#[test]
+fn the_end_of_a_start_is_refused_once_the_owner_serves() {
+    let (_tmp, scratch, lock) = fixture();
+    let count = Arc::new(Count(AtomicUsize::new(0)));
+    let start = || Server::bind(&scratch, &lock, count.clone()).unwrap();
+    let ask = |owner: &Pong, op| call(&scratch, owner, &op, soon()).unwrap();
+    let life = || ping(&scratch, soon()).unwrap().lifecycle;
+
+    let server = start();
+    let starting = ping(&scratch, soon()).unwrap();
+    assert_eq!(starting.lifecycle, Lifecycle::Starting);
+    assert_eq!(ask(&starting, Request::Shutdown), Err(Refusal::Unavailable));
+    assert_eq!(life(), Lifecycle::Starting);
+    server.ready();
+    assert_eq!(ask(&starting, Request::Abandon), Err(Refusal::Conflict));
+    assert_eq!(life(), Lifecycle::Ready);
+    server.close().unwrap();
+
+    let server = start();
+    let starting = ping(&scratch, soon()).unwrap();
+    assert!(ask(&starting, Request::Abandon).is_ok());
+    server.ready();
+    assert_eq!(life(), Lifecycle::Stopping);
+    assert_eq!(count.0.load(SeqCst), 0);
+    server.close().unwrap();
+}
+
 #[test]
 fn wrong_mode_after_interrupted_bind_is_not_stale_authority() {
     let (tmp, scratch, lock) = fixture();

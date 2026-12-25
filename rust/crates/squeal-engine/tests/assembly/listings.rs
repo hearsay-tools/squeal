@@ -190,23 +190,24 @@ fn a_change_in_an_unnamed_directory_while_idle_is_not_current() {
 }
 
 /// Node lists through a link to a directory, the engine does not. The result
-/// is refused, and the file is given up instead of running without end.
+/// is refused, and the file rests instead of running without end.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn a_tree_with_a_link_to_a_directory_is_given_up_after_three_runs() {
+fn a_tree_with_a_link_to_a_directory_rests_after_three_runs() {
     let t = Scratch::new("linked");
     let mut e = local(&t, true);
     let link = t.0.join("repo/data/link");
     std::os::unix::fs::symlink("sub", &link).unwrap();
-    // The first run teaches the key its listings. The scheduler counts from
-    // the key it then has.
+    // The first run teaches the key its listings. It counts too.
     assert_eq!(result(&mut e, 0).files[0].decision, Decision::Stale);
-    assert_eq!(decisions(&mut e), [Decision::Unstable; 3]);
-    given_up(&mut e);
+    for _ in 0..2 {
+        assert_eq!(result(&mut e, 0).files[0].decision, Decision::Unstable);
+    }
+    rests(&mut e);
     // Neither an unrelated edit nor another scan starts it again.
     t.write("other.txt", "x");
     e.reconcile();
-    given_up(&mut e);
+    rests(&mut e);
     // The edit that makes the tree whole again does.
     fs::remove_file(link).unwrap();
     e.reconcile();
@@ -214,7 +215,7 @@ fn a_tree_with_a_link_to_a_directory_is_given_up_after_three_runs() {
     e.shutdown().unwrap();
 }
 
-fn given_up(e: &mut WorktreeEngine) {
+fn rests(e: &mut WorktreeEngine) {
     let end = Instant::now() + Duration::from_secs(1);
     while Instant::now() < end {
         assert!(pump(e, 0).is_none(), "ran again");

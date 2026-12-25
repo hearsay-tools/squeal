@@ -6,6 +6,8 @@ use squeal_scheduler::{Lane, Origin, Priority, Work};
 #[derive(Default)]
 pub(super) struct Inventory {
     pub index: Option<Index>,
+    /// Only an edit's own tests, ahead of the rest (`first.rs`).
+    pub partial: bool,
     pub cuts: HashMap<usize, edit::Cut>,
     pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,
     pub install_roots: Vec<(String, Option<PathId>)>,
@@ -34,6 +36,7 @@ impl Inventory {
     ) -> io::Result<Self> {
         let mut next = Self {
             index: Some(index),
+            partial: false,
             cuts: HashMap::new(),
             admissions: scan.admissions.clone(),
             install_roots: vec![],
@@ -213,8 +216,12 @@ impl WorktreeEngine {
         }
         // The first complete inventory is also a replacement for the restart seed.
         // A failed runner's files keep their history until it lists again.
-        let back = self.close_gaps();
-        let held = self.withheld();
+        // A first part says nothing of any other file.
+        let (back, held) = if next.partial {
+            (HashSet::new(), Withheld::all())
+        } else {
+            (self.close_gaps(), self.withheld())
+        };
         let mut kept = Vec::new();
         for (project, path) in std::mem::take(&mut self.seeded) {
             let file = TestFileRef::new(
@@ -240,9 +247,11 @@ impl WorktreeEngine {
             }
         }
         self.seeded = kept;
-        let baseline =
-            self.inventory.index.is_none() || std::mem::take(&mut self.remote.lookup.baseline);
+        let baseline = self.inventory.index.is_none()
+            || self.inventory.partial
+            || std::mem::take(&mut self.remote.lookup.baseline);
         let warm = self.config.facts.baseline_on_start() == "lookup-then-run-missing";
+        let late = baseline && self.earlier.catches_up(next.index.as_ref().unwrap());
         let mut edits = Vec::new();
         for (id, file) in next.files(&self.ledger) {
             // Nothing of a runner's first listing is news, also when it failed at start.
@@ -263,7 +272,11 @@ impl WorktreeEngine {
                 .as_ref()
                 .and_then(|i| i.get(&self.ledger, &file))
                 .is_none_or(|before| before.key != key.key);
-            let work = self.work(&next, id, &file);
+            // The first part has queued it, or had it run or rest, at this key.
+            let decided = self.inventory.partial
+                && !moved
+                && (self.scheduler.state(id)).is_some_and(|(w, _)| w.key == key.key);
+            let mut work = self.work(&next, id, &file);
             if self.hit(&next, id, &file, key) {
                 self.scheduler.cached(work);
                 continue;
@@ -271,7 +284,11 @@ impl WorktreeEngine {
             // Handed over by a predecessor: a proven miss runs once (011 C4, 011-33).
             let owed = self.owed_miss(&next, id, &file, key);
             if !self.tentative_inventory()
-                && (baseline || moved || changed_selection || owed || self.reschedule.contains(&id))
+                && ((baseline && !decided)
+                    || moved
+                    || changed_selection
+                    || owed
+                    || self.reschedule.contains(&id))
             {
                 // The scheduler otherwise coalesces a miss at a settled key.
                 if changed_selection
@@ -279,8 +296,17 @@ impl WorktreeEngine {
                 {
                     self.scheduler.forget(id);
                 }
-                let edited = key.inputs.iter().any(|p| self.changed.contains(p));
-                if baseline && !warm && !edited && !owed {
+                let mut edits_of = key.inputs.iter().filter(|p| self.changed.contains(p));
+                let edited = edits_of.clone().next().is_some();
+                let index = next.index.as_ref().unwrap();
+                let is_code = |&p: &PathId| {
+                    !self.first.told(&p) && self.keying.is_code(&self.ledger, &file, index, p)
+                };
+                work.edited = edits_of.any(is_code);
+                // The first part queued it for an edit that is told by now, and
+                // its own run moved the key. The entry must not keep the old one.
+                let follows = self.inventory.partial && moved && self.scheduler.state(id).is_some();
+                if baseline && !warm && !edited && !owed && !follows {
                     continue;
                 }
                 if owed {
@@ -290,8 +316,10 @@ impl WorktreeEngine {
                     edits.push((file, work));
                     continue;
                 }
-                let origin = if baseline && !edited {
+                let origin = if baseline && !edited && !follows {
                     Origin::Backlog
+                } else if baseline && edited {
+                    self.first_edit_of(&key.inputs, late, &mut work)
                 } else {
                     Origin::Edit
                 };
@@ -303,12 +331,20 @@ impl WorktreeEngine {
             self.settle_owed(&next);
             // A tentative list cannot schedule a miss. Keep the numbered
             // changes for the first real baseline, even across repeated lists.
-            self.changed.clear();
+            if next.partial {
+                self.hold_first(&next);
+            } else {
+                self.first.listed();
+                self.changed.clear();
+                self.earlier.clear();
+            }
         }
         self.planner_wake = None;
+        if !next.partial {
+            self.reschedule.clear();
+            self.affected.clear();
+        }
         self.inventory = next;
-        self.reschedule.clear();
-        self.affected.clear();
         Ok(())
     }
 }

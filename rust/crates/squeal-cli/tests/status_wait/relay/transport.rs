@@ -1,6 +1,6 @@
 //! The CLI waits for a greeting. A ping then closes without a request.
-use super::{Log, Pass, Rule};
-use squeal_json::{Value, parse};
+use super::{Asked, Call, Instead, Log, Pass, Rule, STATUS, Told};
+use squeal_json::{Value, object, parse};
 use std::{
     io::{self, Read, Write},
     net::Shutdown,
@@ -55,6 +55,65 @@ fn upstream(stream: &mut UnixStream) -> io::Result<Vec<u8>> {
     read_frame(stream)?.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
 }
 
+/// Pass an answer that tells the queue to `told`; any other stays as it is.
+fn told_queue(reply: Vec<u8>, told: &Told) -> Vec<u8> {
+    let Ok(Value::Array(mut fields)) = parse(&String::from_utf8_lossy(&reply[4..])) else {
+        return reply;
+    };
+    match fields.get_mut(3) {
+        Some(Value::Object(cut)) if cut.get("queue").is_some() => told(cut),
+        _ => return reply,
+    }
+    framed(&Value::Array(fields).to_string())
+}
+
+fn instead(index: usize, log: &Log, asked: &Asked) -> Option<Instead> {
+    let calls = log.calls.lock().unwrap();
+    let one = calls[index].sooner()?;
+    let before = calls[..index].iter().filter_map(Call::sooner);
+    let before = before.filter(|other| one.alike(*other)).count();
+    drop(calls);
+    asked(one, before)
+}
+
+/// The daemon gets a status read in the question's place: its first two
+/// parameters are the same, and it does nothing.
+fn only_status(frame: &[u8]) -> io::Result<Vec<u8>> {
+    let invalid = || io::Error::other("not a request of a worktree");
+    let Value::Array(mut fields) =
+        parse(&String::from_utf8_lossy(&frame[5..])).map_err(|_| invalid())?
+    else {
+        return Err(invalid());
+    };
+    let Some(Value::Array(params)) = fields.last_mut() else {
+        return Err(invalid());
+    };
+    params.truncate(2);
+    let body = Value::Array(fields).to_string();
+    let mut out = ((body.len() + 1) as u32).to_be_bytes().to_vec();
+    out.push(STATUS);
+    out.extend_from_slice(body.as_bytes());
+    Ok(out)
+}
+
+fn answered(reply: &[u8], answer: Instead) -> io::Result<Vec<u8>> {
+    let Ok(Value::Array(mut fields)) = parse(&String::from_utf8_lossy(&reply[4..])) else {
+        return Err(io::Error::other("not a reply"));
+    };
+    fields.truncate(2);
+    fields.extend(match answer {
+        Instead::Take => [Value::Bool(true), object! {}],
+        Instead::Refuse(why) => [Value::Bool(false), Value::Int(why as i64)],
+    });
+    Ok(framed(&Value::Array(fields).to_string()))
+}
+
+fn framed(text: &str) -> Vec<u8> {
+    let mut out = (text.len() as u32).to_be_bytes().to_vec();
+    out.extend_from_slice(text.as_bytes());
+    out
+}
+
 fn moved(reply: &[u8]) -> io::Result<Vec<u8>> {
     let invalid = || io::Error::other("not a successful checkpoint with pending");
     let Value::Array(mut fields) =
@@ -70,17 +129,14 @@ fn moved(reply: &[u8]) -> io::Result<Vec<u8>> {
         .and_then(Value::as_bool)
         .ok_or_else(invalid)?;
     cut.insert("pending", !pending);
-    let text = Value::Array(fields).to_string();
-    let mut out = (text.len() as u32).to_be_bytes().to_vec();
-    out.extend_from_slice(text.as_bytes());
-    Ok(out)
+    Ok(framed(&Value::Array(fields).to_string()))
 }
 
 pub(super) fn relay(
     mut client: UnixStream,
     real: &Path,
     started: Instant,
-    rule: &Rule,
+    (rule, told, asked): (&Rule, &Told, &Asked),
     log: &Log,
     pass: &Pass,
 ) -> io::Result<()> {
@@ -91,17 +147,22 @@ pub(super) fn relay(
     let mut up = log.record("connect", UnixStream::connect(real))?;
     let mut up_read = log.record("clone upstream", up.try_clone())?;
     let mut client_write = log.record("clone client", client.try_clone())?;
-    let (mark, marked) = std::sync::mpsc::channel::<(usize, bool)>();
+    let (mark, marked) = std::sync::mpsc::channel::<(usize, bool, Option<Instead>)>();
     thread::scope(|scope| {
         scope.spawn(move || {
-            let _ = respond(&mut up_read, &mut client_write, log, marked, started);
+            let _ = respond(&mut up_read, &mut client_write, log, marked, started, told);
             let _ = client_write.shutdown(Shutdown::Write);
         });
         if let Ok(Some(frame)) = log.record("request", request(&mut client)) {
-            let seen = log.request(&frame, started, rule, pass);
-            if log.record("forward request", up.write_all(&frame)).is_ok() {
-                log.calls.lock().unwrap()[seen.0].forwarded = true;
-                let _ = mark.send(seen);
+            let (index, flip) = log.request(&frame, started, rule, pass);
+            let answer = instead(index, log, asked);
+            let sent = match answer {
+                Some(_) => only_status(&frame).and_then(|f| up.write_all(&f)),
+                None => up.write_all(&frame),
+            };
+            if log.record("forward request", sent).is_ok() {
+                log.calls.lock().unwrap()[index].forwarded = true;
+                let _ = mark.send((index, flip, answer));
             }
         }
         drop(mark);
@@ -120,15 +181,16 @@ fn respond(
     up_read: &mut UnixStream,
     client_write: &mut UnixStream,
     log: &Log,
-    marked: std::sync::mpsc::Receiver<(usize, bool)>,
+    marked: std::sync::mpsc::Receiver<(usize, bool, Option<Instead>)>,
     started: Instant,
+    told: &Told,
 ) -> io::Result<()> {
     let hello = log.record("greeting", upstream(up_read))?;
     match client_write.write_all(&hello) {
         Err(e) if left(&e) => return Ok(()),
         written => log.record("write greeting", written)?,
     }
-    let Ok((index, flip)) = marked.recv() else {
+    let Ok((index, flip, answer)) = marked.recv() else {
         return Ok(());
     };
     let Some(reply) = log.record("reply", read_frame(up_read))? else {
@@ -136,6 +198,10 @@ fn respond(
             return Ok(());
         }
         return log.record("early reply EOF", Err(io::ErrorKind::UnexpectedEof.into()));
+    };
+    let reply = match answer {
+        Some(answer) => log.record("answer", answered(&reply, answer))?,
+        None => told_queue(reply, told),
     };
     let reply = if flip {
         log.record("move proof", moved(&reply))?

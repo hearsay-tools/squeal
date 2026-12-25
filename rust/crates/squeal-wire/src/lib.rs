@@ -14,7 +14,7 @@ pub mod tree;
 
 pub use frame::{LineReader, MARKER, MAX_DEPTH, encode_line};
 pub use message::{Event, HostError, Message, Notice};
-pub use start::{Adapter, Host, HostStart, HostStarted, HostValues, RootStat};
+pub use start::{Adapter, Host, HostStart, HostStarted, HostValues, LeftOut, RootStat};
 pub use tags::{HostRunner, Member, Method};
 
 use squeal_json::{JsString, ParseError, Value};

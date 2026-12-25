@@ -186,6 +186,8 @@ pub(super) fn tally(
         if ask
             && moment == Some("commit")
             && (e.commit_asked(&file, row.key)
+                // One run per new HEAD: only a report's first count asks (032-585).
+                || row.rests
                 || side.every
                 || closure().any(|p| side.changed.contains(p)))
         {

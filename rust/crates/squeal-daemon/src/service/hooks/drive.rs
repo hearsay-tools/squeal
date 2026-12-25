@@ -8,6 +8,7 @@ mod idle;
 mod reread;
 mod slow;
 mod step;
+mod trace;
 
 use super::{Book, Live, Result, now, refusal};
 use crate::{hook_read, receipts, settlement, socket::Refusal};
@@ -21,6 +22,13 @@ use std::io;
 use std::time::{Duration, Instant};
 pub(crate) use step::Parked;
 pub(in crate::service) use step::*;
+#[cfg(test)]
+pub(in crate::service) use trace::LINES;
+
+/// How long a vote may wait for the store, also after its hook has ended. It
+/// waited up to 1.3 s beside a long write. Each one that waits holds one of the
+/// clone's eight request slots (032-569).
+const VOTE_STORED: Duration = Duration::from_millis(2500);
 
 fn pin<'a>(ctx: &'a Live<'_>) -> Result<&'a receipts::Pin> {
     Ok(&ctx.pins.as_ref().ok_or(Refusal::Conflict)?.1)
@@ -48,6 +56,8 @@ pub(in crate::service) fn drive(ctx: &mut Live<'_>, hook: &Hook) -> Result<Reply
             };
             checked(&reply)?;
             ctx.recheck()?;
+            // The message is out. Without its vote it would be told again.
+            ctx.deadline = ctx.deadline.max(Instant::now() + VOTE_STORED);
             let result = ctx
                 .book
                 .verdict(pin(ctx)?, report, *accepted, now()?, ctx.deadline)?;

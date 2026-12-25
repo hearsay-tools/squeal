@@ -75,3 +75,17 @@ fn snapshots_and_unrelated_paths_leave_the_remote_dormant() {
     r.status(&["--wait=300"], 0);
     assert!(!log.exists());
 }
+
+/// Nothing runs by itself beside a dormant remote, so its known queue ends the wait.
+#[test]
+fn a_pathless_wait_beside_a_dormant_remote_is_quiet() {
+    let r = dormant(Repo::new(), "local");
+    r.status(&["--wait=15000", "x.test.mjs"], 0);
+    r.stop();
+    let r = dormant(r, "local");
+    let v = r.status(&["--wait=20000"], 0);
+    assert_eq!(v["remoteState"], "dormant", "{v}");
+    assert_eq!(v["testFileCounts"]["current"], Value::Int(1), "{v}");
+    assert_eq!(v["wait"]["outcome"], "quiet", "{v}");
+    assert!(v["queueUnknown"].is_null(), "{v}");
+}

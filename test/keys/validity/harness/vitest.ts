@@ -137,6 +137,14 @@ async function openedReads(adapter: VitestAdapter, input: VitestInput): Promise<
   return environments;
 }
 
+/** Row 032-583: the test files the adapter lists and the reasons for the others, which only the host sends. */
+async function listingOf(adapter: VitestAdapter, input: VitestInput) {
+  if (input.listing !== true) return { outputs: {}, wording: {} };
+  const listed = await adapter.testFiles();
+  const leftOut = (adapter as Partial<VitestAdapter>).leftOutFiles?.();
+  return { outputs: { listed, omitted: adapter.omittedTestFiles() }, wording: { leftOut } };
+}
+
 /** The case's keys: the environments and the closures it read, when it read any. */
 function keysOf(environments: unknown, closures: unknown): { readonly keys?: object } {
   const keys = {
@@ -254,6 +262,13 @@ function installVitest(root: string, name: string | undefined): void {
   symlinkSync(dirname(manifest), join(root, "node_modules/vitest"), "dir");
 }
 
+/** Row 032-603: writes `packages` beside the worktree, as the install its `node_modules` links to. */
+function linkInstall(root: string, scratch: string, packages: VitestInput["linkedInstall"]): void {
+  if (packages === undefined) return;
+  const install = writeTree(join(scratch, "elsewhere/node_modules"), packages);
+  symlinkSync(install, join(root, "node_modules"), "dir");
+}
+
 /** Row 032-580: what each path the case names affects, direct and not, as an output. */
 async function affectedOf(
   adapter: Omit<RunnerAdapter, "traits">,
@@ -280,6 +295,7 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
   );
   const root = writeTree(join(scratch, "worktree"), files);
   installVitest(root, input.install);
+  linkInstall(root, scratch, input.linkedInstall);
   const exclude = input.exclude ?? [];
   const heard = new Set<string>();
   const hook = fileStartedOf(input);
@@ -306,9 +322,11 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
   let environments: unknown;
   let closures: unknown[] | undefined;
   let affected: { readonly affected?: unknown };
+  let listing: Awaited<ReturnType<typeof listingOf>>;
   try {
     await withTmpDir(tmp, () => adapter.open());
     environments = await openedReads(adapter, input);
+    listing = await listingOf(adapter, input);
     closures = await caseClosures(adapter, root, input);
     affected = await affectedOf(adapter, input.affected);
     for (const [at, run] of input.runs.entries()) {
@@ -353,10 +371,11 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
   }
   return {
     ...keysOf(environments, closures),
-    outputs: { runs: reports.map(storedOf), ...affected },
+    outputs: { ...listing.outputs, runs: reports.map(storedOf), ...affected },
     wording: {
       failures: reports.map((r) => r.failure),
       rechecks,
+      ...listing.wording,
       ...hook.wording,
       ...teardown.wording,
     },

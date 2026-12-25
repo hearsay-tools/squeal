@@ -36,7 +36,7 @@ pub struct Evidence {
     pub files: Vec<File>,
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 struct Ledger {
     running: bool,
     stamp: [u8; 32],
@@ -102,6 +102,49 @@ impl Evidence {
             self.ledger = Some(Ledger { running, stamp });
         }
         Ok(())
+    }
+
+    /// The whole publication, as a later look at the disk found it.
+    fn same(&self, mut after: Self, allow_edit_launch: bool) -> bool {
+        if self.ledger.is_none() {
+            after.ledger = after.ledger.filter(|l| l.running);
+        } else if allow_edit_launch
+            && self.ledger.as_ref().is_some_and(|l| !l.running)
+            && after.ledger.as_ref().is_some_and(|l| l.running)
+        {
+            // Queued and running both project pending for test news. Accept
+            // only the launch of one Edit flight. Keep the nonce, witnesses,
+            // keys and all other fields in the ordinary equality comparison.
+            let mut launch = None;
+            for (a, b) in self.files.iter().zip(&mut after.files) {
+                if let Some(Phase::Running(id)) = b.phase {
+                    if launch.replace(id).is_some_and(|other| other != id)
+                        || a.phase != Some(Phase::Queued)
+                        || b.tier != Some(Kind::Edit)
+                        || !a.keyed
+                        || a.current
+                    {
+                        return false;
+                    }
+                    b.phase = Some(Phase::Queued);
+                    b.tier = None;
+                }
+            }
+            if launch.is_some()
+                && let Some(l) = &mut after.ledger
+            {
+                l.running = false;
+            }
+        }
+        after == *self
+    }
+    /// For a look that did not pin an idle ledger. A store read after it must
+    /// compare the ledger's stamp.
+    pub(crate) fn holds(&self, mut after: Self, allow_edit_launch: bool) -> bool {
+        if after.ledger.is_none() {
+            after.ledger = self.ledger.filter(|l| !l.running);
+        }
+        self.same(after, allow_edit_launch)
     }
 
     /// Settled by this engine. For hook decisions only, not a wire field.
@@ -230,44 +273,26 @@ impl Handle {
         deadline: Instant,
         allow_edit_launch: bool,
     ) -> io::Result<bool> {
+        let pin_idle = before.ledger.as_ref().is_some_and(|l| !l.running);
+        let after = self.look(before, pin_idle, deadline)?;
+        Ok(after.is_some_and(|after| before.same(after, allow_edit_launch)))
+    }
+    /// The same comparison with the disk, for a caller that judges what moved.
+    pub(crate) fn look(
+        &self,
+        before: &Evidence,
+        pin_idle: bool,
+        deadline: Instant,
+    ) -> io::Result<Option<Evidence>> {
         if !before.fresh || before.registration != self.incarnation() {
-            return Ok(false);
+            return Ok(None);
         }
         #[cfg(test)]
         if let Some(run) = super::BEFORE_CONFIRM.take() {
             run();
         }
-        let pin_idle = before.ledger.as_ref().is_some_and(|l| !l.running);
-        let mut after = self.read_evidence(Command::Confirm { pin_idle }, deadline)?;
-        if before.ledger.is_none() {
-            after.ledger = after.ledger.filter(|l| l.running);
-        } else if allow_edit_launch && pin_idle && after.ledger.as_ref().is_some_and(|l| l.running)
-        {
-            // Queued and running both project pending for test news. Accept
-            // only the launch of one Edit flight. Keep the nonce, witnesses,
-            // keys and all other fields in the ordinary equality comparison.
-            let mut launch = None;
-            for (a, b) in before.files.iter().zip(&mut after.files) {
-                if let Some(Phase::Running(id)) = b.phase {
-                    if launch.replace(id).is_some_and(|other| other != id)
-                        || a.phase != Some(Phase::Queued)
-                        || b.tier != Some(Kind::Edit)
-                        || !a.keyed
-                        || a.current
-                    {
-                        return Ok(false);
-                    }
-                    b.phase = Some(Phase::Queued);
-                    b.tier = None;
-                }
-            }
-            if launch.is_some()
-                && let Some(l) = &mut after.ledger
-            {
-                l.running = false;
-            }
-        }
-        Ok(after == *before)
+        self.read_evidence(Command::Confirm { pin_idle }, deadline)
+            .map(Some)
     }
     /// Use the original handle and deadline. Also recheck the outer service/consumer pins.
     pub fn recheck(&self, before: &Evidence, deadline: Instant) -> io::Result<bool> {
@@ -302,7 +327,7 @@ pub(super) fn capture(view: &StatusView<'_>, refresh: bool) -> io::Result<Eviden
     let mut budget = budget::Budget::new(c.files, c.hosts, view.incarnation())?;
     let omitted = view.omitted();
     let refining = view.refining();
-    let fresh = refresh && c.ready && !c.quiet && !refining && omitted == Some(0);
+    let fresh = refresh && c.ready && !c.quiet && !refining && omitted.is_some();
     // No owned strings until the entire selection fits. No diagnostic copies.
     let mut rows = Vec::with_capacity(c.files);
     for row in view.file_details() {

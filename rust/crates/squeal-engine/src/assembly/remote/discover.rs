@@ -87,6 +87,8 @@ pub(in crate::assembly) struct Discovered {
     closures: Vec<Closure>,
     /// None leaves the edit uncut, as in TypeScript.
     reached: Option<Affected>,
+    /// Only the tests that an edit names were walked.
+    left_out: bool,
 }
 /// Ask a lane which test files these paths reach.
 fn affected(r: &Runner, paths: &[String]) -> io::Result<Affected> {
@@ -110,6 +112,7 @@ impl Discovery {
         h: &host::Routed,
         changes: &[InvalidatedPath],
         known: Option<scan::Part>,
+        pick: Option<first::Pick>,
         remote: &Remote,
         budget: Duration,
     ) -> Result<Self, ClientError> {
@@ -193,7 +196,11 @@ impl Discovery {
             let list = r
                 .plan(Method::TestFiles, vec![])
                 .map_err(io::Error::other)?;
-            let files = runner::files(&list).map_err(io::Error::other)?;
+            let mut files = runner::files(&list).map_err(io::Error::other)?;
+            let pick = pick.as_ref().filter(|p| p.leaves_out(files.len()));
+            if let Some(pick) = pick {
+                files = pick.of(&files);
+            }
             advance(Some(Method::Environment))?;
             let (environments, native) = match &python {
                 Some(py) => py.environments(r)?,
@@ -290,7 +297,7 @@ impl Discovery {
                     .fold(Ok(()), io::Result::and)
             })?;
             // The lane has just read every file, so this costs one round trip.
-            if reached.is_none() && !paths.is_empty() {
+            if reached.is_none() && !paths.is_empty() && pick.is_none() {
                 advance(Some(Method::Affected))?;
                 reached = affected(r, &paths).ok();
             }
@@ -302,6 +309,7 @@ impl Discovery {
                 native,
                 peer,
                 reached,
+                left_out: pick.is_some(),
             })
         })?;
         Ok(Self {
@@ -414,6 +422,7 @@ impl Discovered {
             return Err(invalid());
         }
         scan.closures.extend(self.closures);
+        scan.left_out |= self.left_out;
         if let Some(reached) = self.reached {
             scan.affected.insert(part, reached);
         }

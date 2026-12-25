@@ -7,7 +7,12 @@ only within the requested wait. Missing and stopped daemons do not.
 A test-relevant named wait checks for dormancy and sends tag 15 `Wake`
 before `Refresh`, using the same registration and deadline. It also checks
 the first snapshot for a remote summary still being published at startup.
-Only that startup probe can shorten a named wait's refresh. An awake remote
+Only that startup probe can shorten a named wait's refresh, to 750 ms. It
+runs in every worktree without a remote too: no summary is no answer.
+Once the refresh has answered, the rest of that pass has the whole wait
+again. A refresh that has not is asked again at once, outside pacing: a local
+JS listing under way is joined, not begun again. Before 032-632 both slept
+a period first and moved the readers up a second late. An awake remote
 gets the remaining wait budget (within the socket limit): another refresh
 can otherwise restart discovery. A compact refresh on a live routed JS
 inventory waits for publication and confirms inputs against disk rather than
@@ -53,6 +58,29 @@ kept: `named` for a snapshot, `wait` for a wait.
   the wait read. The daemon moves only fast work still queued at that
   revision and key: it never enqueues, records a request or retry, or opens
   a group's moment, so a reader asks no run a plain edit would not make.
+  A daemon that is busy for that moment did nothing, so the wait asks again
+  at its next look, at the look rate it has (`move_up.rs`, 032-635). Before,
+  it asked once, and the readers stayed in the quiet wait to the deadline.
+  Taken once, the question is not repeated at that revision. A new edit
+  during the wait queues its readers again: the next synced look asks for
+  the readers selected then, at the new revision. The daemon also takes a
+  question at a revision it has just left and moves nothing; that look asks
+  for the new one in the same way.
+  A look whose proof failed asks for the readers as well, once for a
+  revision, when no named test file still waits for the decision
+  (032-632): results that land disturb look after look, and the engine had
+  nothing to start until one held still. The daemon's own check of revision
+  and key makes that safe. Its list can have gaps, so the next synced look
+  asks again unless all it finds was in it. The verdict still needs the proof.
+  The request for the queued own files (`Run`) repeats on busy too, for the
+  files of the first decision that still wait. It names no revision and the
+  daemon keeps a taken file's place through an edit, so taken is for the
+  whole wait. While it is refused as busy the wait holds those files: a
+  manual group's file has nothing else that would.
+  The two questions are apart. One look asks each that is open, own files
+  first, and what one answer says changes nothing for the other. Any refusal
+  but busy is told at once and ends that question only. One still busy at the
+  last look is told at the end, a line each. Stored requests are made once.
   A page row marks a file queued for a manual, commit, pause or stop
   group's moment that no request opened (`awaitsMoment`, phase `Awaits`):
   such a file is never held, never current, and so never a pass (TS

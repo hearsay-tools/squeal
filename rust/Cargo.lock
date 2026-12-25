@@ -1661,6 +1661,7 @@ dependencies = [
  "squeal-presence",
  "squeal-store",
  "squeal-text",
+ "tempfile",
 ]
 
 [[package]]

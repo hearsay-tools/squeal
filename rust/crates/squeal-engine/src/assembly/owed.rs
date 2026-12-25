@@ -101,7 +101,7 @@ impl WorktreeEngine {
         };
         let (Some(id), Some(key)) = (next.id(&self.ledger, file), index.get(&self.ledger, file))
         else {
-            return false;
+            return next.partial;
         };
         (!candidates || !self.remote.lookup.inherited.contains_key(file))
             && matches!(
@@ -168,7 +168,7 @@ impl WorktreeEngine {
                     .id(&self.ledger, file)
                     .zip(index.and_then(|i| i.get(&self.ledger, file)));
                 let Some((id, key)) = listed else {
-                    return true;
+                    return !next.partial;
                 };
                 match debt {
                     Debt::Inherited => self.verdict(next, id, file, key) != Verdict::Unresolved,
@@ -207,7 +207,8 @@ impl WorktreeEngine {
                 }
             }
         }
-        for w in self.scheduler.queued() {
+        // A resting file can still owe an edit its run (032-585).
+        for w in self.scheduler.queued().chain(self.scheduler.resting()) {
             if self.inventory.contains(w.id) {
                 out.queued
                     .push((self.inventory.file(&self.ledger, w.id), w.key.clone()));

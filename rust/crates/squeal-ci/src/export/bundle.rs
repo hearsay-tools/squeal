@@ -66,7 +66,9 @@ impl Job<'_> {
                 }
                 let here = self.envs.iter().find(|e| e["project"] == project);
                 let Some(earlier) = items(&b["environments"]).iter().find(|e| {
-                    e["project"] == project && here.is_none_or(|h| h["hash"] == e["hash"])
+                    e["project"] == project
+                        && here.is_none_or(|h| h["hash"] == e["hash"])
+                        && crate::versions::current(&e["descriptor"])
                 }) else {
                     environment += 1;
                     continue;

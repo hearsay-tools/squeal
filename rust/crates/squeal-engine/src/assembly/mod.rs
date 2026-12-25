@@ -3,8 +3,10 @@ mod complete;
 mod config;
 mod confirm;
 mod drive;
+mod earlier;
 mod edit;
 mod executable;
+mod first;
 mod first_look;
 mod gap;
 pub use gap::{FailedRunner, NoRunner, Withheld};
@@ -21,6 +23,8 @@ pub use owed::{Claimed, Handover};
 mod plan;
 mod quiet;
 mod remote;
+mod rest;
+pub use rest::Rest;
 mod run;
 pub use remote::heals;
 mod scan;
@@ -81,6 +85,10 @@ pub struct Registration {
     pub coverage_provider: Option<PathBuf>,
     pub background: Placement,
     pub promoted: Placement,
+    /// A runner with no more test files than this is always listed whole. The
+    /// first part of a longer listing costs a second round of its calls, about
+    /// the time of so many walks (032-560).
+    pub whole_listing: usize,
 }
 impl Registration {
     // Host teardown can outlive a Stop. Never give a missing receipt that
@@ -102,6 +110,7 @@ impl Registration {
             coverage_provider: None,
             background: Placement::Local,
             promoted: Placement::Local,
+            whole_listing: 200,
         }
     }
 }
@@ -179,6 +188,8 @@ pub struct WorktreeEngine {
     cache: scan::Cache,
     invalidations: Vec<InvalidatedPath>,
     changed: HashSet<PathId>,
+    earlier: earlier::Earlier,
+    first: first::First,
     affected: HashSet<FileId>,
     // The front flight owns any pending result write. Another may finish
     // while it waits, but can move to the front only after that exact ack.
@@ -211,6 +222,10 @@ pub struct WorktreeEngine {
     unlisted: Option<String>,
     listing_failures: u64,
     retry_at: u64,
+    /// The earliest next try when something asks for one.
+    retry_from: u64,
+    /// Discoveries that failed one after another.
+    failures: u32,
     looks: look::Looks,
     events: u64,
     restart: bool,
@@ -298,6 +313,8 @@ impl WorktreeEngine {
             cache: scan::Cache::default(),
             invalidations: vec![],
             changed: HashSet::new(),
+            earlier: Default::default(),
+            first: Default::default(),
             affected: HashSet::new(),
             flights: vec![],
             parked_beside: None,
@@ -321,6 +338,8 @@ impl WorktreeEngine {
             unlisted: None,
             listing_failures: 0,
             retry_at: 0,
+            retry_from: 0,
+            failures: 0,
             looks: look::Looks::default(),
             events: 0,
             restart: false,

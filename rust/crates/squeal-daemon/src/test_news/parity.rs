@@ -1,5 +1,6 @@
 //! Compare epoch-backed reads with an untracked connection or a full scan in the same transaction.
 mod guarded;
+mod known;
 mod settlement;
 use super::*;
 use crate::{
@@ -401,6 +402,65 @@ fn verified_inventory_lineage_stops_at_arbitrary_external_and_rollback() {
     ));
     inventory(false);
     inventory(true);
+}
+
+/// The writer cleans up when nobody writes. That is no write: the next edit may
+/// still trust the rows that it does not touch (032-616).
+#[test]
+fn verified_inventory_lineage_outlives_a_rest_but_no_foreign_write() {
+    use writer::Effect;
+    let (_tmp, _s, writers, db, _, _) = fixture();
+    let writer = writers.writer(Main);
+    let inventory = || {
+        let job = Job::journal("w", Priority::Reconcile, move |_, verified| {
+            Ok((verified, Effect::Verified { alone: true }))
+        });
+        let end = Instant::now() + Duration::from_secs(5);
+        match writer.submit(job).unwrap().wait_until(end) {
+            Completion::Committed(verified) => verified,
+            other => panic!("{other:?}"),
+        }
+    };
+    let rests = || {
+        let before = writer.stats().shrinks;
+        let end = Instant::now() + Duration::from_secs(30);
+        crate::poll::until(end, 20, || writer.stats().shrinks > before);
+        assert!(writer.stats().shrinks > before, "no rest");
+    };
+    let foreign = |summary: &str| {
+        let sql = "UPDATE known_states SET summary=?";
+        assert_eq!(db.execute(sql, [summary]).unwrap(), 1);
+    };
+    assert!(!inventory());
+    rests();
+    assert!(inventory(), "a rest");
+    // Before the clean-up, and after it.
+    foreign("tampered");
+    rests();
+    assert!(!inventory(), "a foreign write, then a rest");
+    rests();
+    foreign("again");
+    assert!(!inventory(), "a rest, then a foreign write");
+    rests();
+    assert!(inventory());
+    // A copy in the place of the store, as `cp -p` leaves it: the same file, size
+    // and time. SQLite does not see it.
+    rests();
+    let store = std::path::PathBuf::from(db.path().unwrap());
+    let copy = store.with_extension("copy");
+    std::fs::copy(&store, &copy).unwrap();
+    let before = std::fs::metadata(&store).unwrap();
+    let other = rusqlite::Connection::open(&copy).unwrap();
+    let sql = "UPDATE known_states SET summary='restored'; PRAGMA wal_checkpoint(TRUNCATE);";
+    other.execute_batch(sql).unwrap();
+    drop(other);
+    std::fs::write(&store, std::fs::read(&copy).unwrap()).unwrap();
+    let file = std::fs::File::options().write(true).open(&store).unwrap();
+    file.set_modified(before.modified().unwrap()).unwrap();
+    let after = std::fs::metadata(&store).unwrap();
+    assert_eq!(after.len(), before.len());
+    assert_eq!(after.modified().unwrap(), before.modified().unwrap());
+    assert!(!inventory(), "a restored copy");
 }
 
 /// An agent's tool calls are seconds apart. Without this the hook of each one

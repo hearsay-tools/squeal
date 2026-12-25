@@ -72,7 +72,8 @@ impl Handler for Service {
             | Request::Intend { .. }
             | Request::Bind { .. }
             | Request::HistoryHook { .. }
-            | Request::PinnedOpen { .. } => Err(Refusal::Unavailable),
+            | Request::PinnedOpen { .. }
+            | Request::Abandon => Err(Refusal::Unavailable),
             Request::Shutdown => Ok(object! {}),
         }
     }

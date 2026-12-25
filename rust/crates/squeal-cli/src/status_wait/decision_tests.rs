@@ -300,3 +300,71 @@ fn a_pathless_wait_does_not_get_a_named_deadline() {
     assert_eq!(json["wait"]["outcome"], "quiet");
     assert!(json["selection"].is_null());
 }
+
+#[test]
+fn an_excluded_file_is_named_as_not_run_beside_its_readers() {
+    let mut a = current(false);
+    a.selected.not_run.push("gone.test.mjs".into());
+    let (sel, text) = at(a, LIMIT - TICK);
+    assert_eq!(
+        (&sel["result"], &sel["reason"]),
+        (&"none".into(), &"not-run".into())
+    );
+    assert_eq!(sel["code"], 3);
+    let line = "Named test files have no verdict: Squeal does not run gone.test.mjs, which is not a test file any runner here lists; the test files selected at revision";
+    assert!(text.contains(line), "{text}");
+    // A failure among the readers is still the verdict.
+    let mut a = current(true);
+    a.selected.not_run.push("gone.test.mjs".into());
+    let (sel, text) = at(a, LIMIT - TICK);
+    assert_eq!(
+        (&sel["result"], &sel["code"]),
+        (&"fail".into(), &1i64.into())
+    );
+    assert!(
+        text.contains("; Squeal does not run gone.test.mjs, "),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_excluded_file_and_an_unknown_path_are_told_apart() {
+    let mut a = current(false);
+    a.selected.files.clear();
+    a.selected.unmatched = vec!["gone.test.mjs".into(), "other".into()];
+    a.selected.not_run.push("gone.test.mjs".into());
+    let (_, text) = at(a, LIMIT - TICK);
+    let line = "No verdict: Squeal does not run gone.test.mjs, which is not a test file any runner here lists; no test file's closure holds other";
+    assert!(text.contains(line), "{text}");
+}
+
+/// 032-587. The header calls an empty list no list.
+#[test]
+fn an_empty_list_counts_only_where_the_setting_leaves_the_file_out() {
+    let empty = || {
+        let mut a = current(false);
+        a.selected.files.clear();
+        a.selected.unmatched = vec!["gone.test.mjs".into()];
+        a.selected.not_run = a.selected.unmatched.clone();
+        a.status = object! {"revision"=>1i64, "testFilesListed"=>false, "refinedRevision"=>1i64};
+        a
+    };
+    let reason = |a: Answer| at(a, LIMIT - TICK).0["reason"].clone();
+    assert_eq!(reason(empty()), "not-run");
+    for (key, value) in [
+        ("refinedRevision", Value::Null),
+        ("runnerPartPending", true.into()),
+        ("awaitingInstall", true.into()),
+        ("remoteState", "dormant".into()),
+    ] {
+        let mut a = empty();
+        insert(&mut a.status, key, value);
+        assert_eq!(reason(a), "unlisted", "{key}");
+    }
+    let mut a = empty();
+    a.selected.failed = true;
+    assert_eq!(reason(a), "unlisted", "a runner that failed");
+    let mut a = empty();
+    a.selected.not_run.clear();
+    assert_eq!(reason(a), "unlisted", "a path that no setting explains");
+}

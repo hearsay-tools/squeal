@@ -155,9 +155,9 @@ impl Request<'_> {
                 .get("baseline")
                 .is_some_and(|p| p["onStart"] == "lookup-only") =>
             {
-                "never run at this key: the baseline is lookup-only, so nothing queued it"
+                "never run at this key: the baseline is lookup-only"
             }
-            None => "never run at this key, and nothing queued it",
+            None => "never run at this key",
         };
         let line = reason
             .unwrap_or(fallback)

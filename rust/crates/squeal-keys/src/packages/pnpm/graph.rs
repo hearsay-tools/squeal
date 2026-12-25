@@ -17,7 +17,7 @@ pub(super) fn name_of(id: &str) -> &str {
         .unwrap_or_else(|| id.char_indices().next_back().map_or(0, |(i, _)| i))]
 }
 
-fn without_peers(id: &str) -> &str {
+pub(super) fn without_peers(id: &str) -> &str {
     id.split_once('(').map_or(id, |(base, _)| base)
 }
 
@@ -136,7 +136,7 @@ impl Pnpm<'_> {
         found
     }
 
-    fn folder(&self, id: &str) -> String {
+    pub(super) fn folder(&self, id: &str) -> String {
         format!("{STORE}/{}/node_modules/{}", self.folders[id], name_of(id))
     }
 
@@ -145,7 +145,8 @@ impl Pnpm<'_> {
         if !self.lock.snapshots.contains_key(id) {
             return Err(format!("unknown:{id}"));
         }
-        let Some(integrity) = self.lock.integrity.get(without_peers(id)) else {
+        let integrity = self.lock.integrity.get(without_peers(id));
+        let Some(integrity) = integrity.or_else(|| self.copied.get(id)) else {
             return Err(format!("nointegrity:{id}"));
         };
         if self.skipped.contains(id) {

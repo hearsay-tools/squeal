@@ -2,7 +2,7 @@ use super::{Batch, Feed, Loss, Rules, WatchSpec, backend::Native};
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags};
 use rustix::io::Errno;
 use std::io;
-use std::os::fd::OwnedFd;
+use std::os::fd::{BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 pub struct Watch {
@@ -70,6 +70,17 @@ impl Watch {
         self.pump.min(self.feed.next_wake())
     }
 
+    /// Between two drains nothing can come but input on this descriptor and
+    /// the moment `due` (032-591). None: only `next_wake` tells.
+    pub fn input(&self) -> Option<BorrowedFd<'_>> {
+        self.native.as_ref()?.input()
+    }
+
+    /// The next debounce, held temporary file or full pass.
+    pub fn due(&self) -> u64 {
+        self.feed.next_wake()
+    }
+
     pub fn drain(&mut self, now: u64) -> Option<Batch> {
         self.feed.now = self.feed.now.max(now);
         let Some(native) = &mut self.native else {
@@ -92,6 +103,8 @@ impl Watch {
             match native.root.directory(parent, false) {
                 Ok(dir) => dir.is_some(),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+                // An input behind a link to packages (032-603).
+                Err(e) if e.kind() == io::ErrorKind::NotADirectory => self.feed.spec.extra(path),
                 Err(e) => {
                     batch.lost.get_or_insert(Loss::Watch(e));
                     batch.reconcile = true;

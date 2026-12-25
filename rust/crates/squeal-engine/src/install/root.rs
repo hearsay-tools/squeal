@@ -1,5 +1,6 @@
 //! Resolve one component at a time under a pinned worktree. No open follows
-//! a symlink, including after a rename between a stat and an open.
+//! a symlink, including after a rename between a stat and an open. Only a link
+//! in or at a `node_modules` may leave the worktree (032-603).
 use super::{PatchPaths, changed};
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, Stat, open, openat, readlinkat, statat};
 use rustix::io::Errno;
@@ -16,6 +17,12 @@ pub(super) const READ: OFlags = OFlags::RDONLY
     .union(OFlags::NOFOLLOW);
 pub(super) const DIRECTORY: OFlags = READ.union(OFlags::DIRECTORY);
 
+/// A folder on the way to packages outside may be closed to listing (`0711`).
+#[cfg(target_os = "linux")]
+const SEARCH: OFlags = DIRECTORY.union(OFlags::PATH);
+#[cfg(not(target_os = "linux"))]
+const SEARCH: OFlags = DIRECTORY;
+
 pub(super) struct Root {
     path: PathBuf,
     fd: OwnedFd,
@@ -28,10 +35,23 @@ fn escape() -> io::Error {
     )
 }
 
+/// Packages may be anywhere, as for Node. Nothing else is read out there, and
+/// what a patch directory leads to has no name in the worktree.
+fn leave(modules: bool, trace: Option<&mut PatchPaths>) -> io::Result<OwnedFd> {
+    if !modules {
+        return Err(escape());
+    }
+    if let Some(paths) = trace {
+        paths.unbounded = true;
+    }
+    Ok(open("/", SEARCH, Mode::empty())?)
+}
+
 // Even when a component is missing, a link ending in e.g. missing/../../../x
 // must not silently switch from absent to an escape after the next install.
+// Without a depth there is no escape: the walk may leave the worktree.
 fn absent(
-    depth: usize,
+    depth: Option<usize>,
     rest: &[OsString],
     error: Errno,
     trace: Option<&mut PatchPaths>,
@@ -41,7 +61,9 @@ fn absent(
     if let Some(paths) = trace {
         paths.unbounded |= !rest.is_empty();
     }
-    let mut depth = depth + 1;
+    let Some(mut depth) = depth.map(|d| d + 1) else {
+        return error.into();
+    };
     for name in rest.iter().rev() {
         match name.as_bytes() {
             b"." | b"" => (),
@@ -99,24 +121,33 @@ impl Root {
         let mut pending: Vec<_> = parts(Path::new(path)).collect();
         let mut dirs = Vec::new();
         let mut hops: u8 = 40;
+        let mut modules = false;
+        // `/`, once a link has led out of the worktree.
+        let mut outside = None;
         while let Some(name) = pending.pop() {
             match name.as_bytes() {
                 b"" | b"." => continue,
                 b".." => {
-                    dirs.pop().ok_or_else(escape)?;
+                    if dirs.pop().is_none() && outside.is_none() {
+                        outside = Some(leave(modules, trace.as_deref_mut())?);
+                        pending.push(name);
+                        pending.extend(parts(&self.path));
+                    }
                     physical.pop();
                     continue;
                 }
+                b"node_modules" => modules = true,
                 _ => (),
             }
-            let parent = dirs.last().unwrap_or(&self.fd);
+            let parent = dirs.last().or(outside.as_ref()).unwrap_or(&self.fd);
             let stat = match statat(parent, &name, AtFlags::SYMLINK_NOFOLLOW) {
                 Ok(stat) => stat,
                 Err(Errno::NOENT) => {
                     if let Some(paths) = &mut trace {
                         paths.subtrees.insert(physical.join(name));
                     }
-                    return Err(absent(dirs.len(), &pending, Errno::NOENT, trace));
+                    let depth = (!modules).then_some(dirs.len());
+                    return Err(absent(depth, &pending, Errno::NOENT, trace));
                 }
                 Err(e) => return Err(e.into()),
             };
@@ -137,7 +168,15 @@ impl Root {
                 let relative = if target.is_absolute() {
                     dirs.clear();
                     physical.clear();
-                    target.strip_prefix(&self.path).map_err(|_| escape())?
+                    match target.strip_prefix(&self.path) {
+                        Ok(inside) if outside.is_none() => inside,
+                        _ => {
+                            if outside.is_none() {
+                                outside = Some(leave(modules, trace.as_deref_mut())?);
+                            }
+                            target
+                        }
+                    }
                 } else {
                     target
                 };
@@ -145,20 +184,22 @@ impl Root {
             } else if pending.is_empty() {
                 return action(parent, &name, stat);
             } else if kind == FileType::Directory {
-                let dir = openat(parent, &name, DIRECTORY, Mode::empty())
-                    .map_err(|e| changed(e.into()))?;
+                let flags = if outside.is_some() { SEARCH } else { DIRECTORY };
+                let dir =
+                    openat(parent, &name, flags, Mode::empty()).map_err(|e| changed(e.into()))?;
                 if trace.is_some() {
                     physical.push(name);
                 }
                 dirs.push(dir);
             } else {
-                return Err(absent(dirs.len(), &pending, Errno::NOTDIR, trace));
+                let depth = (!modules).then_some(dirs.len());
+                return Err(absent(depth, &pending, Errno::NOTDIR, trace));
             }
         }
         if let Some(paths) = trace {
             paths.subtrees.insert(physical);
         }
-        let dir = dirs.last().unwrap_or(&self.fd);
+        let dir = dirs.last().or(outside.as_ref()).unwrap_or(&self.fd);
         action(dir, OsStr::new("."), rustix::fs::fstat(dir)?)
     }
 }

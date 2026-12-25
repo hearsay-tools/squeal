@@ -1,6 +1,7 @@
 //! Cache only the pure part. Every attempt still validates absence, installs,
-//! runtime reads and import bytes. Never share the live-index capability.
+//! runtime reads and import bytes, the bytes by the times of the file (`sums`). Never share the live-index capability.
 use super::*;
+use crate::keying::{Imports, Pack};
 use squeal_store::repos::TestFileRef;
 
 #[derive(Default)]
@@ -9,6 +10,27 @@ pub(in crate::keying) struct Memo {
     pub(in crate::keying) hits: usize,
     projects: HashMap<String, Common>,
     files: HashMap<TestFileRef, Saved>,
+    pub(super) graphs: Graphs,
+    pub(super) sums: Sums,
+}
+
+/// The import graph of each test, with its pack (032-548). New content seldom
+/// moves a graph: one copy of it goes on, also for a key that is made again
+/// every time (032-554, 032-559).
+#[derive(Default)]
+pub(super) struct Graphs(HashMap<TestFileRef, Graph>);
+type Graph = (Option<Arc<[Imports]>>, Pack);
+
+impl Graphs {
+    pub fn keep(&mut self, old: &mut Self, test: &TestFileRef, key: &mut FileKey) {
+        if let Some((imports, pack)) = old.0.remove(test)
+            && imports == key.imports
+        {
+            (key.imports, key.pack) = (imports, pack);
+        }
+        let graph = (key.imports.clone(), key.pack.clone());
+        self.0.insert(test.clone(), graph);
+    }
 }
 
 #[derive(PartialEq)]
@@ -107,13 +129,9 @@ impl Inputs<'_> {
             .map(|(p, &create)| Ok((self.id(p)?, create, self.hash(p)?)))
             .collect::<io::Result<Vec<_>>>()?;
         let saved = attempt.old.as_mut().and_then(|m| m.files.remove(test));
-        // New content seldom moves the graph: one copy and its pack go on (032-554).
-        let graph = (saved.as_ref())
-            .filter(|s| s.key.imports == imports)
-            .map(|s| (s.key.imports.clone(), s.key.pack.clone()));
         if let Some(saved) = saved
             && saved.key.dependencies == dependencies
-            && graph.is_some()
+            && saved.key.imports == imports
             && saved.paths == file.paths
             && saved.hashes == inputs
             && saved.views == views
@@ -147,10 +165,7 @@ impl Inputs<'_> {
         }
         let (paths, partial) = (file.paths.clone(), file.partial);
         let refused = file.refused.clone();
-        let mut key = self.file(source, file, project, shared, dependencies, imports)?;
-        if let Some((imports, pack)) = graph {
-            (key.imports, key.pack) = (imports, pack);
-        }
+        let key = self.file(source, file, project, shared, dependencies, imports)?;
         attempt.next.files.insert(
             test.clone(),
             Saved {

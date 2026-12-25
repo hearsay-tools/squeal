@@ -68,6 +68,7 @@ fn wait<T>(mut call: Pending<T>, end: Instant, stop: &AtomicBool) -> io::Result<
 pub(super) struct Job {
     pub env: Arc<WorktreeEnv>,
     pub cli: PathBuf,
+    pub nice: u8,
     pub specs: Vec<Spec>,
     pub policy: Value,
     pub machine: Option<MachineCore>,
@@ -83,8 +84,8 @@ impl Job {
         let mut hosts = Vec::new();
         let mut scan = Scan::default();
         let mut files = vec![];
-        let answer = (|| -> io::Result<usize> {
-            let mut omitted = 0;
+        let answer = (|| -> io::Result<Option<usize>> {
+            let mut omitted = Some(0);
             for (id, spec) in self.specs.iter().enumerate() {
                 let Spec::Js(kind, options) = spec else {
                     unreachable!()
@@ -102,6 +103,7 @@ impl Job {
                             env: env.vars().clone(),
                             cwd: env.root().into(),
                             temp: env.temp().into(),
+                            nice: self.nice,
                         },
                         *kind,
                         options.clone(),
@@ -131,8 +133,7 @@ impl Job {
                     &self.stop,
                 )?;
                 while host.try_event().is_some() {}
-                omitted +=
-                    usize::try_from(host.values().omitted_test_files).map_err(io::Error::other)?;
+                omitted = omitted.zip(host.values().left_out()).map(|(n, m)| n + m);
                 let part = slot(id)?;
                 if projects.is_empty() {
                     return Err(io::Error::other("no dormant environment"));

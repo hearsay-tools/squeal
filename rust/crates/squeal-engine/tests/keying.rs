@@ -131,8 +131,12 @@ mod accept;
 mod contracts;
 #[path = "keying/globs.rs"]
 mod globs;
+#[path = "keying/graphs.rs"]
+mod graphs;
 #[path = "keying/impact.rs"]
 mod impact;
+#[path = "keying/installs.rs"]
+mod installs;
 #[path = "keying/inventory.rs"]
 mod inventory;
 #[path = "keying/odd_reads.rs"]
@@ -161,6 +165,7 @@ fn bundled_session_rekeys_after_host_invalidation() {
         cwd: t.env.root().into(),
         temp: t.env.temp().into(),
         env: t.env.vars().clone().into_iter().collect(),
+        nice: 0,
         cli: concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../plugins/claude-code/dist/cli/squeal.mjs"
