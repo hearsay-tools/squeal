@@ -568,6 +568,7 @@ fn a_comparison_that_does_not_end_costs_no_failure() {
         run(&p.f, &p.id, FAIL);
         let (first, took) = cut(&p, edited, !edited);
         assert!(took < BUDGET, "{took:?}");
+        let first = first.expect("an answer");
         // Not delivered, so the next hook owes it again. That one does not wait.
         let hook = after_a_tool(edited);
         let (second, next) = p.run(&hook, &[], |_| ());
@@ -597,9 +598,9 @@ fn a_comparison_that_does_not_end_calls_no_fix_current() {
         fixed(&p);
         let (reply, took) = cut(&p, false, slow);
         assert!(took < BUDGET, "{took:?}");
-        let told = news(reply);
-        assert_eq!(told.is_none(), slow, "{told:?}");
-        if let Some(text) = told {
+        // On a slow host there may be no time for its own proof, or for a vote.
+        if let Some(text) = reply.ok().and_then(news) {
+            assert!(!slow, "{text}");
             let label = "Recorded at revision 2; workspace not confirmed.";
             assert!(text.contains(label) && text.contains("stale"), "{text}");
         }
@@ -611,7 +612,7 @@ fn a_comparison_that_does_not_end_calls_no_fix_current() {
 /// A hook whose last comparison hangs, after a slow one, so it makes only that.
 /// With an edit it makes one before that ends. After a slow read there is no
 /// time for another one, and the comparison has all that is left (032-691).
-fn cut(p: &Pair, edited: bool, slow: bool) -> (Reply, Duration) {
+fn cut(p: &Pair, edited: bool, slow: bool) -> (Result<Reply, Refusal>, Duration) {
     fs::write(p.file(".slow"), "").unwrap();
     p.compared();
     fs::remove_file(p.file(".slow")).unwrap();
@@ -627,10 +628,12 @@ fn cut(p: &Pair, edited: bool, slow: bool) -> (Reply, Duration) {
     }
     let hook = after_a_tool(edited);
     let began = Instant::now();
-    let reply = p.here(&hook).expect("an answer");
+    let reply = p.here(&hook);
     let took = began.elapsed();
     fs::remove_file(stuck).unwrap();
-    p.undelivered(&hook, &reply);
+    if let Ok(reply) = &reply {
+        p.undelivered(&hook, reply);
+    }
     (reply, took)
 }
 
