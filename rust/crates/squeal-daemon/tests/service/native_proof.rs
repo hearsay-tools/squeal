@@ -159,7 +159,16 @@ fn denied_only_after_settlement(rename: bool) {
     assert!(matches!(before(&d, &id, "rename", &g), Answer::Deny(_)));
     let g = consumer(&d, "restore");
     fs::write(entry, original).unwrap();
-    assert!(matches!(before(&d, &id, "restore", &g), Answer::Silent));
+    match before(&d, &id, "restore", &g) {
+        Answer::Silent => {}
+        // The key says that this is the install of the first pass, which then
+        // stands again without a run (032-736). The failure does not.
+        Answer::Deny(text) if rename => {
+            let text = text.to_string_lossy();
+            assert!(text.contains("no known failures"), "{text}");
+        }
+        _ => panic!("a stored result of one of two installs at this key"),
+    }
     assert_eq!(pass, settled(&d, &id, 0));
     d.shutdown();
 }

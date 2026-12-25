@@ -93,6 +93,24 @@ fn install_that_changes_during_the_lookup_needs_a_run() {
     }
 }
 
+/// An input that a run makes is missing here, so the present key says nothing.
+#[test]
+fn key_without_an_input_that_a_run_makes_is_not_looked_up() {
+    let t = Scratch::new("stored-input");
+    python(&t);
+    t.write("squeal.config.json",r#"{"runtimeFiles":[{"project":"py","tests":["test_sample.py"],"paths":["runtime"],"createdByRun":true}],"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"},"env":{"allowlist":["PATH"]}}"#);
+    t.write("runtime", "made\n");
+    let known = elsewhere(&t);
+    fs::remove_file(t.0.join("repo/runtime")).unwrap();
+    let mut e = start(&t);
+    answer(&mut e, &known, || panic!("looked up"));
+    inventory(&mut e, |_| {});
+    let file = e.status().files.remove(0);
+    assert_eq!(Some(&file.key), known.key.as_ref());
+    assert!(!file.current && file.known.is_none());
+    e.shutdown().unwrap();
+}
+
 /// In a container the key holds the finder and the image.
 #[test]
 fn container_that_changes_during_the_lookup_needs_a_run() {
