@@ -23,6 +23,8 @@ mod other_version;
 mod overlap;
 mod ready_meanwhile;
 mod stable_alive;
+#[cfg(target_os = "linux")]
+mod unreachable;
 
 struct Repo {
     temp: tempfile::TempDir,
