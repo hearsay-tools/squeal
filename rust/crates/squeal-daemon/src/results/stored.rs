@@ -3,6 +3,13 @@
 //! set of the file at the key. So unlike `known_states` they say themselves
 //! which key and which run they are of. A set that a later run elsewhere
 //! replaced is that run's.
+//!
+//! They do not say how many they were, and the clean-up of a TypeScript daemon
+//! (`prune.ts`) can end inside a set: it takes the least recently used first,
+//! and of one time the lowest rowid. A set has one such time. So `Writer`
+//! gives the file's row the lowest rowid, and a set that starts with it has
+//! lost none. TypeScript and the betas up to 81 have that row last: such a set
+//! never counts, also not one that is down to that row.
 use super::*;
 use rusqlite::{Error, Row, Statement};
 use squeal_engine::outcomes::Known;
@@ -20,11 +27,12 @@ impl<'a> Stored<'a> {
              FROM checks c JOIN results r ON r.check_id=c.id AND r.key=?
              LEFT JOIN failure_texts f ON f.id=r.failure_id
              WHERE c.project=? AND c.test_path=? AND c.kind IN ('test','file')
-             ORDER BY c.kind,c.full_name",
+             ORDER BY r.rowid",
         )?))
     }
 
-    /// None also for a set that is not of one run, or that cannot be decoded.
+    /// None also for a set that is not whole or of one run, or that cannot be
+    /// decoded.
     pub fn read(&mut self, wt: &str, f: &TestFileRef, key: &str) -> Result<Option<Known>> {
         match self.set(wt, f, key) {
             Err(
@@ -61,7 +69,7 @@ impl<'a> Stored<'a> {
             }
             k.states.push(state(r)?);
         }
-        Ok(known.filter(|k| k.states.iter().any(|s| s.check == Check::File)))
+        Ok(known.filter(|k| k.states[0].check == Check::File && k.states.len() > 1))
     }
 }
 

@@ -318,3 +318,21 @@ fn a_result_of_a_deleted_worktree_stands_until_its_rows_go() {
     assert_eq!(d.files.remove(0).known.unwrap().run.worktree, id(&gone));
     assert!(!second.retire(end()).unwrap().failed);
 }
+
+/// A clean-up took rows of the other worktree's set, the failed one among
+/// them. Its witness still knows them.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_cut_set_of_another_worktree_does_not_hide_its_failure() {
+    let two = Two::new(PASS);
+    Two::write(&two.repo.root, FAIL);
+    let after = moved(&two.first, Some(&two.before));
+    let sql = "DELETE FROM results WHERE key=? AND outcome='fail'";
+    assert_eq!(two.repo.fault_db().execute(sql, [&after]).unwrap(), 1);
+    Two::write(&two.peer, FAIL);
+    assert_eq!(moved(&two.second, Some(&two.before)), after);
+    let known = two.known();
+    assert!(known.states.iter().any(|s| s.outcome == Outcome::Fail));
+    assert_eq!((known.run.worktree, two.runs()), (id(&two.peer), 2));
+    two.end();
+}
