@@ -23,6 +23,13 @@ fn verify(path: &Path, expected: &Metadata) -> io::Result<()> {
     Ok(())
 }
 
+fn missing(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    )
+}
+
 pub(super) fn check(scratch: &Scratch, lock: &File) -> io::Result<()> {
     verify(&scratch.lifetime_lock()?, &lock.metadata()?)?;
     // Same open file description as the lifetime guard. Never unlock it.
@@ -88,19 +95,18 @@ impl<'a> Owner<'a> {
     pub fn named(&self) -> bool {
         match fs::symlink_metadata(&self.path) {
             Ok(now) => (now.dev(), now.ino()) == (self.socket.dev(), self.socket.ino()),
-            Err(e) => !matches!(
-                e.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-            ),
+            Err(e) => !missing(&e),
         }
     }
 
-    /// Unlink when the clone is gone, else `None`. A new clone at the path has
+    /// Unlink when the clone is gone, else `None`. Also done when the socket is. A new clone at the path has
     /// its own lock, so ours excludes no daemon there. The listener does: `bind`
     /// never replaces a name that answers. Call this while it still listens.
     pub fn leave(&self) -> Option<io::Result<()>> {
-        if !self.named() {
-            return Some(Ok(())); // What is there now, if anything, is not ours.
+        // Deleted before us: nothing to unlink. Another one in its place stays
+        // an error of the checks below.
+        if fs::symlink_metadata(&self.path).is_err_and(|e| missing(&e)) {
+            return Some(Ok(()));
         }
         if self.scratch.place() == Place::Here {
             return None;
