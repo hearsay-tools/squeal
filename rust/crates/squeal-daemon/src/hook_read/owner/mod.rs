@@ -246,6 +246,15 @@ impl Owner<'_> {
         }
     }
 
+    /// The publication of a first read without a comparison is not current.
+    #[cfg(feature = "daemon-allocator")]
+    fn found_a_change(&self) {
+        if let Some(once) = &self.once {
+            once.unproven
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn uncompared(&self) -> bool {
         self.once.is_some()
@@ -403,6 +412,12 @@ impl Cut<'_> {
     ) -> io::Result<(T, Guard, context::External)> {
         let external = self.owner.external(at, process, live, self.end)?;
         let wt = external.worktree();
+        if external.policy() != self.evidence.loaded() {
+            // The engine has not read the new settings yet, and no comparison
+            // before this read said so.
+            #[cfg(feature = "daemon-allocator")]
+            self.owner.found_a_change();
+        }
         if external.policy() != self.evidence.loaded() || wt != pin.key().identity().worktree_id {
             return Err(io::Error::other("policy or worktree changed"));
         }

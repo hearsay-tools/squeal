@@ -63,10 +63,7 @@ pub(super) fn look<T>(
             owner.handle.late(true);
         }
         Some(io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {
-            if let Some(once) = &owner.once {
-                once.unproven
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
-            }
+            owner.found_a_change();
         }
         _ => (),
     }
