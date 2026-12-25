@@ -98,7 +98,8 @@ fn a_regression_is_told_before_an_edit_to_each_session_once() {
     for agent in ["main", "child"] {
         while p.ask(agent, false).is_some() {}
     }
-    run(&p.f, &p.id, FAIL);
+    // A state that has not run, as in `fixed` (032-655).
+    run(&p.f, &p.id, &format!("{FAIL}// again"));
     for agent in ["main", "child"] {
         let (told, calls) = p.before(agent);
         assert!(told.unwrap().contains("denied this Edit call"));
