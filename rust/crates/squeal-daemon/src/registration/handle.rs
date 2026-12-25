@@ -138,7 +138,7 @@ struct Endpoint {
     trace: Arc<trace::Trace>,
     settings: Settings,
     incarnation: String,
-    temp: PathBuf,
+    temp: Arc<Temp>,
     shared: Arc<Shared>,
     tx: SyncSender<Mail>,
     thread: Mutex<Thread>,
@@ -153,7 +153,7 @@ impl Drop for Endpoint {
 pub struct Handle(Arc<Endpoint>);
 impl Handle {
     pub(super) fn channel(
-        temp: &Temp,
+        temp: &Arc<Temp>,
         settings: &Settings,
         origin: Instant,
     ) -> io::Result<(Self, Mailbox)> {
@@ -181,7 +181,7 @@ impl Handle {
             trace: trace.clone(),
             settings: settings.clone(),
             incarnation: temp.incarnation.clone(),
-            temp: temp.path.clone(),
+            temp: temp.clone(),
             shared: shared.clone(),
             tx,
             thread: Mutex::new(Thread::Done(Err(io::ErrorKind::NotConnected))),
@@ -203,7 +203,11 @@ impl Handle {
         &self.0.incarnation
     }
     pub fn temp(&self) -> &Path {
-        &self.0.temp
+        &self.0.temp.path
+    }
+    /// Its engine takes no result any more (032-713).
+    pub(crate) fn lost_temp(&self) -> bool {
+        self.0.temp.deleted()
     }
     pub(crate) fn live(&self) -> io::Result<()> {
         if self.0.shared.stopped.get().is_some() {

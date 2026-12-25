@@ -200,6 +200,12 @@ impl Registry {
             .insert(root.into(), Slot::Retiring(engine.clone()));
         Ok(engine)
     }
+    /// An engine that nobody stopped has no temporary folder (032-713).
+    pub fn lost_temp(&self) -> bool {
+        self.roots
+            .values()
+            .any(|slot| matches!(slot, Slot::Active { engine, .. } if engine.handle.lost_temp()))
+    }
     pub fn begin_change(&mut self, end: Instant) -> Result<(), Refusal> {
         self.accepting(end)?;
         // A retiring root may still have accepted work in any side FIFO.

@@ -59,6 +59,11 @@ impl RunLogs {
         self.writer.as_deref().unwrap_or(&self.path)
     }
 
+    /// By somebody else, with the temporary folder of the worktree (032-713).
+    fn deleted(&self) -> bool {
+        fstat(&self.dir).is_ok_and(|own| own.st_nlink == 0)
+    }
+
     fn verify(&self) -> io::Result<()> {
         let own = fstat(&self.dir)?;
         let current = self.path.symlink_metadata()?;
@@ -70,6 +75,9 @@ impl RunLogs {
     }
 
     pub fn retire(&mut self) -> io::Result<()> {
+        if self.deleted() {
+            return Ok(());
+        }
         self.verify()?;
         let private = self.path.with_file_name(unique(".retiring")?);
         std::fs::rename(&self.path, &private)?;
@@ -78,6 +86,9 @@ impl RunLogs {
     }
 
     pub fn cleanup(self) -> io::Result<()> {
+        if self.deleted() {
+            return Ok(());
+        }
         // Only walk the original descriptor. Never follow a runner-created link
         // or recursively delete the shared registration temp.
         let mut budget = 8192;

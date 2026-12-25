@@ -34,6 +34,9 @@ impl WorktreeEngine {
         }
         self.now = now;
         self.planned = false;
+        if self.lost_temp() {
+            return Ok(now.saturating_add(1_000));
+        }
         let wake = match self.drive(at, grant, &mut event, sample) {
             Ok(next) => next,
             Err(e) => {
@@ -63,6 +66,18 @@ impl WorktreeEngine {
             .filter(|d| *d > now)
             .map_or(wake, |d| wake.min(d))
             .min(self.gap_wake()))
+    }
+    /// The worktree's temporary folder was deleted (032-713). A test can fail
+    /// for that alone, so no reply counts from here and nothing starts. The
+    /// open runs stay open: `handover` owes them to the next engine. A folder
+    /// that a runner made at the path again is another one.
+    fn lost_temp(&mut self) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        let lost = self.temp.metadata().is_ok_and(|own| own.nlink() == 0);
+        if lost {
+            self.last_loss = Some("the temporary folder of the runs was deleted".into());
+        }
+        lost
     }
     fn retry_discovery(&mut self) -> u64 {
         self.close_first();
