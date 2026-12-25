@@ -6373,6 +6373,8 @@ Found in the benchmark of `19528162af` (@6524.34, 2026-12-25). The command's own
 
 Done when: a trace names what each look costs; the command's own processor time is at most twice the stable's, and a verdict shows as soon as it does now.
 
+**Built (@6524.26, 2026-12-25, `d4ed9d6438`, `885dcfaf5a` on `272ad7f73b`).** The daemon answers one small question, whether one of at most 64 files is still queued or running at this key and revision; the wait asks it each 200 ms, and every "no", new hold or missing answer leads to a full look, which alone gives a verdict. Broad edit, 2,000 files: 13.3 to 14.8 s of processor time before, 0.8 to 1.2 now, stable 2.2 to 2.4. From a saved result to the exit after a small edit: 965 ms before, 174 now, stable 1,004. All suites green on Node 22.19 and 26.13. Known: if the daemon stops during the wait, the command runs to its deadline (as before; the stable ends sooner); a full look still costs about 110 ms at 2,000 files.
+
 ## 643. An install behind a linked `node_modules` while no daemon runs waits for an edit
 
 Read in `plan.rs` by @6524.35 (2026-12-25), not measured. With the default lookup-only, an install in the linked folder while Squeal is not running changes the keys, so the old results are not current. But no path of the worktree changed, so the start runs nothing until an edit or a command asks. An ordinary install is noticed by its lockfile. It was so before row 559 too.
