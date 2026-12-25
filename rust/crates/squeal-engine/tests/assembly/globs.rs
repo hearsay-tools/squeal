@@ -77,10 +77,11 @@ fn note(e: &WorktreeEngine, write: Write<'_>, walks: &mut Walks) {
 }
 
 /// Everything has run at its key. Return the files each key holds.
+/// After a run that was cut short, background work rests for 20 s.
 fn settle(e: &mut WorktreeEngine, walks: &mut Walks) {
     let start = Instant::now();
-    until(|| {
-        let late = start.elapsed() > Duration::from_secs(11);
+    loop {
+        let late = start.elapsed() > Duration::from_secs(40);
         assert!(!late, "{:?}", e.status());
         e.step(now(), 1000).unwrap();
         if let Some((token, write)) = e.pending() {
@@ -89,11 +90,15 @@ fn settle(e: &mut WorktreeEngine, walks: &mut Walks) {
         }
         let s = e.status();
         assert!(e.control().problem.is_none(), "{s:?}");
-        e.control().ready
+        if e.control().ready
             && !s.running
             && s.files.len() == TESTS
             && s.files.iter().all(|f| f.current)
-    });
+        {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
 }
 
 fn calls(t: &Scratch) -> Vec<String> {
