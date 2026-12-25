@@ -445,6 +445,31 @@ fn an_edit_starts_before_the_runs_that_ended_are_saved() {
     w.e.shutdown().unwrap();
 }
 
+/// The setting that asks for one background run at a time holds.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_tier_size_of_one_runs_one_file_at_a_time() {
+    let t = both("lanes-one", r#","runner":{"tierSize":1}"#);
+    fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
+    let names = ["b", "c", "d"];
+    for name in names {
+        file(&t, &format!("{name}.test.mjs"));
+    }
+    hold(&t, &names);
+    let mut w = Watched::start(&t);
+    for n in 1..=names.len() {
+        w.until("the next", |_| ran(&t).len() == n);
+        let end = Instant::now() + Duration::from_millis(300);
+        w.until("time", |w| {
+            assert_eq!((ran(&t).len(), w.e.control().executing), (n, true));
+            Instant::now() > end
+        });
+        release(&t, &ran(&t)[n - 1]);
+    }
+    w.settled();
+    w.e.shutdown().unwrap();
+}
+
 /// 032-602. A waiting file starts once a run has ended, before that is saved.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]

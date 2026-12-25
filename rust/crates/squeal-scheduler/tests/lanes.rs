@@ -116,6 +116,28 @@ fn local_slots_fill_up_and_make_way_for_an_edit() {
     idle(&mut s, 3);
 }
 
+/// `runner.tierSize` bounds the background runs of each slot runner, as in the
+/// stable: node:test with one file in a run, Jest and pytest with some. With 1,
+/// a run starts when the one before has ended.
+#[test]
+fn tier_size_bounds_the_background_runs_of_a_runner() {
+    for (size, files) in [(1, 1), (1, 3), (3, 1), (3, 3)] {
+        let mut s = Scheduler::new(Policy::new(size, 4, None));
+        for n in 0..30 {
+            let mut w = slot(n, 1);
+            w.slot = Some(files);
+            s.enqueue(0, w, Origin::Backlog);
+        }
+        let runs: Vec<_> = (0..size).map(|_| start(&mut s, 0)).collect();
+        assert!(runs.iter().all(|t| t.files.len() == files), "{size}");
+        idle(&mut s, 0);
+        s.answered(runs[0].id);
+        s.finish(runs[0].id, End::Completed, []);
+        start(&mut s, 1);
+        idle(&mut s, 1);
+    }
+}
+
 /// The pool decides how many: a slot it refuses does not start.
 #[test]
 fn a_local_slot_needs_a_grant_of_its_own() {
