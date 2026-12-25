@@ -161,6 +161,27 @@ fn a_changed_input_withholds_the_fix() {
     assert!(text.contains("FAIL -> PASS"), "{text}");
 }
 
+/// The engine has not read any of these changes. A result depends on them, but
+/// no list that the hook compares names them. So only the engine may say that a
+/// result is current, however well the hook's own proof went (032-669).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_fix_from_before_other_settings_or_packages_is_never_told_as_current() {
+    for (file, text) in [
+        ("squeal.config.json", r#"{"runner":{"tierSize":3}}"#),
+        ("node_modules/.package-lock.json", "{}"),
+        ("declared/new.json", "{}"),
+    ] {
+        let b = bed();
+        let changed = b.f.settings.root.join(file);
+        fs::create_dir_all(changed.parent().unwrap()).unwrap();
+        fs::write(changed, text).unwrap();
+        if let Some(told) = batch(&b.f, &b.id).0 {
+            assert!(told.contains("workspace not confirmed"), "{file}: {told}");
+        }
+    }
+}
+
 /// None of these is proof of a change, but the hook cannot tell.
 #[test]
 #[ignore = "requires paired Node executables"]

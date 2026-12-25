@@ -32,7 +32,7 @@ fn live_with(change: impl FnOnce(&mut crate::socket::Settings)) -> (Fixture, Str
         format!(
             r#"{{
         "nodeTest":[{{"name":"app","node":"{node}","include":["**/*.test.mjs"]}}],
-        "coverage":{{"enabled":false}},"complexity":{{"enabled":true}}
+        "coverage":{{"enabled":false}},"complexity":{{"enabled":true}},"inputs":["declared/*"]
     }}"#
         ),
     )
