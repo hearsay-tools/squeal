@@ -6457,6 +6457,8 @@ Found by @6524.37 in row 653, 2026-12-25, in the stores of real rounds. A source
 
 A trap: `trusted` also wants the runner selection that made a result, and a stored row does not have it.
 
+Built 2026-12-25 (@6524.35), `1b0a7a2fe5` (red tests) and `0ae507e2f1` on 649. The look-up also reads this worktree's own rows at the present key: only a whole set of one accepted run, with its original run, revision and time; a failure stands again too, as in the stable. Branch switch where 200 of 300 test files differ, runs and time until all is current, switched back: before 200 and 14.8 s, now 0 and 0.44 s, stable 0 and 0.87 to 1.10 s. Undo, stash, pop and switch with six affected files: before 6 runs and 1.1 s, now 0 and 0.05 to 0.09 s, stable 0 and 0.6 to 0.9 s. `run --all --force` and `retry` always run. Local pytest and remote tests run again.
+
 ## 656. A second `squeal daemon` ends without a useful word
 
 Seen by @6524.37, 2026-12-25. When two start at the same moment only one serves, as it must, but the other prints "operation would block" or "No such file or directory (os error 2)", or ends with 0 and no text. Beside a running stable daemon `squeal daemon .` hung for 45 s without a word. Nobody needs that command by hand, so later.
