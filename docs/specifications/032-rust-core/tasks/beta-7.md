@@ -6086,6 +6086,8 @@ Found in row 609 (@6524.34, 2026-12-25); older than the betas. (a) With coverage
 
 Done when: both cases run the test again and tell its failure, each with a test that fails before; no result of another state is dropped.
 
+Two betas (2026-12-25): the computed imports need no version raise and go out first. The folder part changes what a run records as read, so it raises the recorder's version from 8 to 9, and every saved result of an observed file runs once more; it goes out last, together with any other row that needs a raise, so that this happens once.
+
 ## 622. An edit soon after a start can still wait 14 to 26 seconds
 
 Measured by @6524.35 (2026-12-25) after the speed part was moved to beta.68's line: 2,400 Vitest files, 8 processors, 300 files stale at the start, three rounds in turns.
