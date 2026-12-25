@@ -5877,6 +5877,8 @@ Done when: in such a worktree tests run and are reported as in the stable; a cha
 
 Saved results: beta.56 to this build runs all 20 again once, as 65r2 does; 65r2 to this build none. A folder package of 50,000 files behind the link: `status` answers within 0.8 s, an ordinary edit has its result after 3.3 s (100 files: 1.1 s), the first pass after an install after 13.6 s (1.1 s). When row 559 joins, `keying/index/stands.rs` needs the exemption for lockfiles behind a link (`8082573bd2`).
 
+**Joined with row 559 (@6524.35, 2026-12-25, `f064a92576` on beta.80).** The look after a run whether anything moved (row 559) now leaves out lockfiles below `node_modules`, as the keys do; the fingerprint of the install, compared right after it, answers for them. Red before: a lockfile changed behind the link, a new one where none was, and a real Vitest worktree whose keys were made once more after each run. Engine tests of the keys and the assembly tests of linked and folder packages pass on Node 22.19 and 26. No contact with rows 560, 591, 600, 601; row 611's test behind a link passes. The review of row 603 ran before this commit.
+
 ## 604. A session start right after a start says nothing
 
 Found in the fresh check of beta.54, 2026-12-24. A SessionStart hook that follows directly after `squeal start` sometimes takes its whole 1.8 s and prints nothing; `squeal stop` in that moment is refused, "daemon refused request: Busy". Every other start takes 0.7 to 0.8 s, also at load 30 of 16 processors, so it is a collision and not slowness. 1 of 14 starts with beta.53, 1 of 14 with beta.54, 2 of 44 with beta.64, which holds the repairs of rows 592, 593, 595 and 596. Large repository, two worktrees, the other one stopped.
@@ -6287,3 +6289,9 @@ Done when: that is known; a gap is repaired with a forced test, a test that paus
 Found in the benchmark of `19528162af` (@6524.34, 2026-12-25). The command's own processor time while it waits for the edit that reaches every test, Rust against the stable: size-l 17 to 25 s against 4.5 to 6, load-50 6 to 9 against 1 to 2.4, wt-3 6 to 8 against 1.2 to 2.9, ref 1.2 to 1.9 against 0.2 to 0.3 in most legs, stress 12 to 15 against 2.0 to 2.3 in each of six worktrees. In size-l that is about a tenth of a core for three minutes. Guess, not measured: each look reads the row of every test file. Rows 632 and 635 change the same command, so measure on top of them.
 
 Done when: a trace names what each look costs; the command's own processor time is at most twice the stable's, and a verdict shows as soon as it does now.
+
+## 643. An install behind a linked `node_modules` while no daemon runs waits for an edit
+
+Read in `plan.rs` by @6524.35 (2026-12-25), not measured. With the default lookup-only, an install in the linked folder while Squeal is not running changes the keys, so the old results are not current. But no path of the worktree changed, so the start runs nothing until an edit or a command asks. An ordinary install is noticed by its lockfile. It was so before row 559 too.
+
+Done when: after a start the tests that such an install concerns run as after an ordinary install, or the notes keep the limit.
