@@ -9,7 +9,7 @@ use squeal_daemon::{
         native::{self, Target},
         plan::{self, Plan},
     },
-    launch,
+    launch::{self, NotStarted},
     lifecycle::{self, OpenPrior, OpenTarget},
     scratch::Scratch,
     session_roots::LiveRoots,
@@ -49,7 +49,8 @@ pub(super) struct Client<'a> {
     pub cwd: &'a Path,
     pub origin: Instant,
     pub waiter: Option<handoff::Waiter>,
-    /// The daemon of another version that a session start met.
+    /// Why a session start got no daemon: one of another version, or one
+    /// that ended while it started.
     pub other: Option<String>,
 }
 
@@ -127,7 +128,9 @@ impl Session {
         let settings = settings(Path::new(root)).map_err(|_| MISS)?;
         let at = end.checked_sub(HANDOFF).unwrap_or(end);
         let owner = match launch::ensure_live_or_starting(&scratch, end, at).map_err(|e| {
-            *other = OtherVersion::of(&e).map(ToString::to_string);
+            *other = OtherVersion::of(&e)
+                .map(ToString::to_string)
+                .or_else(|| NotStarted::of(&e).map(NotStarted::told));
             MISS
         })? {
             Ok(owner) => owner,

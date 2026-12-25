@@ -35,10 +35,13 @@ pub(super) fn child(name: &str, args: &[String], io: &mut Io<'_>) -> u8 {
     else {
         return 2;
     };
-    report(
-        io,
-        service::serve_live(anchor, name == "--serve-live-inherited", None),
-    )
+    let result = service::serve_live(anchor, name == "--serve-live-inherited", None);
+    if let Err(e) = &result
+        && let Ok(scratch) = Scratch::open_live(anchor)
+    {
+        scratch.log_ended(e);
+    }
+    report(io, result)
 }
 
 fn arguments(args: &[String]) -> Option<(&Path, Duration)> {

@@ -5,7 +5,7 @@ mod witness;
 
 pub use crate::socket::{Lifecycle, Pong as Ping};
 pub use guard::{ServerGuard, with_private_entry};
-pub use spawn::{Launch, Mode};
+pub use spawn::{Launch, Mode, NotStarted};
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use witness::Witness;
 
@@ -96,7 +96,7 @@ fn ensure_inner(
         if observed.is_none()
             && let Some((started, _)) = child.as_ref()
         {
-            started.check()?;
+            started.check(|pid| scratch.ended(pid))?;
         }
         thread::sleep(remaining(deadline)?.min(Duration::from_millis(10)));
     }
@@ -348,7 +348,7 @@ fn live(scratch: &Scratch, deadline: Instant, handoff: Option<Instant>) -> io::R
     let ready = match ensure_inner(scratch, &launch, deadline, handoff, probe, &mut child) {
         Err(e) if e.kind() == ErrorKind::TimedOut && Instant::now() >= deadline => {
             if let Some((started, _)) = child {
-                started.check()?;
+                started.check(|pid| scratch.ended(pid))?;
                 if let Ok(pid) = started.pid.try_recv() {
                     return Ok(Live::Starting {
                         owner: None,

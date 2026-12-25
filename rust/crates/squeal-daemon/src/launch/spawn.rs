@@ -96,6 +96,36 @@ impl Launch {
     }
 }
 
+/// 032-711: the launched daemon ended before it served. It has no terminal, so
+/// its reason is what it wrote to the daemon log.
+#[derive(Debug)]
+pub struct NotStarted {
+    status: ExitStatus,
+    why: Option<String>,
+}
+impl NotStarted {
+    pub fn of(e: &io::Error) -> Option<&Self> {
+        e.get_ref()?.downcast_ref()
+    }
+    /// For a session, which can only start it again.
+    pub fn told(&self) -> String {
+        let why = match &self.why {
+            Some(why) => why.clone(),
+            None => self.status.to_string(),
+        };
+        format!(
+            "its daemon could not start ({why}), so nothing runs your tests in the background; `squeal start` tries again and shows the error"
+        )
+    }
+}
+impl std::fmt::Display for NotStarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "daemon exited before ready: {}", self.status)?;
+        self.why.iter().try_for_each(|why| write!(f, ": {why}"))
+    }
+}
+impl std::error::Error for NotStarted {}
+
 pub(super) struct Started {
     pub mode: Mode,
     pub pid: Receiver<u32>,
@@ -103,11 +133,12 @@ pub(super) struct Started {
 }
 
 impl Started {
-    pub fn check(&self) -> io::Result<()> {
+    pub fn check(&self, why: impl FnOnce(u32) -> Option<String>) -> io::Result<()> {
         match self.exit.try_recv() {
-            Ok(Ok(status)) => Err(io::Error::other(format!(
-                "daemon exited before ready: {status}"
-            ))),
+            Ok(Ok(status)) => Err(io::Error::other(NotStarted {
+                status,
+                why: self.pid.try_recv().ok().and_then(why),
+            })),
             Ok(Err(e)) => Err(e),
             Err(TryRecvError::Disconnected) => Err(io::Error::other("lost daemon reaper")),
             Err(TryRecvError::Empty) => Ok(()),
