@@ -4,6 +4,8 @@ use super::*;
 
 /// After the projection, and before the last comparison.
 const HELD: [usize; 2] = [1, 2];
+/// What a test does in a held call is not the time of a comparison.
+const HOLDS: Duration = Duration::from_secs(8);
 
 const PEER: &str = "(SELECT id FROM worktrees WHERE root LIKE '%/peer')";
 /// Told only from a list that is this worktree's.
@@ -18,9 +20,7 @@ impl Pair {
         let before = self.calls();
         let held: Vec<_> = held.iter().map(|n| before + n).collect();
         let (mut during, mut ran) = (during, 0);
-        // What the peer does in a held call is not the time of a comparison.
-        let budget = Duration::from_secs(8);
-        let (reply, took) = self.run_in(budget, &after_a_tool(false), &held, |n| {
+        let (reply, took) = self.run_in(HOLDS, &after_a_tool(false), &held, |n| {
             ran += 1;
             during(n - before)
         });
@@ -144,7 +144,7 @@ fn an_own_key_that_moves_beside_a_failure_withholds_it() {
     };
     p.compared();
     let held = p.calls() + 1;
-    let (reply, _) = p.run(&after_a_tool(false), &[held], |_| {
+    let (reply, _) = p.run_in(HOLDS, &after_a_tool(false), &[held], |_| {
         own("UPDATE test_file_keys SET key='x'||key WHERE worktree_id=?");
     });
     assert_eq!(reply.ok().and_then(news), None);
