@@ -4,6 +4,7 @@ use super::*;
 use crate::{
     parts::{saw_ci, snapshot_fields},
     select::patterns::Patterns,
+    versions::{OBSERVED_VITEST, VITEST},
 };
 use squeal_keys::environment::{
     CoreEnvironment, KEY_FORMAT_VERSION, RunnerEnvironment, environment_record,
@@ -49,7 +50,7 @@ pub(super) fn project(
         project: name.to_string_lossy().into_owned(),
         runner_name: "vitest".into(),
         runner_version: text(&run["vitest"]).into(),
-        adapter_version: if observing { "3+observe.7" } else { "3" }.into(),
+        adapter_version: if observing { OBSERVED_VITEST } else { VITEST }.into(),
         resolved_config: to_string(&config),
         files: vec![],
     };

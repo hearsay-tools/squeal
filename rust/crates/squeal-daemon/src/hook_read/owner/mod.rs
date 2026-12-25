@@ -3,6 +3,8 @@ mod command;
 mod durable;
 mod projection;
 pub use command::Command;
+#[cfg(all(test, feature = "daemon-allocator"))]
+pub(super) use durable::closures;
 pub(crate) use projection::Opening;
 
 use super::{Moved, Walks};
@@ -12,7 +14,8 @@ use crate::{
     registration::{Handle, evidence::Evidence},
     scratch::Scratch,
     socket::Settings,
-    test_news, writer,
+    test_news::{self, Movement, Told},
+    writer,
 };
 use rusqlite::{Error, Result, Transaction};
 use squeal_hooks::Process;
@@ -78,6 +81,8 @@ pub struct Cut<'a> {
     end: Instant,
     /// For the news of a tool hook, before the projection.
     pub(super) allow_foreign_walks: bool,
+    /// `Plan::Told`: for a draft that names files, and leaves out the withheld.
+    pub(super) told: bool,
 }
 
 /// All borrowed from, or verified in, this one main read. The callback must not wait.
@@ -137,7 +142,9 @@ impl Owner<'_> {
 
     /// The first cut of an attempt, kept for its projection. False when the
     /// engine does not answer and leave `rest` until `end`: it lists, or its
-    /// thread is busy. Any other failure stays a failure (032-545).
+    /// thread is busy. False at once when it is not ready or says so, as
+    /// beside a run with an edit it has not published (032-669). Any other
+    /// failure stays a failure (032-545).
     ///
     /// The guard compares the publication with the disk after the read. That
     /// is the proof; a comparison here only finds a change sooner. Where one
@@ -152,13 +159,15 @@ impl Owner<'_> {
             Duration::from_millis(200)..Duration::from_millis(800);
         self.start_stop_attempt();
         self.answers = true;
-        if self.handle.late(false) {
+        // A listing answers at its end, and a wait for that is lost. While a
+        // finished run settles, its last publication still answers (032-669).
+        let last = self.handle.last().ok().filter(|o| o.ready || o.stands);
+        if self.handle.late(false) || last.is_none() {
             self.handle.live()?;
             return Ok(false);
         }
         let once = once && SLOW.contains(&self.handle.comparison());
-        // A listing rarely ends within the hook. Do not wait long for one.
-        let ready = self.handle.last().is_ok_and(|o| o.ready);
+        let ready = last.is_some_and(|o| o.ready);
         let rest = rest + Duration::from_millis(if ready { 0 } else { 300 });
         let by = end.checked_sub(rest).unwrap_or(end);
         let first = if once {
@@ -168,11 +177,13 @@ impl Owner<'_> {
         };
         match first {
             Ok(()) => Ok(true),
-            Err(e) if e.kind() == io::ErrorKind::TimedOut => {
-                self.handle.live()?;
-                Ok(false)
-            }
-            Err(e) => Err(e),
+            Err(e) => match e.kind() {
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
+                    self.handle.live()?;
+                    Ok(false)
+                }
+                _ => Err(e),
+            },
         }
     }
 
@@ -204,6 +215,7 @@ impl Owner<'_> {
                 end,
                 evidence,
                 allow_foreign_walks: false,
+                told: false,
             },
             true,
         ))
@@ -213,6 +225,10 @@ impl Owner<'_> {
     /// failed registration. Compare the saved seed inside `Cut::project` and
     /// discard the projection on any error, including the final recheck.
     pub fn published(&self, end: Instant) -> io::Result<Option<Cut<'_>>> {
+        #[cfg(test)]
+        if let Some(run) = super::BEFORE_FRESH.take() {
+            run();
+        }
         self.scratch.validate_root(self.env.root())?;
         if Instant::now() >= end {
             return Err(io::ErrorKind::TimedOut.into());
@@ -236,6 +252,7 @@ impl Owner<'_> {
             evidence: Arc::new(e),
             end,
             allow_foreign_walks: false,
+            told: false,
         })
     }
 }
@@ -336,6 +353,29 @@ impl Guard {
             self.allow_edit_launch,
         )
     }
+
+    /// The same look, for a message that names files (032-584).
+    pub(super) fn look(
+        &self,
+        owner: &Owner<'_>,
+        told: &Told,
+        edit_launch: bool,
+    ) -> io::Result<Movement> {
+        let after = projection::look(owner, &self.handle, &self.evidence, self.end, |h| {
+            h.look(&self.evidence, false, self.end)
+        })?;
+        after
+            .and_then(|after| told.moved(&self.evidence, after, edit_launch))
+            .ok_or_else(|| io::Error::other(Moved("engine changed")))
+    }
+
+    pub(super) fn evidence(&self) -> &Evidence {
+        &self.evidence
+    }
+    pub(super) fn live(&self) -> bool {
+        self.handle.live().is_ok()
+    }
+
     /// Supply to 103 in the writer, alongside caller-specific slot/turn and side guards.
     pub fn revalidate(&self, tx: &Transaction<'_>) -> Result<bool> {
         Ok(Instant::now() < self.end

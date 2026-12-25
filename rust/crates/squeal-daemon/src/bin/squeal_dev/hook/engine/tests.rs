@@ -55,6 +55,11 @@ fn select(root: &Root) -> Selection<'_> {
 
 #[test]
 fn absent_socket_does_not_prove_absent_owner() {
+    // A process that another test starts holds a copy of the dropped launch
+    // claim until its exec: discover then answers Launching, not a refusal.
+    if crate::hook::isolation::run_exact(Duration::from_secs(12), |_| {}) {
+        return;
+    }
     let (_tmp, root) = fixture();
     let mut selection = select(&root);
     let (client, id) = selection.lookup().ok().unwrap();
@@ -249,14 +254,11 @@ fn transition_or_ambiguous_stats_never_selects_an_inactive_route() {
     server.close().unwrap();
 }
 
-#[path = "../../../../../tests/common/isolation.rs"]
-mod isolation;
-
 #[test]
 fn unsafe_socket_silent_listener_and_invalid_root_are_not_absence() {
     // A concurrent git fork can keep the listener alive until exec. Test
     // immediate ConnectionRefused in a private descriptor table, not by retry.
-    if isolation::run_exact(Duration::from_secs(12), |_| {}) {
+    if crate::hook::isolation::run_exact(Duration::from_secs(12), |_| {}) {
         return;
     }
     let (_tmp, mut root) = fixture();

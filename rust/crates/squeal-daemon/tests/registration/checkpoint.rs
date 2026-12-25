@@ -25,7 +25,7 @@ impl Rig {
     fn completing(repo: Repo) -> Self {
         let pool = owners(&repo).0;
         let temp = Arc::new(Temp::create(&pool.temp_parent).unwrap());
-        let (_, mail) = Handle::channel(&temp, &settings(&repo.root), Instant::now());
+        let (_, mail) = Handle::channel(&temp, &settings(&repo.root), Instant::now()).unwrap();
         let mut j = repo.start("checkpoint");
         // A first result, so the key holds whatever the run observed.
         settle(&mut j);
@@ -42,6 +42,7 @@ impl Rig {
             key: row.key.to_owned(),
             requested: true,
             strict: true,
+            unknown: false,
             run: None,
         };
         let active = Active {

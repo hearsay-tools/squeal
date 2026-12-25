@@ -14,9 +14,13 @@ pub(super) struct Capture {
 pub struct Recorded {
     pub header: Value,
     pub known: Vec<header::Failure>,
+    /// Failures after `known`, counted by their recorded validity.
+    pub more: header::More,
     /// In failure order. Unknown is not evidence that a result was local.
     pub origins: Vec<Option<Origin>>,
     pub(super) witness: Option<String>,
+    /// There was no time for the proof (032-604). Say so.
+    pub short: bool,
     pub(super) failures: String,
 }
 
@@ -69,6 +73,25 @@ fn origin(v: &Value) -> Result<Option<Origin>> {
     }))
 }
 
+/// The failures that the record does not keep.
+pub(super) fn more(rest: &[KnownState]) -> header::More {
+    use squeal_states::model::{Kind, Validity as V};
+    header::More::count(rest.iter().map(|s| {
+        let kind = match s.check.kind {
+            Kind::Test => 0,
+            Kind::File => 1,
+            Kind::Setup => 2,
+        };
+        let validity = match s.validity {
+            V::Current => DisplayValidity::Current,
+            V::Pending => DisplayValidity::Pending,
+            V::Stale => DisplayValidity::Stale,
+            V::Unknown => DisplayValidity::Unknown,
+        };
+        (kind, validity)
+    }))
+}
+
 pub(super) fn demote(known: &mut [header::Failure]) {
     for f in known {
         if f.validity == DisplayValidity::Current {
@@ -103,7 +126,15 @@ impl Recorded {
         };
         Ok(Self {
             witness,
-            failures: squeal_keys::digest::sha256_text(&to_string(&data["failures"])),
+            short: matches!(data.get("short"), Some(Value::Bool(true))),
+            failures: match data.get("proof") {
+                Some(proof) => proof.as_str().unwrap_or_default().to_owned(),
+                None => squeal_keys::digest::sha256_text(&to_string(&data["failures"])),
+            },
+            more: match data.get("more") {
+                Some(more) => header::More::decode(more, "more").map_err(invalid)?,
+                None => header::More::default(),
+            },
             header: header.clone(),
             known: decode(failures)?,
             origins: origins.iter().map(origin).collect::<Result<_>>()?,

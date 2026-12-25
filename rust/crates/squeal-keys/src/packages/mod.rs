@@ -1,6 +1,7 @@
 //! Installed lockfiles and dependency segments (`environment.ts`, `dependencies.ts`).
 //! The source represents one worktree at one observation, including for the
 //! lazy scans made later by [`DependencyKeys::of`]. Nothing reads the host.
+mod copied;
 mod folders;
 mod npm;
 mod pnpm;
@@ -9,6 +10,8 @@ mod segments;
 
 use crate::digest::hex;
 use crate::js::sort_utf16;
+use copied::Copied;
+pub use copied::FolderFiles;
 use segments::Graph;
 pub use segments::{DependencyKeys, PackageImport, RunnerPackages};
 use sha2::{Digest, Sha256};
@@ -18,7 +21,7 @@ use std::io;
 const NPM: &str = "node_modules/.package-lock.json";
 const PNPM: &str = "node_modules/.pnpm/lock.yaml";
 // In Vitest's search order. A format without a graph still keys by its bytes.
-const LOCKFILES: &[(&str, Option<&str>)] = &[
+pub const LOCKFILES: &[(&str, Option<&str>)] = &[
     (NPM, Some("patches")),
     ("node_modules/.yarn-state.yml", None),
     (".pnp.cjs", Some(".yarn/patches")),
@@ -53,6 +56,17 @@ pub trait InstallSource {
     /// `lstat` mtime in milliseconds (`crate::js::stat_ms`), None if missing.
     fn modified(&self, path: &str) -> io::Result<Option<f64>>;
     fn read_link(&self, path: &str) -> io::Result<String>;
+    /// The [`FolderFiles`] of an installed package, without any `node_modules`
+    /// in it. Links count by their target's name. It is asked at every look:
+    /// a source with cheap stats reads the files only when one of them moved.
+    fn folder(&self, dir: &str) -> io::Result<String> {
+        copied::read_folder(
+            dir,
+            |dir| self.entries(dir),
+            |path| self.read(path),
+            |path| self.read_link(path),
+        )
+    }
 }
 
 /// One installed fingerprint, optionally with a graph for scoped keys.
@@ -200,10 +214,10 @@ fn read_install<'a>(
         source,
         base: base.to_owned(),
     };
-    let reading = match *path {
+    let (reading, copied) = match *path {
         NPM => npm::read(&install, &String::from_utf8_lossy(content))?,
         PNPM => pnpm::read(&install, &String::from_utf8_lossy(content))?,
-        _ => Reading::Whole,
+        _ => (Reading::Whole, Copied::default()),
     };
     let mut hash = Sha256::new();
     hash.update(format!("{path}\0"));
@@ -233,6 +247,7 @@ fn read_install<'a>(
             (Some(note), None)
         }
     };
+    hash.update(copied.text());
     let mut patch_hash = Sha256::new();
     if let Some(dir) = patches {
         add_patches(source, &install.path(dir), &mut hash, &mut patch_hash)?;

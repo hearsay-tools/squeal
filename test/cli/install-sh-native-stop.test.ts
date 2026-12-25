@@ -25,7 +25,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, it, onTestFinished } from "vitest";
 
-const version = "0.2.0-beta.46";
+const version = "0.2.0-beta.104";
 const script = resolve("install.sh");
 const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
 const target = `${process.arch === "x64" ? "x86_64" : "aarch64"}-${os}`;
@@ -141,8 +141,9 @@ process.kill = (pid, signal) => {
       const body = JSON.parse(data.subarray(5, 4 + data.readUInt32BE(0)).toString());
       const reply = (ok: boolean, value: unknown) => socket.end(frame([1, incarnation, ok, value]));
       if (tag === STATS) {
-        reply(true, { pid: 4242, server: incarnation, roots: rows });
+        // Before the answer: a client that has it can connect at once.
         endpoint.afterStats?.(++stats, fake);
+        reply(true, { pid: 4242, server: incarnation, roots: rows });
       } else if (tag === SHUTDOWN) {
         shutdowns.push(body);
         endpoint.shutdown?.({ socket, reply }, fake);

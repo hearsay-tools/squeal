@@ -3,6 +3,25 @@
 use super::*;
 use std::sync::Arc;
 
+/// The local selections of a result. None is a peer's or a container's, which
+/// has no local one.
+#[derive(Clone, Default)]
+pub(in crate::assembly) struct Settled {
+    /// Of the inventory that the run was sent from.
+    pub sent: Option<Arc<str>>,
+    /// Of the Python here, when a routed run came back and ran here.
+    pub ran: Option<Arc<str>>,
+}
+impl Settled {
+    pub fn is(&self, now: Option<&Arc<str>>) -> bool {
+        match (&self.ran, now) {
+            // What ran it is the proof, not what it was sent for (032-733).
+            (Some(ran), Some(now)) => ran == now,
+            _ => self.sent.as_ref() == now,
+        }
+    }
+}
+
 impl Inventory {
     pub(in crate::assembly) fn selection(&self, project: &str) -> Option<&Arc<str>> {
         self.admissions.get(project)?.local_selection()
@@ -11,8 +30,9 @@ impl Inventory {
     pub(in crate::assembly) fn trusted(&self, id: FileId, k: &Known, key: &str) -> bool {
         !key.is_empty()
             && k.key.as_deref() == Some(key)
-            && self.entries[&id].settled.as_ref()
-                == self.selection(&self.names[id.project as usize])
+            && self.entries[&id]
+                .settled
+                .is(self.selection(&self.names[id.project as usize]))
             && !k.states.is_empty()
             && k.states.iter().all(|s| s.outcome != Outcome::Unknown)
     }
@@ -23,7 +43,7 @@ impl Inventory {
             if !file.states.is_empty()
                 && let Some(entry) = self.entries.get_mut(id)
             {
-                entry.settled = f.selection.clone();
+                entry.settled = f.settled(file.remote.is_some());
             }
         }
     }

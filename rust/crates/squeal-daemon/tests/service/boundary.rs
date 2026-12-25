@@ -48,9 +48,18 @@ fn disposition(
     agent: &str,
     origin: Origin,
 ) -> Result<LifecycleReply, Refusal> {
+    disposition_in(f, harness, ("s", agent), origin)
+}
+
+fn disposition_in(
+    f: &Fixture,
+    harness: Harness,
+    (session, agent): (&str, &str),
+    origin: Origin,
+) -> Result<LifecycleReply, Refusal> {
     let hook = Hook {
         harness,
-        session: "s".into(),
+        session: session.into(),
         agent: agent.into(),
         action: Lifecycle::Open {
             origin,

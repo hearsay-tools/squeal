@@ -6,6 +6,7 @@ pub(super) struct Projection {
     evidence: Arc<Evidence>,
     end: Instant,
     allow_foreign_walks: bool,
+    told: bool,
 }
 
 impl Cut<'_> {
@@ -15,6 +16,7 @@ impl Cut<'_> {
             evidence: self.evidence.clone(),
             end: self.end,
             allow_foreign_walks: self.allow_foreign_walks,
+            told: self.told,
         }
     }
 }
@@ -26,6 +28,22 @@ pub(super) fn confirm(
     end: Instant,
     allow_edit_launch: bool,
 ) -> io::Result<()> {
+    if !look(owner, handle, evidence, end, |h| {
+        h.compare(evidence, end, allow_edit_launch)
+    })? {
+        return Err(io::Error::other(Moved("engine changed")));
+    }
+    Ok(())
+}
+
+/// The last comparison with the disk, with the checks that belong to it.
+pub(super) fn look<T>(
+    owner: &Owner<'_>,
+    handle: &Handle,
+    evidence: &Evidence,
+    end: Instant,
+    compare: impl FnOnce(&Handle) -> io::Result<T>,
+) -> io::Result<T> {
     if Instant::now() >= end {
         return Err(io::ErrorKind::TimedOut.into());
     }
@@ -33,15 +51,12 @@ pub(super) fn confirm(
     let root = owner.env.root();
     owner.scratch.validate_root(root)?;
     check_policy(root, evidence.loaded())?;
-    let same = owner.handle.compare(evidence, end, allow_edit_launch);
+    let seen = compare(owner.handle);
     #[cfg(feature = "daemon-allocator")]
-    if owner.answers && matches!(&same, Err(e) if e.kind() == io::ErrorKind::TimedOut) {
+    if owner.answers && matches!(&seen, Err(e) if e.kind() == io::ErrorKind::TimedOut) {
         owner.handle.late(true);
     }
-    if !same? {
-        return Err(io::Error::other(Moved("engine changed")));
-    }
-    Ok(())
+    seen
 }
 
 impl Projection {
@@ -67,11 +82,18 @@ impl Projection {
         // Outcomes and keys that contradict the publication: a run or a peer
         // committed after it. A lasting contradiction still refuses.
         let marked = self.allow_foreign_walks;
-        let live = test_news::cache::live(tx, pin, at, &self.evidence, marked);
-        let read = live.map_err(|e| match e {
+        let read = if self.told {
+            test_news::cache::told(tx, pin, at, Some(&self.evidence), marked)
+        } else {
+            test_news::cache::live(tx, pin, at, &self.evidence, marked)
+        };
+        let read = read.map_err(|e| match e {
             Error::InvalidQuery => Moved::sql("results changed"),
             e => e,
         })?;
+        if !read.withheld().is_empty() && !self.told {
+            return Err(Moved::sql("results changed"));
+        }
         let status = external.status(tx, pin, Some(&self.evidence))?;
         let guard = Guard {
             handle: self.handle.clone(),

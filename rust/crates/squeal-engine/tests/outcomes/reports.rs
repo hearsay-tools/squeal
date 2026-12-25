@@ -215,9 +215,9 @@ fn a_skip_without_a_known_test_is_not_a_file_pass_and_a_remote_runtime_row_is_no
     assert_eq!(t.run(2, &reported).decision, Decision::UnprovedRemote);
 }
 
-/// The scheduler says which run is the last.
+/// The scheduler says after which run the file rests.
 #[test]
-fn the_last_refusal_names_the_file_and_why() {
+fn a_refusal_before_a_rest_names_the_file_why_and_until_when() {
     let mut t = Tree::new("given-up");
     let observed = |field: &str, path: &str| {
         let row = object! {"testFile"=>file().json(), "paths"=>array![],"directories"=>array![]};
@@ -225,7 +225,12 @@ fn the_last_refusal_names_the_file_and_why() {
     };
     let last = |t: &mut Tree, seq: u64, report: &Value, key: Option<&str>| {
         t.start(seq);
-        t.out.last_tries(seq, [file()].into());
+        let rest = Rest {
+            runs: seq as u32,
+            next: Next::At(86_400_000 + 45_296_789),
+            listings: vec![],
+        };
+        t.out.rests(seq, [(file(), rest)].into());
         let report = Completion::Report(report);
         match key {
             Some(key) => t.settle(seq, report, |_| Some(Current::local(key))),
@@ -239,18 +244,21 @@ fn the_last_refusal_names_the_file_and_why() {
     for seq in 2..6 {
         assert!(t.run(seq, &rewrote).states.is_empty());
     }
-    // A key that moved meanwhile: the file has no result at the new one yet.
-    assert!(last(&mut t, 6, &rewrote, Some("other")).states.is_empty());
+    // Also if the key moved meanwhile.
+    let moved = last(&mut t, 6, &rewrote, Some("other"));
+    assert_eq!(moved.decision, Decision::Stale);
+    assert!(!moved.states.is_empty());
+    assert_eq!(t.run(7, &pass()).decision, Decision::Accepted);
     for (seq, report, reason) in [
         (
-            7,
+            8,
             &rewrote,
-            "inputs changed during 3 runs in a row (helper)",
+            "inputs changed during 8 runs in a row (helper); next run not before 12:34:56 UTC",
         ),
         (
-            9,
+            10,
             &observed("paths", "new"),
-            "3 runs in a row read paths no earlier run had read (new)",
+            "10 runs in a row read paths no earlier run had read (new); next run not before 12:34:56 UTC",
         ),
     ] {
         let out = last(&mut t, seq, report, None);
@@ -261,6 +269,29 @@ fn the_last_refusal_names_the_file_and_why() {
             assert_eq!(state.summary.as_ref().unwrap().to_string_lossy(), reason);
         }
         assert_eq!(t.known().key, None);
+        assert_eq!(t.run(seq + 1, &pass()).decision, Decision::Accepted);
+    }
+    for (seq, commit, moment) in [(12, false, ""), (14, true, "at the next commit or ")] {
+        t.start(seq);
+        let next = Next::Group {
+            name: "suite".into(),
+            commit,
+        };
+        let rest = Rest {
+            runs: 3,
+            next,
+            listings: vec![],
+        };
+        t.out.rests(seq, [(file(), rest)].into());
+        let out = t.finish(seq, Completion::Report(&rewrote)).files.remove(0);
+        let told = out.states[0].summary.as_ref().unwrap().to_string_lossy();
+        assert_eq!(
+            told,
+            format!(
+                "inputs changed during 3 runs in a row (helper); \
+                 it runs again only {moment}when you ask (`squeal run suite`)"
+            )
+        );
         assert_eq!(t.run(seq + 1, &pass()).decision, Decision::Accepted);
     }
 }

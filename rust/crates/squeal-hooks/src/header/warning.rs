@@ -78,7 +78,8 @@ pub struct Warning {
     pub append_uncovered: Vec<J>,
 }
 
-fn code(p: &J) -> bool {
+/// A path that the uncovered-edit warning can name.
+pub fn code(p: &J) -> bool {
     let path = p.to_string_lossy(); // ASCII suffix and directory tests only. Never render this copy.
     if path.split('/').any(|name| name == "dist") {
         return false;

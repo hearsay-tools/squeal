@@ -18,7 +18,7 @@ fn skip_never_erases_a_told_failure() {
 }
 
 use squeal_hooks::news::{
-    CheckId, History, Kind, Mark, Outcome, Patch, Snapshot, State, Validity, View, plan,
+    CheckId, History, Kind, Mark, Outcome, Patch, Snapshot, State, Unread, Validity, View, plan,
 };
 
 fn state(name: &str, outcome: Outcome, fp: Option<&str>) -> State {
@@ -54,6 +54,7 @@ fn prepare(view: &[View], states: &[State], peek: bool) -> (Vec<Kind>, Patch) {
         states,
         mark: None,
         high_mark: None,
+        passes: false,
     };
     let p = if peek {
         plan(&snapshot, Some(&|e| e.kind == PassToFail))
@@ -68,6 +69,58 @@ fn accept(view: &mut Vec<View>, patch: Patch) {
         !patch.removals.contains(&v.check) && !patch.writes.iter().any(|w| w.check == v.check)
     });
     view.extend(patch.writes);
+}
+
+/// A plan of some test files alone does not say that nothing fails any more
+/// (032-662).
+#[test]
+fn failures_of_unread_files_are_counted_beside_recovered_tests() {
+    use squeal_hooks::news::{Context, render};
+    let files = ["a", "b", "c", "d", "e", "f"];
+    let of = |file: &str, outcome| {
+        let mut s = state("t", outcome, (outcome == Fail).then_some("A"));
+        s.check = CheckId::Test {
+            project: "".into(),
+            test_path: file.into(),
+            full_name: "t".into(),
+        };
+        s
+    };
+    let view = files.map(|f| View {
+        check: of(f, Fail).check,
+        seen: of(f, Fail).seen,
+        told_at: 1,
+    });
+    let states = files.map(|f| of(f, Pass));
+    let roots = TempRoots::new(&["/fixture/tmp"]);
+    let snapshot = Snapshot {
+        roots: &roots,
+        fresh: true,
+        changes: None,
+        revision: 7,
+        at: 8,
+        view: &view,
+        states: &states,
+        mark: None,
+        high_mark: None,
+        passes: false,
+    };
+    let text = |files, checks| {
+        let context = Context {
+            unread_failing: Unread { files, checks },
+            ..Default::default()
+        };
+        let text = render(&plan(&snapshot, None), &"sq".into(), 9000, &context);
+        text.unwrap().as_str().unwrap().to_owned()
+    };
+    assert!(text(0, 0).contains("still failing: 0"), "{}", text(0, 0));
+    // The names of more files than recovered would be the longer list.
+    let many = text(files.len(), 7000);
+    assert!(!many.contains("still failing"), "{many}");
+    assert!(many.contains(files[0]), "{many}");
+    let text = text(2, 7);
+    let still = "still failing: 7\n      7 checks in test files not read for this message";
+    assert!(text.contains(still), "{text}");
 }
 
 #[test]
@@ -197,6 +250,7 @@ fn only_an_unrestricted_silent_first_pass_can_advance_the_mark() {
         states: &states,
         mark: None,
         high_mark: Some(3),
+        passes: false,
     };
     assert_eq!(plan(&snapshot, Some(&|_| true)).patch, Patch::default());
     let patch = plan(&snapshot, None).patch;
@@ -211,6 +265,7 @@ fn only_an_unrestricted_silent_first_pass_can_advance_the_mark() {
     assert_eq!(plan(&snapshot, None).entries[0].kind, PassToFail);
     let snapshot = Snapshot {
         high_mark: None,
+        passes: false,
         ..snapshot
     };
     assert_eq!(plan(&snapshot, None).entries[0].kind, FirstSeenFail);
@@ -243,6 +298,7 @@ fn dependency_warning_needs_hashes_and_a_local_node_runner_failure() {
             states: std::slice::from_ref(s),
             mark: None,
             high_mark: None,
+            passes: false,
         };
         plan(&snapshot, None).dependencies_installed(installed)
     };
@@ -276,6 +332,7 @@ fn a_foreign_key_start_change_or_missing_scan_proves_nothing_about_imports() {
             states: std::slice::from_ref(s),
             mark: None,
             high_mark: None,
+            passes: false,
         };
         plan(&snapshot, None).entries.remove(0).facts.touched
     };
@@ -325,6 +382,7 @@ fn a_newer_run_and_a_different_key_cannot_supply_retry_evidence() {
             states: std::slice::from_ref(s),
             mark: None,
             high_mark: None,
+            passes: false,
         };
         let p = plan(&snapshot, None);
         let f = &p.entries[0].facts;

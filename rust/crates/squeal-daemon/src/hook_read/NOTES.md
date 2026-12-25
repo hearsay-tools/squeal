@@ -38,10 +38,18 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   missing proof, expired deadline or oversized projection is an error. **Do not
   retry it as inspection or history.** One exception, before the projection
   and never after it (032-545): when `Owner::answers` got no reply 1.2 s
-  before the deadline of a tool or prompt hook (1.5 s during a listing), that hook reads
-  `Mode::Unanswered(env)`. It tells recorded failures only, labelled as not
-  confirmed. A pass waits for a fresh read, as it may be older than the last
-  edit. A reply that refuses (`WouldBlock`) still refuses the hook.
+  before the deadline of a tool or prompt hook (1.5 s while a run settles), that hook reads
+  `Mode::Unanswered(env)`. It tells recorded failures, labelled as not
+  confirmed. A pass may be older than the last edit: the hook tells it only
+  with its own proof (032-607, below). A reply that refuses (`WouldBlock`)
+  there is no answer either (032-669): beside a run with an edit that is not
+  published the engine says at once that it cannot say, and the hook then said
+  nothing. A refusal after the projection still refuses the hook, and Stop
+  never comes here: it waits. An engine that is not ready is not asked: while
+  it lists the answer comes at the end, and the wait was lost. One exception:
+  while a finished run settles (`Observation::stands`) the last publication
+  still answers. Without that question a hook told the old failure of a file
+  that this run had fixed (`settling.rs`, `growth.rs`).
   032-549: where the last comparison with the disk took 0.2 to 0.8 s, a tool
   or prompt hook without an edit takes the publication uncompared, and only
   the guard's comparison after the read proves it. That one is never cut
@@ -119,6 +127,59 @@ missing is not silence or a pass. No cross-store atomicity.
 The 101, 102, 105, 110, 111 and 115 bounds still apply. No live stores,
 production side writers, service routing, callback acceptance or launch proof.
 
+## A message that names test files (032-584)
+
+The proof covers what the message says. `Plan::Told(news)` is `Plan::News` for
+a caller that ends with `step.settle()?`, not `step.recheck()?`. It has no
+`step.delta`: `settle` reads the sides, looks at the disk, finishes the message
+and returns it with the guard. Only the tool and prompt news use it.
+
+- **Tests are news:** the look is the same whole comparison with the disk, but
+  only the files of the message have to match: same key, still current, same
+  result of each check, no new input found by another worktree. The policy,
+  the revision and the engine have to match too, so any edit refuses. Then one
+  last snapshot is asked for just those files and checks. Nothing is read after
+  it. Other results, keys and listings, a walk that is written again under
+  its key, another run that has the same results: none of these refuses.
+- **A file that moved** is left out, and the same read is planned again
+  without it (`delivery/told.rs`). Nothing marks it as told, so the next hook
+  has its news. When no file is left the read is refused as before. A file
+  whose old result waits for a new key (032-525) is left out from the start.
+- **What is said of other files** needs the proof of all of them, in that same
+  snapshot: how many are current, queued, late or done, a commit, a group, the
+  tests that load a line of code or that no test does. `Delivery::tells_others`
+  names them. The look compares the whole publication anyway; the store is asked
+  for the whole read only when such a claim is there. If anything moved, the
+  news goes out at once without all of that (`Report::alone`): no slot of it is
+  marked, so it stays owed for a later hook.
+- **Beside a busy engine** (`Mode::Unanswered`) the read has no evidence, and
+  tells the failures. A saved pass can be older than the last edit, so
+  `own_proof.rs` compares it with the disk (032-607). The transaction that
+  stores an edit withdraws the keys of its test files, and the one that writes
+  new keys writes the rows of all their inputs. So a pass that counts at the
+  file's key holds while each path of its list (`test_files.closure_paths`, and
+  the environment's `environment_walks.files`) is on the disk as in
+  `file_hashes`: the same times, size and inode, or absent without a row. The
+  list also names the folders that a glob or the test itself lists (`dir/`).
+  One that changed after the engine's look cannot be judged. Neither can a list
+  that is not of this key, or a path that the store lacks.
+- After that look the store must still have the passes at that key and
+  revision, so an edit that the engine stores meanwhile withholds them. What
+  is proven is told at once. A pass that the hook does not prove stays news.
+- Such a message is always alone: no look proves the other files, so it says
+  nothing of them.
+- The hook does not see what the list does not name: a new file that an import
+  would now find first, an install, another Node or environment. The stable
+  release tells such a fix too. Nor does it see a second write of a file in the
+  same tick of the file system's clock (4 ms on Linux) with the same size, when
+  the engine read the file in between. A later withdrawal is told like any
+  change.
+- **Silence, a commit, a side line alone, a start and a Stop** keep the proof
+  of the whole worktree.
+- **A silent hook whose evidence moved** is not read again. `settle` returns a
+  guard that refuses, so the settlement marks nothing and the hook ends silent
+  (032-551). What came in between is news of the next hook or of the Stop.
+
 ## Slow result handoff (032-173)
 
 `tests/service/slow/movement.rs::pending_result_published_before_fresh_keeps_the_same_poll`
@@ -189,3 +250,120 @@ No external waits inside `decide`. Supply any tree evidence independently
 and check the actual resumed view. The final disk-to-submit race remains.
 No side CAS, lifecycle publication, Fast envelope, binding or output here.
 Only publish the returned value after guarded registration succeeds.
+
+## A hook with nothing to tell (032-577)
+
+Most tool hooks say nothing. `Request::quiet` answers those from the stores
+alone: no wait for the engine, no look at the disk, no count of every result.
+It runs before the ordinary read, and any doubt or error goes on to that read.
+
+- *Tests.* `test_news/concerned.rs` lists the files that can have news: a
+  result that is not a pass and is not told as it is, a told result that
+  changed or is gone. The planner then
+  decides over these files only. Every check elsewhere is told as recorded, and
+  the planner says and marks nothing of such a check. Without a mark there is
+  no such list, so the ordinary read decides.
+- *All else.* `context/quiet.rs` stands for each other source of a message:
+  the daemon's state, holds, the commit, the consumer's own edits, code that no
+  test reads. `delivery::sides` is the ordinary read of lint and code.
+- *What it claims.* Of the tests only their first passes, which the mark alone
+  tells (032-623). A pass that no hook has marked left the hook to the ordinary
+  read. There a slow comparison with the disk was cut, nothing was marked, and
+  each next hook lost the same time again. The mark needs no such comparison: it
+  says that this consumer was told of a recorded pass, not that the pass is of
+  today's files. A failure of newer content is news after it, as after any told
+  pass. No hook reads these passes: a worktree that takes over 47,000 results
+  makes as many, and a hook that read them was cut before it could mark them
+  (032-685). The store says whether there are some, and `Bundle::passes` holds
+  their births, up to the newest that the hook saw. The writer sets the mark
+  where each of them is still a pass or has its own row. Else it stores the
+  rest, and the next hook looks again. A result that is born meanwhile is above
+  the mark. A pass whose witness does not match is told in the same way. Only a
+  read of its file can see that, and a failure after it is news in any case.
+- *What stays a doubt.* Every entry of the plan (also a pass after a told failure
+  and an UNKNOWN after a told pass) and every other silent mark: a first skip or
+  UNKNOWN, a check that is gone.
+- *When it is stored.* A hook that has only its contact to store answers at once
+  (032-624). An edit, or another process, holds the store's writer for up to
+  some seconds, and each quiet hook waited for that. Three places read the time
+  of the contact: the expiry of a session (12 h, or 10 min when its waiter lock is
+  free), the same rule in the writer, and the trigger of a slow lint (12 h). A
+  late contact is seconds old there. One that is lost, by the end of the daemon
+  or a full queue, leaves the time of the hook before it. The write compares the
+  consumer and its slots as any other, so it brings no ended session back.
+- *What it still waits for.* Its part in what a later call reads or compares: that
+  a turn begins (else the waiter of the ended turn would speak beside the working
+  agent), that a child is not leaving, a mark of tests, code or lint. The vote of
+  the next message compares the marks. One that lands between its read and its
+  vote would refuse that vote, and the same failure would be told again.
+- *An edit that the engine has not read.* The hook of that edit cannot know it.
+  "Squeal saw your edit" comes with a later hook in any case. That no test reads
+  a file is said only by a hook after an edit, so `Handle::edit` keeps the
+  revision before the edit, and the hooks after it count as edited until a later
+  revision is listed. In memory only: a restart forgets it.
+- *An engine that lists an edit now.* The recorded results stand meanwhile, so
+  the hook does not wait. The answer still counts as one before the listing:
+  what depends on the edit is left to a later hook.
+- *Files that the watch missed.* The engine compares every file with the disk at
+  the latest 30 s after its last comparison ended. No hook has to.
+
+`tests/hook_read/quiet.rs` and `test_news/parity/images/concerned.rs` compare
+it with the ordinary read over random stores. A new source of a message needs
+its part here and in the first of them.
+
+## A hook with news reads its files alone (032-577)
+
+The plan of a tool hook speaks and marks only of files that
+`concerned.rs` lists. `test_news::cache::told` then reads these files and not
+the whole worktree. Its `Read` is a part (`Read::whole` is false). Its guard
+replays the rows of these files and, of every other check, the outcome, the
+validity and the pending phase: a message counts them. `Epoch.told` holds the
+evidence that admitted it, since no whole projection does. A start, a Stop, an
+answer to a status and every consumer without a mark read the whole worktree.
+
+## More news than a hook has time for (032-662)
+
+To read, prove and mark a file costs a hook time, so beside some thousand
+failures it said nothing in its 1.8 s, and neither did any hook after it.
+`concerned::part` gives a hook the first files with news, up to 250 files or
+1,500 checks: failures before fixes, then by project and path. The rest (`Rest`) is counted from the store in
+one sentence, and what it counts is told, as are the failures of a read file
+that have no room in a message. So the next hooks are silent instead of naming
+250 files each, and `status` has the names. A fix of a counted check, or
+another failure of it, is news. An entry of the rest holds the outcome and the
+fingerprint that were counted: a result that lands meanwhile differs from it.
+
+- *Two sources.* The rest is recorded, not proven: the sentence says "recorded
+  changes". Without an engine answer it counts failures only, since a later
+  hook proves a fix.
+- *Other news.* A told failure whose test is gone or unknown now is neither read
+  nor counted. It stays untold, so a hook after this one names it.
+- *Still failing.* A message of recovered tests ends with the failures that are
+  left. `Rest::failing` counts those of the files that were not read.
+- *The mark stays.* A message of a part never moves the mark of the told
+  passes.
+- A start, a Stop and the hook before an edit read the whole worktree.
+
+## Many known failures (032-668)
+
+A told failure is no news. A message reads its file only for the names of what
+still fails, and it prints those only where they are fewer lines than what
+recovered. Each costs a hook up to six questions to the store, 0.1 ms. So
+`cache::told` reads the files with news alone where more than 250 files or
+1,500 failures are known, and `concerned::unread` counts the others.
+`news::Unread` weighs them as the lines that their names would take: beside more
+files than recovered the message is the same as with all of them read. With
+fewer files it counts them in the sentence of a part. `asks.rs` compiles each
+question once for a read, at every size.
+
+## The results for the next Stop (032-577)
+
+A Stop reads every result and counts them for its status. The commits of an
+edit and of a result end what is kept of that, and no quiet hook builds it
+again. So a quiet hook that finds one of them gone starts `cache::decode_beside`
+after its own answer. There is at most one for a worktree, and none without a
+hook. It holds no lock of a hook or the engine. A Stop that comes meanwhile
+waits for it, since a second decode would end later. It waits no longer than a
+hook lives: then it is cut as any slow Stop, and the next hook tells its news.
+A commit of the same files makes the decode worthless, and one that fails has no
+result: the Stop then stops waiting and reads for itself.

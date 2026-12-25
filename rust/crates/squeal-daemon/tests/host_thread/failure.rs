@@ -7,7 +7,7 @@ use squeal_scheduler::Allocation;
 
 use crate::common::{Runtime, busy_elsewhere};
 use crate::rig::{ack, backlog, config, offer};
-use crate::threaded::Threaded;
+use crate::threaded::{AHEAD, Threaded};
 
 fn failed(t: &Threaded) -> Option<String> {
     match t.health() {
@@ -72,14 +72,15 @@ fn a_stage_installed_before_the_failure_is_claimed_on_its_held_permits() {
         ack(x, t.now());
     }
     assert!(t.until(1_000, |t| t.snapshot().stats.releases >= 2));
-    // Within one 250 ms interest: a is staged, then the next round panics.
+    // Within one interest: a is staged, then the next round panics. The offer's
+    // clock is ahead, so that a busy machine does all this before the deadline.
     let staged = t.snapshot().counts.staged;
     let offered = std::time::Instant::now();
-    assert!(offer(&mut a, t.now(), backlog(2)).unwrap().wait);
-    assert!(t.until(200, |t| t.snapshot().counts.staged == staged + 1));
+    assert!(offer(&mut a, t.now() + AHEAD, backlog(2)).unwrap().wait);
+    assert!(t.until(AHEAD, |t| t.snapshot().counts.staged == staged + 1));
     t.in_round.arm(|| panic!("injected round panic"));
     b.expect_backlog(1);
-    assert!(t.until(200, |t| failed(t).is_some()));
+    assert!(t.until(AHEAD, |t| failed(t).is_some()));
     let tier = crate::rig::launch(&mut a, t.now(), backlog(2), 2);
     let late = offered.elapsed();
     let tier = tier.unwrap_or_else(|| panic!("no claim {late:?} after: {:?}", t.snapshot()));

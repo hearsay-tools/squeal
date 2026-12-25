@@ -1,13 +1,15 @@
 //! A fresh disk observation for one project's install and its lazy scans.
 #[cfg(test)]
 mod faults;
+mod folder;
 mod root;
 
+use crate::revision::FileStat;
 use root::{DIRECTORY, READ, Root};
 use rustix::fs::{AtFlags, Dir, FileType, Mode, Stat, openat, readlinkat, statat};
 use squeal_keys::{
     js::stat_ms,
-    packages::{EntryKind, InstallSource},
+    packages::{EntryKind, InstallSource, LOCKFILES},
 };
 use std::{
     cell::{OnceCell, RefCell},
@@ -106,6 +108,12 @@ impl DiskInstall {
         Ok(self.observe("directory", path, optional(result))? == Some(true))
     }
 
+    /// The times of a file, not of what a link at its place leads to.
+    pub(crate) fn stat(&self, path: &str) -> io::Result<Option<FileStat>> {
+        let result = (self.root).at(path, false, |_, _, s| FileStat::from_disk(&s));
+        self.observe("lstat", path, optional(result))
+    }
+
     /// Something a read of this path would find. The listing records a path
     /// outside git's scope as absent, and a key must not rest on that alone.
     pub(crate) fn holds(&self, path: &str) -> io::Result<bool> {
@@ -114,12 +122,64 @@ impl DiskInstall {
 
     fn observe<T>(&self, op: &str, path: &str, result: io::Result<T>) -> io::Result<T> {
         result.map_err(|e| {
-            let message = format!("install {op} {path}: {e}");
+            let fault = Fault {
+                text: format!("install {op} {path}: {e}"),
+                packages: is_install(path),
+            };
             self.failure
-                .get_or_init(|| io::Error::new(e.kind(), message.clone()));
-            io::Error::new(e.kind(), message)
+                .get_or_init(|| io::Error::new(e.kind(), fault.clone()));
+            io::Error::new(e.kind(), fault)
         })
     }
+}
+
+/// Not one of the source files that a key step reads the same way.
+fn is_install(path: &str) -> bool {
+    path.split('/').any(|part| {
+        matches!(part, "node_modules" | "patches")
+            || LOCKFILES
+                .iter()
+                .any(|(lock, _)| lock.split('/').next() == Some(part))
+    })
+}
+
+#[derive(Clone, Debug)]
+struct Fault {
+    text: String,
+    packages: bool,
+}
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+impl std::error::Error for Fault {}
+
+/// For a person, when this error says that the packages cannot be read. A
+/// folder that only changed meanwhile is read again.
+pub(crate) fn unreadable(e: &io::Error) -> Option<String> {
+    let fault: &Fault = e.get_ref()?.downcast_ref()?;
+    (fault.packages && e.kind() != io::ErrorKind::WouldBlock)
+        .then(|| format!("{UNREADABLE}{fault}"))
+}
+const UNREADABLE: &str = "the packages of this worktree cannot be read: ";
+
+/// The same for packages that are a link to nothing, which reads as none.
+pub(crate) fn dangling(root: &Path) -> Option<String> {
+    let link = root.join("node_modules");
+    let target = link.read_link().ok()?;
+    let missing = link.metadata().is_err_and(|e| is_absent(&e));
+    let target = target.display();
+    missing.then(|| format!("{UNREADABLE}node_modules is a link to {target}, which is not there"))
+}
+
+/// A lockfile that the fingerprint of the install answers for, wherever it is.
+/// The listing does not look behind a link and holds it as absent (032-603).
+pub(crate) fn lockfile(path: &str) -> bool {
+    LOCKFILES.iter().any(|(lock, _)| {
+        lock.starts_with("node_modules/")
+            && (path.strip_suffix(lock)).is_some_and(|dir| dir.is_empty() || dir.ends_with('/'))
+    })
 }
 
 fn is_absent(e: &io::Error) -> bool {
@@ -221,6 +281,19 @@ impl InstallSource for DiskInstall {
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
         });
         self.observe("readlink", path, result)
+    }
+
+    fn folder(&self, path: &str) -> io::Result<String> {
+        let result = self.root.at(path, true, |dir, name, stat| {
+            if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
+                return Err(io::ErrorKind::NotADirectory.into());
+            }
+            folder::digest(dir, name).map_err(changed)
+        });
+        match result {
+            Err(e) if is_absent(&e) => Err(e),
+            result => self.observe("folder", path, result),
+        }
     }
 }
 

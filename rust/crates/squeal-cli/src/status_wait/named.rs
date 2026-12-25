@@ -7,6 +7,8 @@ use squeal_text::{
     words::{plural, shell_word},
 };
 
+const NOT_LISTED: &str = "not a test file any runner here lists";
+
 pub(super) fn named(
     a: &Answer,
     decision: Decision<'_>,
@@ -75,6 +77,11 @@ pub(super) fn named(
             )),
             "source" => lines.push(format!(
                 "Not a listed test file: {path}; it selects {some} {} that {} it",
+                plural(k as f64, "test file"),
+                if k == 1 { "reads" } else { "read" }
+            )),
+            "not-run" => lines.push(format!(
+                "Not run by Squeal: {path} is {NOT_LISTED}; it selects {some} {} that {} it, whose verdict is not its own",
                 plural(k as f64, "test file"),
                 if k == 1 { "reads" } else { "read" }
             )),
@@ -172,14 +179,19 @@ pub(super) fn named(
         }
     );
     // The worktree clause at the end of the line names the runner and its reason.
-    let paths = if sel.failed {
-        format!(
-            "no listed test file's closure holds {}, but a failed runner's may",
-            sel.unmatched.join(", ")
-        )
-    } else {
-        format!("no test file's closure holds {}", sel.unmatched.join(", "))
-    };
+    let mut paths: Vec<_> = (sel.not_run.iter())
+        .map(|p| format!("Squeal does not run {p}, which is {NOT_LISTED}"))
+        .collect();
+    let unmatched = sel.unexplained();
+    if !unmatched.is_empty() {
+        let names = unmatched.join(", ");
+        paths.push(if sel.failed {
+            format!("no listed test file's closure holds {names}, but a failed runner's may")
+        } else {
+            format!("no test file's closure holds {names}")
+        });
+    }
+    let paths = paths.join("; ");
     let mut line = match reason {
         None | Some("focused") if sel.focus.is_some() => {
             "Focused: selected checks only; no file verdict requested".into()
@@ -211,13 +223,22 @@ pub(super) fn named(
                 no_daemon(&a.status)
             )
         }
-        Some("runner-failed") if !a.synced || sel.unmatched.is_empty() => {
+        Some("runner-failed") if !a.synced || paths.is_empty() => {
             "Named test files have no verdict: no runner here can list test files".into()
         }
-        Some("unmatched" | "runner-failed") if total == 0 => format!("No verdict: {paths}"),
-        Some("unmatched" | "runner-failed") => format!(
-            "Named test files have no verdict: {paths}; the test files the other paths select at revision {rev}: {counted}"
-        ),
+        Some("unmatched" | "not-run" | "runner-failed") if total == 0 => {
+            format!("No verdict: {paths}")
+        }
+        Some(why @ ("unmatched" | "not-run" | "runner-failed")) => {
+            let which = if why == "not-run" {
+                "selected"
+            } else {
+                "the other paths select"
+            };
+            format!(
+                "Named test files have no verdict: {paths}; the test files {which} at revision {rev}: {counted}"
+            )
+        }
         Some(why) => {
             let what = match why {
                 "pending" => format!(
@@ -242,10 +263,17 @@ pub(super) fn named(
             format!("Named test files have no verdict: {deadline}{what}")
         }
     };
-    if !sel.unmatched.is_empty() && !matches!(reason, Some("unmatched" | "runner-failed")) {
+    if !paths.is_empty() && !matches!(reason, Some("unmatched" | "not-run" | "runner-failed")) {
         line += &format!("; {paths}");
     }
-    line += &worktree(&a.status);
+    line += &if unlisted || yes(&a.status["testFilesListed"]) {
+        worktree(&a.status)
+    } else {
+        // The decision took an empty list for a list, so its line does too.
+        let mut listed = a.status.clone();
+        insert(&mut listed, "testFilesListed", true);
+        worktree(&listed)
+    };
     if matches!(
         reason,
         Some("no-daemon" | "pending" | "unlisted" | "unsynced" | "deadline")

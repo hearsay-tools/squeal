@@ -29,6 +29,8 @@ pub struct UnknownReads<'a> {
     pub states: &'a StatesView,
     pub keys: &'a [TestFileKey],
     pub lookup_only: bool,
+    /// Whether a file with no pending phase is surely not queued.
+    pub queue_known: bool,
     pub claimant: &'a mut Claimant<'a>,
     pub collation: &'a Collation,
 }
@@ -71,7 +73,7 @@ pub fn unknown_test_files(
             .or_default()
             .push(state);
     }
-    let mut reasons = Reasons::new(s, worktree_id, reads.states, reads.lookup_only)?;
+    let mut reasons = Reasons::new(s, worktree_id, reads.states, &reads)?;
     let mut files = Vec::new();
     for row in unknown.into_iter().take(UNKNOWN_FILES_LISTED) {
         let own = notable.get(&row.id()).map_or(&[][..], Vec::as_slice);
@@ -80,6 +82,9 @@ pub fn unknown_test_files(
     let mut listed = Object::new();
     listed.insert("total", i64::try_from(total).unwrap_or(i64::MAX));
     listed.insert("files", Value::Array(files));
+    if !reads.queue_known {
+        listed.insert("queueUnknown", true);
+    }
     out.insert("unknownTestFiles", listed);
     Ok(out)
 }
@@ -94,6 +99,7 @@ struct Reasons<'s, 'c> {
     refined: Option<f64>,
     latest: f64,
     lookup_only: bool,
+    queue_known: bool,
     failed: FailedRunners,
 }
 
@@ -102,7 +108,7 @@ impl<'s, 'c> Reasons<'s, 'c> {
         s: &'s Snapshot<'c>,
         worktree_id: &str,
         states: &StatesView,
-        lookup_only: bool,
+        reads: &UnknownReads<'_>,
     ) -> Result<Self, StoreError> {
         let refined = s
             .meta(&format!("refined.{worktree_id}"))?
@@ -125,7 +131,8 @@ impl<'s, 'c> Reasons<'s, 'c> {
             setups,
             refined,
             latest,
-            lookup_only,
+            lookup_only: reads.lookup_only,
+            queue_known: reads.queue_known,
             failed: FailedRunners::read(s, worktree_id)?,
         })
     }
@@ -255,7 +262,9 @@ impl<'s, 'c> Reasons<'s, 'c> {
         }
         out.insert(
             "reason",
-            if self.lookup_only {
+            if !self.queue_known {
+                "never run at this key; a run may already be queued"
+            } else if self.lookup_only {
                 "never run at this key: the baseline is lookup-only, so nothing queued it"
             } else {
                 "never run at this key, and nothing queued it"

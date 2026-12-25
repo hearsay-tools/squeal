@@ -1,4 +1,5 @@
-//! 011 C15: a single decision at the first synchronized listing. A promotion
+//! 011 C15: a single decision at the first synchronized listing. Only the
+//! questions to run files sooner can come again (`move_up`). A promotion
 //! is not a request record. Only the transaction can give us a run to report.
 use super::*;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
@@ -26,6 +27,8 @@ pub(super) struct Wait {
     decided: bool,
     focused: Vec<TestFileRef>,
     pub committed: Vec<Ask>,
+    own: move_up::Own,
+    readers: move_up::Readers,
 }
 
 impl Wait {
@@ -51,6 +54,7 @@ impl Wait {
         f.state == Validity::Pending
             || (f.state != Validity::Current
                 && (self.focused.contains(&f.row.test_file)
+                    || self.own.holds(&f.row.test_file)
                     || self.committed.iter().any(|a| {
                         a.outcome.is_none()
                             && a.file == f.row.test_file
@@ -67,29 +71,53 @@ impl Wait {
         end: Instant,
         io: &mut Io<'_>,
     ) -> bool {
-        if self.decided || Instant::now() >= end {
+        if Instant::now() >= end {
             return false;
         }
-        self.decided = true;
-        let mut promote = vec![];
-        let mut candidates = vec![];
-        for f in &selected.files {
-            if !f.named || f.state == Validity::Current {
-                continue;
-            }
-            if f.row.key.is_none() {
-                continue;
-            }
-            // The clone keeps its queue in memory: a stored row shows no queued phase.
-            // An own file awaiting its group's moment is asked as before (`Run`).
-            let queued = f.row.pending == Some(PendingPhase::Queued)
-                || matches!(f.live, Some(phases::Phase::Queued | phases::Phase::Awaits));
-            if focused || queued {
-                promote.push(f.row.test_file.clone());
-            } else if matches!(f.state, Validity::Stale | Validity::Unknown) {
-                candidates.push(f);
-            }
+        let mut reread = false;
+        if !self.decided {
+            self.decided = true;
+            self.own = move_up::Own::of(own(selected, focused).cloned().collect());
+            reread = self.record(live, store, selected, focused, end, io);
         }
+        let taken = self.own.ask(live, own(selected, focused), end, io);
+        reread |= !taken.is_empty();
+        if focused {
+            self.focused.extend(taken);
+        }
+        self.readers.ask(live, store, selected, end, io) || reread
+    }
+    /// Move the readers up from a pass that proved nothing. The daemon does it
+    /// only at its own revision and keys, for work still queued, so a stale
+    /// request changes nothing. Own files go first: they wait for the decision.
+    pub fn move_up_unproven(
+        &mut self,
+        live: &Live,
+        store: &Store,
+        selected: &Selection,
+        end: Instant,
+    ) {
+        if self.decided || named(selected).next().is_none() {
+            self.readers.ask_unproven(live, store, selected, end);
+        }
+    }
+    pub fn unheard(&self, io: &mut Io<'_>) {
+        move_up::unheard(&self.own, &self.readers, io);
+    }
+    /// Stored requests for the named files that nothing else will run.
+    fn record(
+        &mut self,
+        live: &Live,
+        store: &Store,
+        selected: &Selection,
+        focused: bool,
+        end: Instant,
+        io: &mut Io<'_>,
+    ) -> bool {
+        let candidates = named(selected)
+            .filter(|f| !focused && !queued(f))
+            .filter(|f| matches!(f.state, Validity::Stale | Validity::Unknown))
+            .collect::<Vec<_>>();
         let mut reread = false;
         if !candidates.is_empty() {
             let session = wait_consumer(io.env)
@@ -114,39 +142,26 @@ impl Wait {
                 }
             }
         }
-        // The readers a source path selects, as TS promotes them (row 024-01).
-        let readers = promote::readers(store, selected).unwrap_or_else(|e| {
-            let _ = writeln!(io.stderr, "squeal status: readers not moved up: {e}");
-            promote::Readers::default()
-        });
-        for chunk in promote::chunks(&promote) {
-            if Instant::now() >= end {
-                break;
-            }
-            if live.promote(chunk.to_vec(), end).is_ok() {
-                if focused {
-                    self.focused.extend_from_slice(chunk);
-                }
-                reread = true;
-            }
-        }
-        // One queue-only move at the observed revision and keys: no run is
-        // asked and no group opened for a reader (spec 032 D15).
-        if !readers.is_empty() && Instant::now() < end {
-            let action = Explicit::MoveUp {
-                revision: readers.revision,
-                files: readers.promote,
-                release: readers.release,
-            };
-            match live.explicit(action, end) {
-                Ok(()) => reread = true,
-                Err(e) => {
-                    let _ = writeln!(io.stderr, "squeal status: readers not moved up: {e}");
-                }
-            }
-        }
         reread
     }
+}
+
+fn named(selected: &Selection) -> impl Iterator<Item = &selection::File> {
+    let named = selected.files.iter().filter(|f| f.named);
+    named.filter(|f| f.state != Validity::Current && f.row.key.is_some())
+}
+
+/// The clone keeps its queue in memory: a stored row shows no queued phase.
+/// An own file awaiting its group's moment is asked as before (`Run`).
+fn queued(f: &selection::File) -> bool {
+    f.row.pending == Some(PendingPhase::Queued)
+        || matches!(f.live, Some(phases::Phase::Queued | phases::Phase::Awaits))
+}
+
+/// The named files a request moves up in the queue, or runs for `--check`.
+fn own(selected: &Selection, focused: bool) -> impl Iterator<Item = &TestFileRef> {
+    let files = named(selected).filter(move |f| focused || queued(f));
+    files.map(|f| &f.row.test_file)
 }
 
 fn budget(end: Instant) -> io::Result<Duration> {

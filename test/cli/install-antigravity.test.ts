@@ -200,12 +200,12 @@ describe("install.sh with Antigravity", { timeout: 30_000 }, () => {
 
 /*
  * Row 032-447: Squeal keeps an Antigravity version copy only for a plain
- * version (spec 024 D1), so the native 0.2.0-beta.46 installer puts the stable
+ * version (spec 024 D1), so the native 0.2.0-beta.104 installer puts the stable
  * plugin of squeal--v0.1.812 in Antigravity, as it pins Codex (032-440). Only
  * that exact release is pinned; the literals anchor it apart from the tree.
  */
-describe("install.sh 0.2.0-beta.46 with Antigravity (032-447)", { timeout: 30_000 }, () => {
-  const BETA = "0.2.0-beta.46";
+describe("install.sh 0.2.0-beta.104 with Antigravity (032-447)", { timeout: 30_000 }, () => {
+  const BETA = "0.2.0-beta.104";
   const STABLE = "0.1.812";
   const archive = (m: Machine, version: string) =>
     `file://${m.hub}/archive/squeal--v${version}.tar.gz`;
@@ -305,13 +305,13 @@ describe("install.sh 0.2.0-beta.46 with Antigravity (032-447)", { timeout: 30_00
     antigravityCli(m);
     const tmp = scratchTmp(m);
     m.publish(STABLE);
-    m.publish("0.2.0-beta.99");
+    m.publish("0.2.0-beta.9999");
     const r = install(m, "--antigravity");
     expect(r.status).toBe(1);
-    expect(r.stdout).toContain(`${archive(m, "0.2.0-beta.99")}\n`);
+    expect(r.stdout).toContain(`${archive(m, "0.2.0-beta.9999")}\n`);
     expect(r.stdout).not.toContain(archive(m, STABLE));
     expect(r.stderr).toBe(
-      `squeal install: agy plugin install did not leave Squeal 0.2.0-beta.99 in ${antigravityPluginOf(m)}\n`,
+      `squeal install: agy plugin install did not leave Squeal 0.2.0-beta.9999 in ${antigravityPluginOf(m)}\n`,
     );
     expect(entriesOf(tmp)).toEqual([]);
   });

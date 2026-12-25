@@ -1,9 +1,9 @@
 use super::InstalledDependencies;
 use crate::digest::sha256_text;
 use squeal_json::{JsString, array, to_string};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PackageImport {
     /// Directory of the importing file, relative to the worktree.
     pub from: String,
@@ -69,6 +69,9 @@ pub struct DependencyKeys<'a> {
     graph: Option<Box<dyn Graph + 'a>>,
     shared: Ids,
     runner_starts: Ids,
+    /// The segment of each list of imports that was asked for: most tests of a
+    /// project load the same packages (032-600).
+    known: HashMap<Vec<PackageImport>, String>,
 }
 
 impl<'a> InstalledDependencies<'a> {
@@ -80,6 +83,7 @@ impl<'a> InstalledDependencies<'a> {
             graph: None,
             shared: Ids::new(),
             runner_starts: Ids::new(),
+            known: HashMap::new(),
         };
         let (Some(mut graph), Some(env)) = (self.graph, environment.filter(|e| !e.opaque())) else {
             return keys;
@@ -113,19 +117,45 @@ impl DependencyKeys<'_> {
         let Some(packages) = packages.filter(|p| !p.opaque()) else {
             return format!("whole:{}", self.installed);
         };
+        // What a read of a manifest alone gives depends on the packages that were
+        // looked up before it. Any other answer stands as long as this install.
+        let lasting = !packages.imports.iter().any(|entry| entry.manifest);
+        if lasting && let Some(segment) = self.known.get(&packages.imports) {
+            return segment.clone();
+        }
+        let segment = Self::look_up(
+            graph.as_mut(),
+            &packages.imports,
+            (&self.shared, &self.runner_starts),
+            &self.installed,
+        );
+        if lasting {
+            self.known.insert(packages.imports.clone(), segment.clone());
+        }
+        segment
+    }
+
+    fn look_up(
+        graph: &mut dyn Graph,
+        imports: &[PackageImport],
+        (shared, runner_starts): (&Ids, &Ids),
+        installed: &str,
+    ) -> String {
         // Exempt only imports starting at the runner itself. A direct import
         // of an opaque transitive dependency still needs the whole install.
-        let own: Vec<_> = packages
-            .imports
+        let own: Vec<_> = imports
             .iter()
-            .filter(|entry| !self.runner_starts.contains(&graph.started(entry)))
+            .filter(|entry| !runner_starts.contains(&graph.started(entry)))
             .cloned()
             .collect();
         if graph.identities(&own).iter().any(|id| graph.opaque(id)) {
-            return format!("whole:{}", self.installed);
+            return format!("whole:{}", installed);
         }
-        let all = graph.identities(&packages.imports);
-        let extra: Vec<_> = all.difference(&self.shared).collect();
+        let all = graph.identities(imports);
+        let extra: Vec<_> = all.difference(shared).collect();
         sha256_text(&to_string(&array!["squeal-packages/1", extra]))
     }
 }
+
+#[cfg(test)]
+mod tests;

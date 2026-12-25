@@ -158,10 +158,11 @@ fn bound_poll_still_requires_the_original_policy() {
     let state = delayed(&s, &hook, start(&s, &hook));
     s.registration = f.register();
     let wait = bind(&s, &hook, state);
-    fs::write(
-        f.settings.root.join("squeal.config.json"),
-        r#"{"stop":{"waitMs":10}}"#,
-    )
-    .unwrap();
-    assert!(matches!(s.call(Action::Poll(wait)), Err(Refusal::Conflict)));
+    // The engine may be reading its settings for the first time. A plain write
+    // empties the file first, and a start that reads it empty ends the engine.
+    let next = f.settings.root.with_file_name("next.json");
+    fs::write(&next, r#"{"stop":{"waitMs":10}}"#).unwrap();
+    fs::rename(next, f.settings.root.join("squeal.config.json")).unwrap();
+    let answer = s.call(Action::Poll(wait)).map(|r| r.encode().unwrap());
+    assert!(matches!(answer, Err(Refusal::Conflict)), "{answer:?}");
 }

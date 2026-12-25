@@ -5,6 +5,8 @@ use super::*;
 use squeal_scheduler::capacity::{Admission, Capacity, Usage};
 use squeal_scheduler::{Allocation, FileId, Kind, Lane, RunId, Tier};
 
+#[path = "capacity/pytest.rs"]
+mod pytest;
 #[path = "capacity/returns.rs"]
 mod returns;
 #[path = "capacity/slow_returns.rs"]

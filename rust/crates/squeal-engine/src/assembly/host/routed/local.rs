@@ -12,6 +12,7 @@ pub(super) struct DispatchEvidence {
     pub(super) current: Option<Pending<Value>>,
     pub(super) native: Option<Reply<Value>>,
     delivered: Option<bool>,
+    ran: Option<Arc<str>>,
 }
 impl DispatchEvidence {
     pub(super) fn start() -> Self {
@@ -42,6 +43,12 @@ impl DispatchEvidence {
             return Err("previous local leg still pending".into());
         }
         Ok(())
+    }
+    /// The local selection of one native leg.
+    pub(super) fn record_selection(&mut self, leg: Option<&Arc<str>>) {
+        let same = self.ran.is_none() || self.ran.as_ref() == leg;
+        // Legs of two selections prove neither. No fingerprint is empty.
+        self.ran = if same { leg.cloned() } else { Some("".into()) };
     }
     pub(super) fn record_delivery(&mut self, delivered: bool) {
         // A later negative receipt (e.g. Stop after Signal) cannot undo delivery.
@@ -118,6 +125,10 @@ impl Dispatches {
         let own = run.options["runId"].as_str().and_then(|id| all.get(id));
         own.cloned().ok_or_else(|| "dispatch retired".into())
     }
+    pub(super) fn ran(&self, run: &str) -> Option<Arc<str>> {
+        let all = self.0.lock().unwrap();
+        all.get(run)?.lock().unwrap().ran.clone()
+    }
     pub(super) fn end(&self, run: &str) -> Option<Arc<Mutex<DispatchEvidence>>> {
         self.0.lock().unwrap().remove(run)
     }
@@ -157,7 +168,12 @@ pub(super) struct Local {
     pub(super) close: Duration,
     pub(super) events: mpsc::Sender<Event>,
     pub(super) omitted: Arc<AtomicI64>,
+    /// What this host last said. Its lists alone pass it on to `omitted`.
+    pub(super) left_out: AtomicI64,
     pub(super) widths: Widths,
+}
+pub(super) fn left_out(v: &HostValues) -> i64 {
+    v.left_out().map_or(-1, |n| n as i64)
 }
 fn err(e: ClientError) -> Error {
     e.to_string().into()
@@ -178,6 +194,7 @@ impl Local {
             close: self.close,
             events,
             omitted: Arc::default(),
+            left_out: AtomicI64::default(),
             widths: self.widths.seeded(),
         })
     }
@@ -195,6 +212,7 @@ impl Local {
                 cli: l.cli.clone(),
                 temp: l.temp.clone(),
                 env: l.env.clone(),
+                nice: l.nice,
             },
             self.kind,
             self.options.clone(),
@@ -208,8 +226,7 @@ impl Local {
         }
         self.pid.store(host.pid, Ordering::Release);
         let values = &client.started().values;
-        self.omitted
-            .store(values.omitted_test_files, Ordering::Release);
+        self.left_out.store(left_out(values), Ordering::Release);
         self.widths.set(&values.widths);
         *number += 1;
         Ok(slot.insert(client))
@@ -268,7 +285,7 @@ impl Local {
                 client.notice(Notice::Forced(*run)).map_err(err)?;
             }
             if let Event::Values(v) = &event {
-                self.omitted.store(v.omitted_test_files, Ordering::Release);
+                self.left_out.store(left_out(v), Ordering::Release);
                 self.widths.set(&v.widths);
             }
             let _ = self.events.send(event);
@@ -288,8 +305,14 @@ impl Adapter for Local {
             (state.number, sent.map_err(err)?)
         };
         let answer = call.wait().map_err(err)?;
+        // A session that a run just dropped can no longer say what it left out.
+        let mut left = -1;
         if let Some(c) = self.client.lock().unwrap().session(session) {
             self.drain(c)?;
+            left = self.left_out.load(Ordering::Acquire);
+        }
+        if m == Method::TestFiles {
+            self.omitted.store(left, Ordering::Release);
         }
         if m == Method::Environment {
             squeal_wire::runner::environments(answer.clone())?;

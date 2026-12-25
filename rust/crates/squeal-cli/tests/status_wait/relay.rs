@@ -8,6 +8,7 @@
 //! when they fail (macOS CI has no other per-pass timing).
 mod transport;
 use super::Repo;
+use squeal_daemon::socket::Refusal;
 use squeal_json::parse;
 use std::{
     fs, io,
@@ -30,6 +31,7 @@ pub(super) const STATUS: u8 = 2;
 pub(super) const REFRESH: u8 = 4;
 const STATS: u8 = 7;
 pub(super) const CHECKPOINT: u8 = 14;
+const RUN: u8 = 5;
 
 /// One request as the relay saw it. `at` and `took` count from the relay's
 /// start, which is just before the CLI is spawned.
@@ -72,6 +74,13 @@ impl Call {
     pub fn plain_checkpoint(&self) -> bool {
         self.tag == CHECKPOINT && self.body.ends_with(",[]]]")
     }
+    pub fn sooner(&self) -> Option<Sooner> {
+        if self.tag == RUN {
+            return Some(Sooner::Own);
+        }
+        let (_, rest) = self.body.split_once("[\"move-up\",")?;
+        Some(Sooner::Readers(rest.split_once(',')?.0.parse().ok()?))
+    }
     pub fn checkpoint_proof(&self) -> bool {
         self.checkpoint == 2
     }
@@ -89,6 +98,34 @@ pub(super) struct Seen {
 /// Runs before a request is forwarded; it may sleep. `true` marks the
 /// reply as moved.
 pub(super) type Rule = dyn Fn(&Seen) -> bool + Send + Sync;
+
+/// Runs on each answer that tells the daemon's queue before the CLI gets it. It may change the
+/// answer, or hold it by sleeping.
+pub(super) type Told = dyn Fn(&mut squeal_json::Object) + Send + Sync;
+
+/// A wait's question to run queued files sooner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Sooner {
+    /// Those a source path selects, at a revision.
+    Readers(i64),
+    /// Those named themselves.
+    Own,
+}
+impl Sooner {
+    fn alike(self, other: Self) -> bool {
+        (self == Self::Own) == (other == Self::Own)
+    }
+}
+
+/// The answer to one in the daemon's place, which does nothing for it.
+#[derive(Clone, Copy)]
+pub(super) enum Instead {
+    Refuse(Refusal),
+    Take,
+}
+
+/// Runs on each such question, with how many of its kind came before.
+type Asked = dyn Fn(Sooner, usize) -> Option<Instead> + Send + Sync;
 
 /// The pass the CLI is in: its call's arrival and plain checkpoints since.
 type Pass = Mutex<(Duration, usize)>;
@@ -154,6 +191,30 @@ pub(super) struct Relay {
 
 impl Relay {
     pub fn new(r: &Repo, rule: impl Fn(&Seen) -> bool + Send + Sync + 'static) -> Self {
+        Self::telling(r, rule, |_| {})
+    }
+
+    pub fn telling(
+        r: &Repo,
+        rule: impl Fn(&Seen) -> bool + Send + Sync + 'static,
+        told: impl Fn(&mut squeal_json::Object) + Send + Sync + 'static,
+    ) -> Self {
+        Self::with(r, rule, told, |_, _| None)
+    }
+
+    pub fn answering(
+        r: &Repo,
+        asked: impl Fn(Sooner, usize) -> Option<Instead> + Send + Sync + 'static,
+    ) -> Self {
+        Self::with(r, |_| false, |_| {}, asked)
+    }
+
+    fn with(
+        r: &Repo,
+        rule: impl Fn(&Seen) -> bool + Send + Sync + 'static,
+        told: impl Fn(&mut squeal_json::Object) + Send + Sync + 'static,
+        asked: impl Fn(Sooner, usize) -> Option<Instead> + Send + Sync + 'static,
+    ) -> Self {
         let real = real_socket(&r.home);
         let runtime = tempfile::tempdir_in("/tmp").unwrap();
         let dir = runtime.path().canonicalize().unwrap().join("squeal");
@@ -176,7 +237,12 @@ impl Relay {
                             Ok((client, _)) => {
                                 scope.spawn(|| {
                                     let _ = transport::relay(
-                                        client, &real, started, &rule, &log, &pass,
+                                        client,
+                                        &real,
+                                        started,
+                                        (&rule, &told, &asked),
+                                        &log,
+                                        &pass,
                                     );
                                 });
                             }
@@ -224,6 +290,13 @@ impl Relay {
             });
     }
 
+    /// The questions to run queued files sooner, in order.
+    pub fn asked(&self) -> Vec<(Sooner, Duration)> {
+        let calls = self.calls();
+        let asked = calls.iter().filter_map(|c| Some((c.sooner()?, c.at)));
+        asked.collect()
+    }
+
     pub fn calls(&self) -> Vec<Call> {
         let mut calls = self.log.calls.lock().unwrap().clone();
         calls.sort_by_key(|c| c.at);
@@ -255,6 +328,7 @@ impl Relay {
                 REFRESH => "refresh",
                 CHECKPOINT if c.plain_checkpoint() => "checkpoint",
                 CHECKPOINT => "readers",
+                _ if c.sooner().is_some() => "sooner",
                 15 => "explicit",
                 STATS => "stats",
                 _ => "other",

@@ -199,14 +199,16 @@ impl<'a> Report<'a> {
         self.files.values().any(|e| e.completed)
     }
 
-    /// Why three runs in a row gave no result, with the files this run knows of.
-    /// The stable's words, but for files left behind: it saves those. A moved listing or environment names none.
+    /// Why so many runs in a row gave no result, with the files this run knows
+    /// of, and when the next one may start. The stable's words, but for files
+    /// left behind: it saves those. A moved environment names none.
     pub fn refusal(
         &self,
         s: &Selection,
         ledger: &Ledger,
         moved: &HashSet<PathId>,
         epoch: u64,
+        rest: &Rest,
     ) -> String {
         let row = self.files.get(&s.file).and_then(|row| row.observed);
         let reported = |field| {
@@ -216,6 +218,10 @@ impl<'a> Report<'a> {
                 .filter(|p| !s.scratch.contains(*p) && !s.left.contains_key(*p))
                 .map(str::to_owned)
         };
+        let listed = s.listings.moved(&rest.listings).map(|dir| {
+            let name = dir.and_then(|dir| ledger.paths().require(dir).ok());
+            String::from_utf8_lossy(name.unwrap_or(b".")).into_owned() + "/"
+        });
         let inputs = s.inputs.iter();
         let changed: BTreeSet<_> = inputs
             .filter(|&&p| moved.contains(&p) || ledger.moved_at(p).is_none_or(|e| e > epoch))
@@ -231,21 +237,54 @@ impl<'a> Report<'a> {
             .collect();
         let (reason, paths) = if changed.is_empty() && unread.is_empty() && !s.left.is_empty() {
             let left = s.left.values().map(|p| p.to_string_lossy().into_owned());
-            (
-                "3 runs in a row left files behind that they had made",
-                left.collect(),
-            )
+            ("left files behind that they had made", left.collect())
         } else if changed.is_empty() && !unread.is_empty() {
-            ("3 runs in a row read paths no earlier run had read", unread)
+            ("read paths no earlier run had read", unread)
         } else {
-            ("inputs changed during 3 runs in a row", changed)
+            ("", changed.into_iter().chain(listed).collect())
+        };
+        let reason = match (rest.runs, reason) {
+            (runs, "") => format!("inputs changed during {runs} runs in a row"),
+            (runs, what) => format!("{runs} runs in a row {what}"),
         };
         let shown: Vec<_> = paths.iter().take(3).map(String::as_str).collect();
-        match paths.len() - shown.len() {
-            0 if shown.is_empty() => reason.into(),
-            0 => format!("{reason} ({})", shown.join(", ")),
-            more => format!("{reason} ({} and {more} more)", shown.join(", ")),
+        let named = match paths.len() - shown.len() {
+            0 if shown.is_empty() => String::new(),
+            0 => format!(" ({})", shown.join(", ")),
+            more => format!(" ({} and {more} more)", shown.join(", ")),
+        };
+        let next = match &rest.next {
+            Next::At(until) => {
+                let s = until.div_euclid(1000).rem_euclid(86_400);
+                let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+                format!("next run not before {h:02}:{m:02}:{s:02} UTC")
+            }
+            Next::Group { name, commit } => {
+                let moment = if *commit {
+                    "at the next commit or "
+                } else {
+                    ""
+                };
+                format!("it runs again only {moment}when you ask (`squeal run {name}`)")
+            }
+        };
+        format!("{reason}{named}; {next}")
+    }
+
+    /// A guest's proof holds the selected files and those the run named, and
+    /// says nothing of a file that only another run has read.
+    pub fn names(&self, s: &Selection, now: &Current, ledger: &Ledger, new: &[PathId]) -> bool {
+        if now.remote.is_none() {
+            return true;
         }
+        let row = self.files.get(&s.file).and_then(|row| row.observed);
+        let read: HashSet<_> = row
+            .and_then(|row| row["paths"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|p| ledger.paths().lookup(p.as_str()?.as_bytes()))
+            .collect();
+        new.iter().all(|p| read.contains(p))
     }
 
     pub fn decide(

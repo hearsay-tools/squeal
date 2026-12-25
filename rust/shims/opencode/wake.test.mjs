@@ -121,6 +121,41 @@ test("three re-arms only; another root cancels its own pause", async (t) => {
   assert.equal(events("other").filter(([tag]) => tag === "wait").length, 1);
 });
 
+test("an end or a stop without an answer is sent as an end before the wait", async (t) => {
+  for (const kind of ["abort", "stop", "message"]) {
+    const waiting = barrier();
+    const second = barrier();
+    let ends = 0;
+    const p = await peer(t, ({ event, socket }) => {
+      if (event[0] === "wait") waiting.resolve();
+      else if (event[0] === "endTurn" && ++ends === 2) second.resolve();
+      if (event[0] !== "stop" && (event[0] !== "endTurn" || (ends > 1 && kind !== "message")))
+        return false;
+      socket.destroy();
+      return true;
+    });
+    const h = await instance(p);
+    await h.chat();
+    if (kind !== "stop") await h.abort();
+    await h.idle();
+    if (kind === "message") {
+      await second.read();
+      await h.chat();
+      await sleep(700);
+    } else await waiting.read();
+    await h.hooks.dispose();
+    const end = ["endTurn", false];
+    const wait = ["wait", 3540000];
+    const expected = {
+      abort: [end, end, wait],
+      stop: [["stop", false, false], end, end, wait],
+      message: [end, end, ["prompt", true]],
+    }[kind];
+    assert.deepEqual(p.events().slice(2, 2 + expected.length), expected);
+    assert.equal(ends, 2);
+  }
+});
+
 test("the wake after an empty wait gets one prompt; echo ends pending-only", async (t) => {
   const wake = barrier();
   let n = 0;

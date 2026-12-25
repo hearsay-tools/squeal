@@ -249,6 +249,9 @@ pub(super) fn bind(
             return Err(Refusal::Conflict);
         }
     }
+    if tells_last(hook) {
+        book.withdraw_vote(&pin);
+    }
     book.quiescent(&pin).map_err(refusal)?;
     Ok(Some((consumer, pin)))
 }

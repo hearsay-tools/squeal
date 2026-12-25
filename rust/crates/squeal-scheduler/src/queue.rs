@@ -2,8 +2,6 @@ use super::*;
 
 const BACKLOG_MS: u64 = 20_000;
 const CATCH_UP_MS: u64 = 120_000;
-/// One run may teach the key what it reads. Three more may be refused at it.
-pub(super) const REFUSED: u8 = 4;
 
 #[derive(Default)]
 pub(super) struct Quiet {
@@ -208,6 +206,8 @@ impl Scheduler {
             );
         }
         let seq = self.sequence();
+        let open = self.runs(work.id);
+        let asked = self.asked_only(&work);
         let old = self.files.get_mut(&work.id);
         if let Some(e) = old.as_deref()
             && e.work.revision > work.revision
@@ -218,19 +218,10 @@ impl Scheduler {
         let mut was_catch_up = false;
         if let Some(old) = old {
             let same = old.work.key == entry.work.key;
-            // No edit moved this key: a run learned its reads, or directories
-            // or ignored files changed, perhaps by the run itself. A test
-            // that leaves a new one each time would otherwise never stop.
-            if !same && !entry.work.forced && old.work.revision == entry.work.revision {
-                entry.refused = match old.phase {
-                    Phase::Queued => old.refused,
-                    Phase::Running(_) => old.refused + 1,
-                    // With nothing running somebody else changed them.
-                    Phase::Unknown if !self.flights.is_empty() => old.refused,
-                    Phase::Unknown | Phase::Settled => 0,
-                };
-                if entry.refused >= REFUSED {
-                    entry.phase = Phase::Unknown;
+            // Without a run of the file somebody else moved the key: an edit.
+            if !same && open && !entry.work.forced && !entry.work.edited {
+                entry.carry(old, asked);
+                if entry.rest.is_some() {
                     self.files.insert(entry.work.id, entry);
                     return;
                 }
@@ -243,7 +234,6 @@ impl Scheduler {
                 entry.work.forced |= old.work.forced;
                 if same {
                     entry.cap = old.cap;
-                    entry.discards = old.discards;
                     entry.refused = old.refused;
                     entry.requested = old.requested;
                     entry.lost_starts = old.lost_starts;
@@ -257,6 +247,9 @@ impl Scheduler {
                 // this observation too, so a delayed older rekey cannot win.
                 old.work.revision = entry.work.revision;
                 return;
+            } else if old.origin == Origin::Edit && matches!(old.phase, Phase::Running(_)) {
+                // An edit still waits for this result: its run was overtaken.
+                origin = origin.min(old.origin);
             }
             entry.batch = old.batch;
         }
@@ -283,8 +276,8 @@ impl Entry {
             origin,
             phase,
             cap: usize::MAX,
-            discards: 0,
             refused: 0,
+            rest: None,
             batch: None,
             cut: false,
             requested: false,

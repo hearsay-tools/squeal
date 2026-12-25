@@ -8,7 +8,7 @@ use super::{
     plan::{File, Plan, Project},
 };
 use crate::{
-    install::DiskInstall,
+    install::{DiskInstall, lockfile},
     listing::Listing,
     paths::PathId,
     revision::{Content, Ledger},
@@ -24,6 +24,8 @@ use squeal_keys::{
 };
 mod imports;
 mod memo;
+mod sums;
+use memo::Graphs;
 pub(super) use memo::Memo;
 use std::{
     cell::Cell,
@@ -31,12 +33,17 @@ use std::{
     io,
     sync::Arc,
 };
+use sums::Sums;
 
 struct Inputs<'a> {
     ledger: &'a Ledger,
     listing: &'a Listing,
     names: &'a Names,
     facts: Each<Fact>,
+    /// `.git` is a directory. Read once, so that each key and `Index::stands`
+    /// speak of the same moment.
+    git: Option<bool>,
+    sums: &'a Sums,
 }
 /// One name of a closure in this pass.
 struct Fact {
@@ -46,6 +53,9 @@ struct Fact {
 }
 /// The TypeScript name of a key's refused observed reads.
 const REFUSED_OBSERVED: &str = "squeal-refused-observed/1";
+/// The hash of a directory where an input names a file. No key had it before:
+/// a test that found nothing there kept its pass when one appeared (032-609).
+const DIRECTORY: &str = "squeal-directory";
 /// A segment that no path encodes to. It keys a test apart from every saved
 /// result: their trees were listed whole.
 fn partial() -> String {
@@ -77,8 +87,10 @@ impl Inputs<'_> {
                 .ok_or_else(|| invalid(format!("unknown listing {p}")));
         }
         if p == ".git" {
-            let meta = self.listing.root().join(p).symlink_metadata()?;
-            return Ok(git_entry_hash(Some(if meta.is_dir() {
+            let directory = self
+                .git
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, ".git is missing"))?;
+            return Ok(git_entry_hash(Some(if directory {
                 GitEntry::Directory
             } else {
                 GitEntry::File
@@ -96,7 +108,16 @@ impl Inputs<'_> {
         if self.unlisted(p) {
             return Ok(Some(ABSENT_LISTING.into()));
         }
-        self.hash(p)
+        let hash = self.hash(p)?;
+        Ok(hash.or_else(|| self.stands(p).then(|| DIRECTORY.into())))
+    }
+    fn stands(&self, p: &str) -> bool {
+        !p.ends_with('/')
+            && self
+                .ledger
+                .paths()
+                .lookup(p.as_bytes())
+                .is_some_and(|id| self.listing.stands(id))
     }
     fn fact(&self, name: Name) -> io::Result<&Fact> {
         self.facts.get(name, || {
@@ -119,6 +140,7 @@ impl Inputs<'_> {
         }
         match self.hash(name) {
             Ok(Some(h)) => ViewRead::Hash(h),
+            Ok(None) if self.stands(name) => ViewRead::Unknown,
             Ok(None) => ViewRead::Absent,
             Err(_) => ViewRead::Unknown,
         }
@@ -148,6 +170,7 @@ impl Inputs<'_> {
         let mut segments = vec![];
         let mut closure = Vec::with_capacity(file.paths.len());
         let mut listings = vec![];
+        let mut loose = String::new();
         for (name, hash) in &project.environment.descriptor.files {
             if name.ends_with('/') {
                 listings.push((
@@ -159,22 +182,24 @@ impl Inputs<'_> {
         }
         for name in &file.paths {
             let fact = self.fact(*name)?;
-            segments.push(encode_segment(text(name), fact.segment.as_deref()));
+            let segment = encode_segment(text(name), fact.segment.as_deref());
             let entry = fact.entry.clone();
             match entry {
-                ClosurePath::Listing(_) if fact.unlisted => (),
+                ClosurePath::Listing(_) if fact.unlisted => loose.push_str(&segment),
                 ClosurePath::Listing(dir) => {
                     listings.push((dir, fact.segment.as_deref().unwrap().into()));
                 }
                 ClosurePath::File(id) => {
                     inputs.insert(id);
                 }
-                ClosurePath::Git => (),
+                ClosurePath::Git => loose.push_str(&segment),
             }
+            segments.push(segment);
             closure.push(entry);
         }
         if file.partial {
             segments.push(partial());
+            loose.push_str(&partial());
         }
         let mut paths = file.runtime.keys().cloned().collect::<Vec<_>>();
         sort_utf16(&mut paths);
@@ -227,6 +252,7 @@ impl Inputs<'_> {
             inputs: inputs.into_iter().collect(),
             dependencies,
             runtime,
+            loose,
             listings,
             trees: vec![],
             imports,
@@ -354,6 +380,10 @@ impl InstallSource for ReplaySource {
 
     fn read_link(&self, path: &str) -> io::Result<String> {
         self.disk.read_link(path)
+    }
+
+    fn folder(&self, dir: &str) -> io::Result<String> {
+        self.disk.folder(dir)
     }
 }
 

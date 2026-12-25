@@ -45,6 +45,7 @@ fn scratch(name: &str) -> (Scratch, Launch) {
             ("VITEST_MAX_WORKERS".into(), "3".into()),
         ]
         .into(),
+        nice: 0,
     };
     (scratch, launch)
 }

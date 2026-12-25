@@ -31,6 +31,7 @@ mod decision;
 mod details;
 mod focus;
 pub(crate) mod live;
+mod move_up;
 mod named;
 mod pace;
 mod phases;
@@ -45,18 +46,24 @@ use live::Live;
 use selection::{Selection, Store};
 use squeal_daemon::socket::Checkpoint;
 use squeal_json::{Value, object};
-use squeal_states::model::Validity;
+use squeal_states::{QUEUE_UNKNOWN, model::Validity};
+use squeal_status::Daemon;
 use std::{path::Path, time::Instant};
 
 const SETTLE: Duration = Duration::from_millis(750);
 
 /// One bounded, read-only probe. Plain status must not wait for registration,
 /// reconcile edits or wake a dormant pool just to report presence.
-pub(super) fn heartbeat(cwd: &Path) -> Option<i64> {
+pub(super) fn daemon(cwd: &Path) -> Daemon {
     let end = Instant::now() + SETTLE;
-    let root = squeal_store::layout::find_worktree_root(cwd)?;
-    let (live, _) = Live::connect(&root, false, end).ok()?;
-    live.checkpoint(Checkpoint::default(), end).ok()?["heartbeat"].as_i64()
+    let Some(root) = squeal_store::layout::find_worktree_root(cwd) else {
+        return Daemon::default();
+    };
+    match Live::connect(&root, false, end) {
+        Ok((live, _)) => snapshot::daemon(live.report(end).ok().as_ref()),
+        Err(e) if live::silent(&e) => snapshot::daemon(None),
+        Err(_) => Daemon::default(),
+    }
 }
 
 fn list(v: &Value) -> &[Value] {
@@ -93,14 +100,23 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         return 2;
     };
     let Some(root) = squeal_store::layout::find_worktree_root(&io.cwd) else {
-        return report::unavailable(snapshot::read(io, opts, None), opts, io);
+        return report::unavailable(snapshot::read(io, opts, &Daemon::default()), opts, io);
     };
     let Some(store) = Store::new(&root, &io.cwd, opts) else {
-        return report::unavailable(snapshot::read(io, opts, None), opts, io);
+        return report::unavailable(snapshot::read(io, opts, &Daemon::default()), opts, io);
     };
     // A listener can be up before its writer has initialized the v1 stores.
     // Give that registration time to finish before opening any read transaction.
-    let live = Live::discover(&root, end);
+    let (live, silent) = match Live::discover(&root, end) {
+        Ok(live) => (Some(live), true),
+        Err(silent) => (None, silent),
+    };
+    // What the store alone tells beside a daemon that has not said its queue.
+    let unasked = if silent {
+        snapshot::daemon(None)
+    } else {
+        Daemon::default()
+    };
     let mut asks = ask::Wait::default();
     let mut refreshed = false;
     let named_wait = opts.wait.is_some() && !opts.paths.is_empty();
@@ -121,7 +137,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         }
     }
     let mut initial = if opts.paths.is_empty() {
-        let first = snapshot::read(io, opts, None);
+        let first = snapshot::read(io, opts, &unasked);
         yes(&first["available"]).then(|| report::failures(&first))
     } else {
         None
@@ -131,7 +147,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // Reserve time to recheck dormancy once at startup. A routed Refresh
         // starts discovery over, so repeating the short probe (or the normal
         // poll cap) can prevent even a healthy listing from ever finishing.
-        let by = if std::mem::take(&mut short_probe) {
+        let probing = std::mem::take(&mut short_probe);
+        let mut by = if probing {
             end.min(Instant::now() + SETTLE)
         } else if named_wait && !refreshed {
             end
@@ -142,6 +159,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let observation = live.as_ref().and_then(|l| l.status(!refreshed, by).ok());
         let call = pass.elapsed();
         refreshed |= observation.is_some();
+        if probing && refreshed {
+            // The refresh answered: this pass still needs time for its proof.
+            by = end;
+        }
         let obs = observation.as_ref().unwrap_or(&Value::Null);
         let readers = live
             .as_ref()
@@ -175,8 +196,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let before = live
             .as_ref()
             .filter(|_| observation.is_some())
-            .and_then(|l| l.checkpoint(Checkpoint::default(), by).ok());
-        let status = snapshot::read(io, opts, before.as_ref());
+            .and_then(|l| l.report(by).ok());
+        let told = before.as_ref().map(|b| snapshot::daemon(Some(b)));
+        let status = snapshot::read(io, opts, told.as_ref().unwrap_or(&unasked));
         // The socket may answer ping while registration still creates the schema.
         if (!yes(&status["available"]) || selection.is_err())
             && Instant::now() < end
@@ -210,6 +232,15 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 continue;
             }
         }
+        // The probe was too short for this listing, which goes on in the
+        // daemon. No remote is known to sleep: ask on, with the whole wait.
+        if probing
+            && !refreshed
+            && live.is_some()
+            && pace::may_start(end.saturating_duration_since(Instant::now()))
+        {
+            continue;
+        }
         let proof = live
             .as_ref()
             .filter(|_| {
@@ -237,6 +268,19 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let synced = checked && store.unchanged(&selected);
         // Moved under the pass: no proof either way, so worth one recheck.
         let moved = still == Some(false) || (checked && !synced);
+        // Results that land leave a pass without proof. The readers need none
+        // to move up, and the engine may have nothing else to start.
+        if named_wait
+            && !synced
+            && refreshed
+            && yes(&obs["ready"])
+            && ["quiet", "conflict", "problem", "unsatisfiable"]
+                .iter()
+                .all(|k| !yes(&obs[*k]))
+            && let Some(l) = &live
+        {
+            asks.move_up_unproven(l, &store, &selected, by);
+        }
         let transitions = if opts.paths.is_empty() {
             let failures = report::failures(&status);
             let first = initial.get_or_insert_with(|| failures.clone());
@@ -268,7 +312,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     && !yes(&obs["running"])
                     && !yes(&status["runnerPartPending"])
                     && yes(&status["testFilesListed"])
-                    && n(&status["testFileCounts"]["pending"]) == 0
+                    // An unknown queue is not an empty one.
+                    && !yes(&status[QUEUE_UNKNOWN])
+                    // A group's file that waits for a request holds no wait.
+                    && n(&status["testFilesByPhase"]["running"]) == 0
+                    && n(&status["testFilesByPhase"]["queued"]) == 0
                 {
                     outcome = Some("quiet");
                 }
@@ -276,7 +324,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 // The deadline still ends a retry that hangs.
             } else if selected.failed && !yes(&status["testFilesListed"]) {
                 outcome = Some("runner-failed");
-            } else if !yes(&status["runnerPartPending"]) && yes(&status["testFilesListed"]) {
+            } else if !yes(&status["runnerPartPending"]) && selected.listed(&status) {
                 let reread = opts.wait.is_some()
                     && live.as_ref().is_some_and(|l| {
                         asks.decide(l, &store, &selected, !opts.checks.is_empty(), end, io)
@@ -327,6 +375,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         };
         if let Some(rest) = rest {
             std::thread::sleep(rest);
+            asks.unheard(io);
             return report::print(
                 Answer {
                     status,
@@ -348,7 +397,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
 /// Render the checkpoint only against its own worktree revision.
 pub(crate) fn warmup_text(io: &Io<'_>, sample: &Value) -> Option<String> {
     let opts = Options::default();
-    let status = snapshot::read(io, &opts, Some(sample));
+    let status = snapshot::read(io, &opts, &snapshot::daemon(Some(sample)));
     if !yes(&status["available"])
         || status["revision"] != sample["revision"]
         || !yes(&status["testFilesListed"])

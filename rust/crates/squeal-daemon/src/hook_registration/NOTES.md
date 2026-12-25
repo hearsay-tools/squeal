@@ -62,8 +62,8 @@ here is evidence that tests are current.
 - For actual missing-main Stop dispatch use [the Fast driver](../service/hooks/drive/fast/NOTES.md)
   and `Owner::first_stop`. It admits the decision before opening commits.
   Use the original registration from `FirstStop::decide`, not a later status
-  read. The writer annotates the restored closure and checks the same 1 MiB
-  bound before commit. No persistent main seed or registration debt.
+  read. The writer annotates the restored closure and applies the same bounds
+  before commit. No persistent main seed or registration debt.
   `open(..., Open::AtStop(key), ...)` alone discards the captured header.
 
 ## Limits

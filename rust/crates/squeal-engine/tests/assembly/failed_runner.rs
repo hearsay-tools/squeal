@@ -4,7 +4,7 @@ use super::*;
 const BOTH: &str = r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#;
 
 /// A Vite config that names Vitest, beside a healthy node:test project.
-fn mixed(name: &str) -> Scratch {
+pub(super) fn mixed(name: &str) -> Scratch {
     let t = Scratch::new(name);
     t.write("squeal.config.json", BOTH);
     t.write(".gitignore", "node_modules/\n");
@@ -22,7 +22,7 @@ fn vitest(t: &Scratch) -> PathBuf {
     fs::create_dir_all(&modules).unwrap();
     modules.join("vitest")
 }
-fn install(t: &Scratch) {
+pub(super) fn install(t: &Scratch) {
     let at = vitest(t);
     fs::remove_dir_all(&at).unwrap();
     std::os::unix::fs::symlink(
@@ -45,7 +45,7 @@ fn uninstall(t: &Scratch) {
     )
     .unwrap();
 }
-fn clock(start: Instant) -> u64 {
+pub(super) fn clock(start: Instant) -> u64 {
     start.elapsed().as_millis() as u64
 }
 /// The retry clock is the engine's, so these tests let it move.

@@ -2,6 +2,7 @@
 
 pub const VERSION: &str = env!("SQUEAL_VERSION");
 
+mod bell;
 mod primitives;
 mod sql_budget;
 
@@ -45,6 +46,9 @@ pub mod waiter_lock;
 #[cfg(all(test, feature = "daemon-allocator"))]
 mod test_isolation;
 
+// Shared test rigs name this crate as the integration targets do.
+#[cfg(test)]
+extern crate self as squeal_daemon;
 #[cfg(test)]
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -54,6 +58,9 @@ mod poll;
 #[cfg(test)]
 #[path = "../tests/results/prove.rs"]
 mod prove;
+#[cfg(test)]
+#[path = "../tests/common/random.rs"]
+mod random;
 
 #[cfg(all(test, feature = "daemon-allocator"))]
 #[path = "../tests/common/isolation.rs"]

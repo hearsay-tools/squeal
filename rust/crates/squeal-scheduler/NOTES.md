@@ -38,6 +38,12 @@ poll for jumps of the calendar. No sleep is needed in a test.
    a qualifying HEAD change covers later arrivals through `rev`. Use `None`
    for release without a watermark. Neither ends the separate 20 s wait after
    a backlog cancellation. `release_all()` ends both waits for `run --all`.
+   `Edit` work stays `Edit` when a later key reaches it queued or running, so
+   a run that an edit overtakes starts again without the timer (032-674).
+   `Work.older` says that it changed before the daemon started. It waits
+   behind newer work of its origin. While newer edits keep coming it takes part
+   in the fair turn, one tier of five, and shares that with newer catch-up
+   (032-560).
 5. `promote(now, ids, until)` orders named batches, not a slow trigger.
    `request(id,key)` explicitly releases a queued group file at this key.
    `defer(id,key,until)` blocks admission (e.g. another worktree's claim);
@@ -62,15 +68,43 @@ poll for jumps of the calendar. No sleep is needed in a test.
      input, progress, completion or action, with a work limit per engine turn.
 7. `finish(run, end, [(file, Report::Accepted), ...])` consumes the **filtered**
    032-53 decisions, never raw runner events. Accepted includes failure and
-   is not a claim of passing. Omit unfinished files. `Report::Unstable` retries
-   up to three observations; `Unknown` stops. At one revision it also stops
-   after four with a moving key: no edit moved it, but the run's own
-   directories or ignored files can (032-530). An edit, an accepted run, a
-   request or a move with nothing running starts a new count. Missing reports become unknown
+   is not a claim of passing. Omit unfinished files. A run refused
+   as `Report::Unstable`, or whose key moved meanwhile, is followed by the
+   next at once up to three times in a row, then after a growing rest; see
+   "032-585". Missing reports become unknown
    except for cancellation, failed submission or multi-file fast timeout
    (retry with half the incomplete count, at least one). A duplicate or
    replaced run cannot settle a new selection. Read `queued`, `running` and
    `state` for status. Run ids are local, not persisted globally unique ids.
+
+## 032-585: rests
+
+Nothing tells a test's own change of its inputs from an edit made during the
+same run. So no row of refused runs ends the runs of a file, whichever paths
+moved and whoever wrote them. After three in a row the next run waits 30 s,
+then twice as long each time, at most 10 minutes (`rest.rs`). An edit that
+cannot be told apart is run after that rest at the latest.
+
+- `Phase::Unknown` to the outside, so no wait, group or full run waits for it.
+  While its last run is still open it is `Queued`: that run tells the reason.
+- `rests_if_refused(run, id)` gives the engine the count and the time for that
+  reason, before `finish`. `resting()` lists the files, for a handover.
+- The row starts again, with a run at once: the key moves while no run of the
+  file is open, `Work::edited` (its code or configuration changed, also during
+  a run), an accepted run, a request or a forced one.
+- A manual or commit group has no moment of its own, so there the file rests
+  until somebody asks (three runs again) or, in a commit group, until the next
+  commit (one run, also if the commit changed nothing that the test reads: the
+  first count of the report of a new HEAD asks). `Resting::wait_ms` is None
+  then. A key that moves during a run also ends the ask, as always, so a test
+  that moves its own key gets one run per ask there.
+- One absolute wake per file. No polling. A new scheduler starts new rows.
+- What is code (`Keying::is_code`): the test file, its imports, the modules a
+  run reports, configuration. node:test and pytest report nothing else, and
+  for Jest the file name decides. A file that a test only reads is data: edits
+  of it in the middle of three runs in a row delay the next run by the rest.
+- Not covered: a test that writes its own code with every run, and two tests
+  that each write what the other reads. Each looks like an edit.
 
 ## 032-551: lanes and slots
 

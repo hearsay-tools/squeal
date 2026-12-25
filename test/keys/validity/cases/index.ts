@@ -11,14 +11,18 @@ import { OWN_COMPILE_CACHE } from "./adapter/compile-cache.js";
 import { VITEST_ENVIRONMENT } from "./adapter/environment.js";
 import { NODE_TEST_RUNS } from "./adapter/node-test.js";
 import { NODE_TEST_NAMED } from "./adapter/node-test-named.js";
+import { NODE_TEST_PROMISES } from "./adapter/node-test-promises.js";
 import { PYTEST_RUNS } from "./adapter/pytest.js";
 import { PYTEST_EDITABLE } from "./adapter/pytest-editable.js";
 import { PYTEST_NAMED } from "./adapter/pytest-named.js";
 import { PYTEST_PDM } from "./adapter/pytest-pdm.js";
 import { PYTEST_SLOTS, SLOT_POLICY } from "./adapter/pytest-slots.js";
 import { VITEST_RUNS } from "./adapter/vitest.js";
+import { VITEST_FAILED_IMPORTS } from "./adapter/vitest-failed-imports.js";
 import { VITEST_GLOBS } from "./adapter/vitest-globs.js";
 import { VITEST_INCLUDE_SOURCE } from "./adapter/vitest-include-source.js";
+import { VITEST_LEFT_OUT } from "./adapter/vitest-left-out.js";
+import { VITEST_LINKED_MODULES } from "./adapter/vitest-linked-modules.js";
 import { VITEST_RECLOSURE } from "./adapter/vitest-reclosure.js";
 import { VITEST_RELATED } from "./adapter/vitest-related.js";
 import { VITEST_RESOLUTION } from "./adapter/vitest-resolution.js";
@@ -52,6 +56,8 @@ import { RECURSIVE_LISTING } from "./listing/recursive.js";
 import { REWRITTEN_SCRATCH } from "./listing/rewritten.js";
 import { TOOL_ARTIFACTS } from "./listing/tool-artifacts.js";
 import { FAILED_IMPORTS } from "./observe/failed-import.js";
+import { NODE_TEST_FORGOTTEN, OBSERVED_FORGOTTEN, VITEST_FORGOTTEN } from "./observe/forgotten.js";
+import { OBSERVED_PROMISES } from "./observe/promises.js";
 import { OBSERVED_READS } from "./observe/reads.js";
 import { OBSERVED_RESET } from "./observe/reset.js";
 import { OBSERVED_REWRITES } from "./observe/rewrites.js";
@@ -78,6 +84,8 @@ export const CASES: readonly Case[] = [
   ...GOLDEN_ROWS,
   ...OBSERVED_READS,
   ...OBSERVED_WRITTEN,
+  ...OBSERVED_PROMISES,
+  ...OBSERVED_FORGOTTEN,
   ...OBSERVED_REWRITES,
   ...OBSERVED_STARTED,
   ...FAILED_IMPORTS,
@@ -113,6 +121,7 @@ export const CASES: readonly Case[] = [
   ...STORE_READS,
   ...RUNTIME_STORES,
   ...VITEST_RUNS,
+  ...VITEST_FAILED_IMPORTS,
   ...VITEST_ENVIRONMENT,
   ...PYTEST_RUNS,
   ...PYTEST_NAMED,
@@ -124,6 +133,9 @@ export const CASES: readonly Case[] = [
   ...PYTEST_EDITABLE,
   ...NODE_TEST_RUNS,
   ...NODE_TEST_NAMED,
+  ...NODE_TEST_PROMISES,
+  ...NODE_TEST_FORGOTTEN,
+  ...VITEST_FORGOTTEN,
   ...OWN_COMPILE_CACHE,
   ...LEAVING_LISTING,
   ...RECURSIVE_LISTING,
@@ -139,4 +151,6 @@ export const CASES: readonly Case[] = [
   ...VITEST_RECLOSURE,
   ...VITEST_INCLUDE_SOURCE,
   ...VITEST_RELATED,
+  ...VITEST_LEFT_OUT,
+  ...VITEST_LINKED_MODULES,
 ];

@@ -40,7 +40,8 @@ fn unchanged_hook_passes() {
             },
             2,
         ),
-        (Event::PostToolBatch { edited: false }, 2),
+        // With nothing to tell it does not look at the disk (032-577).
+        (Event::PostToolBatch { edited: false }, 0),
         (
             Event::Stop {
                 active: false,

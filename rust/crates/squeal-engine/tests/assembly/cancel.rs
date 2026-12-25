@@ -73,18 +73,10 @@ fn held_on(
     );
     t.write(path, replacement);
     engine.reconcile();
-    let mut batch = next(&mut engine, start);
-    // Jest first observes its snapshot path on a whole run. The old key
-    // must not publish that pass. Wait for the engine's re-keyed dispatch.
-    if path == "cut.test.js" {
-        assert_eq!(batch.end, End::Completed, "{batch:?}");
-        assert_eq!(batch.files[0].decision, Decision::Stale, "{batch:?}");
-        assert!(batch.files[0].states.is_empty());
-        let key = engine.status().files[0].key.clone();
-        assert_ne!(key, batch.files[0].key);
-        batch = next(&mut engine, start);
-        assert_eq!(batch.files[0].key, key);
-    }
+    let batch = next(&mut engine, start);
+    // Jest first reads `package.json` on a whole run. The pass is published
+    // under the key that names it, not under the old one (032-671).
+    assert_eq!(batch.files[0].key, engine.status().files[0].key);
     assert_eq!(batch.end, End::Completed, "{batch:?}");
     let file = &batch.files[0];
     let recovered = engine.take_kit_run().unwrap();

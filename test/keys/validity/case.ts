@@ -379,6 +379,8 @@ export interface VitestInput {
    * the method skips the call.
    */
   readonly globalSetups?: true;
+  /** Row 032-583: list the test files once open, with how many the listing left out, as outputs. */
+  readonly listing?: true;
   /**
    * Row 015-108: read these files' closures in turn once open, as the case's
    * keys: each one's paths and packages. Its `imports` are no key, and are
@@ -429,6 +431,8 @@ export interface VitestInput {
   readonly teardown?: "hears" | "throws";
   /** Row 032-580: the install of this name in place of the repository's Vitest. */
   readonly install?: "vitest-4.1";
+  /** Row 032-603: packages outside the worktree, whose `node_modules` is a link to their folder. */
+  readonly linkedInstall?: Readonly<Record<string, string>>;
   /** Row 032-580: after `closuresAfter`, the test files each of these paths affects, as an output. */
   readonly affected?: readonly string[];
 }

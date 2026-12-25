@@ -164,9 +164,12 @@ function recordDirectories(file) {
       (original) =>
         function (...args) {
           if (target === fs.promises) {
-            const result = original.apply(this, args);
-            result.then?.(record, () => {});
-            return result;
+            // The promise after it, not a handler beside it: that would mark a failure the
+            // test forgot to await as handled, and the test would pass (row 032-590).
+            return original.apply(this, args).then((dir) => {
+              record(dir);
+              return dir;
+            });
           }
           if (name === "mkdtempSync") {
             const dir = original.apply(this, args);

@@ -37,8 +37,9 @@ receipt, side-store read or writes here. No consumer means no plan.
 5. For 103 set `bundle.tests = Some(Tests { view, updates, advance })`.
    `advance` is the prepared epoch ms, **not** the mark. On `Some(at)` call
    `view.commit_complete(tx, &updates, &patches, at)?`, otherwise
-   `view.commit(tx, &updates, &patches)?`. H omits first passes under a mark.
-   The adapter restores them for 87 to compress using the captured high mark.
+   `view.commit(tx, &updates, &patches)?`. The mark tells first
+   passes, so `updates` names none, and the read may have left them out
+   (`Snapshot::passes`, 032-685). It goes up to the captured high mark.
    **Never** rerun the state guard or replan at a held vote. Compare only the
    prior consumer evidence and required outer fences. A newer result must
    remain owed. Drop rejected, expired or unvoted patches.
@@ -98,6 +99,16 @@ receipt, side-store read or writes here. No consumer means no plan.
   durable inventory comparison. Context shares the unmodified SQL tallies
   and keys, and can reuse a successful current-set comparison for the same
   evidence. It still applies phases, policy, host facts and slots anew.
+- A hook with nothing to tell writes that its session was there. That write
+  would end the projection of each hook before the next one can use it. So an
+  epoch hands its projection to the next one over `Effect::Settlement`, the
+  effect of writes to consumer rows alone, and over nothing else (032-577). It
+  serves the same pin and the same engine evidence, after the rows of
+  `rows::prior` were read again and give the same digest: what this consumer
+  was told, its mark and its registration. The read then belongs to the new
+  epoch, so its guard compares like that of a new read. All of 47,000 checks
+  is about 0.24 s of a hook, this comparison about 0.02 s. Only one projection
+  is held: two agents that take turns in one daemon still build each time.
 - `images.rs` keeps the decoded rows of a worktree over later commits. See
   "Kept images".
 - No disk or engine check, side check, deadline, immediate action or held vote
@@ -171,16 +182,25 @@ then about 370 MB, as it was for one worktree of that size.
 **What still costs a tool hook its news (032-571).** Measured beside another
 worktree that edits each 0.7 s, 47,000 checks:
 
-- The first hook after a result often finds this worktree's own engine busy, or
-  that it published during the read. The next hook tells it.
-- About 0.5 s of a hook does not depend on what changed: the replay of the kept
-  checks, the status after a commit of this worktree, the comparison of files.
+- The first hook after a result often finds this worktree's own engine busy. The
+  next hook tells it. A publication during the read costs it only the news of
+  the files that this publication moved (032-584).
+- A hook with news reads the files of `concerned.rs` alone (032-577). The status
+  that goes with the news still counts every check, about 0.1 s.
 - A commit that checks a whole inventory ends the image of its own worktree.
-  The next read is cold, 0.8 s.
-- A hook that prints at the end of its 1.8 s can miss its vote. The message
-  then does not count as told, and the next hook tells it again. A failure
-  after a pass is new also when that pass never counted as told (032-576).
-  A fix is not: when the printed failure missed its vote, the check still
-  counts as passing, and nothing tells that it passes again.
+  The next whole read is cold, 0.8 s. No tool hook does it: `decode_beside` does,
+  for the Stop (`hook_read/NOTES.md`, 032-577).
+- A hook that has news with less than 200 ms left says nothing, and the next
+  hook tells it (032-569). A vote needs that time to reach the daemon.
+- A vote that came in time counts, also when its write waits for the store
+  after the hook's end. It waited up to 1.3 s.
+- A hook that is killed between its output and its vote leaves the message
+  untold, and the next hook tells it again. A failure after a pass is new also
+  when that pass never counted as told (032-576). A fix is not: nothing tells
+  that the check passes again when the printed failure has no vote.
 
 `parity/images.rs` compares random commits and reads with whole reads.
+
+**A decode beside the hooks (032-577).** `Images::begin` notes the commit that a
+thread decodes. `seed` waits for it where the reader's snapshot is not older.
+`end` clears the note and wakes the reader, and so does a decode that failed.

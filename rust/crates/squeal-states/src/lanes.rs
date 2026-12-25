@@ -66,7 +66,8 @@ pub fn classify_slow(
             Some(own) if own.count == 0 => none_class(row),
             Some(own) if own.has(Validity::Pending) => LaneClass::Pending,
             Some(own) if own.validity[Validity::Current.index()] == own.count => LaneClass::Current,
-            Some(_) => LaneClass::NotRun,
+            // A hook has the live phase on the row alone (032-575).
+            Some(_) => none_class(row),
         };
         set(&mut files, id, class);
     }
@@ -458,7 +459,7 @@ fn slot_now(activity: &Value, group: &str, probes: &dyn Probes) -> Value {
 }
 
 /// `slowTierOf`: the lane's state with the policy's Stop wait and moment.
-pub fn slow_tier(lane: &LaneCounts, activity: Option<Value>, view: &SlowFacts) -> Value {
+pub fn slow_tier(lane: &LaneCounts, activity: Option<Value>, view: &SlowFacts) -> Object {
     let mut o = Object::new();
     lane.into_object(&mut o);
     o.insert("activity", activity);
@@ -471,5 +472,5 @@ pub fn slow_tier(lane: &LaneCounts, activity: Option<Value>, view: &SlowFacts) -
     if view.pauses_only {
         o.insert("pausesOnly", true);
     }
-    Value::Object(o)
+    o
 }

@@ -65,13 +65,20 @@ pub fn peer_config() -> Value {
     )
 }
 
-pub fn files(root: &Path) {
+/// Without complexity: the notice of its first count comes at any time.
+pub fn files(root: &Path, projects: &[&str]) {
+    let project = |name| format!(r#"{{"name":"{name}","include":["**/*.test.mjs"]}}"#);
+    let projects: Vec<_> = projects.iter().map(project).collect();
     fs::create_dir_all(root.join("node_modules")).unwrap();
     fs::write(
         root.join("squeal.config.json"),
-        r#"{"checks":[{"name":"suite","runner":"nodeTest","at":"edit"}],
-        "nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],
-        "baseline":{"onStart":"lookup-only"},"coverage":{"enabled":false}}"#,
+        format!(
+            r#"{{"checks":[{{"name":"suite","runner":"nodeTest","at":"edit"}}],
+        "nodeTest":[{}],
+        "baseline":{{"onStart":"lookup-only"}},"coverage":{{"enabled":false}},
+        "complexity":{{"enabled":false}}}}"#,
+            projects.join(",")
+        ),
     )
     .unwrap();
     for name in FILES {
@@ -80,10 +87,15 @@ pub fn files(root: &Path) {
 }
 
 pub fn start(peer: Value) -> (Fixture, Tree) {
+    start_in(peer, &["app"])
+}
+
+/// With each test file in each of `projects`, `app` first.
+pub fn start_in(peer: Value, projects: &[&str]) -> (Fixture, Tree) {
     let mut f = Fixture::new();
     let root = f.settings.root.clone();
     let home = root.parent().unwrap().join("lane");
-    files(&root);
+    files(&root, projects);
     lane(&mut f.settings, home.clone(), peer);
     let id = f.register();
     let session = "s".into();
@@ -114,7 +126,7 @@ impl Tree {
             &self.root,
             &["worktree", "add", "-q", "--detach", "../peer"],
         );
-        files(&root);
+        files(&root, &["app"]);
         let mut s = f.settings.clone();
         s.root = root.clone();
         let home = root.parent().unwrap().join("peer-lane");
@@ -173,10 +185,14 @@ impl Tree {
 
     /// Runs `name` again, also at a key that has a result.
     pub fn force(&self, f: &Fixture, name: &str) {
+        self.force_in(f, "app", name);
+    }
+
+    pub fn force_in(&self, f: &Fixture, project: &str, name: &str) {
         let force = Request::Explicit {
             root: self.root.clone(),
             registration: self.id.clone(),
-            action: crate::socket::Explicit::Force(vec![TestFileRef::new("app", name)]),
+            action: crate::socket::Explicit::Force(vec![TestFileRef::new(project, name)]),
         };
         f.service.dispatch(force, end()).unwrap();
     }
@@ -291,6 +307,19 @@ impl Tree {
 
     pub fn release(&self, call: &str) {
         fs::remove_file(self.home.join(format!("hold-{call}"))).unwrap();
+    }
+
+    pub fn handle(&self, f: &Fixture) -> crate::registration::Handle {
+        let mut registry = f.service.registry.lock().unwrap();
+        let engine = registry.engine(&self.root, end()).unwrap();
+        engine.unwrap().handle.clone()
+    }
+
+    /// The engine says that its last publication can be compared again. Until
+    /// then a hook does not ask it and tells what is recorded (032-669).
+    pub fn stands(&self, f: &Fixture) {
+        let handle = self.handle(f);
+        wait(|| handle.last().is_ok_and(|o| o.stands));
     }
 
     /// Runs `name` and keeps its end unsettled: the lane is asked for its

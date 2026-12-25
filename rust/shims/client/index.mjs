@@ -26,7 +26,7 @@ function budget({ by, signal }, wait) {
 function live(b) {
   return b && !b.signal?.aborted && b.by > Date.now() && b.end > performance.now();
 }
-function sleep(ms, { signal, background }) {
+export function sleep(ms, { signal, background }) {
   return new Promise((resolve) => {
     function done() {
       clearTimeout(timer);

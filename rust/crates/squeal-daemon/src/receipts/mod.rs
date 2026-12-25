@@ -25,7 +25,7 @@ use rusqlite::Transaction;
 use squeal_hooks::{Generation, Hook, MAX_WAIT_MS};
 use squeal_store::{StoreKind, layout};
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak, atomic::AtomicBool};
 use std::time::{Duration, Instant};
 
 pub const MAX_CONSUMERS: usize = 256;
@@ -71,6 +71,10 @@ struct Slot<E, P> {
     waits: Vec<waits::Wait<P>>,
     /// A report of this enrollment was handed out, in any turn.
     offered: bool,
+    /// The accepted vote that a Stop may withdraw, while it is being written.
+    vote: Weak<AtomicBool>,
+    /// The last contact that its hook did not wait for (032-624).
+    contact: Option<Ticket<bool>>,
 }
 
 impl<E, P> Slot<E, P> {
@@ -89,6 +93,8 @@ impl<E, P> Slot<E, P> {
             report: None,
             waits: vec![],
             offered: false,
+            vote: Weak::new(),
+            contact: None,
         }
     }
 }
@@ -200,6 +206,8 @@ impl<E, P> Authority<E, P> {
             report: None,
             waits: vec![],
             offered: false,
+            vote: Weak::new(),
+            contact: None,
         };
         let next = fresh.pin.clone();
         let _old = self.with_slot(pin, |slot| {
@@ -322,6 +330,26 @@ impl<E, P> Authority<E, P> {
         self.with_slot(pin, |_| {
             timely(deadline)?;
             self.enqueue(StoreKind::Main, job)
+        })
+    }
+
+    /// Ends a silent hook whose write changes nothing that a later call reads or
+    /// compares, so nobody waits for it and the slot stays free. The store can
+    /// be held for longer than the time between two hooks: one such write is
+    /// enough then. A full queue drops it, as the end of the daemon does.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn leave_contact(&self, lease: Reservation, job: Job<bool>) -> Result<(), Error> {
+        self.with_slot(&lease.pin, |slot| {
+            slot.consume(&lease)?;
+            if slot.contact.as_mut().is_some_and(|t| t.poll().is_none()) {
+                return Ok(());
+            }
+            slot.contact = match self.enqueue(StoreKind::Main, job) {
+                Ok(ticket) => Some(ticket),
+                Err(Error::Busy) => None,
+                Err(e) => return Err(e),
+            };
+            Ok(())
         })
     }
 

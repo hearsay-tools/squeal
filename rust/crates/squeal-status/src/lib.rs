@@ -26,6 +26,7 @@ use squeal_code::Collation;
 use squeal_json::{JsString, Object, Value};
 use squeal_keys::volatile::{TempRoots, VtPattern};
 use squeal_states::FingerprintRules;
+pub use squeal_states::Queue;
 use squeal_store::repos::wait_consumer;
 use squeal_text::work::next_step_text::posix_relative;
 
@@ -66,22 +67,30 @@ pub enum Thrown {
 /// `statusSnapshotJson(readStatus(cwd, ...))` and whether it is available (the exit code: 0
 /// available, 1 not). `imports`: `importsDetail(full, false)`, which only `--full` moves.
 pub fn status_json(request: &Request<'_>, imports: ImportsDetail) -> (Value, bool) {
-    status_json_with_heartbeat(request, imports, None)
+    status_json_with_daemon(request, imports, &Daemon::default())
+}
+
+/// What a native daemon answered the caller. The default is a caller that found none, or did
+/// not ask.
+#[derive(Debug, Clone, Default)]
+pub struct Daemon {
+    pub heartbeat: Option<i64>,
+    pub queue: Queue,
 }
 
 /// A pinned clone checkpoint can supply presence even without a legacy daemon row.
-pub fn status_json_with_heartbeat(
+pub fn status_json_with_daemon(
     request: &Request<'_>,
     imports: ImportsDetail,
-    heartbeat: Option<i64>,
+    daemon: &Daemon,
 ) -> (Value, bool) {
-    let (result, available) = read_from(request, imports, Source::Live(heartbeat));
+    let (result, available) = read_from(request, imports, Source::Live(daemon));
     (Value::Object(status_snapshot_json(&result)), available)
 }
 
 #[derive(Clone, Copy)]
 enum Source<'a> {
-    Live(Option<i64>),
+    Live(&'a Daemon),
     Scratch(&'a squeal_store::layout::StorePaths, i64),
 }
 
@@ -123,17 +132,17 @@ pub fn status_text(
     request: &Request<'_>,
     t: &TextRequest<'_>,
 ) -> Result<(String, bool), text::FormatError> {
-    status_text_with_heartbeat(request, t, None)
+    status_text_with_daemon(request, t, &Daemon::default())
 }
 
 /// Use the same presence evidence for the snapshot, notice and full daemon line.
-pub fn status_text_with_heartbeat(
+pub fn status_text_with_daemon(
     request: &Request<'_>,
     t: &TextRequest<'_>,
-    heartbeat: Option<i64>,
+    daemon: &Daemon,
 ) -> Result<(String, bool), text::FormatError> {
     let imports = ImportsDetail::of(t.full, false);
-    let (result, available) = read_from(request, imports, Source::Live(heartbeat));
+    let (result, available) = read_from(request, imports, Source::Live(daemon));
     let body = render_text(request, t, &result, available, true)?;
     Ok((body, available))
 }

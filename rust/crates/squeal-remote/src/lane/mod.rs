@@ -87,7 +87,7 @@ use crate::{
     tree_wire::{RemoteRecord, TestFileRef},
 };
 pub use planning::{PlanError, listing_line};
-use squeal_wire::Method;
+use squeal_wire::{HostValues, Method};
 use squeal_worktree::WorktreeEnv;
 use std::{
     path::PathBuf,
@@ -102,6 +102,8 @@ use std::{
     time::Duration,
 };
 
+/// Takes the values of a remote host whose `testFiles` answer the lane returns.
+pub type Listed = Arc<dyn Fn(&HostValues) + Send + Sync>;
 /// The engine supplies the local adapter. No store transaction may span a call.
 pub trait Adapter: Send + Sync {
     fn call(&self, method: Method, args: Vec<Value>) -> Result<Value>;
@@ -241,6 +243,7 @@ pub struct LaneOptions {
     pub slot: Option<Arc<RouterSlot>>,
     pub hooks: Hooks,
     pub verified: Arc<dyn Fn(&MachineCore) + Send + Sync>,
+    pub listed: Listed,
     pub log: Log,
     pub note: Say,
     pub now: Clock,
@@ -272,6 +275,7 @@ impl LaneOptions {
             slot: None,
             hooks: Hooks::default(),
             verified: Arc::new(|_| {}),
+            listed: Arc::new(|_| {}),
             log: Arc::new(|_| {}),
             note: Arc::new(|_, _| {}),
             now: Arc::new(crate::machine_share::now_ms),

@@ -1,22 +1,11 @@
 //! Random commits of two worktrees, with reads between them and across them:
 //! an image must read as the store does, and fetch only what was touched.
 use super::*;
-use crate::{results, writer::Effect};
+use crate::{random::Random, results, writer::Effect};
 use squeal_engine::outcomes::{Check, Known, State};
 use std::collections::{BTreeMap, BTreeSet};
 
-struct Random(u64);
-impl Random {
-    fn below(&mut self, n: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 >> 11) as usize % n
-    }
-    fn of<T: Copy>(&mut self, items: &[T]) -> T {
-        items[self.below(items.len())]
-    }
-}
+mod concerned;
 
 const ROOTS: [&str; 2] = ["w", "peer"];
 const FILES: [&str; 6] = ["a.js", "b.js", "c.js", "d.js", "new.js", "x.js"];
@@ -267,6 +256,18 @@ impl Bed {
         let _ = epoch.context.set((root.into(), cold(root).into()));
     }
 
+    /// The decode beside the hooks, also one that commits pass.
+    fn decode(&mut self, r: &mut Random, overtaken: usize) {
+        let pin = self.pins[r.below(self.pins.len())].clone();
+        writer::snapshot(&self.s.clone(), Main, |tx| {
+            for _ in 0..overtaken {
+                self.commit(r);
+            }
+            cache::decode(tx, &pin)
+        })
+        .unwrap();
+    }
+
     /// A read whose snapshot `overtaken` commits pass before it reads.
     fn read(&mut self, r: &mut Random, overtaken: usize) {
         let pin = self.pins[r.below(self.pins.len())].clone();
@@ -286,7 +287,7 @@ impl Bed {
                 self.touched.insert(root, Some(BTreeSet::new()));
             }
             cache::FETCHED.take();
-            let digest = cache::digest(tx, &pin, false)?;
+            let digest = cache::digest(tx, &guard(&pin))?;
             let warm = read(tx, &pin, 5, None)?;
             let fetched = cache::FETCHED.take();
             let (_, cold) = cache::scan(tx, &pin, None)?;
@@ -350,11 +351,15 @@ fn same(warm: &Collected, cold: &Collected) {
 fn an_image_reads_as_the_store_after_any_commits() {
     let (mut total, mut kept) = ((0, 0), 0);
     for seed in 1..=15u64 {
-        let mut r = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let mut r = Random::seeded(seed);
         let mut bed = Bed::new();
         for _ in 0..40 {
             for _ in 0..r.below(3) {
                 bed.commit(&mut r);
+            }
+            if r.below(3) == 0 {
+                let overtaken = r.below(3);
+                bed.decode(&mut r, overtaken);
             }
             let overtaken = r.below(3).saturating_sub(1);
             bed.read(&mut r, overtaken);
@@ -366,4 +371,9 @@ fn an_image_reads_as_the_store_after_any_commits() {
     // Every other file or so: many of these commits withdraw a whole worktree.
     assert!(total.0 * 3 < total.1 * 2, "{total:?}");
     assert!(kept > 100, "{kept}");
+}
+
+/// Of a whole read. Its digest is not known yet.
+fn guard(pin: &Pin) -> Guard {
+    Guard::new(pin, false)
 }

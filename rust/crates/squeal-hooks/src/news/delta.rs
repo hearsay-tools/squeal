@@ -93,6 +93,7 @@ pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>)
         states,
         high_mark,
         mark,
+        passes,
     } = *input;
     let mut told: HashMap<_, _> = view.iter().map(|v| (identity(&v.check), &v.seen)).collect();
     let mut patch = Patch::default();
@@ -214,6 +215,9 @@ pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>)
             continue;
         }
         patch.removals.push(v.check.clone());
+    }
+    if passes && keep.is_none() {
+        patch.advance = high_mark.map(|mark| Mark { mark, at });
     }
     entries.sort_by_key(rank);
     Plan {

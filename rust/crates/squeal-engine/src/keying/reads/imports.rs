@@ -1,4 +1,4 @@
-use super::{DiskInstall, HashMap, Inputs, InstallSource, PathId, invalid, io};
+use super::{DiskInstall, HashMap, Inputs, InstallSource, PathId, invalid, io, sums};
 use crate::keying::Imports;
 use squeal_keys::{
     digest::sha1_hex,
@@ -14,6 +14,18 @@ impl Inputs<'_> {
             io::Error::new(io::ErrorKind::WouldBlock, reason)
         };
         let hash = self.hash(name)?.ok_or_else(stale)?;
+        // The times of the file prove its bytes only as they are now, on the
+        // disk. The ledger's are those of the last look.
+        let id = self.ledger.paths().lookup(name.as_bytes());
+        let known = id.and_then(|id| Some((id, self.ledger.record(id)?)));
+        let stat = source.stat(name)?;
+        let known = known.filter(|(_, record)| stat == Some(record.stat));
+        if let Some(sha1) = known.and_then(|(id, record)| self.sums.get(id, record)) {
+            return Ok(sha1);
+        }
+        let at = sums::now();
+        #[cfg(test)]
+        sums::tests::READ.set(sums::tests::READ.get() + 1);
         let bytes = source.read(name)?.ok_or_else(stale)?;
         let format = if hash.len() == 40 {
             ObjectFormat::Sha1
@@ -23,7 +35,13 @@ impl Inputs<'_> {
         if blob_hash(&bytes, format) != hash {
             return Err(stale());
         }
-        Ok(sha1_hex(&[&bytes]))
+        let sha1 = sha1_hex(&[&bytes]);
+        if let Some((id, record)) = known.filter(|(_, record)| sums::settled(record, at))
+            && source.stat(name)? == stat
+        {
+            self.sums.keep(id, record, &sha1);
+        }
+        Ok(sha1)
     }
     /// The bytes are the ones that `reported` was read from.
     pub(super) fn imports(

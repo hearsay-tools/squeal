@@ -64,6 +64,7 @@ pub struct UnknownReasons<'s, 'c> {
     latest: i64,
     dormant: OnceCell<Option<String>>,
     lookup_only: bool,
+    queue_known: bool,
 }
 
 impl<'s, 'c> UnknownReasons<'s, 'c> {
@@ -72,7 +73,7 @@ impl<'s, 'c> UnknownReasons<'s, 'c> {
         wt: &str,
         notable: &[KnownState],
         (refined, latest): (Option<f64>, i64),
-        lookup_only: bool,
+        (lookup_only, queue_known): (bool, bool),
         now: i64,
     ) -> Result<Self, StoreError> {
         let setups = notable
@@ -91,6 +92,7 @@ impl<'s, 'c> UnknownReasons<'s, 'c> {
             latest,
             dormant: OnceCell::new(),
             lookup_only,
+            queue_known,
         })
     }
 
@@ -191,7 +193,9 @@ impl<'s, 'c> UnknownReasons<'s, 'c> {
         if let Some(asleep) = self.dormant()? {
             return Ok(Self::file(Some(&asleep), Some("never-run"), None));
         }
-        let text = if self.lookup_only {
+        let text = if !self.queue_known {
+            "never run at this key; a run may already be queued"
+        } else if self.lookup_only {
             "never run at this key: the baseline is lookup-only, so nothing queued it"
         } else {
             "never run at this key, and nothing queued it"

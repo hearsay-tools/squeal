@@ -3,7 +3,7 @@
 use super::{Duration, Instant, Io, POLL, Repo, Result, git, legacy, native, now, stat, store};
 use squeal_store::layout;
 use std::{
-    fs,
+    fs, io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     thread,
@@ -18,7 +18,7 @@ pub(super) fn run(repo: &Repo, config: bool, io: &mut Io<'_>) -> Result<u8> {
         return Err(format!("unsafe config path {}", path.display()).into());
     }
     if let Some(dir) = stat(&repo.dir)? {
-        check(&repo.dir, dir.dev())?;
+        check(&repo.dir, dir.dev(), &mut stat)?;
         let end = Instant::now() + Duration::from_secs(5);
         let _launch = native::try_guard(repo, "daemon-launch.lock")?;
         let mut stopped = stop_trees(repo, now(io))?;
@@ -31,7 +31,7 @@ pub(super) fn run(repo: &Repo, config: bool, io: &mut Io<'_>) -> Result<u8> {
         if (dir.dev(), dir.ino()) != (current.dev(), current.ino()) || !current.is_dir() {
             return Err("store changed during remove".into());
         }
-        check(&repo.dir, dir.dev())?;
+        check(&repo.dir, dir.dev(), &mut stat)?;
         if !stopped.is_empty() {
             writeln!(io.stdout, "Stopped the daemons of:")?;
             for root in stopped {
@@ -112,16 +112,20 @@ pub(super) fn run(repo: &Repo, config: bool, io: &mut Io<'_>) -> Result<u8> {
     )?;
     Ok(if failures.is_empty() { 0 } else { 3 })
 }
-fn check(path: &Path, dev: u64) -> Result<()> {
+type Look<'a> = &'a mut dyn FnMut(&Path) -> io::Result<Option<fs::Metadata>>;
+fn check(path: &Path, dev: u64, look: Look<'_>) -> Result<()> {
     for entry in fs::read_dir(path)? {
         let p = entry?.path();
-        // Temporary WAL files may disappear as a writer exits.
-        let Some(m) = stat(&p)? else { continue };
+        // A journal or WAL can disappear while a writer works or exits.
+        let seen = look(&p)?;
+        let Some(m) = store::settled(&p, seen, &mut *look)? else {
+            continue;
+        };
         if m.is_symlink() || m.dev() != dev || m.is_file() && m.nlink() != 1 {
             return Err(format!("unsafe store path {}", p.display()).into());
         }
         if m.is_dir() {
-            check(&p, dev)?;
+            check(&p, dev, look)?;
         }
     }
     Ok(())
@@ -197,4 +201,51 @@ fn hold_locks(repo: &Repo, end: Instant) -> Result<Vec<rusqlite::Connection>> {
         }
     }
     Ok(held)
+}
+
+/// 032-586. The first check runs beside the writers, before anything stops.
+#[cfg(test)]
+#[test]
+fn a_journal_that_vanishes_does_not_stop_remove_but_what_replaced_it_is_checked() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("squeal");
+    fs::create_dir_all(dir.join("locks")).unwrap();
+    fs::write(dir.join("store.sqlite"), "").unwrap();
+    let path = dir.join("locks/daemon.sqlite-journal");
+    let outside = tmp.path().join("outside");
+    fs::write(&outside, "mine").unwrap();
+    // An open file pins the inode: no timing decides its zero links.
+    let file = fs::File::create(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    assert_eq!(file.metadata().unwrap().nlink(), 0);
+    // The directory names the journal. The first `vanished` looks at it find
+    // the unlinked file, the later ones what is there.
+    let answer = |vanished: usize| {
+        let mut looks = 0;
+        let dev = dir.metadata().unwrap().dev();
+        let answer = check(&dir, dev, &mut |p| {
+            looks += usize::from(p == path);
+            if p == path && looks <= vanished {
+                return file.metadata().map(Some);
+            }
+            stat(p)
+        });
+        answer.map_err(|e| e.to_string())
+    };
+    let refused = |p: &Path| Err(format!("unsafe store path {}", p.display()));
+
+    fs::write(&path, "").unwrap();
+    assert_eq!(answer(2), Ok(()), "the same file, still unlinked");
+    assert_eq!(answer(1), Ok(()), "the next journal");
+    fs::remove_file(&path).unwrap();
+    fs::hard_link(&outside, &path).unwrap();
+    assert_eq!(answer(1), refused(&path), "a second name");
+    fs::remove_file(&path).unwrap();
+    symlink(&outside, &path).unwrap();
+    assert_eq!(answer(1), refused(&path), "a symlink");
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    symlink(&outside, path.join("x")).unwrap();
+    assert_eq!(answer(1), refused(&path.join("x")), "under a directory");
 }

@@ -161,6 +161,8 @@ impl Adapter for Native {
                 unreachable!()
             };
             evidence.native = Some(call);
+            let admission = d.admission.as_ref();
+            evidence.record_selection(admission.and_then(|a| a.local_selection()));
             cancel
         };
         let mut forwarded = false;

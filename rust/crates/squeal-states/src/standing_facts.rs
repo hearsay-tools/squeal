@@ -4,6 +4,7 @@
 use squeal_json::{JsString, Object, Value};
 
 use crate::input::HostLoad;
+use crate::queue::QUEUE_UNKNOWN;
 use crate::unknown::UnknownFile;
 
 /// What the store and host say beyond a file's own rows (`Facts`).
@@ -13,6 +14,7 @@ pub struct Facts<'a> {
     pub load: &'a dyn Fn() -> HostLoad,
     /// The worktree's test files not current, counted once.
     pub not_current: &'a dyn Fn() -> i64,
+    pub queue_known: bool,
 }
 
 /// `unknownStanding(unknown, facts)`.
@@ -50,6 +52,9 @@ pub fn unknown_standing(unknown: &UnknownFile, facts: &Facts<'_>) -> Object {
             kind(&mut o, "never-run");
             o.insert("lookupOnly", facts.lookup_only);
             o.insert("notCurrent", (facts.not_current)());
+            if !facts.queue_known {
+                o.insert(QUEUE_UNKNOWN, true);
+            }
         }
         _ => {
             kind(&mut o, "no-result");

@@ -1,4 +1,5 @@
 //! npm's hidden lockfile: trust every folder or fall back to all of them.
+use super::copied::Copied;
 use super::folders::{Stale, fingerprint, folders};
 use super::scans::Scans;
 use super::segments::{Graph, Ids, PackageImport, absent};
@@ -15,7 +16,7 @@ fn installed(path: &str) -> bool {
     path.starts_with("node_modules/") || path.contains("/node_modules/")
 }
 
-pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<Reading<'a>> {
+pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<(Reading<'a>, Copied)> {
     let parsed = parse(text).ok();
     let empty = Object::new();
     let lock = parsed.as_ref().and_then(Value::as_object).unwrap_or(&empty);
@@ -25,6 +26,7 @@ pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<Reading<
         .iter()
         .map(|(key, _)| key.clone())
         .collect();
+    let copied = copied(install, packages.unwrap_or(&empty))?;
     let mut roots = vec![JsString::from("node_modules")];
     for key in &listed {
         let path = key.to_string_lossy();
@@ -59,11 +61,12 @@ pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<Reading<
         stale.reason()
     };
     if let Some(reason) = reason {
-        return Ok(Reading::Stale {
+        let stale = Reading::Stale {
             manager: "npm",
             reason,
             folders: fingerprint(install, "squeal-package-folders/1", folders)?,
-        });
+        };
+        return Ok((stale, copied));
     }
     let graph = packages.map(|entries| {
         Box::new(Npm {
@@ -75,9 +78,37 @@ pub(super) fn read<'a>(install: &Install<'a>, text: &str) -> io::Result<Reading<
                 .collect(),
             scans: Scans::default(),
             closures: HashMap::new(),
+            copied: copied.clone(),
         }) as Box<dyn Graph>
     });
-    Ok(Reading::Normalized(without_own_versions(lock), graph))
+    let reading = Reading::Normalized(without_own_versions(lock), graph);
+    Ok((reading, copied))
+}
+
+/// The packages that `--install-links` copied from a folder, and what these
+/// bundle. An integrity describes everything else that npm installs, or a
+/// commit in its address.
+fn copied(install: &Install, packages: &Object) -> io::Result<Copied> {
+    let mut copied = Copied::default();
+    for (key, package) in packages.iter() {
+        let path = key.to_string_lossy();
+        if !installed(&path) || package["link"].as_bool() == Some(true) {
+            continue;
+        }
+        // The package that brought this one.
+        let (mut at, mut owner) = (&*path, package);
+        while owner["inBundle"].as_bool() == Some(true)
+            && let Some((outer, _)) = at.rsplit_once("/node_modules/")
+            && let Some(entry) = packages.get(outer)
+        {
+            (at, owner) = (outer, entry);
+        }
+        let address = owner["resolved"].as_str();
+        if owner["integrity"].is_null() && address.is_some_and(|a| a.starts_with("file:")) {
+            copied.add(install, &path, &path)?;
+        }
+    }
+    Ok(copied)
 }
 
 // Keep JSON.parse property order, even for the packages key. Emit the map
@@ -121,9 +152,10 @@ struct Npm<'a> {
     entries: HashMap<JsString, Value>,
     scans: Scans,
     closures: HashMap<JsString, Ids>,
+    copied: Copied,
 }
 
-fn identity(location: &JsString, entry: &Value) -> JsString {
+fn identity(location: &JsString, entry: &Value, copied: &Copied) -> JsString {
     let mut id = location.clone();
     id.push_str("@");
     if let Some(version) = entry["version"].as_js_str() {
@@ -137,6 +169,10 @@ fn identity(location: &JsString, entry: &Value) -> JsString {
     };
     if let Some(text) = integrity.as_js_str() {
         id.push_js(text);
+    }
+    if let Some(files) = location.as_str().and_then(|at| copied.get(at)) {
+        id.push_str("#");
+        id.push_str(files);
     }
     id
 }
@@ -182,7 +218,7 @@ impl Npm<'_> {
                 found.insert(marker);
                 continue;
             }
-            let id = identity(&location, entry);
+            let id = identity(&location, entry, &self.copied);
             self.scans.runtime(&id, path.to_string());
             found.insert(id);
             for field in ["dependencies", "optionalDependencies", "peerDependencies"] {
@@ -215,7 +251,7 @@ impl Graph for Npm<'_> {
                 && installed(&location.to_string_lossy())
                 && let Some(record) = self.entries.get(&location)
             {
-                found.insert(identity(&location, record));
+                found.insert(identity(&location, record, &self.copied));
             } else {
                 found.extend(self.closure(location).iter().cloned());
             }

@@ -184,6 +184,60 @@ fn plain_ends_capture_untold_but_continued_waits_only_for_pending() {
     }
 }
 
+/// 032-562: `f` before each last comparison, with its number.
+fn before_each(n: usize, f: std::rc::Rc<dyn Fn(usize)>) {
+    crate::registration::BEFORE_CONFIRM.set(Some(Box::new(move || {
+        f(n);
+        before_each(n + 1, f);
+    })));
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_end_reads_again_when_its_evidence_moved() {
+    let l = std::rc::Rc::new(Live::new());
+    let s = l.session("pi", Harness::Pi);
+    let live = l.clone();
+    before_each(
+        1,
+        std::rc::Rc::new(move |n| {
+            if n == 1 {
+                live.edit(RED);
+            }
+        }),
+    );
+    let idle = s.end(false);
+    crate::registration::BEFORE_CONFIRM.take();
+    assert!(idle.owed.contains_key(&FILE.into()) || idle.new_test_files);
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_end_whose_every_read_moves_is_refused_in_time_and_records_nothing() {
+    let l = std::rc::Rc::new(Live::new());
+    let s = l.session("pi", Harness::Pi);
+    let (live, seen) = (l.clone(), std::rc::Rc::new(std::cell::Cell::new(0)));
+    let count = seen.clone();
+    before_each(
+        1,
+        std::rc::Rc::new(move |n| {
+            count.set(n);
+            // Settled again before the next read, which is then a fresh one.
+            live.edit(&format!("{RED}//{n}"));
+        }),
+    );
+    let event = Event::EndTurn {
+        continued: false,
+        stop: None,
+    };
+    let began = Instant::now();
+    let reply = s.call_by(s.action(event, 0), began + Duration::from_millis(1800));
+    crate::registration::BEFORE_CONFIRM.take();
+    assert!(began.elapsed() < Duration::from_millis(1850));
+    assert!((1..=10).contains(&seen.get()), "{}", seen.get());
+    assert_eq!(reply.is_ok(), s.idle().is_some());
+}
+
 /// 032-510: the waiter's end of a turn whose fast Stop did get through.
 #[test]
 #[ignore = "requires paired Node executables"]

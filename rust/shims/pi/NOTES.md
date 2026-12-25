@@ -56,7 +56,11 @@ install(pi); // one instance; install again on the replacement Pi API
   that vote (TS `daemon-writer.ts` request timeout), not a new vote budget.
   End has 3 s including that gate. Input and run cancel wake before new work,
   even during `endTurn`. Idle waits only in rpc/tui: 59 minutes per arm,
-  at most three re-arms 1 s apart after early empties. Timers unref in the
+  at most three re-arms 1 s apart after early empties. An end of turn without
+  an answer is sent again first, up to seven times over 32 s: no wait can wake
+  a session whose end was not recorded (032-562). Input, run and shutdown stop
+  that. An end that was recorded and only lost its answer is written again:
+  what the agent was told is not in it, so it causes no second wake. Timers unref in the
   background. Resolvers must honor cancellation and avoid keeping Pi alive.
   JS cannot preempt synchronous host work, filesystem stalls or late timers.
 

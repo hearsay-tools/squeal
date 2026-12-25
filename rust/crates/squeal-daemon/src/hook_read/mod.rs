@@ -1,9 +1,14 @@
 //! One decision step for a pinned hook driver. No reservation, wait or mutation here.
 mod first;
 mod guard;
+mod held;
+#[cfg(feature = "daemon-allocator")]
+mod own_proof;
 mod owner;
 mod presentation;
 mod project;
+#[cfg(feature = "daemon-allocator")]
+mod quiet;
 
 use crate::{
     consumers::Pin,
@@ -17,6 +22,8 @@ use crate::{
 };
 pub use first::{FirstDecision, FirstPlan, FirstRequest, FirstSeed, FirstStop};
 pub use guard::Guard;
+pub(crate) use guard::holds;
+pub(crate) use held::Held;
 use owner::Opening;
 pub(crate) use owner::check_policy;
 pub use owner::{Command, Cut, Guard as CutGuard, Inputs, Owner};
@@ -56,9 +63,12 @@ pub(crate) fn published(error: &io::Error) -> bool {
         return false;
     };
     match inner.downcast_ref::<rusqlite::Error>() {
-        Some(rusqlite::Error::ToSqlConversionFailure(e)) => e.is::<Moved>(),
+        Some(e) => is_moved(e),
         _ => inner.is::<Moved>(),
     }
+}
+fn is_moved(error: &rusqlite::Error) -> bool {
+    matches!(error, rusqlite::Error::ToSqlConversionFailure(e) if e.is::<Moved>())
 }
 
 enum Walks {
@@ -109,6 +119,8 @@ pub struct News<'a> {
 pub enum Plan<'a> {
     Facts,
     News(News<'a>),
+    /// News for a caller that ends with `Step::settle`.
+    Told(News<'a>),
     Both(News<'a>),
 }
 
@@ -126,6 +138,8 @@ pub struct Step<'a> {
     at: i64,
     existing: Option<&'a Existing>,
     pending: Option<Evidence>,
+    draft: Option<(delivery::Draft<'a>, delivery::Reads)>,
+    edited: bool,
 }
 
 struct Setup {
@@ -137,6 +151,12 @@ struct Setup {
 #[cfg(test)]
 thread_local! {
     pub(crate) static BEFORE_FRESH: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Between the last look at the disk and the last snapshot.
+    pub(crate) static AFTER_LOOK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Between the read of a hook with nothing to tell and its write.
+    pub(crate) static AFTER_QUIET: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Before a hook compares the inputs of a pass with the disk by itself.
+    pub(crate) static BEFORE_LOOK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// After the read of a hook whose engine did not answer.
     pub(crate) static AFTER_UNANSWERED: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
@@ -176,7 +196,7 @@ impl Request<'_> {
         let env = mode.environment();
         let news = match &plan {
             Plan::Facts => None,
-            Plan::News(n) | Plan::Both(n) => Some(n),
+            Plan::News(n) | Plan::Told(n) | Plan::Both(n) => Some(n),
         };
         if matches!(mode, Mode::Pending(_)) && news.is_some() {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -206,7 +226,7 @@ impl Request<'_> {
         let before = |ext: &External| -> io::Result<_> {
             let sides =
                 hook_registration::sides(ext.policy()).map_err(|_| io::ErrorKind::InvalidData)?;
-            let policy = (!matches!(plan, Plan::News(_)))
+            let policy = (!matches!(plan, Plan::News(_) | Plan::Told(_)))
                 .then(|| Policy::read(env, ext, &sides))
                 .transpose()
                 .map_err(io::Error::other)?;
@@ -255,6 +275,7 @@ impl Request<'_> {
             }
             let (mut cut, stop) = owner.observe(self.end)?;
             cut.allow_foreign_walks = plan.allows_foreign_walks();
+            cut.told = matches!(plan, Plan::Told(_));
             Some((owner, cut, !stop && news.is_none()))
         } else {
             None
@@ -319,7 +340,11 @@ impl Request<'_> {
                     if !self.pin.current(tx)? {
                         return Err(rusqlite::Error::InvalidQuery);
                     }
-                    let tests = test_news::read(tx, self.pin, self.at, None)?;
+                    let tests = if matches!(plan, Plan::Told(_)) {
+                        test_news::cache::told(tx, self.pin, self.at, None, false)?
+                    } else {
+                        test_news::read(tx, self.pin, self.at, None)?
+                    };
                     let status = if recorded && p.delivery.is_some() {
                         ext.recorded_status(tx, self.pin)?
                     } else {
@@ -340,21 +365,25 @@ impl Request<'_> {
         if let Some(f) = &mut facts {
             f.probe_sides(scratch, self.at, command);
         }
-        let delta = main
-            .draft
-            .map(|d| {
+        let mut draft = None;
+        let mut delta = None;
+        if let Some(d) = main.draft {
+            if matches!(plan, Plan::Told(_)) {
+                let sides = d.sides(scratch)?;
+                draft = Some((d, sides));
+            } else {
                 // RecordedStop permits a draft only for Stop/Both. Keep its basis
                 // paired with this read, even for side-only news.
                 let basis = facts.as_ref().and_then(|f| f.recorded.as_ref());
                 if recorded != basis.is_some() {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
-                d.finish_with_basis(scratch, basis)
-            })
-            .transpose()?;
+                delta = Some(d.finish_with_basis(scratch, basis)?);
+            }
+        }
         self.check_time()?;
         if let (Some(guard), Some(delta)) = (&mut fresh, &delta) {
-            guard.allow_edit_launch = plan.allows_edit_launch(delta);
+            guard.allow_edit_launch = plan.edited() && holds(&delta.prepared.bundle.patches);
         }
         let guard = Guard::new(self, mode, fresh, external, main.check);
         let step = Step {
@@ -370,6 +399,8 @@ impl Request<'_> {
             mode,
             at: self.at,
             pending,
+            draft,
+            edited: plan.edited(),
         };
         decide(step, context).map(Ok)
     }

@@ -120,6 +120,8 @@ impl Runner {
             cwd: root.to_owned(),
             temp: temp.path().into(),
             env: vars.clone(),
+            // As the stable: only node:test files give way here.
+            nice: entry.map_or(0, |_| squeal_hosts::process::DEFAULT_NICE),
         };
         let p = object! {"observe"=>policy["observe"]["runtimeInputs"].clone(),"exclude"=>policy["vitest"]["exclude"].clone(),"excludeProjects"=>policy["vitest"]["excludeProjects"].clone(),"coverage"=>coverage,"coverageChildren"=>policy["coverage"]["children"].clone(),"tierSize"=>policy["runner"]["tierSize"].clone(),"inputs"=>policy["inputs"].clone()};
         let (kind, options, name) = if let Some(e) = entry {

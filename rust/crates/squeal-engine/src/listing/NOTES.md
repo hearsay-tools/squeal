@@ -17,7 +17,10 @@
   scan if no runner named those directories itself (`Keying::awaits_own_look`,
   032-525). If a glob lists one, only the walks with that glob are asked for
   again. On a first listing `assembly/first_look.rs` says when the runners must
-  still start again (032-560).
+  still start again (032-560). An ignored file that the store has with these
+  bytes, but at another time or inode, is a first look too if nothing has
+  written it since the runners began: packages installed again, or a store
+  that was moved (032-676). Its ctime proves that, since no program can set it.
 - Keep one outstanding pass. Do not register more inputs or advance the ledger
   under it. After atomic writer success, `listing.accept(&mut ledger, pass)?`
   publishes the ledger and views together. It rejects stale or foreign passes.

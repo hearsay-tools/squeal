@@ -1,5 +1,5 @@
 //! Bounded Stop policy reasons shared by the daemon and the header vectors.
-use super::{Failure, Header, J, RenderError, prove};
+use super::{Failure, Header, J, More, RenderError, prove};
 use crate::{news::Validity, stop::Reason};
 use squeal_text::{check::format_check, js, js::num, words::plural};
 
@@ -40,7 +40,7 @@ impl StopNames {
 }
 
 pub fn known_failures_reason(h: &Header, failures: &[Failure]) -> Result<J, RenderError> {
-    prove(h, failures)?;
+    prove(h, failures, More::default())?;
     let revision = h.revision();
     let mut current = StopNames::default();
     let mut pending = StopNames::default();

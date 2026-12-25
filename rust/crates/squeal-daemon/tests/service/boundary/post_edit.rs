@@ -3,7 +3,8 @@
 //! research/beta-5-r5-post-edit.md`. With no flight the edited Fresh read
 //! waits for readiness and speaks. Beside an active flight on the same
 //! adapter the engine stays Dirty until that flight ends, so the edited
-//! read is a comparison that refuses Busy, leaving the news owed.
+//! read is a comparison that refuses. The hook then reads what is recorded
+//! (032-669), holds back the recovery that nothing proves, and leaves it owed.
 use super::*;
 
 const OTHER: &str = "import test from 'node:test';test('other',()=>{});";
@@ -112,7 +113,7 @@ fn idle_post_edit_hook_speaks_owed_recovery_once() {
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn post_edit_hook_beside_a_flight_refuses_and_leaves_recovery_owed() {
+fn post_edit_hook_beside_a_flight_holds_back_and_leaves_recovery_owed() {
     let (f, id) = owed_recovery();
     let root = &f.settings.root;
     // A real edit of the slow file starts its own flight first.
@@ -124,16 +125,21 @@ fn post_edit_hook_beside_a_flight_refuses_and_leaves_recovery_owed() {
     });
     let edited = Instant::now();
     fs::write(root.join("y.test.mjs"), format!("{OTHER}\n// e\n")).unwrap();
-    // The edited read compares against the running flight and refuses fast,
-    // well inside the 2 s hook budget, with no text and no payment.
-    assert!(matches!(call(&f, &id, tool(true)), Err(Refusal::Busy)));
+    // The edited read compares against the running flight and ends fast, well
+    // inside the 2 s hook budget, with no text and no payment.
+    assert!(silent(call(&f, &id, tool(true))));
     assert!(edited.elapsed() < Duration::from_millis(500));
-    // Readiness returns only after the flight; then the news is told once.
-    let mut refused = 0;
+    // The news is told once when the engine is ready, at the latest after the
+    // flight.
     let r = loop {
         assert!(edited.elapsed() < Duration::from_secs(20), "never spoke");
         match call(&f, &id, tool(false)) {
-            Err(Refusal::Busy | Refusal::Unavailable) => refused += 1,
+            Err(Refusal::Busy | Refusal::Unavailable)
+            | Ok(Reply::Answer {
+                report: None,
+                answer: Answer::Silent,
+                ..
+            }) => {}
             Ok(Reply::Answer {
                 report: Some(r),
                 answer: Answer::Context(text),
@@ -147,7 +153,6 @@ fn post_edit_hook_beside_a_flight_refuses_and_leaves_recovery_owed() {
         }
         std::thread::sleep(Duration::from_millis(100));
     };
-    assert!(refused > 0, "a poll during the flight should refuse");
     vote(&f, &id, &tool(false), r, true);
     assert!(silent(call(&f, &id, tool(false))));
 }

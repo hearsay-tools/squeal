@@ -9,7 +9,7 @@ use squeal_remote::{
     lane::{Adapter, RunRequest, TierSizer},
     settings::{REMOTE_RUNNERS, RemoteTier},
 };
-use squeal_wire::{Client, Event, Launch, Method, Notice};
+use squeal_wire::{Client, Event, HostValues, Launch, Method, Notice};
 use std::sync::{Mutex, atomic::AtomicI64, mpsc};
 use std::time::Instant;
 
@@ -37,6 +37,8 @@ pub(in crate::assembly) struct Routed {
     pub identity: Identity,
     pub pid: Arc<AtomicI64>,
     pub events: mpsc::Receiver<Event>,
+    /// Of `Host::omitted`, with -1 for None. It belongs to the last list:
+    /// whichever host answered `testFiles` sets it, and no other call.
     pub omitted: Arc<AtomicI64>,
     pub native: Option<Arc<Native>>,
     evidence: Arc<Dispatches>,
@@ -76,6 +78,7 @@ impl Routed {
             close: reg.close_timeout,
             events: send.clone(),
             omitted: omitted.clone(),
+            left_out: AtomicI64::default(),
             widths: widths.clone(),
         });
         let runner = *REMOTE_RUNNERS
@@ -90,6 +93,10 @@ impl Routed {
         );
         spec.event = Arc::new(move |event| {
             let _ = send.send(event.clone());
+        });
+        let there = omitted.clone();
+        spec.listed = Arc::new(move |values| {
+            there.store(local::left_out(values), Ordering::Release);
         });
         let pass = if kind == HostRunner::Vitest {
             let template = spec.clone();
@@ -233,6 +240,10 @@ impl Routed {
     pub(in crate::assembly) fn retire(&self, run: &str) -> Option<Value> {
         self.staged.take(Some(run)); // A run that never left keeps no claim.
         self.evidence.end(run)?.lock().unwrap().retire()
+    }
+    /// The selection of the native runs here, before the evidence goes.
+    pub(in crate::assembly) fn ran(&self, run: &str) -> Option<Arc<str>> {
+        self.evidence.ran(run)
     }
     pub(in crate::assembly) fn handoff(&self, run: &str) -> Option<bool> {
         self.evidence.end(run)?.lock().unwrap().handoff()

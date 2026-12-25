@@ -13,6 +13,7 @@ mod order;
 #[path = "../../tests/registration/quiet.rs"]
 mod quiet;
 mod refresh;
+mod rest;
 mod retries;
 use super::*;
 use crate::journal::Progress;
@@ -33,10 +34,15 @@ struct Driver {
     settled: Option<Settled>,
     burst: u8,
     burst_at: u64,
+    /// The last step's own next moment: the pool's retry, or the catch-up that
+    /// is stated before it is due.
+    due: u64,
 }
 
 struct Settled {
     since: Instant,
+    /// The idle time that closes the runners. None: never.
+    timeout: Option<Duration>,
     revision: i64,
     withdrawals: u64,
     events: u64,
@@ -86,7 +92,18 @@ impl Owner {
         let mut changed = true;
         while !self.mail.stopped() {
             // Exactly one call between steps, including on an immediate wake.
-            let input = self.mail.next(delay);
+            let rest = if commit || delay.is_zero() {
+                None
+            } else {
+                let still = analysis.still(j.engine().control().quiet);
+                driver.rest(j, still, self.pool.scratch.is_live(), self.pool.now())
+            };
+            #[cfg(test)]
+            self.mail.turned();
+            let input = match rest {
+                Some((inputs, at_most)) => self.mail.rest(&inputs, at_most),
+                None => self.mail.next(delay),
+            };
             if self.mail.stopped() {
                 break;
             }
@@ -131,7 +148,10 @@ impl Owner {
                 Progress::Committed(news) => {
                     changed = true;
                     driver.checkpoint.recheck();
-                    if inventory && !j.engine().tentative_inventory() {
+                    if inventory
+                        && !j.engine().tentative_inventory()
+                        && !j.engine().partial_inventory()
+                    {
                         self.mail.trace.inventory_ack();
                     }
                     analysis.committed();
@@ -260,7 +280,8 @@ impl Driver {
         // at the next change instead of polling toward the lead.
         let (files, until) = e.quiet_demand(now);
         admission.expect_backlog(files);
-        Ok(stepped?.min(retry).min(until.unwrap_or(u64::MAX)))
+        self.due = retry.min(until.unwrap_or(u64::MAX));
+        Ok(stepped?.min(self.due))
     }
 
     fn control(
@@ -316,10 +337,13 @@ impl Driver {
                 let flight_withdrawals = (matches!(call.command, Command::Fresh { .. })
                     && (c.running || compare_remote))
                     .then(|| view.withdrawals());
-                // A second explicit run needs a compact refresh before it
-                // can join. Do not force rediscovery behind its own flight.
-                let join = matches!(&call.command, Command::Checkpoint(q) if q.wait && q.refresh)
-                    || (self.checkpoint.busy() && matches!(call.command, Command::Refresh(false)));
+                // A question beside a run compares the published keys with the
+                // disk. A new listing would prove no more, and the results of
+                // the run would wait behind it (032-600).
+                let join = match &call.command {
+                    Command::Checkpoint(q) => q.wait && q.refresh,
+                    command => matches!(command, Command::Refresh(false)),
+                };
                 let routed_status = matches!(call.command, Command::Refresh(false))
                     && !c.quiet
                     && !c.conflict
@@ -511,6 +535,7 @@ impl Driver {
         let timeout = quiet_after(&policy, after);
         let settled = self.settled.get_or_insert(Settled {
             since: now,
+            timeout,
             revision: c.revision,
             withdrawals,
             events: c.events,

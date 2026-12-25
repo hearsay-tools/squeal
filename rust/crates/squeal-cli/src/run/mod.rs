@@ -158,7 +158,7 @@ impl Plan {
         }
         let mut selection = selection::Selection::new(self, &live, &first)?;
         if matches!(self.args.mode, Mode::All | Mode::Fast) {
-            selection.checkpoint = Some(live.begin(self, &first, &selection)?);
+            selection.admitted(live.begin(self, &first, &selection)?);
         } else {
             let queue = selection
                 .files

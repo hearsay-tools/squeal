@@ -1,6 +1,6 @@
 //! The original registration, without proof that the workspace still matches it.
 use super::{
-    Display, Failure, Header, J, Registration, RenderError, Value,
+    Display, Failure, Header, J, More, Registration, RenderError, Value,
     registration::{Form, Scope},
 };
 use squeal_text::{
@@ -102,6 +102,7 @@ impl Header {
 pub struct RecordedRegistration<'a> {
     pub header: &'a RecordedHeader,
     pub known: &'a [Failure],
+    pub more: More,
     pub worktree: &'a J,
     pub now: f64,
     pub code: Option<&'a J>,
@@ -122,6 +123,7 @@ impl RecordedRegistration<'_> {
         Ok(Registration {
             header: &self.header.0,
             known: self.known,
+            more: self.more,
             worktree: self.worktree,
             now: self.now,
             code: self.code,

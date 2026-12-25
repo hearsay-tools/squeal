@@ -295,6 +295,25 @@ impl<T> Ticket<T> {
         }
     }
 
+    /// `settle`, for a caller whose deadline another thread can bring forward.
+    pub(crate) fn settle_unless(
+        self,
+        over: &AtomicBool,
+        deadline: Instant,
+    ) -> Option<Completion<T>> {
+        const LOOK: Duration = Duration::from_millis(5);
+        while !over.load(Ordering::Acquire) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.0.recv_timeout(left.min(LOOK)) {
+                Ok(value) => return Some(value),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Some(Self::lost()),
+                Err(_) if left.is_zero() => break,
+                Err(_) => (),
+            }
+        }
+        self.settle(Instant::now())
+    }
+
     fn lost() -> Completion<T> {
         Completion::Ambiguous(io::Error::other("writer reply lost"))
     }
@@ -358,6 +377,11 @@ impl Writer {
         })
     }
 
+    /// Rings after each job of any worktree, for as long as the bell lives.
+    pub(crate) fn attach(&self, bell: &Arc<crate::bell::Bell>) {
+        self.0.attach(bell);
+    }
+
     /// Moves with each job that gets the store and while a statement works.
     pub(crate) fn beats(&self) -> u64 {
         self.0.beats().load(Ordering::Relaxed)
@@ -385,13 +409,31 @@ pub struct Writers(Vec<Owner>);
 
 impl Writers {
     pub fn open(scratch: &Scratch) -> io::Result<Self> {
+        Self::open_while(scratch, || false)
+    }
+
+    /// Tries again while another process holds a store's lock and `wait` says
+    /// so (032-592). Each attempt checks the path anew, so it ends with the
+    /// clone.
+    pub(crate) fn open_while(scratch: &Scratch, wait: impl Fn() -> bool) -> io::Result<Self> {
         let mut owners = Self(Vec::new());
         for kind in StoreKind::ALL {
             let store = Database::new(scratch, kind)?;
-            let db = store
-                .writer(true)
-                .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", kind.file_name())))?;
-            let fence = transaction::Fence::register(scratch, &store)?;
+            let open = || {
+                let db = store.writer(true)?;
+                Ok((db, transaction::Fence::register(scratch, &store)?))
+            };
+            let (db, fence) = loop {
+                match open() {
+                    Err(e) if database::busy(&e) && wait() => {
+                        thread::sleep(Duration::from_millis(20))
+                    }
+                    opened => break opened,
+                }
+            }
+            .map_err(|e: io::Error| {
+                io::Error::new(e.kind(), format!("{}: {e}", kind.file_name()))
+            })?;
             let writer = Writer(Arc::default(), None);
             let queue = writer.0.clone();
             let thread = thread::Builder::new()
@@ -402,6 +444,7 @@ impl Writers {
                         store,
                         db: Some(db),
                         queue: &queue,
+                        rested: None,
                     })
                 })?;
             owners.0.push(Owner {

@@ -6,7 +6,7 @@ use super::settling::tree::*;
 use super::*;
 
 /// `t`'s next run of `name` reports `row`; returns once the store has it.
-fn reads(f: &Fixture, t: &Tree, name: &str, row: &str) {
+pub(super) fn reads(f: &Fixture, t: &Tree, name: &str, row: &str) {
     let growth = || {
         crate::writer::snapshot(
             &f.service.scratch,
@@ -31,6 +31,7 @@ fn grown(name: &str, row: &str) -> (Fixture, Tree, Tree) {
     let before = second.held("testFiles");
     reads(&f, &first, name, row);
     wait(|| second.held("testFiles") > before);
+    second.stands(&f);
     let o = second.status(&f)["observation"].clone();
     assert_eq!(o["ready"].as_bool(), Some(false));
     assert_eq!(o["running"].as_bool(), Some(false));
@@ -155,6 +156,43 @@ fn two_worktrees_that_read_something_new_together_keep_their_own_news() {
         wait(|| t.status(&f)["observation"]["ready"].as_bool() == Some(true));
         t.settled(&f, name, "pass");
         told(t.batch(&f), FAILED, "a.test.mjs");
+        t.silent(&f);
+    }
+}
+
+/// Of two files with news, only the one that grew waits for its new key, also
+/// when it grows between a hook's read and its last comparison.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_file_that_grew_does_not_hold_back_the_news_of_another() {
+    for during in [false, true] {
+        let (f, first) = start(peer_config());
+        let t = first.second(&f);
+        let (a, b) = ("a.test.mjs", "b.test.mjs");
+        told::all(&f, &t, &[b], false, "listed");
+        t.silent(&f);
+        told::all(&f, &t, &[a, b], true, "broken");
+        t.hold("testFiles");
+        let grow = || {
+            let before = t.held("testFiles");
+            reads(&f, &first, b, r#"{"paths":["tracked"]}"#);
+            wait(|| t.held("testFiles") > before);
+            t.stands(&f);
+        };
+        let news = if during {
+            told::beside(&f, &t, grow).0
+        } else {
+            grow();
+            t.batch(&f)
+        };
+        let text = told(news, FAILED, a);
+        // The header names edited files too.
+        assert!(!text.contains("[app] b"), "during: {during}, {text}");
+        // Its old result is no news, and this is not silence.
+        t.batch(&f).unwrap_err();
+        t.release("testFiles");
+        t.settled(&f, b, "fail");
+        assert!(!told(t.batch(&f), FAILED, "[app] b").contains("[app] a"));
         t.silent(&f);
     }
 }

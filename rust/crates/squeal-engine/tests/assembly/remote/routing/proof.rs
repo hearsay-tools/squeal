@@ -42,3 +42,122 @@ fn proof_when_lost_local() {
 fn proof_when_lost_not_run() {
     proof("not-run")
 }
+
+/// 032-671: the run read a file that its key did not hold. It is stored when
+/// the guest had that file as it is here, and nothing is known of another
+/// file that only another worktree's run has read.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_guest_run_that_read_a_new_file_is_saved_when_the_guest_proved_it() {
+    let cases = [
+        ("proved", true, None, true),
+        ("other contents there", false, None, false),
+        ("not named", true, Some("other.txt"), false),
+        ("edited here", true, Some("facts.txt"), false),
+    ];
+    for (n, (what, same, meanwhile, saved)) in cases.into_iter().enumerate() {
+        let t = Scratch::new(&format!("new{n}"));
+        t.write("facts.txt", "1");
+        t.write("other.txt", "1");
+        let steer = |name: &str, v: Value| {
+            fs::write(t.0.join(name), squeal_json::to_string(&v)).unwrap();
+        };
+        steer(
+            "reads",
+            object! {"a.test.mjs"=>object!{"paths"=>array!["facts.txt"]}},
+        );
+        steer("guest", object! {"facts.txt"=>same});
+        let hold = t.0.join("hold-run-a.test.mjs");
+        fs::write(&hold, "").unwrap();
+        let mut e = setup(
+            &t,
+            lane("box", "not-run"),
+            object! {"files"=>array!["a.test.mjs"]},
+        );
+        e.wake_remote(true).unwrap();
+        until(|| {
+            assert!(pump(&mut e, 0).is_none());
+            e.status().executing
+        });
+        let sent = e.status().files[0].key.clone();
+        match meanwhile {
+            Some("other.txt") => {
+                let read = object! {"observed"=>array![object!{"testFile"=>object!{"project"=>"app","path"=>"a.test.mjs"},"paths"=>array!["other.txt"],"directories"=>array![]}]};
+                assert!(e.merge_shared(Some(&read), &[]).unwrap());
+            }
+            Some(path) => t.write(path, "2"),
+            None => (),
+        }
+        fs::remove_file(hold).unwrap();
+        let first = result(&mut e, 0).files.remove(0);
+        assert_eq!(
+            first.decision == Decision::Accepted,
+            saved,
+            "{what}: {first:?}"
+        );
+        if saved {
+            assert_eq!(first.remote.as_deref(), Some("box"));
+            assert_ne!(first.key, sent, "{what}");
+            assert!(e.status().files[0].current);
+        }
+        e.shutdown().unwrap();
+    }
+}
+
+/// 032-674: an edit of the file that this run was the first to read. The next
+/// run starts at once and not after two quiet minutes.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_guest_run_that_an_edit_overtook_starts_again_at_once() {
+    // The engine learns of the edit during the run, or only after.
+    for (vitest, late) in [(false, false), (false, true), (true, false), (true, true)] {
+        let what = format!("vitest {vitest}, late {late}");
+        let t = Scratch::new(&format!("overtaken{vitest}{late}"));
+        if vitest {
+            t.write(
+                "squeal.config.json",
+                r#"{"coverage":{"enabled":false},"baseline":{"onStart":"lookup-only"}}"#,
+            );
+        }
+        t.write("facts.txt", "1");
+        let reads = object! {"a.test.mjs"=>object!{"paths"=>array!["facts.txt"]}};
+        fs::write(t.0.join("reads"), squeal_json::to_string(&reads)).unwrap();
+        fs::write(t.0.join("guest"), r#"{"facts.txt":true}"#).unwrap();
+        let hold = t.0.join("hold-run-a.test.mjs");
+        fs::write(&hold, "").unwrap();
+        let mut e = setup(
+            &t,
+            lane("box", "not-run"),
+            // The guest's runner knows of no test that a change reaches.
+            object! {"files"=>array!["a.test.mjs"],"graph"=>object!{}},
+        );
+        // The first run is the work of an edit, not of the start.
+        until(|| {
+            assert!(pump(&mut e, 0).is_none());
+            e.status().ready
+        });
+        t.write("a.test.mjs", "// edited");
+        e.reconcile();
+        e.wake_remote(true).unwrap();
+        until(|| {
+            assert!(pump(&mut e, 0).is_none());
+            e.status().executing
+        });
+        t.write("facts.txt", "2");
+        e.reconcile();
+        if !late {
+            for _ in 0..60 {
+                assert!(pump(&mut e, 0).is_none());
+                std::thread::sleep(Duration::from_millis(4));
+            }
+        }
+        fs::remove_file(hold).unwrap();
+        // The engine's clock stands still.
+        let first = result(&mut e, 0).files.remove(0);
+        assert_ne!(first.decision, Decision::Accepted, "{what}: {first:?}");
+        let next = result(&mut e, 0).files.remove(0);
+        assert_eq!(next.decision, Decision::Accepted, "{what}: {next:?}");
+        assert_eq!(next.remote.as_deref(), Some("box"));
+        e.shutdown().unwrap();
+    }
+}

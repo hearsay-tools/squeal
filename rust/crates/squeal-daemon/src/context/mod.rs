@@ -6,6 +6,8 @@ mod external;
 mod paths;
 mod producer;
 mod proof;
+#[cfg(feature = "daemon-allocator")]
+mod quiet;
 mod recorded;
 mod seed;
 mod timing;
@@ -15,10 +17,12 @@ use crate::registration::evidence::Evidence;
 pub use confirmation::Confirmed;
 pub use delivery::{Delivery, Event, Report};
 pub(crate) use external::Inventory;
-#[cfg(test)]
+#[cfg(any(feature = "daemon-allocator", test))]
 pub(crate) use external::facts;
 pub use external::{External, Presence};
 pub use recorded::Recorded;
+#[cfg(test)]
+pub(crate) use seed::FEW;
 pub use seed::{Owed, Registration, Seed, forget, owed};
 pub use warning::Existing;
 
@@ -154,6 +158,13 @@ impl External {
         }
         let policy = Rc::new(self.policy.clone());
         let daemon = states::DaemonView(self.live.header.to_json());
+        // The store has no queue while this daemon runs: only the engine's
+        // proof, whose phases the rows then hold, tells it (032-575).
+        let queue = if matches!(basis, Basis::Live(_)) || !daemon.alive() {
+            states::Queue::Stored
+        } else {
+            states::Queue::Untold
+        };
         let input = states::Inputs {
             worktree_id: id,
             worktree: row.as_ref(),
@@ -161,6 +172,7 @@ impl External {
             root: &self.root,
             now: self.at,
             daemon: &daemon,
+            queue: &queue,
             load: &|| unreachable!("header reads no load"),
             policy: &|root| (root == self.root).then(|| policy.clone() as Rc<dyn PolicyView>),
             probes: self,

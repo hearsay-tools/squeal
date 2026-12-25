@@ -5,7 +5,13 @@ use crate::writer::{Effect, Job, Priority, Ticket};
 use rusqlite::Transaction;
 use squeal_hooks::ReportId;
 use squeal_store::StoreKind;
-use std::time::Instant;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Write {
@@ -28,6 +34,8 @@ pub(crate) struct Submission<'a, E, P> {
     book: &'a Authority<E, P>,
     pin: &'a Pin,
     by: Instant,
+    /// Set by a Stop that does not wait for this vote.
+    withdrawn: Arc<AtomicBool>,
 }
 
 impl<E, P> Authority<E, P> {
@@ -35,26 +43,52 @@ impl<E, P> Authority<E, P> {
         &self.worktree
     }
 
+    /// A vote counts when it comes before the report's deadline. `by` bounds
+    /// only its write, which can wait for the store longer than the hook does.
+    /// Where it `yields`, a Stop can end that wait.
     pub(crate) fn accepted<'a>(
         &'a self,
         pin: &'a Pin,
         id: &ReportId,
         by: Instant,
+        yields: impl FnOnce(&E) -> bool,
     ) -> Result<(Submission<'a, E, P>, E), Error> {
         self.with_slot(pin, |slot| {
             timely(by)?;
             let effects = slot.accept(id)?;
-            let report = slot.report.take().unwrap();
+            slot.report = None;
             slot.write = Write::Busy;
-            Ok((
-                Submission {
-                    book: self,
-                    pin,
-                    by: by.min(report.deadline),
-                },
-                effects,
-            ))
+            let submission = Submission {
+                book: self,
+                pin,
+                by,
+                withdrawn: Arc::default(),
+            };
+            if yields(&effects) {
+                slot.vote = Arc::downgrade(&submission.withdrawn);
+            }
+            Ok((submission, effects))
         })
+    }
+
+    /// For a Stop, which can be the last to tell what came after the message of
+    /// that vote. A write that has not begun is withdrawn, as at its deadline,
+    /// and the message is told again. One that has begun counts. Returns
+    /// whether a vote was there: it can have moved the turn.
+    pub(crate) fn withdraw_vote(&self, pin: &Pin) -> bool {
+        // Its thread looks every 5 ms. A longer write is Busy to the caller.
+        const ANSWERS: Duration = Duration::from_millis(100);
+        let vote = self.access(pin, |slot| Ok(slot.vote.clone()));
+        let Ok(vote) = vote else { return false };
+        match vote.upgrade() {
+            Some(withdrawn) => withdrawn.store(true, Ordering::Release),
+            None => return false,
+        }
+        let end = Instant::now() + ANSWERS;
+        while vote.strong_count() > 0 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        true
     }
 
     pub(crate) fn writing<'a>(
@@ -81,6 +115,7 @@ impl<E, P> Authority<E, P> {
                 book: self,
                 pin,
                 by,
+                withdrawn: Arc::default(),
             })
         })
     }
@@ -98,6 +133,9 @@ impl<E, P> Submission<'_, E, P> {
     }
     pub(crate) fn deadline(&self) -> Instant {
         self.by
+    }
+    pub(crate) fn withdrawn(&self) -> &AtomicBool {
+        &self.withdrawn
     }
 
     /// Derive the writer and FIFO key from the same bound patch. Never take
@@ -118,6 +156,9 @@ impl<E, P> Submission<'_, E, P> {
     fn submit<T: Send + 'static>(&self, kind: StoreKind, job: Job<T>) -> Result<Ticket<T>, Error> {
         self.book.access(self.pin, |_| {
             timely(self.by)?;
+            if self.withdrawn.load(Ordering::Acquire) {
+                return Err(Error::Expired);
+            }
             self.book.enqueue(kind, job)
         })
     }

@@ -44,6 +44,16 @@ impl Scratch {
         self.reg_with("/usr/bin/git".into())
     }
     fn reg_with(&self, git: PathBuf) -> Registration {
+        self.reg_cli(
+            git,
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../plugins/claude-code/dist/cli/squeal.mjs"
+            )
+            .into(),
+        )
+    }
+    fn reg_cli(&self, git: PathBuf, cli: PathBuf) -> Registration {
         let node =
             PathBuf::from(std::env::var_os("SQUEAL_NODE").unwrap_or_else(|| "/no/node".into()));
         let env = WorktreeEnv::new(
@@ -59,15 +69,7 @@ impl Scratch {
             .into(),
         )
         .unwrap();
-        Registration::new(
-            env,
-            concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../plugins/claude-code/dist/cli/squeal.mjs"
-            )
-            .into(),
-            "test".into(),
-        )
+        Registration::new(env, cli, "test".into())
     }
 }
 
@@ -129,10 +131,12 @@ fn pump(e: &mut WorktreeEngine, now: u64) -> Option<ResultBatch> {
     e.ack(token).unwrap();
     report
 }
+// A wait that does not end is reported at the line that waits.
+#[track_caller]
 fn until(mut ready: impl FnMut() -> bool) {
     let start = Instant::now();
     while !ready() {
-        assert!(start.elapsed() < Duration::from_secs(12));
+        assert!(start.elapsed() < Duration::from_secs(12), "still waiting");
         std::thread::sleep(Duration::from_millis(4));
     }
 }
@@ -257,8 +261,16 @@ fn directory_only_pass_bars_even_a_reverted_listing() {
 mod beyond_boundary;
 #[path = "assembly/cancel.rs"]
 mod cancel;
+#[path = "assembly/edit_first.rs"]
+mod edit_first;
 #[path = "assembly/failed_runner.rs"]
 mod failed_runner;
+#[path = "assembly/first_part.rs"]
+mod first_part;
+#[path = "assembly/first_run.rs"]
+mod first_run;
+#[path = "assembly/folder_packages.rs"]
+mod folder_packages;
 #[path = "assembly/globs.rs"]
 mod globs;
 #[path = "assembly/groups.rs"]
@@ -267,12 +279,20 @@ mod groups;
 mod ignored_seed;
 #[path = "assembly/lanes.rs"]
 mod lanes;
+#[path = "assembly/left_out.rs"]
+mod left_out;
+#[path = "assembly/linked_modules.rs"]
+mod linked_modules;
 #[path = "assembly/listings.rs"]
 mod listings;
 #[path = "assembly/look_again.rs"]
 mod look_again;
 #[path = "assembly/lost_root.rs"]
 mod lost_root;
+#[path = "assembly/nice.rs"]
+mod nice;
+#[path = "assembly/overtaken.rs"]
+mod overtaken;
 #[path = "assembly/owed.rs"]
 mod owed;
 #[path = "assembly/policy.rs"]
@@ -283,6 +303,8 @@ mod project_node;
 mod quiet;
 #[path = "assembly/recovery.rs"]
 mod recovery;
+#[path = "assembly/rests.rs"]
+mod rests;
 #[path = "assembly/reverted_inputs.rs"]
 mod reverted_inputs;
 #[path = "assembly/scratch.rs"]
@@ -315,6 +337,8 @@ fn separate_tiers_cannot_learn_one_anothers_graphs() {
 mod python;
 #[path = "assembly/python_kit.rs"]
 mod python_kit;
+#[path = "assembly/twice.rs"]
+mod twice;
 use python::python;
 #[path = "assembly/container.rs"]
 mod container;

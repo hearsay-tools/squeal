@@ -269,6 +269,12 @@ fn late_cancellation_strips_git_failure_and_remembers_local_placement() {
     let covered = Arc::new(Mutex::new(Vec::new()));
     let c = covered.clone();
     o.hooks.coverage = Arc::new(move |_, f, _| c.lock().unwrap().push(f.path.to_string()));
+    let reads = Arc::new(AtomicUsize::new(0));
+    let (policy, count) = (o.policy.clone(), reads.clone());
+    o.policy = Arc::new(move || {
+        count.fetch_add(1, SeqCst);
+        policy()
+    });
     let lane = Lane::new(o);
     let b = object! {"project"=>"unit","path"=>"b"};
     let out = lane.run(&[file(), b.clone()], &run).unwrap();
@@ -277,7 +283,10 @@ fn late_cancellation_strips_git_failure_and_remembers_local_placement() {
     assert_eq!(out["fileErrors"], array![]);
     assert!(out.get("notRun").is_none());
     assert_eq!(*covered.lock().unwrap(), ["a.test.mjs"]);
-    assert!(lane.runs_remotely(Background, &file()));
-    assert!(!lane.runs_remotely(Background, &b));
+    reads.store(0, SeqCst);
+    let policy = Default::default();
+    assert!(lane.runs_remotely(Background, &file(), &policy));
+    assert!(!lane.runs_remotely(Background, &b, &policy));
+    assert_eq!(reads.load(SeqCst), 1);
     lane.close().unwrap();
 }

@@ -1,7 +1,10 @@
 mod boundary;
 mod guard;
+mod left_out;
+mod move_up;
 mod movement;
 mod pace;
+mod queue;
 mod readers;
 mod relay;
 mod remote;

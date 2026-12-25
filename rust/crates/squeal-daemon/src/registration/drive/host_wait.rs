@@ -113,6 +113,14 @@ impl Desk {
         });
     }
 
+    /// Nothing waits, and the store says so.
+    pub fn still(&self) -> bool {
+        self.job.is_none()
+            && self.lanes.is_empty()
+            && self.row.0.is_empty()
+            && self.trouble == self.note.0
+    }
+
     /// At most one write is under way.
     pub fn tick(&mut self, owner: &Owner, now: u64, at: i64) {
         let writer = &owner.pool.writer;

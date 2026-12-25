@@ -66,6 +66,7 @@ impl WorktreeEngine {
             || !self.hosts.iter().all(Host::healthy)
             || !index.fresh(&self.ledger)
             || self.tentative_inventory()
+            || self.inventory.partial
             || self.restart
             || self.held()
             || batch.lost
@@ -192,6 +193,7 @@ impl WorktreeEngine {
             next.index.as_mut().unwrap().release_closures();
             self.publish(next)?;
             self.stands = Some(self.withdrawals);
+            self.bare = false;
             self.grown.clear();
             self.keying.ack_globs();
             // The host can be lost while this inventory was on the writer queue.
@@ -200,6 +202,7 @@ impl WorktreeEngine {
             } else {
                 self.state = State::Ready;
                 self.problem = None;
+                self.failures = 0;
             }
             return Ok(());
         }
@@ -322,7 +325,8 @@ impl WorktreeEngine {
         let impact = match &self.inventory.index {
             Some(i) => i.impact(&self.ledger, &pass).map(Some),
             None => {
-                let look = !pass.moved().is_empty() && self.first_look(&pass).unwrap_or(false);
+                let news = !pass.moved().is_empty() || !pass.revision().touched().is_empty();
+                let look = news && self.first_look(&pass).unwrap_or(false);
                 Ok(self.first_edit(&pass, look))
             }
         };
@@ -359,7 +363,11 @@ impl WorktreeEngine {
             && impact
                 .as_ref()
                 .is_some_and(|i| !i.patches && i.invalidations.is_empty());
-        let force_withdrawal = self.absent_input_appeared(&pass)?;
+        // A path recorded as absent for its place alone can be there. No key
+        // names it before the next publication, so no later look would tell.
+        let unproven = |id: &PathId| self.ledger.hash(*id) == crate::revision::Content::Unknown;
+        let force_withdrawal =
+            pass.unseen().iter().any(unproven) || self.absent_input_appeared(&pass)?;
         Ok(PendingPass {
             first,
             pass,
@@ -372,11 +380,11 @@ impl WorktreeEngine {
     }
     /// An edit during the first listing: no key names a reader yet, but the
     /// hosts can be told. Anything else than new bytes starts them again, but
-    /// not the first look at a directory.
+    /// not the first look at a directory or at a file as the store has it.
     fn first_edit(&self, pass: &Pass, look: bool) -> Option<Impact> {
         let rev = pass.revision();
-        let moved = !pass.moved().is_empty();
-        if moved != look || !rev.touched().is_empty() || !look && rev.changes().is_empty() {
+        let moved = !pass.moved().is_empty() || !rev.touched().is_empty();
+        if moved != look || !look && rev.changes().is_empty() {
             return None;
         }
         let invalidations = rev
@@ -422,12 +430,16 @@ impl WorktreeEngine {
             self.regrown = false;
             self.note_withdrawal()?;
         }
+        self.bare |= batch.force_withdrawal;
         let numbered = rev.number().is_some();
         if numbered {
             self.scheduler.note_revision(self.now);
             self.note_gap_edit();
             self.note_remote_edit(rev);
-            self.changed.extend(rev.changes().iter().map(|c| c.path));
+            let changes = || rev.changes().iter().map(|c| c.path);
+            self.changed.extend(changes());
+            self.first.note_edit(changes());
+            self.earlier.note(self.ledger.head().is_none(), changes());
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;
         if numbered {

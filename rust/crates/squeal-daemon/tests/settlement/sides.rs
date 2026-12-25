@@ -202,10 +202,10 @@ fn a_vote_withdrawn_at_its_deadline_pays_nothing_later_and_frees_the_slot() {
     effects.contact = Contact::Delivered;
     let id = r
         .book
-        .offer(r.book.reserve(&pin, by).unwrap(), effects)
+        .offer(r.book.reserve(&pin, end()).unwrap(), effects)
         .unwrap();
     assert!(matches!(
-        r.book.verdict(&pin, &id, true, 10, end()),
+        r.book.verdict(&pin, &id, true, 10, by),
         Err(Error::Expired)
     ));
     release.send(()).unwrap();

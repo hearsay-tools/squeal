@@ -1,7 +1,7 @@
 //! Delivery attribution (src/core/delivery/attribution.ts). Results are
 //! shared. Registration, failure and retry lookups have different keys.
-use super::{Budget, budget::Rows, changes::Registration, rows::js};
-use rusqlite::{Error, Result, Row, Transaction, params};
+use super::{Budget, asks::Asks, budget::Rows, changes::Registration, rows::js};
+use rusqlite::{Error, Result, Row, params};
 use squeal_engine::outcomes::{Check, Provenance};
 use squeal_hooks::news::{
     BeforeEdits, Closure, Frame, Origin, RecentResult, SourceLocation, TestFileFrame,
@@ -39,7 +39,7 @@ impl Origins {
 }
 
 pub(super) fn origin(
-    tx: &Transaction<'_>,
+    asks: &mut Asks<'_>,
     origins: &Origins,
     r: &super::records::Fact,
     b: &mut Budget,
@@ -50,7 +50,7 @@ pub(super) fn origin(
         Some("inherited") => {
             let wt = wt.ok_or(Error::InvalidQuery)?;
             let root = origins.text(&wt, b, |b| {
-                let mut q = tx.prepare("SELECT root FROM worktrees WHERE id=?")?;
+                let q = asks.ask("SELECT root FROM worktrees WHERE id=?")?;
                 let mut rows = q.query([&wt])?;
                 let Some(row) = rows.next()? else {
                     return Ok(None);
@@ -67,7 +67,7 @@ pub(super) fn origin(
         None if let Some(import) = wt.as_deref().filter(|w| w.starts_with("import:")) => {
             let id = &import["import:".len()..];
             let source = origins.text(import, b, |b| {
-                let mut q = tx.prepare("SELECT header FROM imports WHERE id=?")?;
+                let q = asks.ask("SELECT header FROM imports WHERE id=?")?;
                 let mut rows = q.query([id])?;
                 let Some(row) = rows.next()? else {
                     return Ok(None);
@@ -111,7 +111,7 @@ fn label(header: &Value) -> JsString {
 }
 
 pub(super) fn before(
-    tx: &Transaction<'_>,
+    asks: &mut Asks<'_>,
     reg: &Registration,
     check: &CheckId,
     id: i64,
@@ -122,7 +122,7 @@ pub(super) fn before(
         .get(&check.test_file().id())
         .and_then(Value::as_str)
     {
-        let mut q = tx.prepare(
+        let q = asks.ask(
             "SELECT r.outcome,r.worktree_id,w.root,r.commit_sha FROM results r
             LEFT JOIN worktrees w ON w.id=r.worktree_id WHERE r.check_id=? AND r.key=?",
         )?;
@@ -150,12 +150,12 @@ pub(super) fn before(
 }
 
 pub(super) fn closure(
-    tx: &Transaction<'_>,
+    asks: &mut Asks<'_>,
     wt: &str,
     check: &CheckId,
     b: &mut Budget,
 ) -> Result<Option<Closure>> {
-    let mut q = tx.prepare(
+    let q = asks.ask(
         "SELECT t.closure_paths,t.updated_by,k.key FROM test_files t
         LEFT JOIN test_file_keys k ON k.worktree_id=t.updated_by AND k.project=t.project AND k.path=t.path
         WHERE t.project=? AND t.path=?",
@@ -179,8 +179,8 @@ pub(super) fn closure(
     Ok(Some(Closure { paths, peer_key }))
 }
 
-pub(super) fn recent(tx: &Transaction<'_>, id: i64, b: &mut Budget) -> Result<Vec<RecentResult>> {
-    let mut q = tx.prepare(
+pub(super) fn recent(asks: &mut Asks<'_>, id: i64, b: &mut Budget) -> Result<Vec<RecentResult>> {
+    let q = asks.ask(
         "SELECT r.worktree_id,r.outcome,f.errors FROM results r
         LEFT JOIN failure_texts f ON f.id=r.failure_id WHERE r.check_id=?
         ORDER BY r.recorded_at DESC,r.rowid DESC LIMIT 50",
@@ -212,7 +212,7 @@ pub(super) fn recent(tx: &Transaction<'_>, id: i64, b: &mut Budget) -> Result<Ve
 }
 
 pub(super) fn witnessed_frame(
-    tx: &Transaction<'_>,
+    asks: &mut Asks<'_>,
     id: i64,
     file: &TestFileRef,
     check: &Check,
@@ -233,18 +233,18 @@ pub(super) fn witnessed_frame(
         project: file.project.clone(),
         test_path: file.path.clone(),
     };
-    frame(tx, id, &check, key, Some(producer), b)
+    frame(asks, id, &check, key, Some(producer), b)
 }
 
 pub(super) fn frame(
-    tx: &Transaction<'_>,
+    asks: &mut Asks<'_>,
     id: i64,
     check: &CheckId,
     key: &str,
     producer: Option<&Provenance>,
     b: &mut Budget,
 ) -> Result<Option<Frame>> {
-    let mut q = tx.prepare(
+    let q = asks.ask(
         "SELECT f.errors,r.worktree_id,r.run_id FROM results r JOIN failure_texts f ON f.id=r.failure_id
         WHERE r.check_id=? AND r.key=? AND r.outcome='fail'",
     )?;

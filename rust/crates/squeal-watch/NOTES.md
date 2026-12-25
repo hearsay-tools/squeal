@@ -10,6 +10,8 @@
    in the minimum of the engine's deadlines. Both times are absolute `u64`
    milliseconds from the same caller-supplied monotonic clock. At most 25 ms
    to the next native queue check. This does not poll the filesystem for edits.
+   A caller that can wait on descriptors sleeps on `input()` until `due()`
+   instead (032-591). `input()` is None on macOS and in a commit checkout.
 3. `Batch.paths` are sorted, unique, **root-relative** `PathBuf` hints. Use
    `OsStrExt::as_bytes`, not lossy strings. Resolve current membership, expand
    directory hints including prior descendants on removal, and re-stat. A file
@@ -58,7 +60,10 @@ OS registration. It is not a fallback backend.
   a UTF-8 root. The callback copies at most 4,096 names to a bounded 4,096-slot
   channel with `try_send`; loss has a separate atomic flag. Kqueue supplements
   FSEvents for external hard-link writes (one fd per supplied alias, up to 64
-  ready notifications per drain). Neither backend follows directory symlinks.
+  ready notifications per drain). Neither backend follows directory symlinks,
+  but for one case (032-603): on Linux, when a link at or below `node_modules`
+  leads to an exact input, the input's folder there is watched, and only the
+  exact inputs in it give a hint. macOS finds such a change in the full pass.
 - Start and update can fail, including while holding two subscriptions during
   replacement. Do not treat a failed watch as a healthy empty tree. Ordinary
   Cargo tests exercise real OS notifications; macOS execution requires the

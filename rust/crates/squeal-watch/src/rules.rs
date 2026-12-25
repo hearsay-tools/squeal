@@ -81,6 +81,23 @@ impl Rules {
         self.get(path).is_some_and(|f| f.has_extra) && !path.iter().any(|p| p == ".git")
     }
 
+    /// The exact inputs below a folder of packages. Only there does the watch
+    /// go behind a link (032-603).
+    #[cfg(target_os = "linux")]
+    pub fn packages<'a>(&'a self, dir: &'a Path) -> impl Iterator<Item = &'a Path> {
+        let modules = dir.iter().any(|name| name == "node_modules");
+        self.names
+            .iter()
+            .filter(move |(path, id)| {
+                modules && self.flags[**id as usize].extra && path.starts_with(dir)
+            })
+            .map(|(path, _)| path.as_path())
+    }
+
+    pub fn extra(&self, path: &Path) -> bool {
+        self.get(path).is_some_and(|f| f.extra)
+    }
+
     pub fn links(&self) -> impl Iterator<Item = (&Path, u64)> {
         self.names.iter().filter_map(|(path, id)| {
             let inode = self.flags[*id as usize].inode?;

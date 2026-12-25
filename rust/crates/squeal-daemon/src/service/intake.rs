@@ -6,11 +6,12 @@
 //! stop and expiry are read again under the intent's own reservation, before
 //! any engine. Never a rollback of another registration. No consumer,
 //! generation, output, vote or replay.
-use super::{Desk, Service, in_turn};
+use super::{Desk, Service, hooks::Binding, in_turn};
 use crate::{
     hook_presence::Decision,
-    socket::{INTENT_LIFETIME, Intent, Refusal},
+    socket::{INTENT_LIFETIME, Intent, Refusal, Settings},
 };
+use squeal_hooks::{Hook, Lifecycle, Origin};
 use std::{
     ffi::OsString,
     io,
@@ -21,6 +22,17 @@ use std::{
 
 /// One attempt: the socket's own registration budget.
 const ATTEMPT: Duration = Duration::from_secs(2);
+
+/// What a hook needs after its Open to register its worktree (032-595).
+pub(super) const TO_REGISTER: Duration = Duration::from_millis(200);
+
+/// The Open of a session that starts.
+pub(super) fn starts(hook: &Hook<Lifecycle>) -> bool {
+    matches!(&hook.action, Lifecycle::Open { origin, .. } if matches!(origin, Origin::Start { .. }))
+}
+pub(super) fn ends(hook: &Hook<Lifecycle>) -> bool {
+    matches!(hook.action, Lifecycle::EndSession { .. })
+}
 
 pub(super) fn spawn(desk: &Arc<Desk>, intents: Vec<Intent>) -> io::Result<Option<JoinHandle<()>>> {
     if intents.is_empty() {
@@ -191,27 +203,56 @@ impl Service {
         if decision != Decision::Open {
             return Ok(Started::Ineligible);
         }
+        self.start_absent(intent.settings.clone(), &binding, end, cut, &|| {
+            !intent.expired(Instant::now())
+        })
+    }
+
+    /// 032-595: a session's start could not register because another process
+    /// wrote to the store, or it has no time left to start validation. Its
+    /// host gives it no second try, so the worktree starts here, as from an
+    /// intent. Never the session: its next hook registers it.
+    pub(super) fn start_unattended(&self, settings: Settings) -> Result<Started, Refusal> {
+        let end = Instant::now() + ATTEMPT;
+        let absent = || self.registry.lock().unwrap().engine(&settings.root, end);
+        if absent()?.is_some() {
+            return Ok(Started::Skipped);
+        }
+        let (binding, decision) = in_turn(end, || self.root_preflight(&settings, end))?;
+        if decision != Decision::Open {
+            return Ok(Started::Ineligible);
+        }
+        self.start_absent(settings, &binding, end, &|_| (), &|| true)
+    }
+
+    fn start_absent(
+        &self,
+        settings: Settings,
+        binding: &Arc<Binding>,
+        end: Instant,
+        cut: &dyn Fn(Cut),
+        wanted: &dyn Fn() -> bool,
+    ) -> Result<Started, Refusal> {
         cut(Cut::Permitted);
         // Create only if absent, from that exact binding. A normal
         // registration (equal settings or not) or a successor binding wins
         // and is never touched.
-        let reserve = || self.registry.lock().unwrap().reserve_intent(&binding, end);
+        let reserve = || self.registry.lock().unwrap().reserve_intent(binding, end);
         let Some(old) = in_turn(end, reserve)? else {
             return Ok(Started::Skipped);
         };
-        let root = intent.settings.root.as_os_str().to_owned();
+        let root = settings.root.as_os_str().to_owned();
         // Drain the binding's FIFO; on success the slot is our `Starting`,
         // which excludes every other registration change for this root.
         self.close_history(&root, old, Some(end))?;
         cut(Cut::Reserved);
-        let open = !intent.expired(Instant::now())
-            && matches!(self.decision_now(&intent.settings, end), Ok(Decision::Open));
+        let open = wanted() && matches!(self.decision_now(&settings, end), Ok(Decision::Open));
         if !open {
             // Our own reservation, before any engine: nothing to retire.
             self.registry.lock().unwrap().release_starting(&root);
             return Ok(Started::Ineligible);
         }
-        self.start_reserved(root, intent.settings, end)?;
+        self.start_reserved(root, settings, end)?;
         Ok(Started::Registered)
     }
 }

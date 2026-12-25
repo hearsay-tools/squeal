@@ -9,23 +9,33 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::io;
 use std::mem::MaybeUninit;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 pub(super) struct Native {
     pub root: Root,
+    path: PathBuf,
     fd: OwnedFd,
     // Watch descriptors are per inotify instance. Hard links share one.
     names: BTreeMap<u32, Vec<PathBuf>>,
+    /// Folders of `names` behind a link. Only exact inputs in them are news.
+    behind: BTreeSet<PathBuf>,
 }
 
 impl Native {
+    /// Readable while the kernel has events for `pump`.
+    pub fn input(&self) -> Option<BorrowedFd<'_>> {
+        Some(self.fd.as_fd())
+    }
+
     pub fn new(path: &Path, spec: &Rules) -> io::Result<Self> {
         let mut native = Self {
             root: Root::open(path)?,
+            path: path.to_owned(),
             fd: inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?,
             names: BTreeMap::new(),
+            behind: BTreeSet::new(),
         };
         native.add_tree(PathBuf::new(), spec, &mut 2_000_000)?;
         Ok(native)
@@ -59,6 +69,24 @@ impl Native {
         self.register(path, &file, Mask::empty())
     }
 
+    /// `dir` is, or is behind, a link to packages. Watch the folder of each
+    /// exact input there and nothing else: another worktree may use them too.
+    fn add_behind(&mut self, dir: &Path, spec: &Rules) -> io::Result<()> {
+        let dirs: BTreeSet<_> = spec.packages(dir).filter_map(Path::parent).collect();
+        for dir in dirs {
+            // Missing or closed: the periodic pass still compares the install.
+            let Ok(file) = std::fs::File::open(self.path.join(dir)) else {
+                continue;
+            };
+            if file.metadata()?.is_dir() {
+                let mask = Mask::ONLYDIR | Mask::CREATE | Mask::DELETE | Mask::MOVE;
+                self.register(dir, &file.into(), mask)?;
+                self.behind.insert(dir.to_owned());
+            }
+        }
+        Ok(())
+    }
+
     fn add_tree(&mut self, start: PathBuf, spec: &Rules, budget: &mut usize) -> io::Result<()> {
         let mut todo = vec![start];
         while let Some(path) = todo.pop() {
@@ -72,6 +100,10 @@ impl Native {
                 Ok(Some(dir)) => dir,
                 Ok(None) => continue,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) if e.kind() == io::ErrorKind::NotADirectory => {
+                    self.add_behind(&path, spec)?;
+                    continue;
+                }
                 Err(e) => return Err(e),
             };
             self.register(
@@ -95,6 +127,12 @@ impl Native {
                 }
                 match entry.file_type() {
                     FileType::Directory => todo.push(path.join(OsStr::from_bytes(name))),
+                    FileType::Symlink => {
+                        let link = path.join(OsStr::from_bytes(name));
+                        if spec.extra_below(&link) {
+                            todo.push(link);
+                        }
+                    }
                     FileType::Unknown => {
                         return Err(io::Error::other("unknown directory entry type"));
                     }
@@ -125,10 +163,14 @@ impl Native {
                     for dir in paths {
                         if let Some(name) = event.file_name() {
                             let path = dir.join(OsStr::from_bytes(name.to_bytes()));
+                            let above = feed.spec.extra_below(&path);
+                            if self.behind.contains(dir) && !above && !feed.spec.extra(&path) {
+                                continue;
+                            }
                             feed.hint(feed.now, &path);
                             if name.to_bytes() == b".git" && !dir.as_os_str().is_empty() {
                                 changed.insert(dir.clone());
-                            } else if flags.contains(Event::ISDIR)
+                            } else if (flags.contains(Event::ISDIR) || above)
                                 && flags.intersects(
                                     Event::CREATE
                                         | Event::MOVED_FROM
@@ -175,6 +217,8 @@ impl Native {
                 Err(e) => return Err(e.into()),
             }
         }
+        self.behind
+            .retain(|p| !p.ancestors().any(|a| changed.contains(a)));
         let mut budget = 65536;
         for path in changed {
             self.add_tree(path, &feed.spec, &mut budget)?;

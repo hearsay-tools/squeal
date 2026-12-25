@@ -14,6 +14,10 @@ import type {
   ResultsBundle,
 } from "../../src/core/store/transfer-bundle.js";
 import type { CheckKey, EnvironmentHash } from "../../src/core/types/keys.js";
+import { JEST_ADAPTER_VERSION } from "../../src/runners/jest/version.js";
+import { NODE_TEST_ADAPTER_VERSION } from "../../src/runners/node-test/version.js";
+import { PYTEST_ADAPTER_VERSION } from "../../src/runners/pytest/version.js";
+import { VITEST_ADAPTER_VERSION } from "../../src/runners/vitest/version.js";
 import { exportOf, git } from "../shared/remote.js";
 
 /*
@@ -125,6 +129,14 @@ export function selectRepo(files: Readonly<Record<string, string>>): SelectRepo 
   };
 }
 
+/** The Rust selector keeps no file saved under another adapter version (row 032-590). */
+const ADAPTER_VERSIONS: Readonly<Record<string, string>> = {
+  vitest: VITEST_ADAPTER_VERSION,
+  "node-test": NODE_TEST_ADAPTER_VERSION,
+  jest: JEST_ADAPTER_VERSION,
+  pytest: PYTEST_ADAPTER_VERSION,
+};
+
 /** A descriptor with `runner`, Node and platform as given, and its runner files. */
 export function descriptor(
   project: string,
@@ -136,7 +148,7 @@ export function descriptor(
     project,
     runnerName: runner,
     runnerVersion: "1.0.0",
-    adapterVersion: "1",
+    adapterVersion: ADAPTER_VERSIONS[runner] ?? "1",
     nodeVersion: "v26.13.0",
     platform: "linux",
     arch: "x64",

@@ -10,6 +10,7 @@ use squeal_hooks::{
     header::{self, Display},
 };
 use squeal_json::JsString as J;
+use squeal_text::js;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Debt {
@@ -106,6 +107,7 @@ impl context::Registration {
         // Preserve the original startup advice and its exact cap budget.
         let empty = !self.header.listed
             && self.known.is_empty()
+            && self.more.is_empty()
             && self.header.tiers.slow_tier.is_none()
             && self
                 .header
@@ -116,12 +118,13 @@ impl context::Registration {
         let worktree = &J::from(self.worktree());
         let ignored_config = &self.ignored_config(display.command);
         let now = self.at() as f64;
-        let (header, known) = if let Some(c) = &confirmed {
-            (&c.header, c.known)
+        let (header, known, more) = if let Some(c) = &confirmed {
+            (&c.header, c.known, c.more)
         } else if let Some(r) = self.recorded().filter(|r| !empty && r.witnessed()) {
             let view = header::RecordedRegistration {
                 header: &header::RecordedHeader::decode(&r.header).map_err(invalid)?,
                 known: &r.known,
+                more: r.more,
                 worktree,
                 now,
                 code,
@@ -137,11 +140,12 @@ impl context::Registration {
             // No unwitnessed legacy or empty-startup fallback for first news.
             return Err(Error::InvalidQuery);
         } else {
-            (&self.header, self.known.as_slice())
+            (&self.header, self.known.as_slice(), self.more)
         };
         let view = header::Registration {
             header,
             known,
+            more,
             worktree,
             now,
             code,
@@ -149,10 +153,25 @@ impl context::Registration {
             ignored_config,
         };
         if first_stop {
-            view.render_first_stop(display, room).map_err(invalid)
-        } else {
-            view.render_complete(display, room).map_err(render_error)
+            return view.render_first_stop(display, room).map_err(invalid);
         }
+        if empty || confirmed.is_some() || self.recorded().is_none_or(|r| !r.short) {
+            return view.render_complete(display, room).map_err(render_error);
+        }
+        let revision = header.revision();
+        let first = js!["SQUEAL · registered at revision ", revision.clone()];
+        let line = js![
+            "\nRecorded at revision ",
+            revision,
+            "; workspace not confirmed."
+        ];
+        let text = room
+            .checked_sub(line.len_utf16())
+            .ok_or(header::RenderError::Incomplete)
+            .and_then(|room| view.render_complete(display, room))
+            .map_err(render_error)?;
+        let (at, end) = (first.len_utf16(), text.len_utf16());
+        Ok(js![text.slice(0, at), line, text.slice(at, end)])
     }
 }
 

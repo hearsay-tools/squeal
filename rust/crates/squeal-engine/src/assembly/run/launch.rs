@@ -32,6 +32,7 @@ impl WorktreeEngine {
         let remote = self.config.hosts[part].remote();
         let mut files = vec![];
         let mut selected = vec![];
+        let mut stale = vec![];
         for &id in &tier.files {
             let file = self.inventory.file(&self.ledger, id);
             let key = self.inventory.key(&self.ledger, &file);
@@ -41,7 +42,8 @@ impl WorktreeEngine {
                     .selected(tier.id, id)
                     .is_none_or(|w| w.key != key)
             {
-                return Err(io::Error::other("stale scheduler selection"));
+                stale.push((id, file));
+                continue;
             }
             let selection = index
                 .selection(&self.ledger, &file)
@@ -51,6 +53,18 @@ impl WorktreeEngine {
                 None => selection,
             });
             files.push(file);
+        }
+        // An entry was left at an old key. The runners have nothing to do with
+        // that: queue those files at the published key, the others as they were.
+        if !stale.is_empty() {
+            self.last_loss = Some(format!("stale scheduler selection: {}", stale.len()));
+            self.scheduler.finish(tier.id, Finish::NotStarted, []);
+            for (id, file) in stale {
+                let work = self.work(&self.inventory, id, &file);
+                self.scheduler
+                    .enqueue(self.now, work, squeal_scheduler::Origin::Backlog);
+            }
+            return Ok(());
         }
         // A grant can arrive after selection's last disk observation.
         if !self.check_project_nodes() {
@@ -118,7 +132,7 @@ impl WorktreeEngine {
         if beside
             && paired_batch
             && owned.as_ref().is_none_or(|host| {
-                !host.healthy() || host.omitted() != 0 || host.pid() == self.hosts[part].pid()
+                !host.healthy() || host.omitted().is_none() || host.pid() == self.hosts[part].pid()
             })
         {
             return Err(io::Error::other("unproven beside Vitest instance"));
@@ -204,6 +218,7 @@ impl WorktreeEngine {
             epoch: self.ledger.epoch(),
             withdrawals: self.withdrawals,
             selection: self.inventory.selection(&files[0].project).cloned(),
+            ran: None,
             logs,
             files,
             started_at: Some(at),

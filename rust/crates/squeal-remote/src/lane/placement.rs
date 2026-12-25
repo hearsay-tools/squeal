@@ -4,6 +4,7 @@ use crate::commands_there::CommandRoute;
 use attempt::AttemptOutcome;
 
 use squeal_policy::InputMatcher;
+use std::cell::OnceCell;
 
 impl Lane {
     pub(super) fn commands(&self, p: &RemotePolicy) -> CommandRoute {
@@ -43,14 +44,21 @@ impl Lane {
                 || (!git && p.needs_repository.matches_units(&units))
         })
     }
-    pub fn runs_remotely(&self, tier: RemoteTier, file: &Value) -> bool {
+    /// Reading the policy costs more than all the rest here. A caller that asks
+    /// about many files at one moment passes the same cell for each (032-559).
+    pub fn runs_remotely(
+        &self,
+        tier: RemoteTier,
+        file: &Value,
+        policy: &OnceCell<RemotePolicy>,
+    ) -> bool {
         !self.ending()
             && self.o.config.lanes.contains(&tier)
             && (self.report().state == LaneState::Ready || self.when_lost() == WhenLost::NotRun)
             && !self
                 .split_route(
                     std::slice::from_ref(file),
-                    &RemotePolicy::from(&(self.o.policy)()),
+                    policy.get_or_init(|| RemotePolicy::from(&(self.o.policy)())),
                 )
                 .1
                 .is_empty()
@@ -71,7 +79,7 @@ impl Lane {
                 run.abort_before_launch();
                 return Ok(cancelled());
             };
-            set(&mut request.options, "workers", width as f64)
+            set(&mut request.options, "workers", width as i64)
         }
         if !dir.is_empty() {
             request.logs.push(dir);

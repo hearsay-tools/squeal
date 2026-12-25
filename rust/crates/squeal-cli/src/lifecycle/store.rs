@@ -11,14 +11,38 @@ use std::{
     time::Duration,
 };
 
-/// Absent, or one plain file. 032-542: while a leaving daemon closes its
-/// store, `lstat` can still find a sidecar just unlinked, with no link left.
-/// Look at the name once more. What is there now needs the full check.
-fn safe(path: &Path, mut seen: Option<Metadata>) -> io::Result<bool> {
-    if seen.as_ref().is_some_and(|m| m.is_file() && m.nlink() == 0) {
-        seen = stat(path)?;
+/// What a look at `path` really found. While another process ends its
+/// transaction or closes the store, `lstat` can still find a sidecar just
+/// unlinked, with no link left (032-542). The next look can find the same file
+/// again, which has no name and so is absent, or the next one unlinked
+/// (032-586). Bound those looks. The caller checks whatever is returned.
+pub(super) fn settled(
+    path: &Path,
+    mut seen: Option<Metadata>,
+    mut look: impl FnMut(&Path) -> io::Result<Option<Metadata>>,
+) -> io::Result<Option<Metadata>> {
+    let unlinked = |m: &Metadata| m.is_file() && m.nlink() == 0;
+    for _ in 0..5 {
+        let Some(gone) = seen.take_if(|m| unlinked(m)) else {
+            break;
+        };
+        std::thread::sleep(Duration::from_millis(1));
+        seen = look(path)?;
+        let same = |m: &Metadata| (m.dev(), m.ino()) == (gone.dev(), gone.ino());
+        if seen.as_ref().is_some_and(|m| unlinked(m) && same(m)) {
+            return Ok(None);
+        }
     }
-    Ok(seen.is_none_or(|m| m.is_file() && m.nlink() == 1))
+    Ok(seen)
+}
+/// Absent, or one plain file.
+fn safe(
+    path: &Path,
+    seen: Option<Metadata>,
+    look: impl FnMut(&Path) -> io::Result<Option<Metadata>>,
+) -> io::Result<bool> {
+    let found = settled(path, seen, look)?;
+    Ok(found.is_none_or(|m| m.is_file() && m.nlink() == 1))
 }
 pub(super) fn open(path: &Path, create: bool, timeout: Duration) -> Result<Connection> {
     let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW;
@@ -28,7 +52,7 @@ pub(super) fn open(path: &Path, create: bool, timeout: Duration) -> Result<Conne
     for suffix in ["", "-wal", "-shm", "-journal"] {
         let mut p = path.as_os_str().to_owned();
         p.push(suffix);
-        if !safe(Path::new(&p), stat(Path::new(&p))?)? {
+        if !safe(Path::new(&p), stat(Path::new(&p))?, stat)? {
             return Err(format!("unsafe store path {}", Path::new(&p).display()).into());
         }
     }
@@ -36,9 +60,12 @@ pub(super) fn open(path: &Path, create: bool, timeout: Duration) -> Result<Conne
     db.busy_timeout(timeout)?;
     Ok(db)
 }
+/// The exclusive mode, which keeps the lock past a commit, comes second: in that
+/// mode a `BEGIN` that waits keeps its shared lock, and two of them each wait for
+/// the other's until both give up (032-596).
 pub(crate) fn lock(path: &Path, create: bool, wait: Duration) -> Result<Connection> {
     let db = open(path, create, wait)?;
-    db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE")?;
+    db.execute_batch("BEGIN EXCLUSIVE; PRAGMA locking_mode=EXCLUSIVE")?;
     Ok(db)
 }
 pub(super) fn free(repo: &Repo) -> Result<bool> {
@@ -192,6 +219,30 @@ pub(super) fn busy(error: &(dyn std::error::Error + 'static)) -> bool {
         == Some(rusqlite::ErrorCode::DatabaseBusy)
 }
 
+/// 032-596, with 032-542's use of the lock: it outlives a commit.
+#[cfg(test)]
+#[test]
+fn everyone_who_waits_for_a_lock_gets_it_and_a_commit_keeps_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("mark.lock");
+    let held = std::sync::Mutex::new(());
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for _ in 0..25 {
+                    let db = lock(&path, true, Duration::from_secs(20)).unwrap();
+                    let alone = held.try_lock().expect("two holders");
+                    db.execute_batch("CREATE TABLE IF NOT EXISTS t(v); COMMIT")
+                        .unwrap();
+                    let next = lock(&path, true, Duration::ZERO);
+                    assert!(busy(next.unwrap_err().as_ref()));
+                    drop(alone);
+                }
+            });
+        }
+    });
+}
+
 #[cfg(test)]
 #[test]
 fn a_removed_sidecar_is_absent_but_what_replaced_it_must_be_safe() {
@@ -203,13 +254,59 @@ fn a_removed_sidecar_is_absent_but_what_replaced_it_must_be_safe() {
     fs::remove_file(&path).unwrap();
     let removed = || Some(file.metadata().unwrap());
     assert_eq!(removed().unwrap().nlink(), 0);
-    assert!(safe(&path, removed()).unwrap());
+    assert!(safe(&path, removed(), stat).unwrap());
     fs::write(&path, "").unwrap();
-    assert!(safe(&path, removed()).unwrap());
+    assert!(safe(&path, removed(), stat).unwrap());
     fs::hard_link(&path, tmp.path().join("other")).unwrap();
-    assert!(!safe(&path, removed()).unwrap());
-    assert!(!safe(&path, stat(&path).unwrap()).unwrap());
+    assert!(!safe(&path, removed(), stat).unwrap());
+    assert!(!safe(&path, stat(&path).unwrap(), stat).unwrap());
     fs::remove_file(&path).unwrap();
     std::os::unix::fs::symlink(tmp.path().join("other"), &path).unwrap();
-    assert!(!safe(&path, removed()).unwrap());
+    assert!(!safe(&path, removed(), stat).unwrap());
+}
+
+/// 032-586: every call that asks for `checkouts.lock` makes and unlinks a
+/// journal. The second look can meet the same unlinked file, or the next one.
+#[cfg(test)]
+#[test]
+fn a_journal_that_vanishes_in_every_look_is_absent_but_what_replaced_it_must_be_safe() {
+    use std::fs;
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("checkouts.lock-journal");
+    // Open files pin the inodes: no timing decides their zero links.
+    let gone: Vec<_> = (0..8)
+        .map(|_| {
+            let file = fs::File::create(&path).unwrap();
+            fs::remove_file(&path).unwrap();
+            file
+        })
+        .collect();
+    let at = |i: usize| Some(gone[i].metadata().unwrap());
+    // The answer, and the looks after the first, when the looks find `then`.
+    let replay = |then: &dyn Fn(usize) -> Option<Metadata>| {
+        let mut looks = 0;
+        let ok = safe(&path, at(0), |_| {
+            looks += 1;
+            Ok(then(looks))
+        });
+        (ok.unwrap(), looks)
+    };
+    assert_eq!(
+        replay(&|_| at(0)),
+        (true, 1),
+        "the same file, still unlinked"
+    );
+    assert_eq!(replay(&|n| if n < 3 { at(n) } else { None }), (true, 3));
+
+    fs::write(&path, "").unwrap();
+    let next = |n: usize| if n < 3 { at(n) } else { stat(&path).unwrap() };
+    assert_eq!(replay(&next), (true, 3), "the next journal, one link");
+    let other = tmp.path().join("other");
+    fs::hard_link(&path, &other).unwrap();
+    assert_eq!(replay(&next), (false, 3), "a second name");
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(&other, &path).unwrap();
+    assert_eq!(replay(&next), (false, 3), "a symlink");
+    // A name that never comes to rest is refused after a fixed number of looks.
+    assert_eq!(replay(&|n| at(n)), (false, 5));
 }

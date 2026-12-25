@@ -35,9 +35,10 @@ and scheduler run numbers are local. Never replace just the ledger.
 
    `current_key` must revalidate the whole key including non-file facts
    (environment, install, policy, listings) and ownership of the selection.
-   Return `None` for a gone, superseded or unproved selection. A different
-   or missing key gives `Stale`. Feed growth in `observed` and
-   `environmentObserved` back to keying for another run. A new read outside
+   Return `None` for a gone, superseded or unproved selection. A missing key
+   gives `Stale`, and so does a different one unless the run grew it ("A key
+   that grew"). Feed growth in `observed` and `environmentObserved` back to
+   keying before this call. A new read outside
    the selected inputs, a rewrite, a directory observation without a listing
    barrier or runner withholding gives `Unstable`, never a current result.
    The engine here checks every selected input's `moved_at` against the
@@ -115,6 +116,30 @@ unstable, except the run's own scratch (below). For each running file remember *
 On any such hit or a lost observation return `None` instead of `current`.
 Same digests alone cannot prove stability. See `tests/keying/accept.rs`.
 
+## A key that grew (032-671)
+
+A run often reads files that its key did not hold, so the file has a new key
+when the run is judged. The result is stored under the **new** key, as the
+stable does, when all of this holds:
+
+- The two keys differ only in the files they name: `Selection::grown` compares
+  the environment, the dependencies, the runtime, the listings and every other
+  segment (`FileKey::loose`), and each input of the old key is one of the new.
+- No input of the new key moved since before the run: `moved_at` is not after
+  the run's epoch, and the last look at the disk covers these inputs too.
+- On a guest, the run itself named each new file, so the lane's proof held it.
+- The run would be accepted if the new key had been selected.
+
+It cannot give a wrong pass. The new key claims the contents of its files, and
+all of them stood from before the run to its end. A first look at a path counts
+as a move, also when nothing is there: nobody can say what the run saw. So a
+file that no key and no listing held before the run, an ignored one for
+example, still costs a second run, and so does a new directory read. With
+anything unproven the outcome is `Stale` as before, and the file runs again.
+`FileOutcome.key` then differs from the key the scheduler sent: the engine
+settles the scheduler's entry at the new one. Constructors without a key index
+compare nothing, and need equal keys.
+
 ## Check identity at acceptance (032-64 repair 1)
 
 Within one file, D5 identifies tests by the UTF-8 TEXT spelling of the
@@ -130,7 +155,7 @@ previous checks only the run is recorded. Do not retry this as input churn.
 The paired `squeal-daemon --test results` live case uses the registration
 owner, bundled node:test and scratch writer through collision and recovery.
 
-## The run's own scratch and giving up (032-526)
+## The run's own scratch and rests (032-526)
 
 `own_scratch(seq, scratch)` hands a flight the paths `Listing::scratch`
 proved absent at launch, per test file. Call it before `finish`, and `finish`
@@ -140,13 +165,16 @@ behind refuses it. All other rules hold:
 a rewrite, a new read or a moved listing outside that set is still refused.
 Without the call nothing is scratch.
 
-The scheduler gives a file up after three refused runs in a row at one key,
-as in the stable, or four at one revision whatever the key (032-530). Only it
-counts. `last_tries(seq, files)` names the files whose refusal ends their runs
-(`Scheduler::last_try`). Call it before `finish`. Such a refusal then carries
-an `Unknown` state for each known check of the file and one for the file
-itself. Its summary names at most three paths and why: "inputs changed during
-3 runs in a row (...)" or "3 runs in a row read paths no earlier run had read
-(...)", both as in the stable, or "3 runs in a row left files behind that they
-had made (...)". The decision stays `Unstable` or `Stale`. A run during which
-the key moved gives no reason: its state would belong to the old key.
+After three refused runs in a row the next run of a file waits (032-585, see
+the scheduler's notes, which alone counts). `rests(seq, files)` names the files
+that rest if this run is refused, with the count and the time of the next run.
+Call it before `finish`. Such a refusal then carries an `Unknown` state for
+each known check of the file and one for the file itself, also when the key
+moved during the run: no old result stands for the new key. Its summary names
+at most three paths, why, and when: "inputs changed during 3 runs in a row
+(...)" or "3 runs in a row read paths no earlier run had read (...)", both as
+in the stable, or "3 runs in a row left files behind that they had made (...)",
+each with "; next run not before 12:34:56 UTC" or, in a manual or commit group,
+"; it runs again only [at the next commit or ]when you ask (`squeal run
+<group>`)". The decision stays `Unstable`
+or `Stale`.

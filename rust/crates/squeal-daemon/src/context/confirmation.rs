@@ -10,6 +10,7 @@ use squeal_keys::digest::{hex, sha256, sha256_text};
 pub struct Confirmed<'a> {
     pub header: header::Header,
     pub known: &'a [header::Failure],
+    pub more: header::More,
 }
 
 pub(super) fn policy(ext: &External) -> [u8; 32] {
@@ -77,6 +78,22 @@ pub(super) fn witness(
     Ok(Some(hex(&hash.finalize())))
 }
 
+fn queue_told(header: &mut Value) {
+    let Value::Object(fields) = header else {
+        return;
+    };
+    for name in ["slowTier", "groupTiers"] {
+        let Some(mut lines) = fields.get(name).cloned() else {
+            continue;
+        };
+        match &mut lines {
+            Value::Array(groups) => groups.iter_mut().for_each(states::Queue::told_line),
+            slow => states::Queue::told_line(slow),
+        }
+        fields.insert(name, lines);
+    }
+}
+
 impl Registration {
     /// Inside the original pin's `Cut::project` callback only. Use its result
     /// only if projection and its final guard succeed. `None` is a different
@@ -110,9 +127,14 @@ impl Registration {
         }
         // A later heartbeat proves nothing about the original presence. Keep
         // that observation, and require equality of every other header fact.
-        let mut live = i.status.raw.as_object().ok_or(Error::InvalidQuery)?.clone();
+        let live = seed::bounded(&i.status.raw);
+        let mut live = live.as_object().ok_or(Error::InvalidQuery)?.clone();
         live.insert("daemon", saved.header["daemon"].clone());
-        if to_string(&Value::Object(live)) != to_string(&saved.header) {
+        // The seed could not know the queue. This proof does: no file has a
+        // phase the seed lacks, so its lines may say so again (032-575).
+        let mut header = saved.header.clone();
+        queue_told(&mut header);
+        if to_string(&Value::Object(live)) != to_string(&header) {
             return Ok(None);
         }
         let failures = producer::annotate(
@@ -121,13 +143,15 @@ impl Registration {
             &i.read,
             recorded::failures(&i.status.states),
             &i.external.rules,
+            seed::named(self.worktree()),
         )?;
         if sha256_text(&to_string(&Value::Array(failures))) != saved.failures {
             return Ok(None);
         }
         Ok(Some(Confirmed {
-            header: header::Header::decode(&saved.header, i.evidence.fresh).map_err(invalid)?,
+            header: header::Header::decode(&header, i.evidence.fresh).map_err(invalid)?,
             known: &saved.known,
+            more: saved.more,
         }))
     }
 }

@@ -5,8 +5,8 @@
 Use one `Keying::default()` with one `Ledger` and `Listing` for the whole
 registration. The keyer owns `set_extras`, which **replaces** the set. Do not
 swap tables or roots, register another set behind its back or pass a different
-worktree's ids. No store, process environment, clock, parser or runner call
-lives here. `tests/keying/fixture.rs` is the synchronous driver.
+worktree's ids. No store, process environment, parser or runner call lives
+here, and the clock only says how old a file was when its bytes were read. `tests/keying/fixture.rs` is the synchronous driver.
 
 1. Start watch and reconcile as in `listing/NOTES.md`. Read the settled
    `squeal_policy::LoadedPolicy` per worktree. A host failure or a partial
@@ -58,7 +58,11 @@ lives here. `tests/keying/fixture.rs` is the synchronous driver.
    replies through as new observations. Host requests can race a pass: discard
    stale replies even if the resulting digest would be equal.
 5. At completion reconcile **in full**, process impact and ack, and rekey,
-   including policy, environment and install. Pass `index.current(&ledger,
+   including policy, environment and install. When the pass found no change
+   and the index is still the last one made, `Keying::stands` may take the
+   place of that second rekey (032-559). It reads again what `build` reads
+   beside the ledger, and says no when in doubt. A new disk read in `build`
+   needs its comparison there. Pass `index.current(&ledger,
    file)` to `Outcomes::finish` only when no intervening barrier applies;
    otherwise `None`. Never project a lost or unsupported observation as a
    pass. `tests/keying/accept.rs` exercises the listing bridge. Use
@@ -128,11 +132,22 @@ clone, sort or match the text of each place.
   number is not an order: `rank` once after the last name, then `sort`.
 - `Selection` keeps the rules that select each git name. A changed `inputs`
   policy or a name that left git scope drops its part.
-- `Memo` keeps a file's key while its facts are equal. `Pack` stays with it:
-  the import graph is written as JSON and compressed once per graph.
+- `Memo` keeps a file's key while its facts are equal.
+- `Graphs` keeps each test's import graph with its `Pack`: the graph is written
+  as JSON and compressed once per graph. This holds also for a key that is made
+  again in every pass (a glob, `.git`, a remote machine's selection), because
+  the graph is compared itself, not taken from a kept key (032-559).
 
-None of these is proof. Absence, installs, runtime reads and import bytes are
-still read in each pass.
+- `Sums` keeps the SHA-1 of a module or runtime input (032-600). It stands in for
+  the bytes only while the file has the same mtime, ctime, size and inode **in
+  this key step**, these are those of the ledger's record, and both times were
+  two seconds old when the bytes were read.
+- `DependencyKeys` keeps the segment of each list of packages, for one project in
+  one step. An answer about a manifest alone depends on the lookups before it
+  and is never kept.
+
+None but `Sums` is proof. Absence and installs are still read in each pass, and
+so is each file whose times do not prove its bytes.
 
 An edit during a listing ends that scan, not the runners. `invalidations`
 collects every edit since the last complete scan and the next scan sends them
@@ -175,6 +190,25 @@ does: the edited tests, namesakes and shortest importers run first, the rest is
 catch-up. Without kept walks the lane is asked after its listing. As in
 TypeScript, no answer leaves the edit uncut, and no answer for the sources
 without a namesake keeps every direct importer.
+
+## A directory where a read found nothing (032-609)
+
+The ledger holds files, so a directory at an input's path is `Absent` like
+nothing at all. To a test that looked it is a difference: Vitest looks for
+`__mocks__` before it makes a mock of a package itself, and a test can expect
+that a folder does not exist. `Listing::stands` says which exact inputs have a
+directory now, from the look every pass takes at them anyway. Their segment is
+`squeal-directory`, they have no view, and coming or going is a touch of the
+path: the readers rekey and a run meanwhile is not accepted. No other key
+moves. The runner leaves out a path that is a directory at the end of the run
+(`observe/inputs.ts`), so a folder that a test found and that goes away later is
+still not seen.
+
+An import that found no file is a read of every path that would resolve it. For
+a specifier the test computes, the Vitest adapter says so
+(`src/runners/vitest/failed-imports.ts`): no transform names it, and Vite looks
+for it where no recorder sees. A computed import that did find its file is known
+from the coverage only, so not with coverage off.
 
 ## Observed hard links (032-51, Wave 5 R4 B1)
 

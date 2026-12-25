@@ -32,6 +32,8 @@ fn lost_first_reply_is_fenced_before_reusing_token_one() {
     b.retire().unwrap();
 }
 
+mod absence;
+
 mod captures;
 
 mod recovery;
@@ -45,6 +47,8 @@ mod faults;
 mod handover;
 
 mod refined;
+
+mod rested;
 
 mod revision;
 

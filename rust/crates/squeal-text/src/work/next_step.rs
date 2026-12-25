@@ -123,6 +123,7 @@ pub fn next_step(s: &Standing, named: bool, zone: &dyn Zone) -> Result<NextStep,
             verdict,
             lookup_only,
             not_current,
+            queue_unknown,
         } => {
             let last = match verdict {
                 None => "ran",
@@ -132,24 +133,27 @@ pub fn next_step(s: &Standing, named: bool, zone: &dyn Zone) -> Result<NextStep,
             };
             NextStep {
                 reason: format!(
-                    "last {last} at other inputs, nothing queued {{it}}{}",
+                    "last {last} at other inputs{}{}",
+                    not_queued(*queue_unknown),
                     lookup_only_text(*lookup_only)
                 )
                 .into(),
-                short: "stale, nothing queued {it}".into(),
+                short: js!["stale", not_queued(*queue_unknown)],
                 step: retry(*not_current, String::new()),
             }
         }
         Standing::NeverRun {
             lookup_only,
             not_current,
+            queue_unknown,
         } => NextStep {
             reason: format!(
-                "never run at {{its}} inputs, nothing queued {{it}}{}",
+                "never run at {{its}} inputs{}{}",
+                not_queued(*queue_unknown),
                 lookup_only_text(*lookup_only)
             )
             .into(),
-            short: "never run, nothing queued {it}".into(),
+            short: js!["never run", not_queued(*queue_unknown)],
             step: retry(*not_current, String::new()),
         },
         Standing::TimedOut {
@@ -306,6 +310,15 @@ fn group_step(name: &JsString, at: Moment) -> NextStep {
             text: "",
             said: true,
         },
+    }
+}
+
+/// What holds the queue back from a file with no phase, or that its daemon did not tell it.
+fn not_queued(unknown: bool) -> &'static str {
+    if unknown {
+        "; a run may already be queued"
+    } else {
+        ", nothing queued {it}"
     }
 }
 

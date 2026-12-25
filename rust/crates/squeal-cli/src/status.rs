@@ -14,7 +14,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use squeal_status::timing;
 use squeal_status::{
-    ImportsDetail, Request, TextRequest, status_json_with_heartbeat, status_text_with_heartbeat,
+    ImportsDetail, Request, TextRequest, status_json_with_daemon, status_text_with_daemon,
 };
 
 use crate::{Io, VERSION};
@@ -48,7 +48,7 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
     let all_notes = has("--notes");
     let full = all_notes || has("--full");
     let cwd = io.cwd.clone();
-    let heartbeat = crate::status_wait::heartbeat(&cwd);
+    let daemon = crate::status_wait::daemon(&cwd);
     let request = Request {
         cwd: &cwd,
         now: io.now,
@@ -61,7 +61,7 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
     };
     if has("--json") {
         let imports = ImportsDetail::of(full, false);
-        let (json, available) = status_json_with_heartbeat(&request, imports, heartbeat);
+        let (json, available) = status_json_with_daemon(&request, imports, &daemon);
         let text = format!("{}\n", squeal_json::to_string_pretty(&json));
         let _ = io.stdout.write_all(text.as_bytes());
         return Some(if available { 0 } else { 1 });
@@ -72,7 +72,7 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
         all_notes,
         exe: &exe,
     };
-    match status_text_with_heartbeat(&request, &t, heartbeat) {
+    match status_text_with_daemon(&request, &t, &daemon) {
         Ok((text, available)) => {
             let _ = io.stdout.write_all(text.as_bytes());
             Some(if available { 0 } else { 1 })

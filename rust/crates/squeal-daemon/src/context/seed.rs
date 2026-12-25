@@ -1,12 +1,36 @@
 //! The seed is history. An ensure, including one in a different process, cannot
 //! turn a previously observed result into a current claim.
 use super::*;
-use crate::consumers::Opened;
+use crate::{consumers::Opened, test_news::within};
 use sha2::{Digest, Sha256};
-use squeal_json::to_string;
-use squeal_text::detail::config::{ConfigView, ignored_config_lines};
+use squeal_json::{Object, to_string};
+use squeal_keys::digest::sha256_text;
+use squeal_text::{
+    detail::config::{ConfigView, ignored_config_lines},
+    js,
+    words::plural,
+};
+use std::time::Instant;
 
+/// Of the saved record. Its failures are bounded below, its header in `bounds`.
 const MAX_BYTES: usize = 1 << 20;
+/// More failures than one start can name in its 10,000 characters. Its text
+/// counts the rest (032-665).
+const NAMED: usize = 200;
+/// Of their JSON. A test's name has no limit.
+const NAMED_BYTES: usize = 256 << 10;
+
+/// Worktrees whose starts keep one failure alone.
+#[cfg(test)]
+pub(crate) static FEW: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(vec![]);
+
+pub(super) fn named(_worktree: &str) -> usize {
+    #[cfg(test)]
+    if FEW.lock().unwrap().iter().any(|id| id == _worktree) {
+        return 1;
+    }
+    NAMED
+}
 pub struct Seed {
     key: Key,
     at: i64,
@@ -15,6 +39,7 @@ pub struct Seed {
     fingerprint: std::sync::Arc<states::FingerprintRules>,
     policy: [u8; 32],
     rules: Vec<Value>,
+    by: Option<Instant>,
 }
 
 /// Only an opened seed has attribution for the consumer's actual registration.
@@ -23,7 +48,11 @@ pub struct Registration {
     at: i64,
     pub header: header::Header,
     pub known: Vec<header::Failure>,
+    /// Known failures that the record only counts.
+    pub more: header::More,
     config: ConfigView,
+    /// Ignored settings too long to keep, counted only.
+    settings: i64,
     recorded: Option<Recorded>,
 }
 
@@ -72,6 +101,7 @@ impl External {
                 fingerprint: self.rules.clone(),
                 policy: confirmation::policy(self),
                 rules,
+                by: None,
             },
         ))
     }
@@ -82,7 +112,82 @@ fn name(key: &Key) -> String {
     let digest = Sha256::digest(format!("{}\0{}", c.worktree_id, repos::slot(c)));
     format!("dev.hook-seed:{}", squeal_keys::digest::hex(&digest))
 }
+
+struct Proof {
+    witness: Option<String>,
+    /// Of the first failures. The witness is of all of them.
+    failures: String,
+}
+
+/// More paths than a line names. A checkout can change every file.
+const PATHS: usize = 50;
+/// A list this long, such as the groups of a large configuration, never fits
+/// the 10,000 characters of a start, which would then say nothing.
+const FIELD_BYTES: usize = 32 << 10;
+
+fn fits(value: &Value) -> bool {
+    to_string(value).len() <= FIELD_BYTES
+}
+
+/// The header with its lists cut to what its text can say of them. The names
+/// of its fields are fixed, so this bounds the header.
+pub(super) fn bounded(header: &Value) -> Value {
+    let Some(fields) = header.as_object() else {
+        return header.clone();
+    };
+    let mut out = fields.clone();
+    let paths = |name| fields.get(name).and_then(Value::as_array);
+    if let Some(changed) = paths("changedPaths").filter(|p| p.len() > PATHS) {
+        let named = &changed[..PATHS];
+        out.insert("changedPathsMore", (changed.len() - PATHS) as i64);
+        out.insert("changedPaths", named.to_vec());
+        let ignored = paths("ignoredPaths").into_iter().flatten();
+        let ignored: Vec<_> = ignored.filter(|p| named.contains(p)).cloned().collect();
+        out.insert("ignoredPaths", ignored);
+    }
+    if let Some(groups) = paths("groupTiers") {
+        let groups = groups.iter().map(|g| match g {
+            // Without its paths, its line counts them.
+            Value::Object(g) if many(g.get("pendingOutside")) => {
+                let mut counted = Object::new();
+                for (k, v) in g.iter().filter(|(k, _)| *k != "pendingOutside") {
+                    counted.insert(k.clone(), v.clone());
+                }
+                Value::Object(counted)
+            }
+            g => g.clone(),
+        });
+        out.insert("groupTiers", groups.collect::<Vec<_>>());
+    }
+    let mut kept = Object::new();
+    for (k, v) in out.iter().filter(|(_, v)| fits(v)) {
+        kept.insert(k.clone(), v.clone());
+    }
+    let left = out.iter().count() - kept.iter().count();
+    if left > 0 {
+        kept.insert("leftOut", left as i64);
+    }
+    Value::Object(kept)
+}
+
+fn many(paths: Option<&Value>) -> bool {
+    paths
+        .and_then(Value::as_array)
+        .is_some_and(|p| p.len() > PATHS)
+}
+
 impl Seed {
+    /// Save what is recorded without its proof when `by` comes first. The proof
+    /// reads every check again, 0.4 s for 46,000 of them and three times that
+    /// from a cold disk. A hook that ended meanwhile tells nothing (032-604).
+    pub(crate) fn by(self, by: Option<Instant>) -> Self {
+        Self { by, ..self }
+    }
+
+    fn named(&self) -> usize {
+        named(&self.key.identity().worktree_id)
+    }
+
     fn has_debt(&self, tx: &Transaction<'_>, opened: &Opened) -> Result<bool> {
         let pin = &opened.consumer;
         if opened.kept
@@ -96,27 +201,68 @@ impl Seed {
     }
 
     fn record(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<String> {
-        let read = crate::test_news::read(tx, pin, self.at, None)?;
-        let failures = producer::annotate(
-            tx,
-            pin,
-            &read,
-            self.capture.failures.iter(),
-            &self.fingerprint,
-        )?;
-        let witness =
-            confirmation::witness(tx, pin, self.policy, read.registration_digest(pin, false))?;
+        let proven = within(self.by, || self.proven(tx, pin))?;
+        let short = proven.is_none();
+        let (mut failures, proof) = match proven {
+            Some((failures, proof)) => (failures, Some(proof)),
+            None => (self.plain(tx, pin)?, None),
+        };
+        let mut left = NAMED_BYTES;
+        let named = failures.iter().take(self.named()).take_while(|f| {
+            let fits = left.checked_sub(to_string(f).len());
+            left = fits.unwrap_or(0);
+            fits.is_some()
+        });
+        let named = named.count();
+        failures.truncate(named);
+        let (named, rest) = self.capture.failures.split_at(named);
+        let rules = Some(Value::Array(self.rules.clone())).filter(fits);
+        let settings = rules.is_none().then_some(self.rules.len() as i64);
         let data = object! {
-            "witness"=>witness,
-            "v"=>2, "runtime"=>crate::VERSION, "at"=>self.at,
-            "recorded"=>self.capture.header.clone(), "origins"=>recorded::origins(&self.capture.failures),
-            "header"=>self.header.clone(), "failures"=>failures, "ignoredConfig"=>self.rules.clone()
+            "witness"=>proof.as_ref().and_then(|p| p.witness.clone()),
+            "proof"=>proof.map(|p| p.failures), "short"=>short,
+            "v"=>3, "runtime"=>crate::VERSION, "at"=>self.at,
+            "recorded"=>bounded(&self.capture.header), "origins"=>recorded::origins(named),
+            "header"=>bounded(&self.header), "failures"=>failures,
+            "more"=>recorded::more(rest).to_value(), "ignoredConfig"=>rules.unwrap_or_else(|| Value::Array(vec![])),
+            "ignoredConfigMore"=>settings,
         };
         let raw = to_string(&object! {"generation"=>&pin.generation().0,"data"=>data});
         if raw.len() > MAX_BYTES {
-            return Err(Error::InvalidQuery);
+            let why = format!(
+                "the record of a start has {} bytes, over {MAX_BYTES}",
+                raw.len()
+            );
+            return Err(Error::ToSqlConversionFailure(why.into()));
         }
         Ok(raw)
+    }
+
+    fn proven(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<(Vec<Value>, Proof)> {
+        let read = crate::test_news::read(tx, pin, self.at, None)?;
+        let known = self.capture.failures.iter();
+        let failures = producer::annotate(tx, pin, &read, known, &self.fingerprint, self.named())?;
+        let tests = read.registration_digest(pin, false);
+        let witness = confirmation::witness(tx, pin, self.policy, tests)?;
+        let all = Value::Array(failures);
+        let failures = sha256_text(&to_string(&all));
+        let Value::Array(known) = all else {
+            unreachable!("made above");
+        };
+        Ok((known, Proof { witness, failures }))
+    }
+
+    /// The recorded failures alone, without who else has or had them.
+    fn plain(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<Vec<Value>> {
+        let revision = self.header["revision"]
+            .as_i64()
+            .ok_or(Error::InvalidQuery)?;
+        let known = self.capture.failures.iter().take(self.named());
+        let mut failures: Vec<_> = known
+            .map(|state| Value::Object(states::known_failure(state, revision)))
+            .collect();
+        paths::annotate(tx, pin, &mut failures)?;
+        Ok(failures)
     }
 
     /// In the same transaction as a missing main's open at Stop. Capture
@@ -157,7 +303,17 @@ impl Registration {
         &self.pin.key().identity().worktree_id
     }
     pub fn ignored_config(&self, command: &J) -> Vec<J> {
-        ignored_config_lines(&self.config, command, &crate::VERSION.into())
+        let mut lines = ignored_config_lines(&self.config, command, &crate::VERSION.into());
+        if self.settings > 0 {
+            lines.push(js![
+                "Not shown, too long: ",
+                plural(self.settings as f64, "ignored setting"),
+                " of squeal.config.json. `",
+                command,
+                " status` lists them."
+            ]);
+        }
+        lines
     }
 
     pub fn render(
@@ -191,6 +347,7 @@ impl Registration {
         render(header::Registration {
             header: &self.header,
             known: &self.known,
+            more: self.more,
             worktree: &J::from(self.worktree()),
             now: self.at as f64,
             code,
@@ -256,17 +413,20 @@ fn registration(pin: &Pin, row: &Value) -> Result<Registration> {
     let mut known = decode(failures)?;
     let recorded = match data["v"].as_i64() {
         Some(1) => None,
-        Some(2) => Some(Recorded::decode(data, failures)?),
+        Some(2 | 3) => Some(Recorded::decode(data, failures)?),
         _ => return Err(Error::InvalidQuery),
     };
     recorded::demote(&mut known);
+    let more = recorded.as_ref().map_or_else(Default::default, |r| r.more);
     Ok(Registration {
         pin: pin.clone(),
         at: pin.registered_at(),
         header: header::Header::decode(&data["header"], false).map_err(invalid)?,
         known,
+        more: more.historical(),
         recorded,
         config: ConfigView::decode(data, "config").map_err(invalid)?,
+        settings: data["ignoredConfigMore"].as_i64().unwrap_or(0),
     })
 }
 /// Same writer transaction as departure, replacement, or accepted debt clear.

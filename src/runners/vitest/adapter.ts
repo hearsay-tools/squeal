@@ -6,6 +6,7 @@ import { compare } from "../../core/fs/compare.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import { findInstalledLockfile } from "../../core/keys/environment.js";
 import { createInputMatcher } from "../../core/keys/glob.js";
+import type { LeftOutFiles } from "../../core/runner-host/protocol.js";
 import { optimizerOffNote } from "../../core/state/optimizer-note.js";
 import type { AbsolutePath, EpochMs, RelativePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
@@ -52,6 +53,7 @@ import {
 import { closeEmptied } from "./empty-closed.js";
 import { environmentGraph, projectEnvironment } from "./environment.js";
 import { exclusion } from "./exclude.js";
+import { FailedImports } from "./failed-imports.js";
 import { Gate, type Hold } from "./gate.js";
 import { moduleGlobs } from "./glob-listing.js";
 import { fileImports, importClosure, missingCandidates } from "./graph.js";
@@ -147,8 +149,8 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   #reload = false;
   #node: VitestNode;
   #collector: RunCollector | null = null;
-  /** The typecheck files the last listing left out (task 005-26). */
-  #omitted = 0;
+  /** What the last listing left out (task 005-26, row 032-583). */
+  #leftOut: LeftOutFiles = { excluded: 0, typecheck: 0 };
   /** Bumped per instance, so hooks from an abandoned instance never reach a later run. */
   #generation = 0;
   readonly #gate = new Gate();
@@ -158,6 +160,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   readonly #note: (text: string) => void;
   readonly #optimizer: (projects: readonly string[]) => void;
   readonly #observer: VitestObserver;
+  readonly #failedImports: FailedImports;
   readonly #childEnv: Readonly<Record<string, string>>;
   readonly #exclude: () => readonly string[];
   readonly #excludeFiles: () => readonly string[];
@@ -232,6 +235,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     this.#hints = hints;
     this.#note = note;
     this.#observer = new VitestObserver(paths, observe);
+    this.#failedImports = new FailedImports(paths);
   }
 
   /** Spec 001 D4: `createVitest('test', { root, watch: false, ... })`, then `standalone()`. */
@@ -600,15 +604,23 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     return this.#part(async (vitest) => {
       const specs = await vitest.globTestSpecifications();
       // A file `vitest.exclude` drops is left out too: a bare `vitest run` still runs it (005 D8 step 3).
-      const covered = this.#covered(supported(specs));
-      this.#omitted = specs.length - covered.length;
+      const run = supported(specs);
+      const covered = this.#covered(run);
+      this.#leftOut = {
+        excluded: run.length - covered.length,
+        typecheck: specs.length - run.length,
+      };
       return covered.map((s) => this.#ref(s)).sort(compareRefs);
     });
   }
 
   /** The files the last listing left out, which Vitest's traits answer from (`index.ts`). */
   omittedTestFiles(): number {
-    return this.#omitted;
+    return this.#leftOut.excluded + this.#leftOut.typecheck;
+  }
+
+  leftOutFiles(): LeftOutFiles {
+    return this.#leftOut;
   }
 
   /** Spec 020 D14.4: read from each project's resolved config; nothing runs. */
@@ -707,6 +719,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
         const started = performance.now();
         this.#collector = collector;
         this.#running = true;
+        this.#failedImports.attach(vitest);
         try {
           let execution = await execute(
             vitest,
@@ -772,7 +785,10 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
               relativize: (text) => this.paths.relativizeText(text),
             },
           );
-          const observed = this.#observer.take(built.completedFiles);
+          const observed = this.#observer.take(
+            built.completedFiles,
+            this.#failedImports.take(built.completedFiles),
+          );
           // A warm-up's reads are what the recorder saw, ignored paths too, of every completed
           // file (tasks 001-307, 001-312).
           const reads =

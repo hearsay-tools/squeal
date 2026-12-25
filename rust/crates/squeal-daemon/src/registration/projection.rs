@@ -43,6 +43,8 @@ pub struct File {
     pub phase: Option<Phase>,
     /// Queued for a group's moment no request opened: a wait cannot hold it.
     pub awaits_moment: bool,
+    /// Its runs were refused again and again, so its next one waits (032-585).
+    pub rests: bool,
     pub known: Option<Counts>,
 }
 #[derive(Debug, Eq, PartialEq)]
@@ -133,6 +135,7 @@ where
             current: f.current,
             phase: f.phase,
             awaits_moment: f.awaits_moment,
+            rests: f.rests,
             known: f.known.map(counts),
         })
         .collect();
@@ -167,6 +170,7 @@ fn inclusive_row_and_host_limits() {
                 current: false,
                 phase: None,
                 awaits_moment: false,
+                rests: false,
             })
         };
         let detail = project(n, n, rows, || 0..n as i64).unwrap();
@@ -212,6 +216,7 @@ fn byte_budget_is_shared_across_files_and_counts_utf8_and_run_ids_only() {
                     current: false,
                     phase: Some(Phase::Settled),
                     awaits_moment: false,
+                    rests: false,
                     known: Some(if i == 0 { &history } else { k }),
                 })
             },

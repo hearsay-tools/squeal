@@ -1,6 +1,9 @@
 //! 032-545: what a caller knows about its write once its deadline has passed.
 use super::*;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{
+    atomic::AtomicBool,
+    mpsc::{Receiver, Sender, channel},
+};
 
 fn soon() -> Instant {
     Instant::now() + Duration::from_millis(50)
@@ -45,9 +48,27 @@ fn only_a_write_that_has_not_begun_is_withdrawn() {
     ));
     release.join().unwrap();
 
+    // The same when another thread ends the wait, long before the deadline.
+    let over = AtomicBool::new(true);
+    let far = Instant::now() + Duration::from_secs(60);
+    let (first, begun, answer) = told(&main);
+    begun.recv().unwrap();
+    let (second, never, _answer) = told(&main);
+    assert!(second.settle_unless(&over, far).is_none());
+    answer.send(true).unwrap();
+    assert!(matches!(
+        first.settle_unless(&over, far),
+        Some(Completion::Committed(()))
+    ));
+
     let (third, begun, answer) = told(&main);
     begun.recv().unwrap();
-    assert!(late.try_recv().is_err(), "a withdrawn write never runs");
+    for withdrawn in [late, never] {
+        assert!(
+            withdrawn.try_recv().is_err(),
+            "a withdrawn write never runs"
+        );
+    }
     ANSWER_BY.set(Duration::from_millis(100));
     assert!(matches!(
         third.settle(soon()),

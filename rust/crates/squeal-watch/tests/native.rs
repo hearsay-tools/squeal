@@ -19,6 +19,7 @@ impl Live {
         Self { watch, now: 0 }
     }
 
+    #[track_caller]
     fn until(&mut self, wanted: &[&str]) -> Vec<PathBuf> {
         let end = Instant::now() + Duration::from_secs(5);
         let mut seen = Vec::new();
@@ -98,6 +99,59 @@ fn exclusions_can_change_and_never_grant_a_symlink_or_nested_checkout() {
     assert!(live.watch.drain(live.now).unwrap().reconcile);
     fs::write(root.join("ignored/out"), "visible").unwrap();
     live.until(&["ignored/out"]);
+}
+
+/// 032-603. macOS has only the periodic pass for this.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_lockfile_behind_a_link_to_packages_is_news_and_nothing_else_there_is() {
+    const LOCK: &str = "node_modules/.package-lock.json";
+    const PNPM: &str = "node_modules/.pnpm/lock.yaml";
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("work");
+    let [one, two] = ["one", "two"].map(|d| tmp.path().join(d));
+    for dir in [&root, &one, &two.join(".pnpm")] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    let link = root.join("node_modules");
+    symlink(&one, &link).unwrap();
+    // With and without git ignoring the link itself.
+    for ignored in [true, false] {
+        let mut spec = WatchSpec::default();
+        if ignored {
+            spec.excluded.insert("node_modules".into());
+        }
+        spec.extra_files.extend([LOCK.into(), PNPM.into()]);
+        let mut live = Live::start(&root, spec);
+        fs::write(one.join("noise"), "x").unwrap();
+        fs::write(one.join(".package-lock.json"), "1").unwrap();
+        assert_eq!(live.until(&[LOCK]), [Path::new(LOCK)]);
+        // npm writes a new file and renames it.
+        fs::write(one.join("next"), "2").unwrap();
+        fs::rename(one.join("next"), one.join(".package-lock.json")).unwrap();
+        assert_eq!(live.until(&[LOCK]), [Path::new(LOCK)]);
+        // Another target, whose files are news from then on, and the old no more.
+        fs::remove_file(&link).unwrap();
+        symlink(&two, &link).unwrap();
+        fs::write(root.join("done"), "").unwrap();
+        live.until(&["done"]);
+        fs::write(one.join(".package-lock.json"), "3").unwrap();
+        fs::write(two.join(".pnpm/lock.yaml"), "1").unwrap();
+        assert_eq!(live.until(&[PNPM]), [Path::new(PNPM)]);
+        // A real folder, and the link again.
+        fs::remove_file(&link).unwrap();
+        fs::create_dir(&link).unwrap();
+        fs::remove_file(root.join("done")).unwrap();
+        live.until(&["done"]);
+        fs::write(root.join(LOCK), "4").unwrap();
+        live.until(&[LOCK]);
+        fs::remove_dir_all(&link).unwrap();
+        symlink(&one, &link).unwrap();
+        fs::write(root.join("done"), "").unwrap();
+        live.until(&["done"]);
+        fs::write(one.join(".package-lock.json"), "5").unwrap();
+        assert_eq!(live.until(&[LOCK]), [Path::new(LOCK)]);
+    }
 }
 
 #[test]

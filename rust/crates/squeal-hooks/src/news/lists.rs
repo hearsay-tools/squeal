@@ -1,5 +1,5 @@
 //! Counts and collapsed names. Keep file and setup failures distinct from tests.
-use super::{CheckId, Entry, Kind, Outcome, path};
+use super::{CheckId, Entry, Kind, Outcome, Unread, path};
 use squeal_json::JsString;
 use squeal_text::{
     check::format_check,
@@ -116,7 +116,7 @@ impl<'a> Block<'a> {
 
 pub(super) fn resolved<'a>(
     entries: &[Entry<'a>],
-    still: &[&CheckId],
+    (still, unread): (&[&CheckId], Unread),
     revision: i64,
     retired: bool,
     pointed: &mut bool,
@@ -150,9 +150,16 @@ pub(super) fn resolved<'a>(
     let checks: Vec<_> = rows.iter().map(|e| e.check).collect();
     let mut lines = names(&checks, false);
     let mut failing = names(still, true);
-    if failing.len() < lines.len() {
-        let count = if still.is_empty() {
-            "0".into()
+    // As long as their names would be, so that many of them never take the
+    // place of the tests that recovered (032-668).
+    let long = failing.len() + unread.files.min(unread.checks).min(11);
+    if long < lines.len() {
+        if unread.checks > 0 {
+            let n = plural(unread.checks as f64, "check");
+            failing.push(js![n, " in test files not read for this message"]);
+        }
+        let count = if still.is_empty() || unread.checks > 0 {
+            (still.len() + unread.checks).to_string()
         } else {
             format!("{} ({})", still.len(), parts(still, true))
         };

@@ -77,6 +77,9 @@ struct Input {
     key: String,
     requested: bool,
     strict: bool,
+    // It rested when it was selected (032-585), so it has no result and gets no
+    // run from here. Later runs and keys of it change nothing.
+    unknown: bool,
     // Only the journal's own accepted run can satisfy --force.
     run: Option<String>,
 }
@@ -95,9 +98,11 @@ fn stale(row: &FileDetailView<'_>) -> bool {
 
 impl Active {
     fn receipt(&self) -> Response {
+        let unknown = self.selected.iter().filter(|(_, input)| input.unknown);
         Response::Checkpoint(squeal_json::object! {
             "id"=>&self.id, "revision"=>self.revision, "total"=>self.selected.len() as i64,
-            "queued"=>self.queue.len() as i64
+            "queued"=>self.queue.len() as i64,
+            "unknown"=>unknown.map(|(file, _)| file.json()).collect::<Vec<_>>()
         })
     }
 
@@ -134,7 +139,7 @@ impl Active {
             || c.quiet
             || c.settling
             || e.tentative_inventory()
-            || view.omitted() != Some(0)
+            || view.omitted().is_none()
         {
             return Check::Unpublished;
         }
@@ -142,7 +147,7 @@ impl Active {
         if !Arc::ptr_eq(&policy, &self.policy) && policy.policy != self.policy.policy {
             return Check::End("abandoned");
         }
-        let (mut seen, mut owed, mut unproved) = (0, self.unsent, false);
+        let (mut seen, mut owed, mut unproved, mut unknown) = (0, self.unsent, false, false);
         for row in view.file_details() {
             if stale(&row) {
                 return Check::Unpublished;
@@ -154,11 +159,15 @@ impl Active {
             let Some(input) = self
                 .selected
                 .get(&TestFileRef::new(f.project, f.path))
-                .filter(|input| input.key == f.key)
+                .filter(|input| input.unknown || input.key == f.key)
             else {
                 return Check::End("abandoned");
             };
             seen += 1;
+            if input.unknown || (f.rests && !input.strict) {
+                unknown = true;
+                continue;
+            }
             if matches!(f.phase, Some(Phase::Queued | Phase::Running(_))) {
                 owed = true;
             } else {
@@ -174,8 +183,9 @@ impl Active {
         self.withdrawals = view.withdrawals() as i64;
         if owed {
             Check::Held
-        } else if c.failed_runners > 0 {
+        } else if c.failed_runners > 0 || unknown {
             // 003-52: the healthy files are done. A failed runner's are in no selection.
+            // 032-585: nor is a suite complete with a file that rests.
             Check::End("abandoned")
         } else {
             Check::End("completed")
@@ -229,7 +239,7 @@ impl Tracker {
         {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        if !c.ready || e.tentative_inventory() || view.omitted() != Some(0) {
+        if !c.ready || e.tentative_inventory() || view.omitted().is_none() {
             return Err(io::ErrorKind::WouldBlock.into());
         }
         let mut covering = None;
@@ -273,7 +283,8 @@ impl Tracker {
             }
             let f = row.file;
             let file = TestFileRef::new(f.project, f.path);
-            let requested = force || !current(&f);
+            let unknown = f.rests && !force;
+            let requested = force || !(unknown || current(&f));
             if let Some(full) = covering {
                 // A forced child needs a still-outstanding *forced* dispatch,
                 // never a cached pass or a run already credited to its parent.
@@ -298,6 +309,7 @@ impl Tracker {
                     key: f.key.to_owned(),
                     requested,
                     strict: force,
+                    unknown,
                     run: None,
                 },
             );

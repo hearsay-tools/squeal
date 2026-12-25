@@ -39,7 +39,7 @@ impl<'a> Decision<'a> {
             counts[f.state.index()] += 1;
         }
         let unlisted = yes(&a.status["runnerPartPending"])
-            || !yes(&a.status["testFilesListed"])
+            || !sel.listed(&a.status)
             || yes(&a.status["awaitingInstall"]);
         let failures: Vec<_> = list(&a.status["knownFailures"])
             .iter()
@@ -60,8 +60,11 @@ impl<'a> Decision<'a> {
                 .any(|f| n(&f["count"]["failed"]) > 0)
         });
         // A failed runner may own a path that no listed file holds (003-52).
-        let unmatched = if sel.failed {
+        let open = !sel.unmatched.is_empty() || !sel.not_run.is_empty();
+        let unmatched = if sel.failed && (!sel.unexplained().is_empty() || !open) {
             "runner-failed"
+        } else if !sel.not_run.is_empty() {
+            "not-run"
         } else {
             "unmatched"
         };
@@ -76,7 +79,7 @@ impl<'a> Decision<'a> {
             _ if failures.is_empty() && sel.files.iter().any(|f| f.verdict == Some("fail")) => {
                 Verdict::None("unsynced")
             }
-            _ if failures.is_empty() && !sel.unmatched.is_empty() => Verdict::None(unmatched),
+            _ if failures.is_empty() && open => Verdict::None(unmatched),
             _ if focused.is_some() || !failures.is_empty() => Verdict::Fail,
             _ => Verdict::Pass,
         };

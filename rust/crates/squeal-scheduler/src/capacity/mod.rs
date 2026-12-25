@@ -256,6 +256,18 @@ impl Capacity {
     pub fn usage(&self) -> Usage {
         self.state.lock().unwrap().usage()
     }
+
+    /// Wakes the agent if there is something for it, after a change. Every
+    /// step of every owner comes here, and most of them change nothing
+    /// (032-591).
+    fn rouse(&self) {
+        let state = self.state.lock().unwrap();
+        let work = state.bridge.as_ref().is_some_and(|b| b.work());
+        drop(state);
+        if work {
+            self.signal.notify_all();
+        }
+    }
 }
 
 /// Retain through engine shutdown. Drop retires only this incarnation.
@@ -273,7 +285,7 @@ impl Drop for Admission {
             b.retire(self.owner);
         }
         drop(state);
-        self.pool.signal.notify_all();
+        self.pool.rouse();
     }
 }
 
@@ -306,6 +318,6 @@ impl Admission {
             b.quiet(self.owner, files);
         }
         drop(state);
-        self.pool.signal.notify_all();
+        self.pool.rouse();
     }
 }

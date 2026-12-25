@@ -7,6 +7,7 @@
 //! never enqueues, asks a run or opens a group's moment.
 use super::*;
 use selection::File;
+use squeal_daemon::socket::Explicit;
 use squeal_store::{
     StoreError, StoreKind,
     repos::{PendingPhase, TestFileRef},
@@ -29,6 +30,24 @@ pub(super) struct Readers {
 impl Readers {
     pub fn is_empty(&self) -> bool {
         self.promote.is_empty() && !self.release
+    }
+
+    /// One queue-only request, at the revision and keys the wait read.
+    pub fn move_up(&self, live: &Live, end: Instant) -> std::io::Result<()> {
+        let action = Explicit::MoveUp {
+            revision: self.revision,
+            files: self.promote.clone(),
+            release: self.release,
+        };
+        live.explicit(action, end)
+    }
+
+    /// Whether moving these up already did all that `later` asks. Past the
+    /// cap, one share of the direct importers is enough for a revision.
+    pub fn covers(&self, later: &Readers) -> bool {
+        self.revision == later.revision
+            && self.release == later.release
+            && (self.release || later.promote.iter().all(|f| self.promote.contains(f)))
     }
 }
 
@@ -241,6 +260,26 @@ mod tests {
             .map(|r| r.test_file.path.as_str())
             .collect::<Vec<_>>();
         assert_eq!(paths, ["t0.test.mjs", "t1.test.mjs"]);
+    }
+
+    // A second request is saved only when the first did all of it: the same
+    // revision, and every file at the key it was moved up with.
+    #[test]
+    fn an_earlier_move_covers_only_the_same_revision_files_and_keys() {
+        let of = |revision, rows: &[usize], release| Readers {
+            promote: keyed(rows.iter().map(|&i| row(i)).collect::<Vec<_>>().iter()),
+            release,
+            revision,
+        };
+        let first = of(3, &[0, 1], false);
+        assert!(first.covers(&of(3, &[1], false)));
+        assert!(!first.covers(&of(4, &[1], false)));
+        assert!(!first.covers(&of(3, &[1, 2], false)));
+        assert!(!first.covers(&of(3, &[1], true)));
+        let mut rekeyed = of(3, &[1], false);
+        rekeyed.promote[0].1 = "other".to_owned();
+        assert!(!first.covers(&rekeyed));
+        assert!(of(3, &[0], true).covers(&of(3, &[2], true)));
     }
 
     #[test]

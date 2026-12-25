@@ -28,7 +28,7 @@ fn install(env: &WorktreeEnv) -> io::Result<Install> {
 }
 struct Listed {
     scan: Scan,
-    omitted: usize,
+    omitted: Option<usize>,
     install: Install,
 }
 #[derive(Default)]
@@ -159,6 +159,7 @@ impl WorktreeEngine {
             let job = list::Job {
                 env: self.config.effective.clone(),
                 cli: self.reg.cli.clone(),
+                nice: squeal_hosts::process::runner_nice(&self.config.loaded),
                 specs: self.config.hosts.clone(),
                 policy: self.config.policy.clone(),
                 machine: d.machine.take(),
@@ -188,7 +189,7 @@ impl WorktreeEngine {
                 return Ok(());
             }
             d.install = Some(answer.install);
-            d.omitted = Some(answer.omitted);
+            d.omitted = answer.omitted;
             self.scan = answer.scan;
             d.provisional = true;
             self.watch.request_reconcile();

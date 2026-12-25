@@ -37,6 +37,7 @@ impl WorktreeEngine {
             Ok(next) => next,
             Err(e) => {
                 let message = e.to_string();
+                self.note_unreadable(&e);
                 self.count_listing_failure();
                 self.loss(message.clone());
                 self.problem = Some(message);
@@ -52,6 +53,7 @@ impl WorktreeEngine {
                 if let Err(e) = self.retire_hosts() {
                     self.loss(format!("retirement: {e}"));
                 }
+                self.failures = self.failures.saturating_add(1);
                 self.retry_discovery()
             }
         };
@@ -62,13 +64,34 @@ impl WorktreeEngine {
             .min(self.gap_wake()))
     }
     fn retry_discovery(&mut self) -> u64 {
+        self.close_first();
         self.keying.invalidate();
         self.stands = None;
         self.scan = Scan::default();
         self.state = State::Dirty;
         self.watch.request_reconcile();
-        self.retry_at = self.now.saturating_add(1000);
+        self.retry_from = self.now.saturating_add(1_000);
+        // A start costs seconds of CPU. The third failure is no accident.
+        let longer = self.failures.saturating_sub(2).min(5);
+        self.retry_at = self.now.saturating_add((1_000 << longer).min(30_000));
         self.retry_at
+    }
+    /// An edit can repair what failed, so it ends a long pause.
+    fn wait_for_edit(&mut self) -> u64 {
+        if let Some(mut next) = self.watch.drain(self.now) {
+            if let Some(old) = self.deferred.take() {
+                next.reconcile |= old.reconcile;
+                next.lost = next.lost.or(old.lost);
+                next.paths.extend(old.paths);
+                next.paths.sort();
+                next.paths.dedup();
+            }
+            self.deferred = Some(next);
+        }
+        if self.deferred.as_ref().is_some_and(|b| !b.paths.is_empty()) {
+            self.retry_at = self.retry_at.min(self.retry_from);
+        }
+        self.retry_at.min(self.watch.next_wake()).max(self.now)
     }
     pub(super) fn loss(&mut self, message: String) {
         self.last_loss = Some(message);
@@ -97,7 +120,7 @@ impl WorktreeEngine {
         }
         self.reap_finished()?;
         if now < self.retry_at {
-            return Ok(self.retry_at);
+            return Ok(self.wait_for_edit());
         }
         let more = self.drain(event)?;
         // A listing for a run that ended before goes on. Another one that ends
@@ -313,6 +336,9 @@ impl WorktreeEngine {
                                 }
                             }
                             self.remote.listing = None;
+                            if !self.scanned_first() {
+                                return Ok(now);
+                            }
                             self.invalidations.clear();
                             self.state = State::Fence;
                         }
@@ -353,7 +379,12 @@ impl WorktreeEngine {
                 self.complete(at)?;
             }
             State::Ready | State::Quiet => {
-                return self.schedule(wake, grant, at, sample);
+                let wake = self.schedule(wake, grant, at, sample)?;
+                if self.inventory.partial && self.flights.is_empty() {
+                    self.close_first();
+                    return Ok(now);
+                }
+                return Ok(wake);
             }
         }
         Ok(now)
@@ -400,6 +431,8 @@ impl WorktreeEngine {
             }
             self.reschedule
                 .extend(self.scheduler.queued().map(|w| w.id));
+            self.reschedule
+                .extend(self.scheduler.resting().map(|w| w.id));
             for f in self.flights.iter() {
                 self.reschedule.extend(&f.tier.files);
             }
@@ -423,6 +456,7 @@ impl WorktreeEngine {
             if self.flights.iter().any(|f| f.active() && f.owned.is_none()) {
                 return Ok(());
             }
+            self.close_first();
             self.retire_hosts()?;
             self.invalidations.clear();
             self.restart = false;
@@ -436,6 +470,7 @@ impl WorktreeEngine {
             self.note_began();
         }
         self.begin_scan();
+        self.begin_first();
         self.state = State::Discover;
         Ok(())
     }

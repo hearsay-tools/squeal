@@ -6,12 +6,17 @@ pub(super) struct File {
     pub initial: bool,
     pub result: &'static str,
     pub failures: usize,
+    /// It rested when it was selected for a checkpoint (032-585). That is its
+    /// answer: no run of this request, and later ones change nothing.
+    pub rests: bool,
     key: String,
     prior: Value,
 }
 pub(super) struct Receipt {
     pub id: String,
     pub queued: usize,
+    /// Those that rested as the daemon chose which to queue.
+    pub unknown: HashSet<TestFileRef>,
 }
 pub(super) struct Selection {
     /// The request's revision, and the later one its verdict was read at.
@@ -52,6 +57,8 @@ fn current(row: &Value) -> bool {
             .iter()
             .any(|&s| k[s].as_i64().is_some_and(|n| n > 0))
 }
+/// The most files without a result that a verdict names.
+const NAMED: usize = 10;
 impl Selection {
     pub fn new(plan: &Plan, live: &Live, first: &Value) -> io::Result<Self> {
         let revision = revision(first)?;
@@ -97,6 +104,7 @@ impl Selection {
                 selection.files.push(File {
                     file,
                     initial: current(row),
+                    rests: false,
                     key: row["key"]
                         .as_str()
                         .ok_or(io::ErrorKind::InvalidData)?
@@ -108,6 +116,14 @@ impl Selection {
             }
         }
         Ok(selection)
+    }
+    /// The daemon chose what to queue later than the read that made this
+    /// selection, and a rest can begin or end between the two.
+    pub fn admitted(&mut self, receipt: Receipt) {
+        for f in &mut self.files {
+            f.rests = receipt.unknown.contains(&f.file);
+        }
+        self.checkpoint = Some(receipt);
     }
     pub fn queued(&self, plan: &Plan) -> usize {
         if let Some(receipt) = &self.checkpoint {
@@ -130,10 +146,10 @@ impl Selection {
             );
         }
         Ok(later.covered == self.covered
-            && self
-                .files
-                .iter()
-                .all(|f| keys.get(&f.file).is_some_and(|k| **k == f.key.as_str()))
+            && self.files.iter().all(|f| {
+                keys.get(&f.file)
+                    .is_some_and(|k| f.rests || **k == f.key.as_str())
+            })
             && Value::Object(load_policy(&plan.root).policy) == plan.settings)
     }
     fn update(&mut self, reply: &Value, force: bool) -> io::Result<()> {
@@ -149,7 +165,7 @@ impl Selection {
             let Some(row) = map.get(&f.file) else {
                 continue;
             };
-            if row["key"] != f.key.as_str() {
+            if f.rests || row["key"] != f.key.as_str() {
                 continue;
             }
             if current(row) && (!force || f.prior != row["known"]["runId"]) {
@@ -179,9 +195,9 @@ impl Selection {
         }
         let mut confirm = false;
         if let Some(receipt) = &self.checkpoint {
-            if let Err(e) =
-                live.wait_checkpoint(&receipt.id, self.revision, plan.args.mode == Mode::Fast)
-            {
+            let fast = plan.args.mode == Mode::Fast;
+            let rests = self.files.iter().any(|f| f.rests);
+            if let Err(e) = live.wait_checkpoint(&receipt.id, self.revision, fast, rests) {
                 return (e.to_string(), 3);
             }
             confirm = true;
@@ -233,7 +249,7 @@ impl Selection {
             {
                 if confirm {
                     self.failed = failed_runner::why(&plan.root, &reply["observation"]);
-                    return self.verdict(plan);
+                    return self.verdict(plan, live);
                 }
                 confirm = true;
                 continue;
@@ -272,18 +288,26 @@ impl Selection {
             3,
         )
     }
-    fn verdict(&self, plan: &Plan) -> (String, u8) {
+    fn verdict(&self, plan: &Plan, live: &Live) -> (String, u8) {
         let n = self.files.len();
         let rev = self.read;
-        let unknown = self.files.iter().filter(|f| f.result == "unknown").count();
-        if unknown > 0 {
-            return (
-                format!(
-                    "{} without a current result at revision {rev} ({unknown} unknown)",
-                    plural(unknown, "test file")
-                ),
-                3,
+        let unknown = self.files.iter().filter(|f| f.result == "unknown");
+        let count = unknown.clone().count();
+        if count > 0 {
+            let mut line = format!(
+                "{} without a current result at revision {rev} ({count} unknown):",
+                plural(count, "test file")
             );
+            for f in unknown.take(NAMED) {
+                line += &format!("\n  {}", f.file.path);
+                if let Some(why) = live.reason(&f.file) {
+                    line += &format!(": {why}");
+                }
+            }
+            if count > NAMED {
+                line += &format!("\n  and {} more", count - NAMED);
+            }
+            return (line, 3);
         }
         let failures: usize = self.files.iter().map(|f| f.failures).sum();
         if failures == 0 && !self.unmatched.is_empty() {
@@ -341,5 +365,43 @@ impl Selection {
                 "select"
             }
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 032-585. The inventory said that `a` rests and `b` does not. Both changed
+    /// before the daemon chose what to queue.
+    #[test]
+    fn a_rest_that_ends_or_begins_before_the_admission_counts_each_file_once() {
+        let file = |path: &str, rests| File {
+            file: TestFileRef::new("app", path),
+            initial: false,
+            result: "not-finished",
+            failures: 0,
+            rests,
+            key: "k".into(),
+            prior: Value::Null,
+        };
+        let mut s = Selection {
+            revision: 1,
+            read: 1,
+            checkpoint: None,
+            files: vec![file("a", true), file("b", false)],
+            unmatched: vec![],
+            others: vec![],
+            omitted: 0,
+            failed: None,
+            covered: HashSet::new(),
+        };
+        s.admitted(Receipt {
+            id: "id".into(),
+            queued: 1,
+            unknown: [TestFileRef::new("app", "b")].into(),
+        });
+        let rests: Vec<_> = s.files.iter().map(|f| f.rests).collect();
+        assert_eq!(rests, [false, true]);
     }
 }

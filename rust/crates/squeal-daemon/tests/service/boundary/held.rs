@@ -310,9 +310,8 @@ test('works',()=>new Promise(r=>setTimeout(r,2500)));";
     }
 }
 
-/// A vote behind another write: the session is not muted, the news is owed.
-#[test]
-fn a_vote_behind_a_write_of_3_s_is_withdrawn_and_its_news_told_again() {
+/// A vote behind another write that goes on after the end of its hook.
+fn vote_behind(hold: Duration) -> (Fixture, String, bool) {
     let f = Fixture::new();
     let id = f.register();
     session_start(&f, end() - Instant::now()).unwrap();
@@ -329,14 +328,13 @@ fn a_vote_behind_a_write_of_3_s_is_withdrawn_and_its_news_told_again() {
     else {
         panic!("expected the start message")
     };
-    let hold = Duration::from_secs(3);
     let (entered, begun) = mpsc::channel();
     let other = Job::new("other", Priority::Edit, move |_| {
         entered.send(()).unwrap();
         thread::sleep(hold);
         Ok(())
     });
-    drop(f.service.writers[0].submit(other).unwrap());
+    let other = f.service.writers[0].submit(other).unwrap();
     begun.recv().unwrap();
     let vote = Request::Hook {
         registration: id.clone(),
@@ -350,9 +348,24 @@ fn a_vote_behind_a_write_of_3_s_is_withdrawn_and_its_news_told_again() {
         },
     };
     let by = Instant::now() + Duration::from_millis(1800);
-    assert!(f.service.dispatch(vote, by).is_err());
+    let counts = f.service.dispatch(vote, by).is_ok();
     assert!(!f.service.registry.lock().unwrap().failed);
-    thread::sleep(hold);
+    drop(other.wait_until(end()));
+    (f, id, counts)
+}
+
+#[test]
+fn a_vote_behind_a_write_of_2_s_counts() {
+    let (f, _, counts) = vote_behind(Duration::from_secs(2));
+    assert!(counts);
+    assert_eq!(owed(&f, "main"), None);
+}
+
+/// Longer than a vote waits: the session is not muted, the news is owed.
+#[test]
+fn a_vote_behind_a_write_of_4_s_is_withdrawn_and_its_news_told_again() {
+    let (f, id, counts) = vote_behind(Duration::from_secs(4));
+    assert!(!counts);
     assert_eq!(owed(&f, "main"), Some(false));
     told_once(&f, &id);
 }

@@ -5,22 +5,14 @@
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, onTestFinished } from "vitest";
+import { madeHome } from "../helpers/made-home.js";
 
-export const version = "0.2.0-beta.46";
+export const version = "0.2.0-beta.104";
 export const script = resolve("install.sh");
 export const host = resolve("plugins/claude-code/dist/cli/squeal.mjs");
 const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
@@ -29,7 +21,7 @@ export const id = (path: string) => createHash("sha256").update(path).digest("he
 
 // An isolated HOME with a packed release to install.
 export function base() {
-  const home = realpathSync(mkdtempSync("/tmp/sq-427-"));
+  const { home, runtime, close } = madeHome("sq-427-");
   const tools = join(home, "tools");
   const env = {
     HOME: home,
@@ -37,7 +29,7 @@ export function base() {
     XDG_STATE_HOME: join(home, "state"),
     XDG_CONFIG_HOME: join(home, "config"),
     XDG_CACHE_HOME: join(home, "cache"),
-    XDG_RUNTIME_DIR: join(home, "run"),
+    XDG_RUNTIME_DIR: runtime,
     TMPDIR: join(home, "tmp"),
     SQUEAL_BIN_DIR: join(home, "bin"),
     SQUEAL_NATIVE_HOME: join(home, "native"),
@@ -79,12 +71,16 @@ export function base() {
       encoding: "utf8",
       stdio: "pipe",
     });
-  // Stop what a test started before its HOME goes.
+  // Stop what a test started before its HOME goes. Its processes run on when
+  // no `stop` reached them, so one that is left ends here and fails the test.
   const cleanups: (() => void)[] = [];
-  onTestFinished(() => {
-    for (const cleanup of cleanups) cleanup();
-    rmSync(home, { recursive: true, force: true });
-  });
+  onTestFinished(async () => {
+    for (const cleanup of cleanups)
+      try {
+        cleanup();
+      } catch {}
+    expect(await close(), "processes that outlived their test").toEqual([]);
+  }, 60000);
   return { home, env, tools, assets, launcher, run, cleanups };
 }
 

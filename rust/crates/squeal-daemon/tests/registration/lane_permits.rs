@@ -116,6 +116,7 @@ impl Fixture {
             shared: shared.clone(),
             active: Default::default(),
             broken: Default::default(),
+            bell: crate::bell::Bell::new().unwrap().0,
         };
         let (go, rx) = channel();
         let (tx, out) = channel();

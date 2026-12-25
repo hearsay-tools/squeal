@@ -113,7 +113,8 @@ impl Scheduler {
         let Some(entry) = self.files.get_mut(&id) else {
             return false;
         };
-        if entry.phase != Phase::Queued || entry.work.key != key {
+        let waits = entry.phase == Phase::Queued || entry.rest.is_some();
+        if !waits || entry.work.key != key {
             return false;
         }
         entry.ask();
@@ -125,12 +126,13 @@ impl Scheduler {
     pub fn ask_commit(&mut self, id: FileId, key: &str) {
         if let Some(entry) = self.files.get_mut(&id)
             && entry.work.key == key
-            && matches!(entry.phase, Phase::Queued | Phase::Running(_))
+            && (entry.rest.is_some() || matches!(entry.phase, Phase::Queued | Phase::Running(_)))
             && entry
                 .work
                 .group
                 .is_some_and(|g| self.groups[&g].policy.moment == Moment::Commit)
         {
+            entry.end_rest();
             entry.commit_asked = true;
         }
     }

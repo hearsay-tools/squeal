@@ -13,8 +13,12 @@ for Cancel and Verdict, never a second Prepare to continue a wait.
   handoff and nudge. As in TS `delivery.endTurn`, a proven absent consumer
   needs no checkout. OpenCode continued ends save pending files only. Other
   ends include undelivered files. Capture keys, refinement and revision from
-  122 Facts, recheck, and move its guard to 103 End. A revision miss or
-  failed observation is a refusal, not a successful checkout.
+  122 Facts, recheck, and move its guard to 103 End. Evidence that
+  moved during the read or at the write costs a new read, as in the fast Stop
+  (032-562, `../reread.rs`: five at most, inside the hook's deadline). Nothing
+  is written or offered before the End, so no read repeats an effect. The last
+  miss, and any other failure, is a refusal: Pi and OpenCode send the end
+  again (`rust/shims/*/NOTES.md`), Claude's waiter records it (032-510).
 - The first step parks and checks out **locally** through 127 before reading.
   This takes the one Idle slot even for a ready wake. The local ID is never
   sent. Otherwise a duplicate Prepare could leapfrog a parked poll. No

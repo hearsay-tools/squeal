@@ -69,6 +69,23 @@ pub(super) fn no_daemon(status: &Value) -> String {
     }
 }
 
+/// What a pathless wait leaves at its deadline.
+fn left(status: &Value, rev: i64) -> String {
+    let files = n(&status["testFileCounts"]["pending"]);
+    let pending = match n(&status["counts"]["pending"]) {
+        // New test files have no checks yet.
+        0 if files > 0 => plural(files as f64, "test file"),
+        checks => plural(checks as f64, "check"),
+    };
+    let known = format!("{pending} pending at revision {rev}");
+    let untold = "the daemon did not tell its whole queue";
+    match (yes(&status[QUEUE_UNKNOWN]), files) {
+        (false, _) => known,
+        (true, 0) => format!("{untold} at revision {rev}, so a run may still be queued"),
+        (true, _) => format!("{known}; {untold}, so more may be queued"),
+    }
+}
+
 pub(super) fn print(
     a: Answer,
     opts: &Options,
@@ -93,7 +110,14 @@ pub(super) fn print(
     let after = format!("after {:.1} s", ms as f64 / 1000.);
     let (code, lines) = if opts.paths.is_empty() {
         let line = match a.outcome {
-            "quiet" => format!("Returned on quiet: nothing pending at revision {rev} {after}"),
+            "quiet" => match n(&status["testFilesByPhase"]["onRequest"]) {
+                0 => format!("Returned on quiet: nothing pending at revision {rev} {after}"),
+                waits => format!(
+                    "Returned on quiet: nothing more runs by itself at revision {rev} {after}; {} {} for a request",
+                    plural(waits as f64, "test file"),
+                    if waits == 1 { "waits" } else { "wait" }
+                ),
+            },
             "news" => format!(
                 "Returned on news: {} since the wait started, at revision {rev} {after}",
                 plural(a.transitions as f64, "transition")
@@ -104,10 +128,7 @@ pub(super) fn print(
             ),
             "runner-failed" => format!("Returned {after}: no runner here can list test files"),
             "on-hold" => format!("Returned on hold at revision {rev} {after}"),
-            _ => format!(
-                "Returned on timeout {after}: {} pending at revision {rev}",
-                plural(n(&status["counts"]["pending"]) as f64, "check")
-            ),
+            _ => format!("Returned on timeout {after}: {}", left(status, rev)),
         };
         insert(
             &mut json,

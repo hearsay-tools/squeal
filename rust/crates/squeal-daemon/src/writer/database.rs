@@ -1,6 +1,6 @@
 //! The only path to a SQLite handle. Live V1 writers complete lazy D5 objects.
 use crate::scratch::Scratch;
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, ffi};
+use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior, ffi};
 use sha2::{Digest, Sha256};
 use squeal_store::StoreKind;
 use std::{
@@ -150,6 +150,15 @@ fn complete_lazy(tx: &Transaction<'_>, kind: StoreKind) -> rusqlite::Result<()> 
         }
     }
     Ok(())
+}
+
+/// Another connection holds the lock that this one needs.
+pub(super) fn busy(e: &io::Error) -> bool {
+    let sqlite = e.get_ref().and_then(|e| e.downcast_ref());
+    matches!(
+        sqlite.and_then(rusqlite::Error::sqlite_error_code),
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+    )
 }
 
 impl Database {

@@ -7,7 +7,7 @@ import type { AbsolutePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { ObservedInputs } from "../../core/types/runner.js";
 import { observedInputs } from "../observe/inputs.js";
-import { takeRecorded } from "../observe/read.js";
+import { recordedFile, takeRecorded } from "../observe/read.js";
 import {
   observeEnv,
   observeRecorder,
@@ -124,10 +124,21 @@ export class VitestObserver {
     }
   }
 
-  /** What the run's completed files were observed to read; `undefined` when not observing. */
-  take(completed: readonly TestFileRef[]): ObservedInputs[] | undefined {
+  /**
+   * What the run's completed files were observed to read; `undefined` when not
+   * observing. `looked`: what else each of them found missing (row 032-609).
+   */
+  take(
+    completed: readonly TestFileRef[],
+    looked: ReadonlyMap<AbsolutePath, ReadonlySet<AbsolutePath>> = new Map(),
+  ): ObservedInputs[] | undefined {
     if (this.#out === null) return undefined;
-    return observedInputs(takeRecorded(this.#out), completed, this.paths);
+    const recorded = takeRecorded(this.#out);
+    for (const [file, paths] of looked) {
+      const entry = recordedFile(recorded, file);
+      for (const path of paths) entry.paths.add(path);
+    }
+    return observedInputs(recorded, completed, this.paths);
   }
 
   /** Drops the current instance's directory. */

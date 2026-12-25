@@ -119,7 +119,7 @@ pub(super) fn native_holds(repo: &Repo) -> Result<bool> {
         return Ok(false);
     };
     let end = Instant::now() + SOCKET;
-    let Ok(owner) = socket::ping(&s, end) else {
+    let Ok(owner) = socket::ping_any(&s, end) else {
         return Ok(false);
     };
     if owner.lifecycle != Lifecycle::Ready {

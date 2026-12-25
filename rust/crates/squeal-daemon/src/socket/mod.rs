@@ -16,7 +16,7 @@ mod transport;
 
 pub use crate::primitives::lower_hex;
 use crate::{VERSION, launch::ServerGuard, scratch::Scratch};
-pub use client::{Intended, call, intend, ping};
+pub use client::{Intended, OtherVersion, call, intend, ping, ping_any};
 pub use intake::{Intent, LIFETIME as INTENT_LIFETIME, MAX_BYTES as MAX_INTENT_BYTES, MAX_INTENTS};
 use squeal_hooks::LifecycleReply;
 use squeal_json::{Value, array};
@@ -33,6 +33,7 @@ use std::sync::{
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+pub(crate) use transport::MAX_REPLY;
 
 /// Maximum budget for a probe or call, including connect and transfer.
 pub const MAX_WAIT: Duration = Duration::from_secs(120);
@@ -94,6 +95,18 @@ pub struct Checkpoint {
     pub refresh: bool,
     pub selection: bool,
     pub analysis: bool,
+    /// Also the keys of its queued and running files, for a status report.
+    pub queue: bool,
+}
+
+impl Checkpoint {
+    /// The read behind one status report. It asks for no work.
+    pub fn report() -> Self {
+        Self {
+            queue: true,
+            ..Default::default()
+        }
+    }
 }
 
 /// Explicit CLI actions that a benchmark checkpoint cannot express.
@@ -194,7 +207,11 @@ pub enum Request {
         query: Checkpoint,
     },
     Stats,
+    /// Clone-wide, whoever is registered.
     Shutdown,
+    /// 032-592: ends an owner that is still Starting (tag 20). One that serves
+    /// refuses with `Conflict`, one that does not know the tag hangs up.
+    Abandon,
     /// 032 D16: SessionStart's validation-only intent, accepted only while
     /// Starting. The hook is the original Prepare, for the existing Preflight.
     Intend {
@@ -427,11 +444,12 @@ impl<'a> Server<'a> {
             return Ok(());
         };
         self.stopping();
+        let left = self.owner.leave();
         drop(self.stop.take());
         let result = thread
             .join()
             .unwrap_or_else(|_| Err(io::Error::other("clone desk failed")));
-        result.and(self.owner.remove())
+        result.and(left.unwrap_or_else(|| self.owner.remove()))
     }
 }
 impl Drop for Server<'_> {

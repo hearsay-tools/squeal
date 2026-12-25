@@ -1,5 +1,6 @@
+import { lstatSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { dirname, isAbsolute } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { init, parse } from "es-module-lexer";
 import type { TestProject } from "vitest/node";
 import { compare } from "../../core/fs/compare.js";
@@ -27,13 +28,15 @@ const UNNAMED = "module";
  * Vite left bare from its importer's directory; the environment a docblock
  * names from the project root (task 001-109). Entries outside the worktree
  * are left out: no install of this worktree holds them, so its keys could
- * not cover them either way.
+ * not cover them either way. Vite names a file by its real path, so one behind
+ * a `node_modules` that is a link is taken back to that link first (032-603).
  */
 export function closurePackages(graph: ImportClosure, paths: WorktreePaths): RunnerPackages {
   const imports: PackageImport[] = [];
   const builtins = new Set(graph.builtins);
+  const unlink = linkedModules([graph.root, ...graph.files], paths);
   for (const file of graph.files) {
-    const entry = installedEntry(file, paths);
+    const entry = installedEntry(unlink(file), paths);
     if (entry === "unnamed") builtins.add(UNNAMED);
     else if (entry !== null) imports.push(entry);
   }
@@ -48,6 +51,44 @@ export function closurePackages(graph: ImportClosure, paths: WorktreePaths): Run
   const root = directoryOf(graph.root, paths);
   if (root !== null) for (const name of graph.rooted) imports.push({ from: root, name });
   return { imports, builtins: [...builtins].sort(compare) };
+}
+
+/**
+ * Turns the real path of a file outside the worktree into its path through the
+ * `node_modules` link that led there: one beside or above `starts`. Other
+ * paths stay as they are. The links are read when the first such file asks.
+ */
+function linkedModules(
+  starts: Iterable<AbsolutePath>,
+  paths: WorktreePaths,
+): (file: AbsolutePath) => AbsolutePath {
+  let links: [real: string, link: string][] | undefined;
+  return (file) => {
+    if (!file.includes(`/${NODE_MODULES}`) || paths.toRelative(file) !== null) return file;
+    links ??= readLinks(starts, paths);
+    for (const [real, link] of links) {
+      if (file.startsWith(`${real}/`)) return link + file.slice(real.length);
+    }
+    return file;
+  };
+}
+
+function readLinks(starts: Iterable<AbsolutePath>, paths: WorktreePaths): [string, string][] {
+  const dirs = new Set<string>([paths.root]);
+  for (const start of starts) {
+    if (!paths.isProjectFile(start)) continue;
+    for (let dir: string = start; !dirs.has(dir); dir = dirname(dir)) dirs.add(dir);
+  }
+  const links: [string, string][] = [];
+  for (const dir of dirs) {
+    const link = join(dir, "node_modules");
+    try {
+      if (lstatSync(link).isSymbolicLink()) links.push([realpathSync(link), link]);
+    } catch {
+      // No packages here, or a link to nothing.
+    }
+  }
+  return links;
 }
 
 /**
@@ -106,8 +147,9 @@ export async function environmentPackages(
   if (root !== null) {
     for (const name of namedByConfig(project.config)) imports.push({ from: root, name });
   }
+  const unlink = linkedModules([project.config.root], paths);
   for (const file of configModules(project.config)) {
-    const entry = installedEntry(file, paths);
+    const entry = installedEntry(unlink(file), paths);
     if (entry === "unnamed") builtins.add(UNNAMED);
     else if (entry !== null) imports.push(entry);
   }

@@ -63,6 +63,15 @@ fn withdrawal_after_404(withdrawn: &[&Transition]) {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn the_owed_row_stays_queued_from_its_proven_key_until_it_runs() {
+    for touched in [true, false] {
+        owed_row(touched);
+    }
+}
+
+/// `touched`: a file was written again with its own bytes while no daemon
+/// ran, which takes every key until the next inventory. Otherwise nothing
+/// that is known has changed, and the key stays (032-672).
+fn owed_row(touched: bool) {
     let (repo, hold) = repo();
     let mut j = repo.start("alpha");
     let wt = j.engine().worktree().to_owned();
@@ -73,6 +82,10 @@ fn the_owed_row_stays_queued_from_its_proven_key_until_it_runs() {
     assert_eq!(pending.as_deref(), Some("queued"));
     let key = key.unwrap();
     fs::remove_file(&hold).unwrap();
+    if touched {
+        let file = repo.root.join("x.test.mjs");
+        fs::write(&file, fs::read(&file).unwrap()).unwrap();
+    }
     job(&repo, |tx| tx.execute_batch(AUDIT));
     let j = next(&repo, "beta", 0, true);
     j.retire().unwrap();
@@ -84,13 +97,12 @@ fn the_owed_row_stays_queued_from_its_proven_key_until_it_runs() {
     assert_eq!(log.iter().filter(|(op, ..)| op == "run").count(), 1);
     assert!(log.iter().all(|(op, ..)| op != "delete"), "{log:?}");
     let before = &log[..ran];
-    // An actual withdrawal happened before the first inventory proved the key.
     let withdrawn: Vec<_> = before.iter().filter(|(_, k, _)| k.is_none()).collect();
-    assert!(!withdrawn.is_empty(), "no withdrawal: {log:?}");
+    assert_eq!(!withdrawn.is_empty(), touched, "{log:?}");
     withdrawal_after_404(&withdrawn);
-    let last_withdrawal = before.iter().rposition(|(_, k, _)| k.is_none()).unwrap();
-    let proven = &before[last_withdrawal + 1..];
-    assert!(!proven.is_empty(), "{log:?}");
+    let last_withdrawal = before.iter().rposition(|(_, k, _)| k.is_none());
+    let proven = &before[last_withdrawal.map_or(0, |n| n + 1)..];
+    assert!(!touched || !proven.is_empty(), "{log:?}");
     // Only the live journal claims, so here the mark stays `queued` to the run.
     for (_, k, p) in proven {
         assert_eq!(k.as_deref(), Some(key.as_str()), "{log:?}");

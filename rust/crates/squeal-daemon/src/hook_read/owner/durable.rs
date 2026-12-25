@@ -74,6 +74,15 @@ pub(super) fn load(
     Ok((mark, closures))
 }
 
+#[cfg(all(test, feature = "daemon-allocator"))]
+pub(in crate::hook_read) fn closures(
+    tx: &Transaction<'_>,
+    wt: &str,
+    e: &Evidence,
+) -> Result<Closures> {
+    load(tx, wt, e, Walks::Decode).map(|(_, closures)| closures)
+}
+
 pub(super) fn mark(tx: &Transaction<'_>, wt: &str, e: &Evidence) -> Result<Mark> {
     scan(tx, wt, e, None)
 }

@@ -38,11 +38,12 @@ impl Shared {
             // A test's result must not depend on this computer's load.
             platform.cpu = CpuSource::Absent;
         }
-        let mut pause = PAUSE;
+        let pause = PAUSE;
         #[cfg(feature = "dev-harness")]
-        if let Some(ms) = broken::pause() {
-            (platform.cpu, pause) = (CpuSource::Broken, ms);
-        }
+        let pause = broken::pause().map_or(pause, |ms| {
+            platform.cpu = CpuSource::Broken;
+            ms
+        });
         let runtime = Arc::new(Runtime::start(Options {
             // The most `hostSlots` can be. The shared pool is the real limit.
             limit: cpus.try_into().map_err(io::Error::other)?,

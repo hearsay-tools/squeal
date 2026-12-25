@@ -71,6 +71,14 @@ impl WorktreeEngine {
             };
             files.insert(path);
         }
+        // The store has the same bytes, but at another time or inode. A runner
+        // can have read others in between, unless the file is older than it.
+        for &id in pass.revision().touched() {
+            let path = str::from_utf8(self.ledger.paths().require(id)?).unwrap_or_default();
+            if !files.contains(path) || !self.older(began, path)? {
+                return Ok(false);
+            }
+        }
         Ok(!self.unread(&files) && self.unmoved(began, &files)?)
     }
 
@@ -98,15 +106,27 @@ impl WorktreeEngine {
         for env in environments {
             let named = env.runner.files.iter().map(String::as_str);
             for path in named.filter(|p| files.contains(p)) {
-                // A renamed folder changes itself, not the files in it.
-                let up = Path::new(path).ancestors();
-                for part in up.take_while(|p| !p.as_os_str().is_empty()) {
-                    let m = fs::symlink_metadata(root.join(part))?;
-                    let ms = m.ctime().saturating_mul(1000) + m.ctime_nsec() / 1_000_000;
-                    if ms + MARGIN_MS >= began.at_ms {
-                        return Ok(false);
-                    }
+                if !self.older(began, path)? {
+                    return Ok(false);
                 }
+            }
+        }
+        Ok(true)
+    }
+
+    /// Nothing wrote or replaced this file since the runners began. A program
+    /// can set the time of the bytes, but not the other one. What a remote
+    /// runner was sent since is then this file too.
+    fn older(&self, began: &Began, path: &str) -> io::Result<bool> {
+        let root = self.reg.env.root();
+        // A renamed folder changes itself, not the files in it.
+        let up = Path::new(path).ancestors();
+        for part in up.take_while(|p| !p.as_os_str().is_empty()) {
+            let m = fs::symlink_metadata(root.join(part))?;
+            let ms = |s: i64, ns: i64| s.saturating_mul(1000) + ns / 1_000_000;
+            let last = ms(m.ctime(), m.ctime_nsec()).max(ms(m.mtime(), m.mtime_nsec()));
+            if last + MARGIN_MS >= began.at_ms {
+                return Ok(false);
             }
         }
         Ok(true)

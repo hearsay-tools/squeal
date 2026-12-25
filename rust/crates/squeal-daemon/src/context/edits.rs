@@ -16,7 +16,7 @@ pub(super) struct Notes {
     pub patches: Vec<Patch>,
 }
 
-fn created(tx: &Transaction<'_>, id: &str, rev: i64) -> Result<Option<f64>> {
+pub(super) fn created(tx: &Transaction<'_>, id: &str, rev: i64) -> Result<Option<f64>> {
     tx.query_row(
         "SELECT created_at FROM revisions WHERE worktree_id=? AND number=?",
         (id, rev),
@@ -65,17 +65,9 @@ impl Read<'_> {
         };
         let said = slot["said"].as_bool() == Some(true);
         let s = &Snapshot::borrowed(tx, StoreKind::Main);
-        let reg = repos::registration(s, pin.key().identity())
-            .map_err(store)?
-            .ok_or(Error::InvalidQuery)?;
-        let mut first = None;
-        paths::range(tx, id, since, |n, start, c| {
-            if !start && c["ignored"].as_bool() != Some(true) && !paths::away(&reg, n) {
-                first.get_or_insert(n);
-            }
-            Ok(())
-        })?;
-        let Some(first) = first else { return Ok(notes) };
+        let Some(first) = first(tx, pin, since)? else {
+            return Ok(notes);
+        };
         let timing = Measurement::read(tx, id)?;
         let rekeys = meta(s, "rekeyed.", id)?;
         // Never interpret absent attribution as a completed edit.
@@ -112,7 +104,8 @@ impl Read<'_> {
                 {
                     return Err(Error::InvalidQuery);
                 }
-                if open.is_some() && self.held(s, &lanes, k)? {
+                let asked = self.status.on_request.contains(name);
+                if open.is_some() && !h.no_tests_at_edit && self.ext.held(s, &lanes, k, asked)? {
                     continue;
                 }
                 let missing = self
@@ -196,10 +189,35 @@ impl Read<'_> {
         }
         Ok(notes)
     }
+}
 
-    fn held(&self, s: &Snapshot<'_>, lanes: &LaneReads<'_, '_>, key: &KeyRow) -> Result<bool> {
-        let policy = &self.ext.policy;
-        if self.status.header.no_tests_at_edit || !policy.checks() {
+/// The first own edit after `since`.
+pub(super) fn first(tx: &Transaction<'_>, pin: &Pin, since: i64) -> Result<Option<i64>> {
+    let c = pin.key().identity();
+    let reg = repos::registration(&Snapshot::borrowed(tx, StoreKind::Main), c)
+        .map_err(store)?
+        .ok_or(Error::InvalidQuery)?;
+    let mut first = None;
+    paths::range(tx, &c.worktree_id, since, |n, start, c| {
+        if !start && c["ignored"].as_bool() != Some(true) && !paths::away(&reg, n) {
+            first.get_or_insert(n);
+        }
+        Ok(())
+    })?;
+    Ok(first)
+}
+
+impl External {
+    /// A file that waits for a request or a Stop is not owed to an edit.
+    pub(super) fn held(
+        &self,
+        s: &Snapshot<'_>,
+        lanes: &LaneReads<'_, '_>,
+        key: &KeyRow,
+        on_request: bool,
+    ) -> Result<bool> {
+        let policy = &self.policy;
+        if !policy.checks() {
             return Ok(false);
         }
         let name = policy.group_of(&key.test_file);
@@ -210,16 +228,15 @@ impl Read<'_> {
         else {
             return Ok(false);
         };
-        let id = key.id();
         if group.held_until_asked() {
-            return Ok(key.pending.is_none() || self.status.on_request.contains(&id));
+            return Ok(key.pending.is_none() || on_request);
         }
         if group.at != "stop" || key.pending == Some(Phase::Running) {
             return Ok(false);
         }
         let requests = lanes.requests().map_err(store)?;
         Ok(!requests.requested.contains(name)
-            && requests.narrow.get(&id) != key.key.as_ref()
-            && !run_all(s, &self.ext.id)?)
+            && requests.narrow.get(&key.id()) != key.key.as_ref()
+            && !run_all(s, &self.id)?)
     }
 }

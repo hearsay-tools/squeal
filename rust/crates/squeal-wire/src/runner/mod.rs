@@ -17,6 +17,7 @@ use crate::{
 };
 use squeal_json::{Value, object};
 use squeal_store::repos::TestFileRef;
+use std::os::fd::BorrowedFd;
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
@@ -51,6 +52,10 @@ impl Session {
 
     pub fn lost(&self) -> Option<&ClientError> {
         self.client.lost()
+    }
+    /// Readable once `lost` answers.
+    pub fn ended(&self) -> BorrowedFd<'_> {
+        self.client.ended()
     }
 
     /// Latest values as of the last drained event, initially the start reply's.

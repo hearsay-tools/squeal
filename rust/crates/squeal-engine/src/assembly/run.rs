@@ -1,7 +1,7 @@
 //! The terminal report is evidence only after a new, full observation.
 use super::*;
 use crate::{
-    outcomes::{Completion, Decision, End},
+    outcomes::{Completion, Current, Decision, End, Next, Rest},
     revision::Disk,
 };
 use host::Run;
@@ -69,11 +69,27 @@ impl WorktreeEngine {
         } else {
             HashSet::new()
         };
-        let last = f.files.iter().zip(&f.tier.files);
-        let last = last.filter(|&(_, &id)| self.scheduler.last_try(f.tier.id, id));
-        let last = last.map(|(file, _)| file.clone()).collect();
-        self.outcomes.last_tries(f.sequence, last);
         let inv = &self.inventory;
+        let rests = f.files.iter().zip(&f.tier.files).filter_map(|(file, &id)| {
+            let rest = self.scheduler.rests_if_refused(f.tier.id, id)?;
+            let key = inv.index.as_ref().and_then(|i| i.get(&self.ledger, file));
+            let rest = Rest {
+                runs: rest.runs,
+                next: match rest.wait_ms {
+                    Some(ms) => Next::At(at.saturating_add(ms as i64)),
+                    None => {
+                        let group = &self.config.facts.groups()[inv.owner(id)];
+                        Next::Group {
+                            name: group.name.to_string(),
+                            commit: group.at == "commit",
+                        }
+                    }
+                },
+                listings: key.map(|key| key.listings.clone()).unwrap_or_default(),
+            };
+            Some((file.clone(), rest))
+        });
+        self.outcomes.rests(f.sequence, rests.collect());
         let batch = self.outcomes.finish_with_source(
             f.sequence,
             f.completion(),
@@ -89,13 +105,17 @@ impl WorktreeEngine {
                 {
                     return None;
                 }
+                // Another choice of tests is due at any key.
+                let settled = f.settled(f.machines.contains_key(file));
+                let chosen = settled.is(inv.selection(&file.project));
+                let of_key = |current: Current| if chosen { current } else { current.exact() };
+                let index = inv.index.as_ref()?;
                 if let Some(machine) = f.machines.get(file) {
-                    return inv
-                        .index
-                        .as_ref()?
-                        .remote_current(&self.ledger, file, machine);
+                    return index
+                        .remote_current(&self.ledger, file, machine)
+                        .map(of_key);
                 }
-                let mut current = inv.index.as_ref()?.current(&self.ledger, file)?;
+                let mut current = of_key(index.current(&self.ledger, file)?);
                 if let Some(name) = self.config.hosts[inv.part(id)].remote() {
                     current = current.on_remote(name);
                 }
@@ -172,6 +192,15 @@ impl WorktreeEngine {
             End::Cancelled => Finish::Cancelled,
             _ => Finish::Lost,
         };
+        // Settled at the key its run was stored under. The publication of that
+        // key may have queued it, or left the entry at the one before.
+        let grown = batch.files.iter().zip(&f.tier.files).filter(|(file, id)| {
+            let sent = self.scheduler.selected(f.tier.id, **id);
+            file.decision == Decision::Accepted && sent.is_some_and(|w| w.key != file.key)
+        });
+        let grown: Vec<_> = grown
+            .map(|(file, &id)| self.work(&self.inventory, id, &file.file))
+            .collect();
         let reports = batch
             .files
             .iter()
@@ -187,6 +216,9 @@ impl WorktreeEngine {
                 Some((id, report))
             });
         self.scheduler.finish(f.tier.id, end, reports);
+        for work in grown {
+            self.scheduler.cached(work);
+        }
         self.outcomes.ack(batch.seq)?;
         if let Some((lane, _)) = &self.parked_beside
             && !self.scheduler.has_batch(*lane)

@@ -1,6 +1,6 @@
 //! Clone protocol: every action is fenced by the greeting, and every
 //! worktree action by its registration. Only remove asks the clone to exit.
-use super::{Instant, POLL, Repo, Result, SOCKET, absent, stat};
+use super::{Duration, Instant, POLL, Repo, Result, SOCKET, absent, stat};
 use squeal_daemon::{
     launch::{self, LiveLaunch, Registration, Target},
     scratch::Scratch,
@@ -39,6 +39,12 @@ trait RetireOps {
         owner: &Pong,
         end: Instant,
     ) -> io::Result<std::result::Result<Value, Refusal>>;
+    /// Ends an owner that still starts, and never one that serves.
+    fn abandon(
+        &mut self,
+        owner: &Pong,
+        end: Instant,
+    ) -> io::Result<std::result::Result<Value, Refusal>>;
     fn held(&mut self) -> Result<bool>;
 }
 
@@ -49,7 +55,7 @@ struct LiveRetireOps<'a> {
 
 impl RetireOps for LiveRetireOps<'_> {
     fn ping(&mut self, end: Instant) -> io::Result<Pong> {
-        socket::ping(&self.scratch, end.min(Instant::now() + SOCKET))
+        socket::ping_any(&self.scratch, end.min(Instant::now() + SOCKET))
     }
     fn stats(
         &mut self,
@@ -76,6 +82,13 @@ impl RetireOps for LiveRetireOps<'_> {
         end: Instant,
     ) -> io::Result<std::result::Result<Value, Refusal>> {
         socket::call(&self.scratch, owner, &Request::Shutdown, end)
+    }
+    fn abandon(
+        &mut self,
+        owner: &Pong,
+        end: Instant,
+    ) -> io::Result<std::result::Result<Value, Refusal>> {
+        socket::call(&self.scratch, owner, &Request::Abandon, end)
     }
     fn held(&mut self) -> Result<bool> {
         held(self.repo)
@@ -321,7 +334,7 @@ fn transitioning(stats: &Value, id: &str) -> bool {
 
 /// The owner left, or is leaving, instead of answering a request.
 #[derive(Debug)]
-struct Left(String);
+pub(super) struct Left(String);
 impl std::fmt::Display for Left {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
@@ -447,7 +460,7 @@ pub(super) fn registered(repo: &Repo) -> Result<Option<String>> {
     }
 }
 fn registered_once(repo: &Repo, s: &Scratch, end: Instant) -> Result<Option<String>> {
-    let owner = socket::ping(s, end)?;
+    let owner = socket::ping_any(s, end)?;
     if owner.lifecycle != Lifecycle::Ready {
         return Ok(None);
     }
@@ -488,6 +501,11 @@ pub(super) fn held(repo: &Repo) -> Result<bool> {
         Err(e) => Err(e),
     }
 }
+
+/// A start takes about 0.1 s. One that takes this long waits for a store that
+/// another process holds, up to two minutes, and serves no worktree yet: the
+/// stop ends it as a whole (032-592).
+const STALLED: Duration = Duration::from_secs(1);
 
 /// Where `stop_with`'s loop ended without an answer: its wait ran out.
 #[derive(Debug)]
@@ -550,6 +568,9 @@ fn stats_of(ops: &mut impl RetireOps, owner: &Pong, end: Instant) -> Result<Valu
         .map_err(|why| format!("daemon refused request: {why:?}"))?)
 }
 
+const SUCCEEDED: &str =
+    "daemon refused request: Busy; a new registration for this checkout is starting";
+
 /// The stop protocol against one clone: `Ok(Ok(stopped))` is an answer,
 /// `Ok(Err(_))` means the wait ran out while the lifetime lock may be held.
 fn stop_with(
@@ -567,12 +588,17 @@ fn stop_with(
     // on (032-369). Until that resolves there, only that clone is the
     // target: another one, or none, is no answer.
     let mut watched: Option<String> = None;
+    let mut stalled = Instant::now() + STALLED;
+    // The registration that this daemon could not end yet: a session's start
+    // still writes, for a second or more on a large store (032-604). Ask
+    // again for this one, and never for one that came after it.
+    let mut refused: Option<String> = None;
     loop {
         let owner = match ops.ping(end) {
             Ok(owner) => Some(owner),
             Err(e)
                 if absent(&e)
-                    || (stopping.is_some()
+                    || ((stopping.is_some() || refused.is_some())
                         && matches!(
                             e.kind(),
                             io::ErrorKind::ConnectionReset | io::ErrorKind::UnexpectedEof
@@ -602,12 +628,29 @@ fn stop_with(
                 stopping = Some(owner.incarnation);
                 stopped = true;
             } else if owner.lifecycle == Lifecycle::Ready && stopping.is_none() {
-                let stats = stats_of(ops, &owner, end)?;
+                let stats = match stats_of(ops, &owner, end) {
+                    // It leaves meanwhile. The next ping tells.
+                    Err(_) if refused.is_some() && Instant::now() < end => {
+                        thread::sleep(POLL);
+                        continue;
+                    }
+                    stats => stats?,
+                };
                 let state = if all {
                     Target::Settled(Registration::Absent)
                 } else {
                     launch::target_state(&stats, &owner.incarnation, id)?
                 };
+                if let Some(old) = &refused {
+                    match &state {
+                        Target::Settled(Registration::Absent) => return Ok(Ok(true)),
+                        Target::Settled(Registration::Active(now)) if now != old => {
+                            return Err(SUCCEEDED.into());
+                        }
+                        Target::Starting => return Err(SUCCEEDED.into()),
+                        Target::Settled(_) => (),
+                    }
+                }
                 // 032-369: the target's own row is still being registered
                 // (a Register or a startup intent holds it). Not absent and
                 // nothing to unregister yet: observe again, same deadline.
@@ -644,8 +687,8 @@ fn stop_with(
                     }
                     let reply = if all {
                         ops.shutdown(&owner, end)
-                    } else if let Some(registration) = reg {
-                        ops.unregister(&owner, registration, end)
+                    } else if let Some(registration) = &reg {
+                        ops.unregister(&owner, registration.clone(), end)
                     } else {
                         return Ok(Ok(false));
                     };
@@ -672,23 +715,41 @@ fn stop_with(
                                     stopping = Some(owner.incarnation);
                                 }
                                 Target::Settled(Registration::Absent) => return Ok(Ok(stopped)),
-                                Target::Settled(Registration::Active(_)) => {
-                                    return Err("daemon refused request: Busy".into());
+                                Target::Settled(Registration::Active(now)) => {
+                                    if Some(&now) != reg.as_ref() {
+                                        return Err(SUCCEEDED.into());
+                                    }
+                                    refused = reg;
                                 }
                                 // Our target is gone and a successor is being
                                 // registered. Never adopt it, never report it
                                 // absent (that would record a stop it ignores).
                                 Target::Starting => {
-                                    return Err("daemon refused request: Busy; a new registration for this checkout is starting".into());
+                                    return Err(SUCCEEDED.into());
                                 }
                             }
                         }
+                        // It ends as a whole. The next ping tells.
+                        Ok(Err(Refusal::Unavailable)) if refused.is_some() => (),
                         Ok(Err(why)) => {
                             return Err(format!("daemon refused request: {why:?}").into());
                         }
                         Err(_) if Instant::now() >= end => break,
                         Err(e) => return Err(e.into()),
                     }
+                }
+            } else if owner.lifecycle == Lifecycle::Starting
+                && stopping.is_none()
+                && Instant::now() >= stalled
+            {
+                match ops.abandon(&owner, end) {
+                    Ok(Ok(_)) => {
+                        stopped = true;
+                        stopping = Some(owner.incarnation);
+                    }
+                    // It serves by now, left, or is from before 032-592. The
+                    // next look decides, and a served worktree is unregistered.
+                    _ => stalled = Instant::now() + STALLED,
                 }
             } else if owner.lifecycle == Lifecycle::Ready
                 && !all
@@ -705,7 +766,7 @@ fn stop_with(
                         .into(),
                 );
             }
-            return Ok(Ok(stopped));
+            return Ok(Ok(stopped || refused.is_some()));
         }
         if Instant::now() >= end {
             break;
@@ -814,6 +875,13 @@ mod retire_tests {
             _: Instant,
         ) -> io::Result<std::result::Result<Value, Refusal>> {
             panic!("unexpected shutdown")
+        }
+        fn abandon(
+            &mut self,
+            _: &Pong,
+            _: Instant,
+        ) -> io::Result<std::result::Result<Value, Refusal>> {
+            panic!("unexpected end of a start")
         }
         fn held(&mut self) -> Result<bool> {
             Ok(self.held)

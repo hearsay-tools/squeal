@@ -1,8 +1,7 @@
 //! Overflow only. Keep each open group's name in its runnable command instead
 //! of spending the budget on both a label and the very same name again.
-use super::{Display, Failure, Form, Header, J, Registration, RenderError, Scope};
+use super::{Display, Failure, Form, Header, J, More, Registration, RenderError, Scope};
 use squeal_text::{
-    detail::checks::{check_parts_text, count_checks},
     group::{group_run_text, group_tier_text, requested_of},
     js,
     js::num,
@@ -37,17 +36,10 @@ impl Registration<'_> {
     }
 }
 
-pub(super) fn notice(omitted: &[Failure], c: &J, form: Form, shared_status: bool) -> J {
-    let checks: Vec<_> = omitted.iter().map(|f| f.check.clone()).collect();
-    let parts = check_parts_text(count_checks(&checks), "that did not load");
+pub(super) fn notice(omitted: &[Failure], more: More, c: &J, form: Form, shared_status: bool) -> J {
+    let (n, parts) = more.parts(omitted, None);
     if form == Form::Brief {
-        let mut notice = js![
-            "Omitted failures: ",
-            checks.len().to_string(),
-            " (",
-            parts,
-            ")."
-        ];
+        let mut notice = js!["Omitted failures: ", n.to_string(), " (", parts, ")."];
         if !shared_status {
             notice.push_js(&js![" See `", c, " status`."]);
         }
@@ -55,7 +47,7 @@ pub(super) fn notice(omitted: &[Failure], c: &J, form: Form, shared_status: bool
     }
     js![
         "Not shown: ",
-        plural(checks.len() as f64, "more known failure"),
+        plural(n as f64, "more known failure"),
         " (",
         parts,
         "). `",
@@ -138,6 +130,7 @@ impl Header {
         self.open_groups()
             .filter_map(|g| {
                 let l = &g.lane;
+                let not_queued = if l.queue_unknown { "" } else { " (not queued)" };
                 // Preserve full live activity, dependencies, requested paths and alternatives.
                 if l.activity.is_some()
                     || requested_of(g) > 0.
@@ -170,7 +163,8 @@ impl Header {
                         plural(l.test_files, "manual test file"),
                         " not run at revision ",
                         self.revision(),
-                        " (not queued). Run and wait: `",
+                        not_queued,
+                        ". Run and wait: `",
                         d.command,
                         " run ",
                         g.name,
@@ -196,7 +190,7 @@ impl Header {
                         num(l.not_run),
                         " not run at revision ",
                         self.revision(),
-                        " (not queued)"
+                        not_queued
                     ]);
                 }
                 if let Some(ms) = l.stop_wait_ms {

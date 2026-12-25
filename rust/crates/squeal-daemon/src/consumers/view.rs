@@ -86,6 +86,20 @@ pub struct View {
     high: Option<i64>,
 }
 impl Pin {
+    /// Up to which birth this consumer was told of every pass. None in a store
+    /// without trusted births, or before its first mark.
+    pub(crate) fn told_up_to(&self, tx: &Transaction<'_>) -> Result<Option<i64>> {
+        if !self.current(tx)? {
+            return Err(Error::QueryReturnedNoRows);
+        }
+        let Some(high) = high(tx)? else {
+            return Ok(None);
+        };
+        let marks = slots::all(tx, &self.key.meta(MARK))?;
+        let mark = marks.get(&self.key.slot()).and_then(|m| m["mark"].as_i64());
+        Ok(mark.filter(|mark| (0..=high).contains(mark)))
+    }
+
     pub fn view(&self, tx: &Transaction<'_>) -> Result<View> {
         if !self.current(tx)? {
             return Err(Error::QueryReturnedNoRows);
@@ -146,7 +160,8 @@ impl View {
     }
 
     /// Only for a complete unrestricted plan accounting for every state at
-    /// preparation. Omit first silent passes under the *captured* high mark.
+    /// preparation, with first passes: the *captured* high mark tells them all,
+    /// also those that `updates` leaves out.
     pub fn commit_complete(
         &self,
         tx: &Transaction<'_>,
@@ -186,17 +201,14 @@ impl View {
             "DELETE FROM consumer_views
              WHERE worktree_id=? AND session_id=? AND agent_id=? AND check_id=?",
         )?;
-        let mut advance = None;
+        let advance = (self.high.zip(complete)).map(|(mark, at)| object! {"mark"=>mark,"at"=>at});
         for (id, entry) in updates {
             let Some(entry) = entry else {
                 remove.execute(params![w, s, a, id])?;
                 continue;
             };
-            if let (Some(mark), Some(at)) = (self.high, complete)
-                && entry.outcome == Outcome::Pass
-                && !self.entries.contains_key(id)
+            if advance.is_some() && entry.outcome == Outcome::Pass && !self.entries.contains_key(id)
             {
-                advance = Some(object! {"mark"=>mark,"at"=>at});
                 continue;
             }
             let outcome = match entry.outcome {

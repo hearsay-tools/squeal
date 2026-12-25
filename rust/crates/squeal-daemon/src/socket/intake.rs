@@ -136,6 +136,21 @@ impl Intake {
         std::mem::take(&mut q.entries)
     }
 
+    /// A stop that comes while the start still waits for a store (032-592).
+    /// `false`: it is over.
+    pub fn abandon(&self) -> bool {
+        let mut q = self.queue.lock().unwrap();
+        let starting = Lifecycle::load(&self.state) == Lifecycle::Starting;
+        if starting {
+            self.state.store(Lifecycle::Stopping as u8, SeqCst);
+            *q = Queue {
+                taken: true,
+                ..Queue::default()
+            };
+        }
+        starting
+    }
+
     /// Stopping accepts nothing and drops what was never taken.
     pub fn stopping(&self) {
         let mut q = self.queue.lock().unwrap();

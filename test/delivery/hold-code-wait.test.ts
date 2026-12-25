@@ -38,21 +38,29 @@ import { fakeCommonDir, open } from "../store/helpers.js";
 const register = fileURLToPath(new URL("../store/child/register-ts.mjs", import.meta.url));
 const holder = fileURLToPath(new URL("./child/code-holder.ts", import.meta.url));
 
-/** A store hold longer than this, while the daemon holds the code store, fails a probe. */
-const PROBE_MS = 150;
+/** How long a hook waits for the code store here, at least. */
+const WAIT_MS = 1_000;
+/**
+ * The main store may be taken this long at a time. A hook that waits inside its hold takes it for
+ * `WAIT_MS`; its own short writes took over 150 ms on a loaded CI runner (row 032-558).
+ */
+const TAKEN_MS = 800;
 const SELECT = fnCheck("selectTier");
 
 interface Probes {
   readonly free: number;
-  readonly busy: number;
+  readonly longestMs: number;
 }
 
-/** The daemon of `code-holder.ts`; `done` resolves with its probes once it committed. */
+/**
+ * The daemon of `code-holder.ts`, which holds the code store for `hold` ms, or until `end`
+ * (`told`). `end` resolves with its probes once it committed.
+ */
 async function holdCode(
   dir: string,
-  holdMs: number,
+  hold: number | "told",
   mode: "init" | "" = "",
-): Promise<{ done: Promise<Probes> }> {
+): Promise<{ end: () => Promise<Probes> }> {
   const child = spawn(
     process.execPath,
     [
@@ -62,11 +70,10 @@ async function holdCode(
       holder,
       codeStorePath(dir),
       storePaths(dir).database,
-      String(holdMs),
-      String(PROBE_MS),
+      String(hold),
       mode,
     ],
-    { stdio: ["ignore", "pipe", "inherit"] },
+    { stdio: ["pipe", "pipe", "inherit"] },
   );
   let out = "";
   const done = new Promise<Probes>((resolve, reject) => {
@@ -82,7 +89,12 @@ async function holdCode(
       if (out.includes("held\n")) resolve();
     });
   });
-  return { done };
+  return {
+    end: () => {
+      child.stdin.end();
+      return done;
+    },
+  };
 }
 
 /** A repository whose consumer registered with `selectTier` at 18, then saw it go to 23. */
@@ -131,28 +143,32 @@ async function hook<T>(
 const boundary = (repo: Repo, busyTimeoutMs: number): Promise<Delta | null> =>
   hook(repo, busyTimeoutMs, (context) => context.delivery.onToolBoundary(context.consumer));
 
-describe("a hook beside a daemon that holds the code store (spec 021 D3)", () => {
+// Each starts a process and waits out a bound of a second or two; on a busy machine that is
+// more than Vitest's 5 s. What is measured has limits of its own.
+const HANG = { timeout: 60_000 };
+
+describe("a hook beside a daemon that holds the code store (spec 021 D3)", HANG, () => {
   it("waits for the code store holding no store lock, then tells its code news", async () => {
     const repo = await owedCodeNews();
-    const daemon = await holdCode(repo.dir, 800);
+    const daemon = await holdCode(repo.dir, 2 * WAIT_MS);
     const started = performance.now();
     const delta = await boundary(repo, 10_000);
     const waited = performance.now() - started;
-    const probes = await daemon.done;
-    expect(probes.busy).toBe(0);
+    const probes = await daemon.end();
+    expect(probes.longestMs).toBeLessThan(TAKEN_MS);
     expect(probes.free).toBeGreaterThan(0);
     // It told the code part, which it could write only after the daemon committed.
-    expect(waited).toBeGreaterThanOrEqual(200);
+    expect(waited).toBeGreaterThanOrEqual(WAIT_MS);
     expect(delta?.code?.entries.map((e) => e.check.qualifiedName)).toEqual(["selectTier"]);
   });
 
   it("past its bound, tells no code part, holds no store lock, and the next boundary tells it", async () => {
     const repo = await owedCodeNews();
-    const daemon = await holdCode(repo.dir, 1_500);
-    const delta = await boundary(repo, 300);
+    const daemon = await holdCode(repo.dir, "told");
+    const delta = await boundary(repo, WAIT_MS);
     expect(delta?.code ?? null).toBeNull();
-    const probes = await daemon.done;
-    expect(probes.busy).toBe(0);
+    const probes = await daemon.end();
+    expect(probes.longestMs).toBeLessThan(TAKEN_MS);
     const later = await boundary(repo, 300);
     expect(later?.code?.entries.map((e) => e.check.qualifiedName)).toEqual(["selectTier"]);
   });
@@ -163,11 +179,11 @@ describe("a hook beside a daemon that holds the code store (spec 021 D3)", () =>
     writePolicy(repo.root, { enabled: true });
     open(dir);
     await hook(repo, 10_000, (context) => context.delivery.register(context.consumer));
-    const daemon = await holdCode(dir, 1_500, "init");
-    const delta = await boundary(repo, 300);
+    const daemon = await holdCode(dir, "told", "init");
+    const delta = await boundary(repo, WAIT_MS);
     expect(delta?.code ?? null).toBeNull();
-    const probes = await daemon.done;
-    expect(probes.busy).toBe(0);
+    const probes = await daemon.end();
+    expect(probes.longestMs).toBeLessThan(TAKEN_MS);
     expect(probes.free).toBeGreaterThan(0);
   });
 });

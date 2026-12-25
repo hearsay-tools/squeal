@@ -1,8 +1,13 @@
 //! A source path's readers past the edit tier wait in the clone's memory,
 //! not as a stored pending phase. A named wait must hold and move them up.
-use super::Repo;
+use super::{
+    Repo,
+    boundary::spawn_via,
+    pace::finish,
+    relay::{REFRESH, Relay, STATUS},
+};
 use squeal_json::Value;
-use std::fs;
+use std::{fs, time::Duration};
 
 // The edit cut needs a runner that answers `affected`: Vitest, as in the
 // engine's `discovery/edit.rs`. node:test reaches every reader uncut.
@@ -10,7 +15,7 @@ fn readers(r: &Repo, direct: usize, through: usize) {
     readers_with(r, direct, through, r#"{"coverage":{"enabled":false}}"#);
 }
 
-fn readers_with(r: &Repo, direct: usize, through: usize, config: &str) {
+pub(super) fn readers_with(r: &Repo, direct: usize, through: usize, config: &str) {
     fs::remove_file(r.root.join("x.test.mjs")).unwrap();
     fs::write(r.root.join(".gitignore"), "node_modules/\n").unwrap();
     std::os::unix::fs::symlink(
@@ -72,6 +77,41 @@ fn a_source_wait_holds_and_promotes_readers_past_the_edit_tier() {
     fs::write(r.root.join("lib.mjs"), "export const x = 1; // edited\n").unwrap();
     let v = r.status(&["--wait=60000", "lib.mjs"], 0);
     assert_all_current(&v, 9);
+}
+
+// 032-632: results that land during a look leave it without proof. Moving the
+// readers up needs none: the daemon compares revision and key itself. The wait
+// used to sleep a second first, and nothing ran meanwhile. Its verdict still
+// comes only from a look that did not move.
+#[test]
+#[ignore = "requires pnpm install"]
+fn readers_move_up_in_a_look_that_results_disturb() {
+    let r = Repo::new();
+    readers(&r, 8, 0);
+    let relay = Relay::new(&r, |s| {
+        s.checkpoint == 2 && s.pass < Duration::from_millis(3000)
+    });
+    fs::write(r.root.join("lib.mjs"), "export const x = 1; // edited\n").unwrap();
+    let (child, _) = spawn_via(&r, &relay, &["--wait=60000", "lib.mjs"]);
+    let (code, v, stderr) = finish(child);
+    relay.drain();
+    let why = format!("calls:{}\n{stderr}", relay.timeline());
+    assert_eq!(code, Some(0), "{why}\n{v}");
+    assert_all_current(&v, 9);
+    let calls = relay.calls();
+    let looks = |until: usize| {
+        let before = calls[..until].iter();
+        before
+            .filter(|c| [STATUS, REFRESH].contains(&c.tag))
+            .count()
+    };
+    let moves: Vec<_> = (0..calls.len())
+        .filter(|&i| calls[i].body.contains("\"move-up\""))
+        .collect();
+    assert_eq!(moves.len(), 1, "{why}");
+    assert_eq!(looks(moves[0]), 1, "{why}");
+    let proof = calls.iter().rfind(|c| c.checkpoint_proof()).unwrap();
+    assert!(!proof.moved && proof.success(), "{why}");
 }
 
 // Benchmark beta.5 broad step: past the promotion cap the wait moves up the

@@ -147,7 +147,7 @@ fn is_corruption(error: &StoreError) -> bool {
 /// `readStatus` then `withConfigProblems`: the snapshot, or the unavailable result with the
 /// worktree's config problems and ignored keys.
 pub fn read_status(request: &Request<'_>, owned: &ReadsOwned<'_>) -> Object {
-    read_from(request, owned, Source::Live(None))
+    read_from(request, owned, Source::Live(&crate::Daemon::default()))
 }
 pub(super) fn read_from(
     request: &Request<'_>,

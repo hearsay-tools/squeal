@@ -105,7 +105,7 @@ fn run(seed: u64) {
         let who = dice.roll(3);
         let at = 1000 + step;
         let (i, content) = (dice.roll(14), dice.roll(30));
-        let event = dice.roll(14);
+        let event = dice.roll(15);
         let mut sql = None;
         let mut fail = false;
         let tree = &mut trees[who];
@@ -143,7 +143,11 @@ fn run(seed: u64) {
             tree.revision += 1;
         }
         let tentative = event == 10;
-        let inventory = tree.inventory(at, tentative);
+        let mut inventory = tree.inventory(at, tentative);
+        if event == 11 {
+            inventory.partial = true;
+            inventory.files.retain(|f, _| *f == file(i));
+        }
         let withdraw = dice.roll(4);
         let label = format!("seed {seed} step {step} event {event} of {}", tree.name);
         // The mirror is this thread's: give each store its turn alone.

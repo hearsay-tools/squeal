@@ -89,6 +89,7 @@ const INTEND: u8 = 16;
 const BIND: u8 = 17;
 const HISTORY_HOOK: u8 = 18;
 const PINNED_OPEN: u8 = 19;
+pub(super) const ABANDON: u8 = 20;
 
 /// 032-384: the JS shapes are Pi and OpenCode only. Shell harnesses keep
 /// tags 11 and 12.
@@ -133,6 +134,22 @@ impl Request {
         self.packet_on(clone, token, end, false)
     }
 
+    /// To the daemon that greeted with `version`.
+    pub(super) fn packet_to(
+        &self,
+        version: &str,
+        clone: &str,
+        token: &str,
+        end: Instant,
+    ) -> io::Result<Vec<u8>> {
+        let (tag, body) = self.body(clone, token, end, false)?;
+        let Value::Array(mut body) = body else {
+            return Err(invalid());
+        };
+        body[1] = version.into();
+        transport::command(tag, &Value::Array(body))
+    }
+
     pub(super) fn packet_on(
         &self,
         clone: &str,
@@ -140,6 +157,17 @@ impl Request {
         end: Instant,
         private: bool,
     ) -> io::Result<Vec<u8>> {
+        let (tag, body) = self.body(clone, token, end, private)?;
+        transport::command(tag, &body)
+    }
+
+    fn body(
+        &self,
+        clone: &str,
+        token: &str,
+        end: Instant,
+        private: bool,
+    ) -> io::Result<(u8, Value)> {
         if !crate::primitives::valid_token(token) {
             return Err(invalid());
         }
@@ -260,16 +288,18 @@ impl Request {
                     q.refresh,
                     q.selection,
                     q.analysis,
+                    q.queue,
                     q.files.iter().cloned().collect::<Vec<_>>()
                 ],
             ),
             Self::Stats => (STATS, Value::Null),
             Self::Shutdown => (SHUTDOWN, Value::Null),
+            Self::Abandon => (ABANDON, Value::Null),
         };
         let body = array![1, VERSION, clone, token, expires, params];
         // One schema on both sides. Reject bad local inputs before connecting.
         Self::decode_on(tag, &body, clone, token, private)?;
-        transport::command(tag, &body)
+        Ok((tag, body))
     }
 
     pub(super) fn decode(
@@ -295,6 +325,7 @@ impl Request {
         let request = match (tag, params) {
             (STATS, Value::Null) => Self::Stats,
             (SHUTDOWN, Value::Null) => Self::Shutdown,
+            (ABANDON, Value::Null) => Self::Abandon,
             _ => match (tag, args(params)?) {
                 (REGISTER | HOOK_OPEN | NATIVE | INTEND | BIND, fields) => {
                     settings::request(tag, fields, private)?
@@ -309,12 +340,13 @@ impl Request {
                     registration: registration(reg)?,
                     files: flag(files)?,
                 },
-                (CHECKPOINT, [root, reg, wait, refresh, selection, analysis, files]) => {
+                (CHECKPOINT, [root, reg, wait, refresh, selection, analysis, queue, files]) => {
                     let mut query = super::Checkpoint {
                         wait: flag(wait)?,
                         refresh: flag(refresh)?,
                         selection: flag(selection)?,
                         analysis: flag(analysis)?,
+                        queue: flag(queue)?,
                         ..Default::default()
                     };
                     for raw in args(files)? {

@@ -163,10 +163,15 @@ impl Plan {
                 };
                 let id = &s.checkpoint.as_ref().ok_or(io::ErrorKind::InvalidData)?.id;
                 let title = format!("Checkpoint {id}{lane}");
+                let rests = s.files.iter().filter(|f| f.rests).count();
                 let line = format!(
-                    "{title} started at revision {revision}: {} to run, {} already current",
+                    "{title} started at revision {revision}: {} to run, {} already current{}",
                     plural(queued, "test file"),
-                    n - queued
+                    n - queued - rests,
+                    match rests {
+                        0 => String::new(),
+                        n => format!(", {n} not run after refused runs"),
+                    }
                 );
                 (title, line)
             }

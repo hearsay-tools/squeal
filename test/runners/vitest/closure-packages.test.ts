@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { WorktreePaths } from "../../../src/core/fs/worktree-paths.js";
 import type { ImportClosure } from "../../../src/runners/vitest/graph.js";
 import { sourceLoads } from "../../../src/runners/vitest/loads.js";
@@ -41,6 +44,34 @@ describe("closurePackages (001-109)", () => {
       { from: "pkg", name: "ext" },
     ]);
     expect(packages.builtins).toEqual([]);
+  });
+
+  it("names a package behind a node_modules that is a link, as in the worktree it leads to (032-603)", () => {
+    const top = realpathSync(mkdtempSync(join(tmpdir(), "linked-modules-")));
+    onTestFinished(() => rmSync(top, { recursive: true, force: true }));
+    for (const dir of ["one/node_modules", "one/app/node_modules", "two/app/test", "x"]) {
+      mkdirSync(join(top, dir), { recursive: true });
+    }
+    symlinkSync("../one/node_modules", join(top, "two/node_modules"));
+    symlinkSync(join(top, "one/app/node_modules"), join(top, "two/app/node_modules"));
+    const installed = [
+      "node_modules/.pnpm/outer@1.0.0/node_modules/outer/index.js",
+      "node_modules/p/package.json",
+      "app/node_modules/own/index.js",
+    ];
+    const seen = (worktree: string) => {
+      const files = installed.map((file) => join(top, "one", file));
+      const outside = join(top, "x/node_modules/out/a.js");
+      const root = join(top, worktree);
+      const test = join(root, "app/test/a.test.ts");
+      return closurePackages(closure([test, ...files, outside], { root }), new WorktreePaths(root));
+    };
+    expect(seen("two")).toEqual(seen("one"));
+    expect(seen("two").imports).toEqual([
+      { from: "node_modules/.pnpm/outer@1.0.0", name: "outer" },
+      { from: "", name: "p", manifest: true },
+      { from: "app", name: "own" },
+    ]);
   });
 
   it("marks an import of a package's own package.json, which loads no code (N2)", () => {
