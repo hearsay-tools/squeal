@@ -6690,7 +6690,8 @@ Measured by @6524.34, 2026-12-25, beta.93 and stable, 60 files, four clones each
 |---|---|---|
 | beta.93, 60 files, 4 clones | gone | 2.4 to 3.6 s |
 | beta.93, 2,000 files, 2 clones (daemon ended by a signal) | gone | 2.8 and 3.8 s |
-| stable, 60 files, first clone | alive | 3.3 s |
+| stable, 60 files, 4 clones | alive | 2.3 to 6.7 s |
+| stable, 2,000 files, 1 clone | alive | 3.7 s |
 
 A living waiter keeps the daemon past the 600 s, 2 of 2; then a person's edit wakes neither version (001 D9), and both tell it with the next prompt (beta 0.1 s, stable 0.2 to 0.3). So the gap is a session without a living waiter (headless Claude, a turn that goes on; other harnesses from the code only) and an edit without a hook.
 
