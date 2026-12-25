@@ -198,6 +198,8 @@ fn slot_shadow_withdraws_pass_at_second_inventory() {
 mod computed;
 #[path = "proof/graph.rs"]
 mod graph;
+#[path = "proof/stored.rs"]
+mod stored;
 #[path = "proof/unresolved.rs"]
 mod unresolved;
 

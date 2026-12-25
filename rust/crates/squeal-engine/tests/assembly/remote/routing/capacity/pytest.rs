@@ -283,3 +283,24 @@ fn a_pytest_run_that_its_machine_keeps_is_current() {
     assert!(at_rest(&mut o, &mut e), "{:?}", e.status());
     e.shutdown().unwrap();
 }
+
+/// 032-736: the key holds the install here, not that of the other machine, so
+/// the store is not asked for a result at it.
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn pytest_on_another_machine_takes_no_stored_result() {
+    let t = Scratch::new("py-stored");
+    let mut o = Owner::new(2);
+    let mut e = engine(&t, &o, "all".into());
+    let asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let seen = asked.clone();
+    e.dormant_results(move |_| {
+        seen.store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(Default::default())
+    });
+    ran_there(&o.result(&mut e));
+    edit(&t, &mut e);
+    ran_there(&o.result(&mut e));
+    assert!(!asked.load(std::sync::atomic::Ordering::SeqCst));
+    e.shutdown().unwrap();
+}
