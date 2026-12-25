@@ -9,7 +9,7 @@ use crate::{
     consumers,
     receipts::{self, Authority, Pin, Reservation, Submission},
     surfaces,
-    writer::{Completion, Ticket},
+    writer::{Completion, Job, Priority, Ticket},
 };
 use rusqlite::Transaction;
 use squeal_hooks::ReportId;
@@ -123,6 +123,30 @@ impl<P> Authority<Held, P> {
         check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
     ) -> Result<Settled> {
         self.settle_silent(lease, bundle, at, by, check, false)
+    }
+
+    /// For `Bundle::contact_alone`: the writer stores it when it is free.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn leave_silent(
+        &self,
+        lease: Reservation,
+        bundle: Bundle,
+        at: i64,
+        check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+    ) -> Result<()> {
+        if !bundle.contact_alone() {
+            self.release(lease)?;
+            return Err(Error::Stale);
+        }
+        if let Err(e) = bundle.validate(lease.pin(), self.worktree(), true) {
+            self.release(lease)?;
+            return Err(e);
+        }
+        let touches = bundle.touches();
+        let job = Job::new(self.worktree(), Priority::Edit, move |tx| {
+            Ok(check(tx)? && bundle.commit(tx, at)?)
+        });
+        Ok(self.leave_contact(lease, job.declared(touches))?)
     }
 
     pub(crate) fn settle_silent(

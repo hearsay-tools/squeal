@@ -271,6 +271,19 @@ It runs before the ordinary read, and any doubt or error goes on to that read.
 - *What stays a doubt.* Every entry of the plan (also a pass after a told failure
   and an UNKNOWN after a told pass) and every other silent mark: a first skip or
   UNKNOWN, a check that is gone.
+- *When it is stored.* A hook that has only its contact to store answers at once
+  (032-624). An edit, or another process, holds the store's writer for up to
+  some seconds, and each quiet hook waited for that. Three places read the time
+  of the contact: the expiry of a session (12 h, or 10 min when its waiter lock is
+  free), the same rule in the writer, and the trigger of a slow lint (12 h). A
+  late contact is seconds old there. One that is lost, by the end of the daemon
+  or a full queue, leaves the time of the hook before it. The write compares the
+  consumer and its slots as any other, so it brings no ended session back.
+- *What it still waits for.* Its part in what a later call reads or compares: that
+  a turn begins (else the waiter of the ended turn would speak beside the working
+  agent), that a child is not leaving, a mark of tests, code or lint. The vote of
+  the next message compares the marks. One that lands between its read and its
+  vote would refuse that vote, and the same failure would be told again.
 - *An edit that the engine has not read.* The hook of that edit cannot know it.
   "Squeal saw your edit" comes with a later hook in any case. That no test reads
   a file is said only by a hook after an edit, so `Handle::edit` keeps the

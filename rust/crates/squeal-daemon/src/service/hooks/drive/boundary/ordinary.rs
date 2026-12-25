@@ -289,7 +289,11 @@ fn quiet<'a>(
     let reply = || response(c.generation().clone(), None, answer.clone(), quiet.pi);
     let current = c.clone();
     let check = move |tx: &rusqlite::Transaction<'_>| current.current(tx);
-    let settled = lease.ordinary().silent(ctx, quiet.bundle, check, reply());
+    let settled = if quiet.bundle.contact_alone() {
+        lease.leave(ctx, quiet.bundle, check, reply())
+    } else {
+        lease.ordinary().silent(ctx, quiet.bundle, check, reply())
+    };
     if quiet.cold && !quiet.unlisted {
         crate::test_news::cache::decode_beside(ctx.scratch, &c);
     }

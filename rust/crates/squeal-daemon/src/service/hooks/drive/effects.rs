@@ -234,6 +234,21 @@ impl<'a> Lease<'a> {
         Ok(reply)
     }
 
+    /// `silent` for a contact alone, without waiting for the store (032-624).
+    pub(in crate::service) fn leave(
+        mut self,
+        ctx: &Live<'_>,
+        bundle: Bundle,
+        check: impl Fn(&Transaction<'_>) -> rusqlite::Result<bool> + Send + 'static,
+        reply: Reply,
+    ) -> Result<Reply> {
+        self.validate(&reply, None)?;
+        let check = at_mutation(ctx, check)?;
+        let lease = self.take(ctx)?;
+        self.book.leave_silent(lease, bundle, now()?, check)?;
+        Ok(reply)
+    }
+
     fn validate(&self, reply: &Reply, expected: Option<&ReportId>) -> Result<()> {
         let (generation, report) = match reply {
             Reply::Answer {
