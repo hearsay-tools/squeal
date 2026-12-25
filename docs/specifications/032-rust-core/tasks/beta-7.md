@@ -6621,6 +6621,8 @@ Found by @6524.25 for row 660, 2026-12-25, by reading. In the used store the tol
 
 **Counted in nine checks, beta.78 to 97 (@6524.25, 2026-12-25).** Messages that call a told result "not confirmed" and stale: beta 99 of 110 (used store 54 of 56, fresh clone 45 of 54), stable 0 of 74. In 8 of the last 10 checks at least one hook said nothing with "Busy" after about 16 ms, once 39 hooks in a row on the bed. Two repairs, each its own commit. A: `answers()` in `hook_read/owner/mod.rs` takes only a time-out for "the engine does not answer"; an engine between two states says "would block", which becomes Busy and silence, also with a new failure in the store. It is treated like the time-out. B: a hook proves passes on disk by itself (row 607) but not failures; it does the same for the failures it tells and says "current" when every input is on disk as recorded.
 
+**A, built (@6524.25, 2026-12-25, `2714164ec8` on `a043013a8e`; about 14 product lines).** A refusal at once (`WouldBlock`) no longer ends the hook as "Busy": the saved news is told, not confirmed; 20 of 22 "nothing told: Busy" lines in the last checks are this case. A hook does not wait for an engine that is not ready, except while a finished run settles (`stands`), because otherwise it told the old failure of a file whose run had just fixed it. Measured by @6524.27 on the join, two runs each: during a listing of 2,471 files the hook that tells took 338 to 342 ms with the wait, 42 to 55 without; with an edit every 2 s 80 of 80 were told both ways, none twice, "not confirmed" 29 times with the wait and 18 without. On 2,334 files with this commit 310 ms fell to 19. Beside a large run two messages said "not confirmed" that the base confirmed. Between the end of a run and `stands` a short gap is left; its length is being measured. `squeal-daemon` on Node 26: 1,930 passed; on Node 22 one failure for lack of Python 3.10.
+
 ## 670. One worktree's coverage record wakes the pass of all six
 
 Found by @6524.37 for row 639, 2026-12-25. The counter that starts the coverage pass belongs to the clone (`coverage_generation`, `registration/mod.rs:55`), so each saved record starts the pass in every worktree, and it does not say for which keys. In the profile of six worktrees 13.5 of 37.5 daemon seconds; in 80% of the passes at least four other worktrees run theirs within 100 ms. A record that lands during a pass gives another one at once; the stable gathers for 100 ms and rests as long as each step took. The shared wake is on purpose (rows 317 and 318): a worktree that waits for a sibling's record judges it. A repair must keep that. First the stable's own cost for this step.
@@ -6700,7 +6702,16 @@ The words are wrong too: beta.93 prints "Current: 1 pass" and `"state": "current
 
 Decided: a worktree with a registered session counts as used. Sessions leave by today's rules, and the daemon ends ten minutes after the last one. The words are repaired in a commit of their own. Idle memory with one and with ten worktrees decides whether this goes out as it is.
 
-**Built (@6524.34, 2026-12-25, `48266ae55a`, `8bf859ac49` on `a043013a8e`; 23 product lines).** Tests with an injected clock: a session keeps its worktree for ten hours while the unused one beside it goes; it goes 600 s after its last session and the daemon 60 s later; a session whose agent died without SessionEnd holds nothing; a stuck engine goes after 30 minutes as before. Service tests 505 passed. Idle memory of one worktree with 2,000 test files after 150 s: 71 MiB, stable 301 MiB (PSS); ten worktrees and the processor time are being measured. The words went to row 684.
+**Built (@6524.34, 2026-12-25, `48266ae55a`, `8bf859ac49` on `a043013a8e`; 23 product lines).** Tests with an injected clock: a session keeps its worktree for ten hours while the unused one beside it goes; it goes 600 s after its last session and the daemon 60 s later; a session whose agent died without SessionEnd holds nothing; a stuck engine goes after 30 minutes as before. Service tests 505 passed. Idle memory of one worktree with 2,000 test files after 150 s: 71 MiB, stable 301 MiB (PSS); the words went to row 684. Ten worktrees of 2,000 files, each with a session:
+
+| | Stable | Row 680 |
+|---|---|---|
+| Memory right after the start (PSS) | 3,708 MiB | 1,269 MiB |
+| after 150 s of idleness | 1,314 MiB | 1,595 MiB (the test runners close after 120 s of quiet, a little later here) |
+| after 450 s | 1,302 MiB | 364 MiB |
+| Processor time in one idle minute, three readings | 0.56, 1.50, 0.81 s | 0.98, 0.87, 1.14 s |
+
+After 13 minutes all ten worktrees of both still have a living daemon. Decided: it goes out like this.
 
 ## 681. A busy daemon makes a command say there is none
 
@@ -6708,9 +6719,15 @@ Measured by @6524.37, 2026-12-25, with six worktrees at once. The daemon answers
 
 Decided: ask again after "busy" until the command's own limit, with the retry that is there already.
 
+**Built (@6524.37, 2026-12-25, `adddb8d7e0`, `a3f3787be5` on `a043013a8e`; 85 product lines net).** The hooks' retry is shared by `start`, plain `status` and `run`; only a refusal with "busy" is asked again, a lost reply is not, and at the limit the command says that the daemon is busy. In turns on one computer: `start` in six stopped worktrees at once, 8 of 72 failed before and 0 of 72 now; plain `status` beside 16 clients said "no daemon" 69 of 72 times before and never now (54 say "busy", 18 answer), beside 5 clients 4 of 72 before and 72 right answers now. Open: `status --wait` looks for a daemon for 750 ms only.
+
 ## 682. Six daemons on one remote machine leave a test without a result
 
-Found by @6524.35 with row 674, 2026-12-25. Six daemons share one remote machine, a 20 s test is edited every 5 s for two minutes, and three other tests are edited once. Sometimes those three get no result from a run of about 30 s, are not queued again and wait until the edits stop, about 110 s more: 8 of 10 rounds with row 674, 2 of 10 without. In the three rounds that were logged, row 674's lines had no effect. The cause is not known, so row 674 waits for it.
+Found by @6524.35 with row 674, 2026-12-25. Six daemons share one remote machine, a 20 s test is edited every 5 s for two minutes, and three other tests are edited once. Sometimes those three get no result from a run of about 30 s, are not queued again and wait until the edits stop, about 110 s more: 8 of 10 rounds with row 674, 2 of 10 without. In the three rounds that were logged, row 674's lines had no effect.
+
+**Cause, and not row 674 (@6524.35, 2026-12-25).** The remote machine has room for about three of the six daemons. The others wait there, and the daemon counts that wait as running time, so a run was cut for a newer edit after 8 to 16 s of real work, and its short tests queued behind the 20 s test. Rounds with a cut run, builds in turns: base 12 of 24, row 674 9 of 18, stable 3 of 6; the short results came after 76.1, 75.7 and 75.3 s at worst. Always three of six daemons, so the earlier 8 against 2 rounds were not independent. In 2 of 24 rounds of the base a second cause showed: the long test is sent again inside the same run and the finished short results wait for it (54 to 56 s).
+
+**Built, held (`ca4c0fd416` on 674):** the wait for the machine does not count. 0 of 12 rounds cut, short results after 45.7 s at worst, but the long test's own result after the last edit comes after 47.7 s (base 44.0, row 674 33.4, stable 35.1).
 
 ## 683. A test that builds a file it imports runs without end
 
@@ -6724,6 +6741,35 @@ Found with row 680, 2026-12-25. With no daemon, `status --wait` lists the test o
 
 ## 685. A new worktree of a large store hears nothing while tests run
 
-Found by @6524.27 on row 624's line, 2026-12-25. A new worktree takes over 46,949 results while its session is registered. Its first tool hook has to mark all of them as known: it reads them (0.8 to 1.3 s) and reads them again before it stores the mark (0.7 to 1.1 s). If both do not fit into 1.8 s nothing is stored, the next hook starts from zero, and the daemon still works on the old one. Measured with the code of beta.99 and nothing slowed down: 31 hooks in a row cut, a new failure told 52 s after the edit; with a slowed disk comparison 50 hooks and 79 s. It ends when the tests end. In three of the rounds the first or second hook made it. The checks in Cezar never showed it. Whether betas before 99 do the same is being measured.
+Found by @6524.27 on row 624's line, 2026-12-25. A new worktree takes over 46,949 results while its session is registered. Its first tool hook has to mark all of them as known: it reads them (0.8 to 1.3 s) and reads them again before it stores the mark (0.7 to 1.1 s). If both do not fit into 1.8 s nothing is stored, the next hook starts from zero, and the daemon still works on the old one. Measured with the code of beta.99 and nothing slowed down: 31 hooks in a row cut, a new failure told 52 s after the edit; with a slowed disk comparison 50 hooks and 79 s. It ends when the tests end. In three of the rounds the first or second hook made it. The checks in Cezar never showed it. Betas before 99 do the same; public builds in turns on two sandboxes, up to two minutes of tests:
+
+| Sandbox | Build | Hooks cut in a row | Failure told after the edit |
+|---|---|---|---|
+| faster | beta.98, 3 rounds | 49, 24, 29 | 4.5, 6.5, 4.6 s |
+| faster | beta.99, 2 rounds | 3, 1 | 5.0, 2.9 s |
+| slower | beta.98, 1 round | 66 (the whole time) | not told in 2 minutes |
+| slower | beta.99, 2 rounds | 66, 66 (the whole time) | not told in 2 minutes |
+
+So beta.99 stays; a slower computer never gets out of it while tests run.
 
 Decided: one query says that all births since the mark are plain passes, the mark is stored up to that number, and the writer checks only that no birth below it changed; no row is decoded, no stored format changes.
+
+## 686. Ten idle worktrees use more processor time than the stable
+
+Measured by @6524.34 with row 680, 2026-12-25: 0.98 s of processor time in one minute, the stable 0.56; later readings (0.87 and 1.14 against 1.50 and 0.81) do not show that the beta needs more, so ten minutes of each are read next. Two wasteful looks were found in one trace: each engine looks for the folder `test/__snapshots__` once for each test file, 6,000 opens of the same missing folder in one burst; and every 3 s the look at the sessions proves the layout of the clone again, twice for each worktree, 3,520 `readlink` calls in 12 s. Built: a listing opens a missing folder once (50 missing snapshots: 51 and 100 opens before, 2 and 2 after), and one look proves the clone once (8 proofs before, 2 after); a clone that was moved or replaced by a link is still refused. Before row 680 nobody saw this, because an idle worktree was let go after ten minutes.
+
+## 687. A rollback can fail once on a process that is just ending
+
+Seen once by @6524.34, 2026-12-25, in the installer's own test: `install.sh --rollback` ended with "EACCES: permission denied, open '/proc/<pid>/environ'"; the next run passed. The script reads all processes, and one that is just ending refuses that for a moment. A comment in the code knows this case, so a path may miss the second try. Not looked into.
+
+## 688. Queued tests are listed as stale, to be started by hand
+
+Found by @6524.34 with row 684, 2026-12-25. A source that 25 test files read is edited and plain `squeal status <source>` asked at once. The stable lists all 25 under "Pending". The beta lists only the 4 that run; the other 21 stand under "Stale: 1 pass … `squeal retry` … runs it once", although its last line says "4 running, 21 queued". The verdict and exit 3 are right, but the agent is told to start what is queued already.
+
+From the same measurement, a file broken and asked for at once with a living daemon, the test file itself or a source, at 0, 50 and 200 ms after the save: neither version ever called the broken test "current … pass", 0 of 240 each. `status --wait` named the failure in every case, for the source after 5.1 to 5.5 s (stable 11.8 to 12.7; the two ran one after the other).
+
+**Built (@6524.34, 2026-12-25, `8c8f708ac0`, `c393f1150b` on row 684; 41 product lines).** The plain call asks the daemon for its queue, as `--wait` does, and says "4 running …, 21 queued behind 4 running". A file of a manual group stays under "Stale" with its retry. The JSON of the plain call has `pending` for these files.
+
+## 689. A start after a held stop gives up with Pi and OpenCode
+
+Found by @6524.37 with row 681, 2026-12-25. On its computer two tests failed in every run, before and after row 681: `held_stop_new_sessions…` and `sessions_open_at_a_held_stop…`. `squeal start` after `squeal stop --until-start` with Pi or OpenCode gives up after 30 s, mostly with "timed out". Not known yet: the cause, and whether CI passes them.
