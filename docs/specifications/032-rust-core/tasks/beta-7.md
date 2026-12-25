@@ -7042,3 +7042,11 @@ Git ignores `local/`, the tests read it through a child process, and only that f
 start: Vitest and Jest right, node:test and pytest keep a wrong pass. A new file: all four keep it. `run --all` does not help, `--force`
 does; after a restart node:test stays wrong. With a declared input that Git does not ignore, changed at the same moment, all are right, so
 the trigger or a fresh read seems to be missing (not traced). @6524.37, after 664.
+
+### 718 A new file that settings lead an import to
+
+2026-12-26 (@6524.31, beside the review of row 598, on `fa44505a03`; not in stable 0.1.812). In an open worktree a new file takes an import
+over under another name than the import has: the first of two tsconfig targets with different file names, a single target that did not
+exist, `rootDirs`, `moduleSuffixes` like `-ios`, `resolve.extensions` like `-web.ts` or `.spec.ts`. The old pass stays, `status` and
+`run --all` call it current, until `squeal stop` and start. Cause: a new file is compared with names, and these settings lead an import to
+a file of any name. Wanted: one rule for this and for the lists that row 598 borrows. First: which published betas have it.
