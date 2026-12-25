@@ -4,7 +4,7 @@
 use super::*;
 use selection::File;
 use squeal_status::notice::edited_on_disk;
-use squeal_store::{StoreError, StoreKind};
+use squeal_store::{Snapshot, StoreError};
 use squeal_text::words::plural;
 
 /// How many readers a line names before "and N more".
@@ -20,29 +20,27 @@ pub(super) struct Edit {
 
 impl Store {
     /// The edits that only the disk can tell. A running daemon tells its own.
-    pub fn unseen(&self, selected: &Selection) -> Result<Vec<Edit>, StoreError> {
-        squeal_store::read(&self.paths.store, StoreKind::Main, |db| {
-            let mut edits: Vec<Edit> = vec![];
-            for ((path, dir), hits) in self.names.iter().zip(&selected.hits) {
-                if *dir
-                    || edits.iter().any(|e| e.path == *path)
-                    || !edited_on_disk(db, &self.id, &self.root, path)?
-                {
-                    continue;
-                }
-                let uncertain = hits.is_empty();
-                edits.push(Edit {
-                    path: path.clone(),
-                    files: if uncertain {
-                        (0..selected.files.len()).collect()
-                    } else {
-                        hits.clone()
-                    },
-                    uncertain,
-                });
+    pub fn unseen(&self, db: &Snapshot<'_>, sel: &Selection) -> Result<Vec<Edit>, StoreError> {
+        let mut edits: Vec<Edit> = vec![];
+        for ((path, dir), hits) in self.names.iter().zip(&sel.hits) {
+            if *dir
+                || edits.iter().any(|e| e.path == *path)
+                || !edited_on_disk(db, &self.id, &self.root, path)?
+            {
+                continue;
             }
-            Ok(edits)
-        })
+            let uncertain = hits.is_empty();
+            edits.push(Edit {
+                path: path.clone(),
+                files: if uncertain {
+                    (0..sel.files.len()).collect()
+                } else {
+                    hits.clone()
+                },
+                uncertain,
+            });
+        }
+        Ok(edits)
     }
 }
 

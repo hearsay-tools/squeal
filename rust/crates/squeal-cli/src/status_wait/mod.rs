@@ -172,7 +172,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .unwrap_or_default();
         // Bracket status with the inventory/state marker: publication can change
         // a result without advancing the workspace revision.
-        let mut selection = store.read(&readers, &mut asks);
+        let mut selection = store.read(&readers, live.is_none(), &mut asks);
         // Queued work lives in the clone's memory, not the stored row. Page
         // the live phases only when a selected file is neither current nor
         // stored as pending. A refused cut is no proof either way.
@@ -290,6 +290,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             0
         };
         let no_daemon = live.is_none() && status["daemon"]["state"] != "alive";
+        if !no_daemon {
+            selected.unseen.clear();
+        }
         if !opts.checks.is_empty()
             && !selected.files.iter().any(|f| f.named)
             && yes(&status["testFilesListed"])
@@ -301,13 +304,6 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let mut outcome = None;
         if no_daemon {
             outcome = Some("no-daemon");
-            selected.unseen = match store.unseen(&selected) {
-                Ok(v) => v,
-                Err(e) => {
-                    let v = squeal_status::open::unavailable_of(&e, &store.paths);
-                    return report::unavailable(Value::Object(v.to_object()), opts, io);
-                }
-            };
         } else if refreshed && crate::failed_runner::alone(obs) {
             outcome = Some("runner-failed");
         } else if synced {

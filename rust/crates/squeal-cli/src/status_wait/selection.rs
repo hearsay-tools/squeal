@@ -118,7 +118,7 @@ impl Selection {
 }
 
 pub(super) struct Store {
-    pub root: std::path::PathBuf,
+    pub(super) root: std::path::PathBuf,
     pub paths: StorePaths,
     pub id: String,
     pub names: Vec<(String, bool)>,
@@ -187,11 +187,17 @@ impl Store {
     pub fn read(
         &self,
         live: &HashMap<String, Value>,
+        alone: bool,
         asks: &mut ask::Wait,
     ) -> Result<Selection, StoreError> {
         squeal_store::read(&self.paths.store, StoreKind::Main, |db| {
             asks.observe(db)?;
-            self.select(db, live)
+            let mut selected = self.select(db, live)?;
+            // From this same cut: a daemon that starts now may record the edit next.
+            if alone {
+                selected.unseen = self.unseen(db, &selected)?;
+            }
+            Ok(selected)
         })
     }
     fn select(
