@@ -6684,11 +6684,21 @@ For test beds: Squeal takes the first ancestor of a hook that is no shell or lau
 
 ## 680. The daemon ends beside an idle session
 
-Measured by @6524.34, 2026-12-25, beta.93 and stable, 60 files, four clones each: a registered session, 690 s without a hook, then an edit that breaks a test and `status --wait` at once. The stable's daemon lives and the answer is the failure after 1.7 s, 4 of 4. The beta's daemon is gone, 4 of 4, and the answer is exit 3, "no daemon is running", without a verdict. The registry lets a worktree go after 600 s without use and ends 60 s later; it does not look at sessions. All betas since row 069 do this. What an agent's own hooks do after the same pause is being measured.
+Measured by @6524.34, 2026-12-25, beta.93 and stable, 60 files, four clones each: a registered session, 690 s without a hook, then an edit that breaks a test and `status --wait` at once. The stable's daemon lives and the answer is the failure after 1.7 s, 4 of 4. The beta's daemon is gone, 4 of 4, and the answer is exit 3, "no daemon is running", without a verdict. The registry lets a worktree go after 600 s without use and ends 60 s later; it does not look at sessions. All betas since row 069 do this. In ordinary use nothing is lost: a hook starts the daemon again (0.33 s at 60 files, 0.4 at 2,000).
+
+| 690 s idle, then prompt, edit, tool hooks, Stop | Daemon | Failure told after the edit |
+|---|---|---|
+| beta.93, 60 files, 4 clones | gone | 2.4 to 3.6 s |
+| beta.93, 2,000 files, 2 clones (daemon ended by a signal) | gone | 2.8 and 3.8 s |
+| stable, 60 files, first clone | alive | 3.3 s |
+
+A living waiter keeps the daemon past the 600 s, 2 of 2; then a person's edit wakes neither version (001 D9), and both tell it with the next prompt (beta 0.1 s, stable 0.2 to 0.3). So the gap is a session without a living waiter (headless Claude, a turn that goes on; other harnesses from the code only) and an edit without a hook.
 
 The words are wrong too: beta.93 prints "Current: 1 pass" and `"state": "current"` for the test that the edit broke, above the right last line. The stable says "Edited, not tested yet" and `unseen-edit` in the same state.
 
 Decided: a worktree with a registered session counts as used. Sessions leave by today's rules, and the daemon ends ten minutes after the last one. The words are repaired in a commit of their own. Idle memory with one and with ten worktrees decides whether this goes out as it is.
+
+**Built (@6524.34, 2026-12-25, `48266ae55a`, `8bf859ac49` on `a043013a8e`; 23 product lines).** Tests with an injected clock: a session keeps its worktree for ten hours while the unused one beside it goes; it goes 600 s after its last session and the daemon 60 s later; a session whose agent died without SessionEnd holds nothing; a stuck engine goes after 30 minutes as before. Service tests 505 passed. Idle memory and processor time, and the words, are open.
 
 ## 681. A busy daemon makes a command say there is none
 
