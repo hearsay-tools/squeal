@@ -172,9 +172,11 @@ it('a',()=>{readFileSync('data.txt')});",
     let before = row(&e);
     let file = std::slice::from_ref(&before.file);
     e.request_forced(file, 10000).unwrap();
-    // The selected key never held data.txt, so it cannot carry the result.
-    assert_ne!(result(&mut e, 0).files[0].decision, Decision::Accepted);
+    // The selected key never held data.txt, so the next one carries the result.
+    let grown = result(&mut e, 0).files.remove(0);
+    assert_eq!(grown.decision, Decision::Accepted);
     assert_ne!(row(&e).key, before.key);
+    assert_eq!(row(&e).key, grown.key);
     assert_eq!(calls(&t), ["a.test.mjs"]);
     assert_eq!(fs::read(&lists).unwrap(), b"");
     e.request_forced(file, 10000).unwrap();

@@ -267,6 +267,8 @@ mod edit_first;
 mod failed_runner;
 #[path = "assembly/first_part.rs"]
 mod first_part;
+#[path = "assembly/first_run.rs"]
+mod first_run;
 #[path = "assembly/folder_packages.rs"]
 mod folder_packages;
 #[path = "assembly/globs.rs"]

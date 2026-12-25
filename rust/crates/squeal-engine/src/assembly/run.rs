@@ -1,7 +1,7 @@
 //! The terminal report is evidence only after a new, full observation.
 use super::*;
 use crate::{
-    outcomes::{Completion, Decision, End, Next, Rest},
+    outcomes::{Completion, Current, Decision, End, Next, Rest},
     revision::Disk,
 };
 use host::Run;
@@ -105,13 +105,16 @@ impl WorktreeEngine {
                 {
                     return None;
                 }
+                // Another choice of tests is due at any key.
+                let chosen = f.selection.as_ref() == inv.selection(&file.project);
+                let of_key = |current: Current| if chosen { current } else { current.exact() };
+                let index = inv.index.as_ref()?;
                 if let Some(machine) = f.machines.get(file) {
-                    return inv
-                        .index
-                        .as_ref()?
-                        .remote_current(&self.ledger, file, machine);
+                    return index
+                        .remote_current(&self.ledger, file, machine)
+                        .map(of_key);
                 }
-                let mut current = inv.index.as_ref()?.current(&self.ledger, file)?;
+                let mut current = of_key(index.current(&self.ledger, file)?);
                 if let Some(name) = self.config.hosts[inv.part(id)].remote() {
                     current = current.on_remote(name);
                 }
@@ -188,6 +191,15 @@ impl WorktreeEngine {
             End::Cancelled => Finish::Cancelled,
             _ => Finish::Lost,
         };
+        // Settled at the key its run was stored under. The publication of that
+        // key may have queued it, or left the entry at the one before.
+        let grown = batch.files.iter().zip(&f.tier.files).filter(|(file, id)| {
+            let sent = self.scheduler.selected(f.tier.id, **id);
+            file.decision == Decision::Accepted && sent.is_some_and(|w| w.key != file.key)
+        });
+        let grown: Vec<_> = grown
+            .map(|(file, &id)| self.work(&self.inventory, id, &file.file))
+            .collect();
         let reports = batch
             .files
             .iter()
@@ -203,6 +215,9 @@ impl WorktreeEngine {
                 Some((id, report))
             });
         self.scheduler.finish(f.tier.id, end, reports);
+        for work in grown {
+            self.scheduler.cached(work);
+        }
         self.outcomes.ack(batch.seq)?;
         if let Some((lane, _)) = &self.parked_beside
             && !self.scheduler.has_batch(*lane)

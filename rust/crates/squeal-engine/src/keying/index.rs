@@ -82,6 +82,8 @@ pub struct FileKey {
     pub key: String,
     pub dependencies: String,
     pub runtime: String,
+    /// The segments that stand for neither a file nor one of `listings`.
+    pub(crate) loose: String,
     pub inputs: Vec<PathId>,
     pub listings: Vec<(Option<PathId>, String)>,
     /// Recursive roots with every directory they reach in `listings`.
@@ -229,8 +231,11 @@ impl Index {
     pub fn selection(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Selection> {
         let key = self.get(ledger, file)?;
         (self.live.upgrade().is_some() && ledger.epoch() == self.epoch).then(|| {
-            Selection::new(file.clone(), &key.key, key.inputs.clone())
-                .with_listings(self.epoch, key)
+            Selection::new(file.clone(), &key.key, key.inputs.clone()).with_key(
+                self.epoch,
+                &self.projects[&file.project].environment.hash,
+                key,
+            )
         })
     }
     pub(crate) fn rows(&self) -> &[(Id, FileKey)] {
@@ -254,14 +259,18 @@ impl Index {
         machine: &str,
     ) -> Option<Current> {
         let key = self.get(ledger, file)?;
-        (self.live.upgrade().is_some() && ledger.epoch() == self.epoch)
-            .then(|| Current::verified_remote(&key.key, machine).with_listings(self.epoch, key))
+        self.fresh(ledger).then(|| {
+            let environment = &self.projects[&file.project].environment.hash;
+            Current::verified_remote(&key.key, machine).with_key(self.epoch, environment, key)
+        })
     }
     /// Only call on a newly revalidated index with no intervening listing barrier.
     pub fn current(&self, ledger: &Ledger, file: &TestFileRef) -> Option<Current> {
         let key = self.get(ledger, file)?;
-        self.is_current(ledger, key)
-            .then(|| Current::local(&key.key).with_listings(self.epoch, key))
+        self.is_current(ledger, key).then(|| {
+            let environment = &self.projects[&file.project].environment.hash;
+            Current::local(&key.key).with_key(self.epoch, environment, key)
+        })
     }
     fn refs(&self, ledger: &Ledger, slots: BTreeSet<u32>) -> io::Result<Vec<TestFileRef>> {
         let mut refs = vec![];

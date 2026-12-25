@@ -303,7 +303,10 @@ impl WorktreeEngine {
                     !self.first.told(&p) && self.keying.is_code(&self.ledger, &file, index, p)
                 };
                 work.edited = edits_of.any(is_code);
-                if baseline && !warm && !edited && !owed {
+                // The first part queued it for an edit that is told by now, and
+                // its own run moved the key. The entry must not keep the old one.
+                let follows = self.inventory.partial && moved && self.scheduler.state(id).is_some();
+                if baseline && !warm && !edited && !owed && !follows {
                     continue;
                 }
                 if owed {
@@ -313,9 +316,9 @@ impl WorktreeEngine {
                     edits.push((file, work));
                     continue;
                 }
-                let origin = if baseline && !edited {
+                let origin = if baseline && !edited && !follows {
                     Origin::Backlog
-                } else if baseline {
+                } else if baseline && edited {
                     self.first_edit_of(&key.inputs, late, &mut work)
                 } else {
                     Origin::Edit

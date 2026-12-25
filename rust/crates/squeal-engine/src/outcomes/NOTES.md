@@ -35,9 +35,10 @@ and scheduler run numbers are local. Never replace just the ledger.
 
    `current_key` must revalidate the whole key including non-file facts
    (environment, install, policy, listings) and ownership of the selection.
-   Return `None` for a gone, superseded or unproved selection. A different
-   or missing key gives `Stale`. Feed growth in `observed` and
-   `environmentObserved` back to keying for another run. A new read outside
+   Return `None` for a gone, superseded or unproved selection. A missing key
+   gives `Stale`, and so does a different one unless the run grew it ("A key
+   that grew"). Feed growth in `observed` and `environmentObserved` back to
+   keying before this call. A new read outside
    the selected inputs, a rewrite, a directory observation without a listing
    barrier or runner withholding gives `Unstable`, never a current result.
    The engine here checks every selected input's `moved_at` against the
@@ -114,6 +115,30 @@ unstable, except the run's own scratch (below). For each running file remember *
 `Impact::listing_readers` hit, including an equal-names move and a revert.
 On any such hit or a lost observation return `None` instead of `current`.
 Same digests alone cannot prove stability. See `tests/keying/accept.rs`.
+
+## A key that grew (032-671)
+
+A run often reads files that its key did not hold, so the file has a new key
+when the run is judged. The result is stored under the **new** key, as the
+stable does, when all of this holds:
+
+- The two keys differ only in the files they name: `Selection::grown` compares
+  the environment, the dependencies, the runtime, the listings and every other
+  segment (`FileKey::loose`), and each input of the old key is one of the new.
+- No input of the new key moved since before the run: `moved_at` is not after
+  the run's epoch, and the last look at the disk covers these inputs too.
+- On a guest, the run itself named each new file, so the lane's proof held it.
+- The run would be accepted if the new key had been selected.
+
+It cannot give a wrong pass. The new key claims the contents of its files, and
+all of them stood from before the run to its end. A first look at a path counts
+as a move, also when nothing is there: nobody can say what the run saw. So a
+file that no key and no listing held before the run, an ignored one for
+example, still costs a second run, and so does a new directory read. With
+anything unproven the outcome is `Stale` as before, and the file runs again.
+`FileOutcome.key` then differs from the key the scheduler sent: the engine
+settles the scheduler's entry at the new one. Constructors without a key index
+compare nothing, and need equal keys.
 
 ## Check identity at acceptance (032-64 repair 1)
 

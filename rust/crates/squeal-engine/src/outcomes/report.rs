@@ -271,6 +271,22 @@ impl<'a> Report<'a> {
         format!("{reason}{named}; {next}")
     }
 
+    /// A guest's proof holds the selected files and those the run named, and
+    /// says nothing of a file that only another run has read.
+    pub fn names(&self, s: &Selection, now: &Current, ledger: &Ledger, new: &[PathId]) -> bool {
+        if now.remote.is_none() {
+            return true;
+        }
+        let row = self.files.get(&s.file).and_then(|row| row.observed);
+        let read: HashSet<_> = row
+            .and_then(|row| row["paths"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|p| ledger.paths().lookup(p.as_str()?.as_bytes()))
+            .collect();
+        new.iter().all(|p| read.contains(p))
+    }
+
     pub fn decide(
         &self,
         out: &mut FileOutcome,

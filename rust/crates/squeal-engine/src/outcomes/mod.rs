@@ -196,8 +196,8 @@ impl Outcomes {
         at: i64,
         current: impl FnMut(&TestFileRef) -> Option<Current>,
     ) -> io::Result<&ResultBatch> {
-        self.finish_checked(seq, completion, ledger, at, current, |flight| {
-            reobserve(ledger, flight, source, at)
+        self.finish_checked(seq, completion, ledger, at, current, |inputs| {
+            reobserve(ledger, inputs, source, at)
         })
     }
 
@@ -211,8 +211,8 @@ impl Outcomes {
         at: i64,
         current: impl FnMut(&TestFileRef) -> Option<Current>,
     ) -> io::Result<&ResultBatch> {
-        self.finish_checked(seq, completion, ledger, at, current, |flight| {
-            reobserve(ledger, flight, &mut open()?, at)
+        self.finish_checked(seq, completion, ledger, at, current, |inputs| {
+            reobserve(ledger, inputs, &mut open()?, at)
         })
     }
 
@@ -222,8 +222,8 @@ impl Outcomes {
         completion: Completion<'_>,
         ledger: &Ledger,
         at: i64,
-        mut current: impl FnMut(&TestFileRef) -> Option<Current>,
-        observe: impl FnOnce(&Flight) -> io::Result<HashSet<PathId>>,
+        current: impl FnMut(&TestFileRef) -> Option<Current>,
+        observe: impl FnOnce(HashSet<PathId>) -> io::Result<HashSet<PathId>>,
     ) -> io::Result<&ResultBatch> {
         self.ready()?;
         let flight = self
@@ -237,28 +237,52 @@ impl Outcomes {
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| io::Error::other(format!("run {seq} does not belong to this ledger")))?;
         let reply = report::Report::read(completion, flight);
+        let now: Vec<_> = flight.files.iter().map(|s| &s.file).map(current).collect();
         let moved = if reply.has_results() {
-            observe(flight)?
+            let selected = flight.files.iter().flat_map(|s| &s.inputs);
+            let held = now.iter().flatten().flat_map(|now| &now.inputs);
+            observe(selected.chain(held).copied().collect())?
         } else {
             HashSet::new()
         };
         let flight = self.active.remove(&seq).unwrap();
+        // As it was before the run began, also if it changed and came back.
+        let stood = |inputs: &[PathId]| {
+            let mut inputs = inputs.iter();
+            inputs.all(|p| {
+                !moved.contains(p) && ledger.moved_at(*p).is_some_and(|at| at <= flight.epoch)
+            })
+        };
         let mut files = Vec::new();
-        for (mut s, id) in flight.files.into_iter().zip(ids) {
+        for ((mut s, id), now) in flight.files.into_iter().zip(ids).zip(now) {
             s.settle_scratch(&flight.root);
             let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);
             let mut out = FileOutcome::new(&s, id.1);
             if self.running.get(&id) == Some(&seq) {
                 self.running.remove(&id);
-                let now = current(&s.file);
-                if let Some(now) = now.filter(|now| now.key == s.key) {
-                    out.decision = if s.inputs.iter().any(|&p| {
-                        moved.contains(&p)
-                            || ledger.moved_at(p).is_none_or(|epoch| epoch > flight.epoch)
-                    }) {
-                        Decision::Unstable
+                if let Some(now) = &now
+                    && now.key != s.key
+                    && stood(&now.inputs)
+                    && let Some(new) = s.grown(now)
+                    && reply.names(&s, now, ledger, &new)
+                {
+                    // It read what no key held, and that has not moved either:
+                    // the run is one of the new key (032-671).
+                    let inputs = std::mem::replace(&mut s.inputs, now.inputs.clone());
+                    let decision = reply.decide(&mut out, &s, now, ledger, previous, &self.roots);
+                    if decision == Decision::Accepted {
+                        out.decision = decision;
+                        out.key.clone_from(&now.key);
+                        out.compare(previous, None, &self.roots);
                     } else {
+                        s.inputs = inputs;
+                        out = FileOutcome::new(&s, id.1);
+                    }
+                } else if let Some(now) = now.filter(|now| now.key == s.key) {
+                    out.decision = if stood(&s.inputs) {
                         reply.decide(&mut out, &s, &now, ledger, previous, &self.roots)
+                    } else {
+                        Decision::Unstable
                     };
                     out.compare(previous, reply.failure.as_ref(), &self.roots);
                     if reply.outage && out.decision == Decision::Unknown && out.states.is_empty() {
@@ -322,15 +346,10 @@ impl Outcomes {
 /// publish that observation as a revision or overwrite a staged edit.
 fn reobserve(
     ledger: &Ledger,
-    flight: &Flight,
+    inputs: HashSet<PathId>,
     source: &mut impl Source,
     at: i64,
 ) -> io::Result<HashSet<PathId>> {
-    let inputs: HashSet<_> = flight
-        .files
-        .iter()
-        .flat_map(|s| s.inputs.iter().copied())
-        .collect();
     let staged = ledger.stage(
         source,
         Batch {

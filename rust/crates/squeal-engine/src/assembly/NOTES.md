@@ -329,6 +329,9 @@ most `whole_listing` test files, and with a kit or an analysis of a commit.
 - The next publication enqueues a file of the first part only if its key moved,
   and the edits of the first part are no new edits to it. So a file that rests
   (032-585) keeps its rest and its count of refused runs.
+- A run of the first part can move its file's key. The publication then queues
+  the file at the new key, though its edit is told by now: an entry left at the
+  old key is a stale selection, which costs the runner (032-671).
 
 ## Several tiers at once (032-551)
 

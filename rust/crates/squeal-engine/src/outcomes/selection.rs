@@ -63,10 +63,20 @@ impl Listings {
     }
 }
 
+/// What a key holds beside contents and listings. None: supplied without a
+/// key index, so two different keys cannot be compared.
+type Facts = Option<[String; 4]>;
+
+fn facts(environment: &str, key: &FileKey) -> Facts {
+    let facts = [environment, &key.dependencies, &key.runtime, &key.loose];
+    Some(facts.map(str::to_owned))
+}
+
 pub struct Selection {
     pub(super) file: TestFileRef,
     pub(super) key: String,
     pub(super) inputs: Vec<PathId>,
+    facts: Facts,
     pub(super) remote: Option<String>,
     pub(super) listings: Listings,
     /// Reported paths the run made itself, and has removed: never an input.
@@ -88,12 +98,30 @@ impl Selection {
         }
     }
 
+    /// The files that `now` holds beyond this selection, if the two keys can
+    /// differ only in the files they name. That can be none: a file of the
+    /// project is an input of each test, and a test that reads it names it too.
+    pub(super) fn grown(&self, now: &Current) -> Option<Vec<PathId>> {
+        let same = self.facts.is_some()
+            && self.facts == now.facts
+            && self.listings.reads == now.listings.reads
+            && self.listings.trees == now.listings.trees;
+        let inputs: HashSet<_> = now.inputs.iter().collect();
+        if !same || !self.inputs.iter().all(|p| inputs.contains(p)) {
+            return None;
+        }
+        let held: HashSet<_> = self.inputs.iter().collect();
+        let new = now.inputs.iter().filter(|p| !held.contains(p));
+        Some(new.copied().collect())
+    }
+
     /// All regular and absent file inputs of the key, including the test.
     pub fn new(file: TestFileRef, key: impl Into<String>, inputs: Vec<PathId>) -> Self {
         Self {
             file,
             key: key.into(),
             inputs,
+            facts: None,
             remote: None,
             listings: Listings::default(),
             scratch: HashSet::new(),
@@ -101,8 +129,9 @@ impl Selection {
         }
     }
 
-    pub(crate) fn with_listings(mut self, epoch: u64, key: &FileKey) -> Self {
+    pub(crate) fn with_key(mut self, epoch: u64, environment: &str, key: &FileKey) -> Self {
         self.listings = Listings::of(epoch, key);
+        self.facts = facts(environment, key);
         self
     }
 
@@ -115,6 +144,8 @@ impl Selection {
 /// The independently revalidated key. None at the call site means no proof.
 pub struct Current {
     pub(super) key: String,
+    pub(super) inputs: Vec<PathId>,
+    facts: Facts,
     pub(super) remote: Option<String>,
     pub(super) listings: Listings,
 }
@@ -123,13 +154,23 @@ impl Current {
     pub fn local(key: impl Into<String>) -> Self {
         Self {
             key: key.into(),
+            inputs: vec![],
+            facts: None,
             remote: None,
             listings: Listings::default(),
         }
     }
 
-    pub(crate) fn with_listings(mut self, epoch: u64, key: &FileKey) -> Self {
+    pub(crate) fn with_key(mut self, epoch: u64, environment: &str, key: &FileKey) -> Self {
+        self.inputs = key.inputs.clone();
         self.listings = Listings::of(epoch, key);
+        self.facts = facts(environment, key);
+        self
+    }
+
+    /// Only a run of this very key counts.
+    pub(crate) fn exact(mut self) -> Self {
+        self.facts = None;
         self
     }
 

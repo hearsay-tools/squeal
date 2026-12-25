@@ -242,9 +242,13 @@ fn changed_or_unproven_beside_pass_requires_discovery() {
         fs::remove_file(t.0.join("b.gate")).unwrap();
         let report = result(&mut e, 0);
         assert_eq!(report.files[0].file.path, "b.test.mjs");
-        assert_ne!(report.files[0].decision, Decision::Accepted, "{change}");
+        // What another worktree's run read has not moved here, so it only
+        // changes the key that the result is stored under (032-671).
+        let saved = change == "peer";
+        let decision = report.files[0].decision;
+        assert_eq!(decision == Decision::Accepted, saved, "{change}");
         assert!(e.ledger().epoch() > epoch, "{change}");
-        assert!(!e.status().files.iter().any(|f| f.current));
+        assert_eq!(e.status().files.iter().any(|f| f.current), saved);
         fs::remove_file(t.0.join("a.gate")).unwrap();
         e.shutdown().unwrap();
     }

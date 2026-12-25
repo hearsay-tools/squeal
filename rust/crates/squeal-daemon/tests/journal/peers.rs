@@ -103,16 +103,20 @@ fn peer_commits_between_capture_and_retry_reconcile_the_union_before_completion(
     result(&mut a);
     assert_eq!(
         a.engine().pending_run().unwrap().batch.files[0].decision,
-        squeal_engine::outcomes::Decision::Stale
+        squeal_engine::outcomes::Decision::Accepted
     );
+    // Neither the peer's read nor its own has moved here, so the first run
+    // is stored under the key that names both (032-671).
     assert!(commit(&mut a).is_empty());
     let hot = a.engine().status().files.remove(0);
-    assert!(!hot.current);
+    assert!(hot.current);
+    assert_eq!(stored_key(&repo, &a).as_deref(), Some(&*hot.key));
     a.retire().unwrap();
     b.retire().unwrap();
     let mut restarted = repo.start("restored");
     ready(&mut restarted);
-    assert_eq!(restarted.engine().status().files[0].key, hot.key);
+    let restored = restarted.engine().status().files.remove(0);
+    assert_eq!((restored.key, restored.current), (hot.key, true));
     restarted.retire().unwrap();
 }
 

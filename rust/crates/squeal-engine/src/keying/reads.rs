@@ -170,6 +170,7 @@ impl Inputs<'_> {
         let mut segments = vec![];
         let mut closure = Vec::with_capacity(file.paths.len());
         let mut listings = vec![];
+        let mut loose = String::new();
         for (name, hash) in &project.environment.descriptor.files {
             if name.ends_with('/') {
                 listings.push((
@@ -181,22 +182,24 @@ impl Inputs<'_> {
         }
         for name in &file.paths {
             let fact = self.fact(*name)?;
-            segments.push(encode_segment(text(name), fact.segment.as_deref()));
+            let segment = encode_segment(text(name), fact.segment.as_deref());
             let entry = fact.entry.clone();
             match entry {
-                ClosurePath::Listing(_) if fact.unlisted => (),
+                ClosurePath::Listing(_) if fact.unlisted => loose.push_str(&segment),
                 ClosurePath::Listing(dir) => {
                     listings.push((dir, fact.segment.as_deref().unwrap().into()));
                 }
                 ClosurePath::File(id) => {
                     inputs.insert(id);
                 }
-                ClosurePath::Git => (),
+                ClosurePath::Git => loose.push_str(&segment),
             }
+            segments.push(segment);
             closure.push(entry);
         }
         if file.partial {
             segments.push(partial());
+            loose.push_str(&partial());
         }
         let mut paths = file.runtime.keys().cloned().collect::<Vec<_>>();
         sort_utf16(&mut paths);
@@ -249,6 +252,7 @@ impl Inputs<'_> {
             inputs: inputs.into_iter().collect(),
             dependencies,
             runtime,
+            loose,
             listings,
             trees: vec![],
             imports,

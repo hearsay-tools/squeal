@@ -156,7 +156,8 @@ pub struct Failure {
 pub struct FileOutcome {
     pub file: TestFileRef,
     pub(super) path: PathId,
-    /// Selected key. Write results under it ONLY for Accepted.
+    /// The selected key, or for Accepted the one it grew to by this run.
+    /// Write results under it ONLY for Accepted.
     pub key: String,
     pub decision: Decision,
     /// A proved result for a different machine. Never publish it as current.
