@@ -6492,6 +6492,8 @@ A trap: `trusted` also wants the runner selection that made a result, and a stor
 
 Built 2026-12-25 (@6524.35), `1b0a7a2fe5` (red tests) and `0ae507e2f1` on 649. The look-up also reads this worktree's own rows at the present key: only a whole set of one accepted run, with its original run, revision and time; a failure stands again too, as in the stable. Branch switch where 200 of 300 test files differ, runs and time until all is current, switched back: before 200 and 14.8 s, now 0 and 0.44 s, stable 0 and 0.87 to 1.10 s. Undo, stash, pop and switch with six affected files: before 6 runs and 1.1 s, now 0 and 0.05 to 0.09 s, stable 0 and 0.6 to 0.9 s. `run --all --force` and `retry` always run. Local pytest and remote tests run again.
 
+Measured by @6524.34 on `0e3735d555`, 2026-12-25: a source file that 2,000 test files read is broken and put back. With this row 0 test files run and all 14,000 results are current 3.2 s after the undo; without it 2,000 test files run again, about 4.5 minutes; stable 0 runs, 6 s. One leg each.
+
 ## 656. A second `squeal daemon` ends without a useful word
 
 Seen by @6524.37, 2026-12-25. When two start at the same moment only one serves, as it must, but the other prints "operation would block" or "No such file or directory (os error 2)", or ends with 0 and no text. Beside a running stable daemon `squeal daemon .` hung for 45 s without a word. Nobody needs that command by hand, so later.
