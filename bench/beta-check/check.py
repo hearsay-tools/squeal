@@ -72,6 +72,7 @@ def handoff(t):
 def rollback():
     name = f'rollback to {STABLE} with a running session'
     with step(name) as note:
+        keep_logs('beta')     # the stable starts the same files anew
         serving = locked(ids[B]); t = now()
         p = run(R, 'sh', prepare.script, '--rollback', '--yes', extra=extra, expect=None)
         keep('commands.txt', f'rollback rc {p.returncode}\n{p.stdout}\n{p.stderr}')
@@ -211,12 +212,12 @@ def remove_guest():
             check(all(state['witness'][0] not in x for x in inv) and not P(state['witness'][3]).exists(), 'the guest or its known-hosts file is still there')
         note.append('absent from the pool and cluster inventories, registry empty')
 
-def keep_logs():
+def keep_logs(part=''):
     """The daemons' own logs, redacted like the rest of the evidence. A log that cannot be read says nothing about the beta."""
-    (EV / 'logs').mkdir(exist_ok=True)
+    to = EV / 'logs' / part; to.mkdir(parents=True, exist_ok=True)
     for f in sorted((G / 'logs').glob('*.log*')):
         with contextlib.suppress(OSError):
-            (EV / 'logs' / f.name).write_text(redact(f.read_text(errors='replace')))
+            (to / f.name).write_text(redact(f.read_text(errors='replace')))
 
 def nothing_left():
     with step('cleanup: no locks, sockets or processes left'):
