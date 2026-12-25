@@ -294,6 +294,7 @@ fn rebuild_mandatory_env() {
 fn rebuild_equivalent_content() {
     rebuild(false, false);
 }
-
+#[path = "container/digest.rs"]
+mod digest;
 #[path = "container/lifetime.rs"]
 mod lifetime;
