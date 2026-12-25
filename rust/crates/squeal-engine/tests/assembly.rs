@@ -293,6 +293,8 @@ mod look_again;
 mod lost_root;
 #[path = "assembly/nice.rs"]
 mod nice;
+#[path = "assembly/open_modules.rs"]
+mod open_modules;
 #[path = "assembly/overtaken.rs"]
 mod overtaken;
 #[path = "assembly/owed.rs"]
