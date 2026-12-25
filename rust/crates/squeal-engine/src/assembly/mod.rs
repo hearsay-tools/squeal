@@ -165,6 +165,8 @@ pub struct WorktreeEngine {
     retiring: Vec<host::Worker>,
     probe: Option<host::Probe>,
     withdraw_next: bool,
+    /// A forced pass took every key since the last publication.
+    bare: bool,
     project_nodes: Vec<executable::Executable>,
     watch: Watch,
     deferred: Option<squeal_watch::Batch>,
@@ -293,6 +295,7 @@ impl WorktreeEngine {
             retiring: vec![],
             probe: None,
             withdraw_next: false,
+            bare: true,
             project_nodes: vec![],
             watch,
             deferred: None,

@@ -89,8 +89,18 @@ and requires exact ack and forced peer refresh. Growth between commit
 and ack can withdraw the key and wake the owner. The 42 quiet commits in
 the Wave 6 smoke do not identify their jobs or count row changes.
 
-This is conservative for the entire root until the next publication. The two
-updates visit this worktree's keys and states, not shared results. No check
+A look at new paths that finds none of them is such a no-op (032-672). It
+follows each run that learns of an absent path, and the listing after a first
+part (032-560). When it took every key, a hook had no current result to tell
+until the publication, 15 s later in a large repository.
+The keys that it leaves still rest on what is absent. A path that appears
+later has a number, or a row where there was none. In a nested checkout git
+tells nothing, so there the engine forces the withdrawal
+(`absent_input_appeared`). It also does for a first look at a path there:
+that one is recorded for its place alone, and no stored key names it yet.
+
+Every other pass is conservative for the entire root until the next
+publication. The two updates visit this worktree's keys and states, not shared results. No check
 is queued by these writes. Membership and its last inventory revision remain
 for delisting and restore. `classOf` reads unknown, while `classify` and
 late result writes see no matching key. Witnesses cover observations, not

@@ -123,8 +123,10 @@ impl WorktreeEngine {
         let Some(index) = &self.inventory.index else {
             return Ok(false);
         };
-        // Between a withdrawal and the next publication nothing rests on them.
-        if !index.fresh(&self.ledger)
+        // After a pass that took every key, nothing rests on them until the
+        // next publication. Any other pass can have left some (032-672).
+        if self.bare
+            && !index.fresh(&self.ledger)
             && self.state != State::Quiet
             && self.standing() != Standing::Yes
         {

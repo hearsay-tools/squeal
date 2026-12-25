@@ -42,10 +42,12 @@ never writes it.
 
 `meta` keys `dev.ledger.<id>.*` are private to scratch. `stamp` holds a fresh
 128-bit SQLite nonce and a digest of HEAD, dirty and raw merge state. The first
-pass, a changed head state, a stat or hash delta, a new absence, or a revision
-rotates the stamp and deletes `exact` atomically with the writes. A no-op,
-including re-reading the same racy record, preserves both: quiet periodic
-passes need not lead to another inventory. Each inventory rotates the stamp
+pass, a changed head state, a stat or hash delta, or a revision rotates the
+stamp and deletes `exact` atomically with the writes. A no-op, including
+re-reading the same racy record, preserves both: quiet periodic passes need
+not lead to another inventory. A path that nothing was known of and that is
+absent is a no-op too (032-672): it has no row, and `exact` goes on naming the
+inputs of the keys that are stored. Each inventory rotates the stamp
 even at identical rows and revision. A stale captured write checks the prior
 stamp and revision before any mutation.
 

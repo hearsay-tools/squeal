@@ -193,6 +193,7 @@ impl WorktreeEngine {
             next.index.as_mut().unwrap().release_closures();
             self.publish(next)?;
             self.stands = Some(self.withdrawals);
+            self.bare = false;
             self.grown.clear();
             self.keying.ack_globs();
             // The host can be lost while this inventory was on the writer queue.
@@ -362,7 +363,11 @@ impl WorktreeEngine {
             && impact
                 .as_ref()
                 .is_some_and(|i| !i.patches && i.invalidations.is_empty());
-        let force_withdrawal = self.absent_input_appeared(&pass)?;
+        // A path recorded as absent for its place alone can be there. No key
+        // names it before the next publication, so no later look would tell.
+        let unproven = |id: &PathId| self.ledger.hash(*id) == crate::revision::Content::Unknown;
+        let force_withdrawal =
+            pass.unseen().iter().any(unproven) || self.absent_input_appeared(&pass)?;
         Ok(PendingPass {
             first,
             pass,
@@ -425,6 +430,7 @@ impl WorktreeEngine {
             self.regrown = false;
             self.note_withdrawal()?;
         }
+        self.bare |= batch.force_withdrawal;
         let numbered = rev.number().is_some();
         if numbered {
             self.scheduler.note_revision(self.now);

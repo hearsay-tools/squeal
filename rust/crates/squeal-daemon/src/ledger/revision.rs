@@ -38,8 +38,9 @@ impl Revision {
         }
         let mut updates = Vec::new();
         for update in stage.updates() {
-            // A racy re-read or restart can return the very same record.
-            if update.record.is_some() && update.record.as_ref() == ledger.record(update.path) {
+            // The rows stay as they are: a racy re-read or a restart found the
+            // very same record, or a path without a row is absent (032-672).
+            if update.record.as_ref() == ledger.record(update.path) {
                 continue;
             }
             let name = ledger
