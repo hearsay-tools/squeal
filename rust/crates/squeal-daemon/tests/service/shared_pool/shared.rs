@@ -1,8 +1,7 @@
 //! One pool for every daemon of the user on this computer.
 use super::*;
 
-/// Three clones that start at the same moment, each with two node:test files,
-/// one at a time. The most files that ran together. No file ends before every
+/// Three clones that start at the same moment, each with two node:test files. The most files that ran together. No file ends before every
 /// clone runs one or was refused, so a clone past the limit cannot come too
 /// late to count. A refused clone looks again after 2 s, as stable does.
 fn three(slots: usize, separate: bool) -> usize {
@@ -58,8 +57,9 @@ fn three_clones_that_all_want_the_last_slot_run_one_at_a_time() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn three_clones_with_their_own_pool_directories_run_more() {
-    // The counter sees an overlap when nothing prevents it.
-    assert_eq!(three(2, true), 3);
+    // The counter sees an overlap when nothing prevents it: each clone runs
+    // its two files side by side in a pool of its own (032-602).
+    assert_eq!(three(2, true), 6);
 }
 
 #[test]
