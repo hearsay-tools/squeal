@@ -6037,6 +6037,8 @@ Built (@6524.34, 2026-12-25, `b16714e48a` on 598 and 609). It was wider than tho
 
 Done when: the last end that was met is named, with a red test that places the deadline inside a look.
 
+Built `d864c8bef0`, [review](../reviews/row-615.md) PASS (2026-12-25): the real command beside a real `squeal stop`, 20 deadlines each: the end was named in 12 of 20 runs, 1 of 20 before; in the other 8 the daemon ended after the last look. The wait and the exit code are the same. Tested on one Node only.
+
 ## 616. A quiet edit rewrites every key after a pause
 
 Traced and measured by @6524.27 (2026-12-24) on generated repositories, beta.68 beside beta.56. At one quiet edit all keys are withdrawn and written again when: (a) the edit comes less than about 2 s after the one before, while the engine has not finished listing that one and cannot name the files it reaches; (b) the store's writer rested: 30 s without a job when a hook's read is kept (a working agent), 1 s when none is (an editor without an agent, the first edits of a daemon); (c) nothing ran for 2 minutes and the daemon closed its test runners (row 618). A new or deleted file, a file that more than a quarter of the tests read, an install and a branch change withdraw all by design.
