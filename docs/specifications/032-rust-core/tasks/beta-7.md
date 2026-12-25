@@ -6615,6 +6615,8 @@ Found by @6524.25 for row 660, 2026-12-25, by reading. In the used store the tol
 
 **Cause (@6524.25, 2026-12-25, beta.81's engine):** the engine lists or settles at that moment. In the Cezar checks since beta.78, 18 of 19 told results in the used store and 15 of 18 in fresh clones had that wording, the stable's 0 of 25. Row 659's faults change nothing in it. A second way to silence: when the engine refuses at once (`WouldBlock`, "nothing told: Busy", 16 ms), a hook with saved news says nothing; on a sandbox 39 hooks in a row over 20 s beside a saved failure, after row 671's fault; in the checks one line in some daemons. A proposal follows after rows 671 and 672.
 
+**Counted in nine checks, beta.78 to 97 (@6524.25, 2026-12-25).** Messages that call a told result "not confirmed" and stale: beta 99 of 110 (used store 54 of 56, fresh clone 45 of 54), stable 0 of 74. In 8 of the last 10 checks at least one hook said nothing with "Busy" after about 16 ms, once 39 hooks in a row on the bed. Two repairs, each its own commit. A: `answers()` in `hook_read/owner/mod.rs` takes only a time-out for "the engine does not answer"; an engine between two states says "would block", which becomes Busy and silence, also with a new failure in the store. It is treated like the time-out. B: a hook proves passes on disk by itself (row 607) but not failures; it does the same for the failures it tells and says "current" when every input is on disk as recorded.
+
 ## 670. One worktree's coverage record wakes the pass of all six
 
 Found by @6524.37 for row 639, 2026-12-25. The counter that starts the coverage pass belongs to the clone (`coverage_generation`, `registration/mod.rs:55`), so each saved record starts the pass in every worktree, and it does not say for which keys. In the profile of six worktrees 13.5 of 37.5 daemon seconds; in 80% of the passes at least four other worktrees run theirs within 100 ms. A record that lands during a pass gives another one at once; the stable gathers for 100 ms and rests as long as each step took. The shared wake is on purpose (rows 317 and 318): a worktree that waits for a sibling's record judges it. A repair must keep that. First the stable's own cost for this step.
@@ -6631,9 +6633,13 @@ Found by @6524.25 for row 669, 2026-12-25. In all seven fresh-clone checks since
 
 Found by @6524.25 for row 669, 2026-12-25. The full listing after a first part writes one pass that only says "these paths are absent", and they were known as absent. The store takes any such pass as a reason to withdraw every key of the worktree (`journal/batch.rs`, `revoke`). The keys come back unchanged with the listing. A failure is told meanwhile, a pass is held back: in beta.81's used-store check the fix message waited 28 s, five hooks said nothing; the same in beta.79's. Repair on top of row 671.
 
+**Built (@6524.25, 2026-12-25, `48d9bbb328`; 17 product lines).** After a run that reads two missing files, all 2,334 stored keys were gone once more for 0.5 to 0.6 s (2 of 2 runs); now never (2 of 2). A path that appears before the next publication takes the keys again: a normal file, an ignored one, one in a nested checkout, live and after a restart. A first run that reads missing files still runs twice.
+
 ## 673. A stale selection costs every runner
 
 Found by @6524.25 with row 671, 2026-12-25. When a selection is stale (`run/launch.rs`), the engine retires every host and waits for a back-off. Row 671 closes the one known way to it. If another exists, it should end that tier as not started and queue its files again at the inventory's key, as the branch below it does.
+
+**Built (@6524.25, 2026-12-25, `e2aa031333`; about 15 product lines).** A stale entry is queued again at the published key; no runner is restarted. No way to reach it is known since row 671, so the proof is a mutation: with 671's repair taken out, two tests of 671 pass with this row and report a problem without it.
 
 ## 674. An edit during a first run waits two minutes
 
@@ -6650,6 +6656,8 @@ Found by @6524.34 with row 662, 2026-12-25. `large::every_hook_answers_with_many
 Found by @6524.25 with row 671, 2026-12-25; reproduced on a bed. In the used-store checks of betas 80 to 88 the test machine is awake 44 s after the first edit, connects again at 46 s and lists everything until 100 to 117 s; no first part is published. The edit comes before the background listing ended, the first part looks at its inputs, and `node_modules/.package-lock.json` has the content the store knows but another inode and time, because the check copies the store into a new folder. The engine takes that for a change, retires every runner session and gives the first part up. Bed, 2,334 test files, with row 671: 45 to 82 s to the told failure this way (4 runs), 10 to 13 s when the listing ended before the edit (8). A user meets it after an install while Squeal was stopped, or with a moved store; whether an upgrade in place has it is tested next. About 40 s of the check's 105 to 125 s pass before the machine connects, for another reason.
 
 Decided: on row 671's head, a file that this start sees for the first time, with the stored content, is no change for a runner this start began, but only when its times are before that runner's start or nothing ran in it yet; otherwise as today.
+
+**Built (@6524.25, 2026-12-25, `608fd7ea55` on 677; 33 product lines).** An ignored file that was replaced by a copy with the same bytes keeps the runner, if its ctime and mtime and those of every folder above it are at least 2 s before the start of the runner's session; else the runner goes as before. **A normal upgrade in place never had the fault:** 2,334 test files, a remote on the same machine, stable used and the beta installed over it, first edit 0.5 s after the start: told after 4.6 and 7.4 s. It comes when packages were installed again, or copied as in our check, while no daemon ran: 54.4, 71.1 and 30.1 s without this row, 6.3, 5.4 and 6.6 s with it. The file is `node_modules/.package-lock.json`. So the 115 to 125 s of the used-store check are mostly the check's own way of copying, and 36 to 40 s of them are, by inference, the new guest's creation and boot (later connects take 9 to 13 s).
 
 ## 677. A second listing during the first part leaves only the edited test listed
 
