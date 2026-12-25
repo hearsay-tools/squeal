@@ -6757,3 +6757,9 @@ Measured by @6524.34 with row 680, 2026-12-25: 0.98 s of processor time in one m
 ## 687. A rollback can fail once on a process that is just ending
 
 Seen once by @6524.34, 2026-12-25, in the installer's own test: `install.sh --rollback` ended with "EACCES: permission denied, open '/proc/<pid>/environ'"; the next run passed. The script reads all processes, and one that is just ending refuses that for a moment. A comment in the code knows this case, so a path may miss the second try. Not looked into.
+
+## 688. Queued tests are listed as stale, to be started by hand
+
+Found by @6524.34 with row 684, 2026-12-25. A source that 25 test files read is edited and plain `squeal status <source>` asked at once. The stable lists all 25 under "Pending". The beta lists only the 4 that run; the other 21 stand under "Stale: 1 pass … `squeal retry` … runs it once", although its last line says "4 running, 21 queued". The verdict and exit 3 are right, but the agent is told to start what is queued already.
+
+From the same measurement, a file broken and asked for at once with a living daemon, the test file itself or a source, at 0, 50 and 200 ms after the save: neither version ever called the broken test "current … pass", 0 of 240 each. `status --wait` named the failure in every case, for the source after 5.1 to 5.5 s (stable 11.8 to 12.7; the two ran one after the other).
