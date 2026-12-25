@@ -6660,3 +6660,11 @@ It goes out alone as beta.97 on beta.93; row 662 follows as beta.98 and rows 616
 ## 678. A listing that shrinks from hundreds of tests to one is believed
 
 Proposed by @6524.25 with row 677, 2026-12-25. The engine takes any complete listing as true, also one that goes from 500 test files to one while no file was deleted; the summary then says "all current". A second question to the runner before such a list counts would have made row 677 harmless.
+
+## 679. A new failure can stay unnamed after an hour of idleness
+
+Found while the review of row 665 was checked, explained from the code by @6524.34, 2026-12-25; not measured. A session that is idle for more than about an hour is removed: its background waiter ends after 3,600 s, and a session with a free lock and more than ten idle minutes counts as gone. The next hook registers anew with the start message. A failure that began in the pause (another session in the same worktree, a person's edit) is then part of "Known failures: N", but is named only if it fits the list of about 25 names, which is in file order. The total is right and "Not shown: N more" points to `squeal status`. The stable has the same ten-minute rule (`src/core/delivery/expiry.ts`), so it is no regression.
+
+Smallest repair: the start message lists the failures that began last first. A new failure is then named beside any number of known ones, also at an ordinary start. No stored format changes; the text differs from the stable's order, so goldens change.
+
+For test beds: Squeal takes the first ancestor of a hook that is no shell or launcher as the agent, and removes the session when that process is gone. A caller that starts a new process for each hook sees "registered at" again and again. Run all hooks of one session from one living process.
