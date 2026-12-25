@@ -8,6 +8,7 @@
 //! when they fail (macOS CI has no other per-pass timing).
 mod transport;
 use super::Repo;
+use squeal_daemon::socket::Refusal;
 use squeal_json::parse;
 use std::{
     fs, io,
@@ -30,6 +31,7 @@ pub(super) const STATUS: u8 = 2;
 pub(super) const REFRESH: u8 = 4;
 const STATS: u8 = 7;
 pub(super) const CHECKPOINT: u8 = 14;
+const MOVE_UP: &str = "[\"move-up\",";
 
 /// One request as the relay saw it. `at` and `took` count from the relay's
 /// start, which is just before the CLI is spawned.
@@ -72,6 +74,11 @@ impl Call {
     pub fn plain_checkpoint(&self) -> bool {
         self.tag == CHECKPOINT && self.body.ends_with(",[]]]")
     }
+    /// The revision whose queued readers this call asks to move up.
+    pub fn moves_up(&self) -> Option<i64> {
+        let (_, rest) = self.body.split_once(MOVE_UP)?;
+        rest.split_once(',')?.0.parse().ok()
+    }
     pub fn checkpoint_proof(&self) -> bool {
         self.checkpoint == 2
     }
@@ -93,6 +100,17 @@ pub(super) type Rule = dyn Fn(&Seen) -> bool + Send + Sync;
 /// Runs on each answer that tells the daemon's queue before the CLI gets it. It may change the
 /// answer, or hold it by sleeping.
 pub(super) type Told = dyn Fn(&mut squeal_json::Object) + Send + Sync;
+
+/// What becomes of a source wait's question to move its readers up.
+pub(super) enum Instead {
+    /// The daemon's refusal, and nothing moved.
+    Refuse(Refusal),
+    /// Taken, and nothing moved: what an edit in between makes of it.
+    Take,
+}
+
+/// Runs on each such question, with its revision and how many came before.
+type Moves = dyn Fn(i64, usize) -> Option<Instead> + Send + Sync;
 
 /// The pass the CLI is in: its call's arrival and plain checkpoints since.
 type Pass = Mutex<(Duration, usize)>;
@@ -166,6 +184,23 @@ impl Relay {
         rule: impl Fn(&Seen) -> bool + Send + Sync + 'static,
         told: impl Fn(&mut squeal_json::Object) + Send + Sync + 'static,
     ) -> Self {
+        Self::with(r, rule, told, |_, _| None)
+    }
+
+    /// Answers the readers' question in the daemon's place.
+    pub fn moving(
+        r: &Repo,
+        moves: impl Fn(i64, usize) -> Option<Instead> + Send + Sync + 'static,
+    ) -> Self {
+        Self::with(r, |_| false, |_| {}, moves)
+    }
+
+    fn with(
+        r: &Repo,
+        rule: impl Fn(&Seen) -> bool + Send + Sync + 'static,
+        told: impl Fn(&mut squeal_json::Object) + Send + Sync + 'static,
+        moves: impl Fn(i64, usize) -> Option<Instead> + Send + Sync + 'static,
+    ) -> Self {
         let real = real_socket(&r.home);
         let runtime = tempfile::tempdir_in("/tmp").unwrap();
         let dir = runtime.path().canonicalize().unwrap().join("squeal");
@@ -191,7 +226,7 @@ impl Relay {
                                         client,
                                         &real,
                                         started,
-                                        (&rule, &told),
+                                        (&rule, &told, &moves),
                                         &log,
                                         &pass,
                                     );
@@ -241,6 +276,13 @@ impl Relay {
             });
     }
 
+    /// The questions to move readers up, in order.
+    pub fn moves(&self) -> Vec<Call> {
+        let mut calls = self.calls();
+        calls.retain(|c| c.moves_up().is_some());
+        calls
+    }
+
     pub fn calls(&self) -> Vec<Call> {
         let mut calls = self.log.calls.lock().unwrap().clone();
         calls.sort_by_key(|c| c.at);
@@ -272,6 +314,7 @@ impl Relay {
                 REFRESH => "refresh",
                 CHECKPOINT if c.plain_checkpoint() => "checkpoint",
                 CHECKPOINT => "readers",
+                15 if c.moves_up().is_some() => "move-up",
                 15 => "explicit",
                 STATS => "stats",
                 _ => "other",

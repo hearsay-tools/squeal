@@ -1,5 +1,6 @@
 //! The CLI waits for a greeting. A ping then closes without a request.
-use super::{Log, Pass, Rule, Told};
+use super::{Instead, Log, MOVE_UP, Moves, Pass, Rule, Told};
+use squeal_daemon::socket::Refusal;
 use squeal_json::{Value, parse};
 use std::{
     io::{self, Read, Write},
@@ -67,6 +68,39 @@ fn told_queue(reply: Vec<u8>, told: &Told) -> Vec<u8> {
     framed(&Value::Array(fields).to_string())
 }
 
+/// The daemon gets the question at a revision it has left: it takes it and
+/// moves nothing. The CLI gets that answer, or a refusal in its place.
+fn instead(frame: Vec<u8>, index: usize, log: &Log, moves: &Moves) -> (Vec<u8>, Option<Refusal>) {
+    let (before, revision) = {
+        let calls = log.calls.lock().unwrap();
+        let Some(revision) = calls[index].moves_up() else {
+            return (frame, None);
+        };
+        let before = calls[..index].iter().filter(|c| c.moves_up().is_some());
+        (before.count(), revision)
+    };
+    let refusal = match moves(revision, before) {
+        None => return (frame, None),
+        Some(Instead::Take) => None,
+        Some(Instead::Refuse(why)) => Some(why),
+    };
+    let body = String::from_utf8(frame[5..].to_vec()).unwrap();
+    let left = body.replace(&format!("{MOVE_UP}{revision},"), &format!("{MOVE_UP}0,"));
+    let mut out = ((left.len() + 1) as u32).to_be_bytes().to_vec();
+    out.push(frame[4]);
+    out.extend_from_slice(left.as_bytes());
+    (out, refusal)
+}
+
+fn refused(reply: &[u8], why: Refusal) -> io::Result<Vec<u8>> {
+    let Ok(Value::Array(mut fields)) = parse(&String::from_utf8_lossy(&reply[4..])) else {
+        return Err(io::Error::other("not a reply"));
+    };
+    fields.truncate(2);
+    fields.extend([Value::Bool(false), Value::Int(why as i64)]);
+    Ok(framed(&Value::Array(fields).to_string()))
+}
+
 fn framed(text: &str) -> Vec<u8> {
     let mut out = (text.len() as u32).to_be_bytes().to_vec();
     out.extend_from_slice(text.as_bytes());
@@ -95,7 +129,7 @@ pub(super) fn relay(
     mut client: UnixStream,
     real: &Path,
     started: Instant,
-    (rule, told): (&Rule, &Told),
+    (rule, told, moves): (&Rule, &Told, &Moves),
     log: &Log,
     pass: &Pass,
 ) -> io::Result<()> {
@@ -106,17 +140,18 @@ pub(super) fn relay(
     let mut up = log.record("connect", UnixStream::connect(real))?;
     let mut up_read = log.record("clone upstream", up.try_clone())?;
     let mut client_write = log.record("clone client", client.try_clone())?;
-    let (mark, marked) = std::sync::mpsc::channel::<(usize, bool)>();
+    let (mark, marked) = std::sync::mpsc::channel::<(usize, bool, Option<Refusal>)>();
     thread::scope(|scope| {
         scope.spawn(move || {
             let _ = respond(&mut up_read, &mut client_write, log, marked, started, told);
             let _ = client_write.shutdown(Shutdown::Write);
         });
         if let Ok(Some(frame)) = log.record("request", request(&mut client)) {
-            let seen = log.request(&frame, started, rule, pass);
+            let (index, flip) = log.request(&frame, started, rule, pass);
+            let (frame, refusal) = instead(frame, index, log, moves);
             if log.record("forward request", up.write_all(&frame)).is_ok() {
-                log.calls.lock().unwrap()[seen.0].forwarded = true;
-                let _ = mark.send(seen);
+                log.calls.lock().unwrap()[index].forwarded = true;
+                let _ = mark.send((index, flip, refusal));
             }
         }
         drop(mark);
@@ -135,7 +170,7 @@ fn respond(
     up_read: &mut UnixStream,
     client_write: &mut UnixStream,
     log: &Log,
-    marked: std::sync::mpsc::Receiver<(usize, bool)>,
+    marked: std::sync::mpsc::Receiver<(usize, bool, Option<Refusal>)>,
     started: Instant,
     told: &Told,
 ) -> io::Result<()> {
@@ -144,7 +179,7 @@ fn respond(
         Err(e) if left(&e) => return Ok(()),
         written => log.record("write greeting", written)?,
     }
-    let Ok((index, flip)) = marked.recv() else {
+    let Ok((index, flip, refusal)) = marked.recv() else {
         return Ok(());
     };
     let Some(reply) = log.record("reply", read_frame(up_read))? else {
@@ -153,7 +188,10 @@ fn respond(
         }
         return log.record("early reply EOF", Err(io::ErrorKind::UnexpectedEof.into()));
     };
-    let reply = told_queue(reply, told);
+    let reply = match refusal {
+        Some(why) => log.record("refuse", refused(&reply, why))?,
+        None => told_queue(reply, told),
+    };
     let reply = if flip {
         log.record("move proof", moved(&reply))?
     } else {
