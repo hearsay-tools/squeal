@@ -58,7 +58,9 @@ if __name__ == '__main__':
     import runpy, sys, squeal_pytest as plugin
     import importlib.metadata, os, pytest, traceback
     plugins = [e.load() for e in importlib.metadata.entry_points(group='pytest11', name='demo')]
-    path=sys.argv[-1]
+    # The files follow the last option, as the engine writes the command.
+    last = max(i for i, a in enumerate(sys.argv) if a.startswith('-'))
+    paths = sys.argv[last + 1:]
     opts = iter(sys.argv[1:])
     for flag in opts:
         if flag == '-p':
@@ -67,42 +69,46 @@ if __name__ == '__main__':
                 importlib.import_module(name)
     conftest = importlib.import_module('conftest') if os.path.isfile('conftest.py') else None
     pytest.File = Record
-    collect = plugin.pytest_make_collect_report(Record(path=path))
-    next(collect)
-    try:
-        tests = runpy.run_path(path)
-        report = Record(nodeid=path, outcome='passed')
-    except (SyntaxError, ImportError):
-        report = Record(nodeid=path, outcome='failed', longrepr=traceback.format_exc())
-    try:
-        collect.send(report)
-    except StopIteration:
-        pass
-    if report.outcome == 'failed':
-        plugin.pytest_collection_finish(Record(items=[]))
-        plugin.pytest_sessionfinish(None, 1)
-        sys.exit(1)
-    sample = next(f for name, f in tests.items() if name.startswith('test_') and callable(f))
-    item=Record(nodeid=path+'::'+sample.__name__,name=sample.__name__,path=path)
-    plugin.pytest_collection_finish(Record(items=[item]))
-    protocol=plugin.pytest_runtest_protocol(item,None)
-    next(protocol)
-    try:
-        for loaded in [*plugins, conftest]:
-            getattr(loaded, 'broken', lambda: None)()
-        if 'pytestconfig' in sample.__code__.co_varnames:
-            sample(Record(pluginmanager=Record(hasplugin=lambda name: name == 'demo' and bool(plugins))))
-        else:
-            sample()
-        error=None
-    except AssertionError as e:
-        error='E   AssertionError: '+str(e)
-    for phase in ['call','teardown']:
-        bad=phase=='call' and error
-        plugin.pytest_runtest_logreport(Record(nodeid=item.nodeid,when=phase,outcome='failed' if bad else 'passed',duration=.005,location=(path,0,''),longrepr=error if bad else None))
-    next(protocol,None)
-    plugin.pytest_sessionfinish(None,int(bool(error)))
-    sys.exit(int(bool(error)))
+    items, bad = [], False
+    for path in paths:
+        collect = plugin.pytest_make_collect_report(Record(path=path))
+        next(collect)
+        try:
+            tests = runpy.run_path(path)
+            report = Record(nodeid=path, outcome='passed')
+        except (SyntaxError, ImportError):
+            report = Record(nodeid=path, outcome='failed', longrepr=traceback.format_exc())
+        try:
+            collect.send(report)
+        except StopIteration:
+            pass
+        if report.outcome == 'failed':
+            bad = True
+            continue
+        sample = next(f for name, f in tests.items() if name.startswith('test_') and callable(f))
+        items.append(Record(nodeid=path+'::'+sample.__name__,name=sample.__name__,path=path,sample=sample))
+    plugin.pytest_collection_finish(Record(items=items))
+    for item in items:
+        protocol=plugin.pytest_runtest_protocol(item,None)
+        next(protocol)
+        sample=item.sample
+        try:
+            for loaded in [*plugins, conftest]:
+                getattr(loaded, 'broken', lambda: None)()
+            if 'pytestconfig' in sample.__code__.co_varnames:
+                sample(Record(pluginmanager=Record(hasplugin=lambda name: name == 'demo' and bool(plugins))))
+            else:
+                sample()
+            error=None
+        except AssertionError as e:
+            error='E   AssertionError: '+str(e)
+        for phase in ['call','teardown']:
+            failed=phase=='call' and error
+            plugin.pytest_runtest_logreport(Record(nodeid=item.nodeid,when=phase,outcome='failed' if failed else 'passed',duration=.005,location=(item.path,0,''),longrepr=error if failed else None))
+        next(protocol,None)
+        bad = bad or bool(error)
+    plugin.pytest_sessionfinish(None,int(bad))
+    sys.exit(int(bad))
 "#).unwrap();
     } else {
         assert!(

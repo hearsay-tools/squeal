@@ -52,18 +52,19 @@ fn a_file_with_a_computed_import_names_the_end_of_its_run() {
 }
 
 /// Only `test_a.py` hangs. The other file of that run gets a run of its own,
-/// so nothing is said of it.
+/// so nothing is said of it. The limit counts the start of pytest too, and a
+/// file that reaches it alone rests at its key: it is far above a slow start.
 #[test]
 fn a_file_that_runs_again_after_a_time_limit_is_not_unknown() {
     let t = Scratch::new("limit");
     python(&t);
-    t.write("squeal.config.json", r#"{"pytest":[{"name":"py","include":["test_*.py"]}],"runner":{"timeoutMs":2500},"env":{"allowlist":["PATH"]},"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    t.write("squeal.config.json", r#"{"pytest":[{"name":"py","include":["test_*.py"]}],"runner":{"timeoutMs":8000},"env":{"allowlist":["PATH"]},"baseline":{"onStart":"lookup-then-run-missing"}}"#);
     t.write("shared.py", "import time\nwait = 0\n");
     let test = "import shared\ndef test_it(): shared.time.sleep(shared.wait)\n";
     t.write("test_a.py", test);
     t.write("test_sample.py", "import shared\ndef test_it(): pass\n");
     let mut e = WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap();
-    until(|| {
+    until_in(60, || {
         pump(&mut e, 0);
         let status = e.status();
         status.files.len() == 2 && status.files.iter().all(|f| f.current)
@@ -72,7 +73,7 @@ fn a_file_that_runs_again_after_a_time_limit_is_not_unknown() {
     e.reconcile();
     let mut told = vec![];
     let mut limits = 0;
-    until(|| {
+    until_in(60, || {
         if let Some(batch) = pump(&mut e, 0) {
             limits += usize::from(batch.end == End::TimedOut);
             let news = batch.files.iter().filter(|f| !f.transitions.is_empty());

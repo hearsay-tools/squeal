@@ -133,10 +133,17 @@ fn pump(e: &mut WorktreeEngine, now: u64) -> Option<ResultBatch> {
 }
 // A wait that does not end is reported at the line that waits.
 #[track_caller]
-fn until(mut ready: impl FnMut() -> bool) {
+fn until(ready: impl FnMut() -> bool) {
+    until_in(12, ready);
+}
+#[track_caller]
+fn until_in(seconds: u64, mut ready: impl FnMut() -> bool) {
     let start = Instant::now();
     while !ready() {
-        assert!(start.elapsed() < Duration::from_secs(12), "still waiting");
+        assert!(
+            start.elapsed() < Duration::from_secs(seconds),
+            "still waiting"
+        );
         std::thread::sleep(Duration::from_millis(4));
     }
 }
