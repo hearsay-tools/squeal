@@ -6481,3 +6481,25 @@ Same source. After a fix in the used store: 26.5, 8.1, 23.7 s in B (stable 14.4,
 ## 661. The Cezar check measures its own waiting
 
 Same source. Two printed numbers are wrong. "Told after the saved result" holds the check's own `status --full`, which runs before the next hook: 23.7 of the 28.3 s of B's fix with beta.78, 12.9 of the stable's 13.7. The time of a result is the stamp on it, not when it can be read: 3.4 to 4.0 s too early for the beta in the used store, 0 to 0.3 for the stable. Both hold for all betas so far, so comparisons between betas stand, and the beta's gap to the stable in fixes is larger than printed. In B the beta gets its fix while older tests run and the stable does not. The check is changed after beta.82.
+
+## 662. A tool hook never tells an edit that breaks thousands of tests
+
+Found by @6524.34 while measuring row 640, 2026-12-25. Beta.77's code, 2,000 test files, one edit that makes all 12,000 tests fail, the daemon idle: eight hooks in a row say nothing. Each ends at 1.8 s; the daemon's log says "nothing told: Unavailable" after 1.9 to 3.4 s. Since row 577 (`d166837a65`, in all betas from 67 on) a hook with news asks the store first and then reads the results again, and the first question uses up the time of the second. Row 640 alone does not change it. Being measured: the count at which it starts, the other hooks, `squeal status`, and the stable.
+
+## 663. Results of a remote run are never taken over
+
+Found by @6524.35, 2026-12-25, after a question of @6524. Row 649 (and 655) work only for local JavaScript runners. Two worktrees, four node:test files, a fake ssh; test files run in the worktree, stable beside Rust (beta.81 with 649):
+
+| Step | Stable | Rust |
+|---|---|---|
+| the second worktree starts, first edit | 0 | 4 |
+| it makes an edit that the first has passed | 0 | 4 |
+| own undo to a state that passed | 0 | 4 |
+| own return to a state that failed | 0 | 4 |
+| a state that failed in the other worktree | 4 | 4 |
+
+The guest's platform and Node are in the key, and a connect compares its install. `peer_results` (`assembly/complete.rs`) asks the store for local runners only. It may ask for a routed file if its key holds no input that a test makes itself and its imports are complete.
+
+## 664. `squeal stop` fails while tests run on a remote
+
+Check of beta.79 in a fresh clone, 2026-12-25, once in 43 checks. The stop at the end of the check came while five node:test files ran on the guest. It ended after 8.3 s with 1 and "daemon cleanup failed"; the store holds "host shutdown: timed out waiting on channel" (`assembly/host/worker/retirement.rs`). Usually it takes 2.2 to 3.4 s. No process, lock or guest was left. Beta.79 changes nothing there, so it is no fault of that beta, by reading.
