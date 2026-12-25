@@ -74,15 +74,19 @@ fn an_edit_after_the_read_withholds_the_fix() {
     r.silent();
 }
 
-/// Without a pass to tell nothing is compared, as before.
+/// A failure is told as one of now after a look; without news there is none.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_failure_alone_costs_no_look_at_the_disk() {
+fn only_news_costs_a_look_at_the_disk() {
+    let look = || crate::hook_read::BEFORE_LOOK.set(Some(Box::new(|| ())));
+    let looked = || crate::hook_read::BEFORE_LOOK.take().is_none();
     let r = ran(PASS, FAIL);
-    crate::hook_read::BEFORE_LOOK.set(Some(Box::new(|| ())));
+    look();
     r.told("x.test.mjs", "PASS -> FAIL");
-    assert!(crate::hook_read::BEFORE_LOOK.take().is_some());
+    assert!(looked());
+    look();
     r.silent();
+    assert!(!looked());
 }
 
 #[test]

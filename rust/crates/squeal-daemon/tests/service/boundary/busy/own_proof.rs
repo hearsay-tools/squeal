@@ -1,7 +1,7 @@
 //! 032-607: a saved fix while the engine gives no answer at all. The hook
 //! proves it by itself: the inputs on disk are those of the recorded key.
 use super::*;
-use crate::hook_read::BEFORE_LOOK;
+use crate::hook_read::{AFTER_UNANSWERED, BEFORE_LOOK, LISTED};
 use squeal_engine::revision::{Disk, Source};
 
 #[path = "after_edit.rs"]
@@ -31,6 +31,11 @@ struct Bed {
 
 /// The failure of `x` is told and its fix is saved. Then the engine is held.
 fn bed() -> Bed {
+    bed_of(true)
+}
+
+/// Or the failure of `x` is saved and no hook has told it.
+fn bed_of(told: bool) -> Bed {
     let (f, id) = live_with(|s| {
         s.git = s.root.parent().unwrap().join("git");
         fs::write(&s.git, GIT).unwrap();
@@ -54,12 +59,16 @@ fn bed() -> Bed {
         promote_ms: 5000,
     };
     f.service.dispatch(other, end()).unwrap();
-    run(&f, &id, FAIL);
-    for session in ["s", "t"] {
-        let text = batch_in(&f, &id, session, false).0.expect("the failure");
-        assert!(text.contains("PASS -> FAIL"), "{text}");
+    if told {
+        run(&f, &id, FAIL);
+        for session in ["s", "t"] {
+            let text = batch_in(&f, &id, session, false).0.expect("the failure");
+            assert!(text.contains("PASS -> FAIL"), "{text}");
+        }
+        run(&f, &id, FIXED);
+    } else {
+        run(&f, &id, FAIL);
     }
-    run(&f, &id, FIXED);
     fs::write(&busy, "").unwrap();
     logged();
     write(&f.service.writers[0], ABSENT);
@@ -117,7 +126,7 @@ fn a_fix_of_the_last_edit_is_told_while_the_engine_stays_busy() {
         .collect();
     let text = told[0].as_deref().expect("the fix");
     assert!(
-        text.contains("FAIL -> PASS") && text.contains("workspace not confirmed"),
+        text.contains("FAIL -> PASS") && !text.contains(UNSURE),
         "{text}"
     );
     assert_eq!(told[1..], [None, None]);
@@ -271,4 +280,211 @@ fn each_session_hears_the_fix_once() {
     }
     b.free();
     assert_eq!(batch_in(&b.f, &b.id, "t", false).0, None);
+}
+
+const UNSURE: &str = "workspace not confirmed";
+
+impl Bed {
+    /// `y` runs with `text`. The engine is held again after it.
+    fn other(&self, text: &str) {
+        let _ = fs::remove_file(&self.busy);
+        let root = &self.f.settings.root;
+        fs::write(root.join("y.test.mjs"), text).unwrap();
+        let refresh = || Request::Refresh {
+            root: root.clone(),
+            registration: self.id.clone(),
+            files: true,
+        };
+        let failed = i64::from(text == FAIL);
+        wait(|| {
+            let run = Request::Run {
+                root: root.clone(),
+                registration: self.id.clone(),
+                files: vec![TestFileRef::new("app", "y.test.mjs")],
+                promote_ms: 5000,
+            };
+            let _ = self.f.service.dispatch(refresh(), end());
+            let _ = self.f.service.dispatch(run, end());
+            let status = Request::Status {
+                root: root.clone(),
+                registration: self.id.clone(),
+                files: true,
+            };
+            let v = self.f.service.dispatch(status, end()).unwrap();
+            let y = &v["files"][1];
+            v["observation"]["ready"].as_bool() == Some(true)
+                && y["current"].as_bool() == Some(true)
+                && y["known"]["fail"].as_i64() == Some(failed)
+        });
+        fs::write(&self.busy, "").unwrap();
+    }
+    /// The first hook always has the failure. Whether it is sure of it.
+    fn sure(&self) -> bool {
+        let text = batch(&self.f, &self.id).0.expect("the failure");
+        assert!(text.contains("PASS -> FAIL"), "{text}");
+        assert_eq!(batch(&self.f, &self.id).0, None);
+        !text.contains(UNSURE) && !text.contains("stale")
+    }
+}
+
+/// 032-669: the same proof for a failure.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_failure_of_what_is_on_disk_is_told_without_a_doubt() {
+    let b = bed_of(false);
+    assert!(b.sure());
+    // It counts as told, also when the engine answers again.
+    b.free();
+    assert_eq!(batch(&b.f, &b.id).0, None);
+}
+
+/// No proof costs the failure its place in the message.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_failure_without_proof_is_told_as_not_confirmed() {
+    type Change = fn(&Bed);
+    let changes: [(&str, Change); 5] = [
+        ("an edited input", |b| {
+            thread::sleep(Duration::from_millis(20));
+            fs::write(b.f.settings.root.join("x.test.mjs"), PASS).unwrap();
+        }),
+        ("a file where none was", |b| {
+            fs::write(b.f.settings.root.join("vitest.config.ts"), "").unwrap();
+        }),
+        ("no key", |b| b.store(WITHDRAWN)),
+        ("a list over the limit", |b| {
+            b.store("UPDATE environment_walks SET files='[\"'||hex(zeroblob(2200000))||'\"]'");
+        }),
+        ("an edit that is stored before the look", |b| {
+            let writer = b.f.service.writers[0].clone();
+            BEFORE_LOOK.set(Some(Box::new(move || write(&writer, WITHDRAWN))));
+        }),
+    ];
+    for (what, change) in changes {
+        let b = bed_of(false);
+        change(&b);
+        assert!(!b.sure(), "{what}");
+    }
+}
+
+/// The proof keeps the time to print the message: too late for the look at the
+/// disk, and too late even to read from the store what to look at.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_failure_with_no_time_for_its_proof_is_told_as_not_confirmed() {
+    for (seam, lists) in [(&BEFORE_LOOK, 1), (&AFTER_UNANSWERED, 0)] {
+        let b = bed_of(false);
+        // A report is reserved for 5 s at most.
+        let by = Instant::now() + Duration::from_secs(4);
+        let late = by - Duration::from_millis(490);
+        seam.set(Some(Box::new(move || {
+            thread::sleep(late.saturating_duration_since(Instant::now()));
+        })));
+        let hook = event(
+            Harness::ClaudeCode,
+            "main",
+            None,
+            Event::PostToolBatch { edited: false },
+        );
+        let request = Request::Hook {
+            registration: b.id.clone(),
+            root: b.f.settings.root.clone(),
+            hook,
+        };
+        LISTED.take();
+        let reply = Reply::decode(&b.f.service.dispatch(request, by).unwrap()).unwrap();
+        assert_eq!(LISTED.take(), lists);
+        assert!(seam.take().is_none());
+        let Reply::Answer {
+            answer: Answer::Context(text),
+            ..
+        } = reply
+        else {
+            panic!("the failure")
+        };
+        assert!(text.as_str().unwrap().contains(UNSURE));
+    }
+}
+
+/// Of two failures one is proven. The message then speaks for none.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_message_is_sure_only_with_the_proof_of_each_failure() {
+    let b = bed_of(false);
+    b.other(FAIL);
+    thread::sleep(Duration::from_millis(20));
+    fs::write(b.f.settings.root.join("y.test.mjs"), PASS).unwrap();
+    let text = batch(&b.f, &b.id).0.expect("the failures");
+    assert!(
+        text.contains("] x.test.mjs") && text.contains("] y.test.mjs"),
+        "{text}"
+    );
+    assert!(text.contains(UNSURE), "{text}");
+}
+
+/// Also in the hook of an edit, whose own proof of a fix (032-640) is for
+/// passes alone: it reads and looks once, for both.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_failure_and_a_fix_are_proven_with_one_look() {
+    let b = bed_of(false);
+    let hook = |session, edited| batch_in(&b.f, &b.id, session, edited).0.expect("news");
+    b.other(FAIL);
+    for session in ["s", "t"] {
+        hook(session, false);
+    }
+    b.free();
+    run(&b.f, &b.id, PASS);
+    for session in ["s", "t"] {
+        hook(session, false);
+    }
+    run(&b.f, &b.id, FAIL);
+    b.other(PASS);
+    for (session, edited) in [("s", false), ("t", true)] {
+        LISTED.take();
+        let text = hook(session, edited);
+        assert_eq!(LISTED.take(), 2, "{text}");
+        assert!(
+            text.contains("PASS -> FAIL") && text.contains("FAIL -> PASS"),
+            "{text}"
+        );
+        assert!(!text.contains(UNSURE), "{text}");
+    }
+}
+
+/// The lists of one file fit in the limit. The pass waits, not the failure.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_failure_has_its_proof_before_any_pass() {
+    let b = bed_of(false);
+    // `y` is told as failed, then `x` is news again beside the fix of `y`.
+    b.other(FAIL);
+    for session in ["s", "t"] {
+        batch_in(&b.f, &b.id, session, false)
+            .0
+            .expect("both failures");
+    }
+    b.free();
+    run(&b.f, &b.id, PASS);
+    for session in ["s", "t"] {
+        batch_in(&b.f, &b.id, session, false)
+            .0
+            .expect("the fix of x");
+    }
+    run(&b.f, &b.id, FAIL);
+    b.other(PASS);
+    b.store(
+        r#"UPDATE environment_walks SET files='["q"'||
+        replace(hex(zeroblob(30000)),'00',',"'||hex(zeroblob(45))||'"')||']'"#,
+    );
+    for session in ["s", "t"] {
+        let text = batch_in(&b.f, &b.id, session, false)
+            .0
+            .expect("the failure");
+        assert!(
+            text.contains("] x.test.mjs") && !text.contains("] y.test.mjs"),
+            "{text}"
+        );
+        assert!(!text.contains(UNSURE), "{text}");
+    }
 }

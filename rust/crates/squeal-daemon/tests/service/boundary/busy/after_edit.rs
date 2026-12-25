@@ -46,14 +46,15 @@ fn a_fix_is_told_after_an_edit_elsewhere_without_the_engine() {
     let (told, asked) = b.after_edit();
     let told = told.expect("the fix");
     assert!(told.contains("FAIL -> PASS"), "{told}");
-    let header = format!("Recorded at revision {revision}; workspace not confirmed.");
-    assert!(told.contains(&header), "{told}");
+    let header = format!("SQUEAL · 1 check changed (1 test) at revision {revision}\n");
+    assert!(told.starts_with(&header), "{told}");
+    assert!(!told.contains("not confirmed"), "{told}");
     assert!(!asked, "a question to the engine");
     assert_eq!(b.after_edit().0, None);
 }
 
 /// The engine has taken in what came after the last hook. It answers at once,
-/// and its proof says more than "workspace not confirmed".
+/// and its proof says more than the hook's own.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_fix_that_is_the_edit_itself_is_confirmed_by_the_engine() {

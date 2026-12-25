@@ -77,7 +77,7 @@ fn a_lane_that_answers_differently_ends_the_window() {
     t.hold("closure");
     t.release("testFiles");
     wait(|| t.held("closure") > 0);
-    t.unconfirmed(&f);
+    t.unanswered(&f);
 }
 
 /// What the finished run read before any test file is an input of every file.
@@ -88,7 +88,7 @@ fn a_startup_input_the_run_found_ends_the_window() {
     t.edit(&f, "a.test.mjs", "broken", "fail");
     fs::write(t.home.join("startup"), "tracked").unwrap();
     t.window(&f, "b.test.mjs");
-    t.unconfirmed(&f);
+    t.unanswered(&f);
 }
 
 /// Its old failure is untold, the run that just ended fixed it at the same key.

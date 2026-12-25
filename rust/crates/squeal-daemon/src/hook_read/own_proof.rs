@@ -1,12 +1,14 @@
-//! The passes that a hook holds back beside an engine that does not answer
-//! (032-545), and its own proof of them (032-607). The store withdraws a key in
-//! the transaction that stores an edit of its inputs, and a new one comes with
-//! the rows of all of them. So a result that counts at a key was made from the
-//! inputs as `file_hashes` has them, and one without a row was absent. When the
-//! disk still has the same, no edit came after it.
+//! What a hook reads beside an engine that does not answer (032-545), and its
+//! own proof of it: of the passes, which it else holds back (032-607), and of
+//! the failures, which it else tells as not confirmed (032-669). The store
+//! withdraws a key in the transaction that stores an edit of its inputs, and a
+//! new one comes with the rows of all of them. So a result that counts at a key
+//! was made from the inputs as `file_hashes` has them, and one without a row was
+//! absent. When the disk still has the same, no edit came after it.
 use super::*;
 use rusqlite::{OptionalExtension, Result, Transaction, params};
 use squeal_engine::revision::{Disk, FileStat, Source};
+use squeal_hooks::news::Outcome;
 use squeal_keys::files::ObjectFormat;
 use squeal_store::repos::TestFileRef;
 use std::collections::{HashMap, HashSet};
@@ -51,13 +53,15 @@ enum Look {
 impl Step<'_> {
     /// Beside an engine that does not answer in time. A saved pass can be older
     /// than the last edit, so the hook proves what it can, and tells that at
-    /// once. Costs nothing when no pass is held back.
-    pub(super) fn add_passes(
+    /// once. A failure is told in any case. Costs nothing without news.
+    pub(super) fn prove(
         &self,
         env: &WorktreeEnv,
         draft: &mut delivery::Draft<'_>,
     ) -> io::Result<Option<Held>> {
-        Ok(self.prove(env, draft, self.guard.end)?.and_then(|p| p.held))
+        Ok(self
+            .look_at(env, draft, self.guard.end)?
+            .and_then(|p| p.held))
     }
 
     /// Ends `Plan::Told` for a hook whose only news are passes: all of them by
@@ -73,7 +77,7 @@ impl Step<'_> {
             return Ok(None);
         }
         let by = self.guard.end.min(Instant::now() + ROOM + FIRST);
-        let proof = self.prove(env, &mut draft, by)?;
+        let proof = self.look_at(env, &mut draft, by)?;
         let Some(Proof { held: None, store }) = proof else {
             return Ok(None);
         };
@@ -88,19 +92,19 @@ impl Step<'_> {
         Ok(same.then_some((delta, self.guard)))
     }
 
-    /// None without a pass to tell.
-    fn prove(
+    /// None without news.
+    fn look_at(
         &self,
         env: &WorktreeEnv,
         draft: &mut delivery::Draft<'_>,
         by: Instant,
     ) -> io::Result<Option<Proof>> {
-        let Some(passes) = draft.passes().map_err(io::Error::other)? else {
+        let Some(news) = draft.unconfirmed().map_err(io::Error::other)? else {
             return Ok(None);
         };
         let wt = self.guard.external().worktree();
         let store = writer::snapshot(self.scratch, StoreKind::Main, |tx| {
-            Store::read(tx, wt, &passes)
+            Store::read(tx, wt, &news, by)
         })?;
         #[cfg(test)]
         if let Some(run) = BEFORE_LOOK.take() {
@@ -117,7 +121,7 @@ impl Step<'_> {
         };
         let same = looks.iter().filter(|(_, look)| **look == Look::Same);
         let same = same.map(|(file, _)| (*file).clone()).collect();
-        let held = self.add(draft, &passes, same, &store, why)?;
+        let held = self.add(draft, &news, same, &store, why)?;
         Ok(Some(Proof { held, store }))
     }
 
@@ -125,7 +129,7 @@ impl Step<'_> {
     fn add(
         &self,
         draft: &mut delivery::Draft<'_>,
-        passes: &test_news::Told,
+        news: &test_news::Told,
         mut proven: HashSet<TestFileRef>,
         store: &Store,
         why: &'static str,
@@ -136,7 +140,7 @@ impl Step<'_> {
             Some((r.key.clone(), r.revision))
         };
         writer::snapshot(self.scratch, StoreKind::Main, |tx| {
-            let replaced = passes.replaced_since(tx, ext.worktree(), at)?;
+            let replaced = news.replaced_since(tx, ext.worktree(), at)?;
             let before = proven.len();
             proven.retain(|file| !replaced.contains(file));
             let why = if proven.len() == before {
@@ -144,10 +148,13 @@ impl Step<'_> {
             } else {
                 "its result or key changed"
             };
-            let left = passes.names().filter(|name| !proven.contains(*name));
-            let held = Held::of(left, why);
-            if !proven.is_empty() {
+            let passes = news.with(Outcome::Pass);
+            let left = passes.iter().filter(|name| !proven.contains(**name));
+            let held = Held::of(left.copied(), why);
+            if passes.iter().any(|name| proven.contains(*name)) {
                 draft.add_passes(tx, ext, proven)?;
+            } else {
+                draft.confirm(proven);
             }
             Ok(held)
         })
@@ -157,7 +164,7 @@ impl Step<'_> {
 impl Store {
     /// The key, and the inputs it stands for: those of the test file, and the
     /// files of its project's environment, such as configurations and locks.
-    fn read(tx: &Transaction<'_>, wt: &str, passes: &test_news::Told) -> Result<Self> {
+    fn read(tx: &Transaction<'_>, wt: &str, news: &test_news::Told, end: Instant) -> Result<Self> {
         // A list of paths counts for its producer, and for the same key.
         let mut files = tx.prepare(
             "SELECT k.key,k.revision,r.created_at,t.closure_paths,w.files
@@ -175,7 +182,12 @@ impl Store {
         )?;
         let mut store = Self::default();
         let mut left = BYTES;
-        for (file, key) in passes.keyed() {
+        for (file, key) in news.keyed() {
+            if Instant::now() + ROOM >= end {
+                break;
+            }
+            #[cfg(test)]
+            LISTED.set(LISTED.get() + 1);
             let found = files.query_row(params![wt, file.project, file.path], |r| {
                 let mut inputs = Some(vec![]);
                 for list in [3, 4] {

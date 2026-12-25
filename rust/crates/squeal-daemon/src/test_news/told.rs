@@ -58,8 +58,14 @@ impl Read {
 }
 
 impl Told {
-    pub(crate) fn names(&self) -> impl Iterator<Item = &TestFileRef> {
-        self.files.keys()
+    /// Its files with a check whose last result is `outcome`.
+    pub(crate) fn with(&self, outcome: news::Outcome) -> HashSet<&TestFileRef> {
+        let has = |c: &Claim| c.seen.as_ref().is_some_and(|s| s.outcome == outcome);
+        let files = self
+            .files
+            .iter()
+            .filter(|(_, claims)| claims.iter().any(has));
+        files.map(|(name, _)| name).collect()
     }
 
     /// None when it is not the same workspace: then nothing of the read holds.
@@ -93,8 +99,12 @@ impl Told {
     }
 
     /// Its files whose results, as read, all count at one key, with that key.
+    /// Those with a failure first.
     pub(crate) fn keyed(&self) -> impl Iterator<Item = (&TestFileRef, &str)> {
-        self.files.iter().filter_map(|(name, claims)| {
+        let failed = self.with(news::Outcome::Fail);
+        let mut files: Vec<_> = self.files.iter().collect();
+        files.sort_unstable_by_key(|(name, _)| !failed.contains(name));
+        files.into_iter().filter_map(|(name, claims)| {
             let key = claims.first()?.key.as_deref()?;
             let all = claims.iter().all(|c| c.key.as_deref() == Some(key));
             all.then_some((name, key))

@@ -175,6 +175,9 @@ and returns it with the guard. Only the tool and prompt news use it.
   hook has to say of that (no test reads it) stays owed.
 - Such a message is always alone: no look proves the other files, so it says
   nothing of them.
+- A failure is told with or without this proof (032-669). With it for every
+  file of the message, the text has neither "workspace not confirmed" nor
+  "stale". Failures have their proof first: the limit of the lists is shared.
 - The hook does not see what the list does not name: a new file that an import
   would now find first, an install, another Node or environment. The stable
   release tells such a fix too. Nor does it see a second write of a file in the
@@ -310,8 +313,8 @@ It runs before the ordinary read, and any doubt or error goes on to that read.
   0.8 s, a hook that asks the engine is cut after 0.6 s and then tells what is
   recorded. So an agent asks in vain once, and for 30 s its next hooks read the
   record first (`Compare::Never`). They tell exactly what they would have told
-  after the wait: a failure with "workspace not confirmed.", a pass only with
-  `own_proof`. If that read has nothing to tell or holds a pass back, the hook
+  after the wait: a pass only with `own_proof`, and a failure without it as "not
+  confirmed". If that read has nothing to tell or holds a pass back, the hook
   asks as before, so nothing is told later than without the pause. The hook of
   an edit always asks, since the engine takes the edit in before it answers.
 - *The report of a commit.* Only an engine that answers tells it, and nothing

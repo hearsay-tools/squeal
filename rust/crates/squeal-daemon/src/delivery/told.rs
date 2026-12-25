@@ -71,22 +71,28 @@ impl Draft<'_> {
         self.entries
     }
 
-    /// The passes that a read beside a busy engine holds back.
-    pub(crate) fn passes(&self) -> Result<Option<test_news::Told>> {
+    /// What a read beside a busy engine cannot confirm: the failures that it
+    /// tells, and the passes that it holds back.
+    pub(crate) fn unconfirmed(&self) -> Result<Option<test_news::Told>> {
         if !matches!(self.scope, Scope::Failures(_)) {
             return Ok(None);
         }
         let snapshot = self.read.snapshot(self.request.roots);
-        let pass = |e: &news::Entry<'_>| {
-            let state = e.state;
-            state.is_some_and(|s| s.seen.outcome == news::Outcome::Pass)
+        let ran = |e: &news::Entry<'_>| {
+            let seen = e.state.map(|s| s.seen.outcome);
+            matches!(seen, Some(news::Outcome::Pass | news::Outcome::Fail))
         };
-        let plan = news::plan(&snapshot, Some(&pass));
+        let plan = news::plan(&snapshot, Some(&ran));
         let any = !plan.entries.is_empty();
         any.then(|| self.read.told(&plan)).transpose()
     }
 
-    /// Tells those of `passes` that are proven now, with the failures.
+    /// Says of these failures that they hold. The message stays the same.
+    pub(crate) fn confirm(&mut self, proven: HashSet<TestFileRef>) {
+        self.scope = Scope::Failures(proven);
+    }
+
+    /// Tells also the passes of the files that are proven now.
     pub(crate) fn add_passes(
         &mut self,
         tx: &Transaction<'_>,

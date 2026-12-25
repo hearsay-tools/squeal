@@ -33,14 +33,16 @@ pub(super) enum Scope {
     },
     /// Read beside an engine that did not answer in time. A recorded pass may
     /// be older than the last edit, so only failures are told (032-545), and
-    /// the passes of files that the hook itself has proven (032-607).
+    /// the passes of files that the hook itself has proven (032-607). Without
+    /// this proof of each failure the message says so (032-669).
     Failures(HashSet<TestFileRef>),
     Waiter(stop::Idle, Vec<(J, Option<J>)>),
     /// All but the files that moved since the read. They stay news (032-584).
     Without(HashSet<TestFileRef>),
 }
 impl Scope {
-    /// Nothing of the workspace is proven, and the message says so.
+    /// Read without the engine. The message says that nothing of the workspace
+    /// is proven, unless the hook itself has proven each failure of it.
     pub(super) fn unconfirmed(&self) -> bool {
         matches!(self, Self::Failures(_) | Self::Peek { recorded: true })
     }
@@ -109,16 +111,24 @@ impl Scope {
         match self {
             Self::All => news::plan(snapshot, None),
             Self::Peek { .. } => news::plan(snapshot, Some(&test_news::regression)),
-            Self::Failures(proven) => news::plan(
-                snapshot,
-                Some(&|e| {
-                    e.state.is_some_and(|s| match s.seen.outcome {
-                        news::Outcome::Fail => true,
-                        news::Outcome::Pass => file(e.check).is_ok_and(|f| proven.contains(&f)),
-                        _ => false,
-                    })
-                }),
-            ),
+            Self::Failures(proven) => {
+                let holds = |check: &CheckId| file(check).is_ok_and(|f| proven.contains(&f));
+                let mut plan = news::plan(
+                    snapshot,
+                    Some(&|e| {
+                        e.state.is_some_and(|s| match s.seen.outcome {
+                            news::Outcome::Fail => true,
+                            news::Outcome::Pass => holds(e.check),
+                            _ => false,
+                        })
+                    }),
+                );
+                // A read without the engine has every result as stale.
+                for e in plan.entries.iter_mut().filter(|e| holds(e.check)) {
+                    e.validity = Some(Validity::Current);
+                }
+                plan
+            }
             Self::Without(moved) => news::plan(
                 snapshot,
                 Some(&|e| file(e.check).is_ok_and(|f| !moved.contains(&f))),

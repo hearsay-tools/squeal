@@ -150,7 +150,8 @@ fn post_edit_hook_beside_a_flight_speaks_a_proven_recovery_once() {
     assert!(silent(call(&f, &id, tool(false))));
 }
 
-/// No file on the disk proves a failure. It is told as it is recorded.
+/// Its inputs on the disk are those of the run, so the hook says it for sure
+/// (032-669).
 #[test]
 #[ignore = "requires paired Node executables"]
 fn post_edit_hook_beside_a_flight_speaks_a_recorded_failure_once() {
@@ -162,7 +163,7 @@ fn post_edit_hook_beside_a_flight_speaks_a_recorded_failure_once() {
     let edited = edits_y(&f);
     // The edited read compares against the running flight and ends fast, well
     // inside the 2 s hook budget.
-    let r = spoken(&f, &id, &tool(true), &["not confirmed", "PASS -> FAIL"]);
+    let r = spoken(&f, &id, &tool(true), &["PASS -> FAIL"]);
     assert!(edited.elapsed() < Duration::from_millis(500));
     vote(&f, &id, &tool(true), r, true);
     wait(|| status(&f, &id)["observation"]["running"].as_bool() == Some(false));

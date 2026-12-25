@@ -216,7 +216,7 @@ fn a_busy_engine_costs_no_failure_and_tells_no_old_pass() {
     let text = text.expect("the recorded failure");
     assert!(took < Duration::from_millis(1800), "{took:?}");
     assert!(
-        text.contains("PASS -> FAIL") && text.contains("Recorded at revision"),
+        text.contains("PASS -> FAIL") && !text.contains("not confirmed"),
         "{text}"
     );
     // It counts as told: not again, nor once the engine confirms it.

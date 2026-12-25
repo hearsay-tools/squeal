@@ -257,12 +257,12 @@ fn other_news_does_not_wait_for_the_pause_of_an_unknown() {
         fails(&t, &[C]);
         again(&f, &t, C);
         t.settled(&f, C, "fail");
-        // Beside an engine that does not answer it is told as recorded.
+        // Beside an engine that does not answer the hook proves it.
         if stuck {
             git.set(".stuck", true);
         }
         let text = told(t.batch(&f), FAILED, C);
-        assert_eq!(text.contains("workspace not confirmed."), stuck, "{text}");
+        assert!(!text.contains("workspace not confirmed."), "{text}");
         if stuck {
             works(&f, &t, &git);
             at_once(&f, &t);

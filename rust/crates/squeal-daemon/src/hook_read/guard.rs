@@ -161,7 +161,7 @@ impl Step<'_> {
         let fresh = matches!(self.mode, Mode::Fresh(_));
         #[cfg(feature = "daemon-allocator")]
         if let Mode::Unanswered(env) = self.mode {
-            self.guard.held = self.add_passes(env, &mut draft)?;
+            self.guard.held = self.prove(env, &mut draft)?;
         }
         let delta = draft.complete(sides, None)?;
         if self.edited

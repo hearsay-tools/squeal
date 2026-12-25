@@ -97,7 +97,12 @@ pub(super) fn delta(
         )
         .map_err(invalid)?;
     if tests {
-        if scope.unconfirmed() {
+        let sure = |proven: &std::collections::HashSet<_>| {
+            let mut files = plan.entries.iter().map(|e| scope::file(e.check));
+            rest.files.is_empty() && files.all(|f| f.is_ok_and(|f| proven.contains(&f)))
+        };
+        let sure = matches!(scope, Scope::Failures(proven) if sure(proven));
+        if scope.unconfirmed() && !sure {
             ctx.header.push(js![
                 "Recorded at revision ",
                 s.header.revision(),

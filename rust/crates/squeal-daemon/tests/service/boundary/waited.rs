@@ -8,6 +8,7 @@ use super::unknown::{B, C, Git, again, begun, engine};
 use super::*;
 use crate::hook_read::ASKED;
 
+/// Without the engine and without a proof of its own.
 const UNPROVEN: &str = "workspace not confirmed.";
 
 /// `t` was told of the failure of `b` as recorded, after a wait in vain. Its
@@ -23,7 +24,7 @@ fn waited() -> (Fixture, Tree, Git, Tree) {
     });
     failure(&f, &t, B);
     let text = asks(1, || t.batch(&f));
-    assert!(told(Ok(text), FAILED, B).contains(UNPROVEN));
+    assert!(!told(Ok(text), FAILED, B).contains(UNPROVEN));
     (f, t, git, peer)
 }
 
@@ -74,7 +75,7 @@ fn a_failure_after_a_wait_in_vain_is_told_at_once() {
     let (f, t, _git, peer) = waited();
     failure(&f, &t, C);
     let text = told(Ok(asks(0, || t.batch(&f))), FAILED, C);
-    assert!(text.contains(UNPROVEN), "{text}");
+    assert!(!text.contains(UNPROVEN), "{text}");
     assert_eq!(asks(0, || t.batch(&f)), None);
     // The wait of one agent says nothing of another.
     let text = asks(1, || peer.batch(&f));

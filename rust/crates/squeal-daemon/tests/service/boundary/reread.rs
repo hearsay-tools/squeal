@@ -537,10 +537,7 @@ fn a_comparison_that_ends_late_costs_one_hook_not_the_failure() {
     let (second, took) = p.run(&after_a_tool(false), &[], |_| ());
     fs::remove_file(p.file(".stuck")).unwrap();
     let text = news(second.unwrap()).expect("the recorded failure");
-    assert!(
-        text.contains("PASS -> FAIL") && text.contains("Recorded at revision"),
-        "{text}"
-    );
+    assert!(text.contains("PASS -> FAIL"), "{text}");
     assert!(took < BUDGET, "{took:?}");
 }
 

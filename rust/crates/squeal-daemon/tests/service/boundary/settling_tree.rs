@@ -289,6 +289,18 @@ impl Tree {
         }
     }
 
+    /// The same for an input that no look at the disk can show moved: the
+    /// failure may be told, but only from the hook's own proof (032-669).
+    #[track_caller]
+    pub fn unanswered(&self, f: &Fixture) {
+        crate::hook_read::BEFORE_LOOK.set(Some(Box::new(|| ())));
+        let reply = self.batch(f);
+        let own = crate::hook_read::BEFORE_LOOK.take().is_none();
+        if let Ok(Some(text)) = reply {
+            assert!(own || !text.contains(FAILED), "{text}");
+        }
+    }
+
     #[track_caller]
     pub fn silent(&self, f: &Fixture) {
         assert_eq!(self.batch(f), Ok(None));
