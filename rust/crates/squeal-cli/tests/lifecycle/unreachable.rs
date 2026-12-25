@@ -1,0 +1,182 @@
+//! 032-713: the folder with the daemon's socket is deleted, by a cleaner or at
+//! the last logout. No client reaches that daemon again, so it ends, and the
+//! next start or hook has a new one.
+use super::*;
+use std::{os::unix::fs::PermissionsExt, thread};
+
+/// Stable 0.1.812 has a daemon again after 13 s.
+const BACK: Duration = Duration::from_secs(13);
+
+struct Bed {
+    r: Repo,
+    runtime: PathBuf,
+}
+impl Bed {
+    fn new(test: &str) -> Self {
+        let r = Repo::new();
+        let config = r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"coverage":{"enabled":false}}"#;
+        fs::write(r.root.join("squeal.config.json"), config).unwrap();
+        fs::write(r.root.join("x.test.mjs"), test).unwrap();
+        let bed = Self {
+            runtime: r.temp.path().canonicalize().unwrap().join("run"),
+            r,
+        };
+        bed.login();
+        bed.starts();
+        bed
+    }
+    /// The runtime folder of a user who logs in.
+    fn login(&self) {
+        fs::create_dir(&self.runtime).unwrap();
+        mode(&self.runtime, 0o700);
+    }
+    fn cli(&self) -> Command {
+        let mut cmd = self.r.cli();
+        cmd.env("XDG_RUNTIME_DIR", &self.runtime);
+        cmd
+    }
+    fn starts(&self) {
+        let began = Instant::now();
+        let out = self.cli().arg("start").output().unwrap();
+        assert!(out.status.success(), "{out:?}\n{}", self.log());
+        assert!(began.elapsed() < BACK, "{:?}", began.elapsed());
+    }
+    fn daemon(&self) -> String {
+        let s = Scratch::open_live_in(&self.r.root, Some(self.runtime.clone())).unwrap();
+        let end = Instant::now() + Duration::from_secs(5);
+        socket::ping(&s, end).unwrap().incarnation
+    }
+    fn passes(&self) {
+        let args = ["status", "--wait", "40000", "x.test.mjs"];
+        let out = self.cli().args(args).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("each with a current result"), "{out:?}");
+    }
+    fn runs(&self) -> usize {
+        fs::read_to_string(self.r.temp.path().join("runs")).map_or(0, |s| s.len())
+    }
+    fn log(&self) -> String {
+        let logs = fs::read_dir(self.r.dir.join("logs"));
+        logs.into_iter()
+            .flatten()
+            .map(|e| fs::read_to_string(e.unwrap().path()).unwrap())
+            .collect()
+    }
+}
+impl Drop for Bed {
+    fn drop(&mut self) {
+        let _ = self.cli().args(["stop", "--until-start"]).output();
+    }
+}
+
+fn mode(path: &std::path::Path, bits: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(bits)).unwrap();
+}
+/// Each run leaves one byte, and lasts `ms`.
+fn test(ms: u32) -> String {
+    format!(
+        "import t from 'node:test';import {{appendFileSync as a,writeFileSync as w}} from 'node:fs';import {{tmpdir}} from 'node:os';
+         t('x',async()=>{{a(process.env.HOME+'/runs','x');await new Promise(r=>setTimeout(r,{ms}));w(tmpdir()+'/file','')}});"
+    )
+}
+
+#[test]
+fn a_daemon_at_rest_without_its_folder_makes_way_for_the_next() {
+    for with_parent in [false, true] {
+        let bed = Bed::new(&test(0));
+        bed.passes();
+        let (old, runs) = (bed.daemon(), bed.runs());
+        if with_parent {
+            fs::remove_dir_all(&bed.runtime).unwrap();
+            bed.login();
+        } else {
+            fs::remove_dir_all(bed.runtime.join("squeal")).unwrap();
+        }
+        bed.starts();
+        assert_ne!(bed.daemon(), old);
+        bed.passes();
+        assert_eq!(bed.runs(), runs, "a saved result was lost");
+        assert!(!bed.log().contains("ended with an error"), "{}", bed.log());
+    }
+}
+
+#[test]
+fn two_starts_at_once_join_one_new_daemon() {
+    let bed = Bed::new(&test(0));
+    let old = bed.daemon();
+    fs::remove_dir_all(bed.runtime.join("squeal")).unwrap();
+    let seen: Vec<_> = thread::scope(|s| {
+        let start = || {
+            bed.starts();
+            bed.daemon()
+        };
+        let both = [s.spawn(start), s.spawn(start)];
+        both.map(|one| one.join().unwrap()).into()
+    });
+    assert_eq!(seen[0], seen[1]);
+    assert_ne!(seen[0], old);
+}
+
+/// The run lost its temporary folder too: what it says is not a result.
+#[test]
+fn a_run_without_its_folder_ends_and_is_run_again() {
+    for with_parent in [false, true] {
+        let bed = Bed::new(&test(0));
+        bed.passes();
+        let runs = bed.runs();
+        fs::write(bed.r.root.join("x.test.mjs"), test(4000)).unwrap();
+        let end = Instant::now() + Duration::from_secs(20);
+        while bed.runs() == runs {
+            assert!(Instant::now() < end, "no run");
+            thread::sleep(Duration::from_millis(10));
+        }
+        if with_parent {
+            fs::remove_dir_all(&bed.runtime).unwrap();
+            bed.login();
+        } else {
+            fs::remove_dir_all(bed.runtime.join("squeal")).unwrap();
+        }
+        bed.starts();
+        bed.passes();
+        assert_eq!(bed.runs(), runs + 2);
+        assert!(!bed.log().contains("ended with an error"), "{}", bed.log());
+    }
+}
+
+/// A folder that cannot be read, or is away for a moment, proves nothing.
+#[test]
+fn a_daemon_stays_while_its_folder_cannot_be_looked_at() {
+    let bed = Bed::new(&test(0));
+    let old = bed.daemon();
+    let folder = bed.runtime.join("squeal");
+    mode(&folder, 0);
+    thread::sleep(Duration::from_secs(8));
+    mode(&folder, 0o700);
+    assert_eq!(bed.daemon(), old);
+    let away = bed.runtime.join("away");
+    fs::rename(&folder, &away).unwrap();
+    thread::sleep(Duration::from_millis(500));
+    fs::rename(&away, &folder).unwrap();
+    thread::sleep(Duration::from_secs(4));
+    assert_eq!(bed.daemon(), old);
+}
+
+/// It hears nothing, so all that a start can do is to say who it is.
+#[test]
+fn a_start_that_waited_in_vain_names_the_process_that_holds_the_lock() {
+    let bed = Bed::new(&test(0));
+    assert!(bed.cli().arg("stop").status().unwrap().success());
+    let lock = bed.r.dir.join("daemon-lifetime.lock");
+    let held = fs::File::open(&lock).unwrap();
+    let end = Instant::now() + BACK;
+    while held.try_lock().is_err() {
+        assert!(Instant::now() < end);
+        thread::sleep(Duration::from_millis(20));
+    }
+    let out = bed.cli().arg("start").output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let said = String::from_utf8(out.stderr).unwrap();
+    let pid = std::process::id();
+    let want = format!("pid {pid} holds the lock of its daemon and does not answer");
+    assert!(said.contains(&want), "{said}");
+}
