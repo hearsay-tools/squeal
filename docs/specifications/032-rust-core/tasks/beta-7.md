@@ -6400,3 +6400,7 @@ Found by @6524.35 in row 649, 2026-12-25. When a worktree without own results st
 ## 652. A test runs although another worktree is running the same state
 
 Left out of row 649. When another worktree finishes a state only after this one has queued the test, this one runs it too. The stable looks once more just before the run and can wait for the other worktree's run.
+
+## 653. A repaired file's tests take over a minute on a slow machine
+
+Found by @6524.39 in the review of row 635, 2026-12-25, on a sandbox with 2,000 test files. A source file that 25 test files read is broken, its failures are found in time (15 of 15), then it is repaired. `squeal status --wait 60000` ended without a verdict in 4 of 5 rounds on beta.76's code (47 s in the fifth) and once on row 635's. Status then says "affected timed out" for Vitest. In one round all 25 results were there after 106 s, all passing. A direct Vitest run of the 25 files passes. Nothing false was told. Not known: why the repair is slower than the break, how much of it is the machine, and what the stable does there. In the benchmark the same kind of edit takes 4.3 s, stable 5.0.
