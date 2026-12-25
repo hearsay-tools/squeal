@@ -28,7 +28,52 @@ impl Graph {
         }
         d
     }
+    pub fn pack(&self) -> Packed {
+        let mut packed = Packed {
+            files: self.files.clone(),
+            incomplete: self.incomplete.clone(),
+            plugins: self.plugins.clone(),
+            ..Default::default()
+        };
+        let mut known = HashMap::new();
+        for row in &self.paths {
+            let ids = row.iter().map(|path| {
+                *known.entry(path.as_str()).or_insert_with(|| {
+                    packed.names.push(path.clone());
+                    packed.names.len() as u32 - 1
+                })
+            });
+            packed.rows.push(ids.collect());
+        }
+        packed
+    }
 }
+
+/// A graph that is kept, with each path once: the files of a project reach
+/// mostly the same modules.
+#[derive(Default)]
+pub(super) struct Packed {
+    names: Vec<String>,
+    rows: Vec<Box<[u32]>>,
+    files: Vec<String>,
+    incomplete: HashMap<TestFileRef, Gap>,
+    plugins: Vec<String>,
+}
+impl Packed {
+    pub fn unpack(&self) -> Graph {
+        let path = |&id: &u32| self.names[id as usize].clone();
+        Graph {
+            files: self.files.clone(),
+            paths: (self.rows.iter())
+                .map(|row| row.iter().map(path).collect())
+                .collect(),
+            incomplete: self.incomplete.clone(),
+            plugins: self.plugins.clone(),
+            image: Value::Null,
+        }
+    }
+}
+
 fn paths(value: &Value) -> io::Result<Vec<String>> {
     value
         .as_array()

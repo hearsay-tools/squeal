@@ -83,18 +83,43 @@ fn activated(tree: &WorktreeEnv, p: &Project, venv: &Path) -> io::Result<Arc<Wor
     )?))
 }
 
+/// What the last answer came from.
+struct Selected<'a> {
+    env: Arc<environment::Environment<'a>>,
+    graph: graph::Packed,
+    changes: Option<u64>,
+}
+
 fn discover<'a>(
     tree: &'a Arc<WorktreeEnv>,
     p: &'a Project,
     stop: &AtomicBool,
-    selected: &mut Option<Arc<environment::Environment<'a>>>,
+    changes: Option<u64>,
+    selected: &mut Option<Selected<'a>>,
 ) -> io::Result<Discovery> {
-    let env = read_environment_cancellable(tree, p, Some(stop))?;
+    // Every run asks again when it ends. Without a change since, the answer is
+    // the same and needs no Python (032-734).
+    let same = selected.as_ref().filter(|old| {
+        changes.is_some() && old.changes == changes && old.env.is_current().unwrap_or(false)
+    });
+    let (env, mut graph) = match same {
+        Some(old) => (old.env.clone(), old.graph.unpack()),
+        None => {
+            let env = Arc::new(read_environment_cancellable(tree, p, Some(stop))?);
+            let vars = activated(tree, p, &env.discovery.env)?;
+            let graph = graph::local(&vars, p, &env, stop)?;
+            *selected = Some(Selected {
+                env: env.clone(),
+                graph: graph.pack(),
+                changes,
+            });
+            (env, graph)
+        }
+    };
     let producer = Producer {
         identity: Identity::pytest(&env.hash),
         env: activated(tree, p, &env.discovery.env)?,
     };
-    let mut graph = graph::local(&producer.env, p, &env, stop)?;
     let runner = env.runner_environment(std::mem::take(&mut graph.plugins));
     let mut discovery = graph.discovery(producer, runner);
     discovery.admission = Some(Arc::new(Admission::Python {
@@ -103,7 +128,6 @@ fn discover<'a>(
         hash: env.hash.clone(),
         fingerprint: Arc::from(env.fingerprint.as_str()),
     }));
-    *selected = Some(Arc::new(env));
     Ok(discovery)
 }
 
@@ -119,12 +143,12 @@ pub(super) fn serve(
     std::thread::scope(|runs| {
         for request in rx {
             match request {
-                Request::Discover(tx) => {
-                    let _ = tx.send(discover(tree, p, stop, &mut selected));
+                Request::Discover(changes, tx) => {
+                    let _ = tx.send(discover(tree, p, stop, changes, &mut selected));
                 }
                 // Beside a listing and other runs, in the environment it was sent for.
                 Request::Run(job, tx) => {
-                    let env = Arc::clone(selected.as_ref().unwrap());
+                    let env = selected.as_ref().unwrap().env.clone();
                     runs.spawn(move || {
                         let paths = job.files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
                         let mut pool = job.pool();

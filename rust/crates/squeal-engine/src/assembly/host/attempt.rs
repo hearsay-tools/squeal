@@ -37,7 +37,7 @@ impl Attempt {
         let (Host::Pytest(worker) | Host::Process(worker) | Host::Container(worker)) = &host else {
             unreachable!()
         };
-        let reply = worker.discover(budget).map_err(io::Error::other)?;
+        let reply = worker.discover(budget, None).map_err(io::Error::other)?;
         Ok(Self::Native(Box::new(host), reply))
     }
     pub(in crate::assembly) fn poll(self) -> Polled {

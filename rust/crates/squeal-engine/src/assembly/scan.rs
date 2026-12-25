@@ -25,6 +25,8 @@ pub(super) struct Scan {
     part: usize,
     call: Call,
     proof: Option<host::Reply<host::Discovery>>,
+    /// The engine's own count, for a worker that can answer again.
+    pub withdrawals: u64,
     files: VecDeque<TestFileRef>,
     window: window::Window,
     pub cache: Cache,
@@ -206,7 +208,7 @@ impl Scan {
                         else {
                             unreachable!()
                         };
-                        self.call = Call::Native(worker.discover(budget)?);
+                        self.call = Call::Native(worker.discover(budget, Some(self.withdrawals))?);
                     }
                     Call::Native(call) => {
                         let reply = take!(call);

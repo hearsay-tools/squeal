@@ -14,7 +14,8 @@ use std::{
 };
 
 pub(super) enum Request {
-    Discover(Sender<io::Result<Discovery>>),
+    /// The owner's count of changes, when the same count means the same files.
+    Discover(Option<u64>, Sender<io::Result<Discovery>>),
     Run(Job, Sender<io::Result<Value>>),
 }
 
@@ -121,8 +122,12 @@ impl Worker {
             budget,
         })
     }
-    pub fn discover(&self, budget: Duration) -> Result<Reply<Discovery>, ClientError> {
-        self.send(budget, Request::Discover)
+    pub fn discover(
+        &self,
+        budget: Duration,
+        changes: Option<u64>,
+    ) -> Result<Reply<Discovery>, ClientError> {
+        self.send(budget, |tx| Request::Discover(changes, tx))
     }
     pub(super) fn run(
         &mut self,
@@ -197,7 +202,7 @@ pub(super) fn process(
     thread::scope(|runs| {
         for request in rx {
             match request {
-                Request::Discover(tx) => {
+                Request::Discover(_, tx) => {
                     let producer = Producer {
                         identity: Identity::native(),
                         env: tree.clone(),

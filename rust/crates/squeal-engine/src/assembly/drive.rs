@@ -294,6 +294,7 @@ impl WorktreeEngine {
                     return Err(e);
                 } else {
                     let budget = self.call_budget(self.scan.part());
+                    self.scan.withdrawals = self.withdrawals;
                     let polled = match self.scan.poll(
                         &mut self.hosts,
                         &self.invalidations,
