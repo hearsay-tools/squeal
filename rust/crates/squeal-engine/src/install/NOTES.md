@@ -132,7 +132,25 @@ from outside the worktree:
   run. A run can build such a file before it loads it, and if the file is known as
   the runs' own, no comparison refuses the run.
 
-What remains wrong: a file that is known as the runs' own and that somebody saves
-only while such a run is open. The next save outside a run ends that. And with
-Vitest, a listing beside a run that loads a module after that drop and before the
-run has built it.
+A folder can hold the same before and after a run and still have been another one
+in it: somebody saved a file and took that back, or the run wrote the text that
+was there. `Before` compares the file times around each run, and nobody can tell
+which of the two it was. So the run is refused once, and the runners start again.
+If the next run of that test finds the same files changed, the test does it, and
+such files refuse it no more. They stay in the key. The list is per test file and
+not saved, so a test of a package that rewrites its files with the same text runs
+twice, once in each daemon.
+
+Runners keep more than modules, as Vitest does with its configuration. So
+`runners_are_behind` compares each folder in the new keys with what it held when
+the runners started, before anything is published. If one moved, they start again
+and list once more, at most three times in a row.
+
+What remains wrong:
+
+- The same file saved and taken back in two runs of a test in a row, or in any run
+  if the test rewrites that file itself.
+- A file that is known as the runs' own and that somebody saves only while such a
+  run is open. The next save outside a run ends that.
+- With Vitest, a listing beside a run that loads a module after that drop and
+  before the run has built it.

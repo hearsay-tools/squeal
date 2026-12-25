@@ -54,6 +54,7 @@ pub(in crate::assembly) struct Flight {
     pub moved: folders::Moved,
     /// Those that refused runs before, while it can write there.
     pub open: crate::install::Open,
+    pub before: crate::install::Before,
     pub bar_all: bool,
     /// It ran in a slot and ended cleanly, so its place in the pool is free
     /// before the save. Known here and not only by the scheduler: settings

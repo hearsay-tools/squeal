@@ -104,9 +104,13 @@ fn look(folder: &str) -> io::Result<Look> {
     DiskInstall::new(Path::new("/"))?.look(folder, Some(&own(folder)))
 }
 
+fn seen(folder: &str) -> io::Result<Look> {
+    read(&DiskInstall::new(Path::new("/"))?, folder)
+}
+
 /// The digest of a folder now.
 pub(crate) fn held(folder: &str) -> io::Result<String> {
-    Ok(read(&DiskInstall::new(Path::new("/"))?, folder)?.digest)
+    Ok(seen(folder)?.digest)
 }
 
 pub(crate) fn is_watched(folder: &str) -> bool {
@@ -125,6 +129,39 @@ pub(crate) fn watch(folder: &str, now: u64) {
             ended: now,
             ..Watched::default()
         });
+}
+
+/// What the linked folders hold before a run.
+#[derive(Default)]
+pub(crate) struct Before(BTreeMap<String, Look>);
+
+impl Before {
+    /// Its digest. A folder that cannot be read counts as one that moves.
+    pub fn look(&mut self, folder: &str) -> &str {
+        let look = seen(folder).unwrap_or_default();
+        &self.0.entry(folder.to_owned()).or_insert(look).digest
+    }
+
+    /// After the run, the folders with a file that changed meanwhile. None if
+    /// one holds something else now, or else the files: somebody took the save
+    /// back, or the text that was written is the same.
+    pub fn changed(self) -> Vec<(String, Option<BTreeSet<String>>)> {
+        let mut found = vec![];
+        for (folder, before) in self.0 {
+            let now = seen(&folder).unwrap_or_default();
+            if before.digest.is_empty() || before.digest != now.digest {
+                found.push((folder, None));
+                continue;
+            }
+            let mut files = changed(&before.files, &now.files);
+            let own = own(&folder);
+            files.retain(|file| !own.contains(file));
+            if !files.is_empty() {
+                found.push((folder, Some(files)));
+            }
+        }
+        found
+    }
 }
 
 /// Watched folders that an open run uses. If it is dropped, nothing is known

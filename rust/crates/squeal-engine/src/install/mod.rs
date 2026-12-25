@@ -26,7 +26,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
 };
-pub(crate) use written::{Open, held, is_watched, watch};
+pub(crate) use written::{Before, Open, held, is_watched, watch};
 
 #[derive(Default)]
 pub(crate) struct PatchPaths {

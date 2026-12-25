@@ -61,6 +61,7 @@ impl WorktreeEngine {
     /// `unmoved`: a full pass since the run found nothing to accept.
     pub(super) fn finish_after(&mut self, at: i64, unmoved: bool) -> io::Result<()> {
         self.note_names();
+        let again = self.judge_folders();
         let f = self.flights.first().unwrap();
         // Even a cancelled tier can carry whole files. Discovery can
         // replace the listing host, but cannot attest a different producer.
@@ -168,7 +169,12 @@ impl WorktreeEngine {
             self.reconcile();
         }
         self.looks.last = 0;
-        self.submit()
+        self.submit()?;
+        if again {
+            self.restart_hosts(); // see `relist_for_folders`
+            self.reconcile();
+        }
+        Ok(())
     }
     pub(super) fn note_names(&mut self) {
         let top = self.listing.top();

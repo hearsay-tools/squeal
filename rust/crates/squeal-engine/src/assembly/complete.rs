@@ -151,6 +151,9 @@ impl WorktreeEngine {
             if !self.check_project_nodes() {
                 return Ok(());
             }
+            if self.runners_are_behind(&index) {
+                return Ok(());
+            }
             if let Some(kit) = &mut self.kit {
                 kit.capture(&self.ledger, &self.scan, &index, &self.inventory)?;
             }

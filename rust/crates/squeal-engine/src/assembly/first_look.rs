@@ -21,7 +21,7 @@ const MARGIN_MS: i64 = 2_000;
 
 /// What the worktree was like before its present runners read anything of it.
 pub(super) struct Began {
-    at_ms: i64,
+    pub at_ms: i64,
     install: String,
 }
 

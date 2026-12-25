@@ -76,7 +76,7 @@ impl WorktreeEngine {
             self.scheduler.finish(tier.id, Finish::NotStarted, []);
             return Ok(());
         }
-        let Some(open) = self.open_folders(&tier.files) else {
+        let Some((open, before)) = self.open_folders(&tier.files) else {
             self.scheduler.finish(tier.id, Finish::NotStarted, []);
             self.withdraw_producers();
             return Ok(());
@@ -248,6 +248,7 @@ impl WorktreeEngine {
             left_place: false,
             moved: Default::default(),
             open,
+            before,
         });
         if !self.claim_before_send {
             self.send_prepared(seq, true)?;

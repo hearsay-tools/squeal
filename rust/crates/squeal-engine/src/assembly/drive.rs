@@ -560,6 +560,9 @@ impl WorktreeEngine {
             self.invalidations.clear();
             self.restart = false;
         }
+        if self.hosts.is_empty() {
+            self.note_folders();
+        }
         if let Some(edit) = self.kit.as_deref_mut().and_then(kit::KitTrace::pending) {
             edit.include(&mut self.invalidations);
         }

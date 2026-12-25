@@ -2,7 +2,11 @@
 //! no reason to doubt the run of a test that does not use it. And what the runs
 //! write there themselves (`install/written.rs`) must not refuse them for good.
 use super::*;
-use crate::install::{Open, held, is_watched, watch};
+use crate::install::{Before, Open, held, is_watched, watch};
+use std::{collections::BTreeSet, os::unix::fs::MetadataExt};
+
+/// So often runners start again for a folder that moves on and on.
+const STARTS: u32 = 3;
 
 #[derive(Default)]
 pub(super) struct Linked {
@@ -12,6 +16,35 @@ pub(super) struct Linked {
     users: HashMap<String, HashSet<FileId>>,
     /// Users of folders that moved since then.
     pub moved: HashSet<FileId>,
+    /// What each folder held as the runners started.
+    loaded: BTreeMap<String, String>,
+    /// How often in a row they were behind.
+    behind: u32,
+    rewritten: HashMap<TestFileRef, Rewritten>,
+}
+
+/// Files that change in the runs of one test, though they hold the same after.
+/// The first time, somebody may have saved one and taken that back.
+#[derive(Default)]
+struct Rewritten {
+    /// In the last run, which was refused.
+    last: BTreeSet<String>,
+    /// In two runs in a row, so the test does it.
+    known: BTreeSet<String>,
+}
+
+impl Rewritten {
+    /// If the run with these stands.
+    fn stands(&mut self, mut files: BTreeSet<String>) -> bool {
+        files.retain(|file| !self.known.contains(file));
+        let last = std::mem::take(&mut self.last);
+        if files.is_subset(&last) {
+            self.known.append(&mut files);
+            return true;
+        }
+        self.last = files;
+        false
+    }
 }
 
 /// What a run has seen of folders that moved.
@@ -86,12 +119,15 @@ impl WorktreeEngine {
 
     /// Before a run of these files. None if a folder that refused runs before
     /// moved since the keys were made: this one would be refused too.
-    pub(super) fn open_folders(&mut self, files: &[FileId]) -> Option<Open> {
+    pub(super) fn open_folders(&mut self, files: &[FileId]) -> Option<(Open, Before)> {
         let index = self.inventory.index.as_ref()?;
         let folders = index.projects.values().flat_map(|p| &p.folders.read);
-        let folders: BTreeMap<_, _> = folders.filter(|(name, _)| is_watched(name)).collect();
-        let mut used = vec![];
-        for (name, (digest, _)) in folders {
+        let (mut used, mut before) = (vec![], Before::default());
+        for (name, (digest, _)) in folders.collect::<BTreeMap<_, _>>() {
+            let held = before.look(name);
+            if !is_watched(name) {
+                continue;
+            }
             if !self.linked.users.contains_key(name) {
                 // Without it, what the run writes there is somebody else's.
                 let users = self.users(index, Some(name)).unwrap_or_default();
@@ -99,13 +135,88 @@ impl WorktreeEngine {
             }
             let users = &self.linked.users[name];
             if files.iter().any(|id| users.contains(id)) {
-                if held(name).ok()? != *digest {
+                if held != digest {
                     return None;
                 }
                 used.push(name.clone());
             }
         }
-        Some(Open::new(used, self.now))
+        Some((Open::new(used, self.now), before))
+    }
+
+    /// Before the results of the first run are judged. True if some of them
+    /// are refused here: a file that the run may have loaded was another one
+    /// meanwhile. The runners start again, since they may have kept that.
+    pub(super) fn judge_folders(&mut self) -> bool {
+        let f = &mut self.flights[0];
+        let changed = std::mem::take(&mut f.before).changed();
+        if f.bar_all || changed.is_empty() && self.linked.rewritten.is_empty() {
+            return false;
+        }
+        let index = self.inventory.index.as_ref();
+        let users = |name: &str| index.and_then(|index| self.users(index, Some(name)).ok());
+        let changed: Vec<_> = (changed.into_iter())
+            .map(|(name, files)| (users(&name), name, files))
+            .collect();
+        let f = &mut self.flights[0];
+        let mut refused = false;
+        for (id, file) in f.tier.files.iter().zip(&f.files) {
+            let (mut moved, mut same) = (false, BTreeSet::new());
+            for (users, name, files) in &changed {
+                if users.as_ref().is_some_and(|users| !users.contains(id)) {
+                    continue;
+                }
+                moved |= files.is_none();
+                let files = files.iter().flatten();
+                same.extend(files.map(|file| format!("{name}/{file}")));
+            }
+            let rewritten = &mut self.linked.rewritten;
+            if moved {
+                rewritten.entry(file.clone()).or_default().last.clear();
+            } else if same.is_empty() && !rewritten.contains_key(file)
+                || rewritten.entry(file.clone()).or_default().stands(same)
+            {
+                continue;
+            }
+            f.barred.insert(*id);
+            refused = true;
+        }
+        refused
+    }
+
+    /// Before runners start.
+    pub(super) fn note_folders(&mut self) {
+        for (folder, holds) in &mut self.linked.loaded {
+            *holds = held(folder).unwrap_or_default();
+        }
+    }
+
+    /// Before keys are published. True if a folder is not as it was when the
+    /// runners started. They keep what they loaded then, as Vitest does with
+    /// its configuration, so they start again and list once more.
+    pub(super) fn runners_are_behind(&mut self, index: &Index) -> bool {
+        // Before the first keys nobody knew which folders to look at.
+        let began = self.began.as_ref().map(|began| began.at_ms);
+        let linked = &mut self.linked;
+        let read = index.projects.values().flat_map(|p| &p.folders.read);
+        let (mut loaded, mut behind) = (BTreeMap::new(), false);
+        for (name, (digest, last)) in read {
+            let holds = match linked.loaded.get(name) {
+                Some(holds) => holds.clone(),
+                None if began.is_some_and(|at| changed_ms(name, last) >= at) => String::new(),
+                None => digest.clone(),
+            };
+            behind |= holds != *digest;
+            loaded.insert(name.clone(), holds);
+        }
+        linked.loaded = loaded;
+        linked.behind = if behind { linked.behind + 1 } else { 0 };
+        if linked.behind == 0 || linked.behind > STARTS {
+            linked.behind = 0;
+            return false;
+        }
+        self.relist_for_folders();
+        true
     }
 
     /// Before the ack of the results of `f`. The files that need only a short
@@ -148,6 +259,12 @@ impl WorktreeEngine {
         };
         Some(refused.into_iter().map(line).collect::<Vec<_>>().join(" "))
     }
+}
+
+/// When this file changed, the last one that did there.
+fn changed_ms(folder: &str, file: &str) -> i64 {
+    let file = Path::new(folder).join(file).symlink_metadata();
+    file.map_or(i64::MAX, |m| m.ctime() * 1_000 + m.ctime_nsec() / 1_000_000)
 }
 
 fn has_folders(index: &Index) -> bool {

@@ -27,6 +27,7 @@ static KNOWN: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 const MAX_KNOWN: usize = 1_024;
 
 /// What one look finds.
+#[derive(Default)]
 pub(super) struct Look {
     pub digest: String,
     /// The file that changed last.
