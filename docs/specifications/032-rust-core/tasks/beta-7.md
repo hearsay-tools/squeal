@@ -6463,3 +6463,15 @@ The rule was there to reject rows that no accepted run wrote. So first a list of
 ## 658. An UNKNOWN after a crash is told after 20 seconds
 
 Seen in row 625, 2026-12-25, with git calls slowed by 0.25 s. After a crash of the daemon the stable tells the UNKNOWN after 2 s, the beta after 20 to 26 s: its engine is not ready for that long, and no hook has the proof before. Rare in daily use, so later. `squeal status` shows it at once.
+
+## 659. An edited test waits for the groups of the edit before it
+
+Found by @6524.25, 2026-12-25, in the saved evidence of the checks of beta.76 to beta.78. In worktree B the fix comes in the second in which other tests of the failure edit start. The edited test starts only after all of these groups have ended, 4.5 to 13.9 s later; in A behind a group of 32 files up to 35.8 s. With nothing running before, the wait is 0. The stable starts the new tests beside an older group. Saving a result takes 3.4 to 4.0 s in the used store (1.1 in a fresh clone, stable 0 to 0.3), and the engine starts nothing meanwhile, so it counts twice. "Keys ready" takes 3 to 14 s, the stable 0.2 to 0.7; rows 622 and 626 shorten that.
+
+## 660. `squeal status --full` takes 24 seconds after a fix
+
+Same source. After a fix in the used store: 26.5, 8.1, 23.7 s in B (stable 14.4, 10.3, 12.9), 6.8 to 8.6 in A (stable 10.5 to 12.7); fresh clone about 1 s for both. Its text said "stale" and "workspace not confirmed" although no file had changed.
+
+## 661. The Cezar check measures its own waiting
+
+Same source. Two printed numbers are wrong. "Told after the saved result" holds the check's own `status --full`, which runs before the next hook: 23.7 of the 28.3 s of B's fix with beta.78, 12.9 of the stable's 13.7. The time of a result is the stamp on it, not when it can be read: 3.4 to 4.0 s too early for the beta in the used store, 0 to 0.3 for the stable. Both hold for all betas so far, so comparisons between betas stand, and the beta's gap to the stable in fixes is larger than printed. In B the beta gets its fix while older tests run and the stable does not. The check is changed after beta.82.
