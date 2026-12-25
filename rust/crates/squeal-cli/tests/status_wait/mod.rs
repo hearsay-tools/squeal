@@ -8,6 +8,7 @@ mod queue;
 mod readers;
 mod relay;
 mod remote;
+mod unseen;
 use std::process::Command;
 
 #[test]
