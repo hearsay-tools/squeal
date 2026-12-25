@@ -6155,6 +6155,8 @@ Found in row 618 (@6524.27, 2026-12-25). Squeal takes the first `node` on the PA
 
 Done when: after a rest the shim is asked once which Node it picks, within a limit, and the same Node leaves the keys that the edit does not reach; another Node, a failing or a slow shim withdraws all; measured with the real tools and with a version switched during the rest.
 
+Built (@6524.27, 2026-12-25, `61bb6ef633` on row 626, 118 source lines added; tests also `46eaa020dc`). The look that finds the edit asks the shim once, with the folder and variables of the runners, at most 1 s, and compares version, platform and architecture, for node:test also the whole build, with what the keys of the last list hold. Real mise shims, Volta and asdf, 40 files: 1 key withdrawn with the same Node, all 40 after a switch and after switching back; before it 40 each time. 2,471 files, two rests each: 1 key against 2,471, 7,640 changed rows against 296,630, edit to result 2.6 and 3.0 s against 2.8 and 4.1: results stay valid and little is written, but nothing is much faster. The question takes 30 to 53 ms, 207 ms the first time. All keys still go with a node:test project that has its own `node`, `cwd` or `env` and a shim, and with a remote runner whose Node is not the one the shim starts here. On a slow sandbox some hook tests with a clock stayed red; whether they do without this row is being checked there.
+
 ## 629. A random name in a failure message makes the failure look new
 
 Found in row 621 (@6524.34, 2026-12-25). A test that fails with a random name in its text, for example the letters of a `mkdtemp`, gets another fingerprint at each run, so the same failure is told as changed each time it runs. `src/core/state/fingerprint.ts` masks other changing parts, not such letters; the stable has it too.
@@ -6182,3 +6184,9 @@ Found in row 600 (@6524.26, 2026-12-25), 2,000 test files, an edit that 25 of th
 3. 0.56 s: two looks at the whole tree after every run. Not to be built before it is written down what each look proves and which change only the second one catches.
 
 Done when: 1 and 2 are repaired without a check less, no wake-up is lost and the idle processor time is unchanged; the edits of row 600 are measured beside the version before and the stable at one boundary; 3 is decided.
+
+## 633. A session start with an empty text on a slow machine
+
+Found by @6524.27 (2026-12-25): the test `large`, run alone on a sandbox with a slow disk, got no text at the session start in 4 of 10 runs (3 at startup, 1 at resume), and in none of 134 runs on other machines. The cause is not known; rows 604, 603 and 611 were not in that build.
+
+Done when: the cause is named by time marks; the count of the published beta, of beta.76 and of the stable on the same machine is written here; a session that starts on such a machine gets its text, or the reason why it cannot is in the notes.
