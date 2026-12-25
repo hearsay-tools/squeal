@@ -85,3 +85,68 @@ fn a_set_that_lost_its_failure_to_the_clean_up_is_no_result() {
         retire(first);
     }
 }
+
+/// 032-764. The other worktree ran the same failure, so its rows are the ones
+/// that name a run, and the clean-up takes ours. What we show has no proof in
+/// the store then: it runs again, without a restart and without an edit.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_result_whose_run_the_clean_up_took_runs_again() {
+    for (runner, start) in [
+        (Node, "lookup-then-run-missing"),
+        (Node, "lookup-only"),
+        (Vitest, "lookup-then-run-missing"),
+    ] {
+        let (repo, peer) = clone(runner, 2);
+        let root = &repo.root;
+        for root in [root, &peer] {
+            write(root, 0, -1);
+        }
+        let pool = pool(&repo);
+        let first = pool.start(settings(root)).unwrap();
+        let old = settled(&first, &[0]);
+        let other = pool.start(settings(&peer)).unwrap();
+        settled(&other, &[0]);
+        let on_record = |known: &Known| {
+            repo.read(|tx| {
+                tx.prepare("SELECT 1 FROM runs WHERE id=?")?
+                    .exists([&known.run.run_id])
+            })
+        };
+        assert!(on_record(&old[&test(0)]));
+        retire(first);
+        let config = root.join("squeal.config.json");
+        let text = fs::read_to_string(&config).unwrap();
+        fs::write(&config, text.replace("lookup-then-run-missing", start)).unwrap();
+        let first = pool.start(settings(root)).unwrap();
+        settled(&first, &[0]);
+        let ran = runs(&repo, root);
+
+        repo.reader("registration/crossings/prune.mjs", &["8"]);
+        assert!(!on_record(&old[&test(0)]), "{runner:?}");
+        wait(|| {
+            let all = settled(&first, &[0]);
+            all.values().all(on_record)
+        });
+        let known = settled(&first, &[0]);
+        assert_eq!(known[&test(1)].run, old[&test(1)].run, "{runner:?}");
+        let stored: Vec<String> = repo.read(|tx| {
+            tx.prepare(
+                "SELECT DISTINCT c.test_path||' '||s.validity FROM known_states s
+                 JOIN checks c ON c.id=s.check_id WHERE s.worktree_id=? ORDER BY 1",
+            )?
+            .query_map([id(root)], |r| r.get(0))?
+            .collect()
+        });
+        let current = |n| format!("{} current", test(n));
+        assert_eq!(stored, [current(0), current(1)], "{runner:?} {start}");
+        assert!(runs(&repo, root)[&test(0)] >= 1);
+        assert_eq!(runs(&repo, root).get(&test(1)), ran.get(&test(1)));
+        // The same failure is no news.
+        let told = news(&repo, root);
+        assert_eq!(told.len(), 1, "{told:?}");
+        for h in [first, other] {
+            retire(h);
+        }
+    }
+}
