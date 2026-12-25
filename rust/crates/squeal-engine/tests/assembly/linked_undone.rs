@@ -6,6 +6,7 @@ use super::linked_modules::{Clock, node_test};
 use super::linked_saves::{RIGHT, Session};
 use super::*;
 use Outcome::{Fail, Pass};
+use squeal_engine::outcomes::Decision;
 
 const BROKEN: &str = "export default 2;";
 
@@ -53,6 +54,39 @@ fn a_save_that_is_undone_in_the_same_run_is_in_no_result_of_node_test() {
 fn nor_of_vitest() {
     let text = UNDONE.replace("'node:test'", "'vitest'");
     undone(&with_vitest("undone-vitest"), "a.spec.mjs", &text);
+}
+
+/// The run reads nothing that its walk does not name, so it is judged without a
+/// new listing (032-602). The look at its folders comes all the same.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn nor_where_a_run_is_saved_without_a_listing() {
+    let t = node_test("undone-quick");
+    package(&t.0.join("dep"), "dep", RIGHT);
+    npm(&t.0.join("repo"), "dep");
+    t.write("a.test.mjs", UNDONE);
+    write(&t.0.join("dep/late.js"), RIGHT);
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    let clock = Clock::new();
+    clock.ends(&mut e, &Pass);
+    for (n, undone) in [(1, false), (2, true)] {
+        if undone {
+            write(&t.0.join("undo"), BROKEN);
+        }
+        t.write("a.test.mjs", &format!("{UNDONE}//{n}"));
+        until(|| {
+            pump(&mut e, clock.now());
+            e.control().running
+        });
+        let keyed = e.key_steps();
+        let batch = result(&mut e, clock.now());
+        assert_eq!(e.key_steps(), keyed, "no listing before the result");
+        let refused = batch.files[0].decision != Decision::Accepted;
+        assert_eq!(refused, undone, "{:?}", batch.files[0].decision);
+    }
+    assert!(!t.0.join("undo").exists());
+    clock.ends(&mut e, &Pass);
+    e.shutdown().unwrap();
 }
 
 /// The package writes a file each time it is loaded, always with the text that
