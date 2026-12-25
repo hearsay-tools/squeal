@@ -97,6 +97,15 @@ impl Pair {
         });
     }
 
+    /// It writes no list of inputs after this.
+    fn retire_peer(&self) {
+        let peer = Request::Unregister {
+            root: self.peer.clone(),
+            registration: self.peer_id.clone(),
+        };
+        self.f.service.dispatch(peer, end()).unwrap();
+    }
+
     /// The peer's edit moves its own key and republishes the shared paths.
     /// Neither the target's file, key nor revision moves.
     fn publish(&self, n: usize) {
@@ -464,10 +473,37 @@ fn a_tool_hook_compares_once_unless_that_takes_long() {
     compares_once(PASS, "FAIL -> PASS", 0);
 }
 
+/// The store has one list of inputs for a test file, of the worktree that wrote
+/// it last. That of a peer at another key proves nothing here, so the hook of
+/// an edit asks the engine, as with any other news.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn the_hook_of_an_edit_asks_once_a_peer_has_written_the_inputs() {
+    for (written, calls) in [(false, 0), (true, READ)] {
+        let p = Pair::new();
+        fixed(&p);
+        p.settled(&p.f.settings.root, &p.id);
+        if written {
+            p.publish(7);
+            let root = p.f.settings.root.to_str().unwrap();
+            let own = squeal_store::layout::worktree_id_of_real_path(root);
+            assert_ne!(p.published().0, own);
+        } else {
+            p.retire_peer();
+        }
+        begins_an_edit(&p.f, &p.id, None);
+        let before = p.calls();
+        let (reply, _) = p.run(&after_a_tool(true), &[], |_| ());
+        assert_eq!(p.calls() - before, calls);
+        assert!(news(reply.unwrap()).unwrap().contains("FAIL -> PASS"));
+    }
+}
+
 /// With one kind of news that is owed all the time. `edited`: the calls of a
 /// hook after an edit.
 fn compares_once(test: &str, owed: &str, edited: usize) {
     let p = Pair::new();
+    p.retire_peer();
     fixed(&p);
     if test != PASS {
         assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
