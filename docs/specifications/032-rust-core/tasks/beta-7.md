@@ -6237,6 +6237,10 @@ Correction (@6524.26, 2026-12-25), by traces: (1) was not "something moved". The
 
 **Order.** Rows 632 and 635 touch the same lines, so they are one line of commits and two betas: first `76548e8238` with row 635 (`c09047bbfe`), then the two later commits, adapted to it, on `cez/60735288-wait-632b`.
 
+**Final numbers (@6524.26, 2026-12-25, `272ad7f73b`).** 2,000 test files, two legs per version in turns, no wrong result in 108 steps. An edit that 25 test files read, median and slowest tenth: 3.68 / 5.45 s before, 3.77 / 4.20 s now, stable 4.04 / 4.48 s. A typical edit: 0.68 / 1.63, 0.69 / 1.56, stable 0.72 / 2.23 s. The medians are equal within the noise. What goes away is the long pause: before, 1 of 8 such edits had one of 0.79 s, now none is over 0.09 s (0 of 12 in the legs before, against 3 of 12 with the first part alone). Idle processor time was not measured; no timer was added. The CLI and workspace suites pass on both Nodes; two pytest stop tests did not run on Node 22, for want of a Python in the sandbox.
+
+Open: in 1 of 15 legs three edits had their first test only after 3.0 to 3.5 s, 4 to 9 s after the step before (seen on `43f9de5d99`, never again). Cause unknown.
+
 ## 633. A session start with an empty text on a slow machine
 
 Found by @6524.27 (2026-12-25): the test `large`, run alone on a sandbox with a slow disk, got no text at the session start in 4 of 10 runs (3 at startup, 1 at resume), and in none of 134 runs on other machines. The cause is not known; rows 604, 603 and 611 were not in that build.
