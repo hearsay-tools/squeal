@@ -81,6 +81,13 @@ fn snapshots_and_unrelated_paths_leave_the_remote_dormant() {
 fn a_pathless_wait_beside_a_dormant_remote_is_quiet() {
     let r = dormant(Repo::new(), "local");
     r.status(&["--wait=15000", "x.test.mjs"], 0);
+    // The daemon closes the wait's request a moment after its result. One that
+    // is still open would wake the remote for the next daemon.
+    let end = Instant::now() + Duration::from_secs(15);
+    while !r.status(&[], 0)["pendingRetries"].is_null() {
+        assert!(Instant::now() < end, "the request stays open");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     r.stop();
     let r = dormant(r, "local");
     let v = r.status(&["--wait=20000"], 0);
