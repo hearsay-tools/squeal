@@ -6193,3 +6193,17 @@ Done when: 1 and 2 are repaired without a check less, no wake-up is lost and the
 Found by @6524.27 (2026-12-25): the test `large`, run alone on a sandbox with a slow disk, got no text at the session start in 4 of 10 runs (3 at startup, 1 at resume), and in none of 134 runs on other machines. The cause is not known; rows 604, 603 and 611 were not in that build.
 
 Done when: the cause is named by time marks; the count of the published beta, of beta.76 and of the stable on the same machine is written here; a session that starts on such a machine gets its text, or the reason why it cannot is in the notes.
+
+## 634. The hook before an edit does everything before it knows whether there is news
+
+Found in the benchmark of `19528162af` (@6524.34, 2026-12-25): the only typical value that is clearly worse than the stable's. 71 against 53 ms with 500 files, 205 against 67 with 2,000. Two comparisons with the disk of about 15 ms each and about 50 ms to read the results from the store. The hook after a tool had the same three parts until row 577 let it ask first whether there is anything to tell (5 to 7 ms).
+
+Done when: the hook before an edit asks the store first, by count of comparisons and not by time; nothing is told less, and its other work (the mark that an edit follows, contact, registration, start of the daemon) is as before; p50 and p95 with 500 and 2,000 files stand beside the version before and the stable.
+
+Beside it, not started: the first hook after an edit that still has an earlier fix to tell takes about 200 ms (stable 80), twice per session, because it waits 145 to 173 ms until the daemon has taken the new edit in.
+
+## Benchmark of beta.76 with row 600, `19528162af` (@6524.34, 2026-12-25)
+
+Against the stable code of the same commit, boat.dev, four processors; the full reading and the scorecards follow. Every verdict right and no message missed in `ref` (3 pairs), `wt-3` (2), `load-50` (3) and `size-l` (2 of 3). Rust / stable: edit to verdict 1.32 / 1.50 s, 1.35 / 1.84, 2.01 / 2.14, 2.14 / 2.34; hook after a tool 14 / 67 ms, 22 / 155, 35 / 142, 19 / 111; idle processor time 0.44 / 0.47%, 2.1 / 2.4, 0.58 / 0.82, 0.45 / 0.75.
+
+`stress`: the Rust leg failed as with beta.46, since the last edit, which reaches all 500 files in each of six worktrees, was not finished after 300 s (296 to 496 of 500 pending per worktree). Nothing false was told. The stable did not finish it in 300 s either, in none of the recorded runs of 13 and 21 December. Beta.46 got further (about 1,220 files against 350) because it ran the tests at normal priority (row 601); its numbers under load are no target.
