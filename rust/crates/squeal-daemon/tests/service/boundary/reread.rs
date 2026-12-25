@@ -612,6 +612,7 @@ fn a_comparison_that_does_not_end_calls_no_fix_current() {
 /// A hook whose last comparison hangs, after a slow one, so it makes only that.
 /// With an edit it makes one before that ends. After a slow read there is no
 /// time for another one, and the comparison has all that is left (032-691).
+/// What is recorded takes a while to read, as in a large store.
 fn cut(p: &Pair, edited: bool, slow: bool) -> (Result<Reply, Refusal>, Duration) {
     fs::write(p.file(".slow"), "").unwrap();
     p.compared();
@@ -626,6 +627,9 @@ fn cut(p: &Pair, edited: bool, slow: bool) -> (Result<Reply, Refusal>, Duration)
             thread::sleep(Duration::from_millis(900));
         })));
     }
+    crate::hook_read::AFTER_UNANSWERED.set(Some(Box::new(|| {
+        thread::sleep(Duration::from_millis(200));
+    })));
     let hook = after_a_tool(edited);
     let began = Instant::now();
     let reply = p.here(&hook);
