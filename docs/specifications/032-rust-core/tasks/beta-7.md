@@ -6172,6 +6172,8 @@ Part three of row 617. A Read hook counts as an edit until the quick path clears
 
 Done when: a hook with news takes at most 0.2 s more than one without beside a comparison of 1 s; the proof before a message is unchanged.
 
+Built 2026-12-25 (@6524.25): `770a871fb9` and `bc8f25cf5d` on 624, the same two on 640 as `1324b24ce9`, `7dfc95a333`. One hook for each agent and worktree takes the time of the proof (at most 1.5 s), the others pause it for 30 s and tell other news from the record: a failure with "workspace not confirmed", a fix only with row 607's proof. Generated store of 539 MB, one tool hook a second, hooks over 0.25 s: UNKNOWN with git +0.25 s 13 of 35 before, 1 of 30 after (stable 1 of 30); +0.45 s 17 of 45, 1 of 45 (stable 2 of 45); failures and fixes with +0.5 s 8 of 61, 3 of 61 (stable 13 of 60). None cut. The hook that tells the UNKNOWN takes 0.9 to 1.3 s, so the 0.2 s of the board row is not met by that one hook. Daemon tests 797 of 797 on 624.
+
 ## 626. With a remote runner the first edit after a rest waits for the whole repository
 
 Found by @6524.27 in row 618 (2026-12-25): after the runners rested 2 minutes, the first edit has its result after 22.2, 14.5 and 23.3 s with a remote runner, and after 2.2 and 2.9 s with a local one (2,471 files). 15 of the 22 s are one question. For a local runner the engine answers "what does this edit reach" from the import walks it kept (`scan.rs`, `cache.affected`); `remote/discover.rs` always asks the new lane, which reads the repository for it. Row 622 meets the same question soon after a start.
@@ -6434,6 +6436,8 @@ Found by @6524.39 in the review of row 635, 2026-12-25, on a sandbox with 2,000 
 
 **The steady 3 s are row 655:** the 25 results are made again. Two daemons cannot serve one clone (tried 10 times at the same moment); the "lock was still held after 30000 ms" is a text of the stable, so in the first bed a stable daemon was started beside a Rust one.
 
+**The hunt (@6524.37, 2026-12-25), 60 rounds each in turns on one machine.** Beta.81: 2 stalls, 63.3 and 62.0 s. Beta.82's candidate `c3b47dad16`: none, longest round 5.1 s; without the stalls both are alike (3.5 and 3.3 s in the middle). Both stalls traced: the wait asks once to move its 21 queued files up, in the few ms in which the first run ends; the engine answers "operation would block" and beta.81 never asks again, so 17 files stay queued on an idle machine until the next wait. Rows 635 and 632 ask again. In beta.82's 116 traced questions the engine was never busy, so the case is now forced on both builds.
+
 ## 654. A waiting clone hears of a freed test slot only at its next look
 
 From row 650. A clone that was refused a test slot looks again every 2 s, as in the stable. Idea (@6524.37, not built): every release already rewrites a mark in the shared pool folder. While a clone waits, and only then, it watches that folder and looks at once when the slots given to others went down. The order rule and the 2 s look stay. The trap: a refused look writes a mark too, so waiting clones must not wake each other without end.
@@ -6449,3 +6453,13 @@ A trap: `trusted` also wants the runner selection that made a result, and a stor
 ## 656. A second `squeal daemon` ends without a useful word
 
 Seen by @6524.37, 2026-12-25. When two start at the same moment only one serves, as it must, but the other prints "operation would block" or "No such file or directory (os error 2)", or ends with 0 and no text. Beside a running stable daemon `squeal daemon .` hung for 45 s without a word. Nobody needs that command by hand, so later.
+
+## 657. A result of another worktree counts only while that worktree stays there
+
+Found by @6524.35 in row 655, 2026-12-25. A results row is accepted from another worktree only with the "last known result" proof beside it (row 318, "complete, independently witnessed"). That proof goes when the other worktree moves on, so its valid pass is lost here and the test runs again; the stable takes the row by its key alone.
+
+The rule was there to reject rows that no accepted run wrote. So first a list of every writer of results rows (Rust, stable, remote runs, imports, migration, rows from before beta.69): is the set complete, are refused runs left out, does the key hold what the proof checked. Only proven writers count. Passes only (001-170). Its own beta, after 655.
+
+## 658. An UNKNOWN after a crash is told after 20 seconds
+
+Seen in row 625, 2026-12-25, with git calls slowed by 0.25 s. After a crash of the daemon the stable tells the UNKNOWN after 2 s, the beta after 20 to 26 s: its engine is not ready for that long, and no hook has the proof before. Rare in daily use, so later. `squeal status` shows it at once.
