@@ -44,9 +44,13 @@ if (mode === "stop") {
   // stop once the hanging test has been going for a while
   await sleep(Number(process.env.AFTER ?? 12000));
   rec.before = snap(); rec.countsBefore = await side.counts(first);
-  const s = await side.squeal(["stop"], { cwd: first, ms: 60000 }); rec.stop = { exit: s.code, ms: s.ms, text: s.text.slice(0, 500) };
-  rec.after = snap(); const r = await running; rec.runAll = { exit: r.code, ms: r.ms, text: r.text.slice(0, 700) };
-  writeFileSync(out, JSON.stringify(rec, null, 1)); console.log(JSON.stringify(rec, null, 1)); process.exit(0);
+  const act = process.env.ACT ?? "stop"; rec.act = act;
+  if (act === "session-end") { const t = now(), text = await side.hook("session-end", { hook_event_name: "SessionEnd", reason: "other" }, first); rec.stop = { ms: now() - t, text: String(text).slice(0, 300) }; }
+  else { const s = await side.squeal([act], { cwd: first, ms: 60000 }); rec.stop = { exit: s.code, ms: s.ms, text: s.text.slice(0, 500) }; }
+  rec.after = snap();
+  // `squeal ps` starts nothing; the runs that a restarted daemon makes again show in the second look
+  if (act !== "stop") { await sleep(20000); rec.later = snap(); rec.ps = (await side.squeal(["ps"], { cwd: first })).text.slice(0, 900); } const r = await running; rec.runAll = { exit: r.code, ms: r.ms, text: r.text.slice(0, 700) };
+  writeFileSync(out, JSON.stringify(rec, null, 1)); console.log(JSON.stringify(rec, null, 1)); await side.squeal(["stop"], { cwd: first }).catch(() => {}); process.exit(0);
 }
 const all = await side.squeal(["run", "--all", "--wait", "25000"], { cwd: first, ms: 40000 });
 rec.runAll = { exit: all.code, ms: all.ms, text: all.text.slice(0, 1500) };

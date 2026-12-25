@@ -135,7 +135,9 @@ Read on 2026-12-25 at `cez/60735288-runners-734` (`0acb934f96`, rows 602 and 734
 | Ten or more changed sources are catch-up, not an edit (734) | `earlier.rs`, `edit.rs`, `plan.rs` | Shared already. Nothing to do |
 | A listing without a change is answered again without Python (734) | `host/python.rs`; the container, the process host and routed pytest pass no count | An operation of the host, S5: "list again, nothing changed". The container could use it too, unproven |
 
-- **One shared line leaves pytest out:** `complete.rs` 67 looks for results of other worktrees only for `Host::Js`. It may be the cause of row 032-736; `research/pytest-jest-causes.md` will say.
+- **One shared condition leaves pytest and every container out:** `complete.rs` 65 looks for results of other worktrees only for `Host::Js`. It is the cause of row 032-736 ([pytest-jest-causes.md](pytest-jest-causes.md)). The fact "takes over results of other worktrees" must be answered for each runner and each place; its companion, "missing imports bar the take-over", holds for node:test in a container too.
+- **A fact to add, "a computed import bars the result":** yes for pytest today, no for the others. It is the cause of row 032-740.
+- **A contract test to add for all runners and places:** "a run that ends early keeps its finished files", ended by a crash, the time limit and a stop. Rows 032-731, 732 and 739 would each fail it; no declared fact would have shown them.
 
 ## Decisions of the human, 2026-12-25
 

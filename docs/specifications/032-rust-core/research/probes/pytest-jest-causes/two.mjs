@@ -47,8 +47,8 @@ if (docker) put(join(side.env.HOME, ".config/squeal"), "containers.json", JSON.s
 async function until(cwd, ms) { const t = now(); let c; do { c = await side.counts(cwd); if (c && c.passing === files && !c.failing) return { ok: true, ms: now() - t, c }; await sleep(400); } while (now() - t < ms); return { ok: false, c }; }
 function dbs(dir, found = []) { for (const e of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, e.name); if (e.isDirectory() && !/node_modules|\.venv/.test(e.name)) dbs(p, found); else if (/\.(sqlite|db)$/.test(e.name)) found.push(p); } return found; }
 await side.start(first); await side.squeal(["start"], { cwd: first });
-await side.squeal(["run", "--all", "--wait", "200000"], { cwd: first, ms: 220000 });
-const ready = await until(first, 200000);
+await side.squeal(["run", "--all", "--wait", process.env.LIMIT ?? "60000"], { cwd: first, ms: 220000 });
+const ready = await until(first, Number(process.env.LIMIT ?? 60000));
 await sleep(2000);
 await side.start(second); await side.squeal(["start"], { cwd: second });
 const took = await until(second, 25000);

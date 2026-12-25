@@ -1,0 +1,37 @@
+// A computed import in pytest. node dyn.mjs <stable|beta> <install> <where: test|conftest|module|plain> <out>
+// 6 files. Runs all, then breaks the module that only the computed import names, and waits for the result.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { project, put } from "./project.mjs";
+import { now, Side } from "./side.mjs";
+const [name, install, where, out] = process.argv.slice(2);
+const work = join(homedir(), "work", out.replace(/[^a-z0-9-]/gi, "_")), dir = join(work, "one");
+rmSync(work, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
+const side = new Side(name, install, work), plan = project("pytest", 6, false);
+const git = (...a) => execFileSync("git", a, { cwd: dir, env: side.env, stdio: "pipe" });
+plan.write(dir);
+put(dir, "py/app/hidden.py", "VALUE = 1\n");
+const load = () => `import importlib\n\nPART = "hidden"\nhidden = importlib.import_module("app." + PART)\n`;
+const computed = `${load()}\n\ndef test_hidden():\n    assert hidden.VALUE == 1\n`;
+if (where === "test") put(dir, "py/tests/test_m0.py", computed);
+if (where === "conftest") put(dir, "py/tests/conftest.py", `${load()}import pytest\n\n\n@pytest.fixture\ndef value():\n    return hidden.VALUE\n`);
+if (where === "module") put(dir, "py/app/loader.py", `${load()}\n\ndef value():\n    return hidden.VALUE\n`);
+if (where === "conftest") put(dir, "py/tests/test_m0.py", "def test_hidden(value):\n    assert value == 1\n");
+if (where === "module") for (const i of [0, 1, 2]) put(dir, `py/tests/test_m${i}.py`, "from app.loader import value\n\n\ndef test_hidden():\n    assert value() == 1\n");
+git("init", "-qb", "main"); git("remote", "add", "origin", plan.origin); git("add", "-A"); git("commit", "-qm", "p");
+const uv = join(homedir(), ".local/bin/uv"); execFileSync(uv, ["venv", "-q", "--python", "3.13", join(dir, "py/.venv")]); execFileSync(uv, ["pip", "install", "-q", "--python", join(dir, "py/.venv/bin/python"), "pytest==9.2.0"]);
+const files = () => { const db = new DatabaseSync(join(dir, ".git/squeal/store.sqlite"), { readOnly: true });
+  return db.prepare("SELECT c.test_path f, s.outcome o, s.validity v FROM known_states s JOIN checks c ON c.id=s.check_id WHERE c.kind='file' ORDER BY 1").all().map((r) => `${r.f.slice(9)} ${r.o} ${r.v}`); };
+const rec = { name, where };
+await side.start(dir); await side.squeal(["start"], { cwd: dir });
+const all = await side.squeal(["run", "--all", "--wait", "20000"], { cwd: dir, ms: 30000 });
+rec.all = { exit: all.code, ms: all.ms, text: all.text.split("\n").slice(0, 2).join(" | ").slice(0, 400) }; rec.counts = await side.counts(dir); rec.files = files();
+const at = now(); put(dir, "py/app/hidden.py", "VALUE = 2\n"); await side.toolCall("Edit", "py/app/hidden.py", dir);
+const s = await side.status(dir, ["--wait", "15000", "py/app/hidden.py"]);
+rec.edit = { exit: s.code, ms: now() - at, outcome: s.json?.wait?.outcome, counts: await side.counts(dir), files: files() };
+rec.status = (await side.squeal(["status", "--full"], { cwd: dir })).text.slice(0, 1800);
+writeFileSync(out, JSON.stringify(rec, null, 1)); console.log(JSON.stringify(rec, null, 1));
+await side.squeal(["stop"], { cwd: dir }).catch(() => {});
