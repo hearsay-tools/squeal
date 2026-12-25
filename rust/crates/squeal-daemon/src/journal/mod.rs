@@ -16,6 +16,7 @@ use crate::{
 use batch::Pending;
 use queue::{Request, Step};
 use squeal_engine::assembly::{Registration, Seed, WorktreeEngine};
+use squeal_json::Value;
 use squeal_store::{StoreKind, layout};
 use std::{
     cell::RefCell,
@@ -42,6 +43,8 @@ pub struct Journal {
     made: RefCell<inventory::made::Made>,
     checked: Option<u64>,
     reader: writer::reader::Reader,
+    /// The runs of the engine's results as a JSON list, until a result moves.
+    runs: Option<String>,
     pending: Option<Pending>,
     code: Option<coverage::Saving>,
     pub(crate) mapper: Mapper,
@@ -158,6 +161,7 @@ impl Journal {
             made: Default::default(),
             checked: None,
             reader: Default::default(),
+            runs: None,
             pending: None,
             code: None,
             bundle,
@@ -272,6 +276,7 @@ impl Journal {
     }
     fn committed(&mut self, token: u64, commit: batch::Commit) -> io::Result<Progress> {
         self.engine.ack_with_retained(token, commit.retained)?;
+        self.runs = None;
         if let Some(cursor) = commit.cursor {
             self.cursor = cursor;
         }
@@ -349,19 +354,30 @@ impl Journal {
             self.checked = watermark;
             return Ok(false);
         }
-        let (schema, shared) = main_snapshot(&self.scratch, |tx| {
+        let runs = self.runs.take().unwrap_or_else(|| {
+            let runs = self.engine.result_runs().into_iter();
+            squeal_json::to_string(&Value::Array(runs.map(Value::from).collect()))
+        });
+        let (schema, lost, shared) = main_snapshot(&self.scratch, |tx| {
             let schema = writer::reader::schema(tx)?;
+            let lost = results::lost(tx, &runs)?;
             if inventory::stamp(tx)? == self.stamp {
-                Ok((schema, None))
+                Ok((schema, lost, None))
             } else {
                 let restore = shared::withdrawn_since(tx, self.engine.worktree(), self.stamp)?;
-                Ok((schema, Some((inventory::load(tx)?, restore))))
+                Ok((schema, lost, Some((inventory::load(tx)?, restore))))
             }
         })?;
         self.reader.validated(&self.scratch, schema);
         self.checked = watermark;
+        let lost = if lost.is_empty() {
+            self.runs = Some(runs);
+            false
+        } else {
+            self.engine.lost_runs(&lost)?
+        };
         let Some((shared, restore)) = shared else {
-            return Ok(false);
+            return Ok(lost);
         };
         if shared.stamp < self.stamp {
             return Err(io::Error::other("journal growth stamp regressed"));
@@ -375,7 +391,7 @@ impl Journal {
             self.engine.restore_keys(files, changed)?;
         }
         self.stamp = shared.stamp;
-        Ok(changed || restore.is_some())
+        Ok(lost || changed || restore.is_some())
     }
 
     /// No write is under way, and the shared inputs are read for as long as

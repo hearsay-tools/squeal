@@ -25,6 +25,7 @@ use std::{
     collections::{BTreeSet, HashMap},
     io,
 };
+pub(crate) use stored::lost;
 
 /// No ledger ids or scheduler tokens leave the engine. Empty decisions are
 /// still in the ordered selection in runs.test_files, which also records what

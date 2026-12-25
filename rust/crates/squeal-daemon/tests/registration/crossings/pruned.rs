@@ -97,7 +97,9 @@ fn a_result_whose_run_the_clean_up_took_runs_again() {
         (Node, "lookup-only"),
         (Vitest, "lookup-then-run-missing"),
     ] {
-        let (repo, peer) = clone(runner, 2);
+        // Vitest runs all files at once: one that passed would keep the run.
+        let files = if runner == Vitest { 1 } else { 2 };
+        let (repo, peer) = clone(runner, files);
         let root = &repo.root;
         for root in [root, &peer] {
             write(root, 0, -1);
@@ -129,7 +131,9 @@ fn a_result_whose_run_the_clean_up_took_runs_again() {
             all.values().all(on_record)
         });
         let known = settled(&first, &[0]);
-        assert_eq!(known[&test(1)].run, old[&test(1)].run, "{runner:?}");
+        for n in 1..files {
+            assert_eq!(known[&test(n)].run, old[&test(n)].run);
+        }
         let stored: Vec<String> = repo.read(|tx| {
             tx.prepare(
                 "SELECT DISTINCT c.test_path||' '||s.validity FROM known_states s
@@ -139,7 +143,8 @@ fn a_result_whose_run_the_clean_up_took_runs_again() {
             .collect()
         });
         let current = |n| format!("{} current", test(n));
-        assert_eq!(stored, [current(0), current(1)], "{runner:?} {start}");
+        let all: Vec<_> = (0..files).map(current).collect();
+        assert_eq!(stored, all, "{runner:?} {start}");
         assert!(runs(&repo, root)[&test(0)] >= 1);
         assert_eq!(runs(&repo, root).get(&test(1)), ran.get(&test(1)));
         // The same failure is no news.
