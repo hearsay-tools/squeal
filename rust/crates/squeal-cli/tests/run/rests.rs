@@ -61,18 +61,10 @@ fn rests(r: &Repo) -> bool {
         .is_ok_and(|n| n > 0)
 }
 
-/// The answer of `squeal run suite`, and whether it took one request. A slow
-/// computer sees what `RESTORES` writes before it is taken back. That is a new
-/// revision, and the request rightly ends there without a verdict: ask again.
-fn ask(r: &Repo) -> (String, bool) {
-    let mut once = true;
-    loop {
-        let text = r.cli(&["run", "suite", "--wait", "20000"], 3);
-        if !text.contains("was recorded after the request's revision") {
-            return (text, once);
-        }
-        once = false;
-    }
+/// The answer of `squeal run suite`. A slow computer sees what `RESTORES`
+/// writes before it is taken back. The request follows that (032-697).
+fn ask(r: &Repo) -> String {
+    r.cli(&["run", "suite", "--wait", "20000"], 3)
 }
 
 #[test]
@@ -138,6 +130,23 @@ fn a_test_that_moves_its_own_key_ends_a_checkpoint_after_three_runs() {
     }
 }
 
+/// 032-697: nor does a group's request go on for ever.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_test_that_moves_its_own_key_ends_a_groups_request_after_three_runs() {
+    for args in [&["run", "tests"][..], &["run", "tests", "a.test.mjs"]] {
+        let r = repo("", CHANGES);
+        r.cli(&["start"], 0);
+        let text = r.cli(&[args, &["--wait", "20000"]].concat(), 3);
+        assert!(text.contains("inputs changed during 3 runs"), "{text}");
+        let after = runs(&r);
+        assert!(after <= 4, "{after}: {text}");
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert_eq!(runs(&r), after);
+        r.stop();
+    }
+}
+
 #[test]
 #[ignore = "requires pnpm install"]
 fn a_file_of_a_manual_group_runs_again_only_when_asked() {
@@ -145,12 +154,12 @@ fn a_file_of_a_manual_group_runs_again_only_when_asked() {
         r#""checks":[{"name":"suite","runner":"vitest","tests":["a.test.mjs"],"at":"manual"}],"#,
         RESTORES,
     );
-    // The first run learns what the test reads, which moves the key. A run
-    // that was asked for at the old key does not go on at the new one.
-    let (text, once) = ask(&r);
-    let new = text.contains("(1 unknown):\n  a.test.mjs\n");
-    assert!(new || !once, "{text}");
-    let (text, _) = ask(&r);
+    // The first run learns what the test reads, which moves the key, and the
+    // request goes on at the new one.
+    let text = ask(&r);
+    let of_a = "SELECT count(*) FROM runs WHERE test_files LIKE '%a.test.mjs%'";
+    let of_a = r.db().query_row(of_a, [], |row| row.get::<_, i64>(0));
+    assert_eq!(of_a, Ok(3), "{text}");
     let why = "; it runs again only when you ask (`squeal run suite`)";
     assert!(text.contains(why), "{text}");
     assert!(
@@ -167,10 +176,9 @@ fn a_file_of_a_manual_group_runs_again_only_when_asked() {
     assert!(text.contains(why), "{text}");
     assert_eq!(runs(&r), before);
     // Asked again, it has three runs again.
-    let (text, once) = ask(&r);
+    let text = ask(&r);
     assert!(text.contains(why), "{text}");
-    let more = runs(&r) - before;
-    assert!(more == 3 || !once && more > 3, "{more} runs");
+    assert_eq!(runs(&r) - before, 3, "{text}");
     // A wait that names it asks for a run too, and ends with the answer.
     // It has none when it saw the revision of `ask` above.
     until(|| {
@@ -195,8 +203,7 @@ fn a_file_of_a_commit_group_gets_one_run_at_each_new_commit() {
     };
     git(&["add", "."]);
     git(&["commit", "-qm", "first"]);
-    ask(&r);
-    let (text, _) = ask(&r);
+    let text = ask(&r);
     let why = "; it runs again only at the next commit or when you ask (`squeal run suite`)";
     assert!(text.contains(why), "{text}");
     r.cli(&["status", "--wait", "20000", "b.test.mjs"], 0);
@@ -233,6 +240,9 @@ fn run_all_after_a_start_has_a_verdict_when_a_first_run_learns_what_it_reads() {
         &["run", "--all"][..],
         &["run", "--all", "--force"],
         &["run", "--fast"],
+        // 032-697.
+        &["run", "tests"],
+        &["run", "tests", "data.txt", "a.test.mjs", "b.test.mjs"],
     ] {
         let r = repo("", "void s;fs.readFileSync('data.txt')");
         let config = r.root.join("squeal.config.json");
@@ -245,7 +255,12 @@ fn run_all_after_a_start_has_a_verdict_when_a_first_run_learns_what_it_reads() {
         r.put("data.txt", "1");
         r.cli(&["start"], 0);
         let text = r.cli(&[args, &["--wait", "20000"]].concat(), 0);
-        let line = "no known failures; 2 test files, 0 already current, 2 run now";
+        assert!(text.contains("no known failures; 2 test files, "), "{text}");
+        let line = if args[1].starts_with("--") {
+            ", 0 already current, 2 run now"
+        } else {
+            ", 2 queued by this request"
+        };
         assert!(text.contains(line), "{text}");
         assert_eq!(runs(&r), 1);
         r.stop();

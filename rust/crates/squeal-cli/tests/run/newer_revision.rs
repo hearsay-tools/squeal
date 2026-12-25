@@ -1,6 +1,6 @@
 //! 011-500 (005 D1, amended 2026-12-22): a revision recorded after the
-//! request's ends a group's request only when it moved something the request
-//! covers. A checkpoint follows it (032-735).
+//! request's ends no request. A checkpoint (032-735) and a group's request
+//! (032-697) follow what it moved.
 use super::{
     CONFIG, Repo,
     repairs::{gate, until},
@@ -222,10 +222,6 @@ const FAST: &[&str] = &["run", "--fast", "--wait", "20000"];
 const GROUP: &[&str] = &["run", "tests", "--wait", "20000"];
 
 #[test]
-fn a_new_test_file_of_the_group_has_no_verdict() {
-    refused(GROUP, |r| r.put("w.test.mjs", PLAIN));
-}
-#[test]
 fn a_changed_config_has_no_group_verdict() {
     let config = SLOW.replace("**/z.test.mjs", "**/y.test.mjs");
     refused(GROUP, |r| r.put("squeal.config.json", &config));
@@ -244,8 +240,8 @@ fn a_changed_config_has_no_fast_verdict() {
     assert!(text.contains("was recorded after the request's"), "{text}");
 }
 
-/// 032-735: a checkpoint follows what a later revision moved. Its verdict is
-/// of the files as they are then, so a file that only fails now is in it.
+/// 032-735, 032-697: a request follows what a later revision moved. Its verdict
+/// is of the files as they are then, so a file that only fails now is in it.
 #[track_caller]
 fn followed(r: &Repo, y: &str, lane: &str, files: &str, fails: &[&str], act: impl FnOnce()) {
     r.put("squeal.config.json", SLOW);
@@ -254,7 +250,8 @@ fn followed(r: &Repo, y: &str, lane: &str, files: &str, fails: &[&str], act: imp
     if lane == "--all" {
         gate(r, "z");
     }
-    let run = begin(r, &["run", lane, "--wait", "20000"]);
+    let args: Vec<_> = lane.split(' ').collect();
+    let run = begin(r, &[&["run"], &args[..], &["--wait", "20000"]].concat());
     let last = recorded(r, act);
     r.put("../done-x", "");
     r.put("../done-z", "");
@@ -269,6 +266,9 @@ fn followed(r: &Repo, y: &str, lane: &str, files: &str, fails: &[&str], act: imp
             text.contains(&format!("FAIL  [app] {path}")),
             "{path}: {text}"
         );
+    }
+    if !lane.starts_with("--") {
+        return;
     }
     let id = text.split_whitespace().nth(1).unwrap();
     let row: (i64, String) = r
@@ -285,7 +285,7 @@ const FAILS: &str = "import test from 'node:test'; test('plain',()=>{throw 1});"
 
 #[test]
 fn an_edited_input_counts_with_its_new_key() {
-    for lane in ["--all", "--fast"] {
+    for lane in ["--all", "--fast", "tests", "tests x.test.mjs y.test.mjs"] {
         let files = if lane == "--all" {
             "3 test files"
         } else {
@@ -305,9 +305,34 @@ fn a_new_test_file_runs_for_the_checkpoint_too() {
     followed(&r, PLAIN, "--all", "4 test files", &["w.test.mjs"], || {
         r.put("w.test.mjs", FAILS)
     });
+    let r = Repo::new();
+    followed(&r, PLAIN, "tests", "3 test files", &["w.test.mjs"], || {
+        r.put("w.test.mjs", FAILS)
+    });
+}
+/// The paths select by what the tests read, also what a new one reads.
+#[test]
+fn a_new_reader_of_a_named_source_runs_too() {
+    let read = |body: &str| format!("import './s.mjs'; {body}");
+    let r = Repo::new();
+    r.put("s.mjs", "export default 1;");
+    let lane = "tests x.test.mjs s.mjs";
+    followed(
+        &r,
+        &read(PLAIN),
+        lane,
+        "3 test files",
+        &["w.test.mjs"],
+        || r.put("w.test.mjs", &read(FAILS)),
+    );
 }
 #[test]
 fn a_removed_or_renamed_test_file_leaves_the_checkpoint() {
+    let r = Repo::new();
+    let path = |name: &str| r.root.join(name);
+    followed(&r, FAILS, "tests", "1 test file", &[], || {
+        fs::remove_file(path("y.test.mjs")).unwrap()
+    });
     let r = Repo::new();
     let path = |name: &str| r.root.join(name);
     followed(&r, FAILS, "--all", "2 test files", &[], || {
