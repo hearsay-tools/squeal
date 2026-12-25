@@ -6399,6 +6399,8 @@ Done when: the test needs fewer turns, forces its peak of two instead of hoping 
 
 **The test (@6524.37, 2026-12-25, `60da2ed8f1`).** Two files per clone instead of four; no file ends before every clone runs one or was refused, so the peak is forced. With the limit at 3 or switched off it fails 20 of 20 with "left: 3, right: 2", never on the time. Alone it passes 80 of 80 on both Node orders, median 7.6 s, longest 9.9 s, the 20 s unchanged.
 
+**The empty time (@6524.37, 2026-12-25).** Three clones, two slots, four files of 250 ms each, beta.81 and stable 0.1.812 in turns, 20 rounds each. A freed slot stays empty for 1.90 s a turn (middle 1.99, longest 4.34), with the stable 1.53 s (1.81, 4.14). A round takes 11.4 and 9.3 s for about 1.5 s of work. Never more than two at once in either. A clone that takes its own freed slot again needs 1.7 s, the stable 0.4; that explains at most a third of the difference, the rest is not traced. It matters only when several clones wait at once with short runs; worktrees of one clone share a daemon and are not concerned.
+
 **Beta.82, planned (2026-12-25): rows 615, 635 and 632 together** on beta.81 with this test. All three change what a command that waits for a result does, none changes a result, and each has its own review. They apply without a conflict (`cez/60735288-pre82b`).
 
 ## 651. A new worktree takes over a failure without a run
@@ -6412,3 +6414,11 @@ Left out of row 649. When another worktree finishes a state only after this one 
 ## 653. A repaired file's tests take over a minute on a slow machine
 
 Found by @6524.39 in the review of row 635, 2026-12-25, on a sandbox with 2,000 test files. A source file that 25 test files read is broken, its failures are found in time (15 of 15), then it is repaired. `squeal status --wait 60000` ended without a verdict in 4 of 5 rounds on beta.76's code (47 s in the fifth) and once on row 635's. Status then says "affected timed out" for Vitest. In one round all 25 results were there after 106 s, all passing. A direct Vitest run of the 25 files passes. Nothing false was told. Not known: why the repair is slower than the break, how much of it is the machine, and what the stable does there. In the benchmark the same kind of edit takes 4.3 s, stable 5.0.
+
+**The bed was unhealthy (2026-12-25).** In the raw files Vitest's `affected` call itself ran out of time, more than one daemon fought for the clone, and the rounds started a new daemon each time with a repair 0.25 s after the break. It is repeated with one daemon per clone, `squeal start` and stable beside it.
+
+## 654. A waiting clone hears of a freed test slot only at its next look
+
+From row 650. A clone that was refused a test slot looks again every 2 s, as in the stable. Idea (@6524.37, not built): every release already rewrites a mark in the shared pool folder. While a clone waits, and only then, it watches that folder and looks at once when the slots given to others went down. The order rule and the 2 s look stay. The trap: a refused look writes a mark too, so waiting clones must not wake each other without end.
+
+Tests to force: a release is taken in under 1 s with the next look far away; two refused clones beside a full pool make no looks between their own; a release between the look and the start of the watch is not lost.
