@@ -23,7 +23,7 @@ pub(crate) fn both(name: &str, settings: &str) -> Scratch {
 }
 /// A file of either runner that imports `<name>.mjs`, says that it runs, and
 /// goes on once `hold-<name>` is gone. It passes while the import is 1.
-fn file(t: &Scratch, path: &str) {
+pub(crate) fn file(t: &Scratch, path: &str) {
     let (name, rest) = path.split_once('.').unwrap();
     let runner = if rest.starts_with("spec") {
         "import {it} from 'vitest';const run=(f)=>it('works',{timeout:60000},f);"
@@ -44,16 +44,16 @@ if(n!==1)throw Error('wrong');}});",
         ),
     );
 }
-fn hold(t: &Scratch, names: &[&str]) {
+pub(crate) fn hold(t: &Scratch, names: &[&str]) {
     for name in names {
         fs::write(t.0.join(format!("hold-{name}")), "").unwrap();
     }
 }
-fn release(t: &Scratch, name: &str) {
+pub(crate) fn release(t: &Scratch, name: &str) {
     fs::remove_file(t.0.join(format!("hold-{name}"))).unwrap();
 }
 /// The files that began to run, in order.
-fn ran(t: &Scratch) -> Vec<String> {
+pub(crate) fn ran(t: &Scratch) -> Vec<String> {
     let text = fs::read_to_string(t.0.join("ran")).unwrap_or_default();
     text.lines().map(str::to_owned).collect()
 }

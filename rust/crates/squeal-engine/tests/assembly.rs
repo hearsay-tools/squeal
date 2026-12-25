@@ -305,6 +305,8 @@ mod project_node;
 mod quiet;
 #[path = "assembly/recovery.rs"]
 mod recovery;
+#[path = "assembly/reloaded.rs"]
+mod reloaded;
 #[path = "assembly/rests.rs"]
 mod rests;
 #[path = "assembly/reverted_inputs.rs"]
