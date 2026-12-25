@@ -167,6 +167,12 @@ and returns it with the guard. Only the tool and prompt news use it.
 - After that look the store must still have the passes at that key and
   revision, so an edit that the engine stores meanwhile withholds them. What
   is proven is told at once. A pass that the hook does not prove stays news.
+- **The hook of an edit tries this proof first** when passes are the only news
+  (032-640), for the engine would take the edit in before it answers. It is all
+  or nothing: a failure, a pass without proof or more files than 0.1 s allows
+  leave the whole message to the engine. It looks at the disk a second time when
+  the message is ready. The message does not speak of the edit, so what a later
+  hook has to say of that (no test reads it) stays owed.
 - Such a message is always alone: no look proves the other files, so it says
   nothing of them.
 - The hook does not see what the list does not name: a new file that an import
