@@ -140,8 +140,6 @@ pub(crate) fn told(
     if !whole {
         rest.failing = concerned::unread(tx, pin, &read)?;
     }
-    // Of what it only counts there can be a first result that is no pass.
-    read.passes &= rest.files.is_empty();
     read.rest = rest;
     read.guard.digest = with_others(tx, pin, read.guard.digest)?;
     read.guard.others = true;

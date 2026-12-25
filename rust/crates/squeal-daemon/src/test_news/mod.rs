@@ -349,7 +349,10 @@ impl Read {
             }
             updates.push((id, Some(entry)));
         }
-        if let Some(mark) = patch.advance {
+        // Beside news that it only counts there can be first results that are no
+        // pass, in files that nobody read. Then the first passes stay owed.
+        let advance = patch.advance.filter(|_| self.rest.files.is_empty());
+        if let Some(mark) = advance {
             if Some(mark.mark) != self.prior.high() || mark.at != self.at {
                 return Err(Error::InvalidQuery);
             }
@@ -367,7 +370,7 @@ impl Read {
         Ok(Prepared {
             view: self.prior,
             updates,
-            advance: patch.advance.map(|m| m.at),
+            advance: advance.map(|m| m.at),
             guard: self.guard,
         })
     }
