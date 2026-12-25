@@ -24,6 +24,7 @@ umask 077
 while [ -e "$0.stuck" ]; do /bin/sleep 0.01; done
 if [ -e "$0.slow" ]; then /bin/sleep 0.15; fi
 if [ -e "$0.crawl" ]; then /bin/sleep 0.9; fi
+if [ -e "$0.slower" ]; then /bin/sleep 0.35; fi
 if [ -e "$0.armed" ]; then
     echo call >> "$0.calls"
     n=$(($(/usr/bin/wc -l < "$0.calls")))
@@ -194,6 +195,17 @@ impl Pair {
         }
     }
 
+    /// `run` on this thread, whose seams the hook then meets.
+    fn here(&self, hook: &Hook) -> Result<Reply, Refusal> {
+        let request = Request::Hook {
+            registration: self.id.clone(),
+            root: self.f.settings.root.clone(),
+            hook: hook.clone(),
+        };
+        let reply = self.f.service.dispatch(request, Instant::now() + BUDGET);
+        reply.map(|v| Reply::decode(&v).unwrap())
+    }
+
     fn batch(&self) -> Reply {
         let hook = event(
             Harness::ClaudeCode,
@@ -265,7 +277,8 @@ impl Pair {
 }
 
 const BUDGET: Duration = Duration::from_millis(1800);
-/// Git calls of one read: its publication's comparison, then its recheck.
+/// Git calls of one read: its publication's comparison, then its recheck. A
+/// tool or prompt hook without an edit makes the second only (032-691).
 const READ: usize = 4;
 const CONFIRMED: &str = "all 1 test file is current (run on the files as they are now).";
 const RECORDED: &str = "Recorded at revision 0; workspace not confirmed.";
@@ -429,10 +442,11 @@ fn another_turn_ends_the_start_even_when_the_evidence_moved() {
 
 /// A comparison takes 0.5 s in a repository of 12,000 files, and the read of
 /// its 46,000 checks as long or longer. With a comparison before the read and
-/// one after it no hook could tell a fix before its deadline (032-549).
+/// one after it no hook could tell a fix before its deadline (032-549). Slower
+/// than 0.8 s it might not end after the read, and is asked before it.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_tool_hook_compares_once_where_a_comparison_is_slow() {
+fn a_tool_hook_compares_once_unless_that_takes_long() {
     compares_once(FAIL, "PASS -> FAIL", READ);
     // Of a fix alone the hook of an edit asks no engine at all (032-640).
     compares_once(PASS, "FAIL -> PASS", 0);
@@ -468,19 +482,23 @@ fn compares_once(test: &str, owed: &str, edited: usize) {
         assert!(told.contains(owed), "{told}");
         calls
     };
-    // Two of 20 ms each are no matter. Two of 0.3 s show the cost.
     fs::write(p.file(".slow"), "").unwrap();
-    assert_eq!(count(false), READ);
-    // The duration is known now.
-    assert_eq!(count(false), READ / 2);
+    for _ in 0..2 {
+        assert_eq!(count(false), READ / 2);
+    }
     // An edit is found before the read, not after it.
     assert_eq!(count(true), edited);
-    fs::remove_file(p.file(".slow")).unwrap();
-    assert_eq!(count(true), edited);
-    // Only a hook that asked knows that one is quick now.
-    if edited == READ {
-        assert_eq!(count(false), READ);
+    // A hook that told a fix alone leaves its edit to the next ones.
+    if edited != READ {
+        return;
     }
+    // Two calls of 0.45 s are one comparison of more than 0.8 s.
+    fs::write(p.file(".slower"), "").unwrap();
+    p.compared();
+    fs::remove_file(p.file(".slower")).unwrap();
+    fs::remove_file(p.file(".slow")).unwrap();
+    assert_eq!(count(false), READ);
+    assert_eq!(count(false), READ / 2);
 }
 
 /// What the read did not see, the one comparison after it does.
@@ -583,17 +601,17 @@ fn cut(p: &Pair, edited: bool) -> (Reply, Duration) {
         let stuck = stuck.clone();
         move || fs::write(stuck, "").unwrap()
     })));
+    if !edited {
+        // The read leaves no time for another one after the comparison.
+        BEFORE_FRESH.set(Some(Box::new(|| {
+            thread::sleep(Duration::from_millis(900));
+        })));
+    }
     let hook = after_a_tool(edited);
-    let request = Request::Hook {
-        registration: p.id.clone(),
-        root: p.f.settings.root.clone(),
-        hook: Hook::decode(&hook.encode().unwrap()).unwrap(),
-    };
     let began = Instant::now();
-    let reply = p.f.service.dispatch(request, began + BUDGET);
+    let reply = p.here(&hook).expect("an answer");
     let took = began.elapsed();
     fs::remove_file(stuck).unwrap();
-    let reply = Reply::decode(&reply.expect("an answer")).unwrap();
     p.undelivered(&hook, &reply);
     (reply, took)
 }

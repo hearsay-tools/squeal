@@ -16,15 +16,10 @@ fn beside(change: impl FnOnce(&Pair) -> Box<dyn FnOnce()>) -> (Option<String>, b
     BEFORE_FRESH.set(Some(change(&p)));
     AFTER_UNANSWERED.set(Some(Box::new(|| ())));
     let hook = after_a_tool(false);
-    let request = Request::Hook {
-        registration: p.id.clone(),
-        root: p.f.settings.root.clone(),
-        hook: hook.clone(),
-    };
-    let reply = p.f.service.dispatch(request, Instant::now() + BUDGET);
+    let reply = p.here(&hook);
     assert!(BEFORE_FRESH.take().is_none());
     let recorded = AFTER_UNANSWERED.take().is_none();
-    let reply = Reply::decode(&reply.unwrap()).unwrap();
+    let reply = reply.unwrap();
     if let Reply::Answer {
         report: Some(r), ..
     } = &reply
@@ -32,15 +27,9 @@ fn beside(change: impl FnOnce(&Pair) -> Box<dyn FnOnce()>) -> (Option<String>, b
         vote(&p.f, &p.id, &hook, r.clone(), true);
         let _ = fs::remove_file(p.file(".stuck"));
         // Told once.
-        assert_eq!(p.batch_text(), None);
+        assert_eq!(news(p.batch()), None);
     }
     (news(reply), recorded)
-}
-
-impl Pair {
-    fn batch_text(&self) -> Option<String> {
-        news(self.batch())
-    }
 }
 
 #[test]
@@ -98,4 +87,30 @@ fn a_comparison_that_hangs_costs_no_failure_its_hook() {
     });
     let text = text.expect("the failure");
     assert!(recorded && text.contains("PASS -> FAIL"), "{text}");
+}
+
+/// A commit changes no file, so only the comparison of a hook finds it
+/// (spec 019). The one after the read does too.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_commit_that_only_a_hook_can_find_is_reported() {
+    let p = Pair::new();
+    fixed(&p);
+    p.compared();
+    let root = &p.f.settings.root;
+    let who = ["-c", "user.name=t", "-c", "user.email=t@t"];
+    let commit = ["commit", "-q", "--allow-empty", "-m", "outside"];
+    repo::git(root, &[&who[..], &commit].concat());
+    let head = squeal_presence::read_git_head(root).unwrap().unwrap();
+    let ask = Event::Prompt { interactive: true };
+    let hook = super::event(Harness::ClaudeCode, "main", None, ask);
+    let _ = call(&p.f, &p.id, hook);
+    wait(|| {
+        let sql = "SELECT EXISTS(SELECT 1 FROM meta WHERE key LIKE 'commit-reports:%'
+            AND json_extract(value,'$.seen')=?)";
+        writer::snapshot(&p.f.service.scratch, StoreKind::Main, |tx| {
+            tx.query_row(sql, [&head], |r| r.get::<_, bool>(0))
+        })
+        .unwrap()
+    });
 }

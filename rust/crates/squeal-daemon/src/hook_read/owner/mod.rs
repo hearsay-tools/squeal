@@ -35,6 +35,16 @@ pub struct Owner<'a> {
     stop: Option<std::sync::OnceLock<Arc<Evidence>>>,
     /// Bound for a tool or prompt hook, by `answers`.
     answers: bool,
+    once: Option<Once>,
+}
+
+/// A read whose one comparison with the disk comes after it.
+struct Once {
+    began: Instant,
+    /// When a comparison before the read would have given up.
+    by: Instant,
+    /// How long it read, when that comparison did not prove the publication.
+    unproven: std::sync::OnceLock<Duration>,
 }
 
 impl<'a> Owner<'a> {
@@ -56,6 +66,7 @@ impl<'a> Owner<'a> {
             env,
             stop: None,
             answers: false,
+            once: None,
         })
     }
 
@@ -101,6 +112,9 @@ pub struct Inputs<'a> {
 pub(crate) enum Compare {
     /// Also before the read: an edit is then found sooner.
     Twice,
+    /// Not before it, for the first read after a tool. Where it finds a change
+    /// or does not end, the hook tells what is recorded (032-691).
+    After,
     /// Not before it where the last one was slow: two would not end in time.
     OnceIfSlow,
     /// As `Twice`, for a hook that waits a short time only: it owes the report
@@ -166,12 +180,13 @@ impl Owner<'_> {
     /// failure stays a failure (032-545).
     ///
     /// The guard compares the publication with the disk after the read. That
-    /// is the proof; a comparison here only finds a change sooner. Where one
-    /// takes long, two leave no time to tell anything, so `once` takes the
-    /// publication as it is (032-549). Slower still, and the last comparison
-    /// might not end in time: then ask here, where a miss costs only the
-    /// passes. A hook whose last comparison does not end tells what is recorded
-    /// (032-702), and so does the next one, without a wait.
+    /// is the proof; a comparison here only finds a change sooner. So `After`
+    /// takes the publication as it is (032-549, 032-691), and `unproven` says
+    /// when what is recorded is to be read instead. Where a comparison takes
+    /// longer, or none was made, the last one might not end in time: then ask
+    /// here, where a miss costs only the passes. A hook whose last comparison
+    /// does not end tells what is recorded (032-702), and so does the next one,
+    /// without a wait.
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn answers(
         &mut self,
@@ -179,9 +194,11 @@ impl Owner<'_> {
         rest: Duration,
         compare: Compare,
     ) -> io::Result<bool> {
+        const KNOWN: std::ops::Range<Duration> = Duration::from_millis(1)..SLOW.end;
         const UNREADY: Duration = Duration::from_millis(50);
         #[cfg(test)]
         super::ASKED.set(super::ASKED.get() + 1);
+        let began = Instant::now();
         self.start_stop_attempt();
         self.answers = compare != Compare::Once;
         // A listing answers at its end, and a wait for that is lost. While a
@@ -193,6 +210,7 @@ impl Owner<'_> {
         }
         let once = match compare {
             Compare::Twice | Compare::Soon => false,
+            Compare::After => KNOWN.contains(&self.handle.comparison()),
             Compare::OnceIfSlow => SLOW.contains(&self.handle.comparison()),
             Compare::Once | Compare::Never => true,
         };
@@ -206,6 +224,11 @@ impl Owner<'_> {
             _ => rest + Duration::from_millis(300),
         };
         let by = end.checked_sub(rest).unwrap_or(end);
+        self.once = (once && compare == Compare::After).then(|| Once {
+            began,
+            by,
+            unproven: Default::default(),
+        });
         let first = if once {
             self.pin_uncompared(by)
         } else {
@@ -220,6 +243,34 @@ impl Owner<'_> {
                 }
                 _ => Err(e),
             },
+        }
+    }
+
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn uncompared(&self) -> bool {
+        self.once.is_some()
+    }
+
+    /// How long this read took before its one comparison, when that one found
+    /// a change or did not end in time.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn unproven(&self) -> Option<Duration> {
+        self.once.as_ref()?.unproven.get().copied()
+    }
+
+    /// Until when the last comparison may take. What is recorded then has as
+    /// much time as after a comparison before the read, or at least the time
+    /// of another read, and more than `reread::ROOM`. Where the first read left
+    /// no such time, the comparison has it all.
+    fn look_until(&self, end: Instant) -> Instant {
+        const ROOM: Duration = Duration::from_millis(400);
+        let Some(once) = &self.once else { return end };
+        let now = Instant::now();
+        let by = once.by.max(now + self.handle.comparison() * 2);
+        if by + (now - once.began) + ROOM < end {
+            by
+        } else {
+            end
         }
     }
 
@@ -397,8 +448,8 @@ impl Guard {
         told: &Told,
         edit_launch: bool,
     ) -> io::Result<Movement> {
-        let after = projection::look(owner, &self.handle, &self.evidence, self.end, |h| {
-            h.look(&self.evidence, false, self.end)
+        let after = projection::look(owner, &self.handle, &self.evidence, self.end, |h, end| {
+            h.look(&self.evidence, false, end)
         })?;
         after
             .and_then(|after| told.moved(&self.evidence, after, edit_launch))

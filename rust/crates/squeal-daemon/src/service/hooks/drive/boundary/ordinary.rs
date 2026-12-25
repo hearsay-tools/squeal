@@ -212,7 +212,7 @@ fn tell(
     let compare = if edited {
         Compare::Twice
     } else {
-        Compare::OnceIfSlow
+        Compare::After
     };
     let news = reads(ctx, &step, (event, edited), compare, path)?;
     settle(ctx, step, lease, news, path)
@@ -247,6 +247,13 @@ pub(super) fn reads(
             }
             Err(miss) => miss,
         };
+        // The one comparison found a change, or did not end. What is recorded
+        // is still told, as when a comparison before the read says so (032-691).
+        let left = ctx.deadline.saturating_duration_since(Instant::now());
+        if path.recorded.is_some_and(|read| read + reread::ROOM < left) {
+            ctx.recheck()?;
+            continue;
+        }
         miss.moved &= ctx.history.is_none();
         reread::again(ctx, miss, path.reads, began)?;
     }
@@ -350,7 +357,12 @@ pub(super) fn read(
     // answer in time. Then read what is recorded, as without an engine. Decide
     // before the projection, never from its outcome (032-545).
     let (mut owner, mut mode) = (None, hook_read::Mode::History(ctx.env));
-    if compare == Compare::Never {
+    // Only the first read goes without: what contradicts it may last.
+    let compare = match compare {
+        Compare::After if path.reads > 1 => Compare::Twice,
+        compare => compare,
+    };
+    if compare == Compare::Never || path.recorded.is_some() {
         mode = hook_read::Mode::Unanswered(ctx.env);
     } else if ctx.history.is_none() {
         let mut live = ctx.bind_owner(unavailable)?;
@@ -371,8 +383,11 @@ pub(super) fn read(
             short::waited(ctx)?;
         }
         if answers {
+            path.uncompared = live.uncompared();
             mode = hook_read::Mode::Fresh(owner.insert(live));
-        } else if path.reads > 1 || matches!(compare, Compare::Once | Compare::Soon) {
+        } else if path.reads > 1 && !path.uncompared
+            || matches!(compare, Compare::Once | Compare::Soon)
+        {
             return Err(Refusal::Unavailable.into());
         } else {
             mode = hook_read::Mode::Unanswered(ctx.env);
@@ -384,7 +399,8 @@ pub(super) fn read(
         at_revision: None,
         handed: step.entry().handed.then_some(c.generation()),
     });
-    let (delta, guard, started) = ctx.project_or(
+    let began = Instant::now();
+    let read = ctx.project_or(
         step.entry().harness,
         step.prepare(),
         mode,
@@ -394,7 +410,12 @@ pub(super) fn read(
             let (delta, guard) = view.settle()?;
             Ok((delta, guard, started))
         },
-    )?;
+    );
+    path.recorded = owner.as_ref().and_then(|owner| owner.unproven());
+    if let (Some(_), Some((took, answered))) = (path.recorded, &mut path.engine) {
+        (*took, *answered) = (began.elapsed(), false);
+    }
+    let (delta, guard, started) = read?;
     // A heartbeat may advance, but the same scanned engine must remain
     // live. Live has no rest marker. Missing sides carry no patch and
     // can only accompany independent spoken news, or an unanswered read.

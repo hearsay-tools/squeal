@@ -14,6 +14,11 @@ pub(super) struct Path {
     /// Why the store alone could not end the hook.
     pub doubt: Option<crate::context::Doubt>,
     pub told: bool,
+    /// The last read compared nothing before it.
+    pub uncompared: bool,
+    /// How long a read took that its one comparison did not prove. The next
+    /// one reads what is recorded.
+    pub recorded: Option<Duration>,
 }
 impl Path {
     pub fn new() -> Self {
@@ -24,6 +29,8 @@ impl Path {
             held: None,
             doubt: None,
             told: false,
+            uncompared: false,
+            recorded: None,
         }
     }
 

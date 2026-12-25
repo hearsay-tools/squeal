@@ -54,8 +54,9 @@ publication, presence, projection and both comparisons, none of them weaker.
 - The first prompt and the first batch that repeats a debt use this too.
 - Ordinary news too since 032-551: an engine lists and publishes while other
   runs are open, so a hook meets a publication more often. Only for such a
-  publication (`hook_read::published`): a workspace that differs from the
-  read refuses at once, and a second read never tells what is only recorded,
+  publication (`hook_read::published`) the engine is asked again. For a
+  workspace that differs from the read it is not: a hook that compared only
+  after its read then tells what is recorded (032-691), any other refuses,
   unless the time for a comparison is over (032-702).
   An offer that finds a publication leaves its news for the next batch.
 
