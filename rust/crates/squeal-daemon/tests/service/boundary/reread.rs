@@ -662,7 +662,9 @@ fn news(reply: Reply) -> Option<String> {
     }
 }
 
-/// The session's start, a told failure, and its fix saved but not told.
+/// The session's start, a told failure, and its fix saved but not told. The
+/// fix is a state that has not run: an earlier result stands before the
+/// watcher's own comparison of the edit has ended (032-655).
 fn fixed(p: &Pair) {
     let hook = p.start();
     let Reply::Answer {
@@ -675,5 +677,5 @@ fn fixed(p: &Pair) {
     vote(&p.f, &p.id, &hook, report, true);
     run(&p.f, &p.id, FAIL);
     assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
-    run(&p.f, &p.id, PASS);
+    run(&p.f, &p.id, &format!("{PASS}// fixed"));
 }
