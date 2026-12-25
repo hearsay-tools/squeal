@@ -6369,7 +6369,7 @@ Decided (@6524): do it as the stable does; the message carries the revision the 
 
 Changed (@6524, 2026-12-25, on @6524.34's finding): not as the stable in every case. Row 607 (beta.67) keeps a fix silent when the new edit may have changed the test's inputs, and that stays. In the benchmark's sessions the edit is in another part of the code, so the proof of row 607 (the inputs on the disk are those of the recorded key) should hold; the 145 to 173 ms come from asking the engine first. Now the proof comes first; without it everything is as before.
 
-2026-12-25: the full suite, with `hook_process` (left out before), found a wrong message in `0187679cef`: when Squeal had already run the tests for the agent's own edit, the hook told the fix as "workspace not confirmed" and "stale" (two goldens, every time). `6118c73eaa` takes the shortcut only when no revision has begun since the agent's last hook, else it asks the engine. Seen once and open: after 9 idle minutes `squeal status --wait` 1 s after a breaking edit did not say "fail"; not reproduced. Fresh clones of 60 files, 570 s idle, a breaking edit and `status --wait` at once, then the fix: beta.93 16 of 16 right, stable 14 of 14, 668 4 of 4, 640 4 of 4; with 2,000 files one clone each, all right; without idle time 51 of 51 over the four builds. The one miss kept neither text nor exit code (its script saved only "not fail"), so it stays unexplained; the script now saves the whole answer.
+2026-12-25: the full suite, with `hook_process` (left out before), found a wrong message in `0187679cef`: when Squeal had already run the tests for the agent's own edit, the hook told the fix as "workspace not confirmed" and "stale" (two goldens, every time). `6118c73eaa` takes the shortcut only when no revision has begun since the agent's last hook, else it asks the engine. Seen once and open: after 9 idle minutes `squeal status --wait` 1 s after a breaking edit did not say "fail"; not reproduced. Fresh clones of 60 files, 570 s idle, a breaking edit and `status --wait` at once, then the fix: beta.93 16 of 16 right, stable 14 of 14, 668 4 of 4, 640 4 of 4; with 2,000 files one clone each, all right; without idle time 51 of 51 over the four builds. The one miss kept neither text nor exit code (its script saved only "not fail"), the script now saves the whole answer. **Cause, most likely (@6524.34, the same day):** the Rust daemon lets a worktree go after 600 s without use, also while a session is registered in it, and ends 60 s after its last worktree (`service/registry.rs`); the idle rounds waited 570 s, 30 s too short. In the real run the answer 1 s after an edit without a hook, 13 minutes after the last hook, was exit 3, "no-daemon": no verdict, no wrong pass. In all betas by the code; stable keeps its daemon while a session is registered. An idle session after its Stop, with a person's edit after 690 s, is being measured on beta.93 and stable.
 
 ## Benchmark of the code of beta.77, 2026-12-25
 
@@ -6458,6 +6458,8 @@ Done when: the test needs fewer turns, forces its peak of two instead of hoping 
 ## 651. A new worktree takes over a failure without a run
 
 Found by @6524.35 in row 649, 2026-12-25. When a worktree without own results starts, beta.81 takes over the failures of another worktree without a run (2 of 2); the stable ran both itself, by the human's decision of 2026-10-09 (001-170). The accepted test `unchanged_sibling_inherits_without_a_run` of row 318 uses a failing test and fixes today's behaviour. Seen beside it, cause not looked for: the stable runs a new own failure a second time, the beta does not.
+
+**Built (@6524.35, 2026-12-25, `eb737748f4`, `bca86eb8a6` on 657).** Another worktree's failure is run here before it counts; a pass is taken over as before. First start of a second worktree with 500 test files, runs and seconds until all are current, one round each: Vitest with 5, 50 and 500 known failures 5 / 1.7, 50 / 4.5, 500 / 22.0 (stable 5 / 1.9, 50 / 3.6, 500 / 23.1); node:test 5 / 1.9, 50 / 12.2, 500 / 97.6 (stable 2.7, 4.9, 23.7 s). node:test is slower because the beta has one place for its local background files; an edit goes first. `bca86eb8a6` corrects a test that is red on row 657 itself.
 
 ## 652. A test runs although another worktree is running the same state
 
@@ -6679,3 +6681,25 @@ Found while the review of row 665 was checked, explained from the code by @6524.
 Smallest repair: the start message lists the failures that began last first. A new failure is then named beside any number of known ones, also at an ordinary start. No stored format changes; the text differs from the stable's order, so goldens change.
 
 For test beds: Squeal takes the first ancestor of a hook that is no shell or launcher as the agent, and removes the session when that process is gone. A caller that starts a new process for each hook sees "registered at" again and again. Run all hooks of one session from one living process.
+
+## 680. The daemon ends beside an idle session
+
+Measured by @6524.34, 2026-12-25, beta.93 and stable, 60 files, four clones each: a registered session, 690 s without a hook, then an edit that breaks a test and `status --wait` at once. The stable's daemon lives and the answer is the failure after 1.7 s, 4 of 4. The beta's daemon is gone, 4 of 4, and the answer is exit 3, "no daemon is running", without a verdict. The registry lets a worktree go after 600 s without use and ends 60 s later; it does not look at sessions. All betas since row 069 do this. What an agent's own hooks do after the same pause is being measured.
+
+The words are wrong too: beta.93 prints "Current: 1 pass" and `"state": "current"` for the test that the edit broke, above the right last line. The stable says "Edited, not tested yet" and `unseen-edit` in the same state.
+
+Decided: a worktree with a registered session counts as used. Sessions leave by today's rules, and the daemon ends ten minutes after the last one. The words are repaired in a commit of their own. Idle memory with one and with ten worktrees decides whether this goes out as it is.
+
+## 681. A busy daemon makes a command say there is none
+
+Measured by @6524.37, 2026-12-25, with six worktrees at once. The daemon answers four questions at a time and refuses the next with "busy". `status --wait` and the hooks ask again: 18 of 18 right, median 5.6 s (stable 4.0 s). `squeal start` does not: 7 of 72 starts ended with exit 1, "no daemon could be reached or started … Busy" (stable 0 of 24). Plain `status`, with the places kept busy on purpose, said 7 of 72 times that no daemon has validated the worktree; without that 0 of 120. `run` has the same gap in the code and never failed in 42 calls. Rows 642 and 670 do not cause it.
+
+Decided: ask again after "busy" until the command's own limit, with the retry that is there already.
+
+## 682. Six daemons on one remote machine leave a test without a result
+
+Found by @6524.35 with row 674, 2026-12-25. Six daemons share one remote machine, a 20 s test is edited every 5 s for two minutes, and three other tests are edited once. Sometimes those three get no result from a run of about 30 s, are not queued again and wait until the edits stop, about 110 s more: 8 of 10 rounds with row 674, 2 of 10 without. In the three rounds that were logged, row 674's lines had no effect. The cause is not known, so row 674 waits for it.
+
+## 683. A test that builds a file it imports runs without end
+
+Found by @6524.26 with row 613, 2026-12-25, on real runs with Vitest 5. A test, or a module it imports, writes a git-ignored `dist/` with a time stamp in each run and then imports it. The file is an input of the test, so each run makes its own result old: 187 to 248 runs in 90 s and never a result. Stable 0.1.812, the build before row 613 and the build of row 613 do the same, so no beta brought it. Nothing wrong is said, but the load never ends. When a `globalSetup` builds the file there is no such loop, and a break is told in 2 s (stable 2 to 22 s).
