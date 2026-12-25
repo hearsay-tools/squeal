@@ -4,6 +4,9 @@ use super::*;
 use crate::hook_read::BEFORE_LOOK;
 use squeal_engine::revision::{Disk, Source};
 
+#[path = "after_edit.rs"]
+mod after_edit;
+
 const FIXED: &str = "import './lib/dep.mjs';import test from 'node:test';test('works',()=>{});";
 const DEP: &str = "export default 1;";
 /// What the first step of an edit stores beside the rows of the changed files.
