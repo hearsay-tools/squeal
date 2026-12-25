@@ -114,8 +114,9 @@ def trial():
         return
     if opt.setup_only:
         return
-    scenario('A failure', A, True); listed('A', A); cli_reference('A failure', A)
-    scenario('A fix', A, False, batches=15); cli_reference('A fix', A); no_unsaved('A', A)
+    # In A the fix comes as soon as the failure is told, in B when no test runs any more. The same for the stable and after the rollback.
+    scenario('A failure', A, True)
+    scenario('A fix', A, False, batches=15); listed('A', A); cli_reference('A fix', A); no_unsaved('A', A)
     scenario('B failure', B, True, handoff=handoff); listed('B', B)
     scenario('B fix', B, False); no_unsaved('B', B)
     with step('both worktrees are clean before the rollback'):
@@ -168,7 +169,7 @@ def cleanup():
             stop_sessions(); remove_guest()
         else:
             log('no pool was configured, so there is no guest')
-        nothing_left()
+        nothing_left(); keep_logs()
     except Exception as e:
         with step('cleanup: driver'):
             raise e
@@ -209,6 +210,13 @@ def remove_guest():
         if state['witness']:
             check(all(state['witness'][0] not in x for x in inv) and not P(state['witness'][3]).exists(), 'the guest or its known-hosts file is still there')
         note.append('absent from the pool and cluster inventories, registry empty')
+
+def keep_logs():
+    """The daemons' own logs, redacted like the rest of the evidence. A log that cannot be read says nothing about the beta."""
+    (EV / 'logs').mkdir(exist_ok=True)
+    for f in sorted((G / 'logs').glob('*.log*')):
+        with contextlib.suppress(OSError):
+            (EV / 'logs' / f.name).write_text(redact(f.read_text(errors='replace')))
 
 def nothing_left():
     with step('cleanup: no locks, sockets or processes left'):
