@@ -1,0 +1,12 @@
+2026-12-25T01:59:01.444Z [99532] store process: serving /home/user/results-pair-v5VA0B/leg/wt0/.git/squeal/code.sqlite at schema 1 on /home/user/results-pair-v5VA0B/leg/run/squeal-code-b08f8e651c0f4352.sock
+2026-12-25T02:00:01.446Z [99532] store process: last minute: edit: 43 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 192 ms; record: 30 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 240 ms
+2026-12-25T02:01:01.449Z [99532] store process: last minute: record: 37 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 152 ms
+2026-12-25T02:02:01.448Z [99532] store process: last minute: edit: 9 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 79 ms; record: 18 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 131 ms
+2026-12-25T02:03:01.449Z [99532] store process: last minute: edit: 12 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 123 ms; record: 76 written, 0 failed, queue wait p50 0 ms max 1 ms, busy 665 ms
+2026-12-25T02:04:01.450Z [99532] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 163 ms; record: 64 written, 0 failed, queue wait p50 0 ms max 3 ms, busy 639 ms
+2026-12-25T02:05:01.451Z [99532] store process: last minute: edit: 15 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 223 ms; record: 40 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 456 ms
+2026-12-25T02:06:01.451Z [99532] store process: last minute: edit: 6 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 56 ms; record: 10 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 67 ms
+2026-12-25T02:07:01.460Z [99532] store process: last minute: record: 25 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 183 ms
+2026-12-25T02:08:01.461Z [99532] store process: last minute: record: 22 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 112 ms
+2026-12-25T02:08:03.723Z [99532] store process: stopping (stopped): record: 5 written, 0 failed, queue wait p50 0 ms max 0 ms, busy 66 ms
+2026-12-25T02:08:03.733Z [99532] store process: ended (stopped)
