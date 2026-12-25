@@ -8,7 +8,12 @@ use squeal_keys::environment::RunnerEnvironment;
 use squeal_watch::{Batch, Watch};
 use squeal_wire::runner::{Closure, Environment};
 use squeal_worktree::WorktreeEnv;
-use std::{fs, os::unix::fs::DirBuilderExt, process::Command, time::Duration};
+use std::{
+    fs,
+    os::unix::fs::{DirBuilderExt, symlink},
+    process::Command,
+    time::Duration,
+};
 
 /// Without and with declared `inputs`, which any new git name may join.
 type Step = (&'static str, [bool; 2], fn(&Path));
@@ -39,22 +44,42 @@ const STEPS: &[Step] = &[
     ("it left", [true; 2], |r| {
         fs::remove_dir_all(r.join("node_modules/dep")).unwrap();
     }),
+    // It has a lockfile, also where none was.
+    ("an install", [false; 2], |r| {
+        let _ = fs::rename(r.join(LOCK), r.join("../lock"));
+        let text = r#"{"lockfileVersion":3,"packages":{"node_modules/x":{"version":"2.0.0"}}}"#;
+        fs::write(r.join(LOCK), text).unwrap();
+    }),
+    ("it left", [true; 2], |r| {
+        fs::remove_file(r.join(LOCK)).unwrap();
+        let _ = fs::rename(r.join("../lock"), r.join(LOCK));
+    }),
     ("`.git` became a file", [false; 2], |r| {
         fs::rename(r.join(".git"), r.join("../metadata")).unwrap();
         fs::write(r.join(".git"), "gitdir: ../metadata\n").unwrap();
     }),
 ];
 
+const LOCK: &str = "node_modules/.package-lock.json";
+
 #[test]
 fn only_what_build_reads_moves_it() -> io::Result<()> {
-    steps(false)?;
-    steps(true)
+    steps(false, false, true)?;
+    steps(true, false, true)?;
+    steps(false, false, false)
 }
 
-fn steps(declared: bool) -> io::Result<()> {
+/// 032-603: the ledger does not hold what is behind the link.
+#[test]
+fn packages_behind_a_link_move_it_only_when_they_change() -> io::Result<()> {
+    steps(false, true, true)?;
+    steps(false, true, false)
+}
+
+fn steps(declared: bool, linked: bool, lock: bool) -> io::Result<()> {
     let tmp = std::env::temp_dir()
         .canonicalize()?
-        .join(format!("squeal-stands-{}", std::process::id()));
+        .join(format!("squeal-stands-{}-{linked}", std::process::id()));
     let root = tmp.join("root");
     fs::DirBuilder::new().mode(0o700).create(&tmp)?;
     fs::DirBuilder::new().mode(0o700).create(&root)?;
@@ -62,12 +87,17 @@ fn steps(declared: bool) -> io::Result<()> {
     let git = git.env_clear().current_dir(&root).args(["init", "-q"]);
     assert!(git.status()?.success());
     fs::write(root.join("t"), "test")?;
-    fs::write(root.join(".gitignore"), "node_modules/\n")?;
-    fs::create_dir(root.join("node_modules"))?;
-    fs::write(
-        root.join("node_modules/.package-lock.json"),
-        r#"{"lockfileVersion":3,"packages":{}}"#,
-    )?;
+    fs::write(root.join(".gitignore"), "node_modules\n")?;
+    if linked {
+        fs::create_dir(tmp.join("shared"))?;
+        symlink(tmp.join("shared"), root.join("node_modules"))?;
+    } else {
+        fs::create_dir(root.join("node_modules"))?;
+    }
+    if lock {
+        let text = r#"{"lockfileVersion":3,"packages":{}}"#;
+        fs::write(root.join(LOCK), text)?;
+    }
     let env = Arc::new(WorktreeEnv::new(
         root.clone(),
         tmp.clone(),
@@ -142,7 +172,10 @@ fn steps(declared: bool) -> io::Result<()> {
     for (what, stands, make) in STEPS {
         make(&root);
         let now = keying.stands(&index, &ledger, &listing, &read)?;
-        assert_eq!(now, stands[usize::from(declared)], "{what}");
+        // Without a lockfile no key says which packages there are.
+        let unseen = !lock && *what == "a package came";
+        let expected = unseen || stands[usize::from(declared)];
+        assert_eq!(now, expected, "{what}, linked {linked}, lockfile {lock}");
     }
     keying.invalidate();
     assert!(!keying.stands(&index, &ledger, &listing, &read)?);

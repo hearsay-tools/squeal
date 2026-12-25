@@ -1,7 +1,11 @@
 //! Whether a key step right after the last one would make the same index
 //! (032-559). It compares all that `build` reads, but makes no key.
 use super::*;
-use crate::{install::DiskInstall, keying::Observation, revision::Content};
+use crate::{
+    install::{DiskInstall, lockfile},
+    keying::Observation,
+    revision::Content,
+};
 use squeal_keys::packages::{InstallSource, installed_dependencies};
 use std::path::Path;
 
@@ -35,7 +39,12 @@ impl Index {
         for &id in self.readers.keys() {
             let moved = match ledger.hash(id) {
                 Content::Present(_) => false,
-                Content::Absent => source.modified(path(ledger, id)?)?.is_some(),
+                // The ledger holds a lockfile behind a link as absent, and
+                // `installs_stand` compares it (032-603).
+                Content::Absent => {
+                    let path = path(ledger, id)?;
+                    !lockfile(path) && source.modified(path)?.is_some()
+                }
                 Content::Unknown => true,
             };
             if moved {

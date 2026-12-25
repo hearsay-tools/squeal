@@ -102,7 +102,14 @@ fn change(
     exclude: bool,
     make: Option<fn(&Path)>,
 ) -> (Scratch, Vec<(String, Decision)>, u64) {
-    let t = project(name, exclude);
+    change_in(project(name, exclude), exclude, make)
+}
+
+fn change_in(
+    t: Scratch,
+    exclude: bool,
+    make: Option<fn(&Path)>,
+) -> (Scratch, Vec<(String, Decision)>, u64) {
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
     settle(&mut e, |_| ());
     assert_eq!(e.status_view().omitted(), Some(usize::from(exclude)));
@@ -247,5 +254,41 @@ fn a_change_while_the_keys_are_saved_takes_no_result() {
             assert_ne!(*d, Decision::Accepted, "{what}: {said:?}");
         }
         assert_eq!(seen(&t), last, "{what}");
+    }
+}
+
+/// 032-603: the packages are a link to a folder outside the worktree. The
+/// ledger holds nothing behind it, but the lockfile there is no news.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn packages_behind_a_link_are_no_reason_to_key_twice() {
+    fn install(r: &Path) {
+        fs::write(r.join("node_modules/dep/i.js"), "export default 2;").unwrap();
+        let package = r#"{"name":"dep","version":"2.0.0","type":"module","main":"i.js"}"#;
+        fs::write(r.join("node_modules/dep/package.json"), package).unwrap();
+        let lock = r#"{"lockfileVersion":3,"packages":{"node_modules/dep":{"version":"2.0.0"}}}"#;
+        fs::write(r.join(LOCK), lock).unwrap();
+    }
+    // Without a lockfile before, the install brings a new one.
+    for (n, lock) in [true, false].into_iter().enumerate() {
+        for make in [None, Some(install as fn(&Path))] {
+            let t = project(&format!("linked{n}{}", make.is_some()), false);
+            let (inside, shared) = (t.0.join("repo/node_modules"), t.0.join("shared"));
+            fs::rename(&inside, &shared).unwrap();
+            std::os::unix::fs::symlink(&shared, &inside).unwrap();
+            if !lock {
+                fs::remove_file(t.0.join("repo").join(LOCK)).unwrap();
+            }
+            let (t, said, keyed) = change_in(t, false, make);
+            let import = said.iter().find(|s| s.0 == "import.test.mjs").unwrap();
+            assert_eq!(
+                import.1 == Decision::Accepted,
+                make.is_none(),
+                "{lock}: {keyed} {said:?}"
+            );
+            assert_eq!(keyed == 0, make.is_none(), "{lock}: {keyed}");
+            let sees = if make.is_some() { "[1,2]" } else { "[1,1]" };
+            assert_eq!(seen(&t)[1], sees, "{lock}");
+        }
     }
 }
