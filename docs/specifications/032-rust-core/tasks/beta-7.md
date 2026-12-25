@@ -6700,7 +6700,7 @@ The words are wrong too: beta.93 prints "Current: 1 pass" and `"state": "current
 
 Decided: a worktree with a registered session counts as used. Sessions leave by today's rules, and the daemon ends ten minutes after the last one. The words are repaired in a commit of their own. Idle memory with one and with ten worktrees decides whether this goes out as it is.
 
-**Built (@6524.34, 2026-12-25, `48266ae55a`, `8bf859ac49` on `a043013a8e`; 23 product lines).** Tests with an injected clock: a session keeps its worktree for ten hours while the unused one beside it goes; it goes 600 s after its last session and the daemon 60 s later; a session whose agent died without SessionEnd holds nothing; a stuck engine goes after 30 minutes as before. Service tests 505 passed. Idle memory and processor time, and the words, are open.
+**Built (@6524.34, 2026-12-25, `48266ae55a`, `8bf859ac49` on `a043013a8e`; 23 product lines).** Tests with an injected clock: a session keeps its worktree for ten hours while the unused one beside it goes; it goes 600 s after its last session and the daemon 60 s later; a session whose agent died without SessionEnd holds nothing; a stuck engine goes after 30 minutes as before. Service tests 505 passed. Idle memory of one worktree with 2,000 test files after 150 s: 71 MiB, stable 301 MiB (PSS); ten worktrees and the processor time are being measured. The words went to row 684.
 
 ## 681. A busy daemon makes a command say there is none
 
@@ -6720,4 +6720,4 @@ Found by @6524.26 with row 613, 2026-12-25, on real runs with Vitest 5. A test, 
 
 Found with row 680, 2026-12-25. With no daemon, `status --wait` lists the test of an edited file under "Current: 1 pass" and gives `"state": "current"`, `"verdict": "pass"`; only its last line and exit 3 are right. The stable says "Edited, not tested yet" and `unseen-edit`.
 
-**Built (@6524.34, 2026-12-25, `e7b2d58975`, `3be8ffad93` on `a043013a8e`).** When no daemon runs, each named path is compared by its bytes with what Squeal last recorded; an edit is told in the stable's words, and the tests that read a named source leave "current". A touch with the same bytes is no edit. If only the test file is named and the edit is in a source it reads, both versions still say "current". Exit 3 stays.
+**Built (@6524.34, 2026-12-25, `e7b2d58975`, `3be8ffad93`, `1b7b93f4f9` on `a043013a8e`).** When no daemon runs, each named path is compared by its bytes with what Squeal last recorded; an edit is told in the stable's words, and the tests that read a named source leave "current". A touch with the same bytes is no edit. If only the test file is named and the edit is in a source it reads, both versions still say "current". Exit 3 stays.
