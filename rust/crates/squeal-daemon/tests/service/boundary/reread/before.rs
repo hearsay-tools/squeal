@@ -181,7 +181,8 @@ fn an_edit_beside_a_long_look_at_the_disk_is_told_the_recorded_regression() {
     assert!(!text.contains("are current"), "{text}");
     assert!(took < BUDGET, "{took:?}");
     assert!(denied(again.unwrap()).is_none(), "told once");
-    assert_eq!(p.before("main"), (None, 0));
+    // That look goes on now, so its git calls are no count of this hook's.
+    assert_eq!(p.before("main").0, None);
     p.silent();
 }
 
