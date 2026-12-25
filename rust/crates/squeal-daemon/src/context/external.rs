@@ -263,12 +263,12 @@ pub(crate) type Inventory = (WorktreeStates, Vec<KeyRow>);
 /// Of the results and keys of this worktree only: a commit that spares them
 /// keeps this (`Effect::spares`).
 pub(crate) fn facts(s: &Snapshot<'_>, id: &str) -> Result<Inventory> {
-    Ok((
-        states::states::read_worktree_states(s, id).map_err(store)?,
-        repos::test_file_keys(s, id).map_err(store)?,
-    ))
+    let states = states::states::read_worktree_states(s, id).map_err(store)?;
+    #[cfg(test)]
+    crate::test_news::cache::COUNTED.with(|n| n.set(n.get() + states.files.len()));
+    Ok((states, repos::test_file_keys(s, id).map_err(store)?))
 }
-pub(super) fn inventory(tx: &Transaction<'_>, s: &Snapshot<'_>, id: &str) -> Result<Inventory> {
+pub(crate) fn inventory(tx: &Transaction<'_>, s: &Snapshot<'_>, id: &str) -> Result<Inventory> {
     let epoch = crate::writer::epoch(tx).filter(|e| e.admitted(id));
     if let Some((root, rows)) = epoch.as_ref().and_then(|e| e.context.get())
         && root == id
