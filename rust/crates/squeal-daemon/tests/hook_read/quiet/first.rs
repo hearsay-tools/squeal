@@ -1,7 +1,8 @@
 //! 032-685: a session that starts before its worktree takes over the results of
 //! another one owes a mark for all of them. No hook has time to read so many.
 use super::*;
-use crate::test_news::cache::FETCHED;
+use crate::test_news::cache::{FETCHED, PART};
+use squeal_engine::outcomes::Check;
 use squeal_hooks::news::{self, CheckId};
 use std::collections::BTreeSet;
 
@@ -75,6 +76,42 @@ fn a_failure_among_50_000_first_passes_is_told_with_their_mark() {
     let (fixes, _) = tells(&bed, 0);
     assert!(fixes.iter().all(|(_, fix)| *fix) && fixes.len() == 2);
     bed.r.writers.close().unwrap();
+}
+
+/// A hook that only counts some files cannot say that each first result is a
+/// pass: a mark past an UNKNOWN would make "it no longer passes" of it.
+#[test]
+fn a_hook_with_more_news_than_it_can_read_leaves_the_mark() {
+    for case in [Outcome::Fail, Outcome::Pass] {
+        let mut bed = Bed::new();
+        bed.answers = true;
+        for path in ["a.js", "b.js", "c.js"] {
+            let mut known = bed::known(&mut Random::seeded(1));
+            for s in &mut known.states {
+                let fails = s.check == Check::File || case == Outcome::Fail;
+                (s.outcome, s.summary) = (Outcome::Pass, None);
+                s.fingerprint = fails.then(|| "print".into());
+                if fails {
+                    s.outcome = Outcome::Fail;
+                }
+            }
+            bed.record(path, known, true, false);
+        }
+        bed.runs("d.js", Outcome::Unknown);
+        bed.runs("e.js", Outcome::Pass);
+        let before = mark(&bed, 0);
+        PART.set(1);
+        let (told, prepared) = tells(&bed, 0);
+        PART.take();
+        assert!(!told.is_empty() && told.iter().all(|((path, _), _)| path == "a.js"));
+        assert!(votes(&bed, prepared));
+        assert_eq!(mark(&bed, 0), before);
+        // The others were counted, and the rest is no news.
+        let (told, prepared) = tells(&bed, 0);
+        assert!(told.is_empty() && votes(&bed, prepared));
+        assert_eq!(mark(&bed, 0), newest(&bed));
+        bed.r.writers.close().unwrap();
+    }
 }
 
 /// A session that starts after the take-over was told of it at its start.
