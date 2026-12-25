@@ -183,8 +183,9 @@ def no_unsaved(tag, w, since=0, required=True):
         # Files that such a later run selects meanwhile are not asked for: only those that had been selected at the start.
         first = {f'{p} {f} ' for p, f in selected(w, since)}
         mine = lambda: [x for x in unsaved(w, since) if any(x.startswith(f) for f in first)]
+        # A first run that a second edit overtakes saves nothing, and the file has no old state to show as stale: it, too, comes after 120 s.
         t = now(); end = t + 600; bad = mine()
-        while any("'stale'" in x or 'pending None' not in x for x in bad) and now() < end:
+        while now() < end and any("'stale'" in x or 'pending None' not in x or ('states []' in x and now() < t + 300) for x in bad):
             sleep(15); bad = mine()
         log(tag, len(first), 'files, waited', round(now() - t), 's')
         check(not bad, f'{len(bad)} without a result: ' + ', '.join(x.split(' key ')[0] for x in bad))
