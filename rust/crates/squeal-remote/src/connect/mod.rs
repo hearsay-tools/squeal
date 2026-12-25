@@ -11,7 +11,7 @@ use crate::{
     commands_there::{CommandError, CommandNeeds, CommandsThere, commands_there, ssh_look},
     provider::{RemotePlaces, SshTarget},
     settings::Coverage,
-    ssh::spawn_ssh,
+    ssh::{RunOptions, spawn_ssh},
 };
 pub use adapter::*;
 use channel::Channel;
@@ -21,7 +21,11 @@ use squeal_json::{JsString, Value};
 use squeal_keys::files::ObjectFormat;
 use squeal_wire::{BUNDLE_VERSION, Event, HostRunner, WireError};
 use squeal_worktree::WorktreeEnv;
-use std::{fmt, io, path::PathBuf, sync::Arc};
+use std::{
+    fmt, io,
+    path::PathBuf,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,6 +125,9 @@ pub struct Launch {
     pub setup: Option<String>,
     pub log: Logger,
     pub before_force: BeforeForceHook,
+    /// Set once the daemon stops: no call outlives it by more than
+    /// `STOP_GRACE` (`State::abandon`).
+    pub exit: Arc<AtomicBool>,
 }
 impl Launch {
     pub fn new(
@@ -141,6 +148,14 @@ impl Launch {
             setup: None,
             log: Arc::new(|_| {}),
             before_force: Arc::new(|_, _, done| done()),
+            exit: Arc::default(),
+        }
+    }
+    /// One command there ends at once when the daemon stops.
+    pub(crate) fn limit(&self) -> RunOptions<'_> {
+        RunOptions {
+            cancelled: Some(&self.exit),
+            ..RunOptions::new(self.deadlines.ssh_ms)
         }
     }
     pub(crate) fn tree(&self) -> String {
@@ -151,7 +166,7 @@ impl Launch {
             &self.env,
             &self.target,
             &self.tree(),
-            self.deadlines.ssh_ms,
+            self.limit(),
         )?)
     }
     pub(crate) fn ensure(&self, who: &str) -> Result<(String, Ensured)> {
@@ -167,7 +182,7 @@ impl Launch {
             &self.places,
             BUNDLE_VERSION,
             &bundle,
-            self.deadlines.ssh_ms,
+            self.limit(),
         )?;
         Ok((bundle.cli, done))
     }
@@ -183,7 +198,7 @@ impl Launch {
         Channel::open(spawn_ssh(&self.env, &self.target, &cmd)?, self, hook)
     }
     fn look(&self, commands: &CommandNeeds) -> Result<CommandsThere> {
-        let mut look = ssh_look(&self.env, &self.target, &self.places, self.deadlines.ssh_ms);
+        let mut look = ssh_look(&self.env, &self.target, &self.places, self.limit());
         commands_there(commands, &mut look).map_err(|e| match e {
             CommandError::Refusal(s) => Error::RemoteRefusal(s),
             CommandError::Probe(s) => Error::Other(s),

@@ -130,7 +130,7 @@ pub fn ensure_bundle(
     places: &RemotePlaces,
     version: &str,
     bundle: &Bundle,
-    deadline_ms: u64,
+    limit: RunOptions<'_>,
 ) -> Result<Ensured, String> {
     let dir = bundle_dir(places, version);
     let q = shell_quote(&dir);
@@ -138,7 +138,7 @@ pub fn ensure_bundle(
     let script = shell_quote(CHECK_SCRIPT);
     let checksum = shell_quote(&bundle.checksum);
     let check_cmd = format!("{node} -e {script} check {q} {checksum}");
-    let result = ssh_run(env, target, &check_cmd, RunOptions::new(deadline_ms));
+    let result = ssh_run(env, target, &check_cmd, limit);
     let what = format!("could not check Squeal on {}", target.destination);
     if result.code != Some(0) {
         return Err(ssh_failure(&what, &result));
@@ -182,7 +182,7 @@ if {node} -e {script} verify {q} {checksum}; then rm -rf "$t"; else rm -rf {q}.o
         &format!("sh -c {}", shell_quote(&copy)),
         RunOptions {
             input: &archive,
-            ..RunOptions::new(deadline_ms)
+            ..limit
         },
     );
     if copied.code != Some(0) {

@@ -73,14 +73,14 @@ pub fn remote_tree_dir(
     env: &WorktreeEnv,
     target: &SshTarget,
     tree: &str,
-    deadline_ms: u64,
+    limit: RunOptions<'_>,
 ) -> Result<String, String> {
     let q = shell_quote(tree);
     let made = ssh_run(
         env,
         target,
         &format!("mkdir -p {q}/tmp/coverage {q}/cache && cd {q} && pwd -P"),
-        RunOptions::new(deadline_ms),
+        limit,
     );
     let what = format!(
         "could not make {tree}/tmp and {tree}/cache on {}",

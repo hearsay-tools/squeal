@@ -311,3 +311,5 @@ fn rejects_source_launch_before_ssh_and_stops_before_tree_on_disk_failure() {
 mod force;
 #[path = "loss.rs"]
 mod loss;
+#[path = "stopping.rs"]
+mod stopping;

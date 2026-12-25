@@ -15,6 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Clone, Copy)]
 pub struct RunOptions<'a> {
     pub deadline_ms: u64,
     pub input: &'a [u8],
