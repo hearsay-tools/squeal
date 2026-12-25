@@ -7045,8 +7045,11 @@ the trigger or a fresh read seems to be missing (not traced). @6524.37, after 66
 
 ### 718 A new file that settings lead an import to
 
-2026-12-26 (@6524.31, beside the review of row 598, on `fa44505a03`; not in stable 0.1.812). In an open worktree a new file takes an import
-over under another name than the import has: the first of two tsconfig targets with different file names, a single target that did not
-exist, `rootDirs`, `moduleSuffixes` like `-ios`, `resolve.extensions` like `-web.ts` or `.spec.ts`. The old pass stays, `status` and
-`run --all` call it current, until `squeal stop` and start. Cause: a new file is compared with names, and these settings lead an import to
-a file of any name. Wanted: one rule for this and for the lists that row 598 borrows. First: which published betas have it.
+2026-12-26 (@6524.31, beside the review of row 598). In an open worktree a new file takes an import over because a setting leads there: a
+list of tsconfig targets, a single target that did not exist, `baseUrl`, `rootDirs`, `moduleSuffixes`, `resolve.extensions` with several
+parts or a dash, an alias in the Vitest config to a file that did not exist. The old pass stays; `status` and `run --all` call it current.
+@6524.37, released packages, 33 cases: beta.115 wrong in 17, stable 0.1.812 in the same 17 of the 24 read so far; in the beta stop and
+start repairs all but the alias, in stable it did not in the five read. Stable is right, and the beta wrong, in a second worktree that has
+only taken results over (4 of 4). Cause by reading: `src/runners/vitest/stale.ts`, `staleTransforms`, shared by both: after a new file only
+modules whose present target has a similar name are read again. The engine does ask for every file; the runner answers from Vite's kept
+transform. Repair in the shared TypeScript; 598's names rule needs the same.
