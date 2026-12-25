@@ -132,7 +132,7 @@ fn changed_key_runs_only_the_edited_file_before_and_after_join() {
         let selected: Vec<String> = repo.read(|tx| {
             tx.prepare(
                 "SELECT group_concat(value->>'path') FROM runs,json_each(test_files)
-                 WHERE worktree_id=? GROUP BY id",
+                 WHERE worktree_id=? GROUP BY runs.id",
             )?
             .query_map([id(&peer)], |r| r.get(0))?
             .collect()
