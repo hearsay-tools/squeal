@@ -10,7 +10,7 @@ const B: &str = "b.test.mjs";
 const ENTRY_B: &str = "  [app] b.test.mjs";
 
 /// The mark of a session, the newest birth of its worktree, and its contact.
-fn marked(f: &Fixture, t: &Tree) -> (i64, i64, i64) {
+pub(super) fn marked(f: &Fixture, t: &Tree) -> (i64, i64, i64) {
     let key = Key::new(
         &squeal_store::layout::worktree_id_of_real_path(t.root.to_str().unwrap()),
         &t.session,
@@ -39,7 +39,7 @@ fn owes(f: &Fixture, t: &Tree, owes: bool) {
 
 /// A hook that finds the first pass of `b`, with `during` before its write.
 #[track_caller]
-fn quiet(f: &Fixture, t: &Tree, during: impl FnOnce()) {
+pub(super) fn quiet(f: &Fixture, t: &Tree, during: impl FnOnce()) {
     owes(f, t, true);
     let (news, looks) = beside_at(f, t, true, during);
     assert_eq!((news, looks), (Ok(None), 0));

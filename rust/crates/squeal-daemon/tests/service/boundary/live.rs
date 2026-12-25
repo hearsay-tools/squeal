@@ -284,6 +284,8 @@ mod part;
 mod start_many;
 #[path = "first_pass.rs"]
 mod first_pass;
+#[path = "late.rs"]
+mod late;
 #[path = "told.rs"]
 mod told;
 
