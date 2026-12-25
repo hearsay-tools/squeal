@@ -6425,6 +6425,8 @@ Found by @6524.39 in the review of row 635, 2026-12-25, on a sandbox with 2,000 
 
 **The bed was unhealthy (2026-12-25).** In the raw files Vitest's `affected` call itself ran out of time, more than one daemon fought for the clone, and the rounds started a new daemon each time with a repair 0.25 s after the break. It is repeated with one daemon per clone, `squeal start` and stable beside it.
 
+**On a clean bed (@6524.37, 2026-12-25), beta.81 and stable 0.1.812 in turns, 10 rounds a shape.** From the save to the right result, middle and longest: repaired to the old content 4.4 / 5.1 s (stable 1.2 / 4.0), repaired to new content 3.4 / 62.9 s (3.1 / 4.6), repaired 0.3 s after the break 4.0 / 5.2 s (1.0 / 1.5). So it is a stall of the beta, now and then: 8 of the 25 files run, 17 stay queued on an idle machine until the next `status --wait`. That is what rows 635 and 632 repair; the same hunt runs on beta.82's candidate, 60 rounds beside 60 of beta.81. A stall there holds beta.82. The steady difference of 3 s in the first and third shape is not explained yet.
+
 ## 654. A waiting clone hears of a freed test slot only at its next look
 
 From row 650. A clone that was refused a test slot looks again every 2 s, as in the stable. Idea (@6524.37, not built): every release already rewrites a mark in the shared pool folder. While a clone waits, and only then, it watches that folder and looks at once when the slots given to others went down. The order rule and the 2 s look stay. The trap: a refused look writes a mark too, so waiting clones must not wake each other without end.
