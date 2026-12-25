@@ -110,6 +110,10 @@ impl Bed {
         self.t.write(path, text);
         self.e.reconcile();
     }
+    fn commit(&mut self) {
+        git(&self.t, &["commit", "-q", "--allow-empty", "-m", "more"]);
+        self.e.reconcile();
+    }
     fn lines(&self, name: &str) -> Vec<String> {
         let text = fs::read_to_string(self.t.0.join(name)).unwrap_or_default();
         text.lines().map(str::to_owned).collect()
@@ -229,18 +233,24 @@ fn a_node_test_file_overtaken_for_a_minute_leaves_the_others_their_turn() {
 }
 
 /// Somebody commits during a run, and the run ends at any moment of the
-/// listing that follows (032-701). `step` hears of a listing
-/// that names a file twice.
+/// listing that follows (032-701, 032-704). `step` hears of a listing that
+/// names a file twice. The moments are steps and no times: a listing that
+/// nothing disturbs says how many it has.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn a_run_ends_in_any_step_of_a_listing() {
+    const ROUNDS: usize = 40;
     let mut b = Bed::new("anystep", "node:test");
-    for round in 1..40 {
-        git(&b.t, &["commit", "-q", "--allow-empty", "-m", "more"]);
-        b.e.reconcile();
-        for _ in 0..round / 2 {
+    for round in 1..=ROUNDS {
+        let mut steps = 0;
+        b.commit();
+        while !b.e.status().ready {
             b.step();
-            std::thread::sleep(Duration::from_millis(3));
+            steps += 1;
+        }
+        b.commit();
+        for _ in 0..steps * round / ROUNDS {
+            b.step();
         }
         b.gate(false);
         until(|| b.lines("ended").len() == round);
