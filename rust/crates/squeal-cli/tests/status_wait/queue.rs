@@ -111,8 +111,7 @@ fn a_named_snapshot_has_queued_files_under_pending() {
     assert_eq!(own["state"], "stale", "{own}");
 
     let text = r.run(&["status", "lib.mjs"], 3);
-    println!("{text}\n{}", v["pendingTestFiles"]);
-    assert!(text.contains(" queued"), "{text}");
+    assert!(text.contains(" queued: d"), "{text}");
     assert!(!text.contains("retry d"), "{text}");
 }
 

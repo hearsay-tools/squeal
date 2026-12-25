@@ -136,7 +136,8 @@ pub(super) fn named(
     }
     if outcome == "timeout" || a.outcome != "settled" || counts[0] != total as i64 {
         unseen::lines(&sel.unseen, &sel.files, rev, &mut lines);
-        details::classes(&files, &mut lines);
+        let running = n(&a.status["testFilesByPhase"]["running"]);
+        details::classes(&files, running, &mut lines);
     }
     insert(&mut payload, "testFiles", files);
     insert(&mut payload, "unmatched", sel.unmatched.clone());

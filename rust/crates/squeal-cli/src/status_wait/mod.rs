@@ -175,10 +175,11 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let mut selection = store.read(&readers, live.is_none(), &mut asks);
         // Queued work lives in the clone's memory, not the stored row. Page
         // the live phases only when a selected file is neither current nor
-        // stored as pending. A refused cut is no proof either way.
+        // stored as pending. A refused cut is no proof either way, and no
+        // reason to hold a call that does not wait (032-688).
         let mut pages = 0;
         let mut phase_gap = false;
-        if named_wait
+        if !opts.paths.is_empty()
             && refreshed
             && yes(&obs["ready"])
             && !yes(&obs["quiet"])
@@ -191,7 +192,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     pages = ((n(&obs["fileCount"]).max(1) + 1023) / 1024) as u32;
                     sel.overlay(&p);
                 }
-                Err(_) => phase_gap = true,
+                Err(_) => phase_gap = named_wait,
             }
         }
         let before = live

@@ -52,13 +52,47 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str) -> Value {
         insert(
             &mut entry,
             "reason",
-            f.row.pending.map_or("pending", |p| p.as_str()),
+            match f.live {
+                Some(phases::Phase::Queued) => "queued",
+                Some(phases::Phase::Running) => "running",
+                _ => f.row.pending.map_or("pending", |p| p.as_str()),
+            },
         );
     }
     entry
 }
 
-pub(super) fn classes(files: &[Value], lines: &mut Vec<String>) {
+/// Pending files that wait alike share a line, as in stable (032-688).
+/// `running`: how many test files of the worktree run now.
+fn waits(group: &[&Value], running: i64, lines: &mut Vec<String>) {
+    for reason in ["running", "queued", "pending"] {
+        let alike = group.iter().filter(|f| f["reason"] == reason);
+        let paths: Vec<_> = alike.map(|f| label(f)).collect();
+        let count = paths.len();
+        if count == 0 {
+            continue;
+        }
+        let mut line = format!("  {count} {reason}");
+        if reason == "queued" && running > 0 {
+            line += &format!(" behind {running} running");
+        }
+        line += &format!(": {}", paths[..count.min(10)].join(", "));
+        if count > 10 {
+            line += &format!(" and {} more", count - 10);
+        }
+        lines.push(line);
+    }
+}
+
+fn label(f: &Value) -> String {
+    let path = s(&f["path"]);
+    match s(&f["project"]) {
+        "" => path.into(),
+        project => format!("{project}: {path}"),
+    }
+}
+
+pub(super) fn classes(files: &[Value], running: i64, lines: &mut Vec<String>) {
     for class in ["pending", "current", "stale", "unknown"] {
         let group = files
             .iter()
@@ -73,22 +107,42 @@ pub(super) fn classes(files: &[Value], lines: &mut Vec<String>) {
             &class[1..],
             group.len()
         ));
+        if class == "pending" {
+            waits(&group, running, lines);
+            continue;
+        }
         for f in group {
-            let label = if s(&f["project"]).is_empty() {
-                String::new()
-            } else {
-                format!("{}: ", s(&f["project"]))
-            };
             let word = f["verdict"].as_str().unwrap_or_else(|| s(&f["reason"]));
             let next = f["next"]
                 .as_str()
                 .map(|n| format!("; {n}"))
                 .unwrap_or_default();
-            lines.push(format!(
-                "  {}: {label}{}{next}",
-                plural(1., word),
-                s(&f["path"])
-            ));
+            lines.push(format!("  {}: {}{next}", plural(1., word), label(f)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use squeal_json::object;
+
+    #[test]
+    fn pending_files_share_a_line_with_why_they_wait() {
+        let file = |i: i64, reason: &str| object! {"project"=>"","path"=>format!("t{i:02}"),"state"=>"pending","reason"=>reason};
+        let mut files: Vec<_> = (0..12).map(|i| file(i, "queued")).collect();
+        files.push(file(12, "running"));
+        let mut lines = vec![];
+        classes(&files, 4, &mut lines);
+        let queued = "t00, t01, t02, t03, t04, t05, t06, t07, t08, t09 and 2 more";
+        let want = [
+            "Pending (13):".into(),
+            "  1 running: t12".into(),
+            format!("  12 queued behind 4 running: {queued}"),
+        ];
+        assert_eq!(lines, want);
+        lines.clear();
+        classes(&files[..1], 0, &mut lines);
+        assert_eq!(lines, ["Pending (1):", "  1 queued: t00"]);
     }
 }
