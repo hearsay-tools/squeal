@@ -17,6 +17,9 @@ export class Side {
     this.uses = 0;
     this.children = new Set();
     this.halted = false;
+    /** Every hook call: its name, the phase set by the caller, its time in ms and its exit code. */
+    this.hooks = [];
+    this.phase = null;
     this.env = {
       HOME: join(work, "home"),
       XDG_RUNTIME_DIR: join(work, "run"),
@@ -107,6 +110,8 @@ export class Side {
       permission_mode: "default",
       ...payload,
     });
+    const { phase } = this;
+    const began = performance.now();
     const reply =
       this.name === "beta"
         ? await this.squeal(["hook", "claude-code", name], { cwd, input, ms: 30_000 })
@@ -120,6 +125,8 @@ export class Side {
             ],
             { cwd, input, ms: 30_000 },
           );
+    const ms = Math.round((performance.now() - began) * 10) / 10;
+    this.hooks.push({ name, phase, ms, code: reply.code });
     try {
       return JSON.parse(reply.out).hookSpecificOutput?.additionalContext ?? "";
     } catch {
@@ -142,6 +149,19 @@ export class Side {
     return this.hook(
       "post-tool-batch",
       { hook_event_name: "PostToolBatch", tool_calls: [call] },
+      cwd,
+    );
+  }
+
+  preTool(tool, path, cwd) {
+    return this.hook(
+      "pre-tool-use",
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: tool,
+        tool_input: { file_path: join(cwd, path) },
+        tool_use_id: `use-${this.uses++}`,
+      },
       cwd,
     );
   }

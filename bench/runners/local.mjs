@@ -1,13 +1,17 @@
-// One leg on the sandbox: `node local.mjs <stable|beta> <install> <runner> <files> <out.json> [docker]`.
+// One leg on the sandbox: `node local.mjs <stable|beta> <install> <runner> <files> <out.json> [docker|measure]`.
 // It writes every step as it ends, so a leg that is cut short keeps its steps.
+// With `measure`, measure.mjs takes the place of the scripted session.
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { measure } from "./measure.mjs";
 import { project, put } from "./project.mjs";
 import { now, Side, sleep } from "./side.mjs";
 
-const [name, install, runner, count, out, docker] = process.argv.slice(2);
+const [name, install, runner, count, out, mode] = process.argv.slice(2);
+const docker = mode === "docker" ? mode : undefined;
+const measuring = mode === "measure";
 const files = Number(count);
 const deps = join(homedir(), "deps");
 const work = join(homedir(), "work", `${docker ? "docker-" : ""}${runner}-${name}`);
@@ -21,20 +25,23 @@ const plan = project(runner, files, Boolean(docker));
 const record = { side: name, runner, docker: Boolean(docker), files, steps: [] };
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, env: side.env, stdio: "pipe" });
 
+/** The hook times are hundreds of numbers, so a measured record is one line. */
+const save = () => writeFileSync(out, `${JSON.stringify(record, null, measuring ? 0 : 1)}\n`);
+
 function step(title, fields) {
   record.steps.push({ step: title, ...fields });
-  writeFileSync(out, `${JSON.stringify(record, null, 1)}\n`);
+  save();
   console.log(name, runner, docker ?? "", title, JSON.stringify(fields).slice(0, 300));
 }
 
 /** Polls the counts until `done` accepts them. */
-async function until(cwd, done, limitMs) {
+async function until(cwd, done, limitMs, pollMs = 400) {
   const began = now();
   let counts = null;
   while (now() - began < limitMs) {
     counts = await side.counts(cwd);
     if (counts && done(counts)) return { ok: true, ms: now() - began, counts };
-    await sleep(400);
+    await sleep(pollMs);
   }
   return { ok: false, ms: null, counts };
 }
@@ -76,7 +83,7 @@ async function breakAndFix(label, cwd, i) {
     });
 }
 
-async function main() {
+function setUp() {
   plan.write(first);
   git(first, "init", "-qb", "main");
   git(first, "remote", "add", "origin", plan.origin);
@@ -92,7 +99,9 @@ async function main() {
       "containers.json",
       JSON.stringify({ allow: { [plan.origin]: { enabled: true, targets: ["api"] } } }),
     );
+}
 
+async function session() {
   const began = now();
   await side.start(first);
   await side.squeal(["start"], { cwd: first });
@@ -162,10 +171,26 @@ async function main() {
 }
 
 try {
-  await main();
+  setUp();
+  if (measuring) {
+    record.hooks = side.hooks;
+    await measure({
+      side,
+      plan,
+      runner,
+      files,
+      first,
+      second,
+      git,
+      step,
+      until,
+      allPass,
+      breakAndFix,
+    });
+  } else await session();
   record.finished = true;
 } catch (error) {
   step("error", { ok: false, text: String(error.stack).slice(0, 800) });
 }
 for (const cwd of [second, first]) await side.squeal(["stop"], { cwd }).catch(() => {});
-writeFileSync(out, `${JSON.stringify(record, null, 1)}\n`);
+save();

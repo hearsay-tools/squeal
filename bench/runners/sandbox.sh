@@ -2,6 +2,8 @@
 # On the sandbox: installs Node, the runners and the Docker image, then runs
 # the given legs one after another. Usage: sandbox.sh <files> <leg>...
 # A leg is a runner, with "docker-" before it to run it in a container.
+# MEASURE=<runs> times catch-up and hooks instead (measure.mjs), that many runs
+# of each side, the side that goes first alternating.
 set -euo pipefail
 cd /home/user
 FILES=$1
@@ -32,19 +34,37 @@ RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install -q pytest==9.2.0
 IMAGE
 fi
 echo READY
-for leg in "$@"; do
-  docker=()
-  [[ $leg == docker-* ]] && docker=(docker)
-  for side in stable beta; do
-    install=/home/user/beta
-    [ "$side" = stable ] && install=/home/user/stable/plugins/claude-code
-    timeout 2400 node in/local.mjs "$side" "$install" "${leg#docker-}" "$FILES" \
-      "results/$leg-$side.json" "${docker[@]}" || echo "leg $leg-$side ended with $?"
-    # A leg that hit its limit leaves its daemon and containers behind.
-    pkill -f '/home/user/work/' || true
-    if [ "${#docker[@]}" -gt 0 ]; then
-      docker ps -aq | xargs -r docker rm -f >/dev/null
-    fi
+# one <leg> <side> <result name> [docker|measure]
+one() {
+  local leg=$1 side=$2 result=$3 install=/home/user/beta
+  shift 3
+  [ "$side" = stable ] && install=/home/user/stable/plugins/claude-code
+  timeout 2400 node in/local.mjs "$side" "$install" "${leg#docker-}" "$FILES" \
+    "results/$result.json" "$@" || echo "leg $result ended with $?"
+  # A leg that hit its limit leaves its daemon and containers behind.
+  pkill -f '/home/user/work/' || true
+  if [ "${1:-}" = docker ]; then
+    docker ps -aq | xargs -r docker rm -f >/dev/null
+  fi
+}
+if [ -n "${MEASURE:-}" ]; then
+  {
+    lscpu | grep -E '^(Model name|CPU family|Model|CPU\(s\)|BogoMIPS):'
+    grep MemTotal /proc/meminfo
+    dd if=/dev/zero of=dsync bs=4k count=200 oflag=dsync 2>&1 | tail -1
+  } >results/machine.txt
+  for run in $(seq 1 "$MEASURE"); do
+    order=(stable beta)
+    [ $((run % 2)) -eq 0 ] && order=(beta stable)
+    for leg in "$@"; do
+      for side in "${order[@]}"; do one "$leg" "$side" "$leg-$side-r$run" measure; done
+    done
   done
-done
+else
+  for leg in "$@"; do
+    docker=()
+    [[ $leg == docker-* ]] && docker=(docker)
+    for side in stable beta; do one "$leg" "$side" "$leg-$side" "${docker[@]}"; done
+  done
+fi
 echo FINISHED
