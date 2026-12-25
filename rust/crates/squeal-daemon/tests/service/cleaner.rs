@@ -11,7 +11,7 @@ const EACH: i64 = 300;
 /// Rows about a worktree that outlive it: their age removes them (032-666 b).
 const KEPT: [&str; 3] = ["results", "runs", "checkpoints"];
 
-fn open(f: &Fixture, kind: StoreKind) -> Connection {
+pub(super) fn open(f: &Fixture, kind: StoreKind) -> Connection {
     Connection::open(f.service.scratch.database(kind).unwrap()).unwrap()
 }
 
@@ -184,7 +184,7 @@ fn kept() -> BTreeMap<String, i64> {
     KEPT.map(|t| (format!("store.sqlite {t}"), EACH)).into()
 }
 
-fn changes(f: &Fixture) -> u64 {
+pub(super) fn changes(f: &Fixture) -> u64 {
     f.service
         .writers
         .iter()

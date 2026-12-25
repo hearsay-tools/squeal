@@ -141,7 +141,7 @@ impl Bed {
             dirty: dirty.iter().map(|f| TestFileRef::new("p", *f)).collect(),
             inventory,
         };
-        match r.below(16) {
+        match r.below(18) {
             // A result, also of a renamed or grown test file.
             0..4 => {
                 let key = r.of(&["A", "B"]);
@@ -253,6 +253,27 @@ impl Bed {
                     };
                     assert!(self.removal.wrote(done));
                 }
+            }
+            // A peer's result of a check that fails here too, and its end by age.
+            15 | 16 => {
+                let (id, key, at) = (1 + r.below(4) as i64, r.of(&["old", "older"]), r.below(9));
+                self.submit("third", move |tx| {
+                    let errors = format!(r#"[{{"loadAverage":{at}}}]"#);
+                    let text = "INSERT OR REPLACE INTO failure_texts VALUES (?,NULL,?)";
+                    tx.execute(text, [key, &errors])?;
+                    let result = "INSERT OR REPLACE INTO results VALUES
+                        (?1,?2,'fail',1,NULL,NULL,NULL,NULL,?2,'third',1,NULL,0,'run',?3,1)";
+                    tx.execute(result, rusqlite::params![id, key, at as i64])?;
+                    Ok(files(&[], None))
+                });
+            }
+            17 => {
+                let key = r.of(&["old", "older"]);
+                self.submit("cleaner", move |tx| {
+                    tx.execute("DELETE FROM results WHERE key=?", [key])?;
+                    tx.execute("DELETE FROM failure_texts WHERE id=?", [key])?;
+                    Ok(Effect::no_result())
+                });
             }
             // Not declared, not committed, or not by this writer.
             11 => {

@@ -26,7 +26,7 @@ use std::{
 
 /// Of one step: at most this many rows, and no new part after this time.
 pub(super) const ROWS: usize = 256;
-const HOLD: Duration = Duration::from_millis(50);
+pub(super) const HOLD: Duration = Duration::from_millis(50);
 const PART: usize = 32;
 
 const TABLES: [(StoreKind, &str); 20] = [

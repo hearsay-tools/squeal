@@ -16,6 +16,7 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
+mod aging;
 pub(crate) mod removal;
 
 const FIRST: Duration = Duration::from_mins(1);
@@ -44,12 +45,20 @@ struct Cleaner<'a> {
     gone: BTreeSet<Worktree>,
     /// The hour this cleaner took last.
     taken: Option<i64>,
+    /// When it last began to look for what is too old.
+    aged: Option<Instant>,
     /// Since when no moment was free.
     since: Instant,
 }
 
-/// The daemon stops.
+/// The daemon stops, or the hour is another's.
 struct Stopped;
+
+impl From<Stopped> for io::Error {
+    fn from(_: Stopped) -> Self {
+        io::ErrorKind::Interrupted.into()
+    }
+}
 
 impl<'a> Cleaner<'a> {
     fn new(service: &'a Service) -> Self {
@@ -57,6 +66,7 @@ impl<'a> Cleaner<'a> {
             service,
             gone: BTreeSet::new(),
             taken: None,
+            aged: None,
             since: Instant::now(),
         }
     }
@@ -65,8 +75,10 @@ impl<'a> Cleaner<'a> {
         let mut pause = first;
         while self.rest(pause).is_ok() {
             pause = every;
-            if let Err(e) = self.round() {
-                eprintln!("removed worktrees: {e}");
+            if let Err(e) = self.round()
+                && e.kind() != io::ErrorKind::Interrupted
+            {
+                eprintln!("cleaner: {e}");
             }
         }
     }
@@ -76,8 +88,13 @@ impl<'a> Cleaner<'a> {
         self.since = Instant::now();
         for worktree in removed {
             if !self.remove(worktree)? {
-                break;
+                return Ok(());
             }
+        }
+        if self.aged.is_none_or(|at| at.elapsed() >= HOUR) && self.claim()? {
+            self.since = Instant::now();
+            self.aged = Some(self.since);
+            self.age()?;
         }
         Ok(())
     }
@@ -107,9 +124,7 @@ impl<'a> Cleaner<'a> {
             if !self.step(&mut removal)? {
                 break;
             }
-            let pause = start.elapsed();
-            let beside = self.since.elapsed() >= HOUR;
-            if self.rest(if beside { BESIDE } else { pause }).is_err() {
+            if self.pause(start).is_err() {
                 break;
             }
         }
@@ -193,6 +208,12 @@ impl<'a> Cleaner<'a> {
             }
             self.rest(TICK)?;
         }
+    }
+
+    /// As long as the step since `start` was.
+    fn pause(&self, start: Instant) -> Result<(), Stopped> {
+        let beside = self.since.elapsed() >= HOUR;
+        self.rest(if beside { BESIDE } else { start.elapsed() })
     }
 
     fn rest(&self, pause: Duration) -> Result<(), Stopped> {

@@ -8,7 +8,7 @@ use squeal_json::{Value, quote, to_string};
 use squeal_keys::{digest::sha256_hex, js::sorted_unique};
 use std::collections::{HashMap, hash_map::Entry};
 
-pub(super) const REFRESH: i64 = 3_600_000;
+pub const REFRESH: i64 = 3_600_000;
 const HEAD: &str = r#"{"v":1,"sources":[],"parts":"#;
 pub(super) fn is_manifest(bytes: &[u8]) -> bool {
     bytes.starts_with(&stored(HEAD, false))
@@ -49,7 +49,7 @@ fn manifest(bytes: &[u8]) -> Option<Manifest> {
         .collect::<Option<_>>()?;
     Some(Manifest { parts, unread })
 }
-pub(super) fn ids(bytes: &[u8]) -> Vec<i64> {
+pub fn ids(bytes: &[u8]) -> Vec<i64> {
     if !is_manifest(bytes) {
         return Vec::new();
     }

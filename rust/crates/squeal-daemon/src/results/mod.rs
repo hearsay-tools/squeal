@@ -4,7 +4,7 @@ mod history;
 mod inventory;
 mod legacy;
 mod metadata;
-mod remote;
+pub(crate) mod remote;
 mod unresolved;
 mod write;
 

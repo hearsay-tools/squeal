@@ -468,3 +468,34 @@ clone, so a Preflight that another worktree reads at that moment ends in
   so the hooks of the others keep what they read. An inherited check names the
   folder of its origin, which goes with the last step. That folder is read for
   each hook and never kept (`test_news/parity/images.rs`).
+
+## What is too old (032-666 b)
+
+- Once an hour, after the removed worktrees and in the same free moments, the
+  cleaner takes what nothing uses and what is older than `store.retentionDays`,
+  the longest of all registered worktrees. `cleaner/aging/rules.rs` has one rule
+  for each table: how a key is found, when it is due, what is deleted. A rule
+  has the terms of the stable's (`src/core/store/prune-rules.ts` and its
+  neighbours). `store.maxSizeMb` and giving pages back are not done.
+- A walk reads 512 keys of a table, asks for each whether it is due, and takes
+  those in writes of 256 rows or 50 ms. A write that took longer with its commit
+  halves the rows of the next, down to 64. The write asks again under the lock. It
+  reads a large table by searches only (`no_rule_reads_a_whole_table...`).
+- Results go by whole set, all rows of one key in one write: a set that is cut
+  reads as a pass of the rest. So one set may exceed the 256 rows. One row that
+  is kept keeps its set. A run goes after its results only. Another worktree
+  takes a pass over from exactly these rows (032-657).
+- We keep more than the stable: the run that a worktree's proof of a result
+  names (`dev.results.*`), as the proof covers the row of the run; the newest
+  row of `runs` and the highest id of each `checks`, as SQLite gives a number at
+  the end out again; a check that is younger than the cutoff; an old coverage
+  record without a result, until it is too old itself.
+- Two sides of a rule can lie in two stores (coverage and its results). The
+  other side is read before the write. A result that comes back at an old key
+  writes a new record.
+- `runs/` keeps the folder of each run in the store. Any other folder there goes
+  when it is older than the cutoff and a day: the log of a run that is gone, and
+  the logs of `squeal code` gates, which have no row.
+- The writes say that they touch no worktree's own results and keys, as the
+  write of a peer does. What a failure says about other results of its test is
+  read for each hook and never kept (`test_news/parity/images.rs`).

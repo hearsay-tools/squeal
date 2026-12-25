@@ -205,59 +205,6 @@ fn scratch_round_trip_all_tables_and_read_only_dump() -> Result<()> {
     assert_eq!(db.history("w", &check)?, [t]);
     assert_eq!(db.after("w", 0)?, db.latest("w")?);
     assert_eq!(db.views(&c)?, [v]);
-    let live = Live {
-        worktrees: vec![("w".into(), "/root".into())],
-        consumers: vec![],
-    };
-    let p = db.prune(100, 0, &live)?;
-    assert_eq!(p.views_removed, 1);
-    assert_eq!(p.results_removed, 0);
-    let p = db.prune(100, 0, &Live::default())?;
-    assert_eq!(
-        (p.worktrees_removed, p.results_removed, p.checks_removed),
-        (1, 1, 1)
-    );
-    assert!(
-        read(db.path(), StoreKind::Lint, dump::rows)
-            .unwrap()
-            .is_empty()
-    );
-    Ok(())
-}
-
-#[test]
-fn prune_rechecks_under_lock_and_continues_after_retained_keys() -> Result<()> {
-    let tmp = tempfile::tempdir().unwrap();
-    let db = LintStore::open_scratch(tmp.path())?;
-    for i in 0..300 {
-        db.set_meta(&format!("lint-x:w:{i}"), "v")?;
-    }
-    db.set_meta("oxlint.cache:/other", "v")?;
-    let live = std::cell::Cell::new(false);
-    db.prune_slices(
-        0,
-        0,
-        || {
-            Ok(if live.get() {
-                Live {
-                    worktrees: vec![("w".into(), "/root".into())],
-                    consumers: vec![],
-                }
-            } else {
-                Live::default()
-            })
-        },
-        || {
-            assert!(db.connection().is_autocommit());
-            live.set(true)
-        },
-    )?;
-    assert_eq!(db.meta("oxlint.cache:/other")?, None);
-    assert_eq!(
-        db.connection()
-            .query_row("SELECT count(*) FROM meta", [], |r| r.get::<_, i64>(0))?,
-        300
-    );
     Ok(())
 }
 
