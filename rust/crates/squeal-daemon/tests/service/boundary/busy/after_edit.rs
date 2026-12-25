@@ -158,3 +158,21 @@ fn a_first_pass_beside_the_fix_is_marked_and_its_failure_is_told_once() {
     assert_eq!(told.matches("  [app] z.test.mjs").count(), 1, "{told}");
     assert_eq!(batch(&b.f, &b.id).0, None);
 }
+
+/// The report of a commit waits for the engine (032-690), the fix does not.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_fix_beside_an_owed_commit_is_told_without_the_engine() {
+    let b = bed();
+    b.store(COMMIT);
+    let marked = || b.count("SELECT count(*) FROM meta WHERE key LIKE 'commit-told:%'") > 0;
+    b.edit("other.mjs", "export default 1;");
+    let (told, asked) = b.after_edit();
+    let told = told.expect("the fix");
+    assert!(told.contains("FAIL -> PASS") && !asked, "{told}");
+    assert_eq!(b.after_edit().0, None);
+    assert!(!marked());
+    let told = b.later("No result for other.mjs");
+    assert!(!told.contains("FAIL -> PASS"), "{told}");
+    wait(|| batch(&b.f, &b.id).0.is_none() && marked());
+}
