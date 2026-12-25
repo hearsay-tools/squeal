@@ -6586,6 +6586,8 @@ Found by @6524.34 with row 665's repair, 2026-12-25. Beside 40,006 known failure
 
 **Cause (@6524.34, 2026-12-25).** A hook with news reads again every file that has a known failure, only for the "still failing" line, and asks the store up to five questions for each, compiled anew each time: about 0.1 ms for each known failure. A hook without news does not pay it (20 to 115 ms). So a prompt is cut from about 12,000 known failures on, a tool hook from 15,000 to 18,000; half of that on a machine half as fast. Decided: (B) compile each question once, for every hook; then (A) above 250 files or 1,500 known failures read only the files with news and count the rest in row 662's sentence, below that no text changes.
 
+**B is built (@6524.34, 2026-12-25, `9c6cab6cbc..b941241d4d` on 662).** One read keeps its compiled questions; no question, order or text changed. Beside 12,000 known failures a tool hook with news takes 680 ms in place of 1,005, a prompt 608 to 636 in place of 876 to 921, a Stop 698 in place of 926, a start 700 in place of 1,110; beside 300 about 15% less (medians of 9 to 12 in turns, one sandbox). A follows as its own commit (about 50 lines) and is taken only for a clear gain.
+
 ## 669. Results are told as stale although nothing changed
 
 Found by @6524.25 for row 660, 2026-12-25, by reading. In the used store the told results of beta.78 and 79 that were looked at say "stale" and "workspace not confirmed" though no file changed; the stable's do not. A hook keeps 1.2 of its 1.8 s for the saved results and asks the engine for the rest, 0.25 to 0.55 s. Without an answer it tells what is saved and words every current result as stale (`context/recorded.rs`, `demote`). The daemon's log has ten lines "no engine answer in 238 to 547 ms". Why the engine does not answer is not known; one candidate is row 659's first fault. An agent that reads "stale" may distrust a true failure.
@@ -6613,3 +6615,7 @@ Found by @6524.25 with row 671, 2026-12-25. When a selection is stale (`run/laun
 ## 674. An edit during a first run waits two minutes
 
 Found by @6524.25 with row 671, 2026-12-25. A second edit, of a file that only the test's run reads, while its first run is open: the run is refused, and the next one is queued as catch-up work, which waits for 120 s without an edit. The stable keeps the "recent" mark. Rows 622 and 626 are near it; look there first.
+
+## 675. A start beside many checks can end without its proof
+
+Found by @6524.34 with row 662, 2026-12-25. `large::every_hook_answers_with_many_checks` fails now and then under load at the same place: a start or a resume whose proof does not end in its time. In 20 pairs on one sandbox row 662 passed 10 and row 665 13; in 10 earlier pairs 9 and 10; it also fails on beta.81. So it is not row 662's, and a small difference is not excluded. Which step runs out is looked for.
