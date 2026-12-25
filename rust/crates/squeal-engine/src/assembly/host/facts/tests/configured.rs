@@ -87,6 +87,11 @@ fn own_node() {
             .is_some_and(|e| e.contains("verify its Node"));
         // A container that is not there may give an error of its own.
         assert_eq!(bad, at.own_node(), "{at:?}: {error:?}");
+        if at.place != Place::Container {
+            // Pytest's place says no as well, and would hide a wrong answer.
+            let own = at.runner.is_some_and(|kind| runner(kind).own_node);
+            assert_eq!(bad, own, "{at:?}: {error:?}");
+        }
 
         let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
         let recorded = e.record_bad_nodes(vec![("p".into(), io::Error::other("bad"))]);
@@ -152,4 +157,26 @@ fn loss_owner() {
         assert_eq!(engine, owner == LossOwner::Engine, "{at:?}");
         bed.end();
     });
+}
+
+/// A place answers for its runners only where it differs from one of them, and
+/// always for a command. Another entry would change nothing now, and hide the
+/// runner's answer later.
+#[test]
+fn a_place_overrides_only_what_differs() {
+    fn check<T: PartialEq>(at: At, answer: Option<T>, own: impl Fn(RunnerFacts) -> T) {
+        let here = everywhere().into_iter().filter(|a| a.place == at.place);
+        let runners: Vec<_> = here.filter_map(|a| a.runner).collect();
+        let right = match answer {
+            _ if runners.is_empty() => answer.is_some(),
+            None => true,
+            Some(answer) => runners.iter().any(|kind| own(runner(*kind)) != answer),
+        };
+        assert!(right, "{at:?}");
+    }
+    for at in everywhere() {
+        let facts = at.place.facts();
+        check(at, facts.slot, |r| r.slot);
+        check(at, facts.startup_reads, |r| r.startup_reads);
+    }
 }

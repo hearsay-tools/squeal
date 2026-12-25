@@ -9,7 +9,21 @@ use squeal_remote::daemon_lane::DaemonRemote;
 use squeal_scheduler::{Ask, Grant};
 use std::{sync::Arc, time::Instant};
 
+/// Lets the runs end. The first field of [`Bed`], so a failed check does it
+/// before the engine goes, which waits for them.
+struct Go(PathBuf);
+impl Go {
+    fn now(&self) {
+        let _ = std::fs::write(&self.0, "");
+    }
+}
+impl Drop for Go {
+    fn drop(&mut self) {
+        self.now();
+    }
+}
 pub struct Bed {
+    go: Go,
     pub e: WorktreeEngine,
     pub at: At,
     machine: Option<Arc<DaemonRemote>>,
@@ -38,6 +52,7 @@ impl Bed {
         let machine = e.remote.handle.take();
         e.remote.prepared.clear();
         let mut bed = Self {
+            go: Go(home.0.join("go")),
             e,
             at,
             machine,
@@ -129,7 +144,7 @@ impl Bed {
         self.until(true, |b| b.e.flights.iter().any(|f| f.part == 0));
     }
     pub fn end(mut self) {
-        self.home.write("go", "");
+        self.go.now();
         self.wake();
         let _ = self.e.shutdown();
     }

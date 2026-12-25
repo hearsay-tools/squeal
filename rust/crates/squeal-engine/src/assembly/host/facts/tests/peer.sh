@@ -24,7 +24,7 @@ while IFS= read -r line; do
   affected) say "$id" '{"direct":[],"transitive":[]}' ;;
   cancel) say "$id" true ;;
   run) (
-    while [ ! -e "$home/go" ]; do sleep 0.02; done
+    while [ -e "$home" ] && [ ! -e "$home/go" ]; do sleep 0.02; done
     say "$id" "$(cat "$home/report")"
   ) & ;;
   policy | forced) ;;
