@@ -6346,3 +6346,9 @@ The split (`c811c8d9ca`) is in beta.81's candidate since `69e12f5fe0`, not in 82
 Found with row 633 (@6524.27, 2026-12-25). With 20,000 recorded checks a start takes about 0.55 s on a quiet machine, the stable's about 0.25 s. The hook reads every recorded check once for the proof of the registration and once for the answer.
 
 Done when: the size of the second read is measured with 20,000 and 46,000 checks; then a start reads them once, with nothing told less, or the reason why not is here.
+
+## 646. A catch-up test overtaken in its first run waits two more quiet minutes
+
+Found by @6524.35, 2026-12-25, with a forced case on row 631's head. A test that only a declared input reaches has its first run after two quiet minutes. When an edit overtakes that run on a remote, the result is refused and the test waits two more quiet minutes. Row 631 covers the first runs that an edit starts: a new or edited test file, and the first listing after a sleeping remote wakes. beta.76's fresh check (`pid-file.testkit.test.ts`) was of that kind: the run began about 73 s after the first edit, with no two quiet minutes before it.
+
+Repair planned: a running test without any result joins the edit's other tests, inside the limit they have today. The limit stays; an edit that has fewer others today can start up to it.
