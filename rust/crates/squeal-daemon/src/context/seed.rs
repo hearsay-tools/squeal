@@ -5,7 +5,11 @@ use crate::{consumers::Opened, test_news::within};
 use sha2::{Digest, Sha256};
 use squeal_json::{Object, to_string};
 use squeal_keys::digest::sha256_text;
-use squeal_text::detail::config::{ConfigView, ignored_config_lines};
+use squeal_text::{
+    detail::config::{ConfigView, ignored_config_lines},
+    js,
+    words::plural,
+};
 use std::time::Instant;
 
 /// Of the saved record. Its failures are bounded below, its header in `bounds`.
@@ -47,6 +51,8 @@ pub struct Registration {
     /// Known failures that the record only counts.
     pub more: header::More,
     config: ConfigView,
+    /// Ignored settings too long to keep, counted only.
+    settings: i64,
     recorded: Option<Recorded>,
 }
 
@@ -157,6 +163,10 @@ pub(super) fn bounded(header: &Value) -> Value {
     for (k, v) in out.iter().filter(|(_, v)| fits(v)) {
         kept.insert(k.clone(), v.clone());
     }
+    let left = out.iter().count() - kept.iter().count();
+    if left > 0 {
+        kept.insert("leftOut", left as i64);
+    }
     Value::Object(kept)
 }
 
@@ -206,13 +216,16 @@ impl Seed {
         let named = named.count();
         failures.truncate(named);
         let (named, rest) = self.capture.failures.split_at(named);
+        let rules = Some(Value::Array(self.rules.clone())).filter(fits);
+        let settings = rules.is_none().then_some(self.rules.len() as i64);
         let data = object! {
             "witness"=>proof.as_ref().and_then(|p| p.witness.clone()),
             "proof"=>proof.map(|p| p.failures), "short"=>short,
             "v"=>3, "runtime"=>crate::VERSION, "at"=>self.at,
             "recorded"=>bounded(&self.capture.header), "origins"=>recorded::origins(named),
             "header"=>bounded(&self.header), "failures"=>failures,
-            "more"=>recorded::more(rest).to_value(), "ignoredConfig"=>Some(Value::Array(self.rules.clone())).filter(fits).unwrap_or_else(|| Value::Array(vec![])),
+            "more"=>recorded::more(rest).to_value(), "ignoredConfig"=>rules.unwrap_or_else(|| Value::Array(vec![])),
+            "ignoredConfigMore"=>settings,
         };
         let raw = to_string(&object! {"generation"=>&pin.generation().0,"data"=>data});
         if raw.len() > MAX_BYTES {
@@ -290,7 +303,17 @@ impl Registration {
         &self.pin.key().identity().worktree_id
     }
     pub fn ignored_config(&self, command: &J) -> Vec<J> {
-        ignored_config_lines(&self.config, command, &crate::VERSION.into())
+        let mut lines = ignored_config_lines(&self.config, command, &crate::VERSION.into());
+        if self.settings > 0 {
+            lines.push(js![
+                "Not shown, too long: ",
+                plural(self.settings as f64, "ignored setting"),
+                " of squeal.config.json. `",
+                command,
+                " status` lists them."
+            ]);
+        }
+        lines
     }
 
     pub fn render(
@@ -403,6 +426,7 @@ fn registration(pin: &Pin, row: &Value) -> Result<Registration> {
         more: more.historical(),
         recorded,
         config: ConfigView::decode(data, "config").map_err(invalid)?,
+        settings: data["ignoredConfigMore"].as_i64().unwrap_or(0),
     })
 }
 /// Same writer transaction as departure, replacement, or accepted debt clear.

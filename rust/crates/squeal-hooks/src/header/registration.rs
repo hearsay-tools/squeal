@@ -71,6 +71,15 @@ impl Registration<'_> {
             lines.push("Recorded tiers: “current” means matched recorded inputs. Revisions show when results were observed.".into());
         }
         lines.extend(parts.tiers);
+        if h.left_out > 0 {
+            lines.push(js![
+                "Not shown, too long: ",
+                plural(h.left_out as f64, "part"),
+                " of this status. `",
+                d.command,
+                " status` shows all of it."
+            ]);
+        }
         if !stop {
             lines.extend(h.optimizer.clone());
             lines.extend(self.code.cloned());

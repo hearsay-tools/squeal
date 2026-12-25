@@ -53,6 +53,8 @@ pub struct Header {
     /// Changed paths after `changed`, counted only.
     pub changed_more: usize,
     pub ignored: Vec<J>,
+    /// Fields that were too long to keep for a message, counted only.
+    pub left_out: usize,
     pub dormant: bool,
     pub lease: Option<J>,
     pub pending: bool,
@@ -111,6 +113,7 @@ impl Header {
             changed: f.opt("changedPaths", texts)?.unwrap_or_default(),
             changed_more: f.opt("changedPathsMore", number)?.unwrap_or_default() as usize,
             ignored: f.opt("ignoredPaths", texts)?.unwrap_or_default(),
+            left_out: f.opt("leftOut", number)?.unwrap_or_default() as usize,
             dormant: v["remoteState"] == "dormant",
             lease: f.opt("remoteLeaseWait", text)?,
             pending: f.opt("runnerPartPending", boolean)?.unwrap_or_default(),

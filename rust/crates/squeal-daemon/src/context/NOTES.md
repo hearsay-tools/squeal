@@ -69,8 +69,10 @@ refused and the next publication writes every row.
     checks, which its opening writes for all of them, never on this row.
   - `changedPaths` and `ignoredPaths`, in both headers: 50 paths, and a count.
   - a group's `pendingOutside`: left out above 50 paths, its line counts them.
-  - any other header field and `ignoredConfig`: left out above 32 KiB. Such a
-    list never fits the 10,000 characters of a start.
+  - any other header field: left out above 32 KiB. Such a list never fits the
+    10,000 characters of a start. `leftOut` counts these fields and one line of
+    the text says so. `ignoredConfig` has the same bound and
+    `ignoredConfigMore`.
   A row that is still over 1 MiB refuses the job, and the daemon's log says so
   with its size. A failed registration write is always in that log.
 - The proof (`witness`) reads every check of the worktree again: 0.4 to 0.5 s

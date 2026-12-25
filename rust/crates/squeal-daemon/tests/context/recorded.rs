@@ -260,9 +260,13 @@ fn long_lists_of_the_header_are_counted_in_the_record_of_a_start() {
             )
         })
         .collect();
+    let settings: Vec<_> = (0..400)
+        .map(|i| format!(r#""setting-{i}-{}":1"#, "s".repeat(100)))
+        .collect();
     let config = format!(
-        r#"{{"nodeTest":[{{"name":"app","include":["**/*.test.mjs"]}}],"checks":[{}]}}"#,
-        groups.join(",")
+        r#"{{"nodeTest":[{{"name":"app","include":["**/*.test.mjs"]}}],"checks":[{}],{}}}"#,
+        groups.join(","),
+        settings.join(",")
     );
     fs::write(tmp.path().join("squeal.config.json"), config).unwrap();
     let w = Writers::open(&s).unwrap();
@@ -294,6 +298,10 @@ fn long_lists_of_the_header_are_counted_in_the_record_of_a_start() {
             format!("(changed {file}0.ts, git-ignored {file}1.ts, {file}2.ts and 9997 more)");
         assert!(text.contains(&changed), "{text}");
         assert!(text.contains("21 stale"), "{text}");
+        let left = "Not shown, too long: 1 part of this status. `sq status` shows all of it.";
+        assert_eq!(text.matches(left).count(), 1, "{text}");
+        let left = "Not shown, too long: 400 ignored settings of squeal.config.json.";
+        assert_eq!(text.matches(left).count(), 1, "{text}");
         Ok(())
     });
     w.close().unwrap();
