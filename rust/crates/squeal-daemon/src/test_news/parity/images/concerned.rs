@@ -103,7 +103,8 @@ impl Bed {
                     results::reclassify_files(tx, root, std::slice::from_ref(&file), &[])?;
                     let sql = "UPDATE test_file_keys SET key=?1,pending=NULL WHERE worktree_id=?2 AND path=?3";
                     if tx.execute(sql, [key, root, path])? != 0 {
-                        results::dormant::adopt(tx, root, &[(file, known.clone())].into())?;
+                        let hits = [(file, known.clone())].into();
+                        results::dormant::adopt(tx, root, &hits, 1, 1)?;
                     }
                     Ok(Effect::Unknown)
                 });
