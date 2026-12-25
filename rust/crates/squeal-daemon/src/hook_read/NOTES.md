@@ -50,6 +50,9 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   while a finished run settles (`Observation::stands`) the last publication
   still answers. Without that question a hook told the old failure of a file
   that this run had fixed (`settling.rs`, `growth.rs`).
+  A hook that has only a file without tests to name does not ask such an
+  engine. That stays owed to the edit, and the next hook asks again (032-716,
+  `short::owe`).
   032-549, 032-691: a tool or prompt hook without an edit takes the
   publication uncompared for its first read, and only the guard's comparison
   after that read proves it. If that one finds a change, or has not ended when

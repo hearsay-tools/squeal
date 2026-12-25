@@ -12,7 +12,7 @@ mod project;
 #[cfg(feature = "daemon-allocator")]
 mod quiet;
 #[cfg(feature = "daemon-allocator")]
-pub(crate) use quiet::{Asked, Quiet};
+pub(crate) use quiet::{Asked, Quiet, UNREAD};
 
 use crate::{
     consumers::Pin,

@@ -130,3 +130,49 @@ fn a_second_worktree_gets_its_own_news_only() {
         t.silent(&f);
     }
 }
+
+/// 032-716: that no test reads an edited file is no result to wait for. The hook
+/// of the edit leaves it to the first one that the engine answers.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_file_that_no_test_reads_is_named_after_the_run_has_settled() {
+    use crate::registration::AFTER_FRESH_SENT;
+    let (f, t) = start(peer_config());
+    let revision = || t.status(&f)["observation"]["revision"].as_i64();
+    let before = revision();
+    fs::write(t.root.join("other.mjs"), "export default 1;").unwrap();
+    wait(|| revision() > before);
+    t.window(&f, "d.test.mjs");
+    t.stands(&f);
+    let asks = |edited| {
+        AFTER_FRESH_SENT.set(Some(Box::new(|| ())));
+        let mut hook = event(
+            Harness::ClaudeCode,
+            "main",
+            None,
+            Event::PostToolBatch { edited },
+        );
+        hook.session = t.session.as_str().into();
+        let Reply::Answer { answer, report, .. } = t.hook(&f, &hook).unwrap() else {
+            panic!("expected an answer")
+        };
+        if let Some(report) = report {
+            t.accept(&f, &hook, report);
+        }
+        let text = match answer {
+            Answer::Context(text) => text.as_str().map(str::to_owned),
+            _ => None,
+        };
+        (AFTER_FRESH_SENT.take().is_none(), text)
+    };
+    for edited in [true, false] {
+        assert_eq!(asks(edited), (false, None));
+    }
+    t.release("testFiles");
+    t.settled(&f, "d.test.mjs", "pass");
+    let (asked, text) = asks(false);
+    assert!(asked && text.unwrap().contains("No result for other.mjs"));
+    for _ in 0..2 {
+        assert_eq!(asks(false), (false, None));
+    }
+}

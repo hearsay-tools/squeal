@@ -41,6 +41,18 @@ fn news_of(ctx: &Live<'_>) -> Result<String> {
     Ok(consumer(ctx)? + "\nnews")
 }
 
+/// The hook of an edit that no test reads had no answer of the engine, and the
+/// record alone does not say it. So a later hook has to (032-716).
+pub(super) fn owe(ctx: &Live<'_>) -> Result<()> {
+    let (engine, consumer) = (ctx.engine()?, consumer(ctx)?);
+    if engine.edit(&consumer).is_none() {
+        // The last revision can have the edit. Then a quiet hook ends it.
+        let before = engine.last().map_err(unavailable)?.revision - 1;
+        engine.set_edit(consumer, Some(before));
+    }
+    Ok(())
+}
+
 /// What this hook may ask the engine about the files of its message.
 pub(super) fn question(ctx: &Live<'_>) -> Result<Option<hook_read::Question>> {
     if ctx.history.is_some() {

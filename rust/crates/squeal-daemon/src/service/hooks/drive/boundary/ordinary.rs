@@ -212,6 +212,9 @@ fn tell(
         Compare::After
     };
     let news = reads(ctx, &step, (event, edited), compare, path)?;
+    if path.doubt == Some(hook_read::UNREAD) && path.engine.is_none_or(|(_, answered)| !answered) {
+        short::owe(ctx)?;
+    }
     settle(ctx, step, lease, news, path)
 }
 
@@ -369,15 +372,17 @@ pub(super) fn read(
     } else if ctx.history.is_none() {
         let mut live = ctx.bind_owner(unavailable)?;
         let began = Instant::now();
+        // A file without tests is no news to wait for (032-716).
+        let waits = path.doubt != Some(hook_read::UNREAD);
         let answers = if compare == Compare::Soon {
-            live.answers(began + short::soon(ctx)?, Duration::ZERO, compare)
+            live.answers(began + short::soon(ctx)?, Duration::ZERO, compare, waits)
         } else {
             // `reads` has taken `AFTER_CUT` off already.
             let rest = match compare {
                 Compare::Once => RECORDED,
                 _ => RECORDED - AFTER_CUT,
             };
-            live.answers(ctx.deadline, rest, compare)
+            live.answers(ctx.deadline, rest, compare, waits)
         };
         let answers = answers.map_err(Miss::news)?;
         path.engine = Some((began.elapsed(), answers));
