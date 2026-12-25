@@ -1,7 +1,7 @@
 import type { Case } from "../../case.js";
 
 /*
- * A test that forgets to await a failing `open` or `mkdtemp` (row 032-590).
+ * A test that forgets to await a failing `open` (row 032-590; `mkdtemp` fails alike).
  * Without Squeal the failure is unhandled and the test fails. The recorders
  * had marked it as handled, so the last release stored a pass, under the key
  * the candidate has. These outputs differ on purpose: each case stands for a
@@ -54,10 +54,10 @@ export const OBSERVED_FORGOTTEN: readonly Case[] = [
 export const NODE_TEST_FORGOTTEN: readonly Case[] = [
   {
     kind: "adapter:node-test",
-    name: "a test that forgets to await a mkdtemp that fails",
-    why: "032-590, stands for a raise of NODE_TEST_ADAPTER_VERSION: the last release stored a pass, the candidate stores the failure node:test reports by itself",
+    name: "a test that forgets to await an open that fails",
+    why: "032-590, stands for a raise of NODE_TEST_ADAPTER_VERSION: the last release stored a pass, the candidate stores the failure node:test reports by itself; not a mkdtemp, whose error names random letters and so differs from itself",
     input: {
-      files: { "package.json": PACKAGE, "test/a.test.mjs": forgotten("node:test", "mkdtemp") },
+      files: { "package.json": PACKAGE, "test/a.test.mjs": forgotten("node:test", "open") },
       runs: [{ files: ["test/a.test.mjs"] }],
     },
   },
