@@ -42,8 +42,12 @@ def begin():
 
 def listed(tag, w):
     with step(f'{tag} Vitest and node:test files are listed') as note:
-        n = listing(w); note.append(str(n)); runners = {x['project']: x['runner'] for x in json.loads(meta('runners:' + ids[w]) or '[]')}
-        check(n.get('web', 0) and n.get('server', 0) and n.get('test:unit', 0) and n.get('root:test:unit', 0), 'a project has no files')
+        # Since beta.76 the edited test is listed and run first, the rest of the list follows.
+        want = ('web', 'server', 'test:unit', 'root:test:unit'); t = now(); n = listing(w)
+        while not all(n.get(x) for x in want) and now() < t + 120:
+            sleep(1); n = listing(w)
+        note.append(f'{n}, waited {now() - t:.0f}s'); runners = {x['project']: x['runner'] for x in json.loads(meta('runners:' + ids[w]) or '[]')}
+        check(all(n.get(x) for x in want), 'a project has no files after two minutes')
         check(runners.get('web') == 'vitest' and runners.get('test:unit') == 'node-test', f'runners {runners}')
 
 def stop(w):

@@ -179,7 +179,12 @@ def no_unsaved(tag, w, since=0, required=True):
     since = max(since, STARTED if opt.store else 0)     # not the runs that came with the store
     with step(f'{tag} every file a run selected has a saved result', required):
         # The tests an edit reaches indirectly run after 120 s without an edit. Their old pass is shown as stale until then.
-        end = now() + 200; bad = unsaved(w, since)
+        # Since beta.76 results that were out of date before the edit come after the edit's own, so the wait is longer.
+        # Files that such a later run selects meanwhile are not asked for: only those that had been selected at the start.
+        first = {f'{p} {f} ' for p, f in selected(w, since)}
+        mine = lambda: [x for x in unsaved(w, since) if any(x.startswith(f) for f in first)]
+        t = now(); end = t + 600; bad = mine()
         while any("'stale'" in x or 'pending None' not in x for x in bad) and now() < end:
-            sleep(15); bad = unsaved(w, since)
+            sleep(15); bad = mine()
+        log(tag, len(first), 'files, waited', round(now() - t), 's')
         check(not bad, f'{len(bad)} without a result: ' + ', '.join(x.split(' key ')[0] for x in bad))
