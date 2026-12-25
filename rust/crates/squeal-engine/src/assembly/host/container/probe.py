@@ -136,6 +136,13 @@ def probe(overlay, config):
     evidence = [str(executable.resolve()), sys.version, sys.implementation.name,
                 sys.implementation.cache_tag, data, entries, env, config,
                 Path(config).read_text() if config else None]
-    portable = json.dumps(evidence, sort_keys=True).replace(os.getcwd() + '/', '<worktree>/')
+    here = os.getcwd() + '/'
+    portable = json.dumps(evidence, sort_keys=True).replace(here, '<worktree>/')
+    # A path of the worktree in pyvenv.cfg (`python -m venv` writes one) or in a
+    # variable is not replaced in stable's key. It tells two worktrees apart, and
+    # with them differences that no key holds. Without one the digest is as before.
+    named = [v for v in (data, *env.values()) if here in v]
+    if named:
+        portable += json.dumps(named)
     digest = hashlib.sha256(portable.encode()).hexdigest()
     return [version, digest, mount.inputs], paths, plugins, mapped, env
