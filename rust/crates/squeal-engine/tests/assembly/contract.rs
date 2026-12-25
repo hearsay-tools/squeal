@@ -134,9 +134,17 @@ console.log(result.env.python);"#,
         let pid = bed.running("b");
         (bed, pid)
     }
+    /// One step and its write. Each run gets one worker of this machine.
     fn pump(&mut self) -> Option<KitRun> {
-        let batch = pump(&mut self.e, self.start.elapsed().as_millis() as u64);
-        batch.map(|_| self.e.take_kit_run().unwrap())
+        let now = self.start.elapsed().as_millis() as u64;
+        let one = |_| Some(squeal_scheduler::Grant::local(1));
+        self.e
+            .step_with(now, 1000 + now as i64, one, |_| {})
+            .unwrap();
+        let (token, write) = self.e.pending()?;
+        let results = matches!(write, Write::Results(_));
+        self.e.ack(token).unwrap();
+        results.then(|| self.e.take_kit_run().unwrap())
     }
     #[track_caller]
     fn until<T>(&mut self, mut done: impl FnMut(&mut Self) -> Option<T>) -> T {
@@ -192,11 +200,12 @@ console.log(result.env.python);"#,
     fn release(&self, name: &str) {
         fs::remove_file(self.t.0.join(format!("hold-{name}"))).unwrap();
     }
-    /// Rule 6: no process of the run, no container and no scratch.
+    /// Rule 6: a shutdown that ends within its deadline leaves nothing.
     #[track_caller]
     fn shutdown(self, pids: &[i64]) {
         let Self { e, t, temp, .. } = self;
         e.shutdown().unwrap();
+        // A killed process of the container can wait for init to reap it.
         until(|| !pids.iter().any(|&p| alive(p)));
         assert!(!t.0.join("live").exists(), "the container is left");
         assert_eq!(names(&t), temp, "scratch is left");

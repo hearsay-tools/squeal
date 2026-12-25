@@ -6,8 +6,9 @@ use super::*;
 use squeal_engine::outcomes::{Check, Known, Provenance, State};
 use squeal_store::repos::TestFileRef;
 
-/// `test_b.py` took 100 s before, so a run of it gives way to a file that
-/// somebody waits for, unless it has a slot.
+/// Both files took 100 s before: too long for one run on one worker, and long
+/// enough that the first gives way when somebody waits for the second, unless
+/// it has a slot.
 fn slow(t: &Scratch) -> Seed {
     let root = t.0.join("repo");
     let known = Known {
@@ -31,7 +32,9 @@ fn slow(t: &Scratch) -> Seed {
         }],
     };
     Seed {
-        known: vec![(TestFileRef::new("py", "test_b.py"), known)],
+        known: ["test_b.py", "test_c.py"]
+            .map(|path| (TestFileRef::new("py", path), known.clone()))
+            .into(),
         ..Seed::default()
     }
 }
@@ -49,13 +52,13 @@ fn not_cut(bed: &mut Bed, pid: i64) {
 
 /// Somebody waits for a file while a long run of another one is under way.
 /// This says that the held run has a slot, not how many files one takes or how
-/// many run at once: the other file may run beside it or after it.
+/// many run at once: the other file can wait, or run beside it.
 fn a_waited_file_cuts_no_run(place: Place) {
-    let project = Bed::project(place, r#"{"timeoutMs":null,"tierSize":1}"#, 1);
+    let project = Bed::project(place, r#"{"timeoutMs":null}"#, 1);
     let t = &project.0;
-    // Listed after the held file, so that one goes first.
     fs::remove_file(t.0.join("repo/test_a.py")).unwrap();
-    t.write("test_c.py", "def test_c(): pass\n");
+    t.write("test_c.py", &python_file(t, "c"));
+    fs::write(t.0.join("hold-c"), "").unwrap();
     let seed = slow(t);
     let mut bed = Bed::start(place, project, seed);
     let pid = bed.running("b");
@@ -63,10 +66,16 @@ fn a_waited_file_cuts_no_run(place: Place) {
         b.goes_on();
         b.e.control().ready.then_some(())
     });
+    // Somebody can wait for it only while it is not a part of the held run.
+    let files = bed.e.status().files;
+    let phase = |path| files.iter().find(|f| f.file.path == path).unwrap().phase;
+    assert!(matches!(phase("test_b.py"), Some(Phase::Running(_))));
+    assert_ne!(phase("test_c.py"), phase("test_b.py"));
     let waited = TestFileRef::new("py", "test_c.py");
     bed.e.request(&[waited], 3_600_000).unwrap();
     not_cut(&mut bed, pid);
     bed.release("b");
+    bed.release("c");
     let run = bed.ended("test_b.py");
     assert_eq!(said(&run, "test_b.py"), passed(place, 2));
     bed.settled();
