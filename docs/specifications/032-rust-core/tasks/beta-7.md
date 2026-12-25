@@ -6992,3 +6992,10 @@ failure was told: guest there within 30 s 72.6, 39.5, 34.5 s before, 42.6, 43.2,
 133.2 before, 78.1, 91.0, 84.0 after; lane lost in 4 of 6 starts before, 0 of 6 after; stable 138 and 192 s (one start each).
 Local runners still wait for the lane's first listing: one start with an edit in a local node:test file, stable and before none in
 120 s, after 40.9 s. No row for that now.
+
+### 716 Tool calls wait longer while waiting tests catch up
+
+2026-12-25. Used store, tool calls while tests run, middle case: beta.109 to 112 0.05 to 0.06 s, 113 0.16, 114 0.17 (6 and 7 calls;
+stable 0.11 and 0.15). All of them lie in the last part of the first fix, where the older tests catch up. Single calls of 0.15 to
+0.16 s were there in 109 to 111 as well; since 113 nearly each is, and in 114 two took 0.48 and 0.53 s. Likely reason: row 734 runs
+that catch-up several files at a time, so a call meets a run that ends or a listing more often. Not proven.
