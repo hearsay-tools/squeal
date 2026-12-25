@@ -16,7 +16,8 @@ use crate::keying::FileKey;
 /// One file's debt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Debt {
-    /// A predecessor's `queued` row, not yet resolved by a complete inventory.
+    /// A predecessor's `queued` row, or a failure of another worktree, not yet
+    /// resolved by a complete inventory.
     Inherited,
     /// Enqueued by its first proven miss, at this key, until it runs.
     Queued(String),
@@ -53,10 +54,13 @@ pub struct Handover {
 }
 
 impl WorktreeEngine {
-    /// Before the first step: this worktree's rows left `queued`.
+    /// Before the first step: this worktree's rows left `queued`. At a first
+    /// listing: failures of other worktrees, which a run here confirms or not
+    /// (001-170), also where a start looks up only (032-651).
     pub fn owe(&mut self, files: impl IntoIterator<Item = TestFileRef>) {
-        self.owed
-            .extend(files.into_iter().map(|f| (f, Debt::Inherited)));
+        for f in files {
+            self.owed.entry(f).or_insert(Debt::Inherited);
+        }
     }
 
     /// The planner's cache decision (`publish`), shared with debt.

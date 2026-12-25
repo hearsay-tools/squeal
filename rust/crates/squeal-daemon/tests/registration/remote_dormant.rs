@@ -124,6 +124,40 @@ fn linked_hit_credits_its_producer_without_another_run() {
     assert_eq!(count(&repo), 1);
     assert!(!h.retire(end()).unwrap().failed);
 }
+/// 032-651. Another worktree's failure is run here before it counts (001-170),
+/// so it wakes the remote, also where a start only looks up.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn linked_failure_wakes_the_remote_and_is_not_taken_over() {
+    let repo = Repo::live(&OK.replace("{}", "{throw Error('red')}"), true);
+    let peer = repo.linked();
+    let owners = owners(&repo);
+    let h = owners.start(settings(&repo.root)).unwrap();
+    wait(|| count(&repo) > 0);
+    assert!(!h.retire(end()).unwrap().failed);
+    let config = peer.join("squeal.config.json");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(
+        config,
+        text.replace("lookup-then-run-missing", "lookup-only"),
+    )
+    .unwrap();
+    let mut s = listing(&repo, true, false);
+    let home = s.home.clone();
+    s.root = peer;
+    let h = owners.start(s).unwrap();
+    wait(|| home.join("entered").exists());
+    let taken: i64 = repo.read(|tx| {
+        tx.query_row(
+            "SELECT count(*) FROM known_states WHERE origin_kind='inherited'",
+            [],
+            |r| r.get(0),
+        )
+    });
+    assert_eq!(taken, 0);
+    fs::write(home.join("release"), "").unwrap();
+    assert!(!h.retire(end()).unwrap().failed);
+}
 #[test]
 #[ignore = "requires paired Node executables"]
 fn verified_machine_keys_lookup_only_without_a_stored_walk() {
