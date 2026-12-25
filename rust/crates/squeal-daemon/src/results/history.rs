@@ -31,6 +31,7 @@ pub(super) struct Evidence<'a> {
     meta: Statement<'a>,
     states: Statement<'a>,
     run: Statement<'a>,
+    import: Option<Statement<'a>>,
     runs: HashMap<String, [u8; 32]>,
     budget: SqlBudget,
 }
@@ -44,6 +45,7 @@ impl<'a> Evidence<'a> {
                 "SELECT id,worktree_id,revision,test_files,checkpoint_id,log_dir,started_at,
                     ended_at,end_state FROM runs WHERE id=?",
             )?,
+            import: imported::record(tx)?,
             runs: HashMap::new(),
             budget: SqlBudget::history(usize::MAX),
         })
@@ -75,10 +77,13 @@ impl<'a> Evidence<'a> {
         Ok(Some(squeal_keys::digest::hex(&hash.finalize())))
     }
 
-    /// None if the run is not on record.
+    /// None if the run, or the import that stands for one, is not on record.
     pub fn run_sum(&mut self, id: &str) -> Result<Option<[u8; 32]>> {
         if !self.runs.contains_key(id) {
-            let mut rows = self.run.query([id])?;
+            let mut rows = match (imported::id(id), &mut self.import) {
+                (Some(id), Some(import)) => import.query([id])?,
+                _ => self.run.query([id])?,
+            };
             let Some(row) = rows.next()? else {
                 return Ok(None);
             };

@@ -11,15 +11,18 @@
 //! each set beside the file's name in its own row (`recorded`), and a set counts
 //! only if it still has that digest at that key. That row stays while a result
 //! names the run. TypeScript and older betas read only the name there and
-//! record nothing: a set that one of them has written, a CI import or a copy to
-//! another key does not count.
+//! record nothing: a set that one of them has written or a copy to another key
+//! does not count.
+//!
+//! An import has no run, so its set has no digest (032-719). It counts by the
+//! record of the import. An export leaves out each file with a failure, so a row
+//! that is gone can hide none.
 use super::*;
 use rusqlite::{Error, OptionalExtension, Row, Statement};
 use sha2::{Digest, Sha256};
 use squeal_engine::outcomes::Known;
 use squeal_json::parse;
 use squeal_keys::failure::SourceLocation;
-use std::collections::HashSet;
 
 /// The file's item in the `test_files` of the run that stores these sets.
 pub(super) fn recorded<'a>(
@@ -65,6 +68,7 @@ struct Run {
 pub(super) struct Stored<'a> {
     rows: Statement<'a>,
     run: Statement<'a>,
+    imports: Option<imported::Imports<'a>>,
     /// Decoded once in this transaction, however many of its files are asked for.
     runs: HashMap<String, Option<Run>>,
 }
@@ -84,6 +88,7 @@ impl<'a> Stored<'a> {
             run: tx.prepare(
                 "SELECT worktree_id,revision,ended_at,end_state,test_files FROM runs WHERE id=?",
             )?,
+            imports: imported::Imports::new(tx)?,
             runs: HashMap::new(),
         })
     }
@@ -115,9 +120,13 @@ impl<'a> Stored<'a> {
         let Some(k) = self.read(wt, f, key)? else {
             return Ok(None);
         };
-        let failed = k.states.iter().any(|s| s.outcome == Outcome::Fail);
-        let completed = self.run(&k.run.run_id)?.is_some_and(|r| r.completed);
-        Ok((!failed && completed).then_some(k))
+        if k.states.iter().any(|s| s.outcome == Outcome::Fail) {
+            return Ok(None);
+        }
+        // `imports` gets its row when the import has ended.
+        let completed =
+            imported::id(wt).is_some() || self.run(&k.run.run_id)?.is_some_and(|r| r.completed);
+        Ok(completed.then_some(k))
     }
 
     fn set(&mut self, wt: &str, f: &TestFileRef, key: &str) -> Result<Option<Known>> {
@@ -149,6 +158,14 @@ impl<'a> Stored<'a> {
         let Some(k) = known.filter(|k| k.states.len() > 1) else {
             return Ok(None);
         };
+        if let Some(import) = imported::id(wt) {
+            let of_file = k.states.iter().any(|s| s.check == Check::File);
+            let given = match &mut self.imports {
+                Some(imports) if of_file && k.run.run_id == wt => imports.gave(import, f, key)?,
+                _ => false,
+            };
+            return Ok(given.then_some(k));
+        }
         let whole = self.run(&k.run.run_id)?.is_some_and(|r| {
             r.worktree == wt
                 && r.revision == k.run.revision
@@ -157,15 +174,6 @@ impl<'a> Stored<'a> {
         });
         Ok(whole.then_some(k))
     }
-}
-
-/// Those of this JSON list of runs that are not on record.
-pub(crate) fn lost(tx: &Transaction<'_>, runs: &str) -> Result<HashSet<String>> {
-    tx.prepare(
-        "SELECT value FROM json_each(?) WHERE NOT EXISTS (SELECT 1 FROM runs WHERE id=value)",
-    )?
-    .query_map([runs], |r| r.get(0))?
-    .collect()
 }
 
 fn decode(r: &Row<'_>) -> Result<Run> {

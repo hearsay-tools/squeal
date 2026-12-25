@@ -185,6 +185,8 @@ pub struct WorktreeEngine {
     seeded: Vec<(String, PathId)>,
     /// Unfinished work owed across a restart (032-394, `owed.rs`).
     owed: HashMap<TestFileRef, owed::Debt>,
+    /// To look up in the store with the next keys, moved or not (`learn.rs`).
+    look: HashSet<TestFileRef>,
     scheduler: Scheduler,
     planner_wake: Option<u64>,
     /// The last plan was refused a grant, and the last step made a plan.
@@ -319,6 +321,7 @@ impl WorktreeEngine {
             outcomes,
             seeded,
             owed: HashMap::new(),
+            look: HashSet::new(),
             scheduler,
             planner_wake: None,
             asking: false,

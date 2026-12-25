@@ -45,6 +45,8 @@ pub struct Journal {
     reader: writer::reader::Reader,
     /// The runs of the engine's results as a JSON list, until a result moves.
     runs: Option<String>,
+    /// The imports that the engine's results take into account.
+    imports: Option<results::Mark>,
     pending: Option<Pending>,
     code: Option<coverage::Saving>,
     pub(crate) mapper: Mapper,
@@ -162,6 +164,7 @@ impl Journal {
             checked: None,
             reader: Default::default(),
             runs: None,
+            imports: None,
             pending: None,
             code: None,
             bundle,
@@ -358,14 +361,16 @@ impl Journal {
             let runs = self.engine.result_runs().into_iter();
             squeal_json::to_string(&Value::Array(runs.map(Value::from).collect()))
         });
-        let (schema, lost, shared) = main_snapshot(&self.scratch, |tx| {
+        let (schema, lost, imports, shared) = main_snapshot(&self.scratch, |tx| {
             let schema = writer::reader::schema(tx)?;
             let lost = results::lost(tx, &runs)?;
-            if inventory::stamp(tx)? == self.stamp {
-                Ok((schema, lost, None))
+            let imports = results::mark(tx)?;
+            let imported = self.imports.is_some_and(|seen| seen != imports);
+            if inventory::stamp(tx)? == self.stamp && !imported {
+                Ok((schema, lost, imports, None))
             } else {
                 let restore = shared::withdrawn_since(tx, self.engine.worktree(), self.stamp)?;
-                Ok((schema, lost, Some((inventory::load(tx)?, restore))))
+                Ok((schema, lost, imports, Some((inventory::load(tx)?, restore))))
             }
         })?;
         self.reader.validated(&self.scratch, schema);
@@ -376,6 +381,7 @@ impl Journal {
         } else {
             self.engine.lost_runs(&lost)?
         };
+        let imported = (self.imports.replace(imports)).is_some_and(|seen| seen != imports);
         let Some((shared, restore)) = shared else {
             return Ok(lost);
         };
@@ -391,7 +397,8 @@ impl Journal {
             self.engine.restore_keys(files, changed)?;
         }
         self.stamp = shared.stamp;
-        Ok(lost || changed || restore.is_some())
+        let look = imported && self.engine.look_again(changed)?;
+        Ok(lost || changed || restore.is_some() || look)
     }
 
     /// No write is under way, and the shared inputs are read for as long as

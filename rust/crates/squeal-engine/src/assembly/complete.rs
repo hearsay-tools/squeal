@@ -68,6 +68,7 @@ impl WorktreeEngine {
             let own = self.outcomes.known(&self.ledger, f);
             if own.is_some_and(|k| self.tentative_inventory() || k.key.as_ref() == Some(&key.key))
                 || !first
+                    && !self.look.contains(f)
                     && before
                         .and_then(|i| i.get(&self.ledger, f))
                         .is_some_and(|b| b.key == key.key)
@@ -145,6 +146,7 @@ impl WorktreeEngine {
             if !self.tentative_inventory() {
                 let (inherited, held) = self.peer_results(&index)?;
                 self.remote.lookup.inherited = inherited;
+                self.look.clear();
                 self.owe(held);
             }
             let mut next =
