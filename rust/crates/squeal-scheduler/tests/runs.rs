@@ -442,3 +442,38 @@ fn an_edited_file_whose_run_an_edit_overtook_does_not_wait_for_quiet() {
         }
     }
 }
+
+/// 032-737. The reason of a file without a result is written before `finish`.
+#[test]
+fn leaves_unknown_says_beforehand_what_finish_does() {
+    let ends = [
+        End::Completed,
+        End::Cancelled,
+        End::Returned,
+        End::TimedOut,
+        End::Lost,
+        End::NotStarted,
+    ];
+    let reports = [None, Some(Report::Accepted), Some(Report::Unknown)];
+    let mut unknown = 0;
+    for files in [1, 2] {
+        for late in [false, true] {
+            for end in ends {
+                for report in reports {
+                    let mut s = Scheduler::new(Policy::new(2, 10, Some(100)));
+                    (0..files).for_each(|i| s.enqueue(0, work(i), Origin::Edit));
+                    let t = start(&mut s, 0);
+                    if late {
+                        assert_eq!(step(&mut s, 100), Step::Cancel(t.id, Cancel::Timeout));
+                    }
+                    let said = s.leaves_unknown(t.id, end, report);
+                    s.finish(t.id, end, report.map(|r| (work(0).id, r)));
+                    let is = phase(&s, 0) == Phase::Unknown;
+                    assert_eq!(said, is, "{files} {late} {end:?} {report:?}");
+                    unknown += usize::from(is);
+                }
+            }
+        }
+    }
+    assert!(unknown > 0);
+}

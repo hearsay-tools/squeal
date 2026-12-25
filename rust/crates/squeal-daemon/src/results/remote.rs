@@ -64,16 +64,16 @@ pub(super) fn record(tx: &Transaction<'_>, b: &Captured) -> Result<()> {
             || TestFileRef::from_json(&v["testFile"]).is_none_or(|f| !changed.contains(&f))
     });
     let removed = rows.len() != before;
-    if let Some(reason) = &b.not_run {
-        for c in &b.changes {
-            if let Some(s) = c
-                .states
-                .iter()
-                .find(|s| s.check == Check::File && s.outcome == Outcome::Unknown)
-                && let Some(summary) = &s.summary
-            {
-                rows.push(object!{"worktreeId"=>&b.run.worktree,"testFile"=>c.file.json(),"runId"=>&b.run.run_id,"revision"=>b.revision,"reason"=>summary,"at"=>b.at,"notRun"=>reason.clone()});
-            }
+    // `why` finds the log of the run that made a file unknown by this row.
+    let not_run = b.not_run.clone().unwrap_or(Value::Null);
+    for c in &b.changes {
+        if let Some(s) = c
+            .states
+            .iter()
+            .find(|s| s.check == Check::File && s.outcome == Outcome::Unknown)
+            && let Some(summary) = &s.summary
+        {
+            rows.push(object!{"worktreeId"=>&b.run.worktree,"testFile"=>c.file.json(),"runId"=>&b.run.run_id,"revision"=>b.revision,"reason"=>summary,"at"=>b.at,"notRun"=>not_run.clone()});
         }
     }
     if removed || rows.len() != before {

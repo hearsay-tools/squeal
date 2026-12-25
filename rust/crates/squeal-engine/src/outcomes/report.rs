@@ -195,6 +195,22 @@ impl<'a> Report<'a> {
         Some(())
     }
 
+    /// The words of stable. A lost machine has its own, which are read back.
+    pub fn word(&mut self, words: &Words) {
+        if let Some(ms) = words.limit.filter(|_| self.end == End::TimedOut) {
+            let text = format!("timed out after {} s", ms as f64 / 1000.);
+            self.failure = Some(text.into());
+        } else if !words.runner.is_empty()
+            && !self.outage
+            && self.end != End::NotStarted
+            && let Some(failure) = &self.failure
+        {
+            let mut text = JsString::from(format!("{}: ", words.runner));
+            text.push_js(failure);
+            self.failure = Some(text);
+        }
+    }
+
     pub fn has_results(&self) -> bool {
         self.files.values().any(|e| e.completed)
     }

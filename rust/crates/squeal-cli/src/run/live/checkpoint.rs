@@ -1,6 +1,33 @@
 use super::*;
-use squeal_store::{ReadOptions, StoreKind, read_with};
+use squeal_keys::failure::{SUMMARY_MAX_CHARS, cap};
+use squeal_store::{ReadOptions, Snapshot, StoreError, StoreKind, read_with};
 use std::collections::HashSet;
+
+/// The reason a run left at the key that the file has now.
+fn recorded(
+    s: &Snapshot<'_>,
+    worktree: &str,
+    file: &TestFileRef,
+) -> Result<Option<String>, StoreError> {
+    let raw = s.meta(&format!("unknown-files:{worktree}"))?;
+    let rows = raw.and_then(|raw| squeal_json::parse(&raw).ok());
+    let rows = rows.as_ref().and_then(Value::as_array);
+    let named = |v: &&Value| TestFileRef::from_json(&v["testFile"]).as_ref() == Some(file);
+    let Some(row) = rows.into_iter().flatten().rev().find(named) else {
+        return Ok(None);
+    };
+    let key: Option<String> = s
+        .connection()
+        .query_row(
+            "SELECT key FROM test_file_keys WHERE worktree_id=? AND project=? AND path=?",
+            (worktree, &file.project, &file.path),
+            |row| row.get(0),
+        )
+        .map_err(|e| s.error(e))?;
+    let stands = key.is_some_and(|key| row["key"] == key.as_str());
+    let reason = row["reason"].as_js_str().filter(|_| stands);
+    Ok(reason.map(|why| cap(why, SUMMARY_MAX_CHARS).to_string_lossy().into_owned()))
+}
 
 impl Live {
     pub(in crate::run) fn begin(
@@ -63,6 +90,9 @@ impl Live {
         let db = self.layout.database(StoreKind::Main).ok()?;
         let worktree = worktree_id_for(&self.root).ok()?;
         squeal_store::read(&db, StoreKind::Main, |s| {
+            if let Some(why) = recorded(s, &worktree, file)? {
+                return Ok(why);
+            }
             s.connection()
                 .query_row(
                     "SELECT s.summary FROM known_states s JOIN checks c ON c.id=s.check_id
@@ -80,13 +110,16 @@ impl Live {
     /// Completion is a committed writer fact, not a local count of current files.
     /// Its row keeps the request's revision until it completes, then names the
     /// one it was confirmed at. A final live refresh still has to corroborate the selected file keys.
+    ///
+    /// `Some` is why it ended without a verdict. The caller's read then says
+    /// which files have no result: some can still run (032-737).
     pub(in crate::run) fn wait_checkpoint(
         &self,
         id: &str,
         revision: i64,
         fast: bool,
         rests: bool,
-    ) -> io::Result<()> {
+    ) -> io::Result<Option<String>> {
         let db = self.layout.database(StoreKind::Main)?;
         let worktree = worktree_id_for(&self.root)?;
         loop {
@@ -111,11 +144,13 @@ impl Live {
                 return Err(io::Error::other("checkpoint provenance changed"));
             }
             match row.end.as_deref() {
-                Some("completed") if row.completed_at.is_some() => return Ok(()),
+                Some("completed") if row.completed_at.is_some() => return Ok(None),
                 // 003-52: the runners that listed are done. The verdict names the other.
-                Some(_) if obs["observation"]["failedRunners"].as_i64().is_some() => return Ok(()),
+                Some(_) if obs["observation"]["failedRunners"].as_i64().is_some() => {
+                    return Ok(None);
+                }
                 // 032-585: a file that rests got no run, and all others are done.
-                Some(_) if rests || self.resting()? => return Ok(()),
+                Some(_) if rests || self.resting()? => return Ok(None),
                 Some(end) => {
                     let mut why = format!("checkpoint ended {end}");
                     if let Ok(now) = self.revision()
@@ -125,7 +160,7 @@ impl Live {
                             "; revision {now} was recorded after the request's revision {revision}"
                         );
                     }
-                    return Err(io::Error::other(why));
+                    return Ok(Some(why));
                 }
                 None => self.pause().map_err(|_| {
                     io::Error::new(

@@ -24,6 +24,11 @@ after `squeal start` had no verdict because of that.
 - **What still ends it without a verdict.** A file that was asked for at its present key
   and has neither a result nor a run open. A file that rests, below. A moved
   key in the time between two daemons, see Handoff.
+- **Why a file has none** (032-737). After a checkpoint that ended
+  `abandoned` the CLI reads the files itself, waits for those that still run,
+  and names each one without a result. If all have one by then, it is still no
+  verdict: another request gave them. The reason
+  is that of `unknown-files:<worktree>`, else of the file's stored state.
 - **No run without end.** The second ask is `request_again`: the refused runs
   of a file still count, so a test that moves its own key with every run rests
   after three, also under `--force`. The CLI asks with `Explicit::Again`.

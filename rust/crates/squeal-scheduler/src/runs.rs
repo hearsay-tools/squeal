@@ -31,6 +31,34 @@ pub enum Report {
     Unknown,
 }
 
+/// What becomes of a file that a run did not report.
+#[derive(Clone, Copy, PartialEq)]
+enum Silent {
+    /// Queued again in smaller runs.
+    Split,
+    Queued,
+    Unknown,
+}
+
+impl Flight {
+    fn silent(&self, end: End) -> Silent {
+        let tier = &self.tier;
+        if end == End::TimedOut || self.cancelled == Some(Cancel::Timeout) {
+            if tier.files.len() > 1 && tier.kind != Kind::Slow {
+                Silent::Split
+            } else {
+                Silent::Unknown
+            }
+        } else if matches!(end, End::Cancelled | End::Returned)
+            || (end == End::Completed && self.cancelled.is_some())
+        {
+            Silent::Queued
+        } else {
+            Silent::Unknown
+        }
+    }
+}
+
 impl Scheduler {
     /// Frozen key/revision and routing facts, even after re-key or deletion.
     pub fn selected(&self, run: RunId, id: FileId) -> Option<&Work> {
@@ -136,6 +164,18 @@ impl Scheduler {
         None
     }
 
+    /// Whether `finish` will leave a file of this run without a result and not
+    /// queue it again. A refused one is not said here: it can rest.
+    pub fn leaves_unknown(&self, run: RunId, end: End, report: Option<Report>) -> bool {
+        let Some(f) = self.flights.get(&run).filter(|_| end != End::NotStarted) else {
+            return false;
+        };
+        match report {
+            Some(report) => report == Report::Unknown,
+            None => f.silent(end) == Silent::Unknown,
+        }
+    }
+
     /// Close a run once. Missing or contradictory evidence never marks a file settled.
     /// The caller checks key and input stability before passing `Accepted` (032-53).
     pub fn finish(
@@ -170,8 +210,7 @@ impl Scheduler {
             .iter()
             .filter(|id| !results.contains_key(id))
             .count();
-        let timeout = end == End::TimedOut || f.cancelled == Some(Cancel::Timeout);
-        let split = timeout && f.tier.files.len() > 1 && f.tier.kind != Kind::Slow;
+        let silent = f.silent(end);
         for id in f.tier.files {
             let asked = (self.files.get(&id)).is_some_and(|e| self.asked_only(&e.work));
             let Some(entry) = self.files.get_mut(&id) else {
@@ -188,16 +227,11 @@ impl Scheduler {
                 _ if end == End::NotStarted => Phase::Queued,
                 Some(Report::Accepted) => Phase::Settled,
                 Some(Report::Unstable) => entry.phase,
-                None if split => {
+                None if silent == Silent::Split => {
                     entry.cap = (incomplete / 2).max(1);
                     Phase::Queued
                 }
-                None if !timeout
-                    && (matches!(end, End::Cancelled | End::Returned)
-                        || (end == End::Completed && f.cancelled.is_some())) =>
-                {
-                    Phase::Queued
-                }
+                None if silent == Silent::Queued => Phase::Queued,
                 _ => Phase::Unknown,
             };
             if entry.phase != Phase::Queued {

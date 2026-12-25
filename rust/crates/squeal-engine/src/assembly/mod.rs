@@ -31,7 +31,7 @@ mod scan;
 mod standing;
 mod status;
 mod writer;
-pub use run::PendingRun;
+pub use run::{PendingRun, Unresolved};
 pub use standing::Standing;
 pub use status::{Control, FileDetailView, FileStatus, FileView, Status, StatusView};
 

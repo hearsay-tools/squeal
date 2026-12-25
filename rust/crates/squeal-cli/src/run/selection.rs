@@ -183,17 +183,22 @@ impl Selection {
             return none;
         }
         let mut confirm = false;
+        // Why the checkpoint ended without a verdict.
+        let mut ended = None;
         if let Some(receipt) = &self.checkpoint {
             let fast = plan.args.mode == Mode::Fast;
             let rests = self.files.iter().any(|f| f.rests);
-            if let Err(e) = live.wait_checkpoint(&receipt.id, self.revision, fast, rests) {
-                let late = e.kind() == io::ErrorKind::TimedOut && !serving::is_busy(&e);
-                let why = if late {
-                    "the deadline passed before every test file had a result at its present inputs; the checkpoint goes on in the daemon".into()
-                } else {
-                    e.to_string()
-                };
-                return (why, 3);
+            match live.wait_checkpoint(&receipt.id, self.revision, fast, rests) {
+                Ok(why) => ended = why,
+                Err(e) => {
+                    let late = e.kind() == io::ErrorKind::TimedOut && !serving::is_busy(&e);
+                    let why = if late {
+                        "the deadline passed before every test file had a result at its present inputs; the checkpoint goes on in the daemon".into()
+                    } else {
+                        e.to_string()
+                    };
+                    return (why, 3);
+                }
             }
             confirm = true;
         }
@@ -264,6 +269,12 @@ impl Selection {
             }
             if read && self.files.iter().all(|f| f.result != "not-finished") {
                 if confirm {
+                    // Whoever gave the files their results, it did not.
+                    if let Some(why) = &ended
+                        && self.files.iter().all(|f| f.result != "unknown")
+                    {
+                        return (why.clone(), 3);
+                    }
                     self.failed = failed_runner::why(&plan.root, &reply["observation"]);
                     return self.verdict(plan, live);
                 }
@@ -274,6 +285,9 @@ impl Selection {
             if live.pause().is_err() {
                 break;
             }
+        }
+        if let Some(why) = ended {
+            return (why, 3);
         }
         let pending = self
             .files

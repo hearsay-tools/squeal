@@ -108,4 +108,21 @@ fn a_file_past_its_time_limit_is_named_with_the_limit() {
     }
     let why = "1 test file timed out after 3 s; Squeal does not run it again";
     assert!(r.cli(&["status"], 0).contains(why));
+    // What a session hears is the state's own reason.
+    r.put("b.test.mjs", &node_test(""));
+    r.cli(&["run", "--all", "--wait", "20000"], 0);
+    r.put(
+        "b.test.mjs",
+        &node_test("/**/await new Promise(r=>setTimeout(r,600000))"),
+    );
+    r.cli(&["run", "--all", "--wait", "30000"], 3);
+    let why: String = r
+        .db()
+        .query_row(
+            "SELECT DISTINCT summary FROM known_states WHERE outcome='unknown'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(why, "timed out after 3 s");
 }
