@@ -23,13 +23,6 @@ fn verify(path: &Path, expected: &Metadata) -> io::Result<()> {
     Ok(())
 }
 
-fn missing(e: &io::Error) -> bool {
-    matches!(
-        e.kind(),
-        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-    )
-}
-
 pub(super) fn check(scratch: &Scratch, lock: &File) -> io::Result<()> {
     verify(&scratch.lifetime_lock()?, &lock.metadata()?)?;
     // Same open file description as the lifetime guard. Never unlock it.
@@ -90,13 +83,16 @@ impl<'a> Owner<'a> {
         ))
     }
 
-    /// Whether a client can still find this socket (032-713). Any other error,
-    /// as a mode or a mount gives, proves nothing: it can.
-    pub fn named(&self) -> bool {
-        match fs::symlink_metadata(&self.path) {
-            Ok(now) => (now.dev(), now.ino()) == (self.socket.dev(), self.socket.ino()),
-            Err(e) => !missing(&e),
-        }
+    /// Is nothing at the socket's path (032-713)? Then no client reaches it
+    /// again. Any other error, as a mode or a mount gives, proves nothing.
+    /// Another socket there can be a relay to this one.
+    pub fn deleted(&self) -> bool {
+        fs::symlink_metadata(&self.path).is_err_and(|e| {
+            matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            )
+        })
     }
 
     /// Unlink when the clone is gone, else `None`. Also done when the socket is. A new clone at the path has
@@ -105,7 +101,7 @@ impl<'a> Owner<'a> {
     pub fn leave(&self) -> Option<io::Result<()>> {
         // Deleted before us: nothing to unlink. Another one in its place stays
         // an error of the checks below.
-        if fs::symlink_metadata(&self.path).is_err_and(|e| missing(&e)) {
+        if self.deleted() {
             return Some(Ok(()));
         }
         if self.scratch.place() == Place::Here {

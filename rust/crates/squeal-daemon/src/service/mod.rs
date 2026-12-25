@@ -521,7 +521,7 @@ fn serve_layout(
             break;
         }
         if Instant::now() >= expiry {
-            let gone = scratch.place() != Place::Here || !server.reachable();
+            let gone = scratch.place() != Place::Here || server.deleted();
             if stays_away(&mut away, gone) {
                 service.registry.lock().unwrap().stop();
                 break;
