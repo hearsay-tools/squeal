@@ -25,8 +25,7 @@ fn repo(config: &str) -> Repo {
     r
 }
 
-fn vitest_repo() -> Repo {
-    let r = repo("");
+pub(super) fn vitest_modules(r: &Repo) {
     let vitest_of_ours = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../node_modules/vitest");
     let modules = r.root.join("node_modules");
     let _ = std::fs::create_dir(&modules);
@@ -41,6 +40,11 @@ fn vitest_repo() -> Repo {
         "vitest.config.mjs",
         "export default {test:{cache:false,include:['*.test.mjs']}};",
     );
+}
+
+fn vitest_repo() -> Repo {
+    let r = repo("");
+    vitest_modules(&r);
     r.put("a.test.mjs", &vitest(""));
     r.put("b.test.mjs", &vitest(KILLS));
     r.put("c.test.mjs", &vitest(""));
