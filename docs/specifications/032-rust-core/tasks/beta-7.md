@@ -6489,9 +6489,13 @@ Expected in Cezar, an estimate: saving 1 to 1.5 s in place of 3.4 to 4.0 after e
 
 **Fault 1, built (@6524.25, 2026-12-25, `d84defe621..643ada045f`):** a learned name at which a folder stands is no doubt if the last look knew the folder and a folder, not a link, is still there. Generated store, 90 worktrees, 552,000 states, 2,331 test files, one such name for each; from the end of a run until its result can be read, two pairs of four edits: base 0.42 to 0.95 s, repaired 0.08 to 0.27. So it saves 0.2 to 0.8 s for each run there and does not explain the whole 3 to 4 s of the used store. Engine suite 426 passed, two failed for lack of pytest on that computer.
 
+**Fault 2, built (@6524.25, 2026-12-25, `643ada045f..6ce3a37bb3`):** an edit made before the first listing is cut as a later edit is; the rest is catch-up (Vitest after two minutes without an edit, node:test beside the edit). Engine suite 429 passed, 3 failed: two for lack of pytest, one for time, 6 of 6 alone. No time measured yet; the review does.
+
 ## 660. `squeal status --full` takes 24 seconds after a fix
 
 Same source. After a fix in the used store: 26.5, 8.1, 23.7 s in B (stable 14.4, 10.3, 12.9), 6.8 to 8.6 in A (stable 10.5 to 12.7); fresh clone about 1 s for both. Its text said "stale" and "workspace not confirmed" although no file had changed.
+
+**Cause, by reading (@6524.25, 2026-12-25).** `--full` judges every import of CI results in the store and prints two or three lines for each: 817 imports with 922,145 rows in the used store. The daemon's record of a slow call: 16.2 s, all in one read of the store, no lock wait. The beta is not slower than the stable: a call soon after another one 6.2 to 8.6 s (stable 10.0 to 14.4), the first one for some minutes 16.3 to 25.4 s (stable 10.4 to 39.7). The numbers above compare a first call with a second one. Kept for later: print the newest five imports and a count of the others. That changes the output, so not before a stable Rust release.
 
 ## 661. The Cezar check measures its own waiting
 
@@ -6535,6 +6539,8 @@ Found by @6524.34 beside row 662, 2026-12-25, with the published beta.79, 2,000 
 
 **Usual messages (@6524.34, 2026-12-25), published beta.79:** with a Vitest `toEqual` diff of about 1 KB and its stack, 300, 600 and 1,002 known failures are told at the start (880, 1,042, 1,108 ms). A session that was open before is not affected: with 4 KB messages it heard 300 and then 600 new failures by a tool hook, a prompt or a Stop (245 to 495 ms). A new session beside those is silent at start, tool hook, prompt and Stop. Stable beside 12,000 known failures: start 1,012 ms, a tool hook with the failures 361 ms, the fix of all 754 ms, `squeal status` 1,121 ms.
 
+**The repaired build on a used store of beta.79 with 14,000 tests (@6524.34, 2026-12-25):** 3,000 known failures: start told in 939 ms, a later failure in 352 to 476 ms, its fix in 498 to 563. 300 with texts of 4 KB: 843, 268 to 291, 243 to 318 ms. Two starts at once and a start whose hook was killed after 300 ms are told at both sizes. 40,006 known failures: the start is told in 1,314 ms, later messages are silent (row 668). It goes out alone as beta.85; beta.83 and beta.84 are not published, their changes (rows 609 and 616) follow it under new numbers.
+
 ## 666. The Rust daemon never removes old results
 
 Found by @6524.35 for row 655, 2026-12-25, confirmed by @6524 in `6a05264aa5`: the only deletes from `results` replace a set by a newer one. The stable removes results and runs after 7 days, and above a size limit if one is set. With only Rust daemons the store grows without a limit. Not measured yet: how much a day of work adds. First that number, on a copy of the used store, then the clean-up with the stable's settings, in small steps that hold no edit up.
@@ -6544,3 +6550,11 @@ Found by @6524.35 for row 655, 2026-12-25, confirmed by @6524 in `6a05264aa5`: t
 ## 667. Two tests that fail now and then
 
 Found by @6524.27 for row 613, 2026-12-25, both with the code before the row too: `a_stop_ends_the_sleep` (daemon) fails alone 3 of 30 times in each; `a_link_that_leads_nowhere...` (engine) fails 28 of 40 times with four copies at once in the base and 29 of 40 with the row. No product fault is known behind them; not looked for yet.
+
+## 668. With tens of thousands of known failures each later message comes too late
+
+Found by @6524.34 with row 665's repair, 2026-12-25. Beside 40,006 known failures the start is told, but each later hook with news, each prompt and the Stop needs more than 1.8 s and says nothing. The cost grows with the known failures, not with the new ones. 3,000 are fine. The cause and the count where it begins are looked for; a repair only if it is small.
+
+## 669. Results are told as stale although nothing changed
+
+Found by @6524.25 for row 660, 2026-12-25, by reading. In the used store the told results of beta.78 and 79 that were looked at say "stale" and "workspace not confirmed" though no file changed; the stable's do not. A hook keeps 1.2 of its 1.8 s for the saved results and asks the engine for the rest, 0.25 to 0.55 s. Without an answer it tells what is saved and words every current result as stale (`context/recorded.rs`, `demote`). The daemon's log has ten lines "no engine answer in 238 to 547 ms". Why the engine does not answer is not known; one candidate is row 659's first fault. An agent that reads "stale" may distrust a true failure.
