@@ -25,7 +25,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, it, onTestFinished } from "vitest";
 
-const version = "0.2.0-beta.81";
+const version = "0.2.0-beta.90";
 const script = resolve("install.sh");
 const os = process.platform === "linux" ? "unknown-linux-musl" : "apple-darwin";
 const target = `${process.arch === "x64" ? "x86_64" : "aarch64"}-${os}`;
