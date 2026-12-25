@@ -2,6 +2,7 @@ mod boundary;
 mod busy;
 mod guard;
 mod left_out;
+mod looks;
 mod move_up;
 mod movement;
 mod pace;

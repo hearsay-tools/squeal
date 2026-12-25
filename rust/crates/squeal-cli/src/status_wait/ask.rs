@@ -101,6 +101,10 @@ impl Wait {
             self.readers.ask_unproven(live, store, selected, end);
         }
     }
+    /// Whether the wait asked all it will ask at this revision.
+    pub fn done(&self, revision: i64) -> bool {
+        self.decided && self.own.done() && self.readers.done(revision)
+    }
     pub fn unheard(&self, io: &mut Io<'_>) {
         move_up::unheard(&self.own, &self.readers, io);
     }

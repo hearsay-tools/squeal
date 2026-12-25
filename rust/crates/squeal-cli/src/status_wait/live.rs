@@ -168,6 +168,22 @@ impl Live {
         })
         .map(drop)
     }
+    /// Whether one of these files is still queued or running as it was.
+    /// `None` while the daemon's inventory is not ready for any verdict.
+    pub(super) fn holding(
+        &self,
+        revision: i64,
+        files: &[(TestFileRef, String)],
+        end: Instant,
+    ) -> io::Result<Option<bool>> {
+        let files = files.to_vec();
+        self.call(end, |root, registration| Request::Explicit {
+            root,
+            registration,
+            action: Explicit::Holding { revision, files },
+        })
+        .map(|v| v["holding"].as_bool())
+    }
     pub(super) fn database(&self) -> io::Result<PathBuf> {
         self.layout.database(StoreKind::Main)
     }

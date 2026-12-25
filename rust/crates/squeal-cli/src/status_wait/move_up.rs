@@ -50,6 +50,8 @@ pub(super) struct Readers {
     /// What it took from a look without proof, whose list can have gaps.
     unproven: Option<promote::Readers>,
     question: Question,
+    /// The revision of the last proven look that asked, or had nothing to ask.
+    looked: Option<i64>,
 }
 
 impl Readers {
@@ -69,6 +71,11 @@ impl Readers {
         }
     }
 
+    /// Whether nothing is left to ask at this revision.
+    pub fn done(&self, revision: i64) -> bool {
+        self.question.refused || self.looked == Some(revision) && !self.question.busy
+    }
+
     /// Whether the daemon took a question now, so that the cut is old.
     pub fn ask(
         &mut self,
@@ -84,6 +91,7 @@ impl Readers {
             return false;
         }
         self.question.busy = false;
+        self.looked = revision;
         let answer = match promote::readers(store, selected) {
             Ok(readers) if readers.is_empty() || Instant::now() >= end => return false,
             Ok(readers) if self.unproven.as_ref().is_some_and(|u| u.covers(&readers)) => {
@@ -121,6 +129,11 @@ impl Own {
     /// Nothing else holds a wait for a file that no one has asked for yet.
     pub fn holds(&self, file: &TestFileRef) -> bool {
         self.question.busy && self.open.contains(file)
+    }
+
+    /// Whether nothing is left to ask, but of a busy daemon at the next look.
+    pub fn done(&self) -> bool {
+        !self.question.busy
     }
 
     /// The files the daemon took now. `wanted`: those a request still helps.

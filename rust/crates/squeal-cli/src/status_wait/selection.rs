@@ -25,6 +25,9 @@ pub(super) struct File {
     /// The clone's live phase at this row's key and revision (`phases`).
     pub live: Option<phases::Phase>,
 }
+/// The stored rows that put a worktree on hold (`squeal_states::read_holds`).
+pub(super) type Holds = [Option<String>; 2];
+
 pub(super) struct Selection {
     pub files: Vec<File>,
     pub focus: Option<Value>,
@@ -37,6 +40,7 @@ pub(super) struct Selection {
     /// Files that `vitest.exclude` leaves out. Their readers' verdict is not theirs.
     pub not_run: Vec<String>,
     marker: Option<String>,
+    pub holds: Holds,
     listed: i64,
     /// A runner that failed may own a path that no listed file holds (003-52).
     pub failed: bool,
@@ -54,6 +58,7 @@ impl Selection {
             unmatched: vec![],
             not_run: vec![],
             marker: None,
+            holds: [None, None],
             listed: 0,
             failed: false,
         }
@@ -157,6 +162,13 @@ impl Store {
     }
     fn marker(&self, db: &Snapshot<'_>) -> Result<Option<String>, StoreError> {
         db.meta(&format!("states-marker.{}", self.id))
+    }
+    fn held(&self, db: &Snapshot<'_>) -> Result<Holds, StoreError> {
+        let row = |kind| db.meta(&format!("{kind}:{}", self.id));
+        Ok([row("merge-hold")?, row("command-hold")?])
+    }
+    pub fn holds(&self) -> Option<Holds> {
+        squeal_store::read(&self.paths.store, StoreKind::Main, |db| self.held(db)).ok()
     }
     pub fn unchanged(&self, selection: &Selection) -> bool {
         squeal_store::read(&self.paths.store, StoreKind::Main, |db| self.marker(db))
@@ -317,6 +329,7 @@ impl Store {
             listed: rows.len() as i64 - failed.files,
             failed: !failed.is_empty(),
             marker: self.marker(db)?,
+            holds: self.held(db)?,
         })
     }
 }
