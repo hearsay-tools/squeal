@@ -6774,3 +6774,23 @@ From the same measurement, a file broken and asked for at once with a living dae
 ## 689. A start after a held stop gives up with Pi and OpenCode
 
 Found by @6524.37 with row 681, 2026-12-25. On its computer two tests failed in every run, before and after row 681: `held_stop_new_sessions…` and `sessions_open_at_a_held_stop…`. `squeal start` after `squeal stop --until-start` with Pi or OpenCode gives up after 30 s, mostly with "timed out". Not known yet: the cause, and whether CI passes them.
+
+**689 closed as a test set-up.** The Cargo target directory lay outside `rust/target`, so the debug binary did not find the runner bundle, and each registration of `start` ended at once. With the bundle beside the binary both tests pass, 2 of 2, with no product change. `rust.yml` installs no pnpm packages, so there the `update::stopped` tests return before their first step and count as passed.
+
+## 690. An owed commit line makes every silent hook slow while tests run
+
+Found by @6524.27 with its table of 2026-12-25. A hook with nothing to tell normally asks the store alone (0.03 to 0.05 s). While a commit line is owed it does the full read, and only an engine that answers can settle that line. So beside a busy engine each hook waits, reads about 0.3 s, says nothing and marks nothing, and the next does the same. In the check of beta.99 that was 12 hooks of 0.52 to 1.34 s in a row, in that of beta.100 19. Repair: such a hook takes the short way unless the engine can answer now, and one log line names the doubt when a silent hook leaves the short way. Not explained yet: silent hooks of about 0.3 s after a message of 15 checks.
+
+Where the time of a telling tool hook goes (used store, tests running, mean 409 ms): counting the states of the whole worktree 145, the engine's comparison before the read 74 and after it 75, reading the news 43, the short look 20, code and lint stores 16, connect, process, text and delivery 15, rest 22.
+
+## 691. A ready engine is asked twice for each telling hook
+
+From the same table: 75 to 110 ms per telling hook, and 350 to 540 ms right after an edit that the engine has not seen. Repair: one comparison, after the read.
+
+## 692. Each telling hook counts the whole worktree
+
+From the same table: 145 ms per telling tool hook, 178 ms before an edit, where the hook also reads all results (281 ms against 43). Repair: the daemon carries the count along with each write and corrects only the touched files. The carried count must equal a full count after random writes.
+
+## 693. The beta never says how many test files the session's own edit touched
+
+Nothing in the Rust daemon writes `rekeyed.<worktree>`, which stable writes and the hook text reads (@6524.27, by reading the code). Later.
