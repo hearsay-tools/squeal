@@ -6721,3 +6721,9 @@ Found by @6524.26 with row 613, 2026-12-25, on real runs with Vitest 5. A test, 
 Found with row 680, 2026-12-25. With no daemon, `status --wait` lists the test of an edited file under "Current: 1 pass" and gives `"state": "current"`, `"verdict": "pass"`; only its last line and exit 3 are right. The stable says "Edited, not tested yet" and `unseen-edit`.
 
 **Built (@6524.34, 2026-12-25, `e7b2d58975`, `3be8ffad93`, `1b7b93f4f9` on `a043013a8e`).** When no daemon runs, each named path is compared by its bytes with what Squeal last recorded; an edit is told in the stable's words, and the tests that read a named source leave "current". A touch with the same bytes is no edit. If only the test file is named and the edit is in a source it reads, both versions still say "current". Exit 3 stays.
+
+## 685. A new worktree of a large store hears nothing while tests run
+
+Found by @6524.27 on row 624's line, 2026-12-25. A new worktree takes over 46,949 results while its session is registered. Its first tool hook has to mark all of them as known: it reads them (0.8 to 1.3 s) and reads them again before it stores the mark (0.7 to 1.1 s). If both do not fit into 1.8 s nothing is stored, the next hook starts from zero, and the daemon still works on the old one. Measured with the code of beta.99 and nothing slowed down: 31 hooks in a row cut, a new failure told 52 s after the edit; with a slowed disk comparison 50 hooks and 79 s. It ends when the tests end. In three of the rounds the first or second hook made it. The checks in Cezar never showed it. Whether betas before 99 do the same is being measured.
+
+Decided: one query says that all births since the mark are plain passes, the mark is stored up to that number, and the writer checks only that no birth below it changed; no row is decoded, no stored format changes.
