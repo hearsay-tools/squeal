@@ -304,7 +304,7 @@ Each cell also records the machine speed around it in `cell.json` under `machine
 
 ## Runners, Docker and Agent37
 
-The other cells test only Vitest on the machine itself. `runners/run.sh` compares a published beta with a stable release on the setups that a stable release also needs: Vitest, Jest, pytest, a project half Vitest and half pytest (`mixed`), Jest, node:test and pytest in a Docker container, and all four runners on an Agent37 instance.
+The other cells test only Vitest on the machine itself. `runners/run.sh` compares a published beta with a stable release on the setups that a stable release also needs: Vitest, Jest, node:test, pytest, a project half Vitest and half pytest (`mixed`), Jest, node:test and pytest in a Docker container, and all four runners on an Agent37 instance.
 
 ```sh
 bench/runners/run.sh --beta squeal--v0.2.0-beta.98 --stable squeal--v0.1.812 --out <new directory> --agent37 <pool>
@@ -318,7 +318,7 @@ It takes both versions as users get them: the beta's release archive and the plu
 
 **Each local leg** has a project of 100 test files (`--files`) in two worktrees: the first full pass, four breaks and fixes of a source file, a broken and fixed data file, a new failing test, a broken and fixed setup file, a return to an earlier branch, and a second worktree that should reuse the results. The edits go through the plugin's hooks, as in a Claude Code session.
 
-**The report** (`report.md`) has stable and beta side by side. A result is wrong when it is the opposite of what the edit did; no verdict is counted apart. The command exits 1 only when the beta has more wrong or repeated results than stable. It is one run, so a small time difference means nothing.
+**The report** (`report.md`) has stable and beta side by side. A result is wrong when it is the opposite of what the edit did; no verdict is counted apart. The command exits 1 only when the beta has more results than stable that are wrong, told to the agent twice or never told, and 2 when a setup compares nothing, because a leg is missing or cut short or stable itself never passed. A beta that never gets a result ("never") exits 0 if nothing else is wrong, so read the table. It is one run, so a small time difference means nothing.
 
 Not covered: Compose services, a container on a remote machine, a Proxmox pool, real projects.
 

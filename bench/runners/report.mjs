@@ -1,13 +1,25 @@
-// `node report.mjs <results dir>`: a Markdown table of both sides. Exit 1 when
-// the beta gave more wrong results, or told more results twice, than stable.
+// `node report.mjs <results dir> [setup]...`: a Markdown table of both sides for
+// the setups that ran (default: those with a file). Exit 1 when the beta gave
+// more wrong results than stable, or told more of them twice or not at all.
+// Exit 2 when a leg is missing or cut short, or stable never passed, so that
+// part compares nothing.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const dir = process.argv[2];
-const legs = readdirSync(dir)
-  .filter((f) => f.endsWith(".json"))
-  .map((f) => ({ file: f, ...JSON.parse(readFileSync(join(dir, f), "utf8")) }));
-const setups = [...new Set(legs.map((l) => l.file.replace(/-(stable|beta)\.json$/, "")))].sort();
+const [dir, ...expected] = process.argv.slice(2);
+const found = readdirSync(dir).filter((f) => /-(stable|beta)\.json$/.test(f));
+const named = found.map((f) => f.replace(/-(stable|beta)\.json$/, ""));
+const setups = [...new Set([...expected, ...named])].sort();
+
+/** Null for a file that is missing or not a whole record. */
+function read(file) {
+  try {
+    const leg = JSON.parse(readFileSync(join(dir, file), "utf8"));
+    return Array.isArray(leg.steps) ? leg : null;
+  } catch {
+    return null;
+  }
+}
 const seconds = (ms) => (ms == null ? "never" : `${(ms / 1000).toFixed(1)} s`);
 const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 const find = (leg, title) => leg?.steps.find((s) => s.step === title);
@@ -48,15 +60,20 @@ function reuse(leg) {
 }
 
 const notes = [];
+/** Whether the leg ran to its end without a fault of the harness. */
+const whole = (leg) => Boolean(leg?.finished) && !find(leg, "error");
+
 function note(setup, side, leg, e) {
   const say = (text) => notes.push(`- ${setup}, ${side}: ${text}`);
-  if (!leg) return say("**no result file**");
+  if (!leg) return say("**no result file, or a damaged one**");
   if (!leg.finished) say(`ended early after "${leg.steps.at(-1)?.step}"`);
   if (e.wrong) say(`**${e.wrong} WRONG result(s)**`);
   if (e.silent) say(`${e.silent} result(s) never told to the agent`);
   if (e.repeated) say(`${e.repeated} result(s) told more than once`);
   if (find(leg, "setup file, break")?.ok === false)
     say("**an old pass stayed after the setup file broke**");
+  const all = find(leg, "full run");
+  if (all?.ok === false) say(`\`run --all\`: ${(all.text ?? "").split("\n")[0] || "no reason"}`);
   const removed = find(leg, "instances removed");
   if (removed?.ok === false) say(`**a remote instance may be left: ${removed.left}**`);
   for (const s of leg.steps) {
@@ -82,10 +99,9 @@ const lines = [
   `|${"---|".repeat(columns.length)}`,
 ];
 let worse = false;
+let incomplete = setups.length === 0;
 for (const setup of setups) {
-  const [stable, beta] = ["stable", "beta"].map((side) =>
-    legs.find((l) => l.file === `${setup}-${side}.json`),
-  );
+  const [stable, beta] = ["stable", "beta"].map((side) => read(`${setup}-${side}.json`));
   const [es, eb] = [edits(stable), edits(beta)];
   const pair = (get, ...rest) => `${get(stable, ...rest)} / ${get(beta, ...rest)}`;
   const kinds = [...new Set([...es.all, ...eb.all].filter((s) => s.edit).map((s) => s.kind))];
@@ -103,7 +119,13 @@ for (const setup of setups) {
   lines.push(`| ${cells.join(" | ")} |`);
   note(setup, "stable", stable, es);
   note(setup, "beta", beta, eb);
-  if (eb.wrong > es.wrong || eb.repeated > es.repeated) worse = true;
+  if (["wrong", "repeated", "silent"].some((k) => eb[k] > es[k])) worse = true;
+  if (!whole(stable) || !whole(beta)) incomplete = true;
+  else if (!find(stable, "first full pass")?.ok) {
+    notes.push(`- ${setup}: stable never passed, so this setup compares nothing`);
+    incomplete = true;
+  }
 }
 console.log([...lines, "", ...(notes.length > 0 ? notes : ["No notes."])].join("\n"));
-process.exitCode = worse ? 1 : 0;
+if (incomplete) console.log("\n**INCOMPLETE: at least one setup compares nothing.**");
+process.exitCode = worse ? 1 : incomplete ? 2 : 0;

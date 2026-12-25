@@ -124,6 +124,7 @@ async function main() {
   const { path: fresh, text } = plan.newTest;
   step("new failing test", await side.edit(first, fresh, () => put(first, fresh, text), true));
   rmSync(join(first, fresh));
+  await side.toolCall("Bash", "x", first);
   step("new test removed", await until(first, allPass, 120_000));
 
   if (plan.setup) {

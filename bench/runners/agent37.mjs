@@ -47,7 +47,8 @@ const shared = {
   ...(pytest ? { pytest: ["py/app/core.py", py] } : {}),
 };
 
-// The environment is outside the project: a .venv inside it would differ on both sides.
+// The instance runs this as the project's postinstall script; this host does not
+// (`--ignore-scripts`). The environment is outside the project: a .venv inside it would differ on both sides.
 const PYTHON = `V=/tmp/bench-runners-venv
 PATH="$HOME/.local/bin:$PATH"
 [ -x $V/bin/pytest ] && exit 0
@@ -108,12 +109,14 @@ function writeProject() {
   for (let i = 0; i < 10; i++) writeTests(i);
 }
 
+const hide = (text) => text.replace(/[a-z0-9-]+\.agent37\.app/g, "<instance>").slice(0, 400);
+
 /** Remembers instances of this run, so that the end can prove each one is gone. */
 async function remote() {
   const { text } = await side.squeal(["status", "--full"], { cwd: root });
   for (const [, id] of text.matchAll(/agent37:[a-z]+:[a-z]+:([a-z0-9]+)/g)) seen.add(id);
   const line = text.split("\n").find((l) => /not listed|could not list|unreachable/.test(l)) ?? "";
-  return line.replace(/[a-z0-9-]+\.agent37\.app/g, "<instance>").slice(0, 400);
+  return hide(line);
 }
 
 async function prepare() {
@@ -140,10 +143,20 @@ async function firstPass() {
   const began = now();
   await side.start(root);
   await side.squeal(["start"], { cwd: root });
-  // `run --all` can end early on a beta, so the counts decide.
-  const all = side.squeal(["run", "--all", "--wait", "170000"], { cwd: root, ms: 180_000 });
+  // `run --all` can end early, so the counts decide. One that ends before the remote
+  // started leaves it dormant, and is asked for again; its first answer is the verdict.
+  const replies = [];
+  const ask = async () => {
+    while (now() - began < 170_000 && !(counts?.current > 0) && replies.at(-1)?.code !== 0) {
+      const wait = Math.max(1000, 170_000 - Math.round(now() - began));
+      const args = ["run", "--all", "--wait", String(wait)];
+      replies.push(await side.squeal(args, { cwd: root, ms: wait + 10_000 }));
+      await sleep(5000);
+    }
+  };
   let counts = null;
   let reason = "";
+  const asked = ask();
   while (now() - began < 180_000 && counts?.passing !== record.files) {
     await sleep(1500);
     counts = await side.counts(root);
@@ -156,8 +169,9 @@ async function firstPass() {
     counts,
     reason: ok ? "" : reason,
   });
-  const reply = await all;
-  step("full run", { ok: reply.code === 0, exit: reply.code, ms: reply.ms });
+  await asked;
+  const { code, ms, text } = replies[0];
+  step("full run", { ok: code === 0, exit: code, ms, asked: replies.length, text: hide(text) });
   return ok;
 }
 
@@ -188,8 +202,13 @@ function gone(id) {
   }
 }
 
+// A stopped run still gives its instance back.
+const stopped = new Promise((_, refuse) => {
+  for (const signal of ["SIGTERM", "SIGINT"])
+    process.once(signal, () => refuse(new Error(`stopped by ${signal}`)));
+});
 try {
-  await main();
+  await Promise.race([main(), stopped]);
 } catch (error) {
   step("error", { ok: false, text: String(error.message).slice(0, 400) });
 }

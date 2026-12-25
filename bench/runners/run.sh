@@ -17,7 +17,7 @@ STABLE=""
 OUT=""
 FILES=100
 POOL=""
-LEGS="vitest,mixed,jest,pytest,docker-jest,docker-node-test,docker-pytest"
+LEGS="vitest,mixed,jest,node-test,pytest,docker-jest,docker-node-test,docker-pytest"
 while [ $# -gt 0 ]; do
   case $1 in
     --beta) BETA=$2 ;;
@@ -41,6 +41,10 @@ if [ "$FILES" -lt 60 ]; then
   echo "--files must be 60 or more" >&2
   exit 2
 fi
+if [[ ! $FILES =~ ^[0-9]+$ || ! $LEGS =~ ^[a-z0-9,\ -]+$ ]]; then
+  echo "--files takes a number, and --legs only names, commas and spaces" >&2
+  exit 2
+fi
 if [ -e "$OUT" ]; then
   echo "$OUT exists" >&2
   exit 2
@@ -51,8 +55,16 @@ OUT=$(cd "$OUT" && pwd)
 # Outside any checkout: `boat push` skips files that git ignores.
 STAGE=$(mktemp -d /tmp/squeal-bench-runners.XXXXXX)
 mkdir "$STAGE/in" "$STAGE/ids"
+AGENT=""
 cleanup() {
   local file id
+  # The Agent37 leg needs its install in the stage to give its instance back.
+  touch "$STAGE/stop"
+  if [ -n "$AGENT" ] && kill -0 "$AGENT" 2>/dev/null; then
+    pkill -TERM -P "$AGENT" || true
+    wait "$AGENT" || true
+  fi
+  jobs -p | xargs -r kill 2>/dev/null || true
   for file in "$STAGE"/ids/*; do
     [ -s "$file" ] || continue
     id=$(cat "$file")
@@ -104,7 +116,9 @@ agent37() {
     install="$STAGE/beta"
     [ "$side" = stable ] && install="$STAGE/stable/plugins/claude-code"
     node "$HERE/agent37.mjs" "$side" "$install" "$POOL" "$OUT/agent37-with-pytest-$side.json" || true
+    [ ! -e "$STAGE/stop" ] || break
     node "$HERE/agent37.mjs" "$side" "$install" "$POOL" "$OUT/agent37-$side.json" no-pytest || true
+    [ ! -e "$STAGE/stop" ] || break
   done >"$OUT/agent37.log" 2>&1
 }
 
@@ -112,11 +126,18 @@ if [ "$LEGS" != none ]; then
   IFS=, read -ra LEG_GROUPS <<<"$LEGS"
   for i in "${!LEG_GROUPS[@]}"; do group "$i" "${LEG_GROUPS[$i]}" & done
 fi
-[ -z "$POOL" ] || agent37 &
+if [ -n "$POOL" ]; then
+  agent37 &
+  AGENT=$!
+fi
+# A group or leg that fails leaves no file or an unfinished one, which the report counts.
 wait
 printf 'beta %s\nbeta archive sha256 %s\nstable %s\nfiles %s\n' \
   "$BETA" "$DIGEST" "$STABLE" "$FILES" >"$OUT/meta.txt"
 STATUS=0
-node "$HERE/report.mjs" "$OUT" >"$OUT/report.md" || STATUS=$?
+SETUPS=()
+[ "$LEGS" = none ] || read -ra SETUPS <<<"${LEGS//,/ }"
+[ -z "$POOL" ] || SETUPS+=(agent37 agent37-with-pytest)
+node "$HERE/report.mjs" "$OUT" "${SETUPS[@]}" >"$OUT/report.md" || STATUS=$?
 cat "$OUT/report.md"
 exit "$STATUS"
