@@ -39,10 +39,12 @@ impl WorktreeEngine {
     fn no_whole_inventory(&self) -> bool {
         self.inventory.index.is_none() || self.inventory.partial && self.first.is_cold()
     }
-    /// What another worktree has for the keys that this listing moved. A result
-    /// of our own stays at its key and gives way at any other (032-649). A
-    /// failure from elsewhere is not known here before a run here (001-170),
-    /// except, so far, in a worktree without results at its start (032-651).
+    /// What the store has for the keys that this listing moved: our own earlier
+    /// result (032-655), or another worktree's. A result of our own stays at
+    /// its key and gives way at any other (032-649). A failure from elsewhere
+    /// is not known here before a run here (001-170), except, so far, in a
+    /// worktree without results at its start (032-651). A run that somebody
+    /// asked for is not answered from the store.
     /// Dormant listings have their own runtime-input proof.
     pub(super) fn peer_results(&self, index: &Index) -> io::Result<HashMap<TestFileRef, Known>> {
         let Some(read) = &self.remote.lookup.results else {
@@ -66,6 +68,7 @@ impl WorktreeEngine {
                         .and_then(|i| i.get(&self.ledger, f))
                         .is_some_and(|b| b.key == key.key)
                 || self.scan.incomplete.contains_key(f)
+                || self.forced(f)
             {
                 continue;
             }
@@ -101,7 +104,8 @@ impl WorktreeEngine {
         let mut inherited = HashMap::new();
         for (f, key) in files {
             if let Some(k) = hits.remove(&f)
-                && k.run.worktree != self.worktree
+                // A dormant listing does not say where our own run was.
+                && (k.run.worktree != self.worktree || !self.tentative_inventory())
                 && !key.is_empty()
                 && k.key.as_ref() == Some(&key)
                 && k.states
@@ -109,7 +113,7 @@ impl WorktreeEngine {
                     .any(|s| s.check == crate::outcomes::Check::File)
                 && k.states.iter().all(|s| match s.outcome {
                     Outcome::Unknown => false,
-                    Outcome::Fail => vacant.contains(&f),
+                    Outcome::Fail => k.run.worktree == self.worktree || vacant.contains(&f),
                     Outcome::Pass | Outcome::Skip => true,
                 })
             {
@@ -117,6 +121,11 @@ impl WorktreeEngine {
             }
         }
         Ok(inherited)
+    }
+    fn forced(&self, file: &TestFileRef) -> bool {
+        let id = self.inventory.id(&self.ledger, file);
+        id.and_then(|id| self.scheduler.state(id))
+            .is_some_and(|(w, phase)| w.forced && phase == Phase::Queued)
     }
     pub(super) fn key(&mut self) -> io::Result<()> {
         if let Some(index) = self.refresh()? {

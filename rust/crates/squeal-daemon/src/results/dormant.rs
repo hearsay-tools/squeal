@@ -1,10 +1,12 @@
-//! Adopt only a whole, independently witnessed scratch result. The inventory
-//! transaction records the original run, not a local execution. A recovery that
-//! it brings is a transition of this worktree, once, as from a run (032-649).
+//! Adopt only a whole result: another worktree's by its witness, our own
+//! earlier one by its rows at the key (032-655). The inventory transaction
+//! records the original run, not a new one. What it changes here is a
+//! transition of this worktree, once, as from a run (032-649).
 use super::*;
 use history::Evidence;
 use rusqlite::{OptionalExtension, Statement};
-use squeal_engine::outcomes::{Kind, Known};
+use squeal_engine::outcomes::{Known, transitions};
+use squeal_keys::volatile::TempRoots;
 use write::{location, outcome, text};
 
 // An own set gives way only to another key's, and only if its witness says
@@ -36,26 +38,6 @@ fn own(
     })
 }
 
-/// A failure is never taken over here (001-170), so nothing else is news.
-fn recoveries(old: &[State], new: &[State]) -> Vec<Transition> {
-    let failed = |s: &&State| s.outcome == Outcome::Fail;
-    let failed: HashMap<_, _> = old.iter().filter(failed).map(|s| (&s.check, s)).collect();
-    let passes = new.iter().filter(|s| s.outcome == Outcome::Pass);
-    passes
-        .filter_map(|s| {
-            let old = failed.get(&s.check)?;
-            Some(Transition {
-                kind: Kind::FailToPass,
-                check: s.check.clone(),
-                from: Some(old.outcome),
-                to: s.outcome,
-                from_fingerprint: old.fingerprint.clone(),
-                to_fingerprint: s.fingerprint.clone(),
-            })
-        })
-        .collect()
-}
-
 pub(crate) fn lookup(
     tx: &Transaction<'_>,
     target: &str,
@@ -67,19 +49,21 @@ pub(crate) fn lookup(
         "SELECT worktree_id,run_id FROM results r JOIN checks c ON c.id=r.check_id
         WHERE c.kind='file' AND c.project=? AND c.test_path=? AND r.key=?",
     )?;
+    let mut earlier = stored::Stored::new(tx)?;
     let mut found = HashMap::new();
     for (f, key) in files {
         let source: Option<(String, String)> = query
             .query_row([&f.project, &f.path, key], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
-        if let Some((wt, id)) = source
-            && wt != target
-            && !matches!(
-                own(&mut evidence, &mut occupied, target, f, key)?,
-                Own::Stays(_)
-            )
-            && let Some(k) = history::read(&mut evidence, &wt, f)?
-            && k.run.run_id == id
+        let Some((wt, id)) = source else { continue };
+        if !matches!(
+            own(&mut evidence, &mut occupied, target, f, key)?,
+            Own::Stays(_)
+        ) && let Some(k) = if wt == target {
+            earlier.read(target, f, key)?
+        } else {
+            history::read(&mut evidence, &wt, f)?
+        } && k.run.run_id == id
             && k.run.worktree == wt
             && k.key.as_ref() == Some(key)
         {
@@ -111,12 +95,13 @@ pub(crate) fn adopt(
         "SELECT 1 FROM test_file_keys WHERE worktree_id=? AND project=? AND path=? AND key=?",
     )?;
     let mut writer = write::Writer::new(tx)?;
+    let roots = TempRoots::new(&["/tmp"]);
     let mut insert=tx.prepare("INSERT INTO known_states(worktree_id,check_id,outcome,validity,observed_at,commit_sha,
         origin_kind,origin_worktree,origin_commit,duration_ms,location_path,location_line,location_column,summary,fingerprint)
-        VALUES (?1,?2,?3,'current',?4,?5,'inherited',?6,?5,?7,?8,?9,?10,?11,?12)
+        VALUES (?1,?2,?3,'current',?4,?5,?13,?6,iif(?6 IS NULL,NULL,?5),?7,?8,?9,?10,?11,?12)
         ON CONFLICT(worktree_id,check_id) DO UPDATE SET
         outcome=excluded.outcome,validity='current',pending_phase=NULL,observed_at=excluded.observed_at,
-        commit_sha=excluded.commit_sha,origin_kind='inherited',origin_worktree=excluded.origin_worktree,
+        commit_sha=excluded.commit_sha,origin_kind=excluded.origin_kind,origin_worktree=excluded.origin_worktree,
         origin_commit=excluded.origin_commit,duration_ms=excluded.duration_ms,
         location_path=excluded.location_path,location_line=excluded.location_line,
         location_column=excluded.location_column,summary=excluded.summary,fingerprint=excluded.fingerprint")?;
@@ -134,10 +119,7 @@ pub(crate) fn adopt(
             Own::Vacant => None,
             Own::Older(k) => Some(k),
         };
-        if p.worktree == wt {
-            retained.push((f.clone(), old));
-            continue;
-        }
+        let ours = p.worktree == wt;
         if !keyed.exists(params![wt, f.project, f.path, key])? {
             retained.push((f.clone(), None));
             continue;
@@ -153,20 +135,24 @@ pub(crate) fn adopt(
                 outcome(state.outcome),
                 p.revision,
                 p.commit,
-                p.worktree,
+                (!ours).then_some(&p.worktree),
                 state.duration_ms,
                 path,
                 line,
                 column,
                 text(&state.summary),
-                text(&state.fingerprint)
+                text(&state.fingerprint),
+                if ours { "own" } else { "inherited" }
             ])?;
             order.push(history::entry(id, state));
             ids.push(id);
         }
-        if let Some(old) = &old {
+        if old.is_some() {
             write::Writer::retire(tx, wt, f, &ids)?;
-            for t in recoveries(&old.states, &k.states) {
+        }
+        if old.is_some() || ours {
+            let before = old.as_ref().map_or(&[][..], |k| &k.states);
+            for t in transitions(before, &k.states, &roots) {
                 let id = writer.ensure(f, &t.check, k.recorded_at)?;
                 notes.push(writer.append((wt, revision, at), f, id, &t)?);
             }

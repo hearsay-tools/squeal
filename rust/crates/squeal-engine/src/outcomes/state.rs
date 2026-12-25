@@ -209,7 +209,7 @@ impl FileOutcome {
                 fingerprint: None,
             });
         }
-        self.transitions = self.moves(previous, roots);
+        self.transitions = transitions(previous, &self.states, roots);
     }
 
     fn unknown(&mut self, previous: &[State], summary: &JsString) {
@@ -224,14 +224,6 @@ impl FileOutcome {
                 fingerprint: None,
             })
             .collect();
-    }
-
-    fn moves(&self, previous: &[State], roots: &TempRoots) -> Vec<Transition> {
-        let before: HashMap<_, _> = previous.iter().map(|s| (&s.check, s)).collect();
-        self.states
-            .iter()
-            .filter_map(|s| transition(before.get(&s.check).copied(), s, roots))
-            .collect()
     }
 
     pub(super) fn compare(
@@ -269,8 +261,16 @@ impl FileOutcome {
                 }
             }
         }
-        self.transitions = self.moves(previous, roots);
+        self.transitions = transitions(previous, &self.states, roots);
     }
+}
+
+/// What the change from one set of a file to the next one says.
+pub fn transitions(previous: &[State], next: &[State], roots: &TempRoots) -> Vec<Transition> {
+    let before: HashMap<_, _> = previous.iter().map(|s| (&s.check, s)).collect();
+    next.iter()
+        .filter_map(|s| transition(before.get(&s.check).copied(), s, roots))
+        .collect()
 }
 
 fn transition(before: Option<&State>, next: &State, roots: &TempRoots) -> Option<Transition> {
