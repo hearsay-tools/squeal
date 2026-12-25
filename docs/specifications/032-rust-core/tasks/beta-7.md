@@ -7053,3 +7053,10 @@ start repairs all but the alias, in stable it did not in the five read. Stable i
 only taken results over (4 of 4). Cause by reading: `src/runners/vitest/stale.ts`, `staleTransforms`, shared by both: after a new file only
 modules whose present target has a similar name are read again. The engine does ask for every file; the runner answers from Vite's kept
 transform. Repair in the shared TypeScript; 598's names rule needs the same.
+
+### 719 Imported CI results save no run
+
+2026-12-26 (@6524.41, note of the joint review of 114 to 117; proven on beta.113 and `e41074d218`). `squeal import` gives the results the
+daemon's own keys, and the daemon runs the tests all the same; with `lookup-only` they stay `unknown`. Stable shows all 12 of the same
+files as current without a run. No wrong result, only lost work. Tried with `squeal import`, not with results fetched from CI. The
+take-over chain (655) may already answer it: try there first.
