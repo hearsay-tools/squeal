@@ -6719,6 +6719,8 @@ Measured by @6524.37, 2026-12-25, with six worktrees at once. The daemon answers
 
 Decided: ask again after "busy" until the command's own limit, with the retry that is there already.
 
+**Built (@6524.37, 2026-12-25, `adddb8d7e0`, `a3f3787be5` on `a043013a8e`; 85 product lines net).** The hooks' retry is shared by `start`, plain `status` and `run`; only a refusal with "busy" is asked again, a lost reply is not, and at the limit the command says that the daemon is busy. In turns on one computer: `start` in six stopped worktrees at once, 8 of 72 failed before and 0 of 72 now; plain `status` beside 16 clients said "no daemon" 69 of 72 times before and never now (54 say "busy", 18 answer), beside 5 clients 4 of 72 before and 72 right answers now. Open: `status --wait` looks for a daemon for 750 ms only.
+
 ## 682. Six daemons on one remote machine leave a test without a result
 
 Found by @6524.35 with row 674, 2026-12-25. Six daemons share one remote machine, a 20 s test is edited every 5 s for two minutes, and three other tests are edited once. Sometimes those three get no result from a run of about 30 s, are not queued again and wait until the edits stop, about 110 s more: 8 of 10 rounds with row 674, 2 of 10 without. In the three rounds that were logged, row 674's lines had no effect.
@@ -6767,3 +6769,7 @@ Found by @6524.34 with row 684, 2026-12-25. A source that 25 test files read is 
 From the same measurement, a file broken and asked for at once with a living daemon, the test file itself or a source, at 0, 50 and 200 ms after the save: neither version ever called the broken test "current … pass", 0 of 240 each. `status --wait` named the failure in every case, for the source after 5.1 to 5.5 s (stable 11.8 to 12.7; the two ran one after the other).
 
 **Built (@6524.34, 2026-12-25, `8c8f708ac0`, `c393f1150b` on row 684; 41 product lines).** The plain call asks the daemon for its queue, as `--wait` does, and says "4 running …, 21 queued behind 4 running". A file of a manual group stays under "Stale" with its retry. The JSON of the plain call has `pending` for these files.
+
+## 689. A start after a held stop gives up with Pi and OpenCode
+
+Found by @6524.37 with row 681, 2026-12-25. On its computer two tests failed in every run, before and after row 681: `held_stop_new_sessions…` and `sessions_open_at_a_held_stop…`. `squeal start` after `squeal stop --until-start` with Pi or OpenCode gives up after 30 s, mostly with "timed out". Not known yet: the cause, and whether CI passes them.
