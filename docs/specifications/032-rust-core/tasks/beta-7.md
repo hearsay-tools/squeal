@@ -5888,6 +5888,14 @@ Saved results: beta.56 to this build runs all 20 again once, as 65r2 does; 65r2 
 
 **Joined with row 559 (@6524.35, 2026-12-25, `f064a92576` on beta.80).** The look after a run whether anything moved (row 559) now leaves out lockfiles below `node_modules`, as the keys do; the fingerprint of the install, compared right after it, answers for them. Red before: a lockfile changed behind the link, a new one where none was, and a real Vitest worktree whose keys were made once more after each run. Engine tests of the keys and the assembly tests of linked and folder packages pass on Node 22.19 and 26. No contact with rows 560, 591, 600, 601; row 611's test behind a link passes. The review of row 603 ran before this commit.
 
+**beta.81's CI, 2026-12-25 (`bfef2fb827`).** The alarm for key versions failed: no case ran the
+changed lines of `src/runners/vitest/packages.ts`. A case was added (`e9baa05c55`, a worktree whose
+`node_modules` is a link): against 0.1.812 its keys differ and its stored outputs are equal, so no
+version has to move. `service::shared_pool::shared::three_clones_together_never_run_more_than_the_shared_slots`
+also ran out of time in one of two jobs (over 20 s, normally 10.5 s; it passed in the other job and in
+78, 79 and 80). Cause open; @6524.37 runs it 40 times each on 80 and 81. The candidate is now
+`69e12f5fe0`: the case and row 644's CI split on top; its Rust code did not change.
+
 ## 604. A session start right after a start says nothing
 
 Found in the fresh check of beta.54, 2026-12-24. A SessionStart hook that follows directly after `squeal start` sometimes takes its whole 1.8 s and prints nothing; `squeal stop` in that moment is refused, "daemon refused request: Busy". Every other start takes 0.7 to 0.8 s, also at load 30 of 16 processors, so it is a collision and not slowness. 1 of 14 starts with beta.53, 1 of 14 with beta.54, 2 of 44 with beta.64, which holds the repairs of rows 592, 593, 595 and 596. Large repository, two worktrees, the other one stopped.
@@ -6330,6 +6338,8 @@ Done when: after a start the tests that such an install concerns run as after an
 The parity step "Clone daemon (dev-first)" of beta.79 (run 51722394221) was cut at its limit of 20 minutes, with 478 tests passed and none failed. Beta.78 needed 1,191 and 1,195 s, betas 74 to 77 between 943 and 1,170 s. Test by test beta.79 is as fast as beta.78 (476 tests in both, median ratio 1.02), so the list has grown to the limit and no code got slower. The tests run one at a time. The job is now two for each Node pair: `service::` and all the rest, exact complements by the same filter. The cut job was started again.
 
 Done when: the two parts together run the same tests as before, each in at most 12 minutes.
+
+The split (`c811c8d9ca`) is in beta.81's candidate since `69e12f5fe0`, not in 82.
 
 ## 645. A session start reads all recorded checks twice
 
