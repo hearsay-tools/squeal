@@ -178,6 +178,35 @@ fn an_unfinished_run_is_no_earlier_result() {
     assert!(!h.retire(end()).unwrap().failed);
 }
 
+/// The clean-up of a TypeScript daemon deletes the first rows first, also
+/// within a set. It and older betas have the file's row last, where the rest
+/// of a set looks whole: here without the test that failed.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_set_that_may_lack_a_check_is_no_earlier_result() {
+    let first = "DELETE FROM results WHERE rowid=(SELECT min(rowid) FROM results WHERE key=?1)";
+    let file = "UPDATE results SET rowid=(SELECT max(rowid)+1 FROM results) WHERE key=?1
+        AND check_id IN (SELECT id FROM checks WHERE kind='file')";
+    for damage in [&[first][..], &[file], &[file, first]] {
+        let repo = Repo::live(FAIL, true);
+        let (pool, _) = single_slot(&repo);
+        let h = pool.start(settings(&repo.root)).unwrap();
+        let fail = current(&h, None);
+        fs::write(repo.root.join(TEST), PASS).unwrap();
+        current(&h, Some(&fail));
+        let db = repo.fault_db();
+        for sql in damage {
+            assert_eq!(db.execute(sql, [&fail.key]).unwrap(), 1);
+        }
+        fs::write(repo.root.join(TEST), FAIL).unwrap();
+        let again = current(&h, None);
+        assert_eq!(again.key, fail.key);
+        assert_ne!(again.run, fail.run, "{damage:?}");
+        assert!(again.states.iter().any(|s| s.outcome == Outcome::Fail));
+        assert!(!h.retire(end()).unwrap().failed);
+    }
+}
+
 /// The same bytes under another variable have another key.
 #[test]
 #[ignore = "requires paired Node executables"]
@@ -188,18 +217,18 @@ fn a_result_of_another_environment_is_not_an_earlier_one() {
     let allow = r#"{"env":{"allowlist":["FLAVOR"]},"#;
     fs::write(path, text.replacen('{', allow, 1)).unwrap();
     let (pool, _) = single_slot(&repo);
-    let mut keys = vec![];
+    let mut all = vec![];
     // The third one is the first environment again.
-    for (flavor, ran) in [("a", 1), ("b", 2), ("a", 2)] {
+    for flavor in ["a", "b", "a"] {
         let mut s = settings(&repo.root);
         s.env.insert("FLAVOR".into(), flavor.into());
         let h = pool.start(s).unwrap();
-        keys.push(current(&h, None).key.unwrap());
-        assert_eq!(runs(&repo), ran, "{flavor}");
+        all.push(current(&h, None));
         assert!(!h.retire(end()).unwrap().failed);
     }
-    assert_ne!(keys[0], keys[1]);
-    assert_eq!(keys[0], keys[2]);
+    assert_ne!(all[0].key, all[1].key);
+    assert_ne!(all[0].run, all[1].run);
+    assert_eq!((&all[0].key, &all[0].run), (&all[2].key, &all[2].run));
 }
 
 /// Somebody asked for a run. The state that comes back before it can start
