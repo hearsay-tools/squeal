@@ -6842,6 +6842,8 @@ Found by @6524.26, 2026-12-25, from a red test in beta.110's CI. The engine reme
 
 Repair: a cut comparison counts as 200 to 800 ms only if the last complete one was not quick (under 200 ms). Kept: every complete comparison, a cut one after a slow one or with none before, and a cut one of 800 ms or more (032-625 needs it). Left: in a repository whose comparison really takes 200 to 800 ms a stall during the last one still costs the hook its time.
 
+**Repaired (@6524.26, 2026-12-25, `cez/60735288-wait-699`).** The 20 rounds again: the first hook gave up 20 of 20, the next one was slow 0 of 20 (0.61 to 0.64 s, failure told). With no complete comparison before it, the state after an upgrade: 6 of 6 cut before, 0 of 6 now. A comparison that really takes 0.7 s: each failure and fix told by the first hook, 8 of 8; until a Stop has measured one they say "Recorded at revision". Wider hook tests running. Planned in one beta with 691 and 692.
+
 ## 700. A new file with a longer extension does not run the test again
 
 Found by @6524.34, 2026-12-25; the stable has it too. Vitest is running, `resolve.extensions` has `.web.mjs` before `.mjs`, and a test imports `./foo`, which is `foo.mjs`. Someone creates `foo.web.mjs`: the import now means that file, but the test is not run again and its old pass stays current. After a pause it is right. Cause: `resolutionBases` in `src/runners/vitest/graph.ts` takes off only the last extension of a new file's name. Red test `d3904f45b0` on `cez/60735288-698-red`. Repair: take off every configured extension that the name ends with. Shared TypeScript; it corrects a wrong result, so it is published alone.
@@ -6849,6 +6851,10 @@ Found by @6524.34, 2026-12-25; the stable has it too. Vitest is running, `resolv
 ## 701. node_modules counts as the project's own files when git does not ignore it
 
 Found by the joint review (@6524.40, 2026-12-25). A repository with an installed `node_modules` and no `.gitignore`, the stock Vitest config, two test files; ten edits, each beside a plain `npx vitest run`: beta.89 and beta.104 end with "unknown" 10 of 10 after "inputs changed during 3 runs", since Vitest writes `node_modules/.vite/vitest/<hash>/results.json`; the stable has a current result 10 of 10 (1.0 to 2.8 s). In that bed `node_modules` was committed as well; with a normal `.gitignore`, also with `node_modules` as a link to another worktree's, beta.104 has a current result in 20 of 20 (0.4 to 1.5 s). Which of the two states does it is being checked first. No result is wrong. Outside the reviewed range, so it does not hold back the landing. Until then: put `node_modules` into `.gitignore`.
+
+## 702. A hook whose last comparison is cut says nothing
+
+From 699 (@6524.26, 2026-12-25). Where a comparison with the disk really takes 200 to 800 ms, a hook makes only its last one, and if the engine stalls during it the hook uses its 1.8 s and says nothing; the next one tells the news. Idea: end the last comparison 0.3 s before the hook's own end; if it is cut there, tell the failures as recorded and hold back the fixes.
 
 ## 698. Any created or deleted file throws away all import lists
 
