@@ -39,7 +39,7 @@ fn a_hook_with_nothing_to_tell_looks_at_no_file_and_counts_nothing() {
     BUILT.take();
     assert!(news(p.batch()).is_none());
     assert_eq!((STATUS_QUERIES.take(), BUILT.take()), (0, 0));
-    run(&p.f, &p.id, FAIL);
+    run(&p.f, &p.id, &again());
     assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
     p.silent();
 }
@@ -64,6 +64,11 @@ fn a_file_that_no_test_reads_is_named_by_the_hook_after_its_edit_is_known() {
     let told = p.asked(true).0.unwrap();
     assert!(told.contains("No result for third.mjs"), "{told}");
     p.silent();
+}
+
+/// A failure at a state without a result: `FAIL` itself has run (032-655).
+fn again() -> String {
+    format!("{FAIL}\n// again")
 }
 
 impl Pair {
