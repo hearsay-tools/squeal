@@ -132,10 +132,15 @@ fn beside(f: &Fixture, id: &str, quiet: bool, sql: &'static str) -> Option<Strin
     text
 }
 
-/// Only an engine that answers can tell a commit, so each hook until then
-/// reads in full.
+/// Only an engine that answers can tell a commit.
 const COMMIT: &str = r#"INSERT INTO meta SELECT 'commit-reports:'||id,
     '{"seen":"abcdef12","reports":[{"commit":"abcdef12","revision":1,"at":1,"failed":"unknown"}]}'
+    FROM worktrees;"#;
+
+/// The daemon was last told as another state, so that the store alone cannot
+/// end a hook.
+const DOUBT: &str = r#"INSERT OR REPLACE INTO meta
+    SELECT 'liveness-told:'||id,json_object('s'||char(10)||'main',json('{"state":"starting"}'))
     FROM worktrees;"#;
 
 /// A session starts while its engine still lists: each hook then ended with
@@ -167,8 +172,9 @@ fn a_publication_beside_the_read_costs_no_hook_and_is_told_later() {
     write(main, restored!("passed"));
     assert_eq!(beside(&f, &id, true, restored!("failed")), None);
     write(main, restored!("passed"));
-    write(main, COMMIT);
-    assert_eq!(beside(&f, &id, false, restored!("failed")), None);
+    write(main, DOUBT);
+    let text = beside(&f, &id, false, restored!("failed")).expect("the state");
+    assert!(!text.contains("x.test.mjs > works"), "{text}");
     let text = beside(&f, &id, false, restored!("passed")).expect("the recorded failure");
     assert!(text.contains("PASS -> FAIL"), "{text}");
 
