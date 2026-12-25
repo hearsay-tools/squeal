@@ -43,14 +43,20 @@ pub(super) fn edit<'a>(
         lease
     };
     // Choose once at admission. A failed live read never falls back to history.
-    let owner = ctx
+    let mut owner = ctx
         .history
         .is_none()
         .then(|| ctx.bind_owner(unavailable))
         .transpose()?;
-    let mode = match &owner {
-        Some(owner) => hook_read::Mode::Fresh(owner),
-        None => hook_read::Mode::History(ctx.env),
+    let (mode, unanswered) = match &mut owner {
+        // An engine that lists a large worktree does not answer in time. Then
+        // tell what is recorded, as after a tool (032-630).
+        Some(owner) => match owner.answers(ctx.deadline, RECORDED, true) {
+            Ok(true) => (hook_read::Mode::Fresh(owner), false),
+            Ok(false) => (hook_read::Mode::Unanswered(ctx.env), true),
+            Err(e) => return Err(unavailable(e)),
+        },
+        None => (hook_read::Mode::History(ctx.env), false),
     };
     let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     let news = hook_read::News {
@@ -66,7 +72,7 @@ pub(super) fn edit<'a>(
         read.recheck()?;
         Ok((read.delta.ok_or(io::ErrorKind::InvalidData)?, read.guard))
     })?;
-    if !delta.missing.is_empty() || delta.forget_rest {
+    if !delta.missing.is_empty() && !unanswered || delta.forget_rest {
         return Err(Refusal::Unavailable);
     }
     let prepared = delta.prepared;
@@ -84,19 +90,25 @@ pub(super) fn edit<'a>(
         Some(registration) => Reply::PiAnswer {
             generation: c.generation().clone(),
             report,
-            answer: Answer::Reason(reason),
+            answer: Answer::Reason(reason.clone()),
             registration,
         },
-        None => answer(ctx, h, reason, report),
+        None => answer(ctx, h, reason.clone(), report),
     };
     if prepared.vote {
         // A recovery between display and vote belongs to the next boundary.
         lease.offer(ctx, prepared.bundle, |id| reply(Some(id)))
     } else {
-        let allow = reply(None);
-        lease
-            .ordinary()
-            .silent(ctx, prepared.bundle, move |tx| guard.revalidate(tx), allow)
+        let (allow, moved) = (reply(None), unanswered.then(|| reply(None)));
+        let settled =
+            lease
+                .ordinary()
+                .silent(ctx, prepared.bundle, move |tx| guard.revalidate(tx), allow);
+        match (settled, moved) {
+            // That engine published since. Nothing counts as told.
+            (Err(Refusal::Conflict), Some(allow)) => ctx.recheck().map(|()| allow),
+            (settled, _) => settled,
+        }
     }
 }
 

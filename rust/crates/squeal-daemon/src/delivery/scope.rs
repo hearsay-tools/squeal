@@ -27,7 +27,10 @@ pub(super) fn file(check: &CheckId) -> Result<TestFileRef> {
 
 pub(super) enum Scope {
     All,
-    Peek,
+    /// `recorded`: read beside an engine that did not answer in time.
+    Peek {
+        recorded: bool,
+    },
     /// Read beside an engine that did not answer in time. A recorded pass may
     /// be older than the last edit, so only failures are told (032-545), and
     /// the passes of files that the hook itself has proven (032-607).
@@ -37,6 +40,10 @@ pub(super) enum Scope {
     Without(HashSet<TestFileRef>),
 }
 impl Scope {
+    /// Nothing of the workspace is proven, and the message says so.
+    pub(super) fn unconfirmed(&self) -> bool {
+        matches!(self, Self::Failures(_) | Self::Peek { recorded: true })
+    }
     pub(super) fn capture(
         tx: &Transaction<'_>,
         req: &Request<'_>,
@@ -67,7 +74,9 @@ impl Scope {
             }
         }
         Ok(match req.event {
-            Event::Peek => Self::Peek,
+            Event::Peek => Self::Peek {
+                recorded: ext.unanswered,
+            },
             Event::Idle => {
                 let idle = req.pin.turn(tx)?.idle.ok_or(Error::InvalidQuery)?;
                 let keys = match fresh {
@@ -99,7 +108,7 @@ impl Scope {
     pub(super) fn plan<'a>(&self, snapshot: &news::Snapshot<'a>) -> news::Plan<'a> {
         match self {
             Self::All => news::plan(snapshot, None),
-            Self::Peek => news::plan(snapshot, Some(&test_news::regression)),
+            Self::Peek { .. } => news::plan(snapshot, Some(&test_news::regression)),
             Self::Failures(proven) => news::plan(
                 snapshot,
                 Some(&|e| {

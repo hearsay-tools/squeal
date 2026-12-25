@@ -20,7 +20,10 @@ turn. No consumer means allow without opening one. No retries on refusal.
   refresh as history.
 - Edits: first the store is asked whether it has a regression at all, and
   without one the hook ends there (032-634, `hook_read/NOTES.md`). Any doubt goes
-  on to the peek. 122 observes only 110's regression peek under reservation, not the
+  on to the peek. An engine that does not answer in time, as during a listing,
+  leaves it to the recorded results, under the limits of a tool hook
+  (`Owner::answers`, `Mode::Unanswered`): the regression is told as not
+  confirmed (032-630). Before, that hook waited 1.8 s and told nothing. 122 observes only 110's regression peek under reservation, not the
   general boundary. A silent immediate bundle revalidates the original guard.
   A speaking peek or Pi handed-debt clear holds the exact bundle for 127's
   verdict, even when the latter has no text. Do not refresh at vote. The

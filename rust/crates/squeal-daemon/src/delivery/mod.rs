@@ -292,7 +292,7 @@ impl Draft<'_> {
         )
         .map_err(io::Error::other)?;
         // Beside an engine that did not answer nothing is claimed anyway.
-        let partial = matches!(self.scope, Scope::Failures(_));
+        let partial = self.scope.unconfirmed();
         if text.is_none() && !missing.is_empty() && !partial {
             return Err(io::Error::other("incomplete silent delivery"));
         }

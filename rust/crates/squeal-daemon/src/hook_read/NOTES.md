@@ -38,7 +38,8 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   missing proof, expired deadline or oversized projection is an error. **Do not
   retry it as inspection or history.** One exception, before the projection
   and never after it (032-545): when `Owner::answers` got no reply 1.2 s
-  before the deadline of a tool or prompt hook (1.5 s while a run settles), that hook reads
+  before the deadline of a tool or prompt hook, or of one before an edit
+  (1.5 s while a run settles), that hook reads
   `Mode::Unanswered(env)`. It tells recorded failures, labelled as not
   confirmed. A pass may be older than the last edit: the hook tells it only
   with its own proof (032-607, below). A reply that refuses (`WouldBlock`)
