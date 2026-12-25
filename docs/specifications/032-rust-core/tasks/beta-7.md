@@ -5409,6 +5409,13 @@ Open before this goes out again (2026-12-24): in both used-store checks with thi
 
 The used-store check does not compare like with like here (2026-12-25): the beta's first edit meets the old store with its out-of-date results, the stable's comes later, after the rollback. The beta's second switch is the fairer pair (beta.70: 92 s, stable 107). To do once, outside the queue: stable 0.1.812 on an untouched copy, first edit in the used worktree, beside beta.76.
 
+**Beta.76, first check on the used store (2026-12-25, `8972d01708`).** First failure 113.9 s after the edit in the used worktree (betas 67 to 75: 276 to 351 s; stable later in the same check 104.5 and 107.0 s), 28.6 s in the other, 15.2 s after the second switch (beta.75: 73 s). The 114 s are nearly all the first listing: the edit's tests were queued as soon as the list was there (107 s). Fixes 16.2, 4.6 and 7.3 s (stable 10.6 and 13.0). Each told once. Two lines failed beside the known `test-task-env.test.ts`:
+
+1. `project-migration/engine.test.ts` had no saved result after the 200 s that the check waits. In every beta its first run saves nothing, because it reads files that its key does not hold yet, and the second run saves. In beta.71 to 75 both runs took about 25 s. Here the first run (32 files, started after two quiet minutes) took 151 s beside the out-of-date tests that beta.76 now runs after the edit, and the second still waited when the check stopped. Until then the status said pending, not passed.
+2. "Vitest and node:test files are listed" in the second worktree looked before the list was complete; the first result now comes earlier than the list.
+
+Both are limits of the check, and the check is changed (`d000d04054` on `cez/60735288-check-76`): it waits up to 120 s for the list, and up to 600 s for the files selected when it begins to look. That the file gets its saved result is likely, not proven, so this part of the check runs once more on the same commit, and beta.76 is not published before. This is a changed measurement and not a repeat until it passes: if the file has no result after 600 s, it counts as a fault of the beta.
+
 ## 561. The first ignored file in a folder no listing names
 
 A test lists `src/parts/**/*.mjs`. The git-ignored folder `src/parts/out/in/` has no matching file. When the first one appears there, no listing that Squeal watches changes, and the old pass stays current. A test that uses only the names (`Object.keys(import.meta.glob(...))`) is missed also when the folder had a match. If the test itself is edited next, the live Vitest host still has the old list and the wrong pass is saved again. An edit of the module with the glob, or a restart, repairs it; in the stable a restart does not. The stable and all betas have it; found in the [review of row 559](../reviews/row-559.md) (N1).
@@ -6204,7 +6211,9 @@ Correction (@6524.26, 2026-12-25), by traces: (1) was not "something moved". The
 
 **Second cause (@6524.26, 2026-12-25), not final.** The row is now `76548e8238`, `1d6c3d1d5f` and `43f9de5d99`. The naming of the readers was late for two reasons: the first look had too little time for its proof, and results that landed during a look made it wait a second. The first commit alone does not help: a gap of 0.7 s in 3 of 12 edits, against 1 of 12 in `19528162af`; with both 0 of 12. Edit that 25 files read, saved, 2,000 files, median: base 4.38 s (16 edits), this row 4.12 (12), stable 4.46 (16); the gain is small because the gap was rare in these legs. In one leg three edits started their first test 3 s late; whether the base does that too is being measured.
 
-**The two whole-tree looks after a run (on paper, nothing built).** Look 1 starts after the last test ended and proves that nothing the run could have read differs from its key. Look 2 comes after the comparison of settings, packages and Node and proves that nothing moved meanwhile, 25 to 50 ms at 2,000 files. Look 2's test contains look 1's and is nearer to the write, so if one goes it is look 1; no way to a wrong pass was found, only a longer time in which a true pass is saved while the tree has just moved on. Look 1 saves work when an edit of a settings file falls into that time. Decided (@6524): nothing goes in this row; it gets a row of its own only if a typical edit saves about 30 ms or more.
+**The two whole-tree looks after a run (on paper, nothing built).** Look 1 starts after the last test ended and proves that nothing the run could have read differs from its key. Look 2 comes after the comparison of settings, packages and Node and proves that nothing moved meanwhile, 25 to 50 ms at 2,000 files. Look 2's test contains look 1's and is nearer to the write, so if one goes it is look 1; no way to a wrong pass was found, only a longer time in which a true pass is saved while the tree has just moved on. Look 1 saves work when an edit of a settings file falls into that time. Decided (@6524): nothing goes in this row; it gets a row of its own only if a typical edit saves about 30 ms or more. Measured then: a typical edit has 1 run in 11 of 14 cases, look 1 costs it 19 to 37 ms (median of four legs) of 770; an edit that 25 files read has 7 runs, 136 to 219 ms of about 4,400. So both looks stay.
+
+**Order.** Rows 632 and 635 touch the same lines, so they are one line of commits and two betas: first `76548e8238` with row 635 (`c09047bbfe`), then the two later commits, adapted to it, on `cez/60735288-wait-632b`.
 
 ## 633. A session start with an empty text on a slow machine
 
@@ -6213,6 +6222,10 @@ Found by @6524.27 (2026-12-25): the test `large`, run alone on a sandbox with a 
 Done when: the cause is named by time marks; the count of the published beta, of beta.76 and of the stable on the same machine is written here; a session that starts on such a machine gets its text, or the reason why it cannot is in the notes.
 
 Counted by @6524.27 from the log (2026-12-25), release builds, silent starts of 10 at a quarter of a core: beta.72 7, beta.76 8, row 628 8, row 628 with row 604 2, the stable 0. Why 604 still leaves 2 is being looked for.
+
+**Cause (@6524.27, 2026-12-25).** At a session start the hook reads all recorded checks in full twice, for the proof and for the answer. If the second read does not fit into the hook's time, the hook ends with nothing, and no log line says so. It is old and not from row 628. Row 604 (beta.78) limits the proof but not the second read. Half a core, debug builds: 10 of 10 silent for beta.72, beta.76 and row 628, 0 of 10 with 604. The four silent starts of the nightly that ended after 1.0 to 1.7 s have another cause that nothing names; a registration behind a long write lock would be silent too.
+
+Decided (@6524): on beta.79 a limit for the second read with a short true text, and a log line that names the part that ended a silent start. Reading only once is row 645.
 
 ## 634. The hook before an edit does everything before it knows whether there is news
 
@@ -6307,3 +6320,9 @@ Done when: after a start the tests that such an install concerns run as after an
 The parity step "Clone daemon (dev-first)" of beta.79 (run 51722394221) was cut at its limit of 20 minutes, with 478 tests passed and none failed. Beta.78 needed 1,191 and 1,195 s, betas 74 to 77 between 943 and 1,170 s. Test by test beta.79 is as fast as beta.78 (476 tests in both, median ratio 1.02), so the list has grown to the limit and no code got slower. The tests run one at a time. The job is now two for each Node pair: `service::` and all the rest, exact complements by the same filter. The cut job was started again.
 
 Done when: the two parts together run the same tests as before, each in at most 12 minutes.
+
+## 645. A session start reads all recorded checks twice
+
+Found with row 633 (@6524.27, 2026-12-25). With 20,000 recorded checks a start takes about 0.55 s on a quiet machine, the stable's about 0.25 s. The hook reads every recorded check once for the proof of the registration and once for the answer.
+
+Done when: the size of the second read is measured with 20,000 and 46,000 checks; then a start reads them once, with nothing told less, or the reason why not is here.
