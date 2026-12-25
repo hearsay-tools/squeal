@@ -521,7 +521,8 @@ fn serve_layout(
             break;
         }
         if Instant::now() >= expiry {
-            if stays_away(&mut away, scratch.place()) {
+            let gone = scratch.place() != Place::Here || !server.reachable();
+            if stays_away(&mut away, gone) {
                 service.registry.lock().unwrap().stop();
                 break;
             }
@@ -562,10 +563,9 @@ fn serve_layout(
     temp::remove(&service.temp)
 }
 
-/// Whether the clone is gone at two looks in a row (032-589). One look can
-/// fall into a rename away and back.
-fn stays_away(away: &mut bool, now: Place) -> bool {
-    let gone = now != Place::Here;
+/// Whether the clone (032-589) or the daemon's socket (032-713) is gone at two
+/// looks in a row. One look can fall into a rename away and back.
+fn stays_away(away: &mut bool, gone: bool) -> bool {
     std::mem::replace(away, gone) && gone
 }
 
@@ -575,7 +575,7 @@ fn a_clone_that_comes_back_between_two_looks_keeps_its_daemon() {
     use Place::*;
     let mut away = false;
     let ends = [Missing, Here, Another, Here, Missing, Missing, Another]
-        .map(|now| stays_away(&mut away, now));
+        .map(|now| stays_away(&mut away, now != Here));
     assert_eq!(ends, [false, false, false, false, false, true, true]);
 }
 

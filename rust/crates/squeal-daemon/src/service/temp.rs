@@ -83,9 +83,17 @@ fn clear(parent: &Path) -> Option<String> {
 }
 
 /// At the end of the daemon. What a start could not clear keeps the folder.
+/// It can be gone already, with the socket beside it (032-713).
 pub(super) fn remove(parent: &Path) -> io::Result<()> {
     match fs::remove_dir(parent) {
-        Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => Ok(()),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::DirectoryNotEmpty | io::ErrorKind::NotFound
+            ) =>
+        {
+            Ok(())
+        }
         ended => ended,
     }
 }

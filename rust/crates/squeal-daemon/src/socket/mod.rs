@@ -439,6 +439,10 @@ impl<'a> Server<'a> {
     pub fn lifecycle(&self) -> Lifecycle {
         Lifecycle::load(&self.state)
     }
+    /// False once its socket is not at its path: nobody reaches it again.
+    pub fn reachable(&self) -> bool {
+        self.owner.named()
+    }
     /// Early exit means the desk failed. `close` returns its error.
     pub fn finished(&self) -> bool {
         self.thread.as_ref().is_none_or(JoinHandle::is_finished)

@@ -5,12 +5,14 @@ use std::fs::{self, File, Metadata, Permissions};
 use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub(super) struct Owner<'a> {
     scratch: &'a Scratch,
     lock: &'a File,
     socket: Metadata,
+    /// Where clients look for it.
+    path: PathBuf,
 }
 
 fn verify(path: &Path, expected: &Metadata) -> io::Result<()> {
@@ -68,21 +70,38 @@ impl<'a> Owner<'a> {
             fs::remove_file(stage)?;
             return Err(error);
         }
-        verify(&scratch.socket()?, &socket)?;
+        let path = scratch.socket()?;
+        verify(&path, &socket)?;
         Ok((
             Self {
                 scratch,
                 lock,
                 socket,
+                path,
             },
             listener,
         ))
+    }
+
+    /// Whether a client can still find this socket (032-713). Any other error,
+    /// as a mode or a mount gives, proves nothing: it can.
+    pub fn named(&self) -> bool {
+        match fs::symlink_metadata(&self.path) {
+            Ok(now) => (now.dev(), now.ino()) == (self.socket.dev(), self.socket.ino()),
+            Err(e) => !matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ),
+        }
     }
 
     /// Unlink when the clone is gone, else `None`. A new clone at the path has
     /// its own lock, so ours excludes no daemon there. The listener does: `bind`
     /// never replaces a name that answers. Call this while it still listens.
     pub fn leave(&self) -> Option<io::Result<()>> {
+        if !self.named() {
+            return Some(Ok(())); // What is there now, if anything, is not ours.
+        }
         if self.scratch.place() == Place::Here {
             return None;
         }

@@ -128,11 +128,7 @@ pub(super) fn run(repo: &Repo, io: &mut Io<'_>) -> Result<u8> {
             if busy {
                 return Err(kept_busy(repo).into());
             }
-            return Err(format!(
-                "no daemon could be reached or started for {}",
-                repo.root.display()
-            )
-            .into());
+            return Err(unreachable(repo).into());
         }
         thread::sleep(POLL);
     }
@@ -174,12 +170,33 @@ fn serve_native(repo: &Repo, io: &mut Io<'_>, handoff: Option<&Handoff>) -> Resu
         )
         .into()),
         Err(e) if e.downcast_ref().is_some_and(serving::is_busy) => Err(kept_busy(repo).into()),
+        Err(e)
+            if e.downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::TimedOut) =>
+        {
+            Err(unreachable(repo).into())
+        }
         Err(e) => Err(format!(
             "no daemon could be reached or started for {}: {e}",
             repo.root.display()
         )
         .into()),
     }
+}
+/// After a start waited its whole time. 032-713: who holds the clone's lock?
+fn unreachable(repo: &Repo) -> String {
+    let pids = super::stop::process::openers(&repo.dir.join(native::LIFETIME));
+    let why = match pids[..] {
+        [] => "it did not become ready in time".into(),
+        [pid] => format!(
+            "pid {pid} holds the lock of its daemon and does not answer; if `squeal stop` cannot end it, end that process, then run `squeal start` again"
+        ),
+        _ => format!("pids {pids:?} have the lock of its daemon open and do not answer"),
+    };
+    format!(
+        "no daemon could be reached or started for {}: {why}",
+        repo.root.display()
+    )
 }
 fn kept_busy(repo: &Repo) -> String {
     let e = serving::busy();
