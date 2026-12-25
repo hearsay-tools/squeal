@@ -24,7 +24,7 @@ Read first: [the design draft](../research/runner-contract.md), [the inventory](
 | 032-722 tests, routed hosts | slice | now | nothing |
 | 032-723 performance | slice | when `bench/runners/` is on main (@7127) | nothing |
 | 032-724 inventory, other crates | survey | now | nothing |
-| 032-725 fact tables (S1) | slice | after the beta with 602 and 734, 721 and 722 landed | the host files of 613, 621, 682 |
+| 032-725 fact tables (S1) | slice | started on beta.113 | the host files of 613, 621, 682 |
 
 ## 720. The contract
 
@@ -86,14 +86,23 @@ Use /worker. Claude Opus, medium. Shape: survey.
 
 ## 725. The fact tables
 
-Use /worker. Claude Opus, high. **Blocked** until both hold: the published beta with rows 602 and 734 is out and its SHA is written here (@6524 names it; it comes after the hook checkpoint), and 721 and 722 landed. The human approved 720 on 2026-12-25.
+Use /worker. Claude Opus, high. Shape: slice. Started on 2026-12-25, when beta.113 was published. The human approved 720 the same day.
 
-- **Outcome:** slice S1 of the design. Both tables and the conversion from the wire's runner exist, and nothing calls them yet.
-- **Owns:** new `rust/crates/squeal-engine/src/assembly/host/facts.rs` and its `mod` line in `host/mod.rs`.
-- **Before the first edit:** run `check.mjs` on the base SHA and classify what is new.
-- **Done when:** a test compares every fact with the branch it will replace, for every runner and place; a wrong cell makes it fail; no caller changes; and a paired `@quick` run on boat.dev, base SHA against candidate, shows no correctness failure.
-- **Base SHA:** not published yet. The first published beta that holds rows 602 and 734. It also holds the hook checkpoint (634, 640, 625, 669 part B).
-- **Read before it:** "What @6524's repairs change in this plan" in the design. One fact is new since the approval: "its closure names its imports".
+- **Base:** `a25bbd8c8f143b6b88b58a8f3c5304e5d3649e17`, published as 0.2.0-beta.113. It holds rows 602, 734, 634, 640, 625, 740 and the contract tests of 721 and 722. Row 669 part B was dropped (@6524). `check.mjs` finds the 366 classified lines there, none new and none gone.
+- **Outcome:** slice S1 of the design. Both tables and the conversion from the wire's runner exist, and no product code calls them yet.
+- **Owns:** new `rust/crates/squeal-engine/src/assembly/host/facts.rs`, its tests, and its `mod` line in `host/mod.rs`. Nothing else. If a branch cannot be compared without changing its file, say so and leave it.
+- **The tables:** the runner facts and the place facts of [the design](../research/runner-contract.md), with these additions from "What @6524's repairs change in this plan":
+  - runner: `closure_names_imports` (602, `learn.rs`, `walked`);
+  - runner and place: `takes_stored_results`. On the base only local JS does. The take-over chain and row 736 open it for pytest here and for containers, so the table changes with them;
+  - runner: a computed import bars a take-over but not the result (`Gap::Learned`, 740). Say whether this is a fact or already carried by the data; add it only if a branch asks it.
+- **Rules:** `Kind` stays closed, four variants, no trait objects, no registry. Every table function matches every variant, with no `_` arm. A fact is named after the question. The process host has no `Kind` and is answered in the place table only. Facts are never stored, sent or part of a key.
+- **The test that matters:** for every fact, every runner and every place it can meet, compare the table with **the branch that it will replace, run as it stands**, not with a copy of its text. Where a branch sits inside a larger function, drive that function, or name the contract or assembly test that shows the behaviour. List each cell in one of three groups: compared with the running branch; shown by a named test; only read. The third group should be small, with a reason for each.
+- **Say what is wrong:** a cell where the design and the code disagree is a finding, not something to adapt silently. Report it with the lines.
+- **Size:** aim at under 300 lines for `facts.rs` without tests. A fact that no line of the inventory asks is left out.
+- **Checks:** on your own boat.dev sandbox, deleted at the end. The new tests; the contract groups (`contract`, `remote::routing::contract`); `cargo fmt --check`; clippy with `-D warnings` for all targets, since nothing calls the tables yet: mark that in one place, so that the mark goes with S2. For each table, one wrong cell for each fact makes a test fail: show it with a script that changes one cell at a time. Then one paired `@quick` run, base against your commit, for correctness only.
+- **Done when:** all of the above, and the final message has the three groups, the findings, and the order in which S2 should replace branches.
+
+**Review:** a fresh session that wrote none of it (Opus, high, while Codex is out of quota). Three required runs: ten wrong cells of the reviewer's own choice, each caught by a test; the group "compared with the running branch", checked for tests that compare the table with itself; `check.mjs` on base and head, with equal counts outside the new file.
 
 ## After this wave
 
