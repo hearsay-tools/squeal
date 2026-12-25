@@ -205,12 +205,13 @@ jobs:
           done
 
   clone-daemon:
-    name: Clone daemon (${{ matrix.pair }})
+    name: Clone daemon (${{ matrix.pair }}, ${{ matrix.part }})
     runs-on: ubuntu-24.04
-    strategy: &pairings
+    strategy:
       fail-fast: false
       matrix:
         pair: [floor-first, dev-first]
+        part: [service, rest]
     steps:
       - uses: actions/checkout@v4
       - *toolchain
@@ -240,17 +241,30 @@ jobs:
       - name: Clone daemon, including registration and service fault tests
         working-directory: rust
         timeout-minutes: 20
+        env:
+          PART: ${{ matrix.part }}
+        # One test at a time, so two parts share the time: `service::` and all
+        # that it leaves out (032-644).
         run: |
+          case "$PART" in
+            service) part=(service::) ;;
+            rest) part=(--skip service::) ;;
+            *) exit 1 ;;
+          esac
           SQUEAL_BIN="$PWD/target/debug/squeal" \
             cargo test --locked -j 2 -p squeal-daemon \
             --features dev-harness --lib --test store_and_engine --test hooks_and_settlement \
             --test daemon_service --test hook_protocol -- --ignored --test-threads=1 \
-            --skip launch::process::real_scope_ --skip dev_hook::pair::respond --skip kit::
+            --skip launch::process::real_scope_ --skip dev_hook::pair::respond --skip kit:: \
+            "${part[@]}"
 
   hook-processes:
     name: Native hook processes (${{ matrix.pair }})
     runs-on: ubuntu-24.04
-    strategy: *pairings
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: [floor-first, dev-first]
     steps:
       - uses: actions/checkout@v4
       - *toolchain
