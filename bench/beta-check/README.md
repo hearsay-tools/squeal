@@ -65,7 +65,7 @@ python3 bench/beta-check/check.py run --package <dir> --commit <full SHA> --arch
 
 `<work>/result.json` is the short result: `verdict`, `exit`, `cleanup`, the exact version, commit and archive digest, `not_passed` with details, and `recorded`. Names, addresses and guest numbers are replaced in it, so it may be quoted. If the file is missing, there is no result.
 
-`recorded` never decides the verdict. It holds alert delays and hook times (`MEASURED`) and steps that are only compared, such as the stable's. `<work>/evidence/` has every step (`results.json`), each hook's output (`hooks.txt`), files without a saved result (`unsaved.txt`), unexpected exits (`commands.txt`) and the timing samples (`measured.jsonl`, `activity.jsonl`).
+`recorded` never decides the verdict. It holds alert delays and hook times (`MEASURED`) and steps that are only compared, such as the stable's. `<work>/evidence/` has every step (`results.json`), each hook's output (`hooks.txt`), files without a saved result (`unsaved.txt`), unexpected exits (`commands.txt`), the timing samples (`measured.jsonl`, `activity.jsonl`) and the daemons' logs (`logs/`).
 
 ## Clean up
 
@@ -98,7 +98,9 @@ To stop a running check, use `hsq job stop beta-check`, then run `cleanup`.
 - The second worktree waits while the first holds the only guest, then gets it.
 - Every file a run selected has a saved result.
 - Rollback with a session running restores the launcher, hooks and stores. The stable then reports a failure and its fix.
-- Measured only: alert delays, and the same edits in the first worktree on the stable. `check.py measure-stable --work <work>` repeats that part on a finished run before `remove`; it creates a new guest and removes it.
+- The stable and the beta get their edits in the same situations. In A the fix comes as soon as the failure is told, so older tests may still run. In B each edit waits until no test runs, for 120 s at most. Every `edit accepted` step says how many test files ran at the edit.
+- A result has two times: when it could be read in the store, and its stamp. The beta stamps a result before it is saved. Older checks printed only the stamp, so compare with them by that.
+- Measured only: alert delays, counted from when the result could be read, `status --full` after the hook that told it, and the same edits in the first worktree on the stable. `check.py measure-stable --work <work>` repeats that part on a finished run before `remove`; it creates a new guest and removes it.
 
 `status` without a wait may exit 3 here, which means no answer yet.
 
