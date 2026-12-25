@@ -81,8 +81,14 @@ rowid: the writer puts it first, and a clean-up takes it first. A run that was
 refused or cut stores none. An own failure stands too, as in the TypeScript
 daemon, and each change is told once. A set that another worktree's later run
 replaced is that worktree's and needs its witness. A run or a retry that
-somebody asked for is not answered from the store. Local pytest and remote
-runners do not ask after the start.
+somebody asked for is not answered from the store. Local pytest does
+not ask after the start.
+
+Tests that run on another machine ask in the same way (032-663). The machine is
+in the key, but the install in the key is the local one, so nothing is taken
+before the connected machine has shown an equal environment and install
+(`Lane::install_matches`). A key with an input that the run makes, or with
+imports that are not known whole, still needs its run; so does remote pytest.
 
 The run and accepted results carry the **selected** revision. Transitions
 and unknown observations use the **completion** revision. D5's run ends
