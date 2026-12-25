@@ -396,6 +396,11 @@ impl Handle {
         deadline: Instant,
         project: bool,
     ) -> io::Result<Response> {
+        crate::took::part(crate::took::Part::Engine, || {
+            self.exchange(command, deadline, project)
+        })
+    }
+    fn exchange(&self, command: Command, deadline: Instant, project: bool) -> io::Result<Response> {
         self.live()?;
         let deadline = deadline.min(Instant::now() + Duration::from_secs(120));
         remaining(deadline)?;

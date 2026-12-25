@@ -9,7 +9,10 @@ pub use queue::{CAPACITY, Stats};
 pub(crate) use transaction::epoch;
 pub use transaction::snapshot;
 
-use crate::scratch::Scratch;
+use crate::{
+    scratch::Scratch,
+    took::{Part, part},
+};
 use database::Database;
 use queue::{Entry, Queue};
 use rusqlite::{Transaction, TransactionBehavior};
@@ -271,7 +274,7 @@ impl<T> Ticket<T> {
     /// cancel an accepted job or prove a rollback: never replay it.
     pub fn wait_until(self, deadline: Instant) -> Completion<T> {
         let left = deadline.saturating_duration_since(Instant::now());
-        match self.0.recv_timeout(left) {
+        match part(Part::Stored, || self.0.recv_timeout(left)) {
             Ok(value) => value,
             Err(mpsc::RecvTimeoutError::Disconnected) => Self::lost(),
             Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -285,7 +288,7 @@ impl<T> Ticket<T> {
     /// only its answer says what is stored.
     pub(crate) fn settle(self, deadline: Instant) -> Option<Completion<T>> {
         let left = deadline.saturating_duration_since(Instant::now());
-        match self.0.recv_timeout(left) {
+        match part(Part::Stored, || self.0.recv_timeout(left)) {
             Ok(value) => Some(value),
             Err(mpsc::RecvTimeoutError::Disconnected) => Some(Self::lost()),
             #[cfg(test)]
@@ -304,7 +307,7 @@ impl<T> Ticket<T> {
         const LOOK: Duration = Duration::from_millis(5);
         while !over.load(Ordering::Acquire) {
             let left = deadline.saturating_duration_since(Instant::now());
-            match self.0.recv_timeout(left.min(LOOK)) {
+            match part(Part::Stored, || self.0.recv_timeout(left.min(LOOK))) {
                 Ok(value) => return Some(value),
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Some(Self::lost()),
                 Err(_) if left.is_zero() => break,

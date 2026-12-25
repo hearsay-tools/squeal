@@ -1,5 +1,8 @@
 //! The only path to a SQLite handle. Live V1 writers complete lazy D5 objects.
-use crate::scratch::Scratch;
+use crate::{
+    scratch::Scratch,
+    took::{Part, part},
+};
 use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior, ffi};
 use sha2::{Digest, Sha256};
 use squeal_store::StoreKind;
@@ -261,7 +264,7 @@ pub fn snapshot<T>(
     kind: StoreKind,
     read: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
 ) -> io::Result<T> {
-    snapshot_with(scratch, kind, None, read)
+    part(Part::Reads, || snapshot_with(scratch, kind, None, read))
 }
 
 /// Like `snapshot`, but allow a fresh attempt during WAL-index recovery.
@@ -272,7 +275,9 @@ pub fn snapshot_until<T>(
     deadline: Instant,
     read: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
 ) -> io::Result<T> {
-    snapshot_with(scratch, kind, Some(deadline), read)
+    part(Part::Reads, || {
+        snapshot_with(scratch, kind, Some(deadline), read)
+    })
 }
 
 const RECOVERY_CAP: Duration = Duration::from_millis(50);

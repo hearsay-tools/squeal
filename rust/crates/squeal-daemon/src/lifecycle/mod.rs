@@ -91,6 +91,15 @@ impl Owner {
         deadline: Instant,
         work: impl FnOnce() -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
+        crate::took::part(crate::took::Part::Turn, || self.in_line(deadline, work))
+    }
+
+    #[cfg(feature = "daemon-allocator")]
+    fn in_line<T>(
+        &self,
+        deadline: Instant,
+        work: impl FnOnce() -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
         let (reading, ready) = &self.requester;
         let mut active = reading.lock().unwrap();
         while *active {

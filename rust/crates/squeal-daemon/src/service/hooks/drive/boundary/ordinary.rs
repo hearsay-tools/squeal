@@ -6,6 +6,7 @@ use crate::{
     hook_read::Compare,
     hook_registration::{self, Inputs},
     lifecycle::Open,
+    took::{self, Part},
 };
 use squeal_hooks::{Lifecycle, Origin};
 
@@ -38,7 +39,7 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
         && ctx.history.is_none()
         && let Ok(engine) = ctx.engine()
     {
-        engine.sync_on_head_move(ctx.deadline);
+        took::part(Part::Head, || engine.sync_on_head_move(ctx.deadline));
     }
     let head = began.elapsed();
     if let Some(history) = &ctx.history {

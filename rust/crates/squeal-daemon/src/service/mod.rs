@@ -147,6 +147,12 @@ impl Service {
         reply
     }
     fn dispatch(&self, req: Request, end: Instant) -> Reply {
+        match crate::took::hook::Hook::of(&req) {
+            Some(hook) => hook.run(&self.scratch, || self.answer(req, end)),
+            None => self.answer(req, end),
+        }
+    }
+    fn answer(&self, req: Request, end: Instant) -> Reply {
         self.registry.lock().unwrap().accepting(end)?;
         match req {
             Request::Shutdown => {

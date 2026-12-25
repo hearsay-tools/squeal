@@ -11,7 +11,7 @@ mod step;
 mod trace;
 
 use super::{Book, Live, Result, now, refusal};
-use crate::{hook_read, receipts, settlement, socket::Refusal};
+use crate::{hook_read, receipts, settlement, socket::Refusal, took};
 pub(in crate::service) use clock::Clock;
 pub(in crate::service) use effects::*;
 pub(in crate::service) use fast::first::recorded::{FirstResume, FirstStep};
@@ -243,8 +243,8 @@ fn project_with<'a, T, E: From<Refusal>, C: std::ops::Deref<Target = Live<'a>>>(
     decide: impl FnOnce(hook_read::Step<'_>, C, Option<i64>) -> io::Result<T>,
 ) -> std::result::Result<T, E> {
     let scratch = ctx.scratch;
-    request
-        .observe_with(
+    let read = || {
+        request.observe_with(
             scratch,
             mode,
             || {
@@ -263,6 +263,8 @@ fn project_with<'a, T, E: From<Refusal>, C: std::ops::Deref<Target = Live<'a>>>(
             plan,
             |cut, (ctx, started)| decide(cut, ctx, started),
         )
+    };
+    took::part(took::Part::Reads, read)
         .map_err(refuse)?
         .map_err(E::from)
 }

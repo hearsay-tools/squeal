@@ -213,3 +213,55 @@ fn the_log_names_the_wait_for_a_moved_head() {
     let named = |l: &String| l.contains(" ms for a moved HEAD, ") && l.ends_with("nothing to tell");
     assert!(lines.len() == 1 && lines.iter().all(named), "{lines:?}");
 }
+
+/// A person who sees slow tool calls finds in the log where the time went, for
+/// each request of the hook (032-715).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn the_log_names_the_parts_of_a_slow_hook_and_of_its_vote() {
+    use crate::{
+        registration::AFTER_FRESH_SENT,
+        took::{Part, hook::LINES, part},
+    };
+    let (f, t) = start(peer_config());
+    t.edit(&f, "a.test.mjs", "news", "fail");
+    let held = || thread::sleep(Duration::from_millis(160));
+    let ms = |line: &str, part: &str| -> u64 {
+        let (_, rest) = line.split_once(&format!(" {part} ")).unwrap();
+        rest.split([',', ' ']).next().unwrap().parse().unwrap()
+    };
+    let slow = |name: &str| {
+        let start = format!("slow hook, {name}, ");
+        let lines = LINES.take();
+        lines.into_iter().find(|l| l.starts_with(&start)).unwrap()
+    };
+    LINES.take();
+    AFTER_FRESH_SENT.set(Some(Box::new(held)));
+    let tool = Event::PostToolBatch { edited: false };
+    let hook = super::event(Harness::ClaudeCode, "main", None, tool);
+    let Ok(Reply::Answer {
+        report: Some(report),
+        ..
+    }) = t.hook(&f, &hook)
+    else {
+        panic!("expected news")
+    };
+    let line = slow("after a tool");
+    assert!(ms(&line, "engine") >= 160, "{line}");
+
+    let action = Action::Verdict {
+        report,
+        accepted: true,
+    };
+    let vote = Request::Hook {
+        root: t.root.clone(),
+        registration: t.id.clone(),
+        hook: Hook { action, ..hook },
+    };
+    let watch = crate::took::hook::Hook::of(&vote).unwrap();
+    watch.run(&f.service.scratch, || part(Part::Stored, held));
+    let line = slow("vote");
+    assert!(ms(&line, "stored") >= 160, "{line}");
+    let status = Request::Stats;
+    assert!(crate::took::hook::Hook::of(&status).is_none());
+}

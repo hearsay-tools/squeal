@@ -98,6 +98,13 @@ stays silent, also beside an engine that answered (032-551). The 110, 122 and 12
   what the full read was for (`context::Doubt`, 032-690). The agent never sees it. A thread of its own writes the line
   (`Scratch::log_later`), so no answer waits for the disk. With 64 lines
   waiting, further ones are dropped (032-577).
+- `src/took.rs` writes a second kind of line for every request of a hook that
+  took more than 0.15 s, from the start of the hook's process: "slow hook" with
+  the time before the daemon, the wait for a moved HEAD, for the turn to look
+  the session up, the reads, the engine, the store's writes and the rest. A vote
+  is a request of its own, so it has its own line. Each moment counts for one
+  part. A wait for the engine inside a read is the engine's, one inside the wait
+  for HEAD is HEAD's (032-715).
 
 `tests/service/boundary*` uses disposable writers and `Service::event`.
 Run `--lib service::faults::hooks_test::driver::boundary -- --include-ignored
