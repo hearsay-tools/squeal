@@ -88,6 +88,34 @@ fn status_names_what_the_running_daemon_has_queued() {
     assert_eq!(suite(&stopped)["pending"], Value::Int(1), "{stopped}");
 }
 
+// 032-688: the plain call named queued files as stale, each with a `retry` to
+// run it by hand, beside its own count of what the daemon has queued.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_named_snapshot_has_queued_files_under_pending() {
+    let r = Repo::new();
+    ready(&r, 8);
+    edit(&r);
+    let v = r.status(&["lib.mjs"], 3);
+    let sel = &v["selection"];
+    assert_eq!(sel["reason"], "pending", "{sel}");
+    let files = sel["testFiles"].as_array().unwrap();
+    let queued = files.iter().filter(|f| f["reason"] == "queued");
+    assert!(queued.clone().count() > 3, "{sel}");
+    for f in queued {
+        assert_eq!(f["state"], "pending", "{f}");
+        assert!(f["next"].is_null() && f["command"].is_null(), "{f}");
+    }
+    // Only a request starts the manual group's file: that one is not held.
+    let own = files.iter().find(|f| f["path"] == "m.node.mjs").unwrap();
+    assert_eq!(own["state"], "stale", "{own}");
+
+    let text = r.run(&["status", "lib.mjs"], 3);
+    println!("{text}\n{}", v["pendingTestFiles"]);
+    assert!(text.contains(" queued"), "{text}");
+    assert!(!text.contains("retry d"), "{text}");
+}
+
 #[test]
 #[ignore = "requires pnpm install"]
 fn a_daemon_that_does_not_answer_is_not_taken_for_an_empty_queue() {
