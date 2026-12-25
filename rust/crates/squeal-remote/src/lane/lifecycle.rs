@@ -67,6 +67,11 @@ impl Lane {
     pub fn report(&self) -> LaneReport {
         self.state.lock().unwrap().report.clone()
     }
+    /// Whether the machine that this lane is connected to now has shown that its
+    /// environment and install are those of the keys.
+    pub fn install_matches(&self) -> bool {
+        self.state.lock().unwrap().session.is_some()
+    }
     pub fn remote_grant(&self) -> Option<usize> {
         self.state.lock().unwrap().grant
     }

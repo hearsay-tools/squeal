@@ -80,7 +80,7 @@ impl WorktreeEngine {
                 // node:test omits imports for an incomplete static closure.
                 // Its observed dynamic loads can differ between worktrees even
                 // at the same key. Jest, by contrast, never supplies imports.
-                if !matches!(self.hosts[part], Host::Js(_))
+                if !self.hosts[part].takes_stored_results()
                     || !index.is_current(&self.ledger, key)
                     || (matches!(
                         self.config.hosts[part],
