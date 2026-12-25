@@ -281,6 +281,8 @@ function run(a, reply, log, id) {
     environmentObserved: startup(files),
     unsynced,
     coverage,
+    // 032-663: every input that a run makes is there after it.
+    unmadeRuntime: config.made ? [] : undefined,
   });
 }
 

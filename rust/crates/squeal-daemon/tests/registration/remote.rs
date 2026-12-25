@@ -357,3 +357,5 @@ fn outage_survives_restart_until_a_proven_remote_failure_replaces_it() {
 mod dormant;
 #[path = "remote_results.rs"]
 mod results;
+#[path = "remote_taken.rs"]
+mod taken;
