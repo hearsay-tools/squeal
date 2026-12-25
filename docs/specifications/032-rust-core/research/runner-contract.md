@@ -42,6 +42,9 @@ pytest can run here, in a container or on another machine. So there are two tabl
 | `startup_reads` | if `observe` | never | if `observe` | always | `run/claims.rs` 64 to 66 |
 | `missing_imports_block_reuse` (a file listed without its imports takes no result from another worktree) | no | yes | no | not asked | `complete.rs` 69 |
 | `dormant_listing` | yes | yes | no | no | `remote/dormant/mod.rs` 150 |
+| `wake_globs` (the project's `include` wakes a sleeping machine) | no | yes | no | yes | `remote/wake.rs` 27 |
+| `closure_names_imports` (602) | yes | yes | no | no | the data, `learn.rs`, `walked` |
+| `takes_stored_results` | yes | yes | yes | no, until row 736 | `complete.rs` 65 |
 
 **Place facts**, by the form a host has:
 
@@ -55,12 +58,14 @@ pytest can run here, in a container or on another machine. So there are two tabl
 | `needs_node` (the worktree's Node) | yes | yes | no | no | no | no |
 | `confirms_refresh` | yes | no | no | no | no | no |
 | `evidence` | local | remote, per file | local | remote, per file | local | local |
+| `starts_with_machine` (a failed part waits for the next listing while a machine is bound) | yes | yes | no | no | no | no |
+| `takes_stored_results` | yes | no | no, until row 736 | no | no, until row 736 | no |
 
-The other seven place facts answer one or two lines each and are in the inventory: `routable`, `joins_discovery`, `compares_routed`, `first_look`, `tentative_keys`, `records_empty_crash`, `host_logs`.
+The other six place facts answer one or two lines each and are in the inventory: `routable`, `joins_discovery`, `compares_routed`, `first_look`, `records_empty_crash`, `host_logs`. The inventory's `tentative_keys` is the question `takes_stored_results`. The tables stand in `E/host/facts.rs` and `E/host/facts/place.rs` (row 032-725); if this page and the code differ, the code is right.
 
 `missing_imports_block_reuse` was first named `imports_can_be_missing`. The reader rightly called that wrong for Jest and pytest, which never supply imports. The code asks something else, and only of local JS (`complete.rs` 62 to 74), so the values stand and the name changed.
 
-A place can override a runner fact. The only case found is `startup_reads`, which is "always" in a container. The process host, which has no `Kind`, answers "never" (`run/claims.rs` 64). Both answers are written once, in the place table.
+A place can override a runner fact. `startup_reads` is "always" in a container and "never" for a command, and a command has a `slot` of one file. A container also answers no for `own_node` and `dormant_listing`, and `missing_imports_block_reuse` is not asked of it, because `complete.rs` 65 turns it away first. These answers are written once, in the place table and in `At`, which joins one runner and one place. (The first draft knew only `startup_reads`; corrected by row 032-725.)
 
 `Spec` is what the configuration asks for and `Host` is what runs now: a JS spec can be running here or routed. A fact is asked of the one today's line asks, and changing that is a behaviour change.
 
@@ -109,6 +114,16 @@ Each slice keeps behaviour, reverts alone, and moves no key, schema or protocol.
 S6 goes alone because it can change hook time. `confirms_refresh` is "no" for anything but local JS, so one pytest project may switch that shortcut off for the whole worktree (`inferred`; row 032-723 measures it).
 
 **Every slice:** the contract tests are unchanged and pass, an independent review passes, and `@quick` on boat.dev shows no correctness failure: the same command once with `--rust <base>` and once with `--rust <head>`, because `boat-run.sh` takes Rust on one side only (found by @3118.14). A slice that leaves the release binary unchanged needs only the head. S6 runs `@hooks`.
+
+**Lines that no test of S1 reaches.** The [review of S1](../reviews/runner-contract-725.md) changed each of the first ten alone, and the tests stayed green. The slice that replaces one adds, in the same commit, a test of its old answer:
+
+| Slice | Lines (at `5873533de8`) |
+| --- | --- |
+| S2 | `run/launch.rs` 88 (`separate_pass`) |
+| S3 | `scan/cache.rs` 47 (`keeps_walks`), `scan.rs` 168 (`partial_listing`), `run/poll.rs` 74 (`loss_owner`), `run/poll.rs` 164 and `complete.rs` 323 (`producer_proof`), `run.rs` 50 and `learn.rs` 188 (`evidence`) |
+| S6 | `drive.rs` 220 (`exclusive`), `standing.rs` 26 (`evidence`); not changed there: `drive.rs` 199, `standing.rs` 33 |
+
+`quiet.rs` 276 (S4) has the contract tests of row 032-722.
 
 **Stop and revert** when a slice changes a verdict, key, provenance or message, or needs a wire or schema change.
 
