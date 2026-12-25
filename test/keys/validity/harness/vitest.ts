@@ -100,6 +100,19 @@ async function closuresOf(
   return out;
 }
 
+/** Writes or, without a text, deletes the path, and tells the adapter. */
+async function edited(
+  adapter: Omit<RunnerAdapter, "traits">,
+  root: string,
+  edit: { readonly path: string; readonly text: string | null },
+): Promise<void> {
+  const at = join(root, edit.path);
+  const kind = edit.text === null ? "delete" : existsSync(at) ? "change" : "add";
+  if (edit.text === null) rmSync(at, { force: true });
+  else writeTree(root, { [edit.path]: edit.text });
+  await adapter.invalidate([{ path: edit.path, kind }]);
+}
+
 /**
  * The case's `closures`, then (row 011-414) `closuresAfter`'s edits, each
  * invalidated, and its closures read again, after the first ones. Row
@@ -111,27 +124,31 @@ async function caseClosures(
   input: VitestInput,
 ): Promise<unknown[] | undefined> {
   const first = await closuresOf(adapter, input.closures);
+  for (const edit of input.thereAndBack ?? []) {
+    await edited(adapter, root, edit);
+    await adapter.affected([edit.path]);
+    await closuresOf(adapter, input.closures);
+  }
   const after = input.closuresAfter;
   if (after === undefined) return first;
-  for (const edit of after.edits) {
-    const at = join(root, edit.path);
-    const kind = edit.text === null ? "delete" : existsSync(at) ? "change" : "add";
-    if (edit.text === null) rmSync(at, { force: true });
-    else writeTree(root, { [edit.path]: edit.text });
-    await adapter.invalidate([{ path: edit.path, kind }]);
-  }
+  for (const edit of after.edits) await edited(adapter, root, edit);
   return [...(first ?? []), ...((await closuresOf(adapter, after.closures)) ?? [])];
 }
 
 /**
- * Once open: each project's environment files when the case asks, as its
- * keys (row 011-88). Row 020-15b: its global setups read too; they enter no
+ * Once open: each project's environment when the case asks, as its keys: its
+ * files (row 011-88), resolved config and adapter version. Row 020-15b: its global setups read too; they enter no
  * key, so reading them must leave every output as it was.
  */
 async function openedReads(adapter: VitestAdapter, input: VitestInput): Promise<unknown> {
   const environments =
     input.environment === true
-      ? (await adapter.environment()).map((e) => [e.project, e.files])
+      ? (await adapter.environment()).map((e) => [
+          e.project,
+          e.files,
+          e.resolvedConfig,
+          e.adapterVersion,
+        ])
       : undefined;
   if (input.globalSetups === true) await adapter.globalSetups?.();
   return environments;

@@ -55,6 +55,7 @@ const input = (
   files: before,
   closures: TESTS,
   closuresAfter: { edits, closures: TESTS },
+  environment: true,
   affected: [...new Set(edits.map((e) => e.path)), "src/part.ts", "src/nobody.ts"],
   runs: [{ files: TESTS, touched: [], unwaited: true }],
 });
@@ -90,5 +91,22 @@ export const VITEST_EXTENSIONS: readonly Case[] = [
       { path: "src/part.web.ts", text: which("web") },
       { path: "src/part.web.ts", text: null },
     ]),
+  },
+  {
+    kind: "adapter:vitest",
+    name: "a file with an extension of two parts goes and comes again (row 032-700)",
+    why: "032-700: back at the tree it began with, a daemon knows the key it had there; the last release's running Vitest still means part.ts and stores a wrong result under it, so the environment has a mark",
+    input: {
+      files: files(WEB, "old.web.ts", "back.web.ts"),
+      environment: true,
+      closures: TESTS,
+      thereAndBack: [
+        { path: "src/old.web.ts", text: null },
+        { path: "src/back.web.ts", text: null },
+        { path: "src/old.web.ts", text: which("web") },
+        { path: "src/back.web.ts", text: which("web") },
+      ],
+      runs: [{ files: TESTS, touched: [], unwaited: true }],
+    },
   },
 ];

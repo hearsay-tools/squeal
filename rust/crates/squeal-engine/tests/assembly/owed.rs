@@ -55,7 +55,7 @@ fn published(e: &mut WorktreeEngine) {
 }
 
 /// The restart seed a journal would load from this engine's commits.
-fn seed_of(e: &WorktreeEngine, known: bool) -> Seed {
+pub(crate) fn seed_of(e: &WorktreeEngine, known: bool) -> Seed {
     let ledger = e.ledger();
     let mut seed = Seed {
         revision: ledger.number(),
