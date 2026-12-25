@@ -41,6 +41,8 @@ struct Count {
     doubts: usize,
     /// Before an edit: silent by the store alone, and a regression told.
     edits: usize,
+    /// Of these, with first passes that stay owed.
+    edits_beside_passes: usize,
     regressions: usize,
 }
 
@@ -272,6 +274,11 @@ impl Bed {
             assert_eq!(changed(&bundle), changed(&whole.bundle));
             assert!(bundle.contact == whole.bundle.contact);
             count.edits += 1;
+            let owed = self.r.read(|tx| {
+                test_news::owed(tx, &agent.consumer, self.at, &TempRoots::new::<&str>(&[]))
+            });
+            count.edits_beside_passes +=
+                usize::from(matches!(owed, test_news::Owed::FirstPasses(_)));
         }
     }
 
@@ -379,4 +386,5 @@ fn a_quiet_hook_leaves_nothing_unsaid() {
     assert!(count.quiet > 120 && count.after_an_edit > 50 && count.unlisted > 10);
     assert!(count.spoken > 100 && count.passes > 5, "{count:?}");
     assert!(count.edits > 200 && count.regressions > 10, "{count:?}");
+    assert!(count.edits_beside_passes > 5, "{count:?}");
 }

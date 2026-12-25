@@ -6,13 +6,13 @@ use squeal_engine::outcomes::Check;
 use squeal_hooks::news::{self, CheckId};
 use std::collections::BTreeSet;
 
-fn mark(bed: &Bed, agent: usize) -> i64 {
+pub(super) fn mark(bed: &Bed, agent: usize) -> i64 {
     let pin = &bed.agents[agent].consumer;
     bed.r.read(|tx| pin.told_up_to(tx)).unwrap()
 }
 
-fn newest(bed: &Bed) -> i64 {
-    let sql = "SELECT seq FROM sqlite_sequence WHERE name='state_born'";
+pub(super) fn newest(bed: &Bed) -> i64 {
+    let sql = "SELECT coalesce(max(seq),0) FROM sqlite_sequence WHERE name='state_born'";
     bed.r.read(|tx| tx.query_row(sql, [], |r| r.get(0)))
 }
 

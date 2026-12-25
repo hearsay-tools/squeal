@@ -16,11 +16,14 @@ impl Bed {
         begins_an_edit(&self.f, &self.id, Some("s"));
         fs::write(self.f.settings.root.join(name), text).unwrap();
     }
-    fn revision(&self) -> i64 {
+    fn count(&self, sql: &str) -> i64 {
         writer::snapshot(&self.f.service.scratch, StoreKind::Main, |tx| {
-            tx.query_row("SELECT max(number) FROM revisions", [], |r| r.get(0))
+            tx.query_row(sql, [], |r| r.get(0))
         })
         .unwrap()
+    }
+    fn revision(&self) -> i64 {
+        self.count("SELECT max(number) FROM revisions")
     }
     /// What the hooks say once the engine works again, up to `text`.
     fn later(&self, text: &str) -> String {
@@ -107,20 +110,51 @@ fn a_failure_to_tell_asks_the_engine_first() {
         files: true,
     };
     b.f.service.dispatch(refresh, end()).unwrap();
-    let failed = || {
-        writer::snapshot(&b.f.service.scratch, StoreKind::Main, |tx| {
-            tx.query_row(
-                "SELECT count(*) FROM known_states WHERE outcome='fail'",
-                [],
-                |r| r.get::<_, i64>(0),
-            )
-        })
-        .unwrap()
-            > 0
-    };
-    wait(failed);
+    wait(|| b.count("SELECT count(*) FROM known_states WHERE outcome='fail'") > 0);
     let (told, asked) = b.after_edit();
     let told = told.expect("both");
     assert!(told.contains("y.test.mjs"), "{told}");
     assert!(asked, "no question to the engine");
+}
+
+/// A first pass that is owed beside the fix (032-685). Neither the hook before
+/// the edit nor the message takes it as told unseen, and none of the three is
+/// told twice.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_first_pass_beside_the_fix_is_marked_and_its_failure_is_told_once() {
+    let b = bed();
+    b.free();
+    fs::write(b.f.settings.root.join("z.test.mjs"), PASS).unwrap();
+    wait(|| {
+        b.count("SELECT count(*) FROM known_states JOIN checks c ON c.id=check_id WHERE test_path='z.test.mjs' AND validity='current'") > 1
+    });
+    fs::write(&b.busy, "").unwrap();
+    // First passes that session `s` has not taken as told yet.
+    let owed = || {
+        let key = Key::new(
+            &squeal_store::layout::worktree_id_of_real_path(b.f.settings.root.to_str().unwrap()),
+            "s",
+            "main",
+        );
+        let mark = writer::snapshot(&b.f.service.scratch, StoreKind::Main, |tx| {
+            key.unwrap().resolve(tx)?.unwrap().told_up_to(tx)
+        });
+        b.count("SELECT max(id) FROM state_born") - mark.unwrap().unwrap()
+    };
+    let before = owed();
+    assert!(before > 0);
+    b.edit("y.test.mjs", FAIL);
+    assert_eq!(owed(), before);
+    let (told, asked) = b.after_edit();
+    let told = told.expect("the fix");
+    assert!(told.contains("FAIL -> PASS") && !asked, "{told}");
+    assert!(!told.contains("  [app] z.test.mjs"), "{told}");
+    assert_eq!(b.after_edit().0, None);
+    assert_eq!(owed(), 0);
+    fs::write(b.f.settings.root.join("z.test.mjs"), FAIL).unwrap();
+    let told = b.later("z.test.mjs");
+    assert!(!told.contains("FAIL -> PASS"), "{told}");
+    assert_eq!(told.matches("  [app] z.test.mjs").count(), 1, "{told}");
+    assert_eq!(batch(&b.f, &b.id).0, None);
 }
