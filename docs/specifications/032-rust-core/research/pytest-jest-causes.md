@@ -79,6 +79,17 @@ Stable makes the same mark and only writes a note: "keyed by what their runs imp
 - Vitest and node:test with every second file like that: 20 of 20 on both sides.
 - So the beta's key already covers what the run really imported, and the edit is found.
 
+**The same guard hides syntax errors** (added by the coordinator, 2026-12-25; published beta.102 `c9f1a3cf0e` against stable 0.1.812, `syn.mjs`, one run per case, 6 files). An edit leaves an open bracket; "alert" is the hook text the agent gets.
+
+| The edit breaks | Runner | Stable | beta.102 |
+| --- | --- | --- | --- |
+| a module's syntax | pytest | alert after 2.0 s, `status --wait` exits 1 | **no alert**, exits 3, 0 known failures; `run --all` exits 3, "checkpoint ended abandoned" |
+| a test file's syntax | pytest | alert after 2.1 s | **no alert**, the same |
+| a module's or a test file's syntax | Vitest, Jest, node:test | alert | alert |
+| a value, no syntax error (control) | pytest | alert after 2.0 s | alert after 1.9 s |
+
+The test `k3_syntax_break_runs_and_recovers` expects this today. The reason "does not parse" comes from `graph.py`; the result is dropped at the same line as above.
+
 **Not tested:** a first run during which the hidden module changes. The key before that run does not name the module, so a repair must refuse that result.
 
 **Repair.** The pytest part: when a run's observed imports are in the key, the mark no longer bars its result (`run.rs`, `graph.rs`, and the readers of `inventory.incomplete`). @6524's branches change `run.rs` often, and 734 changes `graph.rs`.

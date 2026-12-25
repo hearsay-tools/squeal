@@ -9,6 +9,7 @@ Setup on the sandbox, in the home directory: the files of `bench/runners/` and o
 | `die.mjs <stable\|beta> <install> <vitest\|jest\|node-test\|pytest> <out.json> [docker]` | Three test files; the second one kills its process (`MODE=kill`), never ends (`MODE=hang`, limit 12 s) or never ends and Squeal is stopped (`MODE=stop`). It records `run --all`, the status and the store. |
 | `two.mjs <stable\|beta> <install> <runner> <files> <out.json> [docker]` | Two worktrees at one commit: the stored keys of both, the results that could be taken over, and what the second one has. `TWEAK` makes the cases where nothing may be taken over. |
 | `dyn.mjs <stable\|beta> <install> <test\|conftest\|module\|plain> <out.json>` | Six pytest files with a computed import in one place: which files get a result, and whether an edit to the module it loads is found. |
+| `syn.mjs <stable\|beta> <install> <module\|test\|wrong> <out.json> [runner]` | Six files; an edit breaks the syntax of a module or a test file (`wrong`: a wrong value, the control), the next repairs it. It records the hook texts, the status and `run --all`. Up to 2 minutes when no alert comes. |
 | `go.sh` | Starts `two.mjs` with a time limit. |
 
 `<install>` is `/home/user/beta` or `/home/user/stable/plugins/claude-code`.
