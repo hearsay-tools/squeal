@@ -7,7 +7,12 @@ only within the requested wait. Missing and stopped daemons do not.
 A test-relevant named wait checks for dormancy and sends tag 15 `Wake`
 before `Refresh`, using the same registration and deadline. It also checks
 the first snapshot for a remote summary still being published at startup.
-Only that startup probe can shorten a named wait's refresh. An awake remote
+Only that startup probe can shorten a named wait's refresh, to 750 ms. It
+runs in every worktree without a remote too: no summary is no answer.
+Once the refresh has answered, the rest of that pass has the whole wait
+again. A refresh that has not is asked again at once, outside pacing: a local
+JS listing under way is joined, not begun again. Before 032-632 both slept
+a period first and moved the readers up a second late. An awake remote
 gets the remaining wait budget (within the socket limit): another refresh
 can otherwise restart discovery. A compact refresh on a live routed JS
 inventory waits for publication and confirms inputs against disk rather than

@@ -146,7 +146,8 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // Reserve time to recheck dormancy once at startup. A routed Refresh
         // starts discovery over, so repeating the short probe (or the normal
         // poll cap) can prevent even a healthy listing from ever finishing.
-        let by = if std::mem::take(&mut short_probe) {
+        let probing = std::mem::take(&mut short_probe);
+        let mut by = if probing {
             end.min(Instant::now() + SETTLE)
         } else if named_wait && !refreshed {
             end
@@ -157,6 +158,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let observation = live.as_ref().and_then(|l| l.status(!refreshed, by).ok());
         let call = pass.elapsed();
         refreshed |= observation.is_some();
+        if probing && refreshed {
+            // The refresh answered: this pass still needs time for its proof.
+            by = end;
+        }
         let obs = observation.as_ref().unwrap_or(&Value::Null);
         let readers = live
             .as_ref()
@@ -225,6 +230,15 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                 refreshed = false;
                 continue;
             }
+        }
+        // The probe was too short for this listing, which goes on in the
+        // daemon. No remote is known to sleep: ask on, with the whole wait.
+        if probing
+            && !refreshed
+            && live.is_some()
+            && pace::may_start(end.saturating_duration_since(Instant::now()))
+        {
+            continue;
         }
         let proof = live
             .as_ref()
