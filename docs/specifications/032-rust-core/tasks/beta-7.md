@@ -7034,8 +7034,10 @@ stable lists later. Sandbox, 100 files, 30 changed: pytest 442 to 480 ms, of whi
 140 ms; 200 files 516 to 629. The daemon's log line starts after this wait and does not show it; 715 adds it. Later: (a) wait only for the
 commit's report; (b) pytest: keep the environment that was read while its files are the same.
 
-### 717 A declared input that Git ignores does not reach node:test
+### 717 A declared input that Git ignores
 
-2026-12-25 (@6524.43, beside the review of the take-over chain; the same in the build before it and in the stable's code). `"inputs"` names
-`local/**`, Git ignores `local/`, a node:test file reads `local/x.txt` through a child process. A change of that file runs a Vitest test
-again; the node:test file keeps its key and still shows "pass". A declared input that Git does not ignore is right.
+2026-12-25 (@6524.43, beside the review of the take-over chain; released stable 0.1.812 and `27ffc9d2c0` alike). `"inputs": ["local/**"]`,
+Git ignores `local/`, the tests read it through a child process, and only that file changes. Content of a file that was there at the
+start: Vitest and Jest right, node:test and pytest keep a wrong pass. A new file: all four keep it. `run --all` does not help, `--force`
+does; after a restart node:test stays wrong. With a declared input that Git does not ignore, changed at the same moment, all are right, so
+the trigger or a fresh read seems to be missing (not traced). @6524.37, after 664.
