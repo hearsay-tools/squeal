@@ -6962,3 +6962,32 @@ module does not load (syntax error, an error while it loads, or missing). The ru
 not in its key, so its repair runs nothing and is never told; `status --wait <module>` says that no test file holds it. It ends
 with another change the test reads, or with `squeal retry`. Possible repair: the file of the error, or the missing module's
 name, belongs to the reads of a failed run, and without it such a failure is not called current. Parity, so no blocker.
+
+### 713 A resting daemon whose runtime folder is removed stays out of reach
+
+2026-12-25, found in the review of row 711 (@6524.41, script `deaf.py`), on the 113 build and on 711's. While the daemon rests,
+`<runtime>/squeal` is removed; a last logout does this to the whole runtime folder and leaves the daemon alive. It holds the
+clone's lock, but nobody can reach its socket. Each `squeal start` waits 30 s and ends with 1 without a cause, each session start is
+silent, and it was not over after 120 s. Stable 0.1.812 recovers in 13 s. Way out: `squeal stop`, then `squeal start`.
+
+### 714 The first session after an upgrade starts without a message
+
+2026-12-25. In each check on the used store the first session start after the switch runs its whole 1.8 s and says nothing (beta.112:
+1.803 s, empty); the message comes with a later tool call. Wanted first: where the time goes, five upgrades, beside a cold start and
+the stable; then a proposal.
+
+### 715 Most messages say "not confirmed" beside a right result
+
+2026-12-25. Beta.109 to 112: 11 of 12 told results per check, stable 0 of 8. The counts of row 669 are older than the faster engine;
+a tool call now takes 0.05 s, so there is time to wait for the engine's word. Wanted first: each told result with the engine's state
+and answer; then a proposal. Only the engine may call a result current (part B of 669 was dropped for that reason).
+
+### 710, repaired
+
+2026-12-25 (@6524.25), `e01ab0fd78`, `5585295661`. One thread plans for a routed runner. The first listing holds it until the machine
+is there, the edit's `invalidate` queues behind it, and the queue time counted against its 30 s; the lane was thrown away. Now
+whatever waits while the lane connects has the start limit (300 s from the start of the connection). Real starts, edit until its
+failure was told: guest there within 30 s 72.6, 39.5, 34.5 s before, 42.6, 43.2, 35.3 after; held 30 s longer 103.8, none in 150,
+133.2 before, 78.1, 91.0, 84.0 after; lane lost in 4 of 6 starts before, 0 of 6 after; stable 138 and 192 s (one start each).
+Local runners still wait for the lane's first listing: one start with an edit in a local node:test file, stable and before none in
+120 s, after 40.9 s. No row for that now.
