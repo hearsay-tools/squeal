@@ -448,7 +448,9 @@ impl WorktreeEngine {
             for f in self.flights.iter() {
                 self.reschedule.extend(&f.tier.files);
             }
-            self.scheduler = next.scheduler().map_err(|e| self.no_runner(e))?;
+            let mut scheduler = next.scheduler().map_err(|e| self.no_runner(e))?;
+            scheduler.number_after(&self.scheduler);
+            self.scheduler = scheduler;
             self.scheduler.set_idle(self.idle_since.is_some());
             self.scheduler.hold_until(self.hold);
             self.scheduler.note_revision(self.now);

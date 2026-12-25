@@ -101,6 +101,7 @@ impl WorktreeEngine {
             }
             // Its processes are gone: another file can have its place (032-602).
             if f.clean() && self.scheduler.answered(f.tier.id) {
+                f.left_place = true;
                 self.planner_wake = None;
             }
             ended = true;

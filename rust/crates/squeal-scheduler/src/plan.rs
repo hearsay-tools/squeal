@@ -203,11 +203,6 @@ impl Scheduler {
         slot.map(|f| f.answered = true).is_some()
     }
 
-    /// Has a run, or is no slot: only then it holds a place in the pool.
-    pub fn holds_place(&self, id: RunId) -> bool {
-        self.flights.get(&id).is_none_or(|f| !f.answered)
-    }
-
     /// Its host takes one run at a time and has one.
     pub(super) fn occupied(&self, work: &Work) -> bool {
         work.alone

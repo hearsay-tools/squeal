@@ -309,9 +309,7 @@ fn an_ended_slot_gives_its_place_to_the_next_file() {
     }
     let runs = [start(&mut s, 0), start(&mut s, 0)];
     idle(&mut s, 0);
-    assert!(s.holds_place(runs[0].id));
     assert!(s.answered(runs[0].id));
-    assert!(!s.holds_place(runs[0].id) && s.holds_place(runs[1].id));
     // Its file changed meanwhile: not a second run before the first is saved.
     let mut again = slot(0, 1);
     (again.key, again.revision) = ("new".into(), 2);
@@ -326,14 +324,29 @@ fn an_ended_slot_gives_its_place_to_the_next_file() {
     assert_ne!(start(&mut s, 3).files, third.files);
 }
 
-/// Every other tier keeps its place up to `finish`.
+/// Only a slot gives its place back at its end.
 #[test]
 fn an_edit_keeps_its_place_until_it_is_saved() {
     let mut s = scheduler();
     s.enqueue(0, slot(0, 1), Origin::Edit);
     let edit = start(&mut s, 0);
     assert!(!s.answered(edit.id));
-    assert!(s.holds_place(edit.id));
+}
+
+/// New settings make a new scheduler while a run of the old one can still wait
+/// for its save. With the same id, its end would be the end of a new run.
+#[test]
+fn a_scheduler_that_takes_over_gives_no_id_twice() {
+    let mut old = scheduler();
+    old.enqueue(0, slot(0, 1), Origin::Backlog);
+    let ended = start(&mut old, 0);
+    let mut s = scheduler();
+    s.number_after(&old);
+    s.enqueue(1, slot(1, 1), Origin::Backlog);
+    let new = start(&mut s, 1);
+    assert!(new.id > ended.id);
+    assert!(!s.finish(ended.id, End::Completed, []));
+    assert!(s.running().any(|t| t.id == new.id));
 }
 
 /// `run --all` asks for a slow file while the backlog runs. On this machine it

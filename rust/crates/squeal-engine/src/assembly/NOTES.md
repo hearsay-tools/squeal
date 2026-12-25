@@ -355,7 +355,7 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   starts before their results are saved (`start_before_saving`, 032-602): it
   needs no grant, and each save takes a disk pass and a write. The next waiting
   files start before that too: the processes of an ended slot are gone, so its
-  place is free (`Scheduler::answered`, `charged_tiers`). At most `tier_size`
+  place is free (`Scheduler::answered`, `Flight::left_place`, `charged_tiers`). At most `tier_size`
   ended slots wait for their save; then the next file waits as well.
   A clean run is proved without a new listing (`verify_tier`): what it read is
   in the walk that its key was made of (`walked`), nothing was withdrawn since

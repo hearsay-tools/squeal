@@ -7,7 +7,6 @@ impl WorktreeEngine {
         at: i64,
         sample: impl FnOnce() -> Option<f64>,
     ) -> io::Result<()> {
-        // Policy reload replaces the planner. Its local ids can repeat, outcome ids cannot.
         self.sequence = self
             .sequence
             .checked_add(1)
@@ -239,6 +238,7 @@ impl WorktreeEngine {
             launch: None,
             barred: HashSet::new(),
             bar_all: false,
+            left_place: false,
         });
         if !self.claim_before_send {
             self.send_prepared(seq, true)?;

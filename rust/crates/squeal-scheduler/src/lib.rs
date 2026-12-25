@@ -332,6 +332,12 @@ impl Scheduler {
         }
     }
 
+    /// This one takes the place of `old`. A run that ended there can still wait
+    /// for its save, so no run here gets the same id (032-602).
+    pub fn number_after(&mut self, old: &Self) {
+        self.seq = self.seq.max(old.seq);
+    }
+
     fn sequence(&mut self) -> u64 {
         self.seq = self
             .seq
