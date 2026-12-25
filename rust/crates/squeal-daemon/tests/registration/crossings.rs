@@ -284,3 +284,48 @@ fn a_checkout_of_a_state_that_another_worktree_has_left_runs_only_its_failure() 
         checkout(runner, true);
     }
 }
+
+/// Why the files of this worktree have no result (737).
+fn reasons(repo: &Repo, root: &Path) -> String {
+    let sql = "SELECT coalesce((SELECT value FROM meta WHERE key=?),'[]')";
+    let key = format!("unknown-files:{}", id(root));
+    repo.read(|tx| tx.query_row(sql, [key], |r| r.get(0)))
+}
+
+/// 737: a run that took too long leaves its reason at the key, and the result
+/// that the other worktree has for that key answers it.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_pass_that_is_taken_over_ends_the_reason_of_a_time_limit() {
+    let (repo, peer) = clone(Node, 2);
+    let hang = peer.parent().unwrap().join("hang");
+    for root in [&repo.root, &peer] {
+        let path = root.join("squeal.config.json");
+        let config = fs::read_to_string(&path).unwrap();
+        let config = config.replacen('{', r#"{"runner":{"timeoutMs":2500},"#, 1);
+        fs::write(path, config).unwrap();
+        let text = "import test from 'node:test';import fs from 'node:fs';import n from './s00.mjs';
+test('works',async()=>{while(n>1&&process.cwd().endsWith('peer')&&fs.existsSync('../hang'))await new Promise(r=>setTimeout(r,20));});";
+        fs::write(root.join(test(0)), text).unwrap();
+    }
+    let pool = pool(&repo);
+    let second = pool.start(settings(&peer)).unwrap();
+    settled(&second, &[]);
+    fs::write(hang, "").unwrap();
+    write(&peer, 0, 2);
+    wait(|| reasons(&repo, &peer) != "[]");
+    write(&peer, 0, 1);
+    settled(&second, &[]);
+
+    write(&repo.root, 0, 2);
+    let first = pool.start(settings(&repo.root)).unwrap();
+    settled(&first, &[]);
+    let ran = runs(&repo, &peer);
+    write(&peer, 0, 2);
+    let all = settled(&second, &[]);
+    assert_eq!(all[&test(0)].run.worktree, id(&repo.root));
+    assert_eq!(runs(&repo, &peer), ran);
+    assert_eq!(reasons(&repo, &peer), "[]");
+    retire(first);
+    retire(second);
+}
