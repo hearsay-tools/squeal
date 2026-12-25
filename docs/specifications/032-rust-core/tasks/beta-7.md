@@ -6088,6 +6088,10 @@ Done when: both cases run the test again and tell its failure, each with a test 
 
 Two betas (2026-12-25): the computed imports need no version raise and go out first. The folder part changes what a run records as read, so it raises the recorder's version from 8 to 9, and every saved result of an observed file runs once more; it goes out last, together with any other row that needs a raise, so that this happens once.
 
+Built (@6524.34, 2026-12-25, `cez/60735288-computed-imports`): `839f395bde` computed imports, `a6edaeb410` with `532450dac1` the folder and the raise. Real program, 11 cases: 8 wrong passes before, none after. Rows 603, 611, 613 and 562 need no raise, so nothing shares this one yet.
+
+Order for the betas, tried once on beta.76 as `cez/60735288-stack76` (top `6568f45a7a`, bundles built at every commit): 609, 621 part 1, 598 with its join to 560 (`6e1713cafe`), 614, 621 part 2. The stack has 598 and 614 before 621 part 1; the other order gives the same tree without a conflict in any source file, and only the bundles in between must be built again. On the top: engine sets 398 of 398 on both Nodes, `test/runners` and `test/keys` green after two test repairs, key-format green. `a35ab3b5b8` (a test case that differed from itself) goes with the first of them. Left open: with `isolate: false` on Vitest 5 a module that another test file of the worker has loaded by its plain name may be missed; a computed import by an alias or package name that finds no file names no path; `squeal ci record` without coverage does not hold computed imports.
+
 ## 622. An edit soon after a start can still wait 14 to 26 seconds
 
 Measured by @6524.35 (2026-12-25) after the speed part was moved to beta.68's line: 2,400 Vitest files, 8 processors, 300 files stale at the start, three rounds in turns.
@@ -6142,3 +6146,9 @@ Done when: the fast Stop asks again inside its own time while its turn is the sa
 Found in row 618 (@6524.27, 2026-12-25). Squeal takes the first `node` on the PATH of whoever starts it, or the real binary when the repository pins one exact version in `.node-version` or `.nvmrc`. nvm, fnm and mise in an activated shell give the real binary. mise's shims, Volta and asdf give a script or a link to their own program, which may pick another Node, so the first edit after two quiet minutes withdraws every key there, as before row 618.
 
 Done when: after a rest the shim is asked once which Node it picks, within a limit, and the same Node leaves the keys that the edit does not reach; another Node, a failing or a slow shim withdraws all; measured with the real tools and with a version switched during the rest.
+
+## 629. A random name in a failure message makes the failure look new
+
+Found in row 621 (@6524.34, 2026-12-25). A test that fails with a random name in its text, for example the letters of a `mkdtemp`, gets another fingerprint at each run, so the same failure is told as changed each time it runs. `src/core/state/fingerprint.ts` masks other changing parts, not such letters; the stable has it too.
+
+Done when: the same failure with other random letters of a temporary name keeps its fingerprint in both implementations, and two failures that differ in a real name keep two.
