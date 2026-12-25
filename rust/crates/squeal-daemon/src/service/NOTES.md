@@ -384,6 +384,24 @@ clone, so a Preflight that another worktree reads at that moment ends in
   It unlinks its socket while it still listens: the lifetime lock of the new
   clone is another file and would not keep the two apart.
 
+## A socket that is gone (032-713)
+
+- A cleaner, or the last logout, deletes `<runtime>/squeal` or its parent under
+  a daemon. It still holds the clone's lifetime lock, so nobody can replace it,
+  and no client finds it. Stable recovers in about 13 s.
+- The look for a gone clone also looks at the socket's path: one more `lstat`
+  every 3 s, on a loop that already wakes. Missing, or another inode, at two
+  looks in a row ends the daemon in the normal way after 3 to 6 s. Another
+  error proves nothing, as for the clone.
+- It does not bind again. The temporary folders of its registrations were in
+  the same folder, so its runs have lost them too. Their work ends with the
+  daemon, and the next one runs again what has no result. Saved results stay.
+- A folder that was deleted under its registration counts as cleaned. What an
+  orphan makes there again is cleared by the next start (032-711).
+- A start waits for the lock up to its 30 s. After that it names the processes
+  that have the lock file open: `/proc/locks` names only the launcher, which
+  took the lock and has ended.
+
 ## A start beside another process that writes (032-592)
 
 - The rule is stable's (task 001-161, `src/core/daemon/open.ts`): a start waits

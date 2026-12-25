@@ -130,6 +130,27 @@ pub(in crate::lifecycle) fn holders(path: &Path) -> String {
         .map(|p| format!("; pid {p} still runs"))
         .collect()
 }
+/// Who has `path` open. A daemon got its lifetime lock from its launcher, and
+/// `/proc/locks` names that one, which has ended (032-713).
+pub(in crate::lifecycle) fn openers(path: &Path) -> Vec<u32> {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(file) = fs::metadata(path) else {
+        return vec![];
+    };
+    let opened = |pid: &u32| {
+        let fds = fs::read_dir(format!("/proc/{pid}/fd"));
+        fds.into_iter().flatten().flatten().any(|fd| {
+            fs::metadata(fd.path()).is_ok_and(|m| (m.dev(), m.ino()) == (file.dev(), file.ino()))
+        })
+    };
+    fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
+        .filter(|pid| *pid != std::process::id())
+        .filter(opened)
+        .collect()
+}
 /// The pids holding `path` (`/proc/locks`); `None` when that is unreadable.
 pub(in crate::lifecycle) fn holder_pids(path: &Path) -> Option<Vec<f64>> {
     let source = host_source()?;

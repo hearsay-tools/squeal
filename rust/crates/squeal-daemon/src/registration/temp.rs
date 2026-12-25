@@ -58,6 +58,10 @@ impl Temp {
     }
     fn clean(&self, left: &mut usize) -> io::Result<()> {
         let original = fstat(&self.dir)?;
+        // Deleted under us (032-713). What has its name now is a leftover.
+        if original.st_nlink == 0 {
+            return Ok(());
+        }
         let same = || -> io::Result<()> {
             let current = self.path.symlink_metadata()?;
             if (current.dev(), current.ino()) != (original.st_dev as u64, original.st_ino as u64) {

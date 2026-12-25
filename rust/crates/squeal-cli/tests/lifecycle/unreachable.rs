@@ -120,11 +120,12 @@ fn two_starts_at_once_join_one_new_daemon() {
 /// The run lost its temporary folder too: what it says is not a result.
 #[test]
 fn a_run_without_its_folder_ends_and_is_run_again() {
-    for with_parent in [false, true] {
+    // One ends before the daemon does, the other lasts longer.
+    for (with_parent, ms) in [(false, 700), (false, 9000), (true, 700), (true, 9000)] {
         let bed = Bed::new(&test(0));
         bed.passes();
         let runs = bed.runs();
-        fs::write(bed.r.root.join("x.test.mjs"), test(4000)).unwrap();
+        fs::write(bed.r.root.join("x.test.mjs"), test(ms)).unwrap();
         let end = Instant::now() + Duration::from_secs(20);
         while bed.runs() == runs {
             assert!(Instant::now() < end, "no run");
@@ -138,7 +139,7 @@ fn a_run_without_its_folder_ends_and_is_run_again() {
         }
         bed.starts();
         bed.passes();
-        assert_eq!(bed.runs(), runs + 2);
+        assert_eq!(bed.runs(), runs + 2, "{ms}");
         assert!(!bed.log().contains("ended with an error"), "{}", bed.log());
     }
 }
