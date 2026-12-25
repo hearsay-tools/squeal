@@ -365,7 +365,7 @@ impl Part {
 
 // The protocol types are observations, not key hashes. Compare every field,
 // including the walks and package lookups omitted from runner descriptors.
-fn same_environment(a: &Environment, b: &Environment) -> bool {
+pub(in crate::assembly) fn same_environment(a: &Environment, b: &Environment) -> bool {
     let (x, y) = (&a.runner, &b.runner);
     x.project == y.project
         && x.runner_name == y.runner_name

@@ -295,6 +295,7 @@ impl WorktreeEngine {
                 } else {
                     let budget = self.call_budget(self.scan.part());
                     self.scan.withdrawals = self.withdrawals;
+                    self.scan.first = self.inventory.lanes.clone();
                     let polled = match self.scan.poll(
                         &mut self.hosts,
                         &self.invalidations,

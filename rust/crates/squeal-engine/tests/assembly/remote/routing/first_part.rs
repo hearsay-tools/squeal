@@ -15,8 +15,9 @@ fn a_first_part_after_a_listing_without_the_lane() {
     first_part(true);
 }
 
-fn first_part(listed: bool) {
-    let t = Scratch::new("first");
+/// A dormant lane, and ten tests of `n.mjs`.
+fn dormant(name: &str, listed: bool) -> (Scratch, WorktreeEngine, Vec<String>) {
+    let t = Scratch::new(name);
     let importers: Vec<_> = (0..9).map(|n| format!("c{n:02}.test.mjs")).collect();
     let mut files = importers.clone();
     files.push("n.test.mjs".into());
@@ -46,7 +47,7 @@ fn first_part(listed: bool) {
     git(&["add", "."]);
     git(&["commit", "-qm", "base"]);
     let names = |files: &[String]| Value::Array(files.iter().map(|f| f.as_str().into()).collect());
-    let peer = object! {"files"=>names(&files),"imports"=>true,"answers"=>1,"graph"=>object!{"n.mjs"=>names(&files)}};
+    let peer = object! {"files"=>names(&files),"imports"=>true,"trace"=>true,"answers"=>1,"graph"=>object!{"n.mjs"=>names(&files)}};
     let entry = object! {"target"=>"box","runners"=>"all","planning"=>"remote","whenLost"=>"not-run","lanes"=>"all","environmentMode"=>if listed {"match-local"} else {"remote-key"},"start"=>"on-demand","listWhenDormant"=>listed,"diskCheck"=>object!{"enabled"=>false}};
     let mut reg = t.reg();
     reg.whole_listing = 3;
@@ -56,7 +57,11 @@ fn first_part(listed: bool) {
         e.ledger().head().is_some() && (!listed || e.status().files.len() == files.len())
     });
     assert!(e.remote().unwrap().dormant());
+    (t, e, importers)
+}
 
+fn first_part(listed: bool) {
+    let (t, mut e, importers) = dormant("first", listed);
     t.write("n.mjs", "export default 2;");
     e.reconcile();
     let mut tiers = vec![];
@@ -88,6 +93,65 @@ fn first_part(listed: bool) {
         .collect();
     let own: Vec<_> = own.drain(..).flat_map(|t| t.1.clone()).collect();
     assert_eq!(own, importers[..4]);
-    assert_eq!(e.status().files.len(), files.len());
+    assert_eq!(e.status().files.len(), 10);
     e.shutdown().unwrap();
+}
+
+/// 032-715. A lane lists the rest for seconds, on a large repository.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_first_part_answers_until_its_lane_says_something_else_of_it() {
+    let cases = [
+        ("same", None),
+        // Another configuration, or no such file, without an edit here.
+        ("resolved", Some(("resolved", "{\"other\":1}"))),
+        ("unlisted", Some(("unlisted", "n.test.mjs"))),
+        ("elsewhere", Some(("unlisted", "c05.test.mjs"))),
+    ];
+    for (name, change) in cases {
+        let (t, mut e, _) = dormant(name, false);
+        t.write("n.mjs", "export default 2;");
+        e.reconcile();
+        until(|| pump(&mut e, 0).is_some());
+        assert_eq!(e.control().first, Standing::Yes, "{name}");
+        // The walk of another file keeps the listing of the rest open.
+        fs::write(t.0.join("hold-c00.test.mjs"), "").unwrap();
+        if let Some((file, text)) = change {
+            fs::write(t.0.join(file), text).unwrap();
+        }
+        let answers = matches!(name, "same" | "elsewhere");
+        let walks = || {
+            fs::read_to_string(t.0.join("calls"))
+                .unwrap()
+                .matches("closure")
+                .count()
+        };
+        let before = walks();
+        until(|| {
+            pump(&mut e, 0);
+            walks() > before + 1
+        });
+        assert!(e.partial_inventory(), "{name}");
+        let end = Instant::now() + Duration::from_secs(5);
+        let mut answer = None;
+        until(|| {
+            answer = e.poll_confirm_named(1_000, end).unwrap();
+            answer.is_some()
+        });
+        assert_eq!(answer, Some(answers), "{name}");
+        let current =
+            |f: squeal_engine::assembly::FileView<'_>| f.current.then(|| f.path.to_owned());
+        let current: Vec<_> = e.named_view().files().filter_map(current).collect();
+        assert_eq!(current == ["n.test.mjs"], answers, "{name}: {current:?}");
+        // Another scan of the same lane does not take that back.
+        e.reconcile();
+        pump(&mut e, 0);
+        assert!(answers || e.control().first == Standing::No, "{name}");
+        fs::remove_file(t.0.join("hold-c00.test.mjs")).unwrap();
+        until(|| {
+            pump(&mut e, 0);
+            e.control().ready
+        });
+        e.shutdown().unwrap();
+    }
 }

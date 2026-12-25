@@ -7,6 +7,9 @@ use squeal_store::repos::TestFileRef;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
+#[path = "first_part/named.rs"]
+mod named;
+
 /// What an engine published and ran since its start, in order.
 #[derive(Default)]
 pub(super) struct Log {

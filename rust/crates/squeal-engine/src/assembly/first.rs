@@ -6,6 +6,9 @@
 //! The publication of such a first part is `Inventory::partial`. To every
 //! reader outside the engine it is a listing that still goes on. What it left
 //! out waits here for the whole publication.
+mod lanes;
+pub(super) use lanes::Lanes;
+
 use super::*;
 use std::sync::Arc;
 

@@ -3,7 +3,7 @@ mod cache;
 mod packed;
 mod proof;
 mod window;
-pub(super) use cache::{Cache, Part, edited, incremental};
+pub(super) use cache::{Cache, Part, edited, incremental, same_environment};
 
 use super::*;
 use crate::keying::{Identity, Producer};
@@ -35,6 +35,8 @@ pub(super) struct Scan {
     pub pick: Option<first::Pick>,
     /// This is a first part: `pick` left tests out.
     pub left_out: bool,
+    /// The published first part, if that is what this scan goes beyond.
+    pub first: Option<std::sync::Arc<first::Lanes>>,
     /// What earlier scans kept of the parts that it was applied to.
     pub aside: Cache,
     /// `files` is this scan's answer, not a kept list.
@@ -166,9 +168,12 @@ impl Scan {
                         remote.listing = None;
                         let known = self.cache.remove(&self.part);
                         let pick = self.pick.clone().filter(|_| h.native.is_none());
+                        let first = self.first.clone().map(|lanes| (self.part, lanes));
                         self.call = Call::Routed(
-                            remote::Discovery::submit(h, changes, known, pick, remote, budget)
-                                .inspect_err(|e| remote.listing = Some((e.to_string(), None)))?,
+                            remote::Discovery::submit(
+                                h, changes, known, pick, first, remote, budget,
+                            )
+                            .inspect_err(|e| remote.listing = Some((e.to_string(), None)))?,
                         )
                     }
                     Call::Routed(reply) => {
@@ -314,6 +319,9 @@ impl Scan {
                 }
                 Call::List(p) => {
                     let mut files = take!(p);
+                    if let Some(lanes) = &self.first {
+                        lanes.listed(self.part, &files);
+                    }
                     if let Some(pick) = self.pick.as_ref().filter(|p| p.leaves_out(files.len())) {
                         files = pick.of(&files);
                         self.put_aside();
@@ -343,6 +351,10 @@ impl Scan {
                         identity: Identity::host(host.started())?,
                         env: config.effective.clone(),
                     };
+                    if let Some(lanes) = &self.first {
+                        let now = envs.iter().map(|e| (e, &producer.identity));
+                        lanes.named(self.part, now);
+                    }
                     if let Some(cache) = self.cache.get_mut(&self.part) {
                         if !cache.matches(&envs) {
                             self.cache.remove(&self.part);

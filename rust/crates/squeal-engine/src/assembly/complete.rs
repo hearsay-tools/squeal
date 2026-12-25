@@ -111,6 +111,9 @@ impl WorktreeEngine {
                     .replace(&self.scan, index, &mut self.ledger, &self.config)?;
             next.cuts = std::mem::take(&mut self.scan.cuts);
             next.partial = self.scan.left_out;
+            next.lanes = next
+                .partial
+                .then(|| std::sync::Arc::new(first::Lanes::of(&self.scan)));
             self.publishing = Some(next);
             // It proves the runs that ended before it, and only those.
             if !self.flights.iter().any(|f| f.covered) {

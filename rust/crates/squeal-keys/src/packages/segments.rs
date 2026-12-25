@@ -12,7 +12,7 @@ pub struct PackageImport {
     pub manifest: bool,
 }
 
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct RunnerPackages {
     pub imports: Vec<PackageImport>,
     pub builtins: Vec<String>,

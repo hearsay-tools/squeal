@@ -85,7 +85,9 @@ function handle({ id, m, a }) {
 }
 // 032-551: with `split`, Vitest has the spec files and another runner the rest.
 function listed() {
-  if (!config.split) return config.files;
+  // 032-715: `unlisted` names test files that this lane does not have.
+  const gone = steer("unlisted", "").split("\n");
+  if (!config.split) return config.files.filter((path) => !gone.includes(path));
   return config.files.filter((path) => path.includes(".spec.") === (runner === "vitest"));
 }
 // 003-52: the walk ends in an error, while its readers already wait for it.

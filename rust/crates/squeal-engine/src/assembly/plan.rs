@@ -8,6 +8,8 @@ pub(super) struct Inventory {
     pub index: Option<Index>,
     /// Only an edit's own tests, ahead of the rest (`first.rs`).
     pub partial: bool,
+    /// Of a first part: what its lanes said of it.
+    pub lanes: Option<std::sync::Arc<first::Lanes>>,
     pub cuts: HashMap<usize, edit::Cut>,
     pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,
     pub install_roots: Vec<(String, Option<PathId>)>,
@@ -37,6 +39,7 @@ impl Inventory {
         let mut next = Self {
             index: Some(index),
             partial: false,
+            lanes: None,
             cuts: HashMap::new(),
             admissions: scan.admissions.clone(),
             install_roots: vec![],
