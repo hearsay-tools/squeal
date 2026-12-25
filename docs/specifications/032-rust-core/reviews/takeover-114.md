@@ -53,7 +53,14 @@ Differences from a direct run that are not faults of this chain, or follow a rul
 
 1. **A pass heals another worktree's failure (001-170, spec 001 D6).** A test that depends on something outside the key fails in one worktree and passes in the other. When the failing worktree leaves the state and comes back, it takes the pass. Fixed order, 4 rounds: this commit 8 wrong files, stable 16, before the chain 0. Both runs ending at the same moment: this commit 6 wrong files in 12 rounds, the other two builds 0 in 10 rounds each.
 2. **Another install with the same lockfile and version.** Package bytes are not in the key, so a pass from the other install is taken over. This commit 54 wrong in 10 rounds; stable 24 in 4, at the same places; before the chain 12 in 4, and only after an install was changed in place. Known limit of stable, now also in the beta between worktrees.
-3. **A declared input that git ignores does not reach node:test. Older than the chain, in all three builds; it needs a row.** Steps: `"inputs": ["local/**"]` in `squeal.config.json`, `local/` in `.gitignore`, and a node:test file that reads `local/x.txt` through a child process. Change `local/x.txt` so that the test fails. The Vitest file with the same declared input runs; the node:test file keeps its key and still shows "pass". A declared input that git does not ignore is right in both.
+3. **A declared input that git ignores is missed when nothing else changes. Older than the chain; row 717.** Steps: `"inputs": ["local/**"]` in `squeal.config.json`, `local/` in `.gitignore`, and a test that reads `local/x.txt` through a child process. Change only `local/x.txt` so that the test fails. This commit and stable 0.1.812 show the same, one round each:
+
+   | only change | Vitest | Jest | node:test | pytest |
+   |---|---|---|---|---|
+   | content of an ignored file that was there at the start | right | right | wrong pass | wrong pass |
+   | a new file in the ignored folder | wrong pass | wrong pass | wrong pass | wrong pass |
+
+   `squeal run --all` runs nothing and keeps the wrong pass ("11 already current, 0 run now"); with `--force` all four are right. A later edit of a source does not help. After a daemon restart node:test is still wrong; pytest is right on this commit and wrong on stable. If a declared input that git does not ignore changes at the same moment, all four are right, so the fault is not simply that the file is missing from the key. Cause not traced. The build before the chain: only the first line, only Vitest and node:test, the same result.
 4. A node:test file that reads JSON with `readFileSync` does not run when the JSON changes: the known limit for files a test only opens. The same in all three builds.
 5. If the other worktree and its runs are gone from the store while a state still points to them, that state stays "stale" and nothing runs it again. Status says so. Seen in 1 of 16 rounds, after I had removed the runs by hand. The build before the chain also left files stale after a clean-up.
 6. The remote test `a_result_of_another_environment_is_not_taken_over` needs two different Node versions in its two variables, else it fails.
@@ -123,7 +130,7 @@ CI: no run exists for this commit.
 
 ## Not tested
 
-- macOS, containers, Jest, and pytest (which takes nothing over here by design).
+- macOS, containers, Jest (beside note 3), and pytest (beside note 3; it takes nothing over here by design).
 - A separate remote machine: the runner was a second user on the same machine over a real ssh connection.
 - The released beta.115 package: I built its commit.
 - A store that a stable had used for weeks, and a real clean-up after 8 real days.
