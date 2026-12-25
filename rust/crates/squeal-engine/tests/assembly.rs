@@ -300,6 +300,8 @@ mod listings;
 mod look_again;
 #[path = "assembly/lost_root.rs"]
 mod lost_root;
+#[path = "assembly/moved_keys.rs"]
+mod moved_keys;
 #[path = "assembly/nice.rs"]
 mod nice;
 #[path = "assembly/open_modules.rs"]
