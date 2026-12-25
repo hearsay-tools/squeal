@@ -152,6 +152,9 @@ There is no store connection, socket, shared capacity manager or runtime here.
   immediately rolls back a start with `NotStarted`. Scheduler ids may skip.
   No external offer, host run or reservation for this probe. Only account
   `active_tiers()` after a step, through each one's result acknowledgement.
+* A tier with an entry whose key is not the published one is taken back too.
+  Its stale files are queued at that key, the others as they were, and
+  `last_loss` says so. The runners go on, since they know no keys (032-673).
 
 Tier estimates use the greater of whole-file time and summed case times,
 rounded up once. No measured duration means unknown, not a measured zero.
@@ -335,7 +338,7 @@ most `whole_listing` test files, and with a kit or an analysis of a commit.
   (032-585) keeps its rest and its count of refused runs.
 - A run of the first part can move its file's key. The publication then queues
   the file at the new key, though its edit is told by now: an entry left at the
-  old key is a stale selection, which costs the runner (032-671).
+  old key is a stale selection (032-671).
 
 ## Several tiers at once (032-551)
 

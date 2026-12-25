@@ -398,3 +398,24 @@ fn a_partially_superseded_tier_retains_untouched_results_and_rejects_stale_ones(
     assert_eq!(phase(&s, 0), Phase::Settled);
     assert_eq!(phase(&s, 1), Phase::Queued);
 }
+
+/// 032-673. A caller that finds an entry at an old key when it starts the tier
+/// takes the start back and names the key. Nothing else of the tier changes.
+#[test]
+fn a_file_at_an_old_key_is_queued_again_at_the_new_one() {
+    let mut s = Scheduler::new(Policy::new(2, 10, None));
+    s.enqueue(0, work(0), Origin::Edit);
+    s.enqueue(0, work(1), Origin::Edit);
+    let t = start(&mut s, 0);
+    assert_eq!(t.files, [work(0).id, work(1).id]);
+    assert!(s.finish(t.id, End::NotStarted, []));
+    let mut w = work(0);
+    w.key = "b".into();
+    s.enqueue(1, w, Origin::Backlog);
+    let again = start(&mut s, 1);
+    assert_eq!((again.kind, &again.files), (Kind::Edit, &t.files));
+    assert_eq!(s.selected(again.id, work(0).id).unwrap().key, "b");
+    assert_eq!(s.selected(again.id, work(1).id).unwrap().key, "k1");
+    complete(&mut s, &again);
+    assert_eq!(step(&mut s, 2), Step::Idle(None));
+}
