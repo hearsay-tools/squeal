@@ -130,33 +130,32 @@ impl Mailbox {
 }
 
 /// What the hooks take as the time of a comparison, after `last`. One that was
-/// cut off took at least this long, and without a hint that it is slow that is
-/// all there is to go by. But after a quick one it was a wait, for a git or a
-/// disk that is busy. As a slow comparison it would make the next hook with
-/// news leave out its early look and wait to its own end (032-699). Nothing is
-/// lost where they are slow from now on: a hook asks early then, and the next
-/// one that ends, at a Stop at the latest, tells how long it took.
+/// cut off took at least this long. After a quick one, or before any has ended,
+/// it was more likely a wait for a git or a disk that is busy: a daemon that has
+/// just started has much to do. As a slow comparison it would make the next hook
+/// with news leave out its early look and wait to its own end (032-699). Nothing
+/// is lost where they are slow: a hook asks early then, and the next one that
+/// ends, at a Stop at the latest, tells how long it took.
 fn counted(last: Duration, took: Duration, whole: bool) -> Duration {
     if whole {
-        // Zero means that none has ended yet.
-        return took.max(Duration::from_millis(1));
+        return took;
     }
-    let quick = !last.is_zero() && last < SLOW.start;
-    if quick && SLOW.contains(&took) {
+    if last < SLOW.start && SLOW.contains(&took) {
         return last;
     }
     last.max(took)
 }
 
 #[test]
-fn a_cut_comparison_is_slow_only_where_the_last_was_not_quick() {
+fn a_cut_comparison_is_slow_only_after_a_slow_one() {
     let ms = Duration::from_millis;
     let after = |last, took| counted(ms(last), ms(took), false);
     // The wait of a hook for a busy git, after an ordinary comparison.
     assert_eq!(after(10, 590), ms(10));
     assert_eq!(after(199, 799), ms(199));
-    // None ended yet, or the last was slow as well (032-549).
-    assert_eq!(after(0, 590), ms(590));
+    // Of a daemon that has just started none has ended.
+    assert_eq!(after(0, 590), ms(0));
+    // The last was slow as well (032-549).
     assert_eq!(after(200, 590), ms(590));
     assert_eq!(after(700, 590), ms(700));
     // Too slow to end in any hook: that one asks early anyway (032-625).
@@ -165,6 +164,5 @@ fn a_cut_comparison_is_slow_only_where_the_last_was_not_quick() {
     // One that ended always counts.
     for last in [0, 10, 590, 1500] {
         assert_eq!(counted(ms(last), ms(300), true), ms(300));
-        assert_eq!(counted(ms(last), ms(0), true), ms(1));
     }
 }

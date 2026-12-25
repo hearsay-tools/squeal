@@ -34,6 +34,19 @@ fn recorded(f: &Fixture, id: &str, fails: usize) {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_hook_after_a_wait_for_the_busy_engine_tells_its_failure() {
+    // The first hook with news ends its comparison, and that is quick.
+    told(1);
+}
+
+/// Of a daemon that has just started none has ended.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_hook_after_a_first_wait_for_the_busy_engine_tells_its_failure() {
+    told(0);
+}
+
+/// Three failures. After `quick` of them the engine is busy.
+fn told(quick: usize) {
     let (f, id) = live_with(|s| {
         s.git = s.root.parent().unwrap().join("git");
         fs::write(&s.git, GIT).unwrap();
@@ -47,10 +60,9 @@ fn a_hook_after_a_wait_for_the_busy_engine_tells_its_failure() {
     batch(&f, &id).0.expect("the start message");
     recorded(&f, &id, 0);
     batch(&f, &id);
-    // The first hook with news ends its comparison, and that is quick.
     for fails in [1, 2, 3] {
         recorded(&f, &id, fails);
-        if fails > 1 {
+        if fails > quick {
             fs::write(&busy, "").unwrap();
         }
         let text = batch(&f, &id).0.expect("the failure");
