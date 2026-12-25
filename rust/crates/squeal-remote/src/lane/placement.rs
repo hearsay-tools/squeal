@@ -79,7 +79,7 @@ impl Lane {
                 run.abort_before_launch();
                 return Ok(cancelled());
             };
-            set(&mut request.options, "workers", width as f64)
+            set(&mut request.options, "workers", width as i64)
         }
         if !dir.is_empty() {
             request.logs.push(dir);
