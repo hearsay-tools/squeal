@@ -21,7 +21,7 @@ struct Entry {
     path: PathId,
     owner: u32,
     incomplete: Option<String>,
-    settled: Option<std::sync::Arc<str>>,
+    settled: Settled,
 }
 impl Inventory {
     pub fn len(&self) -> usize {
@@ -73,7 +73,9 @@ impl Inventory {
             next.entries.insert(
                 id,
                 Entry {
-                    settled: self.entries.get(&id).and_then(|e| e.settled.clone()),
+                    settled: (self.entries.get(&id))
+                        .map(|e| e.settled.clone())
+                        .unwrap_or_default(),
                     incomplete: scan.incomplete.get(f).cloned(),
                     part: scan.parts[&f.project],
                     path,
@@ -151,6 +153,7 @@ impl Inventory {
     }
 }
 
+pub(in crate::assembly) use evidence::Settled;
 use evidence::duration;
 impl WorktreeEngine {
     pub(super) fn work(&self, inventory: &Inventory, id: FileId, f: &TestFileRef) -> Work {

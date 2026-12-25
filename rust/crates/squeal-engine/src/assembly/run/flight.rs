@@ -27,6 +27,8 @@ pub(in crate::assembly) struct Flight {
         Option<squeal_wire::runner::Pending<Vec<squeal_wire::runner::Environment>>>,
     pub observed_env: Option<Vec<squeal_wire::runner::Environment>>,
     pub selection: Option<std::sync::Arc<str>>,
+    /// The local selection that a routed native run came back to.
+    pub(super) ran: Option<std::sync::Arc<str>>,
     pub logs: logs::RunLogs,
     pub(in crate::assembly) sequence: u64,
     pub(in crate::assembly) part: usize,
@@ -107,6 +109,13 @@ impl WorktreeEngine {
 }
 
 impl Flight {
+    /// Of a file that ran `remote`, or here.
+    pub fn settled(&self, remote: bool) -> plan::Settled {
+        plan::Settled {
+            sent: self.selection.clone(),
+            ran: self.ran.clone().filter(|_| !remote),
+        }
+    }
     pub fn beside_batch(&self) -> bool {
         self.beside && self.paired_batch
     }
@@ -200,6 +209,7 @@ impl Flight {
                 io::Error::other(e)
             })?);
             if let Host::Routed(r) = self.owned.as_ref().unwrap_or_else(|| &hosts[self.part]) {
+                self.ran = r.ran(&self.run);
                 // Release the raw fallback even without a cut. A routed stop
                 // flag alone does not prove delivery to the local JS adapter.
                 let delivery = r.handoff(&self.run);

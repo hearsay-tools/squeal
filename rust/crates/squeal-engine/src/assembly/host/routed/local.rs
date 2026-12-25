@@ -12,6 +12,7 @@ pub(super) struct DispatchEvidence {
     pub(super) current: Option<Pending<Value>>,
     pub(super) native: Option<Reply<Value>>,
     delivered: Option<bool>,
+    ran: Option<Arc<str>>,
 }
 impl DispatchEvidence {
     pub(super) fn start() -> Self {
@@ -42,6 +43,12 @@ impl DispatchEvidence {
             return Err("previous local leg still pending".into());
         }
         Ok(())
+    }
+    /// The local selection of one native leg.
+    pub(super) fn record_selection(&mut self, leg: Option<&Arc<str>>) {
+        let same = self.ran.is_none() || self.ran.as_ref() == leg;
+        // Legs of two selections prove neither. No fingerprint is empty.
+        self.ran = if same { leg.cloned() } else { Some("".into()) };
     }
     pub(super) fn record_delivery(&mut self, delivered: bool) {
         // A later negative receipt (e.g. Stop after Signal) cannot undo delivery.
@@ -117,6 +124,10 @@ impl Dispatches {
         let all = self.0.lock().unwrap();
         let own = run.options["runId"].as_str().and_then(|id| all.get(id));
         own.cloned().ok_or_else(|| "dispatch retired".into())
+    }
+    pub(super) fn ran(&self, run: &str) -> Option<Arc<str>> {
+        let all = self.0.lock().unwrap();
+        all.get(run)?.lock().unwrap().ran.clone()
     }
     pub(super) fn end(&self, run: &str) -> Option<Arc<Mutex<DispatchEvidence>>> {
         self.0.lock().unwrap().remove(run)

@@ -204,6 +204,7 @@ impl WorktreeEngine {
             epoch: self.ledger.epoch(),
             withdrawals: self.withdrawals,
             selection: self.inventory.selection(&files[0].project).cloned(),
+            ran: None,
             logs,
             files,
             started_at: Some(at),

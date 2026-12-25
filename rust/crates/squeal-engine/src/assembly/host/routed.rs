@@ -241,6 +241,10 @@ impl Routed {
         self.staged.take(Some(run)); // A run that never left keeps no claim.
         self.evidence.end(run)?.lock().unwrap().retire()
     }
+    /// The selection of the native runs here, before the evidence goes.
+    pub(in crate::assembly) fn ran(&self, run: &str) -> Option<Arc<str>> {
+        self.evidence.ran(run)
+    }
     pub(in crate::assembly) fn handoff(&self, run: &str) -> Option<bool> {
         self.evidence.end(run)?.lock().unwrap().handoff()
     }
