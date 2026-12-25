@@ -318,6 +318,8 @@ mod linked_modules;
 mod linked_python;
 #[path = "assembly/linked_saves.rs"]
 mod linked_saves;
+#[path = "assembly/linked_undone.rs"]
+mod linked_undone;
 #[path = "assembly/linked_writes.rs"]
 mod linked_writes;
 #[path = "assembly/listing_edits.rs"]
