@@ -101,9 +101,41 @@ fn run_all_takes_a_resting_file_as_unknown_and_names_it() {
     let full = &r.json(&["status", "--json"], 0)["fullSuite"];
     assert_eq!(full["lastCompletedRevision"], squeal_json::Value::Null);
     // Asked for by force, it runs.
-    r.cli(&["run", "--all", "--force", "--wait", "10000"], 3);
-    assert!(runs(&r) > before + 1);
+    let before = runs(&r);
+    let text = r.cli(&["run", "--all", "--force", "--wait", "20000"], 3);
+    assert!(runs(&r) > before);
+    ends_after_three_runs(&r, &text, before);
     r.stop();
+}
+
+/// 032-735: a checkpoint follows a file to its new key, but not one that moves
+/// its own with every run. Three of `a`, one of `b`, and nothing after the end.
+#[track_caller]
+fn ends_after_three_runs(r: &Repo, text: &str, before: i64) {
+    let id = text.split_whitespace().nth(1).unwrap();
+    let end: Option<String> = r
+        .db()
+        .query_row("SELECT end_state FROM checkpoints WHERE id=?", [id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(end.as_deref(), Some("abandoned"), "{text}");
+    let after = runs(r);
+    assert!(after <= before + 4, "{before} {after}: {text}");
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert_eq!(runs(r), after);
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_test_that_moves_its_own_key_ends_a_checkpoint_after_three_runs() {
+    for args in [&["run", "--all"][..], &["run", "--all", "--force"]] {
+        let r = repo("", CHANGES);
+        r.cli(&["start"], 0);
+        let text = r.cli(&[args, &["--wait", "20000"]].concat(), 3);
+        ends_after_three_runs(&r, &text, 0);
+        r.stop();
+    }
 }
 
 #[test]
@@ -190,4 +222,32 @@ fn a_file_of_a_commit_group_gets_one_run_at_each_new_commit() {
         assert!(text.contains(why), "{text}");
     }
     r.stop();
+}
+
+/// 032-735. The first run of a test reads a file that nobody knew, which moves
+/// its key at the same revision. Found with 100 files right after a start.
+#[test]
+#[ignore = "requires pnpm install"]
+fn run_all_after_a_start_has_a_verdict_when_a_first_run_learns_what_it_reads() {
+    for args in [
+        &["run", "--all"][..],
+        &["run", "--all", "--force"],
+        &["run", "--fast"],
+    ] {
+        let r = repo("", "void s;fs.readFileSync('data.txt')");
+        let config = r.root.join("squeal.config.json");
+        let text = fs::read_to_string(&config).unwrap();
+        fs::write(
+            config,
+            text.replace("lookup-then-run-missing", "lookup-only"),
+        )
+        .unwrap();
+        r.put("data.txt", "1");
+        r.cli(&["start"], 0);
+        let text = r.cli(&[args, &["--wait", "20000"]].concat(), 0);
+        let line = "no known failures; 2 test files, 0 already current, 2 run now";
+        assert!(text.contains(line), "{text}");
+        assert_eq!(runs(&r), 1);
+        r.stop();
+    }
 }

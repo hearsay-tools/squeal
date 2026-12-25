@@ -39,11 +39,8 @@ impl Rig {
         let row = view.files().next().unwrap();
         let file = TestFileRef::new(row.project, row.path);
         let input = Input {
-            key: row.key.to_owned(),
             requested: true,
-            strict: true,
-            unknown: false,
-            run: None,
+            ..Input::new(&row, true)
         };
         let active = Active {
             id: "race".into(),
@@ -57,7 +54,7 @@ impl Rig {
             queue: vec![file.clone()],
             selected: [(file, input)].into(),
             dirty: true,
-            unsent: true,
+            asks: vec![],
         };
         let write = store::open(&owner, &active).unwrap();
         let slot = Slot::Opening(active, write, None);
@@ -131,10 +128,12 @@ impl Rig {
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_real_edit_before_the_completion_commits_abandons_it() {
+fn a_real_edit_before_the_completion_commits_runs_the_file_again() {
     let mut rig = Rig::completing(Repo::live(PASS, true));
+    let before = rig.runs();
     rig.overtaken_by("x.test.mjs", &format!("{PASS}//"));
-    assert_eq!(rig.row(), (rig.asked, Some("abandoned".into())));
+    assert_eq!(rig.row(), (rig.asked + 1, Some("completed".into())));
+    assert_eq!(rig.runs(), before + 1);
 }
 
 #[test]
@@ -146,11 +145,11 @@ fn a_harmless_revision_before_the_completion_commits_moves_only_its_revision() {
     assert_eq!(rig.runs(), 2);
 }
 
-/// The approved limit: a directory a covered test lists is in its key, so a
-/// scratch file there ends the checkpoint once a published revision shows it.
+/// A directory a covered test lists is in its key, so a scratch file there runs
+/// the test again before the checkpoint completes.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_scratch_file_in_a_listed_directory_still_ends_it() {
+fn a_scratch_file_in_a_listed_directory_runs_its_test_again() {
     let repo = Repo::init(|root| {
         let write = |path: &str, text: &str| fs::write(root.join(path), text).unwrap();
         write("package.json", r#"{"type":"module"}"#);
@@ -178,6 +177,8 @@ fn a_scratch_file_in_a_listed_directory_still_ends_it() {
         .unwrap();
     });
     let mut rig = Rig::completing(repo);
+    let before = rig.runs();
     rig.overtaken_by("data/scratch.txt", "2");
-    assert_eq!(rig.row(), (rig.asked, Some("abandoned".into())));
+    assert_eq!(rig.row(), (rig.asked + 1, Some("completed".into())));
+    assert_eq!(rig.runs(), before + 1);
 }

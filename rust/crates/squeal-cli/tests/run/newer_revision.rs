@@ -1,5 +1,6 @@
 //! 011-500 (005 D1, amended 2026-12-22): a revision recorded after the
-//! request's ends it only when it moved something the request covers.
+//! request's ends a group's request only when it moved something the request
+//! covers. A checkpoint follows it (032-735).
 use super::{
     CONFIG, Repo,
     repairs::{gate, until},
@@ -217,44 +218,118 @@ fn refuses(r: &Repo, y: &str, args: &[&str], act: impl FnOnce()) {
     assert!(full["lastCompletedRevision"].is_null());
     r.put("../done-z", "");
 }
-const ALL: &[&str] = &["run", "--all", "--wait", "20000"];
+const FAST: &[&str] = &["run", "--fast", "--wait", "20000"];
 const GROUP: &[&str] = &["run", "tests", "--wait", "20000"];
 
 #[test]
-fn an_edited_input_has_no_verdict() {
-    refused(ALL, |r| r.put("y.test.mjs", &format!("{PLAIN}//")));
-}
-#[test]
-fn a_new_test_file_has_no_verdict() {
-    refused(ALL, |r| r.put("w.test.mjs", PLAIN));
-}
-#[test]
 fn a_new_test_file_of_the_group_has_no_verdict() {
     refused(GROUP, |r| r.put("w.test.mjs", PLAIN));
-}
-#[test]
-fn a_removed_test_file_has_no_verdict() {
-    refused(ALL, |r| fs::remove_file(r.root.join("y.test.mjs")).unwrap());
-}
-#[test]
-fn a_renamed_test_file_has_no_verdict() {
-    refused(ALL, |r| {
-        fs::rename(r.root.join("y.test.mjs"), r.root.join("w.test.mjs")).unwrap()
-    });
-}
-#[test]
-fn a_changed_config_has_no_verdict() {
-    let config = SLOW.replace("**/z.test.mjs", "**/y.test.mjs");
-    refused(ALL, |r| r.put("squeal.config.json", &config));
 }
 #[test]
 fn a_changed_config_has_no_group_verdict() {
     let config = SLOW.replace("**/z.test.mjs", "**/y.test.mjs");
     refused(GROUP, |r| r.put("squeal.config.json", &config));
 }
+#[test]
+fn a_changed_config_has_no_fast_verdict() {
+    let config = SLOW.replace("**/z.test.mjs", "**/y.test.mjs");
+    let r = Repo::new();
+    r.put("squeal.config.json", SLOW);
+    gate(&r, "x");
+    r.put("y.test.mjs", PLAIN);
+    let run = begin(&r, FAST);
+    recorded(&r, || r.put("squeal.config.json", &config));
+    r.put("../done-x", "");
+    let text = end(run, 3);
+    assert!(text.contains("was recorded after the request's"), "{text}");
+}
+
+/// 032-735: a checkpoint follows what a later revision moved. Its verdict is
+/// of the files as they are then, so a file that only fails now is in it.
+#[track_caller]
+fn followed(r: &Repo, y: &str, lane: &str, files: &str, fails: &[&str], act: impl FnOnce()) {
+    r.put("squeal.config.json", SLOW);
+    gate(r, "x");
+    r.put("y.test.mjs", y);
+    if lane == "--all" {
+        gate(r, "z");
+    }
+    let run = begin(r, &["run", lane, "--wait", "20000"]);
+    let last = recorded(r, act);
+    r.put("../done-x", "");
+    r.put("../done-z", "");
+    let text = end(run, i32::from(!fails.is_empty()));
+    assert!(text.contains(&format!("; {files}, ")), "{files}: {text}");
+    if fails.is_empty() {
+        let line = format!("completed at revision {last}: no known failures");
+        assert!(text.contains(&line), "{line}: {text}");
+    }
+    for path in fails {
+        assert!(
+            text.contains(&format!("FAIL  [app] {path}")),
+            "{path}: {text}"
+        );
+    }
+    let id = text.split_whitespace().nth(1).unwrap();
+    let row: (i64, String) = r
+        .db()
+        .query_row(
+            "SELECT revision,end_state FROM checkpoints WHERE id=?",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(row, (last, "completed".into()));
+}
+const FAILS: &str = "import test from 'node:test'; test('plain',()=>{throw 1});";
 
 #[test]
-fn a_changed_install_has_no_verdict() {
+fn an_edited_input_counts_with_its_new_key() {
+    for lane in ["--all", "--fast"] {
+        let files = if lane == "--all" {
+            "3 test files"
+        } else {
+            "2 test files"
+        };
+        let r = Repo::new();
+        followed(&r, PLAIN, lane, files, &["y.test.mjs"], || {
+            r.put("y.test.mjs", FAILS)
+        });
+        let r = Repo::new();
+        followed(&r, FAILS, lane, files, &[], || r.put("y.test.mjs", PLAIN));
+    }
+}
+#[test]
+fn a_new_test_file_runs_for_the_checkpoint_too() {
+    let r = Repo::new();
+    followed(&r, PLAIN, "--all", "4 test files", &["w.test.mjs"], || {
+        r.put("w.test.mjs", FAILS)
+    });
+}
+#[test]
+fn a_removed_or_renamed_test_file_leaves_the_checkpoint() {
+    let r = Repo::new();
+    let path = |name: &str| r.root.join(name);
+    followed(&r, FAILS, "--all", "2 test files", &[], || {
+        fs::remove_file(path("y.test.mjs")).unwrap()
+    });
+    let r = Repo::new();
+    let path = |name: &str| r.root.join(name);
+    followed(&r, FAILS, "--all", "3 test files", &["w.test.mjs"], || {
+        fs::rename(path("y.test.mjs"), path("w.test.mjs")).unwrap()
+    });
+}
+#[test]
+fn a_changed_config_keeps_the_checkpoint_of_all_files() {
+    let r = Repo::new();
+    let config = SLOW.replace("**/z.test.mjs", "**/y.test.mjs");
+    followed(&r, PLAIN, "--all", "3 test files", &[], || {
+        r.put("squeal.config.json", &config)
+    });
+}
+
+#[test]
+fn a_changed_install_counts_with_its_new_key() {
     let r = Repo::new();
     let version = |v: &str| {
         r.put(
@@ -271,8 +346,36 @@ fn a_changed_install_has_no_verdict() {
     r.put("node_modules/dep/i.js", "module.exports = 1;");
     r.put(".gitignore", "node_modules/\n");
     version("1.0.0");
-    let y = format!("import 'dep'; {PLAIN}");
-    refuses(&r, &y, ALL, || version("2.0.0"));
+    let y = "import v from 'dep/package.json' with {type:'json'}; import test from 'node:test'; test('plain',()=>{if(v.version!=='1.0.0')throw 1});";
+    followed(&r, y, "--all", "3 test files", &["y.test.mjs"], || {
+        version("2.0.0")
+    });
+}
+
+/// A forced request needs a run of its own at the new key.
+#[test]
+fn a_forced_checkpoint_runs_an_edited_file_again() {
+    let r = Repo::new();
+    r.put("squeal.config.json", SLOW);
+    gate(&r, "x");
+    gate(&r, "y");
+    r.put("../done-y", "");
+    let run = begin(&r, &["run", "--all", "--force", "--wait", "20000"]);
+    let own = fs::read_to_string(r.root.join("y.test.mjs")).unwrap();
+    let last = recorded(&r, || r.put("y.test.mjs", &format!("{own}//")));
+    r.put("../done-x", "");
+    let text = end(run, 0);
+    agrees(&r, &text, last);
+    let id = text.split_whitespace().nth(1).unwrap();
+    let revision: i64 = r
+        .db()
+        .query_row(
+            "SELECT max(revision) FROM runs WHERE checkpoint_id=? AND test_files LIKE '%y.test.mjs%'",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(revision, last);
 }
 
 /// An owed row keeps the requested revision through the stop. The restarted
@@ -329,15 +432,7 @@ fn changed_back(store_both: bool) {
         r.put("x.test.mjs", &own);
     }
     r.put("../done-x", "");
-    let out = run.wait_with_output().unwrap();
-    let text = String::from_utf8(out.stdout).unwrap();
-    match out.status.code() {
-        Some(0) => assert!(starts(&r) >= 2, "the first run was credited: {text}"),
-        // The other key was published on the way, which ends it at once.
-        Some(3) => assert!(text.contains("was recorded after the request's"), "{text}"),
-        code => panic!("{code:?}: {text}"),
-    }
-    r.cli(&["run", "--all", "--wait", "20000"], 0);
+    let text = end(run, 0);
     assert!(starts(&r) >= 2, "the first run was credited: {text}");
     let kept: i64 = r
         .db()

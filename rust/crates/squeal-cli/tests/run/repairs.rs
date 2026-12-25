@@ -241,21 +241,24 @@ fn checkpoint_is_durable_before_dispatch_and_finishes_without_a_waiter() {
 }
 
 #[test]
-fn a_changed_input_abandons_the_stored_checkpoint_instead_of_proving_full() {
+fn a_changed_input_gives_the_stored_checkpoint_its_result_at_the_new_key() {
     let r = Repo::new();
     r.put("squeal.config.json", CONFIG);
     r.put("x.test.mjs", r#"import test from 'node:test'; import fs from 'node:fs';
-        test('move', () => fs.writeFileSync('x.test.mjs', "import test from 'node:test'; test('changed',()=>{});"));"#);
-    let text = r.cli(&["run", "--all", "--force", "--wait", "10000"], 3);
-    assert!(text.contains("abandoned"), "{text}");
+        test('move', () => fs.writeFileSync('x.test.mjs', "import test from 'node:test'; import fs from 'node:fs'; test('changed',()=>fs.writeFileSync('../ran',''));"));"#);
+    // Its first run changed its own source, so that run counts for nothing.
+    let text = r.cli(&["run", "--all", "--force", "--wait", "10000"], 0);
     let id = text.split_whitespace().nth(1).unwrap();
-    let state: String = r
+    let row: (i64, String) = r
         .db()
-        .query_row("SELECT end_state FROM checkpoints WHERE id=?", [id], |r| {
-            r.get(0)
-        })
+        .query_row(
+            "SELECT revision,end_state FROM checkpoints WHERE id=?",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
         .unwrap();
-    assert_eq!(state, "abandoned");
+    assert_eq!(row, (1, "completed".into()), "{text}");
+    assert!(r.root.join("../ran").exists());
 }
 
 pub(super) fn gate(r: &Repo, name: &str) {
