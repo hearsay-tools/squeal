@@ -432,6 +432,8 @@ impl Witness {
 
 #[cfg(test)]
 thread_local! {
+    /// `concerned::most` of this thread, where it is set.
+    pub(crate) static PART: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// Files read from the store for images on this thread.
     pub(crate) static FETCHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// In the next decode that a hook of this thread starts.
