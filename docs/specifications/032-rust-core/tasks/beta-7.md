@@ -7061,3 +7061,16 @@ transform. Repair in the shared TypeScript; 598's names rule needs the same.
 daemon's own keys, and the daemon runs the tests all the same; with `lookup-only` they stay `unknown`. Stable shows all 12 of the same
 files as current without a run. No wrong result, only lost work. Tried with `squeal import`, not with results fetched from CI. The
 take-over chain (655) may already answer it: try there first.
+
+### 760 to 763 The first full pass of Squeal's own repository
+
+2026-12-26 (@6524.26, released beta.115 upgraded in place over 0.1.812, new worktree with an own commit, no edit). 2,924 test files; 217
+done after 9 minutes, stable needed 35.5 for all. No wrong pass. From the run reports:
+- **760**: the first run of 200 ended after 42 files, "an edit arrived during a backlog tier". Files whose key moves by what their own run
+  read are queued as an edit (`plan.rs`, `Origin::Edit` when nothing changed), and an edit cancels a background run. Stable: 13 runs, none
+  cancelled.
+- **762**: the second run ended "crashed" after 52 seconds, the runner host was gone; nothing in the kernel log. Cause open.
+- **763** (no board row yet): 10 to 65 seconds between two runs, one engine thread at 100 per cent. Cause open.
+- **761**: at the first list after a start every test that an edited file reaches is edit work, without the cut (`plan.rs`,
+  `first_edit_of`). Stable cuts there too (`edit-cut.ts`, `cutAtStart`). The first part of row 560 helps only when exactly one test has the
+  source's name; 21 of 67 sample sources have two. The same after an edit of `vitest.config.ts`: 230 groups of 4 in 7.5 minutes.
