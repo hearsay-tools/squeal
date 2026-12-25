@@ -366,6 +366,16 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
 - **A refused plan** stands for 25 ms while the open runs are polled more
   often. `kept_ask` tells the caller of such a step that the request holds,
   so that the pool's answer finds it (032-602).
+- **A checkout or a pull is no edit** (`earlier::Moves`, 032-734; 011-22 in the
+  stable). One revision that changes ten or more paths of keys queues its files
+  as catch-up, so they use the background slots. A path that a smaller revision
+  changed after it is an edit again. Ten small edits do not add up to one.
+- **One import graph for pytest runs in a row** (`Request::Discover`, 032-734).
+  The worker answers a discovery from the graph it has while `withdrawals`
+  is the number that the graph was built at and its environment is current.
+  Every change that a look finds raises that number. An ignored Python file
+  that is new and would win an import is seen with the next change, as with
+  the walks of the JS runners.
 - **Listing beside a run.** A JS session answers planning calls while it runs
   tests, as the stable's gate does; only exclusive calls wait. A planning call
   then gets the longer `call_budget`. It waits when the session must be
