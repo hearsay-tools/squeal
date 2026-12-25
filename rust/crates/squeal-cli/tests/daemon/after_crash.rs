@@ -2,6 +2,7 @@
 //! daemon's private folder never stops a start. The orphan is a detached
 //! process of a real test run. It makes its folder again as a runner makes
 //! its coverage folder: recursively, with the mode its umask gives.
+mod refused;
 use super::{Repo, seed};
 use squeal_daemon::{scratch::Scratch, socket::Request};
 use std::{
