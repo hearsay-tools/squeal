@@ -6050,6 +6050,8 @@ Correction: all 2,471 keys go at nearly every edit of that test, and NOT because
 
 Built (@6524.35, 2026-12-25, `78c5b496bf`, `3247115a31`, `deda144972`, `33b36fd2d3` on row 603's `334143c330`). Real installs with npm `file:`, `npm link` and pnpm `link:`, a change in the folder, in a third folder it links to and in the folder's own install, for node:test and Vitest: all 14 cases tell the failure after 28 to 29 s; the stable and the build before keep the old pass in all 14. Jest works (one npm case); yarn and bun keep the old pass. A project without such a link keeps every key. The keys of a project with one move once, in the stable too because the Vitest part is shared; that is not tested. `78c5b496bf` is a clippy repair for row 611 and goes out with it.
 
+**After the review's FAIL (@6524, 2026-12-25).** The first plan was to leave out the files that the tests themselves write, known from the recorder. At 541 added product lines, with about 100 still to come, it was stopped (kept as `cez/60735288-linked-613-writer`). Decided instead: a linked folder that refuses runs three times in a row is not followed any more in that worktree. That is saved, is part of the key, ends with the next change of the install, and `squeal status` names the folder and one file. Such a folder then behaves as in the stable; all others are followed within 30 s.
+
 ## 614. An edited tsconfig base keeps the old pass
 
 Found by @6524.34 in row 598 (2026-12-24), in one worktree and without that row: a tsconfig extends a base whose name has no `config` in it (for example `strict.json`), and an edit of that base leads an alias to another file. The old pass stays; beta.65 and the stable 0.1.812 were watched for 60 s each. Row 598 brings the reader for the chain, so this row stands on it.
@@ -6257,6 +6259,8 @@ Decided (@6524): on beta.79 a limit for the second read with a short true text, 
 
 Still silent: five reads that all disagree (now with a log line), a client that gives up between two requests, a registration that waits for the write lock to the end (now with a log line). For the last one a fixed text was considered and declined (@6524): the agent can do nothing with it, and the next prompt registers the session and tells the state. At half a core nearly every start gives the short text where the stable gives the full one; row 604's rule asks for twice the expected time and could now be relaxed, together with row 645.
 
+The third level is complete: at 40% of a core 0 of 40 starts were silent, beta.79 1, the stable 5. The CLI tests on Node 22 pass 92 of 92 on both builds.
+
 ## 634. The hook before an edit does everything before it knows whether there is news
 
 Found in the benchmark of `19528162af` (@6524.34, 2026-12-25): the only typical value that is clearly worse than the stable's. 71 against 53 ms with 500 files, 205 against 67 with 2,000. Two comparisons with the disk of about 15 ms each and about 50 ms to read the results from the store. The hook after a tool had the same three parts until row 577 let it ask first whether there is anything to tell (5 to 7 ms).
@@ -6427,8 +6431,20 @@ Found by @6524.39 in the review of row 635, 2026-12-25, on a sandbox with 2,000 
 
 **On a clean bed (@6524.37, 2026-12-25), beta.81 and stable 0.1.812 in turns, 10 rounds a shape.** From the save to the right result, middle and longest: repaired to the old content 4.4 / 5.1 s (stable 1.2 / 4.0), repaired to new content 3.4 / 62.9 s (3.1 / 4.6), repaired 0.3 s after the break 4.0 / 5.2 s (1.0 / 1.5). So it is a stall of the beta, now and then: 8 of the 25 files run, 17 stay queued on an idle machine until the next `status --wait`. That is what rows 635 and 632 repair; the same hunt runs on beta.82's candidate, 60 rounds beside 60 of beta.81. A stall there holds beta.82. The steady difference of 3 s in the first and third shape is not explained yet.
 
+**The steady 3 s are row 655:** the 25 results are made again. Two daemons cannot serve one clone (tried 10 times at the same moment); the "lock was still held after 30000 ms" is a text of the stable, so in the first bed a stable daemon was started beside a Rust one.
+
 ## 654. A waiting clone hears of a freed test slot only at its next look
 
 From row 650. A clone that was refused a test slot looks again every 2 s, as in the stable. Idea (@6524.37, not built): every release already rewrites a mark in the shared pool folder. While a clone waits, and only then, it watches that folder and looks at once when the slots given to others went down. The order rule and the 2 s look stay. The trap: a refused look writes a mark too, so waiting clones must not wake each other without end.
 
 Tests to force: a release is taken in under 1 s with the next look far away; two refused clones beside a full pool make no looks between their own; a release between the look and the start of the watch is not lost.
+
+## 655. An own earlier result is never used again
+
+Found by @6524.37 in row 653, 2026-12-25, in the stores of real rounds. A source file that 25 test files read is broken, the failure is told, the old bytes come back. Beta.81 runs all 25 again, the last result 3.1 s after the edit; the stable runs none. The key is the same each time. The reuse decision (`hit` in `assembly/owed.rs`, `trusted` in `plan/evidence.rs`) compares the new key only with the last known result, the look-up skips files that have one, and `results/dormant.rs` refuses rows of the same worktree. By reading, not measured: the same happens after an undo, a stash or a branch switch and back, for every file the switch touches. It costs runs and time; no result is wrong.
+
+A trap: `trusted` also wants the runner selection that made a result, and a stored row does not have it.
+
+## 656. A second `squeal daemon` ends without a useful word
+
+Seen by @6524.37, 2026-12-25. When two start at the same moment only one serves, as it must, but the other prints "operation would block" or "No such file or directory (os error 2)", or ends with 0 and no text. Beside a running stable daemon `squeal daemon .` hung for 45 s without a word. Nobody needs that command by hand, so later.
