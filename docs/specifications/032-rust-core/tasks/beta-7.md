@@ -6110,6 +6110,8 @@ Left: one edit in each quiet round waited 14 to 26 s soon after the start, proba
 
 Done when: the waiting time is named by parts; an edit made during the full look does not wait for its end; the longest wait of three rounds is measured beside the version before it and the stable.
 
+Built (@6524.35, 2026-12-25, `183032fdbb` with the red test `807bad9297` on beta.76's speed branch, 57 lines added and 46 removed in two source files). The runner was asked which files an edit reaches before it had read them, and read all 2,400 for one answer in one call of 7 to 13 s that no next edit could end: 7.5 of 8.5 s and 12.6 of 13.5 s of the two traced edits. The walks now come first, 32 at a time, and give the answer. Local runner, 2,400 files, three rounds in turns, before / with this / stable 0.1.812: longest edit after a quiet start 1.3, 0.9, 6.2 / 1.0, 0.7, 0.9 / 5.2, 6.2, 23.1 s; second edit with 300 stale files 6.9, 0.7, 0.6 / 0.5, 0.5, 0.4 / 0.2, 0.2, 0.4 s; ordinary edits later 0.84, 1.11, 0.81 / 0.72, 0.60, 1.13 / 0.45, 0.35, 0.54 s, no gain there. The figures were taken with the remote half still in the build. That half is dropped, row 626 does its work. On Node 22.19 nine tests about a project's own Node fail in the author's sandbox with and without this change; the cause is not known.
+
 ## 623. A hook with only a silent mark to write goes the slow way
 
 Loop A of row 617. If the hook has no line to tell and its only marks are recorded passes that are no news, the quick path writes them itself, after the writer has checked that the rows are unchanged, without a look at the disk. The mark says that this recorded pass is known, not that the files are current: a later failure is told as before. A pass after a told failure is news and stays on the way with its proof.
@@ -6153,3 +6155,15 @@ Done when: after a rest the shim is asked once which Node it picks, within a lim
 Found in row 621 (@6524.34, 2026-12-25). A test that fails with a random name in its text, for example the letters of a `mkdtemp`, gets another fingerprint at each run, so the same failure is told as changed each time it runs. `src/core/state/fingerprint.ts` masks other changing parts, not such letters; the stable has it too.
 
 Done when: the same failure with other random letters of a temporary name keeps its fingerprint in both implementations, and two failures that differ in a real name keep two.
+
+## 630. A tool call before an edit can wait 1.8 s during the full look
+
+Found by @6524.35 in row 622 (2026-12-25): soon after a start the hook before an edit can hold the agent for its whole budget while the engine looks at the whole tree, with and without row 622. The edit times of row 622 do not hold this wait.
+
+Done when: the wait is named by parts; during the full look a hook before an edit takes no longer than at rest plus 0.2 s, or the reason why it must is written here; an edit made in that time still counts.
+
+## 631. An edit's own test can wait two minutes when a second edit follows at once
+
+Found by @6524.35 in row 622 (2026-12-25), older than that row: if a second edit arrives before the tests of the first one have started, the first edit's own test can fall into the catch-up queue, which waits for two quiet minutes. A failure that the first edit causes is then told late.
+
+Done when: a red test shows it; the tests that belong to every edit since the last started group run with the edits, not with the catch-up; the number of tests that an edit starts stays within its limits; measured with two and with five edits within a second, beside the version before and the stable.
