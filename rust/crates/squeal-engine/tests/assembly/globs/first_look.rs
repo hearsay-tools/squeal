@@ -312,3 +312,112 @@ fn a_first_part_that_is_listed_twice_is_not_taken_for_the_whole() {
     as_fresh(&t, &mut e);
     e.shutdown().unwrap();
 }
+
+const VALUE: &str = "src/value.gen.mjs";
+
+/// The store of a stopped daemon, whose tests load a file that Git ignores.
+fn stopped(name: &str) -> (Scratch, Seed) {
+    let t = project(name);
+    t.write(VALUE, "export default 'old';");
+    t.write(
+        "src/index.mjs",
+        "import value from './value.gen.mjs';export const found = [value];",
+    );
+    let mut e = start(&t, Seed::default());
+    keyed(&mut e);
+    let ledger = e.ledger();
+    let row = |id| {
+        let name = ledger.paths().require(id).unwrap().to_vec();
+        (name, ledger.record(id).unwrap().clone())
+    };
+    let rows: Vec<_> = ledger.present().map(row).collect();
+    assert!(rows.iter().any(|r| r.0 == VALUE.as_bytes()));
+    let seed = Seed {
+        revision: ledger.number(),
+        rows,
+        ..Seed::default()
+    };
+    e.shutdown().unwrap();
+    fs::remove_file(t.0.join("calls")).unwrap();
+    (t, seed)
+}
+/// Another file with these bytes, written well before a runner starts.
+fn replaced(t: &Scratch, text: &str) {
+    t.write("copy", text);
+    fs::rename(t.0.join("repo/copy"), t.0.join("repo").join(VALUE)).unwrap();
+    std::thread::sleep(Duration::from_millis(2_300));
+}
+
+/// 032-676: packages that were installed again while the daemon was stopped,
+/// or a store that was moved. The runner read what the store knows.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_ignored_file_that_was_replaced_by_its_copy_keeps_the_runner() {
+    let (t, seed) = stopped("copy");
+    replaced(&t, "export default 'old';");
+    let mut e = start(&t, seed);
+    let host = listed(&t, &mut e);
+    keyed(&mut e);
+    assert_eq!(e.status().hosts, [host]);
+    assert_eq!(as_fresh(&t, &mut e)[0], "[\"old\"]");
+    e.shutdown().unwrap();
+}
+
+/// An edit's own test still comes before the rest.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_ignored_file_that_was_replaced_by_its_copy_keeps_the_first_part() {
+    let (t, seed) = stopped("copy-first");
+    replaced(&t, "export default 'old';");
+    let mut reg = t.reg();
+    reg.whole_listing = 3;
+    let mut e = WorktreeEngine::start(reg, seed, 0).unwrap();
+    until(|| {
+        pump(&mut e, now());
+        e.ledger().head().is_some()
+    });
+    let test = fs::read_to_string(t.0.join("repo/g0.test.mjs")).unwrap();
+    t.write("g0.test.mjs", &format!("{test}\n// edited"));
+    e.reconcile();
+    until(|| {
+        pump(&mut e, now());
+        e.partial_inventory() || e.control().ready
+    });
+    assert!(e.partial_inventory(), "listed everything");
+    assert_eq!(as_fresh(&t, &mut e)[0], "[\"old\"]");
+    e.shutdown().unwrap();
+}
+
+/// The runner holds other bytes than the store and the disk have by now, also
+/// if the file says that it is as old as before.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_ignored_file_that_was_put_back_after_the_runner_read_it() {
+    for dated in [false, true] {
+        let (t, seed) = stopped(if dated { "back-dated" } else { "back" });
+        replaced(&t, "export default 'new';");
+        let mut e = start(&t, seed);
+        let host = listed(&t, &mut e);
+        let file = t.0.join("repo").join(VALUE);
+        let before = fs::metadata(&file).unwrap().modified().unwrap();
+        t.write(VALUE, "export default 'old';");
+        if dated {
+            let file = fs::File::options().write(true).open(&file).unwrap();
+            file.set_modified(before).unwrap();
+        }
+        assert_eq!(as_fresh(&t, &mut e)[0], "[\"old\"]", "{dated}");
+        assert_ne!(e.status().hosts, [host], "{dated}");
+        e.shutdown().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_ignored_file_that_changed_while_the_daemon_was_stopped() {
+    let (t, seed) = stopped("changed");
+    replaced(&t, "export default 'new';");
+    let mut e = start(&t, seed);
+    listed(&t, &mut e);
+    assert_eq!(as_fresh(&t, &mut e)[0], "[\"new\"]");
+    e.shutdown().unwrap();
+}

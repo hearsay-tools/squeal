@@ -324,7 +324,8 @@ impl WorktreeEngine {
         let impact = match &self.inventory.index {
             Some(i) => i.impact(&self.ledger, &pass).map(Some),
             None => {
-                let look = !pass.moved().is_empty() && self.first_look(&pass).unwrap_or(false);
+                let news = !pass.moved().is_empty() || !pass.revision().touched().is_empty();
+                let look = news && self.first_look(&pass).unwrap_or(false);
                 Ok(self.first_edit(&pass, look))
             }
         };
@@ -374,11 +375,11 @@ impl WorktreeEngine {
     }
     /// An edit during the first listing: no key names a reader yet, but the
     /// hosts can be told. Anything else than new bytes starts them again, but
-    /// not the first look at a directory.
+    /// not the first look at a directory or at a file as the store has it.
     fn first_edit(&self, pass: &Pass, look: bool) -> Option<Impact> {
         let rev = pass.revision();
-        let moved = !pass.moved().is_empty();
-        if moved != look || !rev.touched().is_empty() || !look && rev.changes().is_empty() {
+        let moved = !pass.moved().is_empty() || !rev.touched().is_empty();
+        if moved != look || !look && rev.changes().is_empty() {
             return None;
         }
         let invalidations = rev
