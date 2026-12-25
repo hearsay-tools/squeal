@@ -53,8 +53,8 @@ export async function measure(leg) {
     git(second, "commit", "-qam", `other${n}`);
     git(second, "checkout", "-q", "two");
     await sleep(3000);
-    git(first, "checkout", "-q", `other${n}`);
     const at = now();
+    git(first, "checkout", "-q", `other${n}`);
     await side.toolCall("Bash", "x", first);
     if (!(await catchUp(`branch switch ${n}`, at, changed.length))) return;
   }

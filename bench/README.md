@@ -328,10 +328,10 @@ bench/runners/run.sh --beta <tag> --stable <tag> --out <new directory> --legs "v
 
 Each side runs that many times, and the side that goes first alternates. Legs that are compared with each other (`vitest` and `mixed`) belong in one group, so they share a machine.
 
-- **Catch-up, files a second:** from the session start (daemon start included) or the `git checkout` until every file passes, asked for with `squeal run --all`. The first full pass runs every file. A branch switch changes 30 modules to content never seen, three times in each run.
+- **Catch-up, files a second:** from the session start (daemon start included) or the `git checkout` until every file passes, asked for with `squeal run --all`. The first full pass runs every file. A branch switch changes 30 modules to content never seen, three times in each run. When `squeal run --all` does not exit 0, the step has no speed; its note says when every file passed.
 - **Hooks:** 120 calls each of `PostToolBatch` and `PreToolUse` around a Read, 100 ms apart, while idle and while tests run. A call counts only when `squeal status` gave that state before and after its group of four. While tests run, every file reruns because the shared module changed. The time includes starting the hook's process, and p95 is the 114th of 120 calls.
 - **First call after a branch switch:** its own line, because it has three calls in each run and is in neither phase.
-- **Report:** every run, then the difference of the medians, or "not shown" when it is no larger than the spread of one side's own runs. The command exits 1 for a wrong result and 2 when a run is missing or cut short. A time never changes the exit code.
+- **Report:** every run, then the difference of the medians, or "not shown" when it is no larger than the spread of one side's own runs. The command exits 1 for a wrong result and 2 when a run is missing or cut short or a `run --all` had no verdict. A time never changes the exit code.
 - **Files:** one `<leg>-<side>-r<run>.json` for each run with every hook call, `machine-<group>.txt` with the CPU, and `meta.txt` with the commits of both versions and of the harness.
 
 Not covered: Compose services, a container on a remote machine, a Proxmox pool, real projects.

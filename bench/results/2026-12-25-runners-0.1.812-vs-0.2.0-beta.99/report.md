@@ -1,10 +1,10 @@
-"not shown": the medians differ by no more than the spread of one side's own runs. "-": fewer than 100 calls, or no result.
+"not shown": the medians differ by no more than the spread of one side's own runs. "-": fewer than 100 calls, no result, or a `run --all` without a verdict.
 
 ## vitest
 
 | | stable, each run | beta, each run | beta against stable |
 |---|---|---|---|
-| first full pass, files/s | 8.6, 7.7, 8.6 | 8.9, 8.3, 8.2 | not shown |
+| first full pass, files/s | 8.6, 7.7, 8.6 | -, -, - | too few valid runs |
 | branch switch, files/s (median of the run's switches) | 7.9, 7.7, 7.9 | 9.0, 8.6, 9.0 | +1.1 (1.15x) |
 | PostToolBatch, first call after a branch switch, ms (median of the run's switches) | 179.3, 250.6, 247.3 | 309.2, 316.6, 350.5 | not shown |
 | PostToolBatch, idle, p50 ms | 101.4, 102.6, 102.6 | 29.2, 29.7, 28.0 | -73.4 (0.28x) |
@@ -24,7 +24,7 @@
 
 | | stable, each run | beta, each run | beta against stable |
 |---|---|---|---|
-| first full pass, files/s | 9.8, 9.9, 8.0 | 3.9, 3.8, 4.0 | -6.0 (0.39x) |
+| first full pass, files/s | 9.8, 9.9, 8.0 | -, -, - | too few valid runs |
 | branch switch, files/s (median of the run's switches) | 5.1, 5.3, 5.1 | 4.1, 3.8, 4.0 | -1.1 (0.79x) |
 | PostToolBatch, first call after a branch switch, ms (median of the run's switches) | 236.4, 188.0, 236.2 | 691.4, 695.0, 666.2 | +455.2 (2.93x) |
 | PostToolBatch, idle, p50 ms | 103.1, 98.9, 114.6 | 30.3, 28.2, 28.3 | -74.8 (0.27x) |
@@ -44,7 +44,7 @@
 
 | | stable, each run | beta, each run | beta against stable |
 |---|---|---|---|
-| first full pass, files/s | 5.2, 7.5, 7.0 | 2.7, 3.3, 3.6 | -3.7 (0.47x) |
+| first full pass, files/s | 5.2, 7.5, 7.0 | -, -, - | too few valid runs |
 | branch switch, files/s (median of the run's switches) | 6.1, 8.0, 7.8 | 3.9, 5.3, 4.5 | -3.3 (0.57x) |
 | PostToolBatch, first call after a branch switch, ms (median of the run's switches) | 198.7, 216.1, 204.3 | 211.6, 216.1, 226.7 | not shown |
 | PostToolBatch, idle, p50 ms | 100.4, 62.5, 72.0 | 25.9, 13.4, 13.9 | -58.1 (0.19x) |
@@ -124,7 +124,7 @@
 
 | | vitest, each run | mixed, each run | mixed against vitest |
 |---|---|---|---|
-| first full pass, files/s | 8.9, 8.3, 8.2 | 3.9, 3.8, 4.0 | -4.4 (0.47x) |
+| first full pass, files/s | -, -, - | -, -, - | too few valid runs |
 | branch switch, files/s (median of the run's switches) | 9.0, 8.6, 9.0 | 4.1, 3.8, 4.0 | -5.0 (0.45x) |
 | PostToolBatch, first call after a branch switch, ms (median of the run's switches) | 309.2, 316.6, 350.5 | 691.4, 695.0, 666.2 | +374.8 (2.18x) |
 | PostToolBatch, idle, p50 ms | 29.2, 29.7, 28.0 | 30.3, 28.2, 28.3 | not shown |
@@ -140,12 +140,16 @@
 | PreToolUse, tests run, p95 ms | 33.7, 40.0, 33.5 | 41.2, 33.3, 35.8 | not shown |
 | PreToolUse, tests run, longest ms | 39.6, 51.9, 37.1 | 50.8, 51.3, 38.5 | not shown |
 
-- vitest-beta-r1: `run --all` in "first full pass" exited 3 after 11.2 s: has no verdict: checkpoint ended abandoned
-- vitest-beta-r2: `run --all` in "first full pass" exited 3 after 12.1 s: has no verdict: checkpoint ended abandoned
-- vitest-beta-r3: `run --all` in "first full pass" exited 3 after 12.1 s: has no verdict: checkpoint ended abandoned
-- mixed-beta-r1: `run --all` in "first full pass" exited 3 after 6.4 s: has no verdict: checkpoint ended abandoned
-- mixed-beta-r2: `run --all` in "first full pass" exited 3 after 6.4 s: has no verdict: checkpoint ended abandoned
-- mixed-beta-r3: `run --all` in "first full pass" exited 3 after 6.2 s: has no verdict: checkpoint ended abandoned
-- jest-beta-r1: `run --all` in "first full pass" exited 3 after 3.0 s: has no verdict: checkpoint ended abandoned
-- jest-beta-r2: `run --all` in "first full pass" exited 3 after 3.1 s: has no verdict: checkpoint ended abandoned
-- jest-beta-r3: `run --all` in "first full pass" exited 3 after 2.3 s: has no verdict: checkpoint ended abandoned
+- vitest-beta-r1: no rate for "first full pass": `run --all` exited 3 after 11.2 s, has no verdict: checkpoint ended abandoned; every file passed after 11.2 s
+- vitest-beta-r2: no rate for "first full pass": `run --all` exited 3 after 12.1 s, has no verdict: checkpoint ended abandoned; every file passed after 12.1 s
+- vitest-beta-r3: no rate for "first full pass": `run --all` exited 3 after 12.1 s, has no verdict: checkpoint ended abandoned; every file passed after 12.1 s
+- mixed-beta-r1: no rate for "first full pass": `run --all` exited 3 after 6.4 s, has no verdict: checkpoint ended abandoned; every file passed after 25.9 s
+- mixed-beta-r2: no rate for "first full pass": `run --all` exited 3 after 6.4 s, has no verdict: checkpoint ended abandoned; every file passed after 26.6 s
+- mixed-beta-r3: no rate for "first full pass": `run --all` exited 3 after 6.2 s, has no verdict: checkpoint ended abandoned; every file passed after 25.1 s
+- jest-beta-r1: no rate for "first full pass": `run --all` exited 3 after 3.0 s, has no verdict: checkpoint ended abandoned; every file passed after 36.6 s
+- jest-beta-r2: no rate for "first full pass": `run --all` exited 3 after 3.1 s, has no verdict: checkpoint ended abandoned; every file passed after 30.5 s
+- jest-beta-r3: no rate for "first full pass": `run --all` exited 3 after 2.3 s, has no verdict: checkpoint ended abandoned; every file passed after 28.0 s
+
+**INCOMPLETE: at least one run has no full result or no verdict.**
+
+The branch switches here are timed from after the `git checkout`, which took 7 to 17 ms on both sides (measured in the review). Later runs start before it.

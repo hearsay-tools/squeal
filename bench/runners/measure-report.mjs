@@ -1,6 +1,7 @@
 // `node measure-report.mjs <results dir> <runs> <setup>...`: every run of a
 // `run.sh --measure`, as Markdown. Exit 1 when a side gave a wrong result, 2 when
-// a run is missing or cut short. Times change no exit code.
+// a run is missing or cut short, or its `run --all` had no verdict. Times change
+// no exit code.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -24,11 +25,15 @@ function checkStep(s, say) {
     incomplete = true;
     say(`"${s.step}" did not get there: ${String(s.text ?? s.outcome ?? "").split("\n")[0]}`);
   }
-  // Every file passed in the end, but the command that asked for it had no answer.
-  if ("verdictMs" in s && s.exit !== 0)
+  // Every file can pass in the end, but the command that asked had no answer: its
+  // time is not that of a finished `run --all`, so it is here and in no table.
+  if ("verdictMs" in s && s.exit !== 0) {
+    incomplete = true;
+    const passed = s.ok ? `; every file passed after ${(s.ms / 1000).toFixed(1)} s` : "";
     say(
-      `\`run --all\` in "${s.step}" exited ${s.exit} after ${(s.verdictMs / 1000).toFixed(1)} s: ${s.text.split("\n")[0].replace(/^Checkpoint \S+ /, "")}`,
+      `no rate for "${s.step}": \`run --all\` exited ${s.exit} after ${(s.verdictMs / 1000).toFixed(1)} s, ${s.text.split("\n")[0].replace(/^Checkpoint \S+ /, "")}${passed}`,
     );
+  }
   if (s.told === null) say(`"${s.step}" was never told to the agent`);
   if (s.repeated > 0) say(`"${s.step}" was told more than once`);
 }
@@ -68,7 +73,7 @@ const median = (list) => {
   const s = [...list].sort((a, b) => a - b);
   return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
 };
-const rate = (s) => (s?.ok ? s.count / (s.ms / 1000) : null);
+const rate = (s) => (s?.ok && s.exit === 0 ? s.count / (s.ms / 1000) : null);
 function hook(name, phase, at) {
   return (leg) => {
     const ms = (leg?.hooks ?? [])
@@ -120,7 +125,7 @@ const show = (n) => (n === null ? "-" : n.toFixed(1));
 /** The difference of the medians, when it is larger than the spread of either side's own runs. */
 function compare(from, to) {
   const [a, b] = [from, to].map((list) => list.filter((n) => n !== null));
-  if (a.length < 2 || b.length < 2) return "too few runs";
+  if (a.length < 2 || b.length < 2) return "too few valid runs";
   const spread = Math.max(...[a, b].map((l) => Math.max(...l) - Math.min(...l)));
   const by = median(b) - median(a);
   if (Math.abs(by) <= spread) return "not shown";
@@ -144,7 +149,7 @@ function table(title, left, right, names) {
 }
 
 console.log(
-  '"not shown": the medians differ by no more than the spread of one side\'s own runs. "-": fewer than 100 calls, or no result.\n',
+  '"not shown": the medians differ by no more than the spread of one side\'s own runs. "-": fewer than 100 calls, no result, or a `run --all` without a verdict.\n',
 );
 for (const setup of setups)
   console.log(table(setup, legs.get(`${setup}-stable`), legs.get(`${setup}-beta`), SIDES));
@@ -159,5 +164,5 @@ if (setups.includes("vitest") && setups.includes("mixed"))
       ),
     );
 console.log((notes.length ? notes : ["No notes."]).join("\n"));
-if (incomplete) console.log("\n**INCOMPLETE: at least one run has no full result.**");
+if (incomplete) console.log("\n**INCOMPLETE: at least one run has no full result or no verdict.**");
 process.exitCode = wrong ? 1 : incomplete ? 2 : 0;
