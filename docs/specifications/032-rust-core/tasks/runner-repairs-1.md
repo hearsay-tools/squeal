@@ -49,9 +49,32 @@ Evidence: [pytest-jest-causes.md](../research/pytest-jest-causes.md), probes `sy
 
 ## 736. A second worktree takes over pytest results
 
-Use /worker. Claude Opus, high. **Blocked** until @6524 names the joint head of the take-over chain (649, 655, 663, 657, 651), after 734.
+Use /worker. Claude Opus, high. Shape: repair, in two steps with a stop between them.
 
-- **Outcome:** a second worktree with an equal environment takes over the results of pytest, and of every runner in a container, without a run.
-- **Place:** the condition at `complete.rs` 65 to 67.
-- **Still refused:** another package in the environment; a changed source file; whatever `index.is_current` and `squeal-daemon/src/results/dormant.rs` refuse; node:test in a container with an import it cannot name, as local node:test is today; a pytest file with a computed import, unless the worker proves that the key names what the run loaded.
-- **Red test:** two worktrees at one commit, the first has run all; the second inherits every file and records no run. For pytest here, pytest in a container and node:test in a container.
+**Base:** `b963ea35229b22c0dbe506eafe55d11a8b688700` (`cez/60735288-takeover-on-113`, @6524): beta.113 with 740, 602 and 734, plus the take-over chain 649, 655, 663, 657, 651. It compiles; its tests had not run when the row started, so a red test there may be the base's. Own commits on an own branch.
+
+**The fault.** A new worktree at the same commit takes over no pytest result and no result of any runner in a container, so it runs everything again. Stable takes over all: pytest 60 of 60, pytest in Docker 12 of 12, node:test in Docker 12 of 12 ([evidence](../research/pytest-jest-causes.md)). Since the chain, the same function also answers for a state that this worktree has run before (undo, merge, branch switch), so pytest misses that too.
+
+**Place:** `Host::takes_stored_results` in `assembly/host/mod.rs`, called by `peer_results` in `assembly/complete.rs`.
+
+**This guard has a reason; the first research missed it.** `assembly/plan/evidence.rs` says: "A portable key does not prove which local interpreter and import sources produced a result." It came from two wrong passes that a review proved ([wave-8b-r2](../reviews/wave-8b-r2.md) B2a and B2b, [wave-8b-r3](../reviews/wave-8b-r3.md) B2a, closed in [wave-8b-r4](../reviews/wave-8b-r4.md)). The tests `seed_without_local_selection_cannot_settle_pytest` and `local_selection_change_at_same_key_needs_fresh_settlement` in `tests/assembly/proof.rs` hold it. A build without the condition showed 60 of 60 as current; why the engine then trusted them is not explained.
+
+### Step 1: is the key enough?
+
+- One table: every part of the local proof (interpreter file, version, installed distributions, entry points, `.pth`, editable mappings and their targets, `pyvenv.cfg`, pytest variables, configuration, image and mounts of a container); whether the portable key holds it (`squeal-hosts/src/pytest/environment/hash.rs`); whether stable's key holds it; and what happens on both when only that part differs between two worktrees.
+- Each "not in the key" gets a run with two worktrees, on stable and on a copy: is a wrong pass taken over?
+- The two proven wrong passes of wave 8b again, between two worktrees.
+- What a daemon restart does today to this worktree's own pytest results: do they stand, or run again? Compare with stable.
+
+**Stop rule.** If opening it would take over a pass that stable refuses, commit the table and the failing test and ask the coordinator before step 2. If stable takes the same wrong pass, it is a known limit: write it down.
+
+### Step 2: the repair
+
+- **Outcome:** a second worktree with an equal environment takes over the results of pytest, and of every runner in a container, without a run; so does an earlier state of the same worktree. The result then counts as current in the engine, not only in the store.
+- **Red tests:** two worktrees at one commit, the first has run all; the second has every file current and records no run. For pytest here, pytest in a container and node:test in a container. And undo of an edit, for pytest here.
+- **Still refused:** another package, entry point or `.pth` in the environment; a changed source file; what `index.is_current` and `squeal-daemon/src/results/` refuse; an install that changes while the lookup is under way; another worktree's failure (it runs here first, 032-651); node:test in a container with an import it cannot name, as local node:test is today; a pytest file with a computed import (`Gap::Learned`, `scan.incomplete`); pytest on another machine, unless its machine has shown an equal install.
+- **Two at once:** both worktrees start together; the first one's result is replaced or removed between lookup and adoption.
+- **Owns:** `takes_stored_results`, the condition in `peer_results`, `plan/evidence.rs`, and new tests. **Leaves alone:** `squeal-hooks`, `squeal-store` and its schema, `squeal-scheduler`, `squeal-wire`, Cargo files. If the proof has to travel with a stored result, that is a change of the store: stop and ask.
+- **Checks:** as for 740, on boat.dev, on Node 22.19 and 26; then `two.mjs` on the real build against stable 0.1.812 for pytest, pytest in Docker, node:test in Docker, Jest and node:test here (the last two must not change), each also with `TWEAK=pkg` and `TWEAK=hidden`.
+
+**Review:** Codex `gpt-6.1-sol`, high, on a clean checkout of the exact SHA. Three required runs: the parts "not in the key" of step 1 between two worktrees on the real build; an install that changes between lookup and adoption; and a copy without each refusal, one at a time.
