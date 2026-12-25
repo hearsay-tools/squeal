@@ -158,7 +158,7 @@ impl WorktreeEngine {
         self.settled_inventory() && self.can_confirm_refresh()
     }
 
-    fn settled_inventory(&self) -> bool {
+    pub(super) fn settled_inventory(&self) -> bool {
         self.state == State::Ready
             && self.published()
             && self.changed.is_empty()
@@ -172,9 +172,15 @@ impl WorktreeEngine {
     }
 
     fn current_flight(&self, f: &Flight) -> bool {
+        f.epoch == self.ledger.epoch() && self.stood(f)
+    }
+
+    /// Nothing has moved since this run started, and the published keys are
+    /// the ones it ran on. A look that found nothing moves the epoch, but no
+    /// withdrawal: the listing for another run proves this one too (032-602).
+    fn stood(&self, f: &Flight) -> bool {
         let index = self.inventory.index.as_ref().unwrap();
-        f.epoch == self.ledger.epoch()
-            && f.withdrawals == self.withdrawals
+        f.withdrawals == self.withdrawals
             && !f.bar_all
             && f.barred.is_empty()
             && !f.cutting()
@@ -228,7 +234,7 @@ impl WorktreeEngine {
             && self
                 .flights
                 .first()
-                .is_some_and(|f| !f.active() && self.current_flight(f))
+                .is_some_and(|f| !f.active() && self.stood(f))
     }
 
     /// The scan that proved another run also proves this one, and nothing
@@ -249,19 +255,25 @@ impl WorktreeEngine {
             return Ok(());
         }
         self.learn()?;
-        if self.state != State::Ready || !self.producer_ready()? || self.completion_moved(at)? {
+        if self.state != State::Ready || !self.producer_ready()? {
             return Ok(());
         }
-        if self.environment_moved()? || !self.check_project_nodes() {
-            self.withdraw_producers();
-            return Ok(());
-        }
-        // Close the disk window after the environment and executable probes.
+        // One look after the environment and executable probes closes the disk
+        // window for both. An edit that it finds goes first: it can be what
+        // moved the environment.
+        let stands = self
+            .environment_moved()
+            .map(|moved| !moved && self.check_project_nodes());
         let check = match self.full_pass(at) {
             Err(e) if self.looks_again(&e) => return Ok(()),
             check => check?,
         };
-        if check.withdraws(&self.ledger) {
+        let edited = self.pass_moved(&check);
+        if !edited && !stands? {
+            self.withdraw_producers();
+            return Ok(());
+        }
+        if edited || check.withdraws(&self.ledger) {
             self.pass = Some(check);
             return self.submit();
         }

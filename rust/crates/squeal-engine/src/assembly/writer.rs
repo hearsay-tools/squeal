@@ -286,13 +286,16 @@ impl WorktreeEngine {
             Err(e) if self.looks_again(&e) => return Ok(true),
             check => check?,
         };
-        if !check.changed() && self.ledger.head() == Some(check.pass.revision().head()) {
+        if !self.pass_moved(&check) {
             // Comparison only. No stat, epoch or listing publication without ack.
             return Ok(false);
         }
         self.pass = Some(check);
         self.submit()?;
         Ok(true)
+    }
+    pub(super) fn pass_moved(&self, check: &PendingPass) -> bool {
+        check.changed() || self.ledger.head() != Some(check.pass.revision().head())
     }
     // Unlike confirm, watch, forced reconcile and completion can find an
     // edit before checking producers. Git cannot see ignored install inputs.

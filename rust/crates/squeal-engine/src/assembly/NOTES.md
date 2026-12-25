@@ -354,6 +354,12 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   Several slots can end during one listing. An edit that the listing found
   starts before their results are saved (`start_before_saving`, 032-602): it
   needs no grant, and each save takes a disk pass and a write.
+  A clean run is proved without a new listing (`verify_tier`): what it read is
+  in the walk that its key was made of (`walked`), nothing was withdrawn since
+  it started (`stood`), and one full pass of the disk, after the environment
+  and executable probes, finds no edit. The epoch is no part of that: a pass
+  that found nothing moves it too, and then each listing asked for the next
+  one for every other open run (032-602).
 - **A refused plan** stands for 25 ms while the open runs are polled more
   often. `kept_ask` tells the caller of such a step that the request holds,
   so that the pool's answer finds it (032-602).

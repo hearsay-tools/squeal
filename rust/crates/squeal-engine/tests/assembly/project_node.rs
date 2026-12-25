@@ -283,6 +283,8 @@ fn inventory_ack(t: &Scratch, target: PathBuf) {
     let [a, b] = nodes();
     point(&target, &a);
     let mut e = block(t, Seed::default());
+    // The run reads only what its walk names. Ask for the listing (032-602).
+    e.reconcile();
     fs::write(t.0.join("tmp/done"), "").unwrap();
     until(|| {
         e.step(1, 1001).unwrap();

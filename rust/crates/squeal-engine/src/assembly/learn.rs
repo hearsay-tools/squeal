@@ -19,7 +19,44 @@ fn without(row: &Value, scratch: &Scratch) -> Value {
     Value::Object(fields.collect())
 }
 
+/// The files that the run of this one read, and nothing else: no directory.
+fn files_read(row: &Value) -> Option<Vec<&str>> {
+    let list = |field: &str| match row.get(field) {
+        None => Some(&[][..]),
+        Some(v) => v.as_array().map(Vec::as_slice),
+    };
+    if !list("directories")?.is_empty() || !list("recursive")?.is_empty() {
+        return None;
+    }
+    let mut paths = vec![];
+    for field in ["paths", "modules", "direct", "rewritten"] {
+        for path in list(field)? {
+            paths.push(path.as_str()?);
+        }
+    }
+    Some(paths)
+}
+
 impl WorktreeEngine {
+    /// Everything that these runs read is in the walks behind the published
+    /// keys. A new listing would make the same keys (032-602).
+    fn walked(&self, part: usize, learned: &Value) -> bool {
+        let walked = |row: &Value| {
+            let file = TestFileRef::from_json(&row["testFile"])?;
+            let walk = self.cache.get(&part)?.walk(&file)?;
+            // Without its graph the walk is not complete: the run can add to it.
+            walk.imports.as_ref()?;
+            let read = files_read(row)?;
+            (read.iter())
+                .all(|p| crate::keying::walks(walk, p))
+                .then_some(())
+        };
+        self.settled_inventory()
+            && learned.get("environmentObserved").is_none()
+            && (learned["observed"].as_array())
+                .is_some_and(|rows| rows.iter().all(|row| walked(row).is_some()))
+    }
+
     /// Capture additions to `observed.<project>` even when no run report is pending.
     pub fn inventory_expansions(&self) -> io::Result<Vec<(TestFileRef, Vec<String>)>> {
         if self.publishing.is_none() {
@@ -201,20 +238,24 @@ impl WorktreeEngine {
             }
         }
         let learned = Value::Object(evidence);
+        let (part, sequence) = (f.part, f.sequence);
+        let known = self.walked(part, &learned);
         // Merge with the same monotone sets as a peer update. Unlike loading
         // a seed, a repeated observation must not expire the published index.
         let growth = self
             .keying
             .merge_shared(&mut self.ledger, |_| true, Some(&learned), &[])?;
-        if growth.any() {
+        let shared = growth.shared;
+        let growth = growth.any() && !known;
+        if growth {
             self.keying.invalidate();
         }
-        if growth.shared {
+        if shared {
             self.stands = None; // an input of every file, not only of this run's
         }
-        f.learned = Some(learned);
-        self.outcomes.own_scratch(f.sequence, scratch);
-        if growth.any() && self.state == State::Ready {
+        self.flights[n].learned = Some(learned);
+        self.outcomes.own_scratch(sequence, scratch);
+        if growth && self.state == State::Ready {
             self.regrow();
         }
         Ok(())

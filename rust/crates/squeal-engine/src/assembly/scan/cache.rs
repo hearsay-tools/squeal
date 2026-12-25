@@ -21,6 +21,12 @@ pub(in crate::assembly) struct Part {
     pub(super) moved: bool,
 }
 
+impl Part {
+    pub(in crate::assembly) fn walk(&self, file: &TestFileRef) -> Option<&Closure> {
+        self.closures.get(file)
+    }
+}
+
 impl WorktreeEngine {
     pub(in crate::assembly) fn release_scan(&mut self) {
         let scan = std::mem::take(&mut self.scan);
