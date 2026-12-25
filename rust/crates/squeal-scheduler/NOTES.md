@@ -38,6 +38,8 @@ poll for jumps of the calendar. No sleep is needed in a test.
    a qualifying HEAD change covers later arrivals through `rev`. Use `None`
    for release without a watermark. Neither ends the separate 20 s wait after
    a backlog cancellation. `release_all()` ends both waits for `run --all`.
+   `Edit` work stays `Edit` when a later key reaches it queued or running, so
+   a run that an edit overtakes starts again without the timer (032-674).
    `Work.older` says that it changed before the daemon started. It waits
    behind newer work of its origin. While newer edits keep coming it takes part
    in the fair turn, one tier of five, and shares that with newer catch-up

@@ -291,6 +291,8 @@ mod look_again;
 mod lost_root;
 #[path = "assembly/nice.rs"]
 mod nice;
+#[path = "assembly/overtaken.rs"]
+mod overtaken;
 #[path = "assembly/owed.rs"]
 mod owed;
 #[path = "assembly/policy.rs"]

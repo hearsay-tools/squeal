@@ -419,3 +419,26 @@ fn a_file_at_an_old_key_is_queued_again_at_the_new_one() {
     complete(&mut s, &again);
     assert_eq!(step(&mut s, 2), Step::Idle(None));
 }
+
+/// 032-674. The second edit reaches the file only by what its run has read,
+/// so the engine files it as catch-up of that edit.
+#[test]
+fn an_edited_file_whose_run_an_edit_overtook_does_not_wait_for_quiet() {
+    let rekeyed = |n: u64| Work {
+        key: format!("new{n}"),
+        revision: n,
+        ..work(0)
+    };
+    for (first, at_once) in [(Origin::Edit, true), (Origin::Backlog, false)] {
+        let mut s = Scheduler::new(Policy::new(5, 10, None));
+        s.enqueue(0, work(0), first);
+        let run = start(&mut s, 0);
+        s.enqueue(1_000, rekeyed(2), Origin::EditCatchUp);
+        s.finish(run.id, End::Completed, [(work(0).id, Report::Unstable)]);
+        if at_once {
+            assert_eq!(start(&mut s, 1_000).files, [work(0).id]);
+        } else {
+            assert_eq!(step(&mut s, 1_000), Step::Idle(Some(121_000)));
+        }
+    }
+}

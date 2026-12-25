@@ -247,6 +247,9 @@ impl Scheduler {
                 // this observation too, so a delayed older rekey cannot win.
                 old.work.revision = entry.work.revision;
                 return;
+            } else if old.origin == Origin::Edit && matches!(old.phase, Phase::Running(_)) {
+                // An edit still waits for this result: its run was overtaken.
+                origin = origin.min(old.origin);
             }
             entry.batch = old.batch;
         }

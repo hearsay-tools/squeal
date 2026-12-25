@@ -23,8 +23,6 @@ struct Bed {
     t: Scratch,
     e: WorktreeEngine,
     batches: Vec<ResultBatch>,
-    /// How far the engine's clock is ahead of this one.
-    ahead: u64,
 }
 
 impl Bed {
@@ -67,7 +65,6 @@ impl Bed {
             t,
             e,
             batches: vec![],
-            ahead: 0,
         };
         if first {
             begun(&mut bed.e);
@@ -82,7 +79,7 @@ impl Bed {
         bed
     }
     fn step(&mut self) {
-        let batch = pump(&mut self.e, now() + self.ahead);
+        let batch = pump(&mut self.e, now());
         self.batches.extend(batch);
         let c = self.e.control();
         assert_eq!((&c.problem, &c.last_loss), (&None, &None));
@@ -247,11 +244,7 @@ fn changes(first: bool) {
                 b.e.reconcile();
                 b.steps(40);
             }
-            // A file that only a run knows as an input can make the retry
-            // catch-up work, which waits until nobody edits.
             fs::write(b.t.0.join("done"), "").unwrap();
-            b.until(|b| !b.decisions().is_empty());
-            b.ahead = 200_000;
             b.until(|b| b.decisions().last() == Some(&Decision::Accepted));
             b.rest();
             let said = b.decisions();
