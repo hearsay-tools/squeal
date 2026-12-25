@@ -200,6 +200,17 @@ function run(a, reply, log, id) {
     const paths = files.map((f) => f.path).sort();
     log(`ran ${side} ${opts.lane ?? "fast"} workers=${opts.workers ?? "-"} ${paths.join(",")}`);
   }
+  // 032-625: a process that ends while it runs one of `crashes`.
+  const crashes = steer("crashes", "").split("\n");
+  if (files.some(({ path }) => crashes.includes(path)))
+    return finish({
+      end: "crashed",
+      durationMs: 1,
+      completedFiles: [],
+      fileErrors: [],
+      results: [],
+      failure: "scripted crash",
+    });
   if (config.error)
     return process.stdout.write(
       `${marker}${JSON.stringify({ id, e: { message: "forced pass error" } })}\n`,
@@ -272,7 +283,7 @@ function run(a, reply, log, id) {
 }
 
 // 032-525: files that steer one lane's later runs. `fails` names the paths that
-// fail, `reads` maps a test file to the row its run reports, and `startup` is
+// fail, `crashes` those whose run crashes, `reads` maps a test file to the row its run reports, and `startup` is
 // what the runner read before any test file.
 const steer = (name, missing) => (fs.existsSync(name) ? fs.readFileSync(name, "utf8") : missing);
 function failing() {

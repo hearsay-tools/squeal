@@ -4,7 +4,7 @@ use super::{
 use squeal_daemon::{
     launch::{self, Registration, Target},
     scratch::Scratch,
-    socket::{self, Lifecycle, Request},
+    socket::{self, Lifecycle, Refusal, Request},
 };
 use std::{path::Path, thread};
 mod checkout;
@@ -89,7 +89,7 @@ fn free_or_native(repo: &Repo) -> Result<bool> {
     let mut ask = Instant::now();
     while !store::free(repo)? {
         if Instant::now() >= ask {
-            if native_holds(repo)? {
+            if native_holds(repo, &mut false)? {
                 return Ok(true);
             }
             ask = Instant::now() + NATIVE_EVERY;
@@ -110,8 +110,9 @@ fn free_or_native(repo: &Repo) -> Result<bool> {
 /// and nothing else, and at least one (`holders_are`). Where it is not
 /// (Darwin), the settled row decides: a wrong answer then only stops the
 /// native registration, which refuses behind a foreign holder anyway, and
-/// the usual lock wait follows; start still needs a served Status.
-pub(super) fn native_holds(repo: &Repo) -> Result<bool> {
+/// the usual lock wait follows; start still needs a served Status. `busy`:
+/// whether that daemon runs but was too busy to say (032-681).
+pub(super) fn native_holds(repo: &Repo, busy: &mut bool) -> Result<bool> {
     if !native::held(repo)? {
         return Ok(false);
     }
@@ -125,7 +126,9 @@ pub(super) fn native_holds(repo: &Repo) -> Result<bool> {
     if owner.lifecycle != Lifecycle::Ready {
         return Ok(false);
     }
-    let Ok(Ok(stats)) = socket::call(&s, &owner, &Request::Stats, end) else {
+    let stats = socket::call(&s, &owner, &Request::Stats, end);
+    *busy = matches!(stats, Ok(Err(Refusal::Busy)));
+    let Ok(Ok(stats)) = stats else {
         return Ok(false);
     };
     let settled = matches!(

@@ -253,9 +253,10 @@ impl WorktreeEngine {
             } else {
                 miss = true;
                 if !key.excluded.is_empty() {
-                    self.scan
-                        .incomplete
-                        .insert(f.clone(), "unverified runtime inputs".into());
+                    self.scan.incomplete.insert(
+                        f.clone(),
+                        host::Gap::Unverified("unverified runtime inputs".into()),
+                    );
                 }
             }
         }

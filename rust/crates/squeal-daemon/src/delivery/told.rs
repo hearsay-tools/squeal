@@ -66,6 +66,11 @@ impl Draft<'_> {
         Ok(())
     }
 
+    /// Whether a read beside a busy engine has something to tell already.
+    pub(crate) fn tells_failures(&self) -> bool {
+        self.entries
+    }
+
     /// The passes that a read beside a busy engine holds back.
     pub(crate) fn passes(&self) -> Result<Option<test_news::Told>> {
         if !matches!(self.scope, Scope::Failures(_)) {

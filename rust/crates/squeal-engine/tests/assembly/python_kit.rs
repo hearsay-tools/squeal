@@ -1,7 +1,7 @@
 //! Engine observations kept out of the offline fixture shared with daemon_service.
 use super::*;
 
-/// What the first run read. Its result is stored, or refused.
+/// What the first run read. Its result is stored, or refused and run again.
 pub(super) fn learned(e: &mut WorktreeEngine, stored: bool) -> squeal_json::Value {
     let mut observation = None;
     until(|| {
@@ -12,11 +12,13 @@ pub(super) fn learned(e: &mut WorktreeEngine, stored: bool) -> squeal_json::Valu
         };
         if let Write::Results(batch) = write {
             assert_eq!(batch.end, End::Completed, "{batch:?}");
-            let decision = batch.files[0].decision;
-            let refused = matches!(decision, Decision::Unstable | Decision::Stale);
-            assert!(refused || decision == Decision::Accepted, "{batch:?}");
-            assert_eq!(refused, !stored, "{batch:?}");
-            assert_eq!(batch.files[0].states.is_empty(), refused);
+            let decision = if stored {
+                Decision::Accepted
+            } else {
+                Decision::Stale
+            };
+            assert_eq!(batch.files[0].decision, decision, "{batch:?}");
+            assert_eq!(batch.files[0].states.is_empty(), !stored);
             let raw = e.pending_kit_report().unwrap();
             assert_eq!(raw["end"], "completed");
             let learned = e.learned().unwrap();
@@ -27,25 +29,6 @@ pub(super) fn learned(e: &mut WorktreeEngine, stored: bool) -> squeal_json::Valu
         observation.is_some()
     });
     observation.unwrap()
-}
-
-pub(super) fn assert_raw(e: &mut WorktreeEngine, source: &str, outcome: &str) {
-    let run = e.take_kit_run().unwrap();
-    let file = &run.committed.files[0];
-    assert!(file.states.is_empty());
-    let raw = run.file(&file.file).unwrap();
-    assert!(raw.completed && !raw.file_error, "{raw:?}");
-    assert_eq!(raw.results.len(), 1);
-    assert_eq!(raw.results[0].full_name, "test_sample");
-    assert_eq!(raw.results[0].outcome, outcome);
-    let hidden = "hidden.py";
-    if source == "setup_hook.py" {
-        assert!(raw.environment_observed.contains(&hidden), "{raw:?}");
-        assert!(e.kit().environment_files["py"].iter().any(|p| p == hidden));
-        assert!(!e.kit().runners["py"].files.iter().any(|p| p == hidden));
-    } else {
-        assert!(raw.observed.contains(&hidden), "{raw:?}");
-    }
 }
 
 #[derive(Default)]

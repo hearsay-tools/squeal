@@ -126,7 +126,9 @@ printf 'PATH=%s:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0' "${N%/*}" |
   `runner.hostIdleMinutes` overrides the default (including `--quiet-ms`);
   null uses it and zero disables this timer. Engine idle due can still
   quiet hosts earlier. No-op watch scans do not restart the host timer.
-  Normal retirement after 600 s unused **and** settled quiet. Targeted calls,
+  Normal retirement after 600 s unused **and** settled quiet. A settled root with a
+  registered session counts as used (032-680), so it goes 600 s after its last
+  session left by the rules of `hooks/expiry.rs`. Targeted calls,
   changes in revision/events/notification count and active flights renew use.
   A periodic no-op write defers expiry without renewing. No expiry while
   running, executing or pending. A stalled start or unsettled owner with no

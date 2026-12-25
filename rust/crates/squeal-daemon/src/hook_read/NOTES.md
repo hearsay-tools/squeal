@@ -38,7 +38,8 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   missing proof, expired deadline or oversized projection is an error. **Do not
   retry it as inspection or history.** One exception, before the projection
   and never after it (032-545): when `Owner::answers` got no reply 1.2 s
-  before the deadline of a tool or prompt hook (1.5 s while a run settles), that hook reads
+  before the deadline of a tool or prompt hook, or of one before an edit
+  (1.5 s while a run settles), that hook reads
   `Mode::Unanswered(env)`. It tells recorded failures, labelled as not
   confirmed. A pass may be older than the last edit: the hook tells it only
   with its own proof (032-607, below). A reply that refuses (`WouldBlock`)
@@ -166,6 +167,12 @@ and returns it with the guard. Only the tool and prompt news use it.
 - After that look the store must still have the passes at that key and
   revision, so an edit that the engine stores meanwhile withholds them. What
   is proven is told at once. A pass that the hook does not prove stays news.
+- **The hook of an edit tries this proof first** when passes are the only news
+  (032-640), for the engine would take the edit in before it answers. It is all
+  or nothing: a failure, a pass without proof or more files than 0.1 s allows
+  leave the whole message to the engine. It looks at the disk a second time when
+  the message is ready. The message does not speak of the edit, so what a later
+  hook has to say of that (no test reads it) stays owed.
 - Such a message is always alone: no look proves the other files, so it says
   nothing of them.
 - The hook does not see what the list does not name: a new file that an import
@@ -266,23 +273,55 @@ It runs before the ordinary read, and any doubt or error goes on to that read.
 - *All else.* `context/quiet.rs` stands for each other source of a message:
   the daemon's state, holds, the commit, the consumer's own edits, code that no
   test reads. `delivery::sides` is the ordinary read of lint and code.
-- *What it claims.* Of the tests only their first passes, which the mark alone
-  tells (032-623). A pass that no hook has marked left the hook to the ordinary
-  read. There a slow comparison with the disk was cut, nothing was marked, and
-  each next hook lost the same time again. The mark needs no such comparison: it
-  says that this consumer was told of a recorded pass, not that the pass is of
-  today's files. A failure of newer content is news after it, as after any told
-  pass. No hook reads these passes: a worktree that takes over 47,000 results
-  makes as many, and a hook that read them was cut before it could mark them
-  (032-685). The store says whether there are some, and `Bundle::passes` holds
-  their births, up to the newest that the hook saw. The writer sets the mark
-  where each of them is still a pass or has its own row. Else it stores the
-  rest, and the next hook looks again. A result that is born meanwhile is above
-  the mark. A pass whose witness does not match is told in the same way. Only a
-  read of its file can see that, and a failure after it is news in any case.
-- *What stays a doubt.* Every entry of the plan (also a pass after a told failure
-  and an UNKNOWN after a told pass) and every other silent mark: a first skip or
-  UNKNOWN, a check that is gone.
+- *What it claims.* Of the tests only what counts as told without a message:
+  first passes, which the mark alone tells (032-623), a first skip or UNKNOWN,
+  and the end of a told check that did not fail (032-625). One that no hook had
+  marked left the hook to the ordinary read. There a slow comparison with the
+  disk was cut, nothing was marked, and each next hook lost the same time again.
+  The mark needs no such comparison: it says that this consumer was told of a
+  recorded result, not that the result is of today's files. A failure of newer
+  content is news after it, as after any told pass. `Bundle::marks` holds it.
+  No hook reads the first passes: a worktree that takes over 47,000 results makes
+  as many, and a hook that read them was cut before it could mark them
+  (032-685). The store says whether there are some, and the guard holds their
+  births, up to the newest that the hook saw. The writer sets the mark where each
+  of them is still a pass, or has its own row or gets it now, and where the rows
+  of the files that the hook read are the same. Else it stores the rest, and the
+  next hook looks again. A result that is born meanwhile is above the mark. A
+  pass whose witness does not match is told in the same way. Only a read of its
+  file can see that, and a failure after it is news in any case.
+- *What stays a doubt.* Every entry of the plan, also a pass after a told failure
+  and a told failure whose check is gone.
+- *A test that became UNKNOWN* is news as well, but only the proof of the engine
+  and the disk may tell it (032-625). Beside a slow comparison every hook asked
+  for that proof, was cut after 0.6 s and told nothing. Now, where that is all
+  the news, one hook takes the publication as it is, reads, and compares once
+  with all its time: until 0.3 s before its deadline, which is 1.5 s of the 1.8 s.
+  The rest is for the message and its vote. If that ends in time the UNKNOWN is
+  told, once. If not, the hook says nothing and ends as a quiet one, and
+  `Handle::pause` keeps the next hooks of this agent in this worktree from
+  asking for 30 s. The UNKNOWN stays news. No pause where the refusal cost under
+  0.2 s: an engine that lists again after the crash is asked for 50 ms by each
+  hook, so the first hook that can have the proof tells it.
+  Any other news in that time leaves the quiet path as ever: a failure or a fix
+  does not wait for the pause. When the check passes again before it was told,
+  nothing is said.
+- *Other news beside a slow comparison* (032-625). Where the last one took over
+  0.8 s, a hook that asks the engine is cut after 0.6 s and then tells what is
+  recorded. So an agent asks in vain once, and for 30 s its next hooks read the
+  record first (`Compare::Never`). They tell exactly what they would have told
+  after the wait: a failure with "workspace not confirmed.", a pass only with
+  `own_proof`. If that read has nothing to tell or holds a pass back, the hook
+  asks as before, so nothing is told later than without the pause. The hook of
+  an edit always asks, since the engine takes the edit in before it answers.
+- *The report of a commit.* Only an engine that answers tells it, and nothing
+  else here needs one. While the engine lists or its thread was busy, each hook
+  waited, read everything, could not say it and marked nothing, and the next one
+  did the same: 12 hooks of 0.5 to 1.3 s in a row on a used store. So
+  `Quiet::commit` asks the engine first, no longer than its last comparisons
+  took twice (`boundary/short.rs`). Without an answer the hook ends as any other
+  quiet one, and the report stays owed. With one the ordinary read tells it, or
+  marks it where no message names commits (032-690).
 - *When it is stored.* A hook that has only its contact to store answers at once
   (032-624). An edit, or another process, holds the store's writer for up to
   some seconds, and each quiet hook waited for that. Three places read the time
@@ -308,8 +347,26 @@ It runs before the ordinary read, and any doubt or error goes on to that read.
   the latest 30 s after its last comparison ended. No hook has to.
 
 `tests/hook_read/quiet.rs` and `test_news/parity/images/concerned.rs` compare
-it with the ordinary read over random stores. A new source of a message needs
-its part here and in the first of them.
+it with the ordinary read over random stores, and so the question before an edit.
+A new source of a message needs its part here and in the first of them.
+
+## An edit with no regression to tell (032-634)
+
+The hook before an edit tells one thing, a test that passed and now fails, and
+denies the edit with it. `Request::no_regression` asks the store for that alone,
+with the plan of `Event::Peek` over the files of `concerned.rs`. A fix, a first
+failure or UNKNOWN that is not told is no doubt here: it stays news for the hook
+after the tool. The hook then asks nothing of the engine. It does not wait for a
+listing, and it compares no file with the disk.
+
+- *What it writes*, as the ordinary read in its silence: contact, the resumed
+  turn of an idle session, the end of a leaving child. The registration that is
+  still owed is guarded, and one that is owed leaves the hook to the ordinary
+  read. It marks no result as told, also no first pass (032-623): the hook after
+  the tool does. The contact alone does not wait for the store (032-624).
+- *A failure that lands after the question* is told by the next hook, before an
+  edit or after a tool.
+- *Without an engine* the ordinary read of the history decides, as before.
 
 ## A hook with news reads its files alone (032-577)
 

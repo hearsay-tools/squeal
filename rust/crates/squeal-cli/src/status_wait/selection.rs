@@ -29,6 +29,10 @@ pub(super) struct Selection {
     pub files: Vec<File>,
     pub focus: Option<Value>,
     pub paths: Vec<Value>,
+    /// The files that each of `paths` selects, by index.
+    pub hits: Vec<Vec<usize>>,
+    /// Edits on disk that no daemon has seen (`Store::unseen`).
+    pub unseen: Vec<unseen::Edit>,
     pub unmatched: Vec<String>,
     /// Files that `vitest.exclude` leaves out. Their readers' verdict is not theirs.
     pub not_run: Vec<String>,
@@ -45,6 +49,8 @@ impl Selection {
             files,
             focus: None,
             paths: vec![],
+            hits: vec![],
+            unseen: vec![],
             unmatched: vec![],
             not_run: vec![],
             marker: None,
@@ -112,7 +118,7 @@ impl Selection {
 }
 
 pub(super) struct Store {
-    root: std::path::PathBuf,
+    pub(super) root: std::path::PathBuf,
     pub paths: StorePaths,
     pub id: String,
     pub names: Vec<(String, bool)>,
@@ -181,11 +187,17 @@ impl Store {
     pub fn read(
         &self,
         live: &HashMap<String, Value>,
+        alone: bool,
         asks: &mut ask::Wait,
     ) -> Result<Selection, StoreError> {
         squeal_store::read(&self.paths.store, StoreKind::Main, |db| {
             asks.observe(db)?;
-            self.select(db, live)
+            let mut selected = self.select(db, live)?;
+            // From this same cut: a daemon that starts now may record the edit next.
+            if alone {
+                selected.unseen = self.unseen(db, &selected)?;
+            }
+            Ok(selected)
         })
     }
     fn select(
@@ -215,13 +227,14 @@ impl Store {
         let reads = walks::readers(db, &self.id, &rows, &sources)?;
         let mut files = vec![];
         let mut paths = vec![];
+        let mut hits = vec![];
         let mut unmatched = vec![];
         let mut not_run = vec![];
         let mut excludes = None;
         let mut seen = HashMap::new();
         for (path, dir) in &self.names {
             let own = listed.contains(path.as_str());
-            let mut count = 0;
+            let mut selects = vec![];
             for (i, row) in rows.iter().enumerate() {
                 let p = &row.test_file.path;
                 let hit = if *dir {
@@ -240,14 +253,15 @@ impl Store {
                 if !hit {
                     continue;
                 }
-                count += 1;
                 let source = !*dir && !own;
                 if let Some(&at) = seen.get(&i) {
+                    selects.push(at);
                     let f: &mut File = &mut files[at];
                     f.source |= source;
                     f.folder |= *dir;
                     continue;
                 }
+                selects.push(files.len());
                 seen.insert(i, files.len());
                 let checks = states.file(&row.id()).map(|s| &s.checks);
                 let state = class_of(Some(row), checks);
@@ -269,6 +283,8 @@ impl Store {
                     live: None,
                 });
             }
+            let count = selects.len();
+            hits.push(selects);
             if count == 0 {
                 unmatched.push(path.clone());
             }
@@ -293,6 +309,8 @@ impl Store {
             focus: focus::project(db, &self.id, &files, &self.checks)?,
             files,
             paths,
+            hits,
+            unseen: vec![],
             unmatched,
             not_run,
             // The daemon's listing does not hold a failed runner's files.

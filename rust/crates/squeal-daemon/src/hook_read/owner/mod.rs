@@ -94,6 +94,25 @@ pub struct Inputs<'a> {
     pub status: context::Status,
 }
 
+/// How a hook with news compares the publication with the disk. The comparison
+/// after the read is the proof of its message.
+#[cfg(feature = "daemon-allocator")]
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Compare {
+    /// Also before the read: an edit is then found sooner.
+    Twice,
+    /// Not before it where the last one was slow: two would not end in time.
+    OnceIfSlow,
+    /// As `Twice`, for a hook that waits a short time only: it owes the report
+    /// of a commit (032-690).
+    Soon,
+    /// Not before it. For a hook that tells nothing else without the proof, so
+    /// that nothing is lost if it does not end either (032-625).
+    Once,
+    /// Not at all: the engine is not asked, and the news is told as recorded.
+    Never,
+}
+
 /// Only for immediate actions. A receipt instead compares the prior consumer marks.
 pub struct Guard {
     handle: Handle,
@@ -154,21 +173,40 @@ impl Owner<'_> {
     /// passes. After a hook that ended in the guard's comparison the next one
     /// tells what is recorded, so a failure waits for one hook at most.
     #[cfg(feature = "daemon-allocator")]
-    pub(crate) fn answers(&mut self, end: Instant, rest: Duration, once: bool) -> io::Result<bool> {
+    pub(crate) fn answers(
+        &mut self,
+        end: Instant,
+        rest: Duration,
+        compare: Compare,
+    ) -> io::Result<bool> {
         const SLOW: std::ops::Range<Duration> =
             Duration::from_millis(200)..Duration::from_millis(800);
+        const UNREADY: Duration = Duration::from_millis(50);
+        #[cfg(test)]
+        super::ASKED.set(super::ASKED.get() + 1);
         self.start_stop_attempt();
-        self.answers = true;
+        self.answers = compare != Compare::Once;
         // A listing answers at its end, and a wait for that is lost. While a
         // finished run settles, its last publication still answers (032-669).
         let last = self.handle.last().ok().filter(|o| o.ready || o.stands);
-        if self.handle.late(false) || last.is_none() {
+        if self.answers && (self.handle.late(false) || last.is_none()) {
             self.handle.live()?;
             return Ok(false);
         }
-        let once = once && SLOW.contains(&self.handle.comparison());
+        let once = match compare {
+            Compare::Twice | Compare::Soon => false,
+            Compare::OnceIfSlow => SLOW.contains(&self.handle.comparison()),
+            Compare::Once | Compare::Never => true,
+        };
         let ready = last.is_some_and(|o| o.ready);
-        let rest = rest + Duration::from_millis(if ready { 0 } else { 300 });
+        let rest = match compare {
+            // No other read follows, only the comparison.
+            Compare::Once if ready => rest.min(self.handle.comparison()),
+            // It answers at once, or only when its listing ends.
+            Compare::Once => end.saturating_duration_since(Instant::now() + UNREADY),
+            _ if ready => rest,
+            _ => rest + Duration::from_millis(300),
+        };
         let by = end.checked_sub(rest).unwrap_or(end);
         let first = if once {
             self.pin_uncompared(by)

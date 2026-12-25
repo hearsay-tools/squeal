@@ -92,7 +92,17 @@ pub fn start(peer: Value) -> (Fixture, Tree) {
 
 /// With each test file in each of `projects`, `app` first.
 pub fn start_in(peer: Value, projects: &[&str]) -> (Fixture, Tree) {
+    start_with(peer, projects, |_| {})
+}
+
+/// With settings of its own.
+pub fn start_with(
+    peer: Value,
+    projects: &[&str],
+    change: impl FnOnce(&mut crate::socket::Settings),
+) -> (Fixture, Tree) {
     let mut f = Fixture::new();
+    change(&mut f.settings);
     let root = f.settings.root.clone();
     let home = root.parent().unwrap().join("lane");
     files(&root, projects);

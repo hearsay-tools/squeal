@@ -145,17 +145,23 @@ impl WorktreeEngine {
         (cut, bare)
     }
 
-    // Cut only new edit misses, never a baseline, promotion or group.
-    pub(super) fn enqueue_edits(&mut self, next: &mut Inventory, edits: Vec<(TestFileRef, Work)>) {
+    // Cut only new edit misses, never a baseline, promotion or group. The flag
+    // marks what only a checkout or a pull reached (`Moves`).
+    pub(super) fn enqueue_edits(
+        &mut self,
+        next: &mut Inventory,
+        edits: Vec<(TestFileRef, Work, bool)>,
+    ) {
         let cuts = take(&mut next.cuts);
         if edits.is_empty() {
             return;
         }
         let size = self.config.policy["tierSize"].as_i64().unwrap() as usize;
         let mut others = vec![];
-        for (file, mut work) in edits {
+        for (file, mut work, late) in edits {
             let Some(cut) = cuts.get(&(work.part as usize)) else {
-                self.scheduler.enqueue(self.now, work, Origin::Edit);
+                let origin = if late { Origin::CatchUp } else { Origin::Edit };
+                self.scheduler.enqueue(self.now, work, origin);
                 continue;
             };
             let direct = cut.direct.contains(&file);
@@ -165,6 +171,10 @@ impl WorktreeEngine {
                 Priority::Transitive
             };
             work.priority = work.priority.min(distance);
+            if late {
+                self.scheduler.enqueue(self.now, work, Origin::CatchUp);
+                continue;
+            }
             let path = self.ledger.paths().lookup(file.path.as_bytes()).unwrap();
             if self.changed.contains(&path) || cut.keep.contains(&file) {
                 self.scheduler.enqueue(self.now, work, Origin::Edit);

@@ -395,3 +395,6 @@ fn legacy_session_no_longer_blocks_expiry_or_resume() {
 
 #[path = "stop_expiry.rs"]
 mod stop_expiry;
+
+#[path = "session_use.rs"]
+mod session_use;

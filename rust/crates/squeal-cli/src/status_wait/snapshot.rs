@@ -13,6 +13,7 @@ pub(super) fn daemon(reply: Option<&Value>) -> Daemon {
     Daemon {
         heartbeat: reply.and_then(|r| r["heartbeat"].as_i64()),
         queue: reply.map_or(Queue::Untold, Queue::of),
+        busy: false,
     }
 }
 

@@ -96,6 +96,12 @@ impl WorktreeEngine {
     pub fn active_tiers(&self) -> impl Iterator<Item = &squeal_scheduler::Tier> {
         self.flights.iter().map(|f| &f.tier)
     }
+    /// Those that hold a place in the pool: not a slot whose run has ended,
+    /// which is active up to its save (032-602).
+    pub fn charged_tiers(&self) -> impl Iterator<Item = &squeal_scheduler::Tier> {
+        let charged = self.flights.iter().filter(|f| !f.left_place);
+        charged.map(|f| &f.tier)
+    }
     /// The tier of a lone run, else the first that is not beside another.
     pub fn active_tier(&self) -> Option<&squeal_scheduler::Tier> {
         self.flights
@@ -229,8 +235,11 @@ pub struct FileDetailView<'a> {
     pub runtime: &'a str,
     pub view: Option<&'a str>,
     pub unmade: usize,
-    /// A native closure that could not resolve every dependency, with source lines.
+    /// Why the file can keep no result: nothing answers for some of its inputs.
     pub incomplete: Option<&'a str>,
+    /// The source does not name every import, with source lines. What the runs
+    /// import is in the key, so this is a note and no reason to lack a result.
+    pub learned: Option<&'a str>,
 }
 
 impl<'a> StatusView<'a> {
@@ -316,6 +325,10 @@ impl<'a> StatusView<'a> {
                 view: key.view.as_deref(),
                 unmade: key.unmade.len(),
                 incomplete: e.inventory.incomplete(id),
+                learned: match e.inventory.gap(id) {
+                    Some(host::Gap::Learned(reason)) => Some(reason),
+                    _ => None,
+                },
             }
         })
     }

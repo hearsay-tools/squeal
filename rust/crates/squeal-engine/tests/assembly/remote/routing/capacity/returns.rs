@@ -1,5 +1,5 @@
 //! 032-551 B1: the background slots of a lane whose remote machine is lost.
-//! This machine keeps one slot per lane, so the others wait in the queue.
+//! Each asks for a permit here, and the ones without wait in the queue.
 use super::*;
 use crate::lanes::{PASS, both};
 use squeal_engine::assembly::Handover;
@@ -19,25 +19,31 @@ pub(super) struct Lost {
 impl Lost {
     /// Every file's run waits on the remote machine, in slots of node:test
     /// and in Vitest's lane.
-    fn new(name: &str, files: &[&str], tier_size: usize) -> Self {
-        Self::with(name, files, tier_size, array![])
+    fn new(name: &str, files: &[&str], tier_size: usize, permits: usize) -> Self {
+        Self::with(name, files, tier_size, permits, array![])
     }
     /// The remote machine fails the `refused` files as outside Git.
-    fn with(name: &str, files: &[&str], tier_size: usize, refused: Value) -> Self {
+    fn with(name: &str, files: &[&str], tier_size: usize, permits: usize, refused: Value) -> Self {
         let settings = format!(r#","runner":{{"tierSize":{tier_size}}}"#);
-        let mut w = Self::start(name, files, &settings, refused);
+        let mut w = Self::start(name, files, &settings, permits, refused);
         w.until("the remote runs", |w| w.opened().len() == files.len());
         assert_eq!(w.o.usage(), usage(0, 0));
         w
     }
-    pub(super) fn start(name: &str, files: &[&str], settings: &str, refused: Value) -> Self {
+    pub(super) fn start(
+        name: &str,
+        files: &[&str],
+        settings: &str,
+        permits: usize,
+        refused: Value,
+    ) -> Self {
         let t = both(name, settings);
         fs::write(t.0.join("local-peer"), "").unwrap();
         for path in files {
             t.write(path, "export default 1;");
             fs::write(t.0.join(format!("hold-run-{path}")), "").unwrap();
         }
-        let o = Owner::new(4);
+        let o = Owner::new(permits);
         let listed: Vec<_> = files.iter().map(|f| Value::from(*f)).collect();
         let peer = object! {"split"=>true,"files"=>listed,"notRepo"=>refused};
         let e = with_capacity(&t, lane("box", "local"), peer, Some(&o.seat));
@@ -139,8 +145,8 @@ impl Lost {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
-fn two_slots_come_back_one_at_a_time() {
-    let mut w = Lost::new("return-two", &NODE[..2], 2);
+fn two_slots_come_back_one_at_a_time_under_one_permit() {
+    let mut w = Lost::new("return-two", &NODE[..2], 2, 1);
     let there = w.lose();
     w.until("one here", |w| w.opened().len() > there);
     w.stays();
@@ -160,31 +166,25 @@ fn two_slots_come_back_one_at_a_time() {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
-fn four_runs_of_two_lanes_come_back_one_per_lane() {
+fn four_runs_of_two_lanes_come_back_as_far_as_the_permits_go() {
     let files = [NODE[0], NODE[1], NODE[2], "v.spec.mjs"];
-    let mut w = Lost::new("return-lanes", &files, 3);
+    let mut w = Lost::new("return-lanes", &files, 3, 2);
     let there = w.lose();
-    w.until("one of each", |w| w.opened().len() == there + 2);
+    w.until("two of them", |w| w.opened().len() == there + 2);
     w.stays();
     assert_eq!(w.opened().len(), there + 2, "{}", calls(&w.t));
     assert_eq!(w.o.usage(), usage(2, 0));
-    // Vitest's run stays open, and node:test's go on one after another.
-    let here: Vec<_> = w.opened().split_off(there);
-    assert!(here.iter().any(|(_, f)| f == "v.spec.mjs"), "{here:?}");
-    for path in NODE {
+    for path in files {
         w.release(path);
     }
-    w.until("node:test", |w| NODE.iter().all(|f| w.said(f) == [PASS]));
-    assert!(w.said("v.spec.mjs").is_empty());
-    w.release("v.spec.mjs");
-    w.until("Vitest", |w| w.said("v.spec.mjs") == [PASS]);
+    w.until("all", |w| files.iter().all(|f| w.said(f) == [PASS]));
     w.end(2);
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn an_edit_of_a_waiting_file_runs_at_once_and_replaces_it() {
-    let mut w = Lost::new("return-edit", &NODE, 3);
+    let mut w = Lost::new("return-edit", &NODE, 3, 1);
     let there = w.lose();
     w.until("one here", |w| w.opened().len() > there);
     w.stays();
@@ -211,7 +211,7 @@ fn an_edit_of_a_waiting_file_runs_at_once_and_replaces_it() {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn the_machine_comes_back_while_two_wait() {
-    let mut w = Lost::new("return-back", &NODE, 3);
+    let mut w = Lost::new("return-back", &NODE, 3, 1);
     let there = w.lose();
     w.until("one here", |w| w.opened().len() > there);
     w.stays();
@@ -235,7 +235,7 @@ fn the_machine_comes_back_while_two_wait() {
 #[ignore = "requires SQUEAL_NODE"]
 fn a_healthy_machine_that_refuses_three_does_not_get_them_again() {
     let refused = NODE.iter().map(|f| Value::from(*f)).collect::<Vec<_>>();
-    let mut w = Lost::with("return-refused", &NODE, 3, refused.into());
+    let mut w = Lost::with("return-refused", &NODE, 3, 1, refused.into());
     for path in NODE {
         w.release(path);
     }
@@ -250,7 +250,7 @@ fn a_healthy_machine_that_refuses_three_does_not_get_them_again() {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn a_stop_while_two_wait_leaves_them_queued() {
-    let mut w = Lost::new("return-stop", &NODE, 3);
+    let mut w = Lost::new("return-stop", &NODE, 3, 1);
     let there = w.lose();
     w.until("one here", |w| w.opened().len() > there);
     w.stays();

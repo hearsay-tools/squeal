@@ -76,6 +76,8 @@ pub fn status_json(request: &Request<'_>, imports: ImportsDetail) -> (Value, boo
 pub struct Daemon {
     pub heartbeat: Option<i64>,
     pub queue: Queue,
+    /// One runs, but refused every question as busy (032-681).
+    pub busy: bool,
 }
 
 /// A pinned clone checkpoint can supply presence even without a legacy daemon row.

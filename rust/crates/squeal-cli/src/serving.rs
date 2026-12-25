@@ -20,6 +20,8 @@ const START: Duration = Duration::from_secs(30);
 /// An owner that ended is out of the inventory, and its reason on record, within a moment.
 const SETTLE: Duration = Duration::from_secs(2);
 const LOOK: Duration = Duration::from_millis(50);
+/// The pause before a busy daemon is asked again.
+pub(crate) const AGAIN: Duration = Duration::from_millis(5);
 
 /// The daemon does not serve this worktree at this moment, but the next look can differ.
 #[derive(Debug)]
@@ -56,6 +58,51 @@ pub(crate) fn lost(layout: &Scratch, owner: &Pong, e: io::Error, by: Instant) ->
     } else {
         e
     }
+}
+/// The daemon serves a few calls of a kind at a time and refuses the next one
+/// as Busy without a look at it. Sessions or commands that start together are
+/// more than that (032-593, 032-681): ask again until `end`. Such a refusal
+/// took nothing, so a call that changes something is not sent twice. A call
+/// without an answer can have been taken, and is not repeated here.
+pub(crate) fn when_free<T, E>(
+    end: Instant,
+    mut call: impl FnMut() -> Result<Result<T, Refusal>, E>,
+) -> Result<Result<T, Refusal>, E> {
+    let mut busy = false;
+    loop {
+        match call() {
+            Ok(Err(Refusal::Busy)) if Instant::now() + AGAIN < end => thread::sleep(AGAIN),
+            // The limit cut the last question short. The daemon counts it in whole milliseconds.
+            Err(_) if busy && Instant::now() + AGAIN >= end => return Ok(Err(Refusal::Busy)),
+            reply => return reply,
+        }
+        busy = true;
+    }
+}
+/// `when_free` for a command, which names a daemon that stays busy.
+pub(crate) fn answered<T>(
+    end: Instant,
+    call: impl FnMut() -> io::Result<Result<T, Refusal>>,
+) -> io::Result<T> {
+    when_free(end, call)?.map_err(|why| match why {
+        Refusal::Busy => busy(),
+        why => refused(why),
+    })
+}
+/// The daemon runs, but was busy until the limit.
+#[derive(Debug)]
+struct Busy;
+impl fmt::Display for Busy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the daemon is busy and did not answer in time")
+    }
+}
+impl std::error::Error for Busy {}
+pub(crate) fn busy() -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, Busy)
+}
+pub(crate) fn is_busy(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|e| e.is::<Busy>())
 }
 pub(crate) fn refused(why: Refusal) -> io::Error {
     match why {
@@ -115,7 +162,9 @@ pub(crate) fn opened<T>(
         let Some(end) = e.get_ref().and_then(|e| e.downcast_ref::<Ended>()) else {
             // The deadline cut this look short, and says less than the end before it (032-615).
             return Err(match met {
-                Some((end, since)) if e.kind() == io::ErrorKind::TimedOut => unserved(end, since),
+                Some((end, since)) if e.kind() == io::ErrorKind::TimedOut && !is_busy(&e) => {
+                    unserved(end, since)
+                }
                 _ => e,
             });
         };

@@ -17,8 +17,9 @@ One turn per step, even with no asks or while waiting on the writer:
 ```rust
 let mut turn = admission.turn(now);
 let stepped = engine.step_with(now, epoch_ms, |ask| turn.offer(ask), event);
-// A step that returned before planning: `interrupted`, else `finish`.
-let decision = turn.finish(engine.active_tiers()); // before ?, publish or wait
+// A step that returned before planning, or kept a refused plan
+// (`engine.kept_ask()`): `interrupted`, else `finish`.
+let decision = turn.finish(engine.charged_tiers()); // before ?, publish or wait
 let mut wake = stepped?;
 if let Some(retry) = decision.retry_at {
     wake = wake.min(retry);
@@ -27,9 +28,11 @@ if let Some(retry) = decision.retry_at {
 ```
 
 After `engine.ack(token)?`, immediately call
-`admission.turn(now).interrupted(engine.active_tiers())`. No other step between
-ack and that observation. A tier stays in `active_tiers()` through cancel,
-report, rekey, write and rollback. Neither `executing == false` nor a failed
+`admission.turn(now).interrupted(engine.charged_tiers())`. No other step between
+ack and that observation. A tier stays in `charged_tiers()` through cancel,
+report, rekey, write and rollback, except a backlog slot whose run ended
+cleanly: it runs nothing more, and the next file can have its place while the
+result is saved (032-602). For every other tier, neither `executing == false` nor a failed
 ack is release. Fence and retire on ambiguity. Resolve outstanding writes,
 shut down the engine, then drop `Admission`. On owner panic discard that
 engine, never resume an interrupted turn. Dropping an unfinished turn clears
@@ -63,8 +66,10 @@ the registration removes all its accounting. This does not stop children.
   gives `retry_at = now + 25` (saturating). No release notification or
   sleep in the pool. Keep earlier engine wakes, including 5 ms runner polls.
   Bound same-time turns. A planned turn (`finish`) with no further
-  ask withdraws interest at once. A step that returned before planning, or
-  the observation after ack, calls `interrupted`: demand is unknown, so a
+  ask withdraws interest at once. A step that returned before planning, one
+  that kept a refused plan (`WorktreeEngine::kept_ask`, 032-602: it is polled
+  more often than it plans, and the agent answers in between), or the
+  observation after ack, calls `interrupted`: demand is unknown, so a
   waiter keeps its place without renewal or a retry wake, and a non-waiter
   gains none (032-353). Only an offer renews. After 250 ms without renewal
   another caller may bypass a stalled waiter, never a lease.

@@ -25,6 +25,8 @@ pub(super) struct Scan {
     part: usize,
     call: Call,
     proof: Option<host::Reply<host::Discovery>>,
+    /// The engine's own count, for a worker that can answer again.
+    pub withdrawals: u64,
     files: VecDeque<TestFileRef>,
     window: window::Window,
     pub cache: Cache,
@@ -45,7 +47,7 @@ pub(super) struct Scan {
     pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,
     pub producers: Vec<(String, Producer)>,
     pub closures: Vec<Closure>,
-    pub incomplete: HashMap<TestFileRef, String>,
+    pub incomplete: HashMap<TestFileRef, host::Gap>,
     moved: bool,
     /// A native runner was asked again after the keys were made from this.
     pub asked_again: bool,
@@ -206,7 +208,7 @@ impl Scan {
                         else {
                             unreachable!()
                         };
-                        self.call = Call::Native(worker.discover(budget)?);
+                        self.call = Call::Native(worker.discover(budget, Some(self.withdrawals))?);
                     }
                     Call::Native(call) => {
                         let reply = take!(call);

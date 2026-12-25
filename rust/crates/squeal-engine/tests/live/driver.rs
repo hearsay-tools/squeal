@@ -91,7 +91,8 @@ impl Root {
                 assert_eq!(version, &self.version);
             }
             Write::Results(batch) => {
-                assert!(s.running && !s.executing);
+                // The other file can still run beside it (032-602).
+                assert!(s.running);
                 for result in &batch.files {
                     assert!(
                         !file(&s, &result.file.path).current,

@@ -48,6 +48,10 @@ pub(in crate::assembly) struct Flight {
     pub launch: Option<crate::listing::Launch>,
     pub barred: HashSet<FileId>,
     pub bar_all: bool,
+    /// It ran in a slot and ended cleanly, so its place in the pool is free
+    /// before the save. Known here and not only by the scheduler: settings
+    /// that change replace that one meanwhile (032-602).
+    pub left_place: bool,
 }
 pub(super) struct Cut {
     cause: CancelCause,

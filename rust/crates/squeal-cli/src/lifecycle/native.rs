@@ -1,6 +1,7 @@
 //! Clone protocol: every action is fenced by the greeting, and every
 //! worktree action by its registration. Only remove asks the clone to exit.
 use super::{Duration, Instant, POLL, Repo, Result, SOCKET, absent, stat};
+use crate::serving;
 use squeal_daemon::{
     launch::{self, LiveLaunch, Registration, Target},
     scratch::Scratch,
@@ -365,7 +366,9 @@ fn ask(s: &Scratch, p: &Pong, op: &Request, end: Instant) -> Result<socket::Repl
 }
 fn refused(what: &str, why: Refusal) -> Box<dyn std::error::Error> {
     let text = format!("{what}: {why:?}");
-    if why == Refusal::Unavailable {
+    if why == Refusal::Busy {
+        serving::busy().into()
+    } else if why == Refusal::Unavailable {
         Left(text).into()
     } else {
         text.into()
@@ -403,7 +406,8 @@ pub(super) fn start(repo: &Repo, end: Instant) -> Result<Started> {
 /// `ours` once this start's own registration is confirmed.
 fn serve(repo: &Repo, s: &Scratch, owner: &Pong, ours: &mut bool, end: Instant) -> Result<String> {
     loop {
-        let stats = ask(s, owner, &Request::Stats, end)?
+        let mut busy = false;
+        let stats = serving::when_free(end, || ask(s, owner, &Request::Stats, end))?
             .map_err(|why| refused("daemon refused request", why))?;
         if !transitioning(&stats, &repo.id) {
             if let Some(registration) = launch::registration(&stats, &owner.incarnation, &repo.id)?
@@ -415,7 +419,8 @@ fn serve(repo: &Repo, s: &Scratch, owner: &Pong, ours: &mut bool, end: Instant) 
                 };
                 match ask(s, owner, &request, end)? {
                     Ok(_) => return Ok(registration),
-                    Err(Refusal::Busy | Refusal::Unavailable) => (),
+                    Err(Refusal::Busy) => busy = true,
+                    Err(Refusal::Unavailable) => (),
                     Err(why) => return Err(format!("status: {why:?}").into()),
                 }
             } else {
@@ -428,13 +433,15 @@ fn serve(repo: &Repo, s: &Scratch, owner: &Pong, ours: &mut bool, end: Instant) 
                         *ours = true;
                         continue;
                     }
-                    Err(Refusal::Conflict | Refusal::Busy) => (),
+                    Err(Refusal::Busy) => busy = true,
+                    Err(Refusal::Conflict) => (),
                     Err(why) => return Err(refused("register", why)),
                 }
             }
         }
         if Instant::now() >= end {
-            return Err(io::Error::from(io::ErrorKind::TimedOut).into());
+            let slow = io::ErrorKind::TimedOut;
+            return Err(if busy { serving::busy() } else { slow.into() }.into());
         }
         thread::sleep(POLL);
     }

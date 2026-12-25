@@ -207,8 +207,13 @@ fn groups_at_discovery_inventory_ack_and_pending_results_all_see_the_settled_fil
     use std::sync::Mutex;
     // Stop at the last publication before the next control call. Queue that
     // call before releasing the owner, even for the one-step ready window.
+    // The run loads a module by a name that no walk can tell: only then its end
+    // needs a new listing (032-602).
+    let beyond = GATE.replace(" throw", " await import(['.','late.mjs'].join('/'));throw");
+    assert_ne!(beyond, GATE);
     for (ready, results) in [(false, false), (true, false), (false, true)] {
-        let mut f = fixture(10000, GATE);
+        let mut f = fixture(10000, &beyond);
+        fs::write(f.settings.root.join("late.mjs"), "").unwrap();
         let (entered, rx) = mpsc::channel();
         let (release, gate) = mpsc::channel();
         let once = Mutex::new(Some(gate));

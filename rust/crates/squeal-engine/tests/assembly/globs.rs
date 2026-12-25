@@ -62,6 +62,20 @@ it('g',()=>writeFileSync('../seen{i}',JSON.stringify(found)));"
 
 type Walks = BTreeMap<String, Vec<String>>;
 
+/// The walks of the publication that waits for its writer.
+fn note(e: &WorktreeEngine, write: Write<'_>, walks: &mut Walks) {
+    let Write::Inventory(index) = write else {
+        return;
+    };
+    walks.clear();
+    for file in e.inventory_files() {
+        let key = index.get(e.ledger(), &file).unwrap();
+        let mut paths = key.closure_paths(e.ledger()).unwrap();
+        paths.retain(|p| !p.ends_with('/'));
+        walks.insert(file.path, paths);
+    }
+}
+
 /// Everything has run at its key. Return the files each key holds.
 fn settle(e: &mut WorktreeEngine, walks: &mut Walks) {
     let start = Instant::now();
@@ -70,15 +84,7 @@ fn settle(e: &mut WorktreeEngine, walks: &mut Walks) {
         assert!(!late, "{:?}", e.status());
         e.step(now(), 1000).unwrap();
         if let Some((token, write)) = e.pending() {
-            if let Write::Inventory(index) = write {
-                walks.clear();
-                for file in e.inventory_files() {
-                    let key = index.get(e.ledger(), &file).unwrap();
-                    let mut paths = key.closure_paths(e.ledger()).unwrap();
-                    paths.retain(|p| !p.ends_with('/'));
-                    walks.insert(file.path, paths);
-                }
-            }
+            note(e, write, walks);
             e.ack(token).unwrap();
         }
         let s = e.status();

@@ -277,6 +277,8 @@ mod globs;
 mod groups;
 #[path = "assembly/ignored_seed.rs"]
 mod ignored_seed;
+#[path = "assembly/known_reads.rs"]
+mod known_reads;
 #[path = "assembly/lanes.rs"]
 mod lanes;
 #[path = "assembly/left_out.rs"]
@@ -303,6 +305,8 @@ mod project_node;
 mod quiet;
 #[path = "assembly/recovery.rs"]
 mod recovery;
+#[path = "assembly/reloaded.rs"]
+mod reloaded;
 #[path = "assembly/rests.rs"]
 mod rests;
 #[path = "assembly/reverted_inputs.rs"]
@@ -335,6 +339,8 @@ fn separate_tiers_cannot_learn_one_anothers_graphs() {
 
 #[path = "assembly/python.rs"]
 mod python;
+#[path = "assembly/python_again.rs"]
+mod python_again;
 #[path = "assembly/python_kit.rs"]
 mod python_kit;
 #[path = "assembly/twice.rs"]
@@ -342,6 +348,8 @@ mod twice;
 use python::python;
 #[path = "assembly/container.rs"]
 mod container;
+#[path = "assembly/contract.rs"]
+mod contract;
 #[path = "assembly/discovery.rs"]
 mod discovery;
 #[path = "assembly/kit.rs"]

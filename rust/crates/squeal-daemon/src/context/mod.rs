@@ -3,6 +3,7 @@ mod confirmation;
 mod delivery;
 mod edits;
 mod external;
+mod newest;
 mod paths;
 mod producer;
 mod proof;
@@ -314,6 +315,10 @@ fn commit_id(s: &Snapshot<'_>, id: &str, line: &Value) -> Result<Option<J>> {
         commit.clone()
     }))
 }
+
+/// Why a tool hook cannot end with the store alone: for the daemon's log.
+#[cfg_attr(not(feature = "daemon-allocator"), allow(dead_code))]
+pub(crate) type Doubt = &'static str;
 
 #[cfg(test)]
 thread_local! {

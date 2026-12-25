@@ -122,15 +122,15 @@ and `finish`, in any order of ending.
   far longer than its files take, at least 60 s (`hung_at`). `Idle` names
   that moment. Never beside a slot runner, a group, a cut run or a second one.
 - A slot runner (node:test one file, Jest and pytest a few) has up to
-  `tier_size` backlog slots open **on a remote machine**. No slot opens while
+  `tier_size` backlog slots open, here and on a remote machine counted
+  together (032-602; before, one here). Each slot here has a grant of its own,
+  so the host's pool decides how many of them start. No slot opens while
   edit work of that lane is due; an edit tier starts beside the open slots and
   does not wait for one. A file that still runs waits for its run.
-- Difference: with local placement a lane has **one** backlog slot, and none
-  beside an edit's tier. The stable opens `tier_size` there too, under its
-  host-wide pool and the 75 % CPU ceiling. The production Rust daemon has that
-  pool since 032-556, so the reason for one slot is gone. Lifting it is a row
-  of its own.
-  An asked group (`run --all`) has no permit (`Unleased`), so nothing else
+  `answered` says that the run of a slot has ended: its place is free, though
+  its file stays taken up to `finish`. With `tier_size` of those no slot opens,
+  so where saving is slower than running, the runs wait for it.
+- An asked group (`run --all`) has no permit (`Unleased`), so nothing else
   would bound two such groups. One starts here only when nothing else runs
   here, and no other group starts here beside it; the stable starts it beside
   the backlog. A fast tier still starts beside a group that runs already,

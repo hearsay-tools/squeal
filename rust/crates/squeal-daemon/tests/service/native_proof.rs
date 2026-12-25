@@ -43,6 +43,21 @@ fn install_moves_after_fresh_environment_read() {
 fn late_entry_point_switch_leaves_denial_unspent() {
     install(true, true);
 }
+/// The control of the two above: a file that no key names asks for a new graph,
+/// and on its own it leaves the result current.
+#[test]
+fn a_file_of_no_key_leaves_the_denial() {
+    let (_tmp, s) = fixture();
+    fs::write(s.root.join("squeal.config.json"),r#"{"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"},"testCommand":{"denyWhenCurrent":true}}"#).unwrap();
+    python::site(&Scratch(s.home.clone()));
+    let (d, id) = register_native(s);
+    let pass = settled(&d, &id, 0);
+    let g = consumer(&d, "notes");
+    fs::write(d.root.join("notes.md"), "x").unwrap();
+    assert!(matches!(before(&d, &id, "notes", &g), Answer::Deny(_)));
+    assert_eq!(pass, settled(&d, &id, 0));
+    d.shutdown();
+}
 fn install(late: bool, plugin: bool) {
     use std::os::unix::fs::PermissionsExt;
     let (_tmp, s) = fixture();
@@ -66,6 +81,8 @@ fn install(late: bool, plugin: bool) {
     };
     // Arm an interpreter shim only after settlement. Its graph invocation
     // follows the venv read used by Fresh, before the final comparison.
+    // A graph is kept while no file changed (032-734), so one that no key
+    // names changes too.
     let arm = s.home.join("arm");
     if late {
         let python = s.root.join(".venv/bin/python");
@@ -92,6 +109,7 @@ exec "${0%/*}/original" "$@"
     if late {
         fs::write(arm.with_file_name("replacement"), replacement).unwrap();
         fs::write(&arm, format!("{}\n", destination.display())).unwrap();
+        fs::write(d.root.join("notes.md"), "x").unwrap();
     } else {
         fs::write(&destination, replacement).unwrap();
     }

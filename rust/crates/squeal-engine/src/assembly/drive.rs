@@ -33,6 +33,7 @@ impl WorktreeEngine {
             return Err(io::Error::other("engine monotonic clock went backwards"));
         }
         self.now = now;
+        self.planned = false;
         let wake = match self.drive(at, grant, &mut event, sample) {
             Ok(next) => next,
             Err(e) => {
@@ -139,7 +140,11 @@ impl WorktreeEngine {
         }
         // A second reply during writer retry belongs to the next turn.
         // Its own verification starts only after the front result's exact ack.
-        if ended && self.outcomes.pending().is_none() && !self.can_verify_tier() {
+        if ended
+            && self.outcomes.pending().is_none()
+            && !self.can_verify_tier()
+            && !self.refills_first()
+        {
             let empty_crash = self.can_record_empty_crash();
             self.relist_ended();
             if empty_crash {
@@ -289,6 +294,7 @@ impl WorktreeEngine {
                     return Err(e);
                 } else {
                     let budget = self.call_budget(self.scan.part());
+                    self.scan.withdrawals = self.withdrawals;
                     let polled = match self.scan.poll(
                         &mut self.hosts,
                         &self.invalidations,
@@ -359,6 +365,9 @@ impl WorktreeEngine {
             State::Key => self.key()?,
             State::Publish => unreachable!("waiting for inventory ack"),
             State::Ready if self.flights.first().is_some_and(|f| !f.active()) => {
+                if self.start_before_saving(at, grant, sample)? {
+                    return Ok(now);
+                }
                 if self.is_proven() {
                     self.complete(at)?;
                     return Ok(now);
@@ -366,7 +375,11 @@ impl WorktreeEngine {
                 // A full discovery leaves its scan for complete(). An unchanged
                 // local run has only the published index, never a new scan.
                 if self.scan.parts.is_empty() {
-                    self.verify_tier(at)?;
+                    if !self.can_verify_tier() && self.refills_first() {
+                        self.relist_ended();
+                    } else {
+                        self.verify_tier(at)?;
+                    }
                     return Ok(now);
                 }
                 if self.flights.first().is_some_and(|f| !f.covered) {
@@ -436,7 +449,9 @@ impl WorktreeEngine {
             for f in self.flights.iter() {
                 self.reschedule.extend(&f.tier.files);
             }
-            self.scheduler = next.scheduler().map_err(|e| self.no_runner(e))?;
+            let mut scheduler = next.scheduler().map_err(|e| self.no_runner(e))?;
+            scheduler.number_after(&self.scheduler);
+            self.scheduler = scheduler;
             self.scheduler.set_idle(self.idle_since.is_some());
             self.scheduler.hold_until(self.hold);
             self.scheduler.note_revision(self.now);

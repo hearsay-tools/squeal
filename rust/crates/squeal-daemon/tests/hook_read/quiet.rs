@@ -11,7 +11,7 @@ use crate::{
 use bed::{Agent, Bed, FILES};
 use rig::*;
 use squeal_engine::outcomes::{Known, Outcome};
-use squeal_hooks::news::TempRoots;
+use squeal_hooks::news::{self, TempRoots};
 use squeal_scheduler::Phase;
 use squeal_store::repos::TestFileRef;
 use std::collections::BTreeMap;
@@ -35,10 +35,18 @@ struct Count {
     after_an_edit: usize,
     unlisted: usize,
     spoken: usize,
-    /// Quiet, with first passes to mark.
+    /// Quiet, with first passes to mark, or only others.
     passes: usize,
+    others: usize,
+    /// Quiet, though a test became UNKNOWN.
+    unknown: usize,
     /// Silent by the whole read, and a doubt here.
     doubts: usize,
+    /// Before an edit: silent by the store alone, and a regression told.
+    edits: usize,
+    /// Of these, with first passes that stay owed.
+    edits_beside_passes: usize,
+    regressions: usize,
 }
 
 fn marks(updates: &[(i64, Option<consumers::Entry>)], advance: Option<i64>) -> String {
@@ -59,6 +67,15 @@ struct Whole {
     marks: bool,
     text: String,
     bundle: crate::settlement::Bundle,
+}
+
+/// The slots that a hook writes.
+fn changed(bundle: &crate::settlement::Bundle) -> Vec<u8> {
+    let slots = bundle.patches.iter().map(|p| p.retained());
+    slots
+        .filter(|(.., prior, next)| prior != next)
+        .map(|(_, slot, ..)| slot as u8)
+        .collect()
 }
 
 impl Whole {
@@ -93,10 +110,12 @@ impl Bed {
             let known = known.get(&TestFileRef::new("p", &path).id());
             let proven = |k: &&Known| k.states.iter().all(|s| s.outcome != Outcome::Unknown);
             let holds = known.is_some_and(|k| proven(&k) && k.key.as_ref() == Some(&key));
+            // One that ended without an answer does not run again by itself.
+            let ended = known.is_some_and(|k| !proven(&k) && k.key.as_ref() == Some(&key));
             let phase = match pending.as_deref() {
                 Some("queued") => Phase::Queued,
                 Some(_) => Phase::Running(run),
-                None if busy && !holds => Phase::Queued,
+                None if busy && !holds && !ended => Phase::Queued,
                 None => Phase::Settled,
             };
             files.push(File {
@@ -141,9 +160,10 @@ impl Bed {
     /// Today's read. Before the files are listed the engine does not answer in
     /// time, and the hook speaks of recorded failures alone.
     fn whole(&self, agent: &Agent, edited: bool, busy: bool) -> io::Result<Whole> {
-        let whole = self.read(agent, edited, busy, false, false)?;
+        let tool = Event::Tool;
+        let whole = self.read(agent, (tool, edited), busy, false, false)?;
         // The read of the concerned files alone, which the hook now makes.
-        let part = self.read(agent, edited, busy, true, false)?;
+        let part = self.read(agent, (tool, edited), busy, true, false)?;
         assert_eq!(part.settles(), whole.settles(), "{:#?}", self.log);
         assert_eq!((part.says, part.marks), (whole.says, whole.marks));
         assert!(part.bundle.contact == whole.bundle.contact);
@@ -153,7 +173,7 @@ impl Bed {
     fn read(
         &self,
         agent: &Agent,
-        edited: bool,
+        (event, edited): (Event, bool),
         busy: bool,
         part: bool,
         grown: bool,
@@ -169,7 +189,7 @@ impl Bed {
             pin: c,
             harness: Harness::ClaudeCode,
             handed: None,
-            event: Event::Tool,
+            event,
             edited,
             existing: Some(&existing),
             at: self.at,
@@ -216,9 +236,9 @@ impl Bed {
             > 0
     }
 
-    fn ask(&self, agent: &Agent, edited: bool, busy: bool) -> Option<Quiet> {
+    fn request<T>(&self, agent: &Agent, ask: impl FnOnce(&Request<'_>) -> T) -> T {
         let command = "my sq".into();
-        let request = Request {
+        ask(&Request {
             pin: &agent.consumer,
             turn: 0,
             harness: Harness::ClaudeCode,
@@ -227,11 +247,43 @@ impl Bed {
             command: &command,
             at: self.at,
             end: end(),
-        };
-        let presence = self.presence();
-        let asked = request.quiet(&self.r.scratch, &self.r.env, presence, (edited, busy), None);
-        // The service would take a refusal as a doubt. None of these is one.
-        asked.unwrap()
+        })
+    }
+
+    fn ask(&self, agent: &Agent, edited: bool, busy: bool) -> Option<Quiet> {
+        let (presence, at) = (self.presence(), (edited, busy));
+        let asked = self.request(agent, |r| {
+            r.quiet(&self.r.scratch, &self.r.env, presence, at, None)
+        });
+        // The service would take a refusal as a doubt. None of these is one. It
+        // asks an engine that answers for the report of a commit (032-690).
+        match asked.unwrap() {
+            Asked::Quiet(quiet) => Some(*quiet).filter(|q| !(q.commit && self.answers)),
+            Asked::Fixes(_) | Asked::Doubt(_) => None,
+        }
+    }
+
+    /// The hook before an edit, asked both ways. It settles nothing here.
+    fn before_an_edit(&self, agent: &Agent, busy: bool, count: &mut Count) {
+        let bundle = self.request(agent, |r| {
+            r.no_regression(&self.r.scratch, &self.r.env, None)
+        });
+        let bundle = bundle.unwrap();
+        let whole = self.read(agent, (Event::Peek, false), busy, false, false);
+        let whole = whole.unwrap();
+        count.regressions += usize::from(whole.says);
+        if let Some(bundle) = bundle {
+            let silent = !whole.says && !whole.marks;
+            assert!(silent, "{}\n{:#?}", whole.text, self.log);
+            // What the whole read compares beside that is of news it does not tell.
+            assert_eq!(changed(&bundle), changed(&whole.bundle));
+            assert!(bundle.contact == whole.bundle.contact);
+            count.edits += 1;
+            let owed = self.r.read(|tx| {
+                test_news::owed(tx, &agent.consumer, self.at, &TempRoots::new::<&str>(&[]))
+            });
+            count.edits_beside_passes += usize::from(matches!(owed, test_news::Owed::Marks(_)));
+        }
     }
 
     fn settle(&mut self, i: usize, bundle: crate::settlement::Bundle) {
@@ -265,25 +317,35 @@ impl Bed {
         if r.below(4) == 0 {
             // Beside files whose inputs another worktree extended.
             let grown = |part| {
-                let read = self.read(agent, edited, busy, part, true);
+                let read = self.read(agent, (Event::Tool, edited), busy, part, true);
                 read.map_or_else(|e| e.to_string(), |read| read.settles())
             };
             assert_eq!(grown(true), grown(false), "{:#?}", self.log);
         }
-        let whole = self.whole(agent, edited, busy).unwrap();
-        if let Some(q) = &quiet {
+        self.before_an_edit(agent, busy, count);
+        let whole = self.whole(agent, edited, busy);
+        let whole = whole.unwrap_or_else(|e| panic!("{e:?}\n{:#?}", self.log));
+        if let Some(q) = quiet.as_ref().filter(|q| q.unknown) {
+            // Only that. Neither says nor marks it, and it stays news.
+            assert!(only_unknown(&self.r, &agent.consumer, self.at));
+            assert!(q.bundle.marks.is_none());
+            assert!(!self.answers || whole.says, "{:#?}", self.log);
+            count.unknown += 1;
+        } else if let Some(q) = &quiet {
+            assert!(!only_unknown(&self.r, &agent.consumer, self.at));
             assert!(!whole.says, "{}\n{:#?}", whole.text, self.log);
-            // First passes are marked as the whole read marks them. Without an
-            // answer of the engine it reads failures alone.
+            // It marks as the whole read does. Without an answer of the engine
+            // that one reads failures alone.
             let tests = whole.bundle.tests.as_ref().unwrap();
-            let passes = q.bundle.passes.as_ref();
+            let found = q.bundle.marks.as_ref();
             if self.answers {
-                let found = passes.map_or((&[][..], None), |p| (&p.updates[..], p.advance));
+                let found = found.map_or((&[][..], None), |p| (&p.updates[..], p.advance));
                 let whole = marks(&tests.updates, tests.advance);
                 assert_eq!(marks(found.0, found.1), whole, "{:#?}", self.log);
             }
-            assert_eq!(whole.marks, self.answers && passes.is_some());
-            count.passes += usize::from(passes.is_some());
+            assert_eq!(whole.marks, self.answers && found.is_some());
+            count.passes += usize::from(found.is_some_and(|p| p.advance.is_some()));
+            count.others += usize::from(found.is_some_and(|p| p.advance.is_none()));
             assert!(q.bundle.contact == whole.bundle.contact);
             assert_eq!(q.revision, self.revision);
             assert_eq!(q.unlisted, !self.answers);
@@ -318,6 +380,17 @@ impl Bed {
     }
 }
 
+/// Whether all news of the tests, by the whole read, is what became UNKNOWN.
+fn only_unknown(r: &Rig, pin: &consumers::Pin, at: i64) -> bool {
+    r.read(|tx| {
+        let roots = TempRoots::new::<&str>(&[]);
+        let read = test_news::read(tx, pin, at, None)?;
+        let entries = news::plan(&read.snapshot(&roots), None).entries;
+        let unknown = |e: &news::Entry<'_>| e.kind == news::Kind::ToUnknown;
+        Ok(!entries.is_empty() && entries.iter().all(unknown))
+    })
+}
+
 #[test]
 fn a_quiet_hook_leaves_nothing_unsaid() {
     let mut count = Count::default();
@@ -336,4 +409,7 @@ fn a_quiet_hook_leaves_nothing_unsaid() {
     // Each case occurred often enough to mean something.
     assert!(count.quiet > 120 && count.after_an_edit > 50 && count.unlisted > 10);
     assert!(count.spoken > 100 && count.passes > 5, "{count:?}");
+    assert!(count.edits > 200 && count.regressions > 10, "{count:?}");
+    assert!(count.edits_beside_passes > 5, "{count:?}");
+    assert!(count.others > 5 && count.unknown > 5, "{count:?}");
 }

@@ -47,10 +47,10 @@ pub struct Bundle {
     /// News of a hook in the middle of a turn. A Stop does not wait for its
     /// vote and tells the message again (032-569).
     pub(crate) yields: bool,
-    /// First passes that a hook found and says nothing of (032-623). Marked
-    /// where the results are still those that it read, else left to the next
-    /// hook. The rest of the bundle is stored in both cases.
-    pub(crate) passes: Option<Box<Prepared>>,
+    /// Results that a hook found and says nothing of, such as first passes
+    /// (032-623). Marked where they are still those that it read, else left to
+    /// the next hook. The rest of the bundle is stored in both cases.
+    pub(crate) marks: Option<Box<Prepared>>,
 }
 
 impl Bundle {
@@ -67,7 +67,7 @@ impl Bundle {
             child: None,
             cleanup: None,
             yields: false,
-            passes: None,
+            marks: None,
         }
     }
     /// Only the driver that decided departure can attach it to a held answer.
@@ -200,29 +200,24 @@ impl Bundle {
             + key.session_id.len()
             + c.generation().0.len();
         budget.charge(identity)?;
-        if let Some(p) = &self.passes
-            && (!silent || self.tests.is_some() || p.view.retained().0 != c)
-        {
+        if self.marks.is_some() && (!silent || self.tests.is_some()) {
             return Err(Error::Stale);
         }
-        if let Some(t) = &self.tests {
-            let (owner, mark, implied) = t.view.retained();
+        let marks = self.marks.iter().map(|p| (&p.view, &p.updates));
+        for (view, updates) in marks.chain(self.tests.iter().map(|t| (&t.view, &t.updates))) {
+            let (owner, mark, implied) = view.retained();
             if owner != c {
                 return Err(Error::Stale);
             }
             budget.charge(identity)?;
             budget.rows(implied, 16)?;
-            budget.rows(t.view.stored().len(), 128)?;
-            budget.rows(t.updates.capacity(), 64)?;
+            budget.rows(view.stored().len(), 128)?;
+            budget.rows(updates.capacity(), 64)?;
             if let Some(m) = mark {
                 budget.value(m, 0)?;
             }
-            for e in t
-                .view
-                .stored()
-                .values()
-                .chain(t.updates.iter().filter_map(|(_, e)| e.as_ref()))
-            {
+            let stored = view.stored().values();
+            for e in stored.chain(updates.iter().filter_map(|(_, e)| e.as_ref())) {
                 if let Some(fp) = &e.fingerprint {
                     budget.charge(fp.capacity())?;
                 }
@@ -283,7 +278,7 @@ impl Bundle {
             && !self.advance
             && self.turn.is_none()
             && self.tests.is_none()
-            && self.passes.is_none()
+            && self.marks.is_none()
             && self.child.is_none()
             && self.cleanup.is_none()
             && self.sides.iter().all(Option::is_none)
@@ -313,24 +308,18 @@ impl Bundle {
     }
 
     pub(super) fn commit(&self, tx: &Transaction<'_>, at: i64) -> rusqlite::Result<bool> {
-        let mut passes = None;
-        if let Some(p) = &self.passes
+        let mut told = (self.tests.as_ref()).map(|t| (&t.view, &t.updates, t.advance));
+        if let Some(p) = &self.marks
             && p.guard.holds(tx)?
         {
-            passes = p.advance.map(|time| (p, time));
+            told = Some((&p.view, &p.updates, p.advance));
         }
-        let ok = if let Some((p, time)) = passes {
-            p.view
-                .commit_complete(tx, &p.updates, &self.patches, time)?
-        } else if let Some(t) = &self.tests {
-            if let Some(time) = t.advance {
-                t.view
-                    .commit_complete(tx, &t.updates, &self.patches, time)?
-            } else {
-                t.view.commit(tx, &t.updates, &self.patches)?
+        let ok = match told {
+            Some((view, updates, Some(time))) => {
+                view.commit_complete(tx, updates, &self.patches, time)?
             }
-        } else {
-            consumers::apply(tx, &self.patches)?
+            Some((view, updates, None)) => view.commit(tx, updates, &self.patches)?,
+            None => consumers::apply(tx, &self.patches)?,
         };
         if ok
             && self.contact != Contact::None

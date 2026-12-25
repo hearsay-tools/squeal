@@ -1,7 +1,7 @@
 //! What the owner waits on between two steps.
 use super::*;
 use crate::bell::Sleeper;
-use std::{os::fd::BorrowedFd, sync::mpsc::RecvTimeoutError};
+use std::{cell::Cell, os::fd::BorrowedFd, sync::mpsc::RecvTimeoutError};
 
 pub(super) enum Mail {
     Call(Call),
@@ -15,6 +15,7 @@ pub(in crate::registration) struct Mailbox {
     rx: Receiver<Mail>,
     tx: SyncSender<Mail>,
     answered: Arc<AtomicBool>,
+    told: Cell<bool>,
     sleeper: Sleeper,
 }
 
@@ -31,6 +32,7 @@ impl Mailbox {
             rx,
             tx: tx.clone(),
             answered: Arc::default(),
+            told: Cell::default(),
             sleeper,
         };
         (tx, mail)
@@ -88,11 +90,16 @@ impl Mailbox {
             Mail::Answered => {
                 // Before the step: an answer after this one wakes again.
                 self.answered.store(false, Ordering::Release);
+                self.told.set(true);
                 #[cfg(test)]
                 self.shared.answers.fetch_add(1, Ordering::Relaxed);
                 None
             }
         }
+    }
+    /// The pool has answered since the last look.
+    pub fn pool_answered(&self) -> bool {
+        self.told.take()
     }
     #[cfg(test)]
     pub fn turned(&self) {

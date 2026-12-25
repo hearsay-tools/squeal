@@ -194,6 +194,8 @@ fn slot_shadow_withdraws_pass_at_second_inventory() {
     e.shutdown().unwrap();
 }
 
+#[path = "proof/computed.rs"]
+mod computed;
 #[path = "proof/graph.rs"]
 mod graph;
 

@@ -1,5 +1,5 @@
 //! Named status and edit waits. Only a pinned, reconciled daemon can attest to a pass.
-use crate::Io;
+use crate::{Io, serving};
 use std::time::Duration;
 
 const NEEDS_TEST: &str = "--check selects checks inside a test file named by its own path";
@@ -40,11 +40,12 @@ mod records;
 mod report;
 mod selection;
 mod snapshot;
+mod unseen;
 mod wake;
 mod walks;
 use live::Live;
 use selection::{Selection, Store};
-use squeal_daemon::socket::Checkpoint;
+use squeal_daemon::socket::{Checkpoint, Refusal};
 use squeal_json::{Value, object};
 use squeal_states::{QUEUE_UNKNOWN, model::Validity};
 use squeal_status::Daemon;
@@ -59,8 +60,23 @@ pub(super) fn daemon(cwd: &Path) -> Daemon {
     let Some(root) = squeal_store::layout::find_worktree_root(cwd) else {
         return Daemon::default();
     };
-    match Live::connect(&root, false, end) {
-        Ok((live, _)) => snapshot::daemon(live.report(end).ok().as_ref()),
+    let read = Live::connect(&root, false, end).and_then(|(live, _)| {
+        let report = || match live.report(end) {
+            Err(e) if move_up::busy(&e) => Ok(Err(Refusal::Busy)),
+            reply => reply.map(Ok),
+        };
+        match serving::answered(end, report) {
+            // It serves this worktree, and only the limit ended the question.
+            Err(_) if Instant::now() + serving::AGAIN >= end => Err(serving::busy()),
+            reply => Ok(reply.ok()),
+        }
+    });
+    match read {
+        Ok(reply) => snapshot::daemon(reply.as_ref()),
+        Err(e) if serving::is_busy(&e) => Daemon {
+            busy: true,
+            ..snapshot::daemon(None)
+        },
         Err(e) if live::silent(&e) => snapshot::daemon(None),
         Err(_) => Daemon::default(),
     }
@@ -171,13 +187,14 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             .unwrap_or_default();
         // Bracket status with the inventory/state marker: publication can change
         // a result without advancing the workspace revision.
-        let mut selection = store.read(&readers, &mut asks);
+        let mut selection = store.read(&readers, live.is_none(), &mut asks);
         // Queued work lives in the clone's memory, not the stored row. Page
         // the live phases only when a selected file is neither current nor
-        // stored as pending. A refused cut is no proof either way.
+        // stored as pending. A refused cut is no proof either way, and no
+        // reason to hold a call that does not wait (032-688).
         let mut pages = 0;
         let mut phase_gap = false;
-        if named_wait
+        if !opts.paths.is_empty()
             && refreshed
             && yes(&obs["ready"])
             && !yes(&obs["quiet"])
@@ -190,7 +207,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
                     pages = ((n(&obs["fileCount"]).max(1) + 1023) / 1024) as u32;
                     sel.overlay(&p);
                 }
-                Err(_) => phase_gap = true,
+                Err(_) => phase_gap = named_wait,
             }
         }
         let before = live
@@ -212,7 +229,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         if !yes(&status["available"]) {
             return report::unavailable(status, opts, io);
         }
-        let selected = match selection {
+        let mut selected = match selection {
             Ok(v) => v,
             Err(e) => {
                 let v = squeal_status::open::unavailable_of(&e, &store.paths);
@@ -289,6 +306,9 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             0
         };
         let no_daemon = live.is_none() && status["daemon"]["state"] != "alive";
+        if !no_daemon {
+            selected.unseen.clear();
+        }
         if !opts.checks.is_empty()
             && !selected.files.iter().any(|f| f.named)
             && yes(&status["testFilesListed"])

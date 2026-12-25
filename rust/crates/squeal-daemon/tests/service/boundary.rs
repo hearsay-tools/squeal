@@ -26,6 +26,21 @@ fn call(f: &Fixture, id: &str, hook: Hook) -> Result<Reply, Refusal> {
     Ok(Reply::decode(&v).unwrap())
 }
 
+/// The hook before an edit, with nothing to tell.
+fn begins_an_edit(f: &Fixture, id: &str, session: Option<&str>) {
+    let tool = Event::Before {
+        tool: "Edit".into(),
+        command: None,
+        cwd: "/".into(),
+    };
+    let mut hook = event(Harness::ClaudeCode, "main", None, tool);
+    if let Some(session) = session {
+        hook.session = session.into();
+    }
+    let reply = call(f, id, hook).unwrap();
+    assert!(matches!(reply, Reply::Answer { report: None, .. }));
+}
+
 fn vote(f: &Fixture, id: &str, hook: &Hook, report: ReportId, accepted: bool) {
     let action = Action::Verdict { report, accepted };
     assert!(

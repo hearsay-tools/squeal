@@ -123,9 +123,10 @@ impl Candidate {
 /// What stands in one lane's way (TS `busyLanes`).
 #[derive(Default)]
 struct Held {
-    /// Backlog slots in flight, and those of them on this machine.
+    /// Backlog slots with a run, on any machine.
     slots: usize,
-    local: usize,
+    /// Those whose run has ended, up to the save.
+    unsaved: usize,
     /// Another fast tier is in flight.
     tier: bool,
     /// First-group work of a slot runner is due.
@@ -144,8 +145,8 @@ impl<'a> Busy<'a> {
         for f in scheduler.flights.values().filter(|f| f.group().is_none()) {
             let held = lanes.entry(f.tier.lane).or_default();
             if f.slot {
-                held.slots += 1;
-                held.local += usize::from(!matches!(f.tier.allocation, Allocation::Remote(_)));
+                held.slots += usize::from(!f.answered);
+                held.unsaved += usize::from(f.answered);
             } else {
                 held.tier = true;
             }
@@ -175,11 +176,11 @@ impl<'a> Busy<'a> {
             // An old run of this file still owns it.
             held.tier || self.scheduler.runs(e.work.id)
         } else {
-            // This machine takes one, unlike the stable: see NOTES, "Lanes and
-            // slots" (032-551).
+            // Here the pool bounds them too: one grant for each slot.
             held.edits
-                || (!e.work.remote() && (held.local > 0 || held.tier))
                 || held.slots >= self.scheduler.policy.tier_size
+                // Where saving is slower than running, the runs wait for it.
+                || held.unsaved >= self.scheduler.policy.tier_size
                 || self.scheduler.runs(e.work.id)
         }
     }
@@ -188,6 +189,18 @@ impl<'a> Busy<'a> {
 impl Scheduler {
     pub(super) fn runs(&self, id: FileId) -> bool {
         self.flights.values().any(|f| f.selected.contains_key(&id))
+    }
+
+    /// One of the backlog slots of a runner that has several.
+    pub fn in_slot(&self, id: RunId) -> bool {
+        self.flights.get(&id).is_some_and(|f| f.slot)
+    }
+
+    /// The run of a slot has ended: another file can have its place. The
+    /// file itself stays taken until `finish`. Says whether it was a slot.
+    pub fn answered(&mut self, id: RunId) -> bool {
+        let slot = self.flights.get_mut(&id).filter(|f| f.slot);
+        slot.map(|f| f.answered = true).is_some()
     }
 
     /// Its host takes one run at a time and has one.
@@ -404,6 +417,7 @@ impl Scheduler {
                 tier: tier.clone(),
                 selected,
                 slot: next.slot,
+                answered: false,
                 seq: self.seq,
                 cancelled: None,
                 ended: BTreeSet::new(),

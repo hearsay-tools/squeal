@@ -2,7 +2,7 @@
 //! the stamped lifecycle and admission. No private child, rebind or replay.
 mod handoff;
 mod late_end;
-use crate::daemon::settings;
+use crate::{daemon::settings, serving::when_free};
 use squeal_daemon::{
     invocation::{
         Admission, Entry, Prepared, Provider,
@@ -28,7 +28,6 @@ use squeal_json::JsString;
 use squeal_store::layout::worktree_id_of_real_path;
 use std::{
     cell::RefCell,
-    io,
     ops::ControlFlow,
     path::Path,
     sync::atomic::Ordering,
@@ -94,22 +93,6 @@ pub(super) fn bind(
         _ => return Err(MISS),
     };
     Ok((session.owner, bound))
-}
-
-/// The daemon serves a few calls of a kind at a time and refuses the next one
-/// as Busy without a look at it. Sessions that start together are more than
-/// that (032-593): ask again. Only for a call that is safe to send twice.
-fn when_free<T>(
-    end: Instant,
-    mut call: impl FnMut() -> io::Result<std::result::Result<T, socket::Refusal>>,
-) -> io::Result<std::result::Result<T, socket::Refusal>> {
-    const AGAIN: Duration = Duration::from_millis(5);
-    loop {
-        match call() {
-            Ok(Err(socket::Refusal::Busy)) if Instant::now() + AGAIN < end => thread::sleep(AGAIN),
-            reply => return reply,
-        }
-    }
 }
 
 struct Session {

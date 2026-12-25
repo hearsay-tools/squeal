@@ -1,6 +1,7 @@
 //! Why a tool or prompt hook was silent though it had news, or told a part of
 //! it: one line in the daemon's log, for a person (032-577). Never part of a
-//! message. A hook that had nothing to tell writes nothing.
+//! message. A hook that had nothing to tell writes nothing, unless it could not
+//! know that from the store alone: that costs it a full read (032-690).
 use super::*;
 use crate::hook_read::Held;
 
@@ -10,6 +11,9 @@ pub(super) struct Path {
     /// How long the hook asked the engine, and whether it answered.
     pub engine: Option<(Duration, bool)>,
     pub held: Option<Held>,
+    /// Why the store alone could not end the hook.
+    pub doubt: Option<crate::context::Doubt>,
+    pub told: bool,
 }
 impl Path {
     pub fn new() -> Self {
@@ -18,6 +22,8 @@ impl Path {
             reads: 0,
             engine: None,
             held: None,
+            doubt: None,
+            told: false,
         }
     }
 
@@ -25,8 +31,10 @@ impl Path {
         let held = match (reply, &self.held) {
             (Err(why), _) => format!("nothing told: {why:?}"),
             (_, Some(held)) => format!("held back {held}"),
+            _ if self.doubt.is_some() && !self.told => "nothing to tell".into(),
             _ => return None,
         };
+        let doubt = self.doubt.map(|why| format!(" for {why}"));
         let engine = match self.engine {
             None => "engine not asked".into(),
             Some((took, true)) => format!("engine answered in {} ms", took.as_millis()),
@@ -34,8 +42,9 @@ impl Path {
         };
         let took = self.began.elapsed().as_millis();
         Some(format!(
-            "hook, {took} ms, reads {}, {engine}; {held}",
-            self.reads
+            "hook, {took} ms, reads {}{}, {engine}; {held}",
+            self.reads,
+            doubt.unwrap_or_default()
         ))
     }
 

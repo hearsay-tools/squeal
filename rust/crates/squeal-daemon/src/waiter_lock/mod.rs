@@ -60,7 +60,14 @@ pub fn acquire(scratch: &Scratch, key: &Key) -> io::Result<Option<WaiterLock>> {
 
 /// Only Free is evidence for Cleanup.free_lock. Never creates a waiter file.
 pub fn state(scratch: &Scratch, key: &Key) -> io::Result<State> {
-    Ok(match Slot::new(scratch, key).probe(false)? {
+    state_at(scratch, scratch.socket()?, key)
+}
+
+/// `state` for many keys: the caller's look has proven the clone and its `socket`.
+pub(crate) fn state_at(scratch: &Scratch, socket: PathBuf, key: &Key) -> io::Result<State> {
+    let mut slot = Slot::new(scratch, key);
+    slot.socket = Some(socket);
+    Ok(match slot.probe(false)? {
         Probe::Absent => State::Absent,
         Probe::Held(_) => State::Held,
         Probe::Locked(_) => State::Free,
@@ -87,6 +94,8 @@ enum Probe {
 struct Slot {
     scratch: Scratch,
     name: String,
+    /// Proven by the caller's look. Without it each path is proven anew.
+    socket: Option<PathBuf>,
 }
 
 impl Slot {
@@ -105,11 +114,16 @@ impl Slot {
         Self {
             scratch: scratch.clone(),
             name: format!("waiter-{digest}.lock"),
+            socket: None,
         }
     }
 
     fn path(&self) -> io::Result<PathBuf> {
-        Ok(self.scratch.socket()?.with_file_name(&self.name))
+        let socket = match &self.socket {
+            Some(proven) => proven.clone(),
+            None => self.scratch.socket()?,
+        };
+        Ok(socket.with_file_name(&self.name))
     }
 
     fn probe(self, create: bool) -> io::Result<Probe> {
