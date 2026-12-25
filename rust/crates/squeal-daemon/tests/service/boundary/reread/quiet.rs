@@ -221,16 +221,21 @@ fn a_result_that_lands_before_or_in_a_stop_is_told_once() {
     }
 }
 
-/// A decode that never ends costs that Stop its answer, and no news.
+/// A decode that never ends costs that Stop its answer, and no news. A writer
+/// that rests forgets the decode: where the result took over a second to come,
+/// the Stop reads for itself and tells it. It is told once, by one of the two.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_stop_that_a_decode_holds_to_its_end_leaves_its_news_to_the_next_hook() {
     let (go, gone) = std::sync::mpsc::channel::<()>();
     let p = Pair::decoding(move || _ = gone.recv());
     p.lands()();
-    assert!(p.ends().is_err());
-    // No tool hook waits for it.
-    assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
+    let told = match p.ends() {
+        Ok(text) => Some(text.expect("the Stop answered without the failure")),
+        // No tool hook waits for it.
+        Err(_) => news(p.batch()),
+    };
+    assert_eq!(told.unwrap().matches("PASS -> FAIL").count(), 1);
     p.silent();
     drop(go);
 }
