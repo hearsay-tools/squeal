@@ -9,21 +9,21 @@ import { REPO_ROOT, rootVersion } from "../../../src/harness/build.js";
 
 /*
  * Row 032-447 (spec 024 D1, 032 beta-7.md section 447): a version copy in
- * `PLUGIN_DATA` is kept only for a plain version, so the native 0.2.0-beta.81
+ * `PLUGIN_DATA` is kept only for a plain version, so the native 0.2.0-beta.84
  * release keeps the Antigravity plugin of squeal--v0.1.812, as it keeps the
  * Codex runtime (032-440). Only that exact root maps; every other root builds
  * at itself, as before.
  */
 
-/** The stable plugin beta.81 keeps, as shipped in squeal--v0.1.812. */
+/** The stable plugin beta.84 keeps, as shipped in squeal--v0.1.812. */
 const STABLE_ANTIGRAVITY = "0.1.812";
 
 describe("the Antigravity plugin version a routine build uses", () => {
-  it("is the stable 0.1.812 on the native 0.2.0-beta.81 root", () => {
-    expect(antigravityPluginVersion("0.2.0-beta.81")).toBe(STABLE_ANTIGRAVITY);
+  it("is the stable 0.1.812 on the native 0.2.0-beta.84 root", () => {
+    expect(antigravityPluginVersion("0.2.0-beta.84")).toBe(STABLE_ANTIGRAVITY);
   });
 
-  it.each(["0.1.812", "0.1.813", "0.2.0", "0.2.0-beta.80", "0.2.0-beta.82", "0.2.0-beta.810"])(
+  it.each(["0.1.812", "0.1.813", "0.2.0", "0.2.0-beta.81", "0.2.0-beta.85", "0.2.0-beta.840"])(
     "is the root itself on %j",
     (root) => {
       expect(antigravityPluginVersion(root)).toBe(root);
@@ -36,7 +36,7 @@ describe("the Antigravity plugin version a routine build uses", () => {
         version: string;
       }
     ).version;
-    const expected = rootVersion() === "0.2.0-beta.81" ? STABLE_ANTIGRAVITY : rootVersion();
+    const expected = rootVersion() === "0.2.0-beta.84" ? STABLE_ANTIGRAVITY : rootVersion();
     expect(antigravityPluginVersion()).toBe(expected);
     expect(committed).toBe(expected);
   });
