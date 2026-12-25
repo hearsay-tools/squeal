@@ -10,7 +10,7 @@ use squeal_engine::{assembly::FileStatus, outcomes::Decision};
 /// It says that it has loaded its package, and ends when it may.
 pub(super) const TEST: &str = "import fs from 'node:fs';import test from 'node:test';import n from 'dep';\
     test('works',async()=>{fs.writeFileSync('../loaded','');\
-    while(!fs.existsSync('../go'))await new Promise(r=>setTimeout(r,3));if(n!==1)throw Error('wrong')})";
+    while(!fs.existsSync('../go'))await new Promise(r=>setTimeout(r,3));fs.rmSync('../go');if(n!==1)throw Error('wrong')})";
 const OTHER: &str = "import test from 'node:test';test('works',()=>{});";
 pub(super) const RIGHT: &str = "export default 1;";
 /// Where the script is. Seconds.
@@ -143,14 +143,14 @@ impl Session {
                 script(self, During(n, self.now - began));
                 self.pump();
             }
+            // The test takes `go` away. The next run can begin at once.
+            fs::remove_file(self.root.join("loaded")).unwrap();
             fs::write(self.root.join("go"), "").unwrap();
             let start = Instant::now();
-            while self.e.control().running {
+            while self.e.control().running && !self.is_loaded() {
                 self.pump();
                 assert!(start.elapsed() < Duration::from_secs(20));
             }
-            fs::remove_file(self.root.join("go")).unwrap();
-            fs::remove_file(self.root.join("loaded")).unwrap();
             self.runs.push((began, self.now));
         } else {
             self.now += self.tick;
