@@ -160,7 +160,8 @@ fn vitest_runs_from_a_linked_folder() {
 
 /// How many discoveries failed in the next 100 s of the engine's clock, which
 /// runs at 20 times ours here, and what it shows then. A busy machine gets
-/// longer for the third.
+/// longer for the third. The pauses 1, 1, 2, 4, 8, 16, 30 and 30 s leave room
+/// for nine where a try takes no time.
 fn failures(e: &mut WorktreeEngine, from: u64) -> (u64, u64) {
     let (first, at) = (e.listing_failures(), Instant::now());
     let mut now = from;
@@ -185,7 +186,7 @@ fn a_link_that_leads_nowhere_is_named_and_not_tried_for_ever() {
     fs::write(stub.join("package.json"), package).unwrap();
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
     let (count, _) = failures(&mut e, 0);
-    assert!((3..=8).contains(&count), "{count}, {:?}", e.status());
+    assert!((3..=9).contains(&count), "{count}, {:?}", e.status());
     let failed = e.failed_runners();
     let expected = "the packages of this worktree cannot be read: node_modules is a link to /no/such/folder, which is not there";
     assert_eq!(failed[0].reason, expected, "{failed:?}");
@@ -199,7 +200,7 @@ fn packages_that_cannot_be_read_are_named_until_they_can() {
     symlink("node_modules", modules(&t)).unwrap();
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
     let (count, now) = failures(&mut e, 0);
-    assert!((3..=8).contains(&count), "{count}, {:?}", e.status());
+    assert!((3..=9).contains(&count), "{count}, {:?}", e.status());
     let why = e.failed_runners()[0].reason.clone();
     assert!(
         why.starts_with("the packages of this worktree cannot be read: "),
@@ -230,7 +231,7 @@ fn an_edit_ends_the_long_pause() {
     t.write("squeal.config.json", "{");
     // The edit itself is one try.
     let (count, end) = failures(&mut e, clock.now());
-    assert!((3..=9).contains(&count), "{count}, {:?}", e.status());
+    assert!((3..=10).contains(&count), "{count}, {:?}", e.status());
     t.write("squeal.config.json", NODE);
     let at = Instant::now();
     until(|| {
