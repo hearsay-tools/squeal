@@ -213,6 +213,11 @@ impl Handle {
     pub(crate) fn comparison(&self) -> Duration {
         Duration::from_millis(self.0.shared.compared.load(Ordering::Relaxed))
     }
+    /// As if the last comparison had taken so long.
+    #[cfg(all(test, feature = "daemon-allocator"))]
+    pub(crate) fn compared_in(&self, ms: u64) {
+        self.0.shared.compared.store(ms, Ordering::Relaxed);
+    }
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn late(&self, late: bool) -> bool {
         self.0.shared.late.swap(late, Ordering::Relaxed)

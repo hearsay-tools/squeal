@@ -88,6 +88,10 @@ The engine goes on publishing beside it, so its answer does not compare the
 evidence again. The marks hold the state that was shown, so a later change is
 still news. A silent settlement that finds a publication marks nothing and
 stays silent, also beside an engine that answered (032-551). The 110, 122 and 127 bounds and filesystem races still apply.
+- A hook that owes only the report of a commit asks a ready engine, never one
+  that settles a run. After one wait in vain (0.1 s or more) the hooks of this
+  agent do not ask for it for 30 s. The report stays owed: other news, a prompt
+  and a Stop do not look at this pause (032-716).
 - `drive/trace.rs` writes one line to the daemon's log
   (`logs/daemon-<worktree>.log`) when such a hook was refused or held news back:
   its time, its reads, how long it asked the engine and whether that answered,

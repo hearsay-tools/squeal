@@ -184,7 +184,7 @@ fn tell(
             Asked::Quiet(quiet) if quiet.waits_for_a_proof(ctx)? => {
                 return short::unknown(ctx, step, edited, lease, quiet, path);
             }
-            Asked::Quiet(quiet) if !quiet.commit() => return quiet.settle(ctx, &step, lease),
+            Asked::Quiet(quiet) if !quiet.asks(ctx)? => return quiet.settle(ctx, &step, lease),
             Asked::Quiet(quiet) => short = Some(quiet),
             Asked::Fixes(before) => {
                 path.doubt = Some("news of tests");
@@ -197,6 +197,7 @@ fn tell(
         if let Some(quiet) = short {
             // Without an answer there is only a commit, which waits (032-690).
             path.reads += 1;
+            let began = Instant::now();
             return match read(ctx, &step, (event, edited), Compare::Soon, path) {
                 Ok(news) => {
                     path.doubt = Some("the report of a commit");
@@ -205,6 +206,7 @@ fn tell(
                 Err(_) => {
                     let answered = path.engine.is_some_and(|e| e.1);
                     path.doubt = answered.then_some("the report of a commit");
+                    quiet.waited(ctx, began.elapsed())?;
                     quiet.settle(ctx, &step, lease)
                 }
             };
@@ -381,8 +383,9 @@ pub(super) fn read(
     } else if ctx.history.is_none() {
         let mut live = ctx.bind_owner(unavailable)?;
         let began = Instant::now();
-        // A file without tests is no news to wait for (032-716).
-        let waits = path.doubt != Some(hook_read::UNREAD);
+        // Neither a file without tests nor the report of a commit is news to
+        // wait for (032-716).
+        let waits = path.doubt != Some(hook_read::UNREAD) && compare != Compare::Soon;
         let answers = if compare == Compare::Soon {
             live.answers(began + short::soon(ctx)?, Duration::ZERO, compare, waits)
         } else {

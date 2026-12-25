@@ -26,10 +26,12 @@ pub(super) enum Asked {
 /// How long a hook that owes only the report of a commit asks the engine: as
 /// long as its last comparisons took and some room, never as long as for news.
 pub(super) fn soon(ctx: &Live<'_>) -> Result<Duration> {
-    const ROOM: Duration = Duration::from_millis(100);
     const MOST: Duration = Duration::from_millis(600);
-    Ok((ctx.engine()?.comparison() * 2 + ROOM).min(MOST))
+    Ok((ctx.engine()?.comparison() * 2 + LEAST).min(MOST))
 }
+
+/// A hook that waited shorter had an answer at once.
+const LEAST: Duration = Duration::from_millis(100);
 
 fn consumer(ctx: &Live<'_>) -> Result<String> {
     let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
@@ -134,9 +136,24 @@ pub(super) fn ask(ctx: &Live<'_>, step: &Step<'_>, edited: &mut bool) -> Result<
 }
 
 impl Short {
-    /// The report of a commit is owed, and nothing else.
-    pub fn commit(&self) -> bool {
-        self.quiet.commit
+    /// The report of a commit is owed, and nothing else, and no hook of this
+    /// agent has waited in vain for it a short time ago. The report stays owed:
+    /// other news, a prompt and a Stop have it too (032-716).
+    pub fn asks(&self, ctx: &Live<'_>) -> Result<bool> {
+        Ok(self.quiet.commit && !ctx.engine()?.paused(&self.for_commit()))
+    }
+
+    /// The engine did not prove the report. One that refuses at once costs a
+    /// hook nothing, so the next one asks again.
+    pub fn waited(&self, ctx: &Live<'_>, took: Duration) -> Result<()> {
+        if took >= LEAST {
+            ctx.engine()?.pause(self.for_commit());
+        }
+        Ok(())
+    }
+
+    fn for_commit(&self) -> String {
+        format!("{}\ncommit", self.consumer)
     }
 
     /// All that there is to tell became UNKNOWN, and no hook of this agent has

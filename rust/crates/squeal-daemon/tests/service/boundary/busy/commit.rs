@@ -5,6 +5,8 @@ use super::super::settling::tree::*;
 use super::*;
 
 const LINE: &str = "Commit abcdef1: no report (unknown)";
+/// The pause of the agent of these tests.
+const PAUSED: &str = "s\nmain\ncommit";
 
 /// A worktree with a check for the Stop, so that a message names commits.
 fn grouped() -> (Fixture, Tree) {
@@ -44,6 +46,17 @@ fn full_reads(n: usize, hook: impl Fn()) -> usize {
         crate::hook_read::AFTER_UNANSWERED.set(Some(Box::new(|| ())));
         hook();
         crate::hook_read::AFTER_UNANSWERED.take().is_none()
+    };
+    (0..n).filter(|_| one()).count()
+}
+
+/// How many of `n` hooks asked the engine for an answer.
+fn asks(n: usize, hook: impl Fn()) -> usize {
+    use crate::registration::AFTER_FRESH_SENT;
+    let one = || {
+        AFTER_FRESH_SENT.set(Some(Box::new(|| ())));
+        hook();
+        AFTER_FRESH_SENT.take().is_none()
     };
     (0..n).filter(|_| one()).count()
 }
@@ -168,6 +181,11 @@ fn a_held_engine_costs_no_full_read_for_a_commit() {
     super::write(&f.service.writers[0], COMMIT);
     assert_eq!(full_reads(5, || assert_eq!(batch(&f, &id).0, None)), 0);
     fs::remove_file(&busy).unwrap();
+    // One wait in vain is enough for a while (032-716). Then that is over.
+    let active = |root: &Path| f.service.registry.lock().unwrap().active(root, &id, end());
+    let engine = active(&f.settings.root).unwrap();
+    assert!(engine.handle.paused(PAUSED));
+    engine.handle.unpause(PAUSED);
     // Without a check that is no part of an edit no message names a commit,
     // and a hook only marks it.
     let marked = || {
@@ -264,4 +282,52 @@ fn the_log_names_the_parts_of_a_slow_hook_and_of_its_vote() {
     assert!(ms(&line, "stored") >= 160, "{line}");
     let status = Request::Stats;
     assert!(crate::took::hook::Hook::of(&status).is_none());
+}
+
+/// 032-716: beside a run that settles the engine answers at its end. A hook
+/// that owes only the report of a commit does not wait for that.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_commit_is_nothing_to_wait_for_beside_a_settling_run() {
+    let (f, t) = grouped();
+    t.window(&f, "b.test.mjs");
+    t.stands(&f);
+    super::write(&f.service.writers[0], COMMIT);
+    // As in a large repository: a hook would have the time to wait for it.
+    t.handle(&f).compared_in(250);
+    assert_eq!(asks(4, || t.silent(&f)), 0);
+    t.release("testFiles");
+    t.settled(&f, "b.test.mjs", "pass");
+    let text = t.batch(&f).unwrap().expect("the commit");
+    assert!(text.contains(LINE), "{text}");
+    t.silent(&f);
+}
+
+/// The pause is for the report of a commit alone: a failure and a fix are told
+/// at once, and the end of the turn still has the report (032-716).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_pause_for_a_commit_holds_back_neither_other_news_nor_a_stop() {
+    let (f, t) = grouped();
+    super::write(&f.service.writers[0], COMMIT);
+    t.handle(&f).pause(PAUSED.into());
+    assert_eq!(asks(2, || t.silent(&f)), 0);
+    t.edit(&f, "a.test.mjs", "broken", "fail");
+    let text = t.batch(&f).unwrap().expect("the failure");
+    assert!(text.contains(FAILED), "{text}");
+    t.edit(&f, "a.test.mjs", "fixed", "pass");
+    let text = t.batch(&f).unwrap().expect("the fix");
+    assert!(text.contains("a.test.mjs"), "{text}");
+
+    let (f, t) = grouped();
+    super::write(&f.service.writers[0], COMMIT);
+    t.handle(&f).pause(PAUSED.into());
+    assert_eq!(asks(2, || t.silent(&f)), 0);
+    let stop = Event::Stop {
+        active: false,
+        guarded: false,
+    };
+    let text = ended(&f, &t, stop).expect("the commit");
+    assert!(text.contains(LINE), "{text}");
+    t.silent(&f);
 }
