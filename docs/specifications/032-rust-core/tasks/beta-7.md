@@ -6490,6 +6490,8 @@ Found by @6524.35 in row 655, 2026-12-25. A results row is accepted from another
 
 The rule was there to reject rows that no accepted run wrote. So first a list of every writer of results rows (Rust, stable, remote runs, imports, migration, rows from before beta.69): is the set complete, are refused runs left out, does the key hold what the proof checked. Only proven writers count. Passes only (001-170). Its own beta, after 655.
 
+**Built (@6524.35, 2026-12-25, `f5a080cc75`, `c37c368ba3` on 663).** All writers of results were listed from the code. A pass of another worktree now stands without its witness if its rows prove it: the file's row has the lowest rowid and a test after it, one run and one time, the run is on record as completed for that worktree, revision, time and file, and no row is a failure. Sets of the stable, of `squeal code --base`, of betas up to 81 and of a CI import never meet this and run again. The clean-up of row 666 must therefore remove whole sets, the file's row first. 300 files, 200 differ, the source worktree back on main: 200 runs and 16.6 s before, 0 and 0.45 s now, stable 0 and 0.78 s.
+
 ## 658. An UNKNOWN after a crash is told after 20 seconds
 
 Seen in row 625, 2026-12-25, with git calls slowed by 0.25 s. After a crash of the daemon the stable tells the UNKNOWN after 2 s, the beta after 20 to 26 s: its engine is not ready for that long, and no hook has the proof before. Rare in daily use, so later. `squeal status` shows it at once.
@@ -6526,6 +6528,8 @@ Found by @6524.34 while measuring row 640, 2026-12-25. Beta.77's code, 2,000 tes
 **Extent (@6524.34, 2026-12-25),** three tool hooks in a row on the unchanged state, 14,000 results, four processors: 3,000 fresh failures told by the first hook in 0.88 s, 6,000 in 1.59 s, 12,000 never (8 of 8 silent). About 0.24 s for each further 1,000, so the limit is near 6,900 there, by calculation. A Stop tells 6,000 in 1.22 s, a hook before an edit in 0.91; `squeal status` names all. **Decision (@6524):** not normal use, so no beta is withdrawn; it stands first in the notes from beta.78 on, and its repair is the next beta after those in the queue.
 
 The other ways with 12,000 fresh failures: a Stop tells them (1.6 s), the hook before an edit tells them and stops the edit (1.1 s), `squeal status` names all (1.0 s); a prompt is cut and silent.
+
+**Built (@6524.34, 2026-12-25, `4ec52c0c9a`, `9c6cab6cbc` on 665).** A tool hook or a prompt reads at most 250 files or 1,500 tests with news, failures before fixes, and one sentence counts the rest exactly from the store. What is counted is marked as told; another result of it is news again. 12,000 failures in a store with 14,000 results: told after 1,256 and 708 ms, the next hook silent after 110; in a store with 48,000 tests 1,232 and 120. 3,000 failures there: 720 ms, before 1,586. 40,000 in 80 new files: 1,000 to 1,076 ms. Still cut beside 12,000 new ones: the Stop, and in the large store the hook before an edit; the next tool hook tells them. Suites on both Nodes: `every_hook_answers_with_many_checks` failed 2 of 12 times against 0 of 12 on 665, being compared again; it fails on plain beta.81 on a slower machine too.
 
 ## 663. Results of a remote run are never taken over
 
@@ -6577,6 +6581,8 @@ Found by @6524.27 for row 613, 2026-12-25, both with the code before the row too
 
 Found by @6524.34 with row 665's repair, 2026-12-25. Beside 40,006 known failures the start is told, but each later hook with news, each prompt and the Stop needs more than 1.8 s and says nothing. The cost grows with the known failures, not with the new ones. 3,000 are fine. The cause and the count where it begins are looked for; a repair only if it is small.
 
+**Cause (@6524.34, 2026-12-25).** A hook with news reads again every file that has a known failure, only for the "still failing" line, and asks the store up to five questions for each, compiled anew each time: about 0.1 ms for each known failure. A hook without news does not pay it (20 to 115 ms). So a prompt is cut from about 12,000 known failures on, a tool hook from 15,000 to 18,000; half of that on a machine half as fast. Decided: (B) compile each question once, for every hook; then (A) above 250 files or 1,500 known failures read only the files with news and count the rest in row 662's sentence, below that no text changes.
+
 ## 669. Results are told as stale although nothing changed
 
 Found by @6524.25 for row 660, 2026-12-25, by reading. In the used store the told results of beta.78 and 79 that were looked at say "stale" and "workspace not confirmed" though no file changed; the stable's do not. A hook keeps 1.2 of its 1.8 s for the saved results and asks the engine for the rest, 0.25 to 0.55 s. Without an answer it tells what is saved and words every current result as stale (`context/recorded.rs`, `demote`). The daemon's log has ten lines "no engine answer in 238 to 547 ms". Why the engine does not answer is not known; one candidate is row 659's first fault. An agent that reads "stale" may distrust a true failure.
@@ -6591,6 +6597,16 @@ Found by @6524.37 for row 639, 2026-12-25. The counter that starts the coverage 
 
 Found by @6524.25 for row 669, 2026-12-25. In all seven fresh-clone checks since beta.76 the daemon's log says "a run or a runner was dropped: stale scheduler selection" for worktree A's first edit. In beta.79's check the first run ended 43.8 s after the edit; its result was not saved, the remote runner was started again, the project was listed whole, and a second run gave the result at 107.7 s. So about 64 s of the 104 to 131 s are this fault (the stable's 65 to 107). Reading: the first run reads files nobody knew, the file gets a new key, and the publication of a first part does not queue it at that key; the engine then starts the old selection and fails. First in line, on row 665's head.
 
+**Built (@6524.25, 2026-12-25, `5cee099435` on 665).** The result is saved under the new key, as in the stable, if that key differs from the selected one only by contents the run itself read, every one of them stood from before the run to its end, and on a remote the run named each new file; otherwise nothing is saved and the file is queued at the new key. Fresh clone, 2,331 tests, first edit to the told failure: local 44.6, 43.3, 47.8 s before, 3.4, 3.4, 2.9 now; remote 33.8, 39.7, 32.4 before, 4.5, 5.9, 4.1 now; one run in place of two. The stable had its result after 34.0 and 47.4 s. A test that asks for a file that does not exist still needs a second run (2.0 to 8.2 s, before 19 to 35). It came with row 560 in beta.76.
+
 ## 672. A record that says nothing new takes every key away
 
 Found by @6524.25 for row 669, 2026-12-25. The full listing after a first part writes one pass that only says "these paths are absent", and they were known as absent. The store takes any such pass as a reason to withdraw every key of the worktree (`journal/batch.rs`, `revoke`). The keys come back unchanged with the listing. A failure is told meanwhile, a pass is held back: in beta.81's used-store check the fix message waited 28 s, five hooks said nothing; the same in beta.79's. Repair on top of row 671.
+
+## 673. A stale selection costs every runner
+
+Found by @6524.25 with row 671, 2026-12-25. When a selection is stale (`run/launch.rs`), the engine retires every host and waits for a back-off. Row 671 closes the one known way to it. If another exists, it should end that tier as not started and queue its files again at the inventory's key, as the branch below it does.
+
+## 674. An edit during a first run waits two minutes
+
+Found by @6524.25 with row 671, 2026-12-25. A second edit, of a file that only the test's run reads, while its first run is open: the run is refused, and the next one is queued as catch-up work, which waits for 120 s without an edit. The stable keeps the "recent" mark. Rows 622 and 626 are near it; look there first.
