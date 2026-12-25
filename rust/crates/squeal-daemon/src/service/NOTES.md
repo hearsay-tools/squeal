@@ -395,8 +395,15 @@ clone, so a Preflight that another worktree reads at that moment ends in
   nothing, as for the clone, and nor does another socket at the path, which can
   be a relay.
 - It does not bind again. The temporary folders of its registrations were in
-  the same folder, so its runs have lost them too. Their work ends with the
-  daemon, and the next one runs again what has no result. Saved results stay.
+  the same folder, so its runs have lost them too. Saved results stay.
+- A test can fail only because its temporary folder is gone. An engine whose
+  folder was deleted therefore stands still at its next step: it takes no
+  reply, starts nothing and says nothing. Its open runs stay open, so the end of
+  the daemon hands them over as a stop does, and the next daemon runs them
+  again by itself. The engine looks through its own descriptor at every step,
+  not at the path, which a runner's coverage can make again.
+- The daemon also ends when only such a folder is gone and the socket is not:
+  no run of that worktree could end any more. It looks with the 3 s look.
 - A folder that was deleted under its registration counts as cleaned. What an
   orphan makes there again is cleared by the next start (032-711).
 - A start waits for the lock up to its 30 s. After that it names the processes

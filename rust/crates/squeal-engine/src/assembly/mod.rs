@@ -161,6 +161,7 @@ pub struct WorktreeEngine {
     kit: Option<Box<kit::KitTrace>>,
     remote: remote::Remote,
     reg: Registration,
+    temp: std::fs::File,
     worktree: String,
     config: Config,
     hosts: Vec<Host>,
@@ -254,6 +255,7 @@ impl WorktreeEngine {
                 "need canonical root, absolute bundle path, existing temp and unique registration id",
             ));
         }
+        let temp = std::fs::File::open(env.temp())?;
         let worktree = squeal_keys::files::worktree_id(text(env.root())?);
         let roots = TempRoots::new(&[
             text(env.temp())?,
@@ -297,6 +299,7 @@ impl WorktreeEngine {
             kit: None,
             remote: remote::Remote::default(),
             reg,
+            temp,
             worktree,
             config,
             hosts: vec![],

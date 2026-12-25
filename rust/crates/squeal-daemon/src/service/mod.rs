@@ -521,7 +521,9 @@ fn serve_layout(
             break;
         }
         if Instant::now() >= expiry {
-            let gone = scratch.place() != Place::Here || server.deleted();
+            let gone = scratch.place() != Place::Here
+                || server.deleted()
+                || service.registry.lock().unwrap().lost_temp();
             if stays_away(&mut away, gone) {
                 service.registry.lock().unwrap().stop();
                 break;
@@ -563,8 +565,9 @@ fn serve_layout(
     temp::remove(&service.temp)
 }
 
-/// Whether the clone (032-589) or the daemon's socket (032-713) is gone at two
-/// looks in a row. One look can fall into a rename away and back.
+/// Whether the clone (032-589), or the daemon's socket or a temporary folder of
+/// its runs (032-713), is gone at two looks in a row. One look can fall into a
+/// rename away and back.
 fn stays_away(away: &mut bool, gone: bool) -> bool {
     std::mem::replace(away, gone) && gone
 }
