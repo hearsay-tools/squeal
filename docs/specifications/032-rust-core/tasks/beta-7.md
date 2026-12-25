@@ -6490,6 +6490,8 @@ Built 2026-12-25 (@6524.35), `1b0a7a2fe5` (red tests) and `0ae507e2f1` on 649. T
 
 Seen by @6524.37, 2026-12-25. When two start at the same moment only one serves, as it must, but the other prints "operation would block" or "No such file or directory (os error 2)", or ends with 0 and no text. Beside a running stable daemon `squeal daemon .` hung for 45 s without a word. Nobody needs that command by hand, so later.
 
+**Built (@6524.35, 2026-12-25, `a3afc75efb` on beta.81).** The process that loses asks until the winner serves, for at most 10 s, says that the clone's daemon already serves it and ends with 0; beside a running TypeScript daemon it names its version and `squeal stop` and ends with 1. With the real binary 10 of 10 and 1 of 1; before, "operation would block" or silence. A TypeScript daemon that holds its lock but does not answer yet is not recognised. Not run: the full suite, Node 22, macOS.
+
 ## 657. A result of another worktree counts only while that worktree stays there
 
 Found by @6524.35 in row 655, 2026-12-25. A results row is accepted from another worktree only with the "last known result" proof beside it (row 318, "complete, independently witnessed"). That proof goes when the other worktree moves on, so its valid pass is lost here and the test runs again; the stable takes the row by its key alone.
@@ -6554,6 +6556,8 @@ The guest's platform and Node are in the key, and a connect compares its install
 ## 664. `squeal stop` fails while tests run on a remote
 
 Check of beta.79 in a fresh clone, 2026-12-25, once in 43 checks. The stop at the end of the check came while five node:test files ran on the guest. It ended after 8.3 s with 1 and "daemon cleanup failed"; the store holds "host shutdown: timed out waiting on channel" (`assembly/host/worker/retirement.rs`). Usually it takes 2.2 to 3.4 s. No process, lock or guest was left. Beta.79 changes nothing there, so it is no fault of that beta, by reading.
+
+**Built (@6524.35, 2026-12-25, `c475a3e094` on beta.81).** Seen again with a real second machine: 2 of 40 stops at random moments failed, both when the network ended without a word during a run; a paused runner host gives the same. The engine gives its hosts 5 s, but calls to the machine have limits of 30 to 120 s and a lane closes only after them; and the commands that prepare a connection did not hear of the stop at all. Now an open connection watches the exit signal and drops its calls and its ssh after 3.5 s; the preparing commands end at once. Silent network during a run: exit 1 after 28 s before, exit 0 after 3.6 now; while connecting 60 s before, 0.13 now; 40 random stops with the same seed: 2 failed before, 0 now, the longest 3.8 s. 72 lines. A runner host on a silent machine still ends only when that machine notices the loss. Not run: the full suite, Node 22, macOS.
 
 ## 665. A session that starts beside thousands of failures hears nothing
 
