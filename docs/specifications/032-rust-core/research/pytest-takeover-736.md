@@ -1,0 +1,98 @@
+# 032-736, step 1: what a stored key says about the Python environment
+
+2026-12-25. Base `b963ea3522`. Compared: stable (TypeScript 0.1.812), the base, and a copy of the base with only the guard opened (`Host::takes_stored_results` true for pytest and containers). Real release builds on a boat.dev sandbox, two worktrees of one clone at one commit, daemon settings of the benchmark (`lookup-only`).
+
+## Method
+
+One probe for each part. Both worktrees get their own environment. The test asserts what the first worktree has, so it passes there. Only that part differs in the second. The table gives the keys in the store, whether the second worktree has the first one's pass without a run, and what pytest itself says there (local cases only). A "wrong pass" is a pass that was taken over where pytest fails.
+
+The interpreter is a shell wrapper in the case of its bytes. The virtual environments come from `uv venv`, which writes no path into `pyvenv.cfg`. The container cases use real Docker and `python -m venv`, without the `command =` line except in the case that is about it.
+
+## pytest in the worktree
+
+| Part that differs | In stable's key | In Rust's key | Stable takes it over | The open copy takes it over | pytest in the second |
+|---|---|---|---|---|---|
+| nothing | | | yes | yes | pass |
+| interpreter: path, version, implementation, cache tag | yes | yes | no | no | fail |
+| interpreter: bytes, at the same path and version | no | no | **yes, wrong** | **yes, wrong** | fail |
+| a package or module more in site-packages | yes, by name | yes, by name | no | no | fail |
+| version of a distribution | yes, by folder name | yes | no | no | fail |
+| content of an installed package at the same version | no | no | **yes, wrong** | **yes, wrong** | fail |
+| entry points in `.dist-info` | **no** | yes | **yes, wrong** | no | fail |
+| entry points in `.egg-info` | no | no | **yes, wrong** | **yes, wrong** | fail |
+| text of a `.pth` file | yes | yes | no | no | fail |
+| module that a `.pth` file imports (a finder) | no | no | **yes, wrong** | **yes, wrong** | fail |
+| editable mapping, to another folder of the worktree | yes, by the files it reaches | same | no | no | fail |
+| source in an editable target of the worktree | yes, as a file | yes, as a file | no | no | fail |
+| module outside the worktree that a `.pth` path reaches | no | no | **yes, wrong** | **yes, wrong** | fail |
+| `pyvenv.cfg` | yes | yes | no | no | fail |
+| `PYTEST_ADDOPTS` and the six other listed variables | yes | yes | no | no | fail |
+| a variable outside `env.allowlist` | no | no | **yes, wrong** | **yes, wrong** | fail |
+| pytest configuration (`pytest.ini`) | yes | yes | no | no | not telling |
+| only the worktree's path in the `command =` line of `pyvenv.cfg` | yes | yes | no | no | pass |
+
+Rust's hash has every input of stable's and the entry points of `.dist-info` as well (`squeal-hosts/src/pytest/environment/hash.rs`, `src/runners/pytest/environment/hash.ts`). So for pytest in the worktree the open copy takes over no pass that stable refuses, and refuses one wrong pass that stable takes.
+
+## pytest in a container
+
+The containers' digest (`container/probe.py`) replaces the path of the worktree and holds the code that `.pth` files import. The image is in the descriptor.
+
+| Part that differs | In stable's key | In Rust's key | Stable takes it over | The open copy takes it over |
+|---|---|---|---|---|
+| nothing | | | yes | yes |
+| interpreter bytes in a mounted environment | no | no | yes, wrong | yes, wrong |
+| content of a package at the same version | no | no | yes, wrong | yes, wrong |
+| entry points in `.dist-info` | no | yes | yes, wrong | no |
+| entry points in `.egg-info` | no | no | yes, wrong | yes, wrong |
+| module that a `.pth` file imports | no | yes | yes, wrong | no |
+| `.pth` text, a package more | yes | yes | no | no |
+| editable mapping | yes | yes | no | no |
+| image, `keyMode: image-id` | yes | yes | no | no |
+| image variables | yes | yes | no | no |
+| image layers outside the digest, `keyMode: build-content` | no | no | yes, by configuration | yes, by configuration |
+| only the worktree's path in the `command =` line of `pyvenv.cfg` | yes | no | **no** | **yes, and right** |
+| path outside the mount | the first worktree has a failure, which runs again in the second | | | |
+
+The last but one row is the only pass that the open copy takes over and stable refuses. Python 3.11 and later write that line with the full path of the environment, so stable never takes over the result of a `python -m venv` environment in a mounted worktree. The environments are equal, and the pass is right. For pytest in the worktree both keys hold the text of `pyvenv.cfg`, so there such an environment is never equal in two worktrees, on either side. `uv venv` writes no such line.
+
+Mounts are bind mounts of the worktree at its own path and are in the configuration of the target, which is a tracked file.
+
+## The other runners
+
+20 files, from `two.mjs` of the cause study with a JavaScript form of its two changes. "Taken / run" is what `run --all` in the second worktree finds.
+
+| Runner | Second worktree | stable | base | open copy |
+|---|---|---|---|---|
+| node:test in a container | equal | 20 / 0 | 0 / 20 | 20 / 0 |
+| | one source file differs | 19 / 1 | 0 / 20 | 19 / 1 |
+| node:test here | equal | 20 / 0 | 20 / 0 | 20 / 0 |
+| | one source file differs | 19 / 1 | 19 / 1 | 19 / 1 |
+| Jest here | equal | 20 / 0 | 20 / 0 | 20 / 0 |
+| | one source file differs | 19 / 1 | 19 / 1 | 19 / 1 |
+| pytest here | equal | 20 / 0 | 0 / 20 | store 20, engine 0 / 20 |
+| | one source file differs | 19 / 1 | 0 / 20 | store 19, engine 0 / 20 |
+| | one package more | 0 / 20 | 0 / 20 | 0 / 20 |
+| pytest in a container | equal | 20 / 0 | 0 / 20 | 20 / 0 |
+| | one source file differs | 19 / 1 | 0 / 20 | 19 / 1 |
+
+An npm package at another version (with npm's `node_modules/.package-lock.json`) gives another key everywhere: 0 / 20 for node:test and Jest, here and in a container. Without that file the key does not show the version, on either side, and the wrong pass is taken over on stable and on the base alike.
+
+Opening the guard alone is not enough for pytest here: the store then says current, and the engine still runs all of them, because it has no evidence of the install for a stored result. That is the "store says current" of the cause study.
+
+## The two wrong passes of wave 8b
+
+- B2a, an entry point renamed while the daemon runs. In `.dist-info` the key holds it, so another worktree with the other registration has another key. In `.egg-info` it does not, on either side.
+- B2b, a finder module changed at the same key. Between two worktrees it is a wrong pass on stable and on the open copy, for pytest here. In a container Rust's key holds it.
+
+Both stay refused within the life of one engine, where the change was seen.
+
+## Undo, branch switch, restart (one worktree, six pytest files)
+
+| Case | stable | base | open copy |
+|---|---|---|---|
+| undo of an edit | no run | one run | no run |
+| branch switch, there and back | no run | one run each way | no run |
+| daemon restart: `status` | 6 current | 6 current | 6 current |
+| daemon restart: next `run --all` | 6 current, 0 run | 0 current, 6 run | 0 current, 6 run |
+
+The restart is a difference from stable that the guard does not cause: the seed carries no evidence of the install (`seed_without_local_selection_cannot_settle_pytest`).
