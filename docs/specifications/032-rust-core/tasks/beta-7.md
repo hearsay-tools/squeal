@@ -6330,6 +6330,8 @@ Same benchmark, one leg a side on two machines: 212 s against 34 s (beta.46: 157
 
 Done when: a trace names what the time goes into, for the joining and for the edits; then a repair by what it shows.
 
+**Correction (@6524.37, 2026-12-25, checked in the raw files by @6524): the factor is about 1.6, not six.** The stable runs one daemon for each worktree, and 34 s is the largest of them with its store process. All six use 122.6 s and the store process 7.0, together 129.6 s; the Rust daemon, which also writes the store, 212.3 s. The "4 s a minute" for the stable's edits has the same fault. Whole clone: tests 741 s against 487, commands and hooks 158 against 107. The same sum is too low for the stable in every cell with several worktrees. A paired run on one machine is under way.
+
 ## 640. A fix is told only after the new edit is taken in
 
 Same benchmark, 500 test files: the slowest 5% of hooks after a tool take 171 ms against 108. It is one call, twice a session: the first hook after an edit while a fix is not told yet. It waits for the engine to take the edit in (145 to 173 ms), then compares and reads. The stable tells the recorded fix in about 77 ms and names the revision before the edit.
@@ -6438,11 +6440,15 @@ Found by @6524.39 in the review of row 635, 2026-12-25, on a sandbox with 2,000 
 
 **The hunt (@6524.37, 2026-12-25), 60 rounds each in turns on one machine.** Beta.81: 2 stalls, 63.3 and 62.0 s. Beta.82's candidate `c3b47dad16`: none, longest round 5.1 s; without the stalls both are alike (3.5 and 3.3 s in the middle). Both stalls traced: the wait asks once to move its 21 queued files up, in the few ms in which the first run ends; the engine answers "operation would block" and beta.81 never asks again, so 17 files stay queued on an idle machine until the next wait. Rows 635 and 632 ask again. In beta.82's 116 traced questions the engine was never busy, so the case is now forced on both builds.
 
+**Forced (2026-12-25):** both builds refuse the first question of every revision. Beta.81 stalls in 4 of 4 steps (64 s); beta.82's candidate in 0 of 28, longest 7.3 s. What is left of such a refusal is 1 to 2 s.
+
 ## 654. A waiting clone hears of a freed test slot only at its next look
 
 From row 650. A clone that was refused a test slot looks again every 2 s, as in the stable. Idea (@6524.37, not built): every release already rewrites a mark in the shared pool folder. While a clone waits, and only then, it watches that folder and looks at once when the slots given to others went down. The order rule and the 2 s look stay. The trap: a refused look writes a mark too, so waiting clones must not wake each other without end.
 
 Tests to force: a release is taken in under 1 s with the next look far away; two refused clones beside a full pool make no looks between their own; a release between the look and the start of the watch is not lost.
+
+**Built** `46ec23b3c3` (red tests), `e579f8ba33` (@6524.37, 2026-12-25). While a clone is refused, its agent reads the change time of the pool folder every 100 ms, and the marks only when it moved; only a grant of another clone that went down prompts a look. No watcher thread. Three clones, two slots, 20 rounds each in turns, beside beta.81 and the stable: a freed slot stays empty 0.60 s on average (2.00, 1.51), the longest 3.3 s (4.4, 2.7), a whole round takes 4.6 s in the middle case (12.5, 8.9), never more than two at once. The refused clone's agent uses about 0.7 ms more processor time a second. A killed daemon's release is not heard, the 2 s look finds it. The goal of 0.2 s is not reached: the rest is the order rule, a clone that has just had its turn is refused while others wait.
 
 ## 655. An own earlier result is never used again
 
