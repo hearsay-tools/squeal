@@ -6342,6 +6342,8 @@ Done when: a trace names what the time goes into, for the joining and for the ed
 
 Where it goes: in the broad edit Rust starts twice as many test processes (919 against 434 on B), at the same price for each. One waiting `status --wait` uses 14.5 s in 300 s, the stable's 2.3: row 642. In the daemon the coverage pass is the largest item, 13.4 of 37.5 sampled seconds. Open: whether test runs were thrown away; a leg with a limit of 900 s runs. Next 642 in the same cell; nothing is built for this row before.
 
+**Correction and first causes (@6524.37, 2026-12-25).** The totals and process counts above cover unequal times: the bench stops 4 s after the last wait with the stable and 129 s after it with Rust. Up to the same point, stable / Rust: 481 / 550 CPU s and 433 / 761 test processes on B, 269 / 385 and 430 / 659 on Q (control). The daemon's numbers for the edits (31 / 26, 15 / 22) and the broad edit (32 / 59, 17 / 38) stand. Thrown away: at most 5.5% (B) and 2.9% (Q) of the test time, 1.6% without a recent edit; files run twice at one revision: Rust 0, stable 96. The coverage pass: row 670. The same bench fault may be in the 212 against 130 s of beta.77.
+
 ## 640. A fix is told only after the new edit is taken in
 
 Same benchmark, 500 test files: the slowest 5% of hooks after a tool take 171 ms against 108. It is one call, twice a session: the first hook after an edit while a fix is not told yet. It waits for the engine to take the edit in (145 to 173 ms), then compares and reads. The stable tells the recorded fix in about 77 ms and names the revision before the edit.
@@ -6568,3 +6570,7 @@ Found by @6524.34 with row 665's repair, 2026-12-25. Beside 40,006 known failure
 ## 669. Results are told as stale although nothing changed
 
 Found by @6524.25 for row 660, 2026-12-25, by reading. In the used store the told results of beta.78 and 79 that were looked at say "stale" and "workspace not confirmed" though no file changed; the stable's do not. A hook keeps 1.2 of its 1.8 s for the saved results and asks the engine for the rest, 0.25 to 0.55 s. Without an answer it tells what is saved and words every current result as stale (`context/recorded.rs`, `demote`). The daemon's log has ten lines "no engine answer in 238 to 547 ms". Why the engine does not answer is not known; one candidate is row 659's first fault. An agent that reads "stale" may distrust a true failure.
+
+## 670. One worktree's coverage record wakes the pass of all six
+
+Found by @6524.37 for row 639, 2026-12-25. The counter that starts the coverage pass belongs to the clone (`coverage_generation`, `registration/mod.rs:55`), so each saved record starts the pass in every worktree, and it does not say for which keys. In the profile of six worktrees 13.5 of 37.5 daemon seconds; in 80% of the passes at least four other worktrees run theirs within 100 ms. A record that lands during a pass gives another one at once; the stable gathers for 100 ms and rests as long as each step took. The shared wake is on purpose (rows 317 and 318): a worktree that waits for a sibling's record judges it. A repair must keep that. First the stable's own cost for this step.
