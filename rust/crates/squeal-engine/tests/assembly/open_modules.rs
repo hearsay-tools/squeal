@@ -37,6 +37,7 @@ struct Bed {
     e: WorktreeEngine,
     from: Instant,
     said: Vec<String>,
+    edits: usize,
 }
 impl Bed {
     fn step(&mut self) {
@@ -65,6 +66,27 @@ impl Bed {
     }
 }
 
+impl Bed {
+    /// An edit starts a run, and `change` is there before it ends.
+    fn during(&mut self, base: &str, change: &dyn Fn(&Scratch)) -> Vec<String> {
+        let [entered, gate] = ["entered", "gate"].map(|n| self.t.0.join(n));
+        let _ = fs::remove_file(&entered);
+        fs::write(&gate, "").unwrap();
+        self.edits += 1;
+        let text = format!("export default {};", self.edits);
+        put(&self.t, &format!("{base}n.mjs"), &text);
+        self.e.reconcile();
+        until(|| {
+            self.step();
+            entered.exists()
+        });
+        change(&self.t);
+        self.e.reconcile();
+        fs::remove_file(&gate).unwrap();
+        self.rest()
+    }
+}
+
 /// What version `n` of the package leaves, without the installer's own list.
 fn package(t: &Scratch, base: &str, n: u8) {
     let at = format!("{base}node_modules/dep");
@@ -75,6 +97,7 @@ fn package(t: &Scratch, base: &str, n: u8) {
     );
     let json = format!(r#"{{"name":"dep","version":"{n}.0.0","type":"module"}}"#);
     put(t, &format!("{at}/package.json"), &json);
+    put(t, &format!("{at}/lib/data.json"), "1");
 }
 fn install(t: &Scratch, base: &str, n: u8) {
     package(t, base, n);
@@ -94,9 +117,12 @@ fn caches(t: &Scratch, base: &str, n: u8) {
     }
 }
 
-/// Each step with what it made run.
-fn story(state: Git, base: &str) -> Vec<(&'static str, Vec<String>)> {
+/// `config` replaces the usual one.
+fn bed(state: Git, base: &str, config: Option<&str>) -> Bed {
     let t = Scratch::new(&format!("{state:?}"));
+    if let Some(config) = config {
+        t.write("squeal.config.json", config);
+    }
     let test = "import test from 'node:test';import n from 'dep';import m from './n.mjs';
 import {existsSync,writeFileSync} from 'node:fs';
 test('works',async()=>{writeFileSync(process.env.HOME+'/entered','');
@@ -110,49 +136,38 @@ if(n!==1)throw Error('wrong')});";
     install(&t, base, 1);
     commit(&t, state, &format!("{base}node_modules"));
     let e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
-    let mut b = Bed {
+    Bed {
         t,
         e,
         from: Instant::now(),
         said: vec![],
-    };
+        edits: 1,
+    }
+}
+
+/// Each step with what it made run.
+fn story(state: Git, base: &str) -> Vec<(&'static str, Vec<String>)> {
+    let mut b = bed(state, base, None);
     let mut steps = vec![("start", b.rest())];
     caches(&b.t, base, 2);
     b.e.reconcile();
     steps.push(("caches", b.rest()));
 
-    let [entered, gate] = ["entered", "gate"].map(|n| b.t.0.join(n));
-    let mut n = 1;
-    let mut during = |b: &mut Bed, change: &dyn Fn(&Scratch)| {
-        let _ = fs::remove_file(&entered);
-        fs::write(&gate, "").unwrap();
-        n += 1;
-        put(
-            &b.t,
-            &format!("{base}n.mjs"),
-            &format!("export default {n};"),
-        );
-        b.e.reconcile();
-        until(|| {
-            b.step();
-            entered.exists()
-        });
-        change(&b.t);
-        b.e.reconcile();
-        fs::remove_file(&gate).unwrap();
-        b.rest()
-    };
-    let said = during(&mut b, &|t| caches(t, base, 3));
+    let said = b.during(base, &|t| caches(t, base, 3));
     steps.push(("caches during a run", said));
-    let said = during(&mut b, &|t| package(t, base, 1));
+    let said = b.during(base, &|t| package(t, base, 1));
     steps.push(("a package's file during a run", said));
     package(&b.t, base, 2);
     b.e.reconcile();
     steps.push(("a hand edit", b.rest()));
+    // The folder is newer than the installer's list now, which npm then doubts.
+    put(&b.t, &format!("{base}node_modules/dep/new.js"), "1");
+    b.e.reconcile();
+    steps.push(("a new file in a package", b.rest()));
     install(&b.t, base, 3);
     b.e.reconcile();
     steps.push(("an install", b.rest()));
-    let said = during(&mut b, &|t| install(t, base, 1));
+    let said = b.during(base, &|t| install(t, base, 1));
     steps.push(("an install during a run", said));
     b.e.shutdown().unwrap();
     steps
@@ -165,17 +180,18 @@ fn only_an_installation_counts() {
     let pass = vec!["a.test.mjs Accepted Some(Pass)".to_owned()];
     let fail = vec!["a.test.mjs Accepted Some(Fail)".to_owned()];
     assert_eq!(
-        usual[..6],
+        usual[..7],
         [
             ("start", pass.clone()),
             ("caches", vec![]),
             ("caches during a run", pass.clone()),
             ("a package's file during a run", pass.clone()),
             ("a hand edit", vec![]),
+            ("a new file in a package", fail.clone()),
             ("an install", fail),
         ]
     );
-    assert_eq!(usual[6].1.last(), pass.last(), "{usual:?}");
+    assert_eq!(usual[7].1.last(), pass.last(), "{usual:?}");
     assert_eq!(story(Git::Shows, ""), usual);
     assert_eq!(story(Git::Holds, ""), usual);
 }
@@ -211,6 +227,7 @@ fn vitest_has_a_result_from_its_first_run_on() {
             e,
             from: Instant::now(),
             said: vec![],
+            edits: 1,
         };
         let pass = ["a.test.js Accepted Some(Pass)"];
         assert_eq!(b.rest(), pass, "{state:?}");
@@ -220,6 +237,41 @@ fn vitest_has_a_result_from_its_first_run_on() {
             b.t.write("n.mjs", &format!("export default {n};"));
             b.e.reconcile();
             assert_eq!(b.rest(), pass, "{state:?}");
+        }
+        b.e.shutdown().unwrap();
+    }
+}
+
+/// A declared input below it is in no key, as in the stable (`closure.ts`), so
+/// it needs no look either. The same rule holds beside it.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_declared_input_below_it_is_none() {
+    let config = r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"inputs":["node_modules/dep/**","**/*.json"]}"#;
+    let pass = ["a.test.mjs Accepted Some(Pass)"];
+    for state in [Git::Ignores, Git::Shows, Git::Holds] {
+        let mut b = bed(state, "", Some(config));
+        assert_eq!(b.rest(), pass);
+        let key = |b: &Bed| b.e.status().files[0].key.clone();
+        let remove = |t: &Scratch, path: &str| fs::remove_file(t.0.join("repo").join(path));
+        for path in ["node_modules/dep/lib/new.json", "data/new.json"] {
+            let counts = path.starts_with("data");
+            let before = key(&b);
+            put(&b.t, path, "1");
+            b.e.reconcile();
+            let said = b.rest();
+            assert_eq!(!said.is_empty(), counts, "{state:?} {path}: {said:?}");
+            assert_eq!(key(&b) != before, counts, "{state:?} {path}");
+            remove(&b.t, path).unwrap();
+            b.e.reconcile();
+            b.rest();
+            assert_eq!(key(&b), before, "{state:?} {path}");
+            let added = b.during("", &|t| put(t, path, "1"));
+            let gone = b.during("", &|t| remove(t, path).unwrap());
+            for said in [added, gone] {
+                assert_eq!(said.len() > 1, counts, "{state:?} {path}: {said:?}");
+                assert_eq!(said.last().unwrap(), pass[0]);
+            }
         }
         b.e.shutdown().unwrap();
     }
