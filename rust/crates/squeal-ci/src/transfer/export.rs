@@ -1,5 +1,7 @@
 //! D2: export whole passing files only, in the order of the stored keys.
 use super::*;
+use rusqlite::Statement;
+use std::collections::BTreeSet;
 
 pub struct ExportedResults {
     pub bundle: Value,
@@ -53,6 +55,67 @@ fn rows(db: &Connection, worktree: &str) -> Result<HashMap<TestFileRef, Vec<Valu
     Ok(by_file)
 }
 
+/// Whether the stored sets are as their runs recorded them. A clean-up can take
+/// one row of a set, such as its failure (032-719). Nothing is known of a run
+/// without a record, such as a stable daemon's.
+struct Recorded<'a> {
+    rows: Statement<'a>,
+    files: Statement<'a>,
+    runs: HashMap<String, HashMap<TestFileRef, Vec<String>>>,
+}
+
+impl<'a> Recorded<'a> {
+    fn new(db: &'a Connection) -> Result<Self> {
+        Ok(Self {
+            rows: db.prepare(
+                "SELECT c.kind,c.full_name,r.outcome,r.run_id FROM checks c
+                JOIN results r ON r.check_id=c.id AND r.key=?
+                WHERE c.project=? AND c.test_path=? AND c.kind IN ('test','file')
+                ORDER BY r.rowid",
+            )?,
+            files: db.prepare("SELECT test_files FROM runs WHERE id=?")?,
+            runs: HashMap::new(),
+        })
+    }
+
+    fn sets(&mut self, run: &str) -> Result<&HashMap<TestFileRef, Vec<String>>> {
+        if !self.runs.contains_key(run) {
+            let text: Option<String> = self.files.query_row([run], |r| r.get(0)).optional()?;
+            let files = text.and_then(|text| squeal_json::parse(&text).ok());
+            let sets = |v: &Value| {
+                let sets = v.get("sets")?.as_array()?.iter();
+                let sets = sets.filter_map(|s| s.as_str().map(str::to_owned));
+                Some((TestFileRef::from_json(v)?, sets.collect()))
+            };
+            let files = files.as_ref().map_or(&[][..], items);
+            let files = files.iter().filter_map(sets).collect();
+            self.runs.insert(run.into(), files);
+        }
+        Ok(&self.runs[run])
+    }
+
+    fn holds(&mut self, file: &TestFileRef, key: &str) -> Result<bool> {
+        let rows = self.rows.query_map([key, &file.project, &file.path], |r| {
+            let kind: String = r.get(0)?;
+            let name = (kind == "test").then(|| r.get::<_, String>(1));
+            Ok(((kind, name.transpose()?, r.get::<_, String>(2)?), r.get(3)?))
+        })?;
+        let (rows, runs): (Vec<_>, BTreeSet<String>) = rows
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .into_iter()
+            .unzip();
+        let digest = squeal_store::result_set::digest(key, rows);
+        for run in &runs {
+            if let Some(sets) = self.sets(run)?.get(file)
+                && !sets.contains(&digest)
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
 /// One snapshot. Absolute paths in a file omit it; project-wide ones refuse
 /// the entire export rather than leaking machine-local names into the bundle.
 pub fn export_results(
@@ -75,6 +138,7 @@ pub(super) fn from_connection(
         WHERE worktree_id=? ORDER BY project,path",
     )?;
     let mut keys = q.query([worktree])?;
+    let mut recorded = Recorded::new(&db)?;
     let mut shared = lists::Shared::default();
     let mut projects = HashSet::new();
     let (mut files, mut results, mut omitted) = (vec![], vec![], vec![]);
@@ -91,6 +155,10 @@ pub(super) fn from_connection(
             no_result += 1;
             continue;
         };
+        if !recorded.holds(&id, key.as_deref().unwrap_or_default())? {
+            no_result += 1;
+            continue;
+        }
         if rows.iter().any(|r| r["outcome"] == "fail") {
             failed += 1;
             continue;
