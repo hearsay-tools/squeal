@@ -194,6 +194,7 @@ pub struct WorktreeEngine {
     invalidations: Vec<InvalidatedPath>,
     changed: HashSet<PathId>,
     earlier: earlier::Earlier,
+    moves: earlier::Moves,
     first: first::First,
     affected: HashSet<FileId>,
     // The front flight owns any pending result write. Another may finish
@@ -322,6 +323,7 @@ impl WorktreeEngine {
             invalidations: vec![],
             changed: HashSet::new(),
             earlier: Default::default(),
+            moves: Default::default(),
             first: Default::default(),
             affected: HashSet::new(),
             flights: vec![],

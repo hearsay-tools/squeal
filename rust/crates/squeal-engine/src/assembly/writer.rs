@@ -442,7 +442,11 @@ impl WorktreeEngine {
             let changes = || rev.changes().iter().map(|c| c.path);
             self.changed.extend(changes());
             self.first.note_edit(changes());
-            self.earlier.note(self.ledger.head().is_none(), changes());
+            let first = self.ledger.head().is_none();
+            self.earlier.note(first, changes());
+            if !first {
+                self.moves.note(changes());
+            }
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;
         if numbered {
