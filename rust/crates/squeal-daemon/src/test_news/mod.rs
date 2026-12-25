@@ -62,6 +62,8 @@ pub struct Read {
     guard: Guard,
     /// News that this read counts and does not read, for its cost (032-662).
     rest: Rest,
+    /// It left out first passes, which the mark tells (032-685).
+    passes: bool,
     at: i64,
     pub installed: Option<bool>,
 }
@@ -107,6 +109,8 @@ pub struct Guard {
     files: Option<Arc<HashSet<TestFileRef>>>,
     /// Beside `files`, what a message counts of all others.
     others: bool,
+    /// Only that these are told by the mark, and nothing of the read.
+    births: Option<concerned::Births>,
     /// Where it was read. There every fact of the read still holds.
     epoch: Weak<cache::Epoch>,
     /// Where the digest was found equal last. That says nothing of the facts
@@ -115,6 +119,19 @@ pub struct Guard {
 }
 
 impl Guard {
+    fn new(pin: &Pin, marked: bool) -> Self {
+        Self {
+            pin: pin.clone(),
+            digest: [0; 32],
+            marked,
+            files: None,
+            others: false,
+            births: None,
+            epoch: Default::default(),
+            equal: Default::default(),
+        }
+    }
+
     /// As `revalidate`. Results that no reader could take are other results.
     pub(crate) fn holds(&self, tx: &Transaction<'_>) -> Result<bool> {
         match self.revalidate(tx) {
@@ -141,6 +158,9 @@ impl Guard {
             && (Weak::ptr_eq(&self.epoch, e) || Weak::ptr_eq(&equal, e))
         {
             return Ok(true);
+        }
+        if let Some(births) = self.births {
+            return births.plain(tx, &self.pin);
         }
         match cache::digest(tx, self) {
             Ok(now) if now == self.digest => {
@@ -253,6 +273,7 @@ impl Read {
             states: &self.rows.states,
             mark: self.rows.mark,
             high_mark: self.prior.high(),
+            passes: self.passes,
         }
     }
 
@@ -332,31 +353,15 @@ impl Read {
             if Some(mark.mark) != self.prior.high() || mark.at != self.at {
                 return Err(Error::InvalidQuery);
             }
-            // H elides new passes under the mark. View::commit_complete needs
-            // one as input and compresses against the captured high mark. The
-            // rest would only be held with the answer: 46,000 on a first read.
-            let before = updates.len();
+            // The mark tells every new pass, so none is held with the answer.
             for s in &self.rows.states {
                 let id = self.rows.ids[&identity(&s.check)].id;
-                if self.prior.told(id).is_none() && !used.contains(&id) {
-                    if s.seen.outcome != news::Outcome::Pass {
-                        return Err(Error::InvalidQuery);
-                    }
-                    if updates.len() == before {
-                        let told_at = self.at;
-                        updates.push((
-                            id,
-                            Some(Entry {
-                                outcome: Outcome::Pass,
-                                fingerprint: None,
-                                told_at,
-                            }),
-                        ));
-                    }
+                if s.seen.outcome != news::Outcome::Pass
+                    && self.prior.told(id).is_none()
+                    && !used.contains(&id)
+                {
+                    return Err(Error::InvalidQuery);
                 }
-            }
-            if updates.len() == before {
-                return Err(Error::InvalidQuery);
             }
         }
         Ok(Prepared {

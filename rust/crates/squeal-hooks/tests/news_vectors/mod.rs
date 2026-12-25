@@ -194,6 +194,7 @@ fn ordered_news_effects_and_utf16_match_typescript() {
             states: &states,
             mark,
             high_mark: mark.map(|_| 4),
+            passes: false,
         };
         let p = if input["peek"].as_bool() == Some(true) {
             plan(&snapshot, Some(&|e| e.kind == Kind::PassToFail))

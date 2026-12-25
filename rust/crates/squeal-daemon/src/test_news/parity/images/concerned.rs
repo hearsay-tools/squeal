@@ -99,6 +99,7 @@ impl Bed {
             let (prior, rows) = cache::scan(tx, &pin, None)?;
             let read = Read {
                 rest: Default::default(),
+                passes: false,
                 prior,
                 installed: rows.installed,
                 guard: rows.guard.clone(),
@@ -208,6 +209,7 @@ impl Bed {
         let (prior, rows) = cache::scan(tx, pin, None)?;
         let whole = Read {
             rest: Default::default(),
+            passes: false,
             prior,
             installed: rows.installed,
             guard: rows.guard.clone(),
@@ -215,6 +217,7 @@ impl Bed {
             at: 2000,
         };
         let mut plan = news::plan(&whole.snapshot(&roots), None);
+        plan.patch = by_the_mark(plan.patch, &whole.snapshot(&roots));
         // Births of all worktrees count up the one mark.
         if let Some(advance) = &mut plan.patch.advance {
             advance.mark = 0;
@@ -243,6 +246,7 @@ impl Bed {
         let (prior, rows) = cache::scan(tx, pin, None)?;
         let whole = Read {
             rest: Default::default(),
+            passes: false,
             prior,
             installed: rows.installed,
             guard: rows.guard.clone(),
@@ -250,7 +254,8 @@ impl Bed {
             at,
         };
         let snapshot = whole.snapshot(&roots);
-        let full = news::plan(&snapshot, None);
+        let mut full = news::plan(&snapshot, None);
+        full.patch = by_the_mark(full.patch, &snapshot);
         let silent = full.entries.is_empty() && full.patch == news::Patch::default();
         let silence = concerned::silence(tx, pin, at, &roots)?;
         let nothing = matches!(silence, Some(concerned::Silence::Nothing));
@@ -278,7 +283,8 @@ impl Bed {
             count.whole += whole.history_keys().len();
             let limited = cache::limited(tx, pin, at, files, None, false)?;
             let limited = limited.snapshot(&roots);
-            let part = news::plan(&limited, None);
+            let mut part = news::plan(&limited, None);
+            part.patch = by_the_mark(part.patch, &limited);
             assert_eq!(part.patch, full.patch);
             assert_eq!(shown(&part), shown(&full));
             if !changed_only {
@@ -290,6 +296,23 @@ impl Bed {
         count.doubts += usize::from(silent && !nothing);
         Ok(())
     }
+}
+
+/// A first pass without its run is told by the mark as any other, where the read
+/// leaves it out (032-685). The whole read keeps it as UNKNOWN. A failure after
+/// either is news.
+fn by_the_mark(mut patch: news::Patch, read: &news::Snapshot<'_>) -> news::Patch {
+    let pass = |c: &CheckId| {
+        let state = read.states.iter().find(|s| s.check == *c);
+        state.is_some_and(|s| s.seen.outcome == news::Outcome::Pass)
+    };
+    let before = patch.writes.len();
+    let unknown = |v: &news::View| v.seen.outcome == news::Outcome::Unknown;
+    patch.writes.retain(|v| !(unknown(v) && pass(&v.check)));
+    if patch.writes.len() < before {
+        patch.advance = read.high_mark.map(|mark| Mark { mark, at: read.at });
+    }
+    patch
 }
 
 fn shown(plan: &news::Plan<'_>) -> Vec<String> {
@@ -360,17 +383,23 @@ fn a_pass_is_news_only_after_the_mark_that_told_it() {
         writer::snapshot(&bed.s, Main, |tx| {
             let newest = "SELECT max(id) FROM state_born WHERE worktree_id='w'";
             let newest: i64 = tx.query_row(newest, [], |r| r.get(0))?;
-            let files = concerned::files(tx, pin, true)?.unwrap();
-            Ok((newest - pin.told_up_to(tx)?.unwrap(), files.len()))
+            let roots = news::TempRoots::new(&["/tmp"]);
+            let silence = concerned::silence(tx, pin, 5, &roots)?.unwrap();
+            let news = matches!(silence, concerned::Silence::Passes(_));
+            assert!(concerned::files(tx, pin, false)?.unwrap().is_empty());
+            Ok((newest - pin.told_up_to(tx)?.unwrap(), news))
         })
         .unwrap()
     };
-    assert_eq!(ask(), (0, 0));
+    assert_eq!(ask(), (0, false));
     bed.submit("w", |tx| {
-        tx.execute("UPDATE state_born SET id=id+1 WHERE worktree_id='w'", [])?;
+        tx.execute_batch(
+            "UPDATE state_born SET id=id+1 WHERE worktree_id='w';
+             UPDATE sqlite_sequence SET seq=seq+1 WHERE name='state_born'",
+        )?;
         Ok(Effect::Unknown)
     });
-    assert_eq!(ask(), (1, 1));
+    assert_eq!(ask(), (1, true));
 }
 
 /// Such a mark, as a replaced store leaves it, would call the next results told

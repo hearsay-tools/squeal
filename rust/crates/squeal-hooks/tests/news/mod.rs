@@ -54,6 +54,7 @@ fn prepare(view: &[View], states: &[State], peek: bool) -> (Vec<Kind>, Patch) {
         states,
         mark: None,
         high_mark: None,
+        passes: false,
     };
     let p = if peek {
         plan(&snapshot, Some(&|e| e.kind == PassToFail))
@@ -102,6 +103,7 @@ fn failures_of_unread_files_are_counted_beside_recovered_tests() {
         states: &states,
         mark: None,
         high_mark: None,
+        passes: false,
     };
     let text = |files, checks| {
         let context = Context {
@@ -248,6 +250,7 @@ fn only_an_unrestricted_silent_first_pass_can_advance_the_mark() {
         states: &states,
         mark: None,
         high_mark: Some(3),
+        passes: false,
     };
     assert_eq!(plan(&snapshot, Some(&|_| true)).patch, Patch::default());
     let patch = plan(&snapshot, None).patch;
@@ -262,6 +265,7 @@ fn only_an_unrestricted_silent_first_pass_can_advance_the_mark() {
     assert_eq!(plan(&snapshot, None).entries[0].kind, PassToFail);
     let snapshot = Snapshot {
         high_mark: None,
+        passes: false,
         ..snapshot
     };
     assert_eq!(plan(&snapshot, None).entries[0].kind, FirstSeenFail);
@@ -294,6 +298,7 @@ fn dependency_warning_needs_hashes_and_a_local_node_runner_failure() {
             states: std::slice::from_ref(s),
             mark: None,
             high_mark: None,
+            passes: false,
         };
         plan(&snapshot, None).dependencies_installed(installed)
     };
@@ -327,6 +332,7 @@ fn a_foreign_key_start_change_or_missing_scan_proves_nothing_about_imports() {
             states: std::slice::from_ref(s),
             mark: None,
             high_mark: None,
+            passes: false,
         };
         plan(&snapshot, None).entries.remove(0).facts.touched
     };
@@ -376,6 +382,7 @@ fn a_newer_run_and_a_different_key_cannot_supply_retry_evidence() {
             states: std::slice::from_ref(s),
             mark: None,
             high_mark: None,
+            passes: false,
         };
         let p = plan(&snapshot, None);
         let f = &p.entries[0].facts;

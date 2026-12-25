@@ -259,7 +259,7 @@ It runs before the ordinary read, and any doubt or error goes on to that read.
 
 - *Tests.* `test_news/concerned.rs` lists the files that can have news: a
   result that is not a pass and is not told as it is, a told result that
-  changed or is gone, a birth after the consumer's mark. The planner then
+  changed or is gone. The planner then
   decides over these files only. Every check elsewhere is told as recorded, and
   the planner says and marks nothing of such a check. Without a mark there is
   no such list, so the ordinary read decides.
@@ -272,10 +272,14 @@ It runs before the ordinary read, and any doubt or error goes on to that read.
   each next hook lost the same time again. The mark needs no such comparison: it
   says that this consumer was told of a recorded pass, not that the pass is of
   today's files. A failure of newer content is news after it, as after any told
-  pass. `Bundle::passes` holds it with the guard of the files that the hook
-  read. The writer compares their rows and sets the mark only where they are the
-  same. Else it stores the rest, and the next hook looks again. So a result
-  that lands meanwhile is news for the next hook.
+  pass. No hook reads these passes: a worktree that takes over 47,000 results
+  makes as many, and a hook that read them was cut before it could mark them
+  (032-685). The store says whether there are some, and `Bundle::passes` holds
+  their births, up to the newest that the hook saw. The writer sets the mark
+  where each of them is still a pass or has its own row. Else it stores the
+  rest, and the next hook looks again. A result that is born meanwhile is above
+  the mark. A pass whose witness does not match is told in the same way. Only a
+  read of its file can see that, and a failure after it is news in any case.
 - *What stays a doubt.* Every entry of the plan (also a pass after a told failure
   and an UNKNOWN after a told pass) and every other silent mark: a first skip or
   UNKNOWN, a check that is gone.

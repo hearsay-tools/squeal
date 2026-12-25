@@ -37,8 +37,9 @@ receipt, side-store read or writes here. No consumer means no plan.
 5. For 103 set `bundle.tests = Some(Tests { view, updates, advance })`.
    `advance` is the prepared epoch ms, **not** the mark. On `Some(at)` call
    `view.commit_complete(tx, &updates, &patches, at)?`, otherwise
-   `view.commit(tx, &updates, &patches)?`. H omits first passes under a mark.
-   The adapter restores them for 87 to compress using the captured high mark.
+   `view.commit(tx, &updates, &patches)?`. The mark tells first
+   passes, so `updates` names none, and the read may have left them out
+   (`Snapshot::passes`, 032-685). It goes up to the captured high mark.
    **Never** rerun the state guard or replan at a held vote. Compare only the
    prior consumer evidence and required outer fences. A newer result must
    remain owed. Drop rejected, expired or unvoted patches.

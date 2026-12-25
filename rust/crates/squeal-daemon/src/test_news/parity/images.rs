@@ -375,13 +375,5 @@ fn an_image_reads_as_the_store_after_any_commits() {
 
 /// Of a whole read. Its digest is not known yet.
 fn guard(pin: &Pin) -> Guard {
-    Guard {
-        pin: pin.clone(),
-        digest: [0; 32],
-        marked: false,
-        files: None,
-        others: false,
-        epoch: Default::default(),
-        equal: Default::default(),
-    }
+    Guard::new(pin, false)
 }

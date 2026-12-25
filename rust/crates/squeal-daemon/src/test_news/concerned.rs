@@ -1,23 +1,23 @@
 //! The files that can have news for one consumer (032-577). Every check of any
 //! other file is told as it is recorded: a passing one by the mark, a skipped
 //! or unknown one by its row. The planner says and writes nothing about those,
-//! so a read without them decides the same.
+//! so a read without them decides the same. First passes are not read either:
+//! the store can say that there are some, and the mark tells them all (032-685).
 use super::*;
 use rusqlite::params;
 
-/// `?5`: a told failure that has not changed is no news either. A message
+/// `?4`: a told failure that has not changed is no news either. A message
 /// needs its file all the same, to say what still fails there. The planner
 /// sees only the steps after `told_at`, from the newest back.
 const FILES_SQL: &str = "WITH news(id) AS (
     SELECT s.check_id FROM known_states s INDEXED BY known_states_non_pass
     LEFT JOIN consumer_views v ON v.worktree_id=?1 AND v.session_id=?2 AND v.agent_id=?3 AND v.check_id=s.check_id
     WHERE s.worktree_id=?1 AND s.outcome!='pass' AND NOT (v.outcome IS s.outcome AND (s.outcome!='fail'
-        OR ?5 AND v.fingerprint IS s.fingerprint AND coalesce((SELECT t.at FROM transitions t
+        OR ?4 AND v.fingerprint IS s.fingerprint AND coalesce((SELECT t.at FROM transitions t
             WHERE t.worktree_id=?1 AND t.check_id=s.check_id ORDER BY t.id DESC LIMIT 1),0)<=v.told_at))
     UNION SELECT v.check_id FROM consumer_views v
     LEFT JOIN known_states s ON s.worktree_id=?1 AND s.check_id=v.check_id
-    WHERE v.worktree_id=?1 AND v.session_id=?2 AND v.agent_id=?3 AND s.outcome IS NOT v.outcome
-    UNION SELECT check_id FROM state_born WHERE worktree_id=?1 AND id>?4)
+    WHERE v.worktree_id=?1 AND v.session_id=?2 AND v.agent_id=?3 AND s.outcome IS NOT v.outcome)
 SELECT DISTINCT c.project,c.test_path FROM news LEFT JOIN checks c USING(id)";
 
 /// Each failure that is not told yet, then each told one that passes now. A
@@ -126,13 +126,13 @@ pub(super) fn files(
     pin: &Pin,
     changed_only: bool,
 ) -> Result<Option<HashSet<TestFileRef>>> {
-    let Some(mark) = pin.told_up_to(tx)? else {
+    if pin.told_up_to(tx)?.is_none() {
         return Ok(None);
-    };
+    }
     let c = pin.key().identity();
     let mut q = tx.prepare(FILES_SQL)?;
     let rows = q.query_map(
-        params![c.worktree_id, c.session_id, c.agent_id, mark, changed_only],
+        params![c.worktree_id, c.session_id, c.agent_id, changed_only],
         |r| {
             Ok(TestFileRef::new(
                 r.get_ref(0)?.as_str()?,
@@ -143,11 +143,52 @@ pub(super) fn files(
     rows.collect::<Result<_>>().map(Some)
 }
 
+/// Results that are new since the mark `(from, up to]`, by the order of their
+/// births. `+` keeps SQLite from a walk over all births of the worktree.
+const FIRST_SQL: &str = "SELECT EXISTS(SELECT 1 FROM state_born b
+    JOIN known_states s ON s.worktree_id=?1 AND s.check_id=b.check_id AND s.outcome='pass'
+    WHERE b.id>?4 AND b.id<=?5 AND +b.worktree_id=?1 AND NOT EXISTS (SELECT 1 FROM consumer_views v
+        WHERE v.worktree_id=?1 AND v.session_id=?2 AND v.agent_id=?3 AND v.check_id=b.check_id))";
+
+/// A mark up to `?5` would tell such a one as passed.
+const OTHER_SQL: &str =
+    "SELECT EXISTS(SELECT 1 FROM known_states s INDEXED BY known_states_non_pass
+    JOIN state_born b ON b.worktree_id=?1 AND b.check_id=s.check_id AND b.id>?4 AND b.id<=?5
+    WHERE s.worktree_id=?1 AND s.outcome!='pass' AND NOT EXISTS (SELECT 1 FROM consumer_views v
+        WHERE v.worktree_id=?1 AND v.session_id=?2 AND v.agent_id=?3 AND v.check_id=s.check_id))";
+
+/// Births after the mark of a consumer, up to the newest that its read saw.
+#[derive(Clone, Copy)]
+pub(super) struct Births(i64, i64);
+
+impl Births {
+    fn ask(self, tx: &Transaction<'_>, pin: &Pin, sql: &str) -> Result<bool> {
+        let c = pin.key().identity();
+        let born = params![c.worktree_id, c.session_id, c.agent_id, self.0, self.1];
+        tx.query_row(sql, born, |r| r.get(0))
+    }
+
+    /// Those that hold a first pass which this consumer has no row of.
+    pub fn of(tx: &Transaction<'_>, view: &View) -> Result<Option<Self>> {
+        let (pin, mark, _) = view.retained();
+        let mark = mark.and_then(|m| m["mark"].as_i64());
+        let Some(births) = mark.zip(view.high()).map(|(m, high)| Self(m, high)) else {
+            return Ok(None);
+        };
+        Ok(births.ask(tx, pin, FIRST_SQL)?.then_some(births))
+    }
+
+    /// Whether the mark may pass them all: each that is no pass has its row.
+    pub fn plain(self, tx: &Transaction<'_>, pin: &Pin) -> Result<bool> {
+        Ok(!self.ask(tx, pin, OTHER_SQL)?)
+    }
+}
+
 /// What a hook that tells nothing leaves of the tests.
 pub(crate) enum Silence {
     Nothing,
     /// First passes, which are told by the mark alone (032-623). Only the
-    /// writer that finds the same rows may set it.
+    /// writer that finds nothing else among them may set it.
     Passes(Box<Prepared>),
 }
 
@@ -163,7 +204,7 @@ pub(crate) fn silence(
         return Ok(None);
     };
     if files.is_empty() {
-        return Ok(Some(Silence::Nothing));
+        return passes(tx, pin.view(tx)?, at).map(Some);
     }
     if part(tx, pin, at, true)?.is_some() {
         return Ok(None);
@@ -172,17 +213,26 @@ pub(crate) fn silence(
     // planner decides.
     let read = cache::limited(tx, pin, at, files, None, false)?;
     let plan = news::plan(&read.snapshot(roots), None);
-    let news::Patch {
-        writes,
-        removals,
-        advance,
-    } = &plan.patch;
-    if !plan.entries.is_empty() || !writes.is_empty() || !removals.is_empty() {
+    let patch = &plan.patch;
+    if !plan.entries.is_empty() || !patch.writes.is_empty() || !patch.removals.is_empty() {
         return Ok(None);
     }
-    if advance.is_none() {
-        return Ok(Some(Silence::Nothing));
-    }
-    let patch = plan.patch;
-    Ok(Some(Silence::Passes(Box::new(read.prepare(patch)?))))
+    passes(tx, read.prior, at).map(Some)
+}
+
+/// No result is read for it, here or in the writer. With 47,000 of them a hook
+/// had no time for that, and each next hook began anew (032-685).
+fn passes(tx: &Transaction<'_>, view: View, at: i64) -> Result<Silence> {
+    let Some(births) = Births::of(tx, &view)? else {
+        return Ok(Silence::Nothing);
+    };
+    let mut guard = Guard::new(view.retained().0, false);
+    guard.births = Some(births);
+    guard.epoch = crate::writer::epoch(tx).map_or_else(Weak::new, |e| Arc::downgrade(&e));
+    Ok(Silence::Passes(Box::new(Prepared {
+        view,
+        updates: vec![],
+        advance: Some(at),
+        guard,
+    })))
 }

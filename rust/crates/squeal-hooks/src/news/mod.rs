@@ -96,6 +96,9 @@ pub struct Snapshot<'a> {
     pub mark: Option<Mark>,
     /// None without trusted triggers. Must cover the complete snapshot.
     pub high_mark: Option<i64>,
+    /// `states` leaves out first passes. They are no entry, and the mark that a
+    /// complete plan sets tells them.
+    pub passes: bool,
 }
 
 pub struct Entry<'a> {

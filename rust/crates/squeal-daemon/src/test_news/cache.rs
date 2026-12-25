@@ -37,6 +37,7 @@ impl Cached {
         Read {
             prior,
             rest: Default::default(),
+            passes: false,
             installed: self.rows.installed,
             rows: self.rows.clone(),
             guard: self.guard.clone(),
@@ -139,6 +140,8 @@ pub(crate) fn told(
     if !whole {
         rest.failing = concerned::unread(tx, pin, &read)?;
     }
+    // Of what it only counts there can be a first result that is no pass.
+    read.passes &= rest.files.is_empty();
     read.rest = rest;
     read.guard.digest = with_others(tx, pin, read.guard.digest)?;
     read.guard.others = true;
@@ -220,6 +223,7 @@ pub(super) fn limited(
         read.guard.epoch = Arc::downgrade(&epoch);
     }
     Ok(Read {
+        passes: concerned::Births::of(tx, &prior)?.is_some(),
         prior,
         rest: Default::default(),
         installed: read.installed,
@@ -301,15 +305,7 @@ fn project_rows(
         fresh: proof.is_some(),
         installed: None,
         withheld: HashSet::new(),
-        guard: Guard {
-            pin: pin.clone(),
-            digest: [0; 32],
-            marked,
-            files: None,
-            others: false,
-            epoch: Default::default(),
-            equal: Default::default(),
-        },
+        guard: Guard::new(pin, marked),
     };
     rows::collect(
         tx,
