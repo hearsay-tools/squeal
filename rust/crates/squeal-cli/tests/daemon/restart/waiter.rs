@@ -1,5 +1,6 @@
 //! 032-466: an attended Stop overtakes the SessionStart waiter between polls.
 use super::*;
+mod asleep;
 mod late_end;
 mod resumed;
 use squeal_daemon::{
