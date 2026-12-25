@@ -208,7 +208,7 @@ fn ambiguous_write_can_only_recover_through_new_seed_and_incarnation() {
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn old_report_polled_behind_delayed_revision_stays_charged_but_not_current() {
+fn old_report_polled_behind_delayed_revision_holds_no_place_and_is_not_current() {
     let repo = Repo::live(BLOCK, true);
     let (pool, capacity) = single_slot(&repo);
     let h = pool.start(settings(&repo.root)).unwrap();
@@ -233,7 +233,8 @@ fn old_report_polled_behind_delayed_revision_stays_charged_but_not_current() {
     let held = h.last().unwrap();
     assert!(held.running && held.pending && !held.ready);
     assert_eq!(held.revision, 0);
-    assert_eq!(capacity.usage().local, 1);
+    // Its run has ended, so the unsaved result holds no place (032-602).
+    wait(|| capacity.usage().local == 0);
     assert!(!file(&h).current);
     send.send(()).unwrap();
     wait(|| file(&h).current);
