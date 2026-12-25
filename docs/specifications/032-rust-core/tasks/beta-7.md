@@ -6457,6 +6457,8 @@ Found by @6524.37 in row 653, 2026-12-25, in the stores of real rounds. A source
 
 A trap: `trusted` also wants the runner selection that made a result, and a stored row does not have it.
 
+Built 2026-12-25 (@6524.35), `1b0a7a2fe5` (red tests) and `0ae507e2f1` on 649. The look-up also reads this worktree's own rows at the present key: only a whole set of one accepted run, with its original run, revision and time; a failure stands again too, as in the stable. Branch switch where 200 of 300 test files differ, runs and time until all is current, switched back: before 200 and 14.8 s, now 0 and 0.44 s, stable 0 and 0.87 to 1.10 s. Undo, stash, pop and switch with six affected files: before 6 runs and 1.1 s, now 0 and 0.05 to 0.09 s, stable 0 and 0.6 to 0.9 s. `run --all --force` and `retry` always run. Local pytest and remote tests run again.
+
 ## 656. A second `squeal daemon` ends without a useful word
 
 Seen by @6524.37, 2026-12-25. When two start at the same moment only one serves, as it must, but the other prints "operation would block" or "No such file or directory (os error 2)", or ends with 0 and no text. Beside a running stable daemon `squeal daemon .` hung for 45 s without a word. Nobody needs that command by hand, so later.
@@ -6489,6 +6491,8 @@ Found by @6524.34 while measuring row 640, 2026-12-25. Beta.77's code, 2,000 tes
 
 **Extent (@6524.34, 2026-12-25),** three tool hooks in a row on the unchanged state, 14,000 results, four processors: 3,000 fresh failures told by the first hook in 0.88 s, 6,000 in 1.59 s, 12,000 never (8 of 8 silent). About 0.24 s for each further 1,000, so the limit is near 6,900 there, by calculation. A Stop tells 6,000 in 1.22 s, a hook before an edit in 0.91; `squeal status` names all. **Decision (@6524):** not normal use, so no beta is withdrawn; it stands first in the notes from beta.78 on, and its repair is the next beta after those in the queue.
 
+The other ways with 12,000 fresh failures: a Stop tells them (1.6 s), the hook before an edit tells them and stops the edit (1.1 s), `squeal status` names all (1.0 s); a prompt is cut and silent.
+
 ## 663. Results of a remote run are never taken over
 
 Found by @6524.35, 2026-12-25, after a question of @6524. Row 649 (and 655) work only for local JavaScript runners. Two worktrees, four node:test files, a fake ssh; test files run in the worktree, stable beside Rust (beta.81 with 649):
@@ -6506,3 +6510,7 @@ The guest's platform and Node are in the key, and a connect compares its install
 ## 664. `squeal stop` fails while tests run on a remote
 
 Check of beta.79 in a fresh clone, 2026-12-25, once in 43 checks. The stop at the end of the check came while five node:test files ran on the guest. It ended after 8.3 s with 1 and "daemon cleanup failed"; the store holds "host shutdown: timed out waiting on channel" (`assembly/host/worker/retirement.rs`). Usually it takes 2.2 to 3.4 s. No process, lock or guest was left. Beta.79 changes nothing there, so it is no fault of that beta, by reading.
+
+## 665. A session that starts beside thousands of failures hears nothing
+
+Found by @6524.34 beside row 662, 2026-12-25, with the published beta.79, 2,000 test files, 14,000 current results, two new sessions for each count. With 6, 102 and 1,002 known failures the start names them (0.7 to 1.0 s). With 3,000 the start gives nothing (exit 0, 0 bytes, 0.8 s), and so do the first tool hook and the prompt. So it is no lack of time. Smallest count, reason and first beta are being looked for.
