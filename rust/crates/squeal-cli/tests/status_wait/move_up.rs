@@ -11,7 +11,10 @@ use super::{
 };
 use squeal_daemon::socket::Refusal;
 use squeal_json::Value;
-use std::{fs, time::Duration};
+use std::{
+    fs,
+    time::{Duration, Instant},
+};
 
 const READERS: usize = 8;
 
@@ -23,7 +26,23 @@ fn edited() -> Repo {
     edit(&r, "edited");
     let own = r.status(&["--wait=60000", "lib.test.mjs"], 0);
     assert_eq!(own["selection"]["result"], "pass", "{own}");
-    r
+    // The wait ends with its own file's result, while the edit's other run
+    // starts. A daemon in that moment is busy by itself, or its first answer
+    // proves nothing, and either is one question more than a test expects.
+    let end = Instant::now() + Duration::from_secs(30);
+    let mut before = Value::Null;
+    loop {
+        let pending = r.status(&[], 0)["pendingTestFiles"].clone();
+        let idle = pending["running"]["files"]
+            .as_array()
+            .is_some_and(|f| f.is_empty());
+        if idle && pending == before {
+            return r;
+        }
+        assert!(Instant::now() < end, "{pending}");
+        before = pending;
+        std::thread::sleep(Duration::from_millis(300));
+    }
 }
 
 fn edit(r: &Repo, what: &str) {
