@@ -75,7 +75,7 @@ describe("each adapter's comparison (risk 3)", SLOW, () => {
     );
     expect(fired(result)).toEqual(["vitest"]);
     const differing = result.cases.filter((c) => !c.outputsEqual).map((c) => c.name);
-    // The cause, focused, loaded-list, file-start hook, teardown listener and forgotten await cases store failures too, so the mutation changes their fingerprints.
+    // The cause, focused, loaded-list, file-start hook, teardown listener, forgotten await and extension cases store failures too, so the mutation changes their fingerprints.
     expect(differing).toEqual([
       "a failing test and a file that fails to load store their fingerprints (review of cand/0.1.232, B1)",
       "failing tests whose errors have nested, looping and deep causes (row 013-08)",
@@ -86,6 +86,9 @@ describe("each adapter's comparison (risk 3)", SLOW, () => {
       "a run with the gate's teardown listener stores alike (row 020-50)",
       "a run whose teardown listener throws stores alike (row 020-50)",
       "an observed test that forgets to await an open that fails",
+      "files come and go in a project with the usual extensions (row 032-700)",
+      "a file with an extension of two parts comes, and others go (row 032-700)",
+      "a file with an extension of two parts comes and goes again (row 032-700)",
     ]);
     // Row 011-175: the 011-137 case is equal because both trees stored its pass, not because both lost it.
     const whole = result.cases.find((c) => c.name.includes("(row 011-137)"));
@@ -117,6 +120,15 @@ describe("each adapter's comparison (risk 3)", SLOW, () => {
       ),
       expect.stringMatching(
         /^adapter:vitest case "an observed test that forgets .* raise VITEST_ADAPTER_VERSION/,
+      ),
+      expect.stringMatching(
+        /^adapter:vitest case "files come and go .*:test\/part\.test\.ts.* raise VITEST_ADAPTER_VERSION/,
+      ),
+      expect.stringMatching(
+        /^adapter:vitest case "a file with .* and others go .* raise VITEST_ADAPTER_VERSION/,
+      ),
+      expect.stringMatching(
+        /^adapter:vitest case "a file with .* goes again .* raise VITEST_ADAPTER_VERSION/,
       ),
     ]);
   });
