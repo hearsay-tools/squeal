@@ -4,6 +4,7 @@
 //! read yet, and a result that lands later, are news for the next hook.
 use super::*;
 use crate::{context::Doubt, settlement::Bundle, surfaces};
+use rusqlite::OptionalExtension;
 use squeal_hooks::PiRegistration;
 
 pub(crate) struct Quiet {
@@ -24,9 +25,22 @@ pub(crate) struct Quiet {
 /// What the store alone can say to a hook after a tool.
 pub(crate) enum Asked {
     Quiet(Box<Quiet>),
-    /// The only news are tests that pass now, as recorded at this revision.
+    /// The only news are tests that pass now, as recorded at this revision. The
+    /// agent has had a hook since.
     Fixes(i64),
     Doubt(Doubt),
+}
+
+/// The last revision, if it is older than the last hook of this agent. A newer
+/// one can have this edit: then the engine answers at once and can confirm.
+fn before_this_hook(tx: &rusqlite::Transaction<'_>, pin: &Pin) -> rusqlite::Result<Option<i64>> {
+    let c = pin.key().identity();
+    let older = "SELECT r.number FROM consumers c JOIN revisions r ON r.worktree_id=c.worktree_id
+         AND r.number=(SELECT max(number) FROM revisions WHERE worktree_id=c.worktree_id)
+         WHERE c.worktree_id=? AND c.session_id=? AND c.agent_id=?
+             AND r.created_at<=max(c.last_seen_at,coalesce(c.last_delivered_at,0))";
+    let agent = [&c.worktree_id, &c.session_id, &c.agent_id];
+    tx.query_row(older, agent, |r| r.get(0)).optional()
 }
 
 impl Request<'_> {
@@ -63,10 +77,7 @@ impl Request<'_> {
                 test_news::Owed::Nothing => None,
                 test_news::Owed::FirstPasses(first) => Some(first),
                 test_news::Owed::Fixes => {
-                    let wt = pin.key().identity().worktree_id.as_str();
-                    let latest =
-                        "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?";
-                    fixes = Some(tx.query_row(latest, [wt], |r| r.get(0))?);
+                    fixes = before_this_hook(tx, pin)?;
                     return Ok(Err("news of tests"));
                 }
                 test_news::Owed::Other(doubt) => return Ok(Err(doubt)),

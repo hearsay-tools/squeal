@@ -111,17 +111,24 @@ fn idle_post_edit_hook_speaks_owed_recovery_once() {
     assert!(silent(call(&f, &id, tool(false))));
 }
 
-/// A real edit of the slow file starts its own flight. Then y is edited.
-fn edit_beside_a_flight(f: &Fixture, id: &str) -> Instant {
-    let root = &f.settings.root;
-    fs::write(root.join("z.test.mjs"), format!("{SLOW}\n// busy\n")).unwrap();
+/// A real edit of the slow file starts its own flight.
+fn flies(f: &Fixture, id: &str) {
+    fs::write(
+        f.settings.root.join("z.test.mjs"),
+        format!("{SLOW}\n// busy\n"),
+    )
+    .unwrap();
     refresh(f, id);
     wait(|| {
         let o = &status(f, id)["observation"];
         o["running"].as_bool() == Some(true) && o["executing"].as_bool() == Some(true)
     });
+}
+
+fn edits_y(f: &Fixture) -> Instant {
     let edited = Instant::now();
-    fs::write(root.join("y.test.mjs"), format!("{OTHER}\n// e\n")).unwrap();
+    let y = f.settings.root.join("y.test.mjs");
+    fs::write(y, format!("{OTHER}\n// e\n")).unwrap();
     edited
 }
 
@@ -129,7 +136,9 @@ fn edit_beside_a_flight(f: &Fixture, id: &str) -> Instant {
 #[ignore = "requires paired Node executables"]
 fn post_edit_hook_beside_a_flight_speaks_a_proven_recovery_once() {
     let (f, id) = owed_recovery();
-    let edited = edit_beside_a_flight(&f, &id);
+    flies(&f, &id);
+    begins_an_edit(&f, &id, None);
+    let edited = edits_y(&f);
     let r = spoken(&f, &id, &tool(true), &["FAIL -> PASS"]);
     assert!(edited.elapsed() < Duration::from_millis(500));
     assert_eq!(
@@ -149,7 +158,8 @@ fn post_edit_hook_beside_a_flight_speaks_a_recorded_failure_once() {
     let r = spoken(&f, &id, &tool(false), &["FAIL -> PASS"]);
     vote(&f, &id, &tool(false), r, true);
     run(&f, &id, FAIL);
-    let edited = edit_beside_a_flight(&f, &id);
+    flies(&f, &id);
+    let edited = edits_y(&f);
     // The edited read compares against the running flight and ends fast, well
     // inside the 2 s hook budget.
     let r = spoken(&f, &id, &tool(true), &["not confirmed", "PASS -> FAIL"]);

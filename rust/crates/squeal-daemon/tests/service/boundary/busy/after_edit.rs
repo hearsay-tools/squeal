@@ -11,7 +11,9 @@ impl Bed {
         let told = batch_in(&self.f, &self.id, "s", true).0;
         (told, AFTER_FRESH_SENT.take().is_none())
     }
+    /// The agent's edit: its first hook, then the file.
     fn edit(&self, name: &str, text: &str) {
+        begins_an_edit(&self.f, &self.id, Some("s"));
         fs::write(self.f.settings.root.join(name), text).unwrap();
     }
     fn revision(&self) -> i64 {
@@ -45,6 +47,19 @@ fn a_fix_is_told_after_an_edit_elsewhere_without_the_engine() {
     assert!(told.contains(&header), "{told}");
     assert!(!asked, "a question to the engine");
     assert_eq!(b.after_edit().0, None);
+}
+
+/// The engine has taken in what came after the last hook. It answers at once,
+/// and its proof says more than "workspace not confirmed".
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_fix_that_is_the_edit_itself_is_confirmed_by_the_engine() {
+    let b = bed();
+    b.free();
+    let (told, asked) = b.after_edit();
+    let told = told.expect("the fix");
+    assert!(told.contains("FAIL -> PASS"), "{told}");
+    assert!(asked && !told.contains("not confirmed"), "{told}");
 }
 
 /// It says nothing of the edit, so a later hook still has to.

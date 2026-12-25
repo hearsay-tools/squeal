@@ -437,6 +437,10 @@ fn compares_once(test: &str, owed: &str, edited: usize) {
         p.settled(&p.f.settings.root, &p.id);
     }
     let count = |edited| {
+        // It would tell a failure itself.
+        if edited && test == PASS {
+            begins_an_edit(&p.f, &p.id, None);
+        }
         let before = p.calls();
         let hook = after_a_tool(edited);
         let (reply, _) = p.run(&hook, &[], |_| ());
