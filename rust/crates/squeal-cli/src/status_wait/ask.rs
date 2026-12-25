@@ -1,5 +1,5 @@
 //! 011 C15: a single decision at the first synchronized listing. Only the
-//! question about a source path's readers can come again (`move_up`). A promotion
+//! questions to run files sooner can come again (`move_up`). A promotion
 //! is not a request record. Only the transaction can give us a run to report.
 use super::*;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
@@ -27,7 +27,8 @@ pub(super) struct Wait {
     decided: bool,
     focused: Vec<TestFileRef>,
     pub committed: Vec<Ask>,
-    pub readers: move_up::MoveUp,
+    own: move_up::Own,
+    readers: move_up::Readers,
 }
 
 impl Wait {
@@ -53,6 +54,7 @@ impl Wait {
         f.state == Validity::Pending
             || (f.state != Validity::Current
                 && (self.focused.contains(&f.row.test_file)
+                    || self.own.holds(&f.row.test_file)
                     || self.committed.iter().any(|a| {
                         a.outcome.is_none()
                             && a.file == f.row.test_file
@@ -69,10 +71,27 @@ impl Wait {
         end: Instant,
         io: &mut Io<'_>,
     ) -> bool {
-        let own = self.once(live, store, selected, focused, end, io);
-        self.readers.ask(live, store, selected, end, io) || own
+        if Instant::now() >= end {
+            return false;
+        }
+        let mut reread = false;
+        if !self.decided {
+            self.decided = true;
+            self.own = move_up::Own::of(own(selected, focused).cloned().collect());
+            reread = self.record(live, store, selected, focused, end, io);
+        }
+        let taken = self.own.ask(live, own(selected, focused), end, io);
+        reread |= !taken.is_empty();
+        if focused {
+            self.focused.extend(taken);
+        }
+        self.readers.ask(live, store, selected, end, io) || reread
     }
-    fn once(
+    pub fn unheard(&self, io: &mut Io<'_>) {
+        move_up::unheard(&self.own, &self.readers, io);
+    }
+    /// Stored requests for the named files that nothing else will run.
+    fn record(
         &mut self,
         live: &Live,
         store: &Store,
@@ -81,29 +100,10 @@ impl Wait {
         end: Instant,
         io: &mut Io<'_>,
     ) -> bool {
-        if self.decided || Instant::now() >= end {
-            return false;
-        }
-        self.decided = true;
-        let mut promote = vec![];
-        let mut candidates = vec![];
-        for f in &selected.files {
-            if !f.named || f.state == Validity::Current {
-                continue;
-            }
-            if f.row.key.is_none() {
-                continue;
-            }
-            // The clone keeps its queue in memory: a stored row shows no queued phase.
-            // An own file awaiting its group's moment is asked as before (`Run`).
-            let queued = f.row.pending == Some(PendingPhase::Queued)
-                || matches!(f.live, Some(phases::Phase::Queued | phases::Phase::Awaits));
-            if focused || queued {
-                promote.push(f.row.test_file.clone());
-            } else if matches!(f.state, Validity::Stale | Validity::Unknown) {
-                candidates.push(f);
-            }
-        }
+        let candidates = named(selected)
+            .filter(|f| !focused && !queued(f))
+            .filter(|f| matches!(f.state, Validity::Stale | Validity::Unknown))
+            .collect::<Vec<_>>();
         let mut reread = false;
         if !candidates.is_empty() {
             let session = wait_consumer(io.env)
@@ -128,19 +128,26 @@ impl Wait {
                 }
             }
         }
-        for chunk in promote::chunks(&promote) {
-            if Instant::now() >= end {
-                break;
-            }
-            if live.promote(chunk.to_vec(), end).is_ok() {
-                if focused {
-                    self.focused.extend_from_slice(chunk);
-                }
-                reread = true;
-            }
-        }
         reread
     }
+}
+
+fn named(selected: &Selection) -> impl Iterator<Item = &selection::File> {
+    let named = selected.files.iter().filter(|f| f.named);
+    named.filter(|f| f.state != Validity::Current && f.row.key.is_some())
+}
+
+/// The clone keeps its queue in memory: a stored row shows no queued phase.
+/// An own file awaiting its group's moment is asked as before (`Run`).
+fn queued(f: &selection::File) -> bool {
+    f.row.pending == Some(PendingPhase::Queued)
+        || matches!(f.live, Some(phases::Phase::Queued | phases::Phase::Awaits))
+}
+
+/// The named files a request moves up in the queue, or runs for `--check`.
+fn own(selected: &Selection, focused: bool) -> impl Iterator<Item = &TestFileRef> {
+    let files = named(selected).filter(move |f| focused || queued(f));
+    files.map(|f| &f.row.test_file)
 }
 
 fn budget(end: Instant) -> io::Result<Duration> {

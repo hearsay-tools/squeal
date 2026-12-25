@@ -65,9 +65,16 @@ kept: `named` for a snapshot, `wait` for a wait.
   during the wait queues its readers again: the next synced look asks for
   the readers selected then, at the new revision. The daemon also takes a
   question at a revision it has just left and moves nothing; that look asks
-  for the new one in the same way. Any other refusal is told at once and ends
-  the asking. A daemon still busy at the last question is told at the end.
-  The rest of the first decision (own files, stored requests) stays once.
+  for the new one in the same way.
+  The request for the queued own files (`Run`) repeats on busy too, for the
+  files of the first decision that still wait. It names no revision and the
+  daemon keeps a taken file's place through an edit, so taken is for the
+  whole wait. While it is refused as busy the wait holds those files: a
+  manual group's file has nothing else that would.
+  The two questions are apart. One look asks each that is open, own files
+  first, and what one answer says changes nothing for the other. Any refusal
+  but busy is told at once and ends that question only. One still busy at the
+  last look is told at the end, a line each. Stored requests are made once.
   A page row marks a file queued for a manual, commit, pause or stop
   group's moment that no request opened (`awaitsMoment`, phase `Awaits`):
   such a file is never held, never current, and so never a pass (TS

@@ -362,7 +362,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         };
         if let Some(rest) = rest {
             std::thread::sleep(rest);
-            asks.readers.unheard(io);
+            asks.unheard(io);
             return report::print(
                 Answer {
                     status,
