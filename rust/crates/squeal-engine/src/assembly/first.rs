@@ -167,7 +167,14 @@ impl WorktreeEngine {
             return;
         }
         // Changes that the start found are an edit too, but not beside a new one.
-        let all = || self.changed.iter().chain(&self.first.changed);
+        // A checkout is none while a listing of before it stands (032-734).
+        let whole = self.last_whole();
+        let late = whole.and_then(|i| self.moves.late(i.index.as_ref()?));
+        let late = late.unwrap_or_default();
+        let all = || {
+            let all = self.changed.iter().chain(&self.first.changed);
+            all.filter(|p| !late.contains(p))
+        };
         let new = all().any(|p| !self.earlier.contains(p));
         let paths = all().filter(|p| !new || !self.earlier.contains(p));
         let paths: HashSet<_> = paths
@@ -179,7 +186,7 @@ impl WorktreeEngine {
         }
         let pick = Pick {
             paths: Arc::new(paths),
-            read: self.read_before().into(),
+            read: self.read_before(&late).into(),
             over: self.reg.whole_listing,
             most: self.config.policy["tierSize"].as_i64().unwrap_or(1) as usize,
         };
@@ -211,20 +218,28 @@ impl WorktreeEngine {
     fn may_pick(&self, pick: &Pick) -> bool {
         let files: Vec<_> = self.inventory.files(&self.ledger).map(|(_, f)| f).collect();
         let added = |c: &InvalidatedPath| {
-            c.kind == squeal_wire::runner::Change::Add && edit::is_source(&c.path)
+            c.kind == squeal_wire::runner::Change::Add
+                && edit::is_source(&c.path)
+                && pick.paths.contains(&c.path)
         };
         self.invalidations.iter().any(added) || !pick.of(&files).is_empty()
     }
 
+    fn last_whole(&self) -> Option<&Inventory> {
+        let last = self.first.before.as_ref().unwrap_or(&self.inventory);
+        (!last.partial).then_some(last)
+    }
+
     /// The tests that named an edited file in the last whole inventory. Their
     /// walks are asked for again like all others: this is an order, no answer.
-    fn read_before(&self) -> Vec<TestFileRef> {
-        let first = self.first.before.as_ref();
-        let whole = first.unwrap_or(&self.inventory);
-        let Some(index) = whole.index.as_ref().filter(|_| !whole.partial) else {
+    fn read_before(&self, late: &HashSet<PathId>) -> Vec<TestFileRef> {
+        let Some((whole, index)) = self.last_whole().and_then(|i| Some((i, i.index.as_ref()?)))
+        else {
             return vec![];
         };
-        let changed = |p: &PathId| self.changed.contains(p) || self.first.changed.contains(p);
+        let changed = |p: &PathId| {
+            (self.changed.contains(p) || self.first.changed.contains(p)) && !late.contains(p)
+        };
         let ids = self.affected.iter().chain(&self.first.affected);
         let mut read: Vec<_> = ids
             .filter(|&&id| whole.contains(id))

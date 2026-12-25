@@ -8,6 +8,8 @@ use squeal_engine::assembly::FileStatus;
 
 #[path = "walks_again/elsewhere.rs"]
 mod elsewhere;
+#[path = "walks_again/switch.rs"]
+mod switch;
 
 /// Everything is listed, and nothing is due.
 fn listed(name: &str) -> (Scratch, WorktreeEngine, Log) {

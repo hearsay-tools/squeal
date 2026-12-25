@@ -389,6 +389,8 @@ has more than `whole_listing` tests to walk again. Differences to the above:
   to `tierSize`: first those that import it directly, then the shortest. This is
   an order only. Every walk is asked for again, there and in the rest, so no
   result is accepted on an old one.
+- What a checkout or a pull moved (`Moves`, 032-734) is no edit, here neither:
+  it opens no first part, and an edit after it brings only its own tests.
 - Not when the last inventory names no test for the edit and no source file is
   new: a new document alone would cost a listing for nothing. Not beside an open
   run either: that one is judged by the whole inventory, and the rest would wait
