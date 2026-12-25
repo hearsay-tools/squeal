@@ -198,6 +198,10 @@ function gatedRun(files, id, finish, log) {
 function resume(a, reply, log, id) {
   if (pending.has(id)) run(a, reply, log, id);
 }
+// `holdHere`: the local launch holds its run until cancelled (032-386).
+function holds(opts) {
+  return config.cancel ? opts.admitted : config.holdHere && side === "here";
+}
 function run(a, reply, log, id) {
   const [files, opts] = a;
   // 032-523: a listing run has read its directories, and ends without the gate.
@@ -226,9 +230,7 @@ function run(a, reply, log, id) {
     return process.stdout.write(
       `${marker}${JSON.stringify({ id, e: { message: "forced pass error" } })}\n`,
     );
-  // `holdHere`: the local launch holds its run until cancelled (032-386).
-  const held = config.cancel ? opts.admitted : config.holdHere && side === "here";
-  if (held && !fs.existsSync("cancelled")) {
+  if (holds(opts) && !fs.existsSync("cancelled")) {
     fs.writeFileSync("cancelled", "");
     log("held");
     pending.set(id, { stopped: false, finish });
