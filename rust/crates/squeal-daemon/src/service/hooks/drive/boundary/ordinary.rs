@@ -1,4 +1,7 @@
-use super::{short::Asked, *};
+use super::{
+    short::{Asked, ROOM},
+    *,
+};
 use crate::{
     context,
     delivery::Debt,
@@ -217,18 +220,31 @@ fn tell(
 
 /// Again while the results move and there is time. An engine publishes also
 /// while its runs are open (032-551).
+///
+/// The last comparison of a read may not end either. It gets the time of this
+/// hook but for `ROOM`, which is enough to tell what is recorded: the failures,
+/// not the passes (032-702). An UNKNOWN has its own rule, see `short`.
 pub(super) fn reads(
-    ctx: &Live<'_>,
+    ctx: &mut Live<'_>,
     step: &Step<'_>,
     asked: (context::Event, bool),
     compare: Compare,
     path: &mut trace::Path,
 ) -> Result<News> {
+    let end = ctx.deadline;
+    let cut = ctx.history.is_none() && compare != Compare::Once;
+    let by = end.checked_sub(ROOM).filter(|_| cut).unwrap_or(end);
     loop {
         path.reads += 1;
         let began = Instant::now();
-        let mut miss = match read(ctx, step, asked, compare, path) {
+        ctx.deadline = by;
+        let news = read(ctx, step, asked, compare, path);
+        ctx.deadline = end;
+        let mut miss = match news {
             Ok(news) => return Ok(news),
+            Err(_) if cut && Instant::now() >= by => {
+                return Ok(read(ctx, step, asked, Compare::Never, path)?);
+            }
             Err(miss) => miss,
         };
         miss.moved &= ctx.history.is_none();
@@ -342,7 +358,12 @@ pub(super) fn read(
         let answers = if compare == Compare::Soon {
             live.answers(began + short::soon(ctx)?, Duration::ZERO, compare)
         } else {
-            live.answers(ctx.deadline, RECORDED, compare)
+            // `reads` has taken the room off already.
+            let rest = match compare {
+                Compare::Once => RECORDED,
+                _ => RECORDED - ROOM,
+            };
+            live.answers(ctx.deadline, rest, compare)
         };
         let answers = answers.map_err(Miss::news)?;
         path.engine = Some((began.elapsed(), answers));

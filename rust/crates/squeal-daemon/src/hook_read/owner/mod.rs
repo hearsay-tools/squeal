@@ -170,8 +170,8 @@ impl Owner<'_> {
     /// takes long, two leave no time to tell anything, so `once` takes the
     /// publication as it is (032-549). Slower still, and the last comparison
     /// might not end in time: then ask here, where a miss costs only the
-    /// passes. After a hook that ended in the guard's comparison the next one
-    /// tells what is recorded, so a failure waits for one hook at most.
+    /// passes. A hook whose last comparison does not end tells what is recorded
+    /// (032-702), and so does the next one, without a wait.
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn answers(
         &mut self,

@@ -37,7 +37,8 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
 - `Mode::Fresh(&owner)` takes one fresh cut. A failed refresh, torn observation,
   missing proof, expired deadline or oversized projection is an error. **Do not
   retry it as inspection or history.** One exception, before the projection
-  and never after it (032-545): when `Owner::answers` got no reply 1.2 s
+  and, but for a last comparison that does not end (032-702, below), never
+  after it (032-545): when `Owner::answers` got no reply 1.2 s
   before the deadline of a tool or prompt hook, or of one before an edit
   (1.5 s while a run settles), that hook reads
   `Mode::Unanswered(env)`. It tells recorded failures, labelled as not
@@ -53,9 +54,11 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   that this run had fixed (`settling.rs`, `growth.rs`).
   032-549: where the last comparison with the disk took 0.2 to 0.8 s, a tool
   or prompt hook without an edit takes the publication uncompared, and only
-  the guard's comparison after the read proves it. That one is never cut
-  short: a watch does not hear every input. If it runs out of time, the next
-  such hook reads `Mode::Unanswered` at once. A comparison that a hook's end
+  the guard's comparison after the read proves it. It is never replaced by
+  a watch, which does not hear every input. If it has not ended 0.3 s before
+  the hook does, the hook drops that read whole and makes one in
+  `Mode::Unanswered` (032-702, `ordinary::reads`), and the next such hook reads
+  so at once. Until then such a hook said nothing. A comparison that a hook's end
   cut off after a quick one, or before any ended, is no slow one but a wait
   for a busy git: it does not count (032-699, `mailbox::counted`).
   `Mode::Pending(&owner)` accepts only

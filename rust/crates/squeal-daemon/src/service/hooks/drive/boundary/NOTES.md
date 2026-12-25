@@ -55,7 +55,8 @@ publication, presence, projection and both comparisons, none of them weaker.
 - Ordinary news too since 032-551: an engine lists and publishes while other
   runs are open, so a hook meets a publication more often. Only for such a
   publication (`hook_read::published`): a workspace that differs from the
-  read refuses at once, and a second read never tells what is only recorded.
+  read refuses at once, and a second read never tells what is only recorded,
+  unless the time for a comparison is over (032-702).
   An offer that finds a publication leaves its news for the next batch.
 
 - A message about test files needs the proof of those files only (032-584, see
