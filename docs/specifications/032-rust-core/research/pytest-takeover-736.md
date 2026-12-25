@@ -104,6 +104,25 @@ The restart is a difference from stable that the guard does not cause: the seed 
 - `Installs` remembers which install each environment hash was seen with. Once an engine has seen two at one hash, a stored result at it is refused, since nothing says which of the two it is of. A restart forgets this.
 - node:test in a container follows the rule of node:test here: no take-over for a file with an import that the listing cannot name.
 
+Measured on a release build of the repair, with the same probes: every row of the runner table has the numbers of stable, for `run --all` too (pytest here: 20 / 0 where equal, 19 / 1 with one source changed, 0 / 20 with one package more). The rows of the two pytest tables are those of the open copy, and the engine now trusts them. Undo and branch switch need no run. A restart is unchanged.
+
+A test of wave 8b changed: in `registration_rename_cannot_spend_denial` the entry point comes back, and the hook may now answer with the first pass, which is of that very install. With a finder changed at the same key it still stays silent.
+
+A copy without each refusal, one at a time, is red in at least one test:
+
+| Removed | Red |
+|---|---|
+| a key seen with two installs | `undo_after_an_install_change_at_the_same_key_needs_a_run` |
+| node:test in a container, import without a name | `a_computed_import_runs_here` |
+| a computed import of pytest (`scan.incomplete`) | `a_computed_import_runs_here` |
+| `index.is_current` | `key_without_an_input_that_a_run_makes_is_not_looked_up` (the daemon refuses it once more) |
+| pytest on another machine | `pytest_on_another_machine_takes_no_stored_result` |
+| the install as evidence of a taken result | three tests of `proof/stored.rs` |
+| that evidence compared with the present install | four, both held tests or their twins among them |
+| another worktree's failure | `a_failure_of_another_worktree_runs_here_first` |
+
+Another package, version, entry point, `.pth` file or source has another key: `a_result_of_another_install_or_source_is_not_taken_over`.
+
 ## What Rust now takes over wrongly, as stable does
 
 For the release notes:
