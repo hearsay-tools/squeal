@@ -6796,6 +6796,8 @@ Found by @6524.27 with its table of 2026-12-25. A hook with nothing to tell norm
 
 Where the time of a telling tool hook goes (used store, tests running, mean 409 ms): counting the states of the whole worktree 145, the engine's comparison before the read 74 and after it 75, reading the news 43, the short look 20, code and lint stores 16, connect, process, text and delivery 15, rest 22.
 
+**Two hook tests red in beta.109's CI (@6524.26, 2026-12-25): nothing that blocks it.** `late_ready::released_before_the_handoff…`: a fault of the test. A first start creates three stores with 33 disk syncs one after another; with the syncs slowed by 40 or 70 ms beta.109 gives CI's message, with 20 ms it passes. A user on such a disk loses the start message, not the session: 24 of 24 worktrees registered by themselves 0.01 to 0.65 s after Ready and told the next failure (line110). In CI since beta.28 at the latest, 8 of about 189 jobs. `waiter::late_end::the_daemon_restarts_between…`: once in CI's history with this message, not reproduced (127 runs on line110), cause open. Of two forced states one is only the test's; in the other the idle session is not woken, but the next tool call and the next prompt tell the failure. The test keeps its demand and prints which state it had.
+
 ## 691. A ready engine is asked twice for each telling hook
 
 From the same table: 75 to 110 ms per telling hook, and 350 to 540 ms right after an edit that the engine has not seen. Repair: one comparison, after the read.
