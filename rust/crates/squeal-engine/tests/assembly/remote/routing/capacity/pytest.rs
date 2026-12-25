@@ -35,6 +35,12 @@ const result = syncFixture('test/keys/validity/python', '3.13');
 if (!result.ok) throw new Error(result.reason);
 console.log(result.env.python);"#,
     );
+    // A source of the import paths is of the local selection, not of the key.
+    let venv = std::path::Path::new(&python).ancestors().nth(2).unwrap();
+    let site = venv.join("lib/python3.13/site-packages");
+    fs::write(site.join("extra.pth"), "import finder\n").unwrap();
+    fs::write(site.join("finder.py"), "# initial\n").unwrap();
+    fs::write(t.0.join("site"), site.to_str().unwrap()).unwrap();
     let project = object! {"name"=>"py","python"=>python,"include"=>array!["test_sample.py"]};
     let config = object! {"pytest"=>array![project],"baseline"=>object! {"onStart"=>"lookup-then-run-missing"}};
     t.write("squeal.config.json", &to_string(&config));
@@ -52,6 +58,11 @@ console.log(result.env.python);"#,
     e.wake_remote(true).unwrap();
     e
 }
+/// Another selection of the Python here, at the same key.
+fn another_python(t: &Scratch) {
+    let finder = fs::read_to_string(t.0.join("site")).unwrap() + "/finder.py";
+    fs::write(finder, "# another\n").unwrap();
+}
 fn edit(t: &Scratch, e: &mut WorktreeEngine) {
     t.write("test_sample.py", "def test_sample(): assert 0\n");
     e.reconcile();
@@ -66,7 +77,41 @@ fn ran_locally(b: &ResultBatch) {
     assert_eq!(b.files[0].states[0].outcome, Outcome::Fail, "{b:?}");
 }
 
-/// The machine goes while it runs the file.
+/// Whether the file is current when nothing more is due. No run comes until then.
+fn at_rest(o: &mut Owner, e: &mut WorktreeEngine) -> bool {
+    let mut since = Instant::now();
+    until(|| {
+        if let Some(b) = o.step(e) {
+            panic!("a second run: {b:?}");
+        }
+        if !e.control().ready || e.status().running {
+            since = Instant::now();
+        }
+        since.elapsed() > Duration::from_millis(1500)
+    });
+    let status = e.status();
+    let file = &status.files[0];
+    assert_eq!(file.known.as_ref().unwrap().key.as_ref(), Some(&file.key));
+    file.current
+}
+
+/// The machine that runs the file goes.
+fn cut_off(t: &Scratch, o: &mut Owner, e: &mut WorktreeEngine) {
+    let open = |t: &Scratch| {
+        let calls = calls(t);
+        let line = calls.lines().find_map(|l| l.split_once(" open "));
+        line.map(|(pid, _)| pid.to_owned())
+    };
+    until(|| {
+        assert!(o.step(e).is_none());
+        open(t).is_some()
+    });
+    fs::write(t.0.join("fail-pass"), "").unwrap();
+    let mut kill = Command::new("/bin/kill");
+    let pid = open(t).unwrap();
+    assert!(kill.args(["-9", &pid]).status().unwrap().success());
+}
+/// The result that came back is current, but not for another Python.
 fn lost(name: &str, edited: bool) {
     let t = Scratch::new(name);
     let mut o = Owner::new(2);
@@ -80,19 +125,7 @@ fn lost(name: &str, edited: bool) {
         fs::write(&gate, "").unwrap();
         edit(&t, &mut e);
     }
-    let open = |t: &Scratch| {
-        let calls = calls(t);
-        let line = calls.lines().find_map(|l| l.split_once(" open "));
-        line.map(|(pid, _)| pid.to_owned())
-    };
-    until(|| {
-        assert!(o.step(&mut e).is_none());
-        open(&t).is_some()
-    });
-    fs::write(t.0.join("fail-pass"), "").unwrap();
-    let mut kill = Command::new("/bin/kill");
-    let pid = open(&t).unwrap();
-    assert!(kill.args(["-9", &pid]).status().unwrap().success());
+    cut_off(&t, &mut o, &mut e);
     if !edited {
         // It gives its place back and is queued again.
         let b = o.result(&mut e);
@@ -100,6 +133,19 @@ fn lost(name: &str, edited: bool) {
     }
     ran_locally(&o.result(&mut e));
     assert_eq!(o.usage(), usage(0, 0));
+    assert!(at_rest(&mut o, &mut e), "{:?}", e.status());
+
+    let key = e.status().files[0].key.clone();
+    another_python(&t);
+    e.reconcile();
+    until(|| {
+        assert!(o.step(&mut e).is_none());
+        e.control().ready
+    });
+    let file = &e.status().files[0];
+    assert!(!file.current && file.key == key, "{file:?}");
+    ran_locally(&o.result(&mut e));
+    assert!(at_rest(&mut o, &mut e), "{:?}", e.status());
     e.shutdown().unwrap();
 }
 
@@ -122,8 +168,58 @@ fn a_pytest_edit_that_the_lane_keeps_runs_here_beside_its_machine() {
     let mut o = Owner::new(2);
     let mut e = engine(&t, &o, array!["background"]);
     ran_there(&o.result(&mut e));
+    assert!(at_rest(&mut o, &mut e), "{:?}", e.status());
     edit(&t, &mut e);
     ran_locally(&o.result(&mut e));
     assert_eq!(o.usage(), usage(0, 0));
+    assert!(at_rest(&mut o, &mut e), "{:?}", e.status());
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn a_result_that_came_back_does_not_count_when_python_changed_meanwhile() {
+    let t = Scratch::new("pychanged");
+    let mut o = Owner::new(2);
+    let mut e = engine(&t, &o, "all".into());
+    ran_there(&o.result(&mut e));
+    fs::write(t.0.join("hold-run-test_sample.py"), "").unwrap();
+    let [here, go] = ["here", "go"].map(|n| t.0.join(n));
+    let test = format!(
+        "import os, time
+def test_sample():
+    open({here:?}, 'w').close()
+    while not os.path.exists({go:?}): time.sleep(0.01)
+    assert 0
+"
+    );
+    t.write("test_sample.py", &test);
+    e.reconcile();
+    cut_off(&t, &mut o, &mut e);
+    until(|| {
+        assert!(o.step(&mut e).is_none());
+        here.exists()
+    });
+    another_python(&t);
+    fs::write(go, "").unwrap();
+    let b = o.result(&mut e);
+    assert_eq!(b.files[0].decision, Decision::Unstable, "{b:?}");
+    assert!(!e.status().files[0].current);
+    ran_locally(&o.result(&mut e));
+    assert!(at_rest(&mut o, &mut e), "{:?}", e.status());
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn a_pytest_run_that_its_machine_keeps_is_current() {
+    let t = Scratch::new("pythere");
+    let mut o = Owner::new(2);
+    let mut e = engine(&t, &o, "all".into());
+    ran_there(&o.result(&mut e));
+    assert!(at_rest(&mut o, &mut e), "{:?}", e.status());
+    edit(&t, &mut e);
+    ran_there(&o.result(&mut e));
+    assert!(at_rest(&mut o, &mut e), "{:?}", e.status());
     e.shutdown().unwrap();
 }
