@@ -1,5 +1,7 @@
 //! Only clean an exclusively created directory through its original descriptor.
-use rustix::fs::{AtFlags, Dir, FileType, Mode, OFlags, fstat, open, openat, statat, unlinkat};
+use rustix::fs::{
+    AtFlags, Dir, FileType, Mode, OFlags, fchmod, fstat, open, openat, statat, unlinkat,
+};
 use std::{
     ffi::OsStr,
     fs, io,
@@ -9,6 +11,9 @@ use std::{
     },
     path::{Path, PathBuf},
 };
+
+/// The most entries that one cleanup removes.
+pub(crate) const LIMIT: usize = 8192;
 
 const DIR: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC)
@@ -49,6 +54,9 @@ impl Temp {
         })
     }
     pub fn cleanup(&self) -> io::Result<()> {
+        self.clean(&mut LIMIT.clone())
+    }
+    fn clean(&self, left: &mut usize) -> io::Result<()> {
         let original = fstat(&self.dir)?;
         let same = || -> io::Result<()> {
             let current = self.path.symlink_metadata()?;
@@ -58,7 +66,7 @@ impl Temp {
             Ok(())
         };
         same()?;
-        clear(&self.dir, 16, &mut 8192)?;
+        clear(&self.dir, 16, left)?;
         same()?;
         fs::remove_dir(&self.path)
     }
@@ -89,19 +97,35 @@ fn clear(dir: &OwnedFd, depth: usize, left: &mut usize) -> io::Result<()> {
 /// Under the clone lifetime guard, BEFORE registration opens, never on a live
 /// pool. The caller bounds enumeration and supplies its private clone parent.
 pub fn cleanup_abandoned(parent: &Path, name: &OsStr) -> io::Result<()> {
+    clean_abandoned(parent, name, &mut LIMIT.clone())
+}
+
+/// The same, for at most `left` entries, which it counts down. After an error
+/// the rest of the folder is still there. A later call goes on with it.
+pub(crate) fn clean_abandoned(parent: &Path, name: &OsStr, left: &mut usize) -> io::Result<()> {
     let incarnation = name
         .to_str()
         .and_then(|n| n.strip_prefix("registration-"))
         .filter(|s| crate::primitives::valid_token(s))
-        .ok_or(io::ErrorKind::InvalidInput)?;
+        .ok_or_else(|| io::Error::other("not a registration folder"))?
+        .to_owned();
     validate(parent)?;
     let path = parent.join(name);
-    validate(&path)?;
+    // Refuses a link and any other file. From here only this descriptor counts.
     let dir = open(&path, DIR, Mode::empty())?;
+    let stat = fstat(&dir)?;
+    if stat.st_uid != rustix::process::geteuid().as_raw() {
+        return Err(io::Error::other("registration folder of another user"));
+    }
+    // 032-711: a runner that outlived its daemon makes the folder again, with
+    // the mode of its umask. Nobody else can reach it: the parent is private.
+    if stat.st_mode & 0o7777 != 0o700 {
+        fchmod(&dir, Mode::RWXU)?;
+    }
     Temp {
         path,
+        incarnation,
         dir,
-        incarnation: incarnation.to_owned(),
     }
-    .cleanup()
+    .clean(left)
 }

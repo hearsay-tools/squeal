@@ -89,7 +89,7 @@ impl Repo {
     }
     /// Lines about folders that a start left where they were.
     fn left_lines(&self) -> usize {
-        self.log().matches("left in ").count()
+        self.log().matches("earlier daemons left in ").count()
     }
     /// SIGKILL for the daemon that this test started, and for no other process.
     fn crash(&self) {
@@ -242,7 +242,7 @@ fn a_folder_that_fills_while_it_is_cleared_does_not_stop_a_start() {
                     }
                     let dir = folder.join(format!("coverage-{writer}/{}", n % 50));
                     let _ = fs::create_dir_all(&dir);
-                    let _ = fs::write(dir.join(n.to_string()), "");
+                    let _ = fs::write(dir.join((n % 1000).to_string()), "");
                 }
             });
         }
@@ -327,6 +327,34 @@ fn what_is_not_ours_stays_and_does_not_stop_a_start() {
     assert_eq!(repo.left_lines(), 2, "{}", repo.log());
 }
 
+/// The folder of all registrations with the mode of an orphan's umask, as an
+/// installation has it that already refuses each start.
+#[test]
+fn a_private_folder_with_a_wrong_mode_is_healed_with_what_is_in_it() {
+    for bits in [0o775, 0o755] {
+        let repo = Repo::new();
+        seed(&repo.root, &repo.runtime);
+        let owners = repo.left();
+        let reports = owners.join(name(1)).join("coverage-a/.tmp");
+        fs::create_dir_all(&reports).unwrap();
+        fs::write(reports.join("coverage-1.json"), "{}").unwrap();
+        mode(&owners.join(name(1)), bits);
+        mode(&owners, bits);
+        thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| repo.starts("022"));
+            }
+        });
+        assert_eq!(owners.metadata().unwrap().mode() & 0o7777, 0o700);
+        assert!(!owners.join(name(1)).exists());
+        assert_eq!(repo.log().matches("private again").count(), 1);
+        repo.stops();
+        assert!(!owners.exists());
+        repo.starts("022");
+        assert_eq!(repo.log().matches("private again").count(), 1);
+    }
+}
+
 /// The private folder itself is never followed, whatever it leads to.
 #[test]
 fn a_linked_private_folder_still_refuses_a_start() {
@@ -336,8 +364,11 @@ fn a_linked_private_folder_still_refuses_a_start() {
     fs::remove_dir(&owners).unwrap();
     let outside = repo.runtime.join("outside");
     fs::create_dir_all(outside.join(name(1))).unwrap();
-    mode(&outside, 0o700);
     symlink(&outside, &owners).unwrap();
-    assert!(!repo.masked("022", &["start"]).status.success());
-    assert!(outside.join(name(1)).is_dir());
+    for bits in [0o700, 0o775] {
+        mode(&outside, bits);
+        assert!(!repo.masked("022", &["start"]).status.success());
+        assert!(outside.join(name(1)).is_dir());
+        assert_eq!(outside.metadata().unwrap().mode() & 0o7777, bits);
+    }
 }
