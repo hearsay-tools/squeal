@@ -6529,6 +6529,8 @@ Found by @6524.34 while measuring row 640, 2026-12-25. Beta.77's code, 2,000 tes
 
 The other ways with 12,000 fresh failures: a Stop tells them (1.6 s), the hook before an edit tells them and stops the edit (1.1 s), `squeal status` names all (1.0 s); a prompt is cut and silent.
 
+**Built (@6524.34, 2026-12-25, `4ec52c0c9a`, `9c6cab6cbc` on 665).** A tool hook or a prompt reads at most 250 files or 1,500 tests with news, failures before fixes, and one sentence counts the rest exactly from the store. What is counted is marked as told; another result of it is news again. 12,000 failures in a store with 14,000 results: told after 1,256 and 708 ms, the next hook silent after 110; in a store with 48,000 tests 1,232 and 120. 3,000 failures there: 720 ms, before 1,586. 40,000 in 80 new files: 1,000 to 1,076 ms. Still cut beside 12,000 new ones: the Stop, and in the large store the hook before an edit; the next tool hook tells them. Suites on both Nodes: `every_hook_answers_with_many_checks` failed 2 of 12 times against 0 of 12 on 665, being compared again; it fails on plain beta.81 on a slower machine too.
+
 ## 663. Results of a remote run are never taken over
 
 Found by @6524.35, 2026-12-25, after a question of @6524. Row 649 (and 655) work only for local JavaScript runners. Two worktrees, four node:test files, a fake ssh; test files run in the worktree, stable beside Rust (beta.81 with 649):
@@ -6578,6 +6580,8 @@ Found by @6524.27 for row 613, 2026-12-25, both with the code before the row too
 ## 668. With tens of thousands of known failures each later message comes too late
 
 Found by @6524.34 with row 665's repair, 2026-12-25. Beside 40,006 known failures the start is told, but each later hook with news, each prompt and the Stop needs more than 1.8 s and says nothing. The cost grows with the known failures, not with the new ones. 3,000 are fine. The cause and the count where it begins are looked for; a repair only if it is small.
+
+**Cause (@6524.34, 2026-12-25).** A hook with news reads again every file that has a known failure, only for the "still failing" line, and asks the store up to five questions for each, compiled anew each time: about 0.1 ms for each known failure. A hook without news does not pay it (20 to 115 ms). So a prompt is cut from about 12,000 known failures on, a tool hook from 15,000 to 18,000; half of that on a machine half as fast. Decided: (B) compile each question once, for every hook; then (A) above 250 files or 1,500 known failures read only the files with news and count the rest in row 662's sentence, below that no text changes.
 
 ## 669. Results are told as stale although nothing changed
 
