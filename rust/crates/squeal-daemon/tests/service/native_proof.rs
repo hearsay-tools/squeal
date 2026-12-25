@@ -130,6 +130,18 @@ fn changed_finder_at_same_key_cannot_spend_denial() {
     denied_only_after_settlement(false);
 }
 
+/// The run whose result the only file has.
+fn run(d: &Daemon, id: &str) -> squeal_json::Value {
+    let request = Request::Status {
+        root: d.root.clone(),
+        registration: id.into(),
+        files: true,
+    };
+    let run = call(d, request).unwrap()["files"][0]["known"]["runId"].clone();
+    assert!(run.as_str().is_some());
+    run
+}
+
 fn denied_only_after_settlement(rename: bool) {
     let (_tmp, s) = fixture();
     fs::write(s.root.join("squeal.config.json"),r#"{"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"},"testCommand":{"denyWhenCurrent":true}}"#).unwrap();
@@ -152,6 +164,7 @@ fn denied_only_after_settlement(rename: bool) {
     };
     let (d, id) = register_native(s);
     let pass = settled(&d, &id, 0);
+    let first = run(&d, &id);
     let g = consumer(&d, "rename");
     fs::write(&entry, changed).unwrap();
     assert!(matches!(before(&d, &id, "rename", &g), Answer::Silent));
@@ -170,5 +183,6 @@ fn denied_only_after_settlement(rename: bool) {
         _ => panic!("a stored result of one of two installs at this key"),
     }
     assert_eq!(pass, settled(&d, &id, 0));
+    assert_eq!(first == run(&d, &id), rename);
     d.shutdown();
 }

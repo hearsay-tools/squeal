@@ -62,6 +62,59 @@ fn a_result_of_another_install_or_source_is_not_taken_over() {
     }
 }
 
+const EGG: &str = "demo-1.egg-info/entry_points.txt";
+
+/// `python -m venv` writes the path of the environment into `pyvenv.cfg`. The
+/// key then tells the two worktrees apart, also where nothing else in it does.
+fn names_its_worktree(red: bool, change: fn(&Scratch)) {
+    const TEST: &str = "import package\ndef test_works(pytestconfig):
+    assert package.OK and pytestconfig.pluginmanager.hasplugin('demo')\n";
+    let both = |t: &Scratch| {
+        let root = t.0.join("repo").canonicalize().unwrap();
+        let cfg = root.join(".venv/pyvenv.cfg");
+        let text = fs::read_to_string(&cfg).unwrap();
+        let line = format!("command = python3 -m venv {}/.venv", root.display());
+        fs::write(cfg, format!("{text}\n{line}\n")).unwrap();
+        let site = python::site(t);
+        fs::write(site.join("package.py"), "OK = True\n").unwrap();
+        fs::write(site.join("hook_one.py"), "").unwrap();
+        fs::create_dir(site.join("demo-1.egg-info")).unwrap();
+        fs::write(site.join(EGG), python::DEMO).unwrap();
+    };
+    for runner in [Pytest, PytestInContainer] {
+        let two = Two::with(runner, TEST, both, change);
+        let first = two.start(&two.repo.root);
+        let there = current(&first, None);
+        assert!(!failed(&there), "{runner:?}");
+        let second = two.start(&two.peer);
+        let here = current(&second, None);
+        assert_eq!(here.run.worktree, id(&two.peer), "{runner:?}");
+        assert_ne!(here.key, there.key, "{runner:?}");
+        assert_eq!(failed(&here), red, "{runner:?}");
+        assert_eq!(two.runs(&two.peer), 1, "{runner:?}");
+        end_all([second, first]);
+    }
+}
+
+#[test]
+fn an_environment_that_names_its_worktree_runs_here() {
+    names_its_worktree(false, |_| {});
+}
+
+#[test]
+fn a_package_at_the_same_version_runs_where_the_environment_names_its_worktree() {
+    names_its_worktree(true, |t| {
+        fs::write(python::site(t).join("package.py"), "OK = False\n").unwrap();
+    });
+}
+
+#[test]
+fn an_egg_entry_point_runs_where_the_environment_names_its_worktree() {
+    names_its_worktree(true, |t| {
+        fs::write(python::site(t).join(EGG), python::OTHER).unwrap();
+    });
+}
+
 /// The listing cannot name what such a test imports.
 #[test]
 #[ignore = "requires paired Node executables"]
