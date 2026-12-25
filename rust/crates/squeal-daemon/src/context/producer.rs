@@ -13,7 +13,7 @@ pub(super) fn annotate<'a>(
     read: &Read,
     failures: impl Iterator<Item = &'a KnownState>,
     rules: &FingerprintRules,
-    named: usize,
+    newest: &newest::Newest,
 ) -> Result<Vec<Value>> {
     let mut verified = read.failures();
     let mut out = Vec::new();
@@ -54,9 +54,9 @@ pub(super) fn annotate<'a>(
             } else {
                 None
             };
-            if out.len() == named {
+            let Some(place) = newest.place(state) else {
                 continue; // Verified, and counted by the record.
-            }
+            };
             let mut failure = states::known_failure(state, revision);
             // Verification recovered the JS units that could not round-trip via TEXT.
             if let Some(summary) = &seen.summary {
@@ -67,12 +67,14 @@ pub(super) fn annotate<'a>(
             }
             rows.attribute(id, state, witness, &mut failure)
                 .map_err(store)?;
-            out.push(Value::Object(failure));
+            out.push((place, Value::Object(failure)));
         }
-        paths::annotate(tx, pin, &mut out)?;
     }
     if verified.next().is_some() {
         return Err(Error::InvalidQuery);
     }
+    out.sort_by_key(|(place, _)| *place);
+    let mut out: Vec<_> = out.into_iter().map(|(_, failure)| failure).collect();
+    paths::annotate(tx, pin, &mut out)?;
     Ok(out)
 }

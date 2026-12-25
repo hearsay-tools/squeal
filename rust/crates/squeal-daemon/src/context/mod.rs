@@ -3,6 +3,7 @@ mod confirmation;
 mod delivery;
 mod edits;
 mod external;
+mod newest;
 mod paths;
 mod producer;
 mod proof;

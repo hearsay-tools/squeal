@@ -143,7 +143,7 @@ impl Registration {
             &i.read,
             recorded::failures(&i.status.states),
             &i.external.rules,
-            seed::named(self.worktree()),
+            &newest::Newest::read(tx, self.worktree())?,
         )?;
         if sha256_text(&to_string(&Value::Array(failures))) != saved.failures {
             return Ok(None);
