@@ -84,6 +84,15 @@ impl Scratch {
         Ok(optional(&dir.join("store.sqlite"))?.is_some_and(|m| regular(&m)))
     }
 
+    /// Is there Squeal in `root`, whatever state it is in? Only to say why it
+    /// does not work: `opted_in` decides whether to use it.
+    pub(crate) fn wanted(root: &Path) -> bool {
+        let there = |path: &Path| optional(path).is_ok_and(|m| m.is_some());
+        root.join("squeal.config.json").is_file()
+            || matches!(layout::resolve_common_dir(root), Ok(Some(common))
+                if there(&layout::StorePaths::of(&common).dir.join("store.sqlite")))
+    }
+
     pub fn is_live(&self) -> bool {
         self.ns == Namespace::Live
     }

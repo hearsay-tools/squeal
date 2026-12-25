@@ -61,10 +61,7 @@ impl Scratch {
             .lines()
             .last()?
             .split_once(&format!(" [{pid}] squeal daemon: {ENDED}"))?;
-        Some(match why.char_indices().nth(200) {
-            Some((end, _)) => format!("{}…", &why[..end]),
-            None => why.to_owned(),
-        })
+        Some(why.to_owned())
     }
 
     fn log_at(&self, at: SystemTime, worktree: &str, text: &str) {

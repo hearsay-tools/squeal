@@ -9,13 +9,12 @@ use squeal_daemon::{
         native::{self, Target},
         plan::{self, Plan},
     },
-    launch::{self, NotStarted},
+    launch,
     lifecycle::{self, OpenPrior, OpenTarget},
     scratch::Scratch,
     session_roots::LiveRoots,
     socket::{
-        self, BindPhase, Intended, Lifecycle as Greeting, OpenCheck, OtherVersion, Pong, Request,
-        Settings,
+        self, BindPhase, Intended, Lifecycle as Greeting, OpenCheck, Pong, Request, Settings,
         native::{Operation, Prior, Stamp},
     },
     waiter_lock,
@@ -49,8 +48,8 @@ pub(super) struct Client<'a> {
     pub cwd: &'a Path,
     pub origin: Instant,
     pub waiter: Option<handoff::Waiter>,
-    /// Why a session start got no daemon: one of another version, or one
-    /// that ended while it started.
+    /// Why a session start got no daemon: one of another version, or none
+    /// that could start.
     pub other: Option<String>,
 }
 
@@ -125,14 +124,13 @@ impl Session {
     ) -> Result<Option<Self>> {
         let end = request.by().min(Instant::now() + CONNECT);
         let root = &request.call().at.root;
-        let settings = settings(Path::new(root)).map_err(|_| MISS)?;
-        let at = end.checked_sub(HANDOFF).unwrap_or(end);
-        let owner = match launch::ensure_live_or_starting(&scratch, end, at).map_err(|e| {
-            *other = OtherVersion::of(&e)
-                .map(ToString::to_string)
-                .or_else(|| NotStarted::of(&e).map(NotStarted::told));
+        let mut refused = |e| {
+            *other = launch::told(&e);
             MISS
-        })? {
+        };
+        let settings = settings(Path::new(root)).map_err(&mut refused)?;
+        let at = end.checked_sub(HANDOFF).unwrap_or(end);
+        let owner = match launch::ensure_live_or_starting(&scratch, end, at).map_err(refused)? {
             Ok(owner) => owner,
             Err(starting) => {
                 let intent = Request::Intend {
@@ -401,7 +399,10 @@ impl Provider for Client<'_> {
     }
     fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>> {
         let call = request.call();
-        let layout = self.roots.borrow_mut().lookup(call.at).map_err(|_| MISS)?;
+        let layout = self.roots.borrow_mut().lookup(call.at).map_err(|e| {
+            self.other = launch::told(&e);
+            MISS
+        })?;
         // First of all, so that a hook which runs out of time still counts.
         if !late_end::at_stop(call.event) {
             late_end::keep_going(call, &layout);
@@ -443,7 +444,8 @@ impl Provider for Client<'_> {
         self.resume_wait(request)
     }
     fn absent(&mut self) -> Option<JsString> {
-        let why = self.other.take()?;
+        let refused = || launch::told(&self.roots.borrow_mut().take_refused()?);
+        let why = self.other.take().or_else(refused)?;
         Some(format!("SQUEAL · not running: {why}").into())
     }
     fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {

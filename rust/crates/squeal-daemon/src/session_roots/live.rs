@@ -20,6 +20,7 @@ pub struct LiveRoots {
     project: Option<PathBuf>,
     routes: Option<SessionRoots>,
     by: Instant,
+    refused: Option<io::Error>,
 }
 
 impl LiveRoots {
@@ -31,7 +32,13 @@ impl LiveRoots {
             project: project.and_then(JsString::as_str).map(PathBuf::from),
             routes: None,
             by,
+            refused: None,
         }
+    }
+
+    /// Why the last `locate` found no root in a repository that has Squeal.
+    pub fn take_refused(&mut self) -> Option<io::Error> {
+        self.refused.take()
     }
 
     pub fn lookup(&mut self, at: &Location) -> io::Result<Scratch> {
@@ -40,6 +47,11 @@ impl LiveRoots {
             return Err(error);
         }
         routes.lookup(at).cloned()
+    }
+
+    fn wanted(&self, path: &Path) -> bool {
+        let path = paths::resolve(&self.cwd, path);
+        path.is_ok_and(|p| matches!(paths::nearest(&p), Ok(Some(root)) if Scratch::wanted(root)))
     }
 
     fn bind(&mut self, path: &Path, create: bool) -> io::Result<()> {
@@ -87,7 +99,11 @@ impl LiveRoots {
 
 impl Roots for LiveRoots {
     fn locate(&mut self, cwd: &JsString) -> Option<Location> {
-        self.bind(Path::new(cwd.as_str()?), true).ok()?;
+        let path = Path::new(cwd.as_str()?);
+        if let Err(e) = self.bind(path, true) {
+            self.refused = self.wanted(path).then_some(e);
+            return None;
+        }
         self.routes.as_mut()?.locate(cwd)
     }
     fn get(&mut self, key: &JsString) -> Option<Location> {

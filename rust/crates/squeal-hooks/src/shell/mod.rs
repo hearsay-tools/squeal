@@ -113,6 +113,10 @@ pub trait Port: Roots {
     type Report;
     fn end_session(&mut self, input: &Input, roots: &[Location]) -> Result<(), Fault>;
     fn decide(&mut self, call: &Call) -> (Result<Answer, Fault>, Option<Self::Report>);
+    /// Why a session that starts here has no root, when it can act on it.
+    fn absent(&mut self, _event: &Event) -> Option<JsString> {
+        None
+    }
     /// Monotonic since stdin completed; the driver must also interrupt a stalled call.
     fn elapsed_ms(&self) -> u64;
     /// With a bound, true only on successful stream completion within that bound.
@@ -140,6 +144,9 @@ pub fn run(name: &str, stdin: &str, options: &Options, port: &mut impl Port) -> 
     let Some(at) =
         roots::resolve(port, &p, start).or_else(|| project.and_then(|dir| port.locate(dir)))
     else {
+        if entry == Entry::Start {
+            absent(&mut p, options, port);
+        }
         return 0;
     };
     let key = p.input.root_key();
@@ -213,6 +220,31 @@ pub fn run(name: &str, stdin: &str, options: &Options, port: &mut impl Port) -> 
     };
     settle(port, report, success);
     exit
+}
+
+/// A session start without a root has no call to decide, only a reason.
+fn absent(p: &mut input::Parsed, options: &Options, port: &mut impl Port) {
+    let Some(event) = Entry::Start.normalize(options.harness, p, options) else {
+        return;
+    };
+    let Some(why) = port.absent(&event) else {
+        return;
+    };
+    let nowhere = Location {
+        root: String::new(),
+        common_dir: String::new(),
+    };
+    let call = Call {
+        harness: options.harness,
+        input: &p.input,
+        at: &nowhere,
+        event: &event,
+        command: &options.command,
+        skill: options.skill.as_ref(),
+    };
+    if let Ok(Some((stream, text))) = output::render(Entry::Start, &call, Answer::Context(why)) {
+        port.write(stream, text.as_bytes(), None);
+    }
 }
 
 fn settle<P: Port>(port: &mut P, report: Option<P::Report>, accepted: bool) {

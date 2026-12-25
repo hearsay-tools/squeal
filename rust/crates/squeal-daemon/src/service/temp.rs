@@ -1,12 +1,11 @@
 use super::registry::ROOTS;
 use crate::{
     registration::{LIMIT, clean_abandoned},
-    scratch::Scratch,
+    scratch::{Scratch, private_again},
 };
-use rustix::process::geteuid;
 use std::{
     fs, io,
-    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
 };
 
@@ -39,39 +38,6 @@ pub(super) fn prepare(scratch: &Scratch, anchor: &Path) -> io::Result<PathBuf> {
         }
     }
     Ok(parent)
-}
-
-/// A runner that outlived its daemon can make this folder again with the mode
-/// of its umask, after another daemon removed it (032-711). Then it becomes
-/// private through its own descriptor. The folder above it was checked as ours
-/// and private, so nobody else can have put anything in. A link, another user,
-/// another place or a mode that stays wrong is refused. True: it was healed.
-fn private_again(parent: &Path) -> io::Result<bool> {
-    let refused = || io::Error::other(format!("not our private folder: {}", parent.display()));
-    let dir = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
-        .open(parent)
-        .map_err(|_| refused())?;
-    let ours = || -> io::Result<u32> {
-        let (held, named) = (dir.metadata()?, parent.symlink_metadata()?);
-        if (held.dev(), held.ino()) != (named.dev(), named.ino())
-            || !named.is_dir()
-            || named.uid() != geteuid().as_raw()
-            || parent.canonicalize()?.as_os_str() != parent.as_os_str()
-        {
-            return Err(refused());
-        }
-        Ok(named.mode() & 0o7777)
-    };
-    if ours()? == 0o700 {
-        return Ok(false);
-    }
-    dir.set_permissions(fs::Permissions::from_mode(0o700))?;
-    if ours()? != 0o700 {
-        return Err(refused());
-    }
-    Ok(true)
 }
 
 /// Clears what earlier daemons left. A runner that outlived its daemon can

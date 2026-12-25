@@ -5,7 +5,7 @@ mod witness;
 
 pub use crate::socket::{Lifecycle, Pong as Ping};
 pub use guard::{ServerGuard, with_private_entry};
-pub use spawn::{Launch, Mode, NotStarted};
+pub use spawn::{Launch, Mode, told};
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use witness::Witness;
 

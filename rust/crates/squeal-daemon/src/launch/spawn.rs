@@ -1,4 +1,5 @@
 use super::remaining;
+use crate::socket::OtherVersion;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io;
@@ -99,23 +100,13 @@ impl Launch {
 /// 032-711: the launched daemon ended before it served. It has no terminal, so
 /// its reason is what it wrote to the daemon log.
 #[derive(Debug)]
-pub struct NotStarted {
+pub(super) struct NotStarted {
     status: ExitStatus,
     why: Option<String>,
 }
 impl NotStarted {
-    pub fn of(e: &io::Error) -> Option<&Self> {
-        e.get_ref()?.downcast_ref()
-    }
-    /// For a session, which can only start it again.
-    pub fn told(&self) -> String {
-        let why = match &self.why {
-            Some(why) => why.clone(),
-            None => self.status.to_string(),
-        };
-        format!(
-            "its daemon could not start ({why}), so nothing runs your tests in the background; `squeal start` tries again and shows the error"
-        )
+    fn why(&self) -> String {
+        self.why.clone().unwrap_or_else(|| self.status.to_string())
     }
 }
 impl std::fmt::Display for NotStarted {
@@ -125,6 +116,30 @@ impl std::fmt::Display for NotStarted {
     }
 }
 impl std::error::Error for NotStarted {}
+
+/// Why a session that starts has no daemon (032-711), for its agent, which can
+/// only start it again. None: it is busy or slow, and may still come.
+pub fn told(e: &io::Error) -> Option<String> {
+    if let Some(other) = OtherVersion::of(e) {
+        return Some(other.to_string());
+    }
+    if matches!(
+        e.kind(),
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+    ) {
+        return None;
+    }
+    let ended = e.get_ref().and_then(|e| e.downcast_ref::<NotStarted>());
+    let mut why = ended.map_or_else(|| e.to_string(), NotStarted::why);
+    why = why.replace('\n', " ");
+    if let Some((end, _)) = why.char_indices().nth(200) {
+        why.truncate(end);
+        why.push('…');
+    }
+    Some(format!(
+        "its daemon could not start ({why}), so nothing runs your tests in the background; `squeal start` tries again and shows the error"
+    ))
+}
 
 pub(super) struct Started {
     pub mode: Mode,

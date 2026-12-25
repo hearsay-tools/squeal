@@ -124,7 +124,10 @@ fn the_folder_of_all_daemons_is_made_private_and_nothing_in_it_is_touched() {
         let now = all.metadata().unwrap();
         assert_eq!((now.ino(), now.mode() & 0o7777), (inode, 0o700));
         let bits = |name| all.join(name).metadata().unwrap().mode() & 0o777;
-        assert_eq!((bits("other.sock"), bits("sessions-of-another")), (0o644, 0o755));
+        assert_eq!(
+            (bits("other.sock"), bits("sessions-of-another")),
+            (0o644, 0o755)
+        );
         assert_eq!(fs::read(all.join("other.sock")).unwrap(), b"other");
     }
 }

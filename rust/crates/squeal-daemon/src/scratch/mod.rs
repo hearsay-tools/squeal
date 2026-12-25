@@ -2,9 +2,11 @@
 //! A returned path is not a capability against a concurrent same-user rename.
 //! See NOTES.md for the private-directory trust boundary.
 
+mod again;
 mod git;
 mod live;
 mod log;
+pub(crate) use again::private_again;
 use live::Namespace;
 pub(crate) use live::Place;
 #[cfg(test)]
