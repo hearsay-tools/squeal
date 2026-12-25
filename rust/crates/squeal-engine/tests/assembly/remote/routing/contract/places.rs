@@ -46,8 +46,14 @@ fn lost_between_two_runs(files: Files) {
     });
     let there = c.opened()[0].0;
     c.lose(there);
-    c.until("the second here", |c| c.opened().len() == 2);
-    assert_ne!(c.opened()[1].0, there);
+    // Pytest counts as another install after the loss, so the first file can run
+    // here too, before the second or beside it.
+    let of_second = |c: &Case| -> Vec<i64> {
+        let opened = c.opened().into_iter();
+        opened.filter(|o| o.1 == files[1]).map(|o| o.0).collect()
+    };
+    c.until("the second here", |c| of_second(c).len() == 2);
+    assert_ne!(of_second(&c)[1], there);
     c.release(1);
     c.until("the second", |c| c.said(1).last() == Some(&HERE));
     assert_eq!(c.said(0)[0], THERE);
