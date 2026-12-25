@@ -55,7 +55,9 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   or prompt hook without an edit takes the publication uncompared, and only
   the guard's comparison after the read proves it. That one is never cut
   short: a watch does not hear every input. If it runs out of time, the next
-  such hook reads `Mode::Unanswered` at once. `Mode::Pending(&owner)`
+  such hook reads `Mode::Unanswered` at once. A comparison that a hook's end
+  cut off after a quick one is no slow one but a wait for a busy git: it does
+  not count (032-699, `mailbox::counted`). `Mode::Pending(&owner)`
   accepts only
   `Plan::Facts`; it pairs pending lanes with historical test and status reads.
   `Mode::History(env)` explicitly uses history without engine evidence. Pass

@@ -11,7 +11,7 @@ use super::{Moved, Walks};
 use crate::{
     consumers::Pin,
     context,
-    registration::{Handle, evidence::Evidence},
+    registration::{Handle, SLOW, evidence::Evidence},
     scratch::Scratch,
     socket::Settings,
     test_news::{self, Movement, Told},
@@ -179,8 +179,6 @@ impl Owner<'_> {
         rest: Duration,
         compare: Compare,
     ) -> io::Result<bool> {
-        const SLOW: std::ops::Range<Duration> =
-            Duration::from_millis(200)..Duration::from_millis(800);
         const UNREADY: Duration = Duration::from_millis(50);
         #[cfg(test)]
         super::ASKED.set(super::ASKED.get() + 1);

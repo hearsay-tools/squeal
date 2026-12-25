@@ -84,12 +84,17 @@ impl Published {
         self.changed.notify_all();
     }
 }
+/// Two comparisons of this time leave a hook none to tell its news, and one
+/// can still end in time (032-549).
+pub(crate) const SLOW: std::ops::Range<Duration> =
+    Duration::from_millis(200)..Duration::from_millis(800);
+
 struct Shared {
     bell: Arc<Bell>,
     seen: Arc<Published>,
     stopped: AtomicBool,
     last: Mutex<Option<Observation>>,
-    /// How long the last comparison with the disk took, in ms.
+    /// How long a comparison with the disk takes, in ms: `mailbox::counted`.
     compared: AtomicU64,
     /// The last tool or prompt hook ended in its final comparison.
     late: AtomicBool,

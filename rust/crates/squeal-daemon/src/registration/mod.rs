@@ -25,6 +25,7 @@ use crate::{
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use groups::GroupPin;
 use handle::Mailbox;
+pub(crate) use handle::SLOW;
 pub use handle::{Exit, Handle, Observation, Snapshot};
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use notes::note_settings;
