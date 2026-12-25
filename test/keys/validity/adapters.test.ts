@@ -89,6 +89,7 @@ describe("each adapter's comparison (risk 3)", SLOW, () => {
       "files come and go in a project with the usual extensions (row 032-700)",
       "a file with an extension of two parts comes, and others go (row 032-700)",
       "a file with an extension of two parts comes and goes again (row 032-700)",
+      "a file with an extension of two parts goes and comes again (row 032-700)",
     ]);
     // Row 011-175: the 011-137 case is equal because both trees stored its pass, not because both lost it.
     const whole = result.cases.find((c) => c.name.includes("(row 011-137)"));
@@ -129,6 +130,9 @@ describe("each adapter's comparison (risk 3)", SLOW, () => {
       ),
       expect.stringMatching(
         /^adapter:vitest case "a file with .* goes again .* raise VITEST_ADAPTER_VERSION/,
+      ),
+      expect.stringMatching(
+        /^adapter:vitest case "a file with .* comes again .* raise VITEST_ADAPTER_VERSION/,
       ),
     ]);
   });

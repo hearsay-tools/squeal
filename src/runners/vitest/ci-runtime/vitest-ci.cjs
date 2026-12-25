@@ -148,8 +148,24 @@ function projectOf(project) {
     name: project.name,
     config: project.serializedConfig,
     globalSetup: typeof globalSetup === "string" ? [globalSetup] : [...(globalSetup ?? [])],
+    longerExtensions: longerExtensions(project),
     patterns: patternsOf(project.config),
   };
+}
+
+/**
+ * Row 032-700: as `longerExtensions` of `project.ts`, which marks the daemon's
+ * key alike. False when it does not read: the part then has no such key.
+ */
+function longerExtensions(project) {
+  try {
+    const { config, environments } = project.vite;
+    return [config, ...Object.values(environments).map((e) => e.config)].some(({ resolve }) =>
+      resolve.extensions.some((e) => e !== "" && path.extname(`x${e}`) !== e),
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**

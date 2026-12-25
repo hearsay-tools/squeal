@@ -97,9 +97,10 @@ process.argv[1]='REAL';await import('REAL');"#;
     cli
 }
 
-/// A pass that such a release stored, then this one on the same tree: how
-/// often the test ran, and whether its key stayed.
-fn updated(name: &str, resolve: &str) -> (usize, bool) {
+/// The same tree under such a release, this one, that one again and this one
+/// again, each with what the one before it stored: how often the test had run
+/// by then, and its key.
+fn updated(name: &str, resolve: &str) -> [(usize, String); 4] {
     let t = Scratch::new(name);
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
     install(&t);
@@ -118,31 +119,44 @@ fn updated(name: &str, resolve: &str) -> (usize, bool) {
         "import {it} from 'vitest';import {appendFileSync} from 'node:fs';
 it('x',()=>appendFileSync('../seen','x'));",
     );
-    let old = t.reg_cli("/usr/bin/git".into(), unmarked(&t));
-    let mut e = WorktreeEngine::start(old, Seed::default(), 0).unwrap();
-    let (_, key) = settled(&t, &mut e);
-    let seed = crate::owed::seed_of(&e, true);
-    e.shutdown().unwrap();
-    let mut reg = t.reg();
-    reg.incarnation = "updated".into();
-    let mut e = WorktreeEngine::start(reg, seed, 0).unwrap();
-    let (seen, now) = settled(&t, &mut e);
-    e.shutdown().unwrap();
-    (seen.len(), now == key)
+    let unmarked = unmarked(&t);
+    let mut seed = Seed::default();
+    [0, 1, 2, 3].map(|at| {
+        let mut reg = match at % 2 {
+            0 => t.reg_cli("/usr/bin/git".into(), unmarked.clone()),
+            _ => t.reg(),
+        };
+        reg.incarnation = format!("start-{at}");
+        let mut e = WorktreeEngine::start(reg, std::mem::take(&mut seed), 0).unwrap();
+        let (seen, key) = settled(&t, &mut e);
+        seed = crate::owed::seed_of(&e, true);
+        e.shutdown().unwrap();
+        (seen.len(), key)
+    })
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_pass_from_before_the_mark_is_not_current_with_a_longer_extension() {
     let resolve = "resolve:{extensions:['.web.mjs','.mjs']},";
-    assert_eq!(updated("marked", resolve), (2, false));
+    let [old, new, back, again] = updated("marked", resolve);
+    assert_ne!(old.1, new.1);
+    assert_eq!((&back.1, &again.1), (&old.1, &new.1));
+    // The engine starts with the last result alone, so each start runs it. A
+    // result of the other release is never the one it finds.
+    assert_eq!([old.0, new.0, back.0, again.0], [1, 2, 3, 4]);
 }
 
 /// Nobody else pays for it.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_pass_stays_current_without_a_longer_extension() {
-    assert_eq!(updated("none", ""), (1, true));
-    let resolve = "resolve:{extensions:['.mjs','.ts']},";
-    assert_eq!(updated("usual", resolve), (1, true));
+    for (name, resolve) in [
+        ("none", ""),
+        ("usual", "resolve:{extensions:['.mjs','.ts']},"),
+    ] {
+        let starts = updated(name, resolve);
+        assert!(starts.iter().all(|s| *s == starts[0]), "{name}: {starts:?}");
+        assert_eq!(starts[0].0, 1);
+    }
 }

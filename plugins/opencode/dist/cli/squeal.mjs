@@ -45166,7 +45166,7 @@ var init_graph = __esm({
 });
 
 // src/runners/vitest/project.ts
-import { basename as basename17, dirname as dirname45, join as join94 } from "node:path";
+import { basename as basename17, dirname as dirname45, extname as extname3, join as join94 } from "node:path";
 function configFiles(vitest) {
   return collect([vitest.vite.config, ...vitest.projects.map((p) => p.vite.config)]);
 }
@@ -45219,6 +45219,12 @@ function snapshotPath(project, testFile) {
 function resolveExtensions(project) {
   return (project.vite.environments.ssr?.config ?? project.vite.config).resolve.extensions;
 }
+function longerExtensions(project) {
+  const { config, environments: environments3 } = project.vite;
+  return [config, ...Object.values(environments3).map((e) => e.config)].some(
+    ({ resolve: resolve68 }) => resolve68.extensions.some((e) => e !== "" && extname3(`x${e}`) !== e)
+  );
+}
 function findProject(vitest, testFile) {
   const project = vitest.projects.find((p) => p.name === testFile.project);
   if (!project) {
@@ -45245,7 +45251,11 @@ function projectEnvironment(project, inputs2, context2) {
     runnerVersion: context2.runnerVersion,
     adapterVersion: context2.adapterVersion,
     resolvedConfig: canonicalConfig(
-      project,
+      {
+        serializedConfig: project.serializedConfig,
+        config: project.config,
+        longerExtensions: longerExtensions(project)
+      },
       paths,
       context2.injected,
       context2.coverage,
@@ -45286,7 +45296,8 @@ function canonicalConfig(project, paths, injected = {}, coverage, children = fal
         coverage: coverage !== void 0 && covering.customProviderModule === coverage ? coverageMarker(children) : covering,
         ...env === void 0 ? {} : { env: withoutInjected(env, injected) },
         sequence: stableSequence,
-        globalSetup: globalSetupFiles(project)
+        globalSetup: globalSetupFiles(project),
+        ...project.longerExtensions ? { longerExtensions: true } : {}
       },
       paths
     )
@@ -54341,14 +54352,14 @@ var init_closures = __esm({
 
 // src/runners/js-graph/glob.ts
 import { readdirSync as readdirSync30 } from "node:fs";
-import { dirname as dirname46, extname as extname3, join as join101, resolve as resolve24 } from "node:path";
+import { dirname as dirname46, extname as extname4, join as join101, resolve as resolve24 } from "node:path";
 function expandGlob(glob2, importer, tsx2) {
   if (!glob2.startsWith("./") && !glob2.startsWith("../")) return null;
   const pattern2 = resolve24(dirname46(importer), glob2);
   const dir2 = dirname46(pattern2);
   if (dir2.includes("*")) return null;
   const base = pattern2.slice(dir2.length + 1);
-  const ext = extname3(base);
+  const ext = extname4(base);
   const stems = tsx2 && ALIASED[ext] ? ALIASED[ext].map((e) => base.slice(0, -ext.length) + e) : [base];
   const matchers2 = stems.map(
     (stem) => new RegExp(`^${stem.split("*").map(escapeRegExp3).join("[^/]*")}$`)
@@ -64476,7 +64487,7 @@ var init_tsconfig = __esm({
 // src/runners/js-graph/resolver.ts
 import * as fs2 from "node:fs";
 import { isBuiltin } from "node:module";
-import { dirname as dirname49, extname as extname4, join as join104, resolve as resolvePath, sep as sep22 } from "node:path";
+import { dirname as dirname49, extname as extname5, join as join104, resolve as resolvePath, sep as sep22 } from "node:path";
 function createResolver(chain, root, source2 = {}, rules = {}) {
   let fileSystem = new import_enhanced_resolve.default.CachedInputFileSystem(fs2, Number.POSITIVE_INFINITY);
   let resolvers = /* @__PURE__ */ new Map();
@@ -64647,8 +64658,8 @@ function createResolver(chain, root, source2 = {}, rules = {}) {
   }
   function pairOf2(specifier, path) {
     if (!tsx2 || path === null) return null;
-    const asked = extname4(specifier);
-    const got = extname4(path);
+    const asked = extname5(specifier);
+    const got = extname5(path);
     if (alias[asked] === void 0 || got === asked) return null;
     const twin = path.slice(0, -got.length) + asked;
     return exists3(twin) ? [twin, path] : null;
@@ -66982,10 +66993,10 @@ var init_gate2 = __esm({
 });
 
 // src/runners/vitest/glob-listing.ts
-import { dirname as dirname52, extname as extname5, posix as posix16 } from "node:path";
+import { dirname as dirname52, extname as extname6, posix as posix16 } from "node:path";
 async function globPatterns(file, source2, parse17) {
   if (!mayExpandFromDisk(source2)) return [];
-  const lang = LANGS[extname5(file)];
+  const lang = LANGS[extname6(file)];
   const parsing = Promise.resolve(lang).then(
     (l) => l === void 0 ? null : parse17(source2, { lang: l }, file)
   );
@@ -67485,9 +67496,9 @@ var init_packages3 = __esm({
 
 // src/runners/vitest/resolution-inputs.ts
 import { existsSync as existsSync47, realpathSync as realpathSync20, statSync as statSync32 } from "node:fs";
-import { dirname as dirname54, extname as extname6, join as join117 } from "node:path";
+import { dirname as dirname54, extname as extname7, join as join117 } from "node:path";
 async function moduleSpecifiers(file, source2, parse17) {
-  const lang = LANGS[extname6(file)];
+  const lang = LANGS[extname7(file)];
   const parsing = Promise.resolve(lang).then(
     (l) => l === void 0 ? null : parse17(source2, { lang: l }, file)
   );
@@ -77325,7 +77336,7 @@ var init_compute = __esm({
 
 // src/core/lint/pass/keys.ts
 import { createHash as createHash60 } from "node:crypto";
-import { extname as extname10 } from "node:path";
+import { extname as extname11 } from "node:path";
 function sha2563(text5) {
   return createHash60("sha256").update(text5).digest("hex");
 }
@@ -77366,7 +77377,7 @@ function environmentOf2(basis, lint2, blobOf4) {
   );
 }
 function holdsBlob(path, extensions) {
-  const ext = extname10(path);
+  const ext = extname11(path);
   return MODULE_EXTENSIONS.has(ext) || extensions.has(ext);
 }
 function underModules(path) {
@@ -93099,7 +93110,7 @@ var init_version4 = __esm({
 // src/runners/jest/adapter.ts
 import { existsSync as existsSync65, realpathSync as realpathSync31 } from "node:fs";
 import { tmpdir as tmpdir16 } from "node:os";
-import { dirname as dirname77, extname as extname12, join as join186, relative as relative29, sep as sep33 } from "node:path";
+import { dirname as dirname77, extname as extname13, join as join186, relative as relative29, sep as sep33 } from "node:path";
 async function createJestAdapter(project, options) {
   const root = realpathSync31(options.root);
   const paths = new WorktreePaths(root);
@@ -93384,7 +93395,7 @@ function mayList2(read8, changed2) {
 }
 function mayBeTestFile2(read8, path) {
   const extensions = read8.project.moduleFileExtensions ?? [];
-  return extensions.some((e) => extname12(path) === `.${e}`);
+  return extensions.some((e) => extname13(path) === `.${e}`);
 }
 async function relist(root, project, source2, current2) {
   const read8 = await readJestProject(root, project, current2.install, source2);
@@ -103741,7 +103752,7 @@ var init_judge2 = __esm({
 });
 
 // src/core/code/pass/bodies.ts
-import { extname as extname13 } from "node:path";
+import { extname as extname14 } from "node:path";
 function languagesOf(store, worktreeId, paths) {
   return new Map(store.files.list(worktreeId, paths).map((f) => [f.path, f.language]));
 }
@@ -103750,7 +103761,7 @@ function bodiesOf(store, states, languages, counterVersion) {
   const read8 = /* @__PURE__ */ new Set();
   for (const state of states) {
     const { path } = state.check;
-    const language = languages.get(path) ?? CODE_EXTENSIONS[extname13(path)];
+    const language = languages.get(path) ?? CODE_EXTENSIONS[extname14(path)];
     if (language === void 0 || read8.has(`${path}\0${state.blob}`)) continue;
     read8.add(`${path}\0${state.blob}`);
     const count4 = store.counts.get(state.blob, language, counterVersion);
@@ -103936,13 +103947,13 @@ var init_head2 = __esm({
 });
 
 // src/core/code/pass/included.ts
-import { extname as extname14 } from "node:path";
+import { extname as extname15 } from "node:path";
 function includedSet(complexity, ignored2) {
   const include = createInputMatcher(complexity.include);
   const exclude = createInputMatcher(complexity.exclude);
   const never3 = new Set(ignored2);
   return (path) => {
-    const language = CODE_EXTENSIONS[extname14(path)];
+    const language = CODE_EXTENSIONS[extname15(path)];
     if (language === void 0 || never3.has(path)) return null;
     if (path.startsWith("node_modules/") || path.includes("/node_modules/")) return null;
     return include(path) && !exclude(path) ? language : null;
@@ -105090,7 +105101,7 @@ var init_configs = __esm({
 });
 
 // src/core/lint/pass/refresh.ts
-import { basename as basename43, extname as extname15 } from "node:path";
+import { basename as basename43, extname as extname16 } from "node:path";
 function isFlatConfig(path) {
   return /^eslint\.config\.[cm]?[jt]s$/.test(basename43(path));
 }
@@ -105119,7 +105130,7 @@ function refreshOf(paths, seen2, snapshot3) {
   if (seen2.renew.length > 0) return "thread";
   const level = refreshLevel([...paths, ...seen2.loaded], snapshot3.declaration, snapshot3.closure);
   if (level !== "none") return level;
-  const module2 = (path) => MODULE_EXTENSIONS.has(extname15(path));
+  const module2 = (path) => MODULE_EXTENSIONS.has(extname16(path));
   return seen2.walked.length > 0 || seen2.lookups || paths.some(module2) ? "none" : null;
 }
 function higher(a, b) {
@@ -105654,7 +105665,7 @@ var init_grown = __esm({
 });
 
 // src/core/lint/pass/rekey.ts
-import { extname as extname16 } from "node:path";
+import { extname as extname17 } from "node:path";
 import { setImmediate as nextTurn10 } from "node:timers/promises";
 async function rekey(ctx, keyer, latest) {
   const scope3 = lintScope(ctx.worktreeId, ctx.tool);
@@ -105764,7 +105775,7 @@ async function inputsOf3(ctx, keyer, plan2, known3) {
   const picked = offered.filter(selected2);
   const extra = offered.filter((p) => !selected2(p) && !holdsBlob(p, extensions));
   const all2 = await keyer.inputs([...picked, ...extra]);
-  for (const path of all2.keys()) if (!holdsBlob(path, extensions)) extensions.add(extname16(path));
+  for (const path of all2.keys()) if (!holdsBlob(path, extensions)) extensions.add(extname17(path));
   const inputs2 = /* @__PURE__ */ new Map();
   for (const path of picked) {
     const given3 = all2.get(path);
@@ -116697,7 +116708,8 @@ function sharedNames2(tests2) {
 function partProject(project, run8, context2) {
   const configured = {
     serializedConfig: project.config,
-    config: { globalSetup: [...project.globalSetup] }
+    config: { globalSetup: [...project.globalSetup] },
+    longerExtensions: project.longerExtensions === true
   };
   const core = {
     ...coreEnvironmentInputs({
@@ -129294,7 +129306,7 @@ init_code();
 init_count();
 init_counted();
 import { lstat as lstat6, readFile as readFile10 } from "node:fs/promises";
-import { extname as extname7, join as join124 } from "node:path";
+import { extname as extname8, join as join124 } from "node:path";
 var BaseRefError = class extends Error {
 };
 async function mergeBase(cwd, ref3) {
@@ -129390,7 +129402,7 @@ function countedPaths(paths, policy) {
   const exclude = createInputMatcher(policy.exclude);
   const counted4 = /* @__PURE__ */ new Map();
   for (const path of paths) {
-    const language = CODE_EXTENSIONS[extname7(path)];
+    const language = CODE_EXTENSIONS[extname8(path)];
     if (language === void 0 || language === "python") continue;
     if (path.startsWith("node_modules/") || path.includes("/node_modules/")) continue;
     if (include(path) && !exclude(path)) counted4.set(path, language);
@@ -129498,7 +129510,7 @@ import {
   readFileSync as readFileSync72
 } from "node:fs";
 import { availableParallelism as availableParallelism6 } from "node:os";
-import { extname as extname8, join as join125 } from "node:path";
+import { extname as extname9, join as join125 } from "node:path";
 var CHUNK_SECONDS = 300;
 var vitestWidth = () => Math.max(1, availableParallelism6() - 1);
 function chunksFor2(pick, files7, at2) {
@@ -129561,7 +129573,7 @@ function joinDir(from, into) {
     const source2 = join125(from, entry4.name);
     const target = join125(into, entry4.name);
     if (entry4.isDirectory()) joinDir(source2, target);
-    else if (extname8(entry4.name) === ".log" && existsSync52(target)) {
+    else if (extname9(entry4.name) === ".log" && existsSync52(target)) {
       appendFileSync4(target, readFileSync72(source2));
     } else copyFileSync3(source2, target);
   }
@@ -136733,7 +136745,7 @@ import {
   realpathSync as realpathSync23,
   statSync as statSync39
 } from "node:fs";
-import { basename as basename25, dirname as dirname61, extname as extname9, join as join145, resolve as resolve43 } from "node:path";
+import { basename as basename25, dirname as dirname61, extname as extname10, join as join145, resolve as resolve43 } from "node:path";
 import { setTimeout as sleep15 } from "node:timers/promises";
 var LEFT_GRACE_MS = 2e3;
 var KILL_WAIT_MS = 500;
@@ -136895,7 +136907,7 @@ function nameOf3(proc, pid, argv) {
   const script2 = argv[at2];
   if (at2 < 0 || script2 === void 0) return command;
   let path = script2;
-  let name3 = basename25(path, extname9(path));
+  let name3 = basename25(path, extname10(path));
   while (LAUNCHERS.has(name3) && dirname61(path) !== path) {
     path = dirname61(path);
     name3 = basename25(path);

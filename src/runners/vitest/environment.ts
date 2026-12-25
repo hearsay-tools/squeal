@@ -6,7 +6,7 @@ import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import type { FileImports, RunnerEnvironment } from "../../core/types/runner.js";
 import { fileImports, importClosure } from "./graph.js";
-import { globalSetupFiles, type ProjectInputs } from "./project.js";
+import { globalSetupFiles, longerExtensions, type ProjectInputs } from "./project.js";
 
 export interface EnvironmentContext {
   readonly paths: WorktreePaths;
@@ -48,7 +48,11 @@ export function projectEnvironment(
     runnerVersion: context.runnerVersion,
     adapterVersion: context.adapterVersion,
     resolvedConfig: canonicalConfig(
-      project,
+      {
+        serializedConfig: project.serializedConfig,
+        config: project.config,
+        longerExtensions: longerExtensions(project),
+      },
       paths,
       context.injected,
       context.coverage,
@@ -78,10 +82,12 @@ function environmentFiles(
   return [...files].sort(compare);
 }
 
-/** What `canonicalConfig` reads of a project: a `TestProject`, or one `squeal ci record` kept. */
+/** What `canonicalConfig` reads of a project: one that is open, or one `squeal ci record` kept. */
 export interface ConfiguredProject {
   readonly serializedConfig: TestProject["serializedConfig"];
   readonly config: Pick<TestProject["config"], "globalSetup">;
+  /** `longerExtensions` of `project.ts`. */
+  readonly longerExtensions: boolean;
 }
 
 /**
@@ -101,7 +107,8 @@ export interface ConfiguredProject {
  * options are its name and version alone: its reports directory is a temp
  * directory of each instance, and a record is current exactly when its
  * result is (row 015-11). With `children` the marker says so (020 D12): its
- * tests can see `NODE_V8_COVERAGE`.
+ * tests can see `NODE_V8_COVERAGE`. Only a project with `longerExtensions`
+ * has that field (row 032-700); every other keeps its keys.
  */
 export function canonicalConfig(
   project: ConfiguredProject,
@@ -131,6 +138,7 @@ export function canonicalConfig(
         ...(env === undefined ? {} : { env: withoutInjected(env, injected) }),
         sequence: stableSequence,
         globalSetup: globalSetupFiles(project),
+        ...(project.longerExtensions ? { longerExtensions: true } : {}),
       },
       paths,
     ),

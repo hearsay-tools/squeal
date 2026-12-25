@@ -72,6 +72,8 @@ interface RawProject {
   readonly name: ProjectName;
   readonly config: Record<string, unknown>;
   readonly globalSetup: readonly AbsolutePath[];
+  /** Row 032-700: `longerExtensions` of `project.ts`; absent from a hook of an older release. */
+  readonly longerExtensions?: boolean;
   /** Spec 018 D36: absent from a hook of an older release; `null` when they did not read. */
   readonly patterns?: RawPatterns | null;
 }
@@ -263,6 +265,7 @@ function partProject(project: RawProject, run: RawRun, context: RunContext): Par
   const configured = {
     serializedConfig: project.config as unknown as TestProject["serializedConfig"],
     config: { globalSetup: [...project.globalSetup] },
+    longerExtensions: project.longerExtensions === true,
   };
   const core = {
     ...coreEnvironmentInputs({

@@ -24,3 +24,30 @@ fn surrogate_project() {
     assert_eq!(&rs["testFiles"][0]["project"], name);
     assert_eq!(&rs["projects"][0]["descriptor"]["project"], name);
 }
+
+/// The mark of a project with a longer extension (row 032-700), or no result
+/// of the run would have the daemon's key.
+#[test]
+fn longer_extensions() {
+    if !repo().join("node_modules/vitest").exists() || !isolated("project::longer_extensions") {
+        return;
+    }
+    for (extensions, mark) in [("'.web.mjs','.mjs'", true), ("'.mjs','.js'", false)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, cmd) = checkout(tmp.path(), true);
+        fs::write(
+            root.join("vitest.config.mjs"),
+            format!("export default {{resolve:{{extensions:[{extensions}]}}}}"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("a.test.mjs"),
+            "import {test} from 'vitest'; test('passes',()=>{});",
+        )
+        .unwrap();
+        let [ts, rs] = record(&root, &cmd)
+            .map(|p| p["projects"][0]["descriptor"]["config"]["longerExtensions"].clone());
+        assert_eq!(ts, rs);
+        assert_eq!(!rs.is_null(), mark);
+    }
+}
