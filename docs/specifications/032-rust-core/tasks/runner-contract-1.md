@@ -1,6 +1,6 @@
 # Runner contract, wave 1: write it down, prove it, measure it
 
-Written by `1d14fa2f`; coordinator since 2026-12-25 `c15c0ec0` (@3118), after the human closed the first session. Rows 032-720 to 032-725. @6524 confirmed that 720 to 739 are free for this work.
+Written by `1d14fa2f`; coordinator since 2026-12-25 `c15c0ec0` (@3118), after the human closed the first session. Rows 032-720 to 032-725. @6524 confirmed that 720 to 759 are for this work; @6524 stays at 695 to 719.
 
 **Outcome:** the rules every runner and place must keep are approved, proved by tests and measured per runner, before any product line moves. No product code changes in this wave.
 
