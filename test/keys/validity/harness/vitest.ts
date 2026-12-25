@@ -280,6 +280,15 @@ function linkInstall(root: string, scratch: string, packages: VitestInput["linke
   symlinkSync(install, join(root, "node_modules"), "dir");
 }
 
+/** Row 032-613: writes `packages` beside the worktree, with a link to each in its `node_modules`. */
+function linkPackages(root: string, scratch: string, packages: VitestInput["linkedPackages"]) {
+  if (packages === undefined) return;
+  const beside = writeTree(join(scratch, "beside"), packages);
+  mkdirSync(join(root, "node_modules"), { recursive: true });
+  for (const name of new Set(Object.keys(packages).map((path) => path.split("/")[0] as string)))
+    symlinkSync(join(beside, name), join(root, "node_modules", name), "dir");
+}
+
 /** Row 032-580: what each path the case names affects, direct and not, as an output. */
 async function affectedOf(
   adapter: Omit<RunnerAdapter, "traits">,
@@ -307,6 +316,7 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
   const root = writeTree(join(scratch, "worktree"), files);
   installVitest(root, input.install);
   linkInstall(root, scratch, input.linkedInstall);
+  linkPackages(root, scratch, input.linkedPackages);
   const exclude = input.exclude ?? [];
   const heard = new Set<string>();
   const hook = fileStartedOf(input);
