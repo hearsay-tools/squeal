@@ -89,6 +89,23 @@ fn a_comparison_that_hangs_costs_no_failure_its_hook() {
     assert!(recorded && text.contains("PASS -> FAIL"), "{text}");
 }
 
+/// A host that is slow for a moment slows the read and the comparison after
+/// it. That one then gets more than the usual time, and proves the failure.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_slow_read_leaves_the_one_comparison_its_time() {
+    let (text, recorded) = beside(|p| {
+        let file = p.file(".slow");
+        Box::new(move || {
+            thread::sleep(Duration::from_millis(400));
+            fs::write(file, "").unwrap();
+        })
+    });
+    let text = text.expect("the failure");
+    assert!(!recorded && text.contains("PASS -> FAIL"), "{text}");
+    assert!(!text.contains("Recorded at revision"), "{text}");
+}
+
 /// A commit changes no file, so only the comparison of a hook finds it
 /// (spec 019). The one after the read does too.
 #[test]

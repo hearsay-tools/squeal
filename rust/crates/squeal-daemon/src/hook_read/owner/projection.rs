@@ -51,6 +51,10 @@ pub(super) fn look<T>(
     let root = owner.env.root();
     owner.scratch.validate_root(root)?;
     check_policy(root, evidence.loaded())?;
+    #[cfg(test)]
+    if let Some(run) = crate::registration::BEFORE_CONFIRM.take() {
+        run();
+    }
     let (began, by) = (Instant::now(), owner.look_until(end));
     let seen = compare(owner.handle, by);
     #[cfg(feature = "daemon-allocator")]

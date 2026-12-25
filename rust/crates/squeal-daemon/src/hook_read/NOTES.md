@@ -54,7 +54,8 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   publication uncompared for its first read, and only the guard's comparison
   after that read proves it. If that one finds a change, or has not ended when
   a comparison before the read would have given up, the hook reads
-  `Mode::Unanswered` once (`Owner::unproven`). If the read left no time for
+  `Mode::Unanswered` once (`Owner::unproven`). After a slow read it may take at
+  least as long as that read did. If the read left no time for
   another one, the comparison has all but the last 0.3 s of the hook, as that of
   any other hook. If it has not ended then, the hook drops that read whole and
   makes one in `Mode::Unanswered` (032-702, `ordinary::reads`), and the next
