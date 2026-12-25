@@ -61,3 +61,43 @@ fn a_wait_ends_with_the_result_of_another_worktree() {
     }
     assert_eq!(runs(&peer), before);
 }
+
+/// 032-655: an own earlier one. A run or a retry that is asked for still runs.
+#[test]
+fn a_wait_after_an_undo_ends_with_the_own_earlier_result() {
+    let r = Repo::new();
+    let mut child = r.start();
+    let runs = || -> i64 {
+        rusqlite::Connection::open(r.root.join(".git/squeal/store.sqlite"))
+            .unwrap()
+            .query_row("SELECT count(*) FROM runs", [], |r| r.get(0))
+            .unwrap()
+    };
+    let test = r.root.join("x.test.mjs");
+    let pass = fs::read_to_string(&test).unwrap();
+    let fail = "import test from 'node:test'; test('pass',()=>{throw Error('red')});";
+    r.status(&["--wait", "20000", "x.test.mjs"], 0);
+    fs::write(&test, fail).unwrap();
+    r.status(&["--wait", "20000", "x.test.mjs"], 1);
+    let ran = runs();
+    for (text, code) in [(pass.as_str(), 0), (fail, 1), (&pass, 0)] {
+        fs::write(&test, text).unwrap();
+        let s = r.status(&["--wait", "20000", "x.test.mjs"], code);
+        assert_eq!(s["wait"]["outcome"], "settled", "{s:?}");
+    }
+    assert_eq!(runs(), ran);
+    r.run(&["run", "--all", "--force", "--wait"], 0);
+    assert_eq!(runs(), ran + 1);
+    // Also a failure that came back without a run.
+    fs::write(&test, fail).unwrap();
+    r.status(&["--wait", "20000", "x.test.mjs"], 1);
+    assert_eq!(runs(), ran + 1);
+    r.run(&["retry", "x.test.mjs", "--reason", "load"], 0);
+    let until = Instant::now() + Duration::from_secs(20);
+    while runs() < ran + 2 {
+        assert!(Instant::now() < until, "the retry never ran");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    r.stop();
+    assert!(child.wait().unwrap().success());
+}
