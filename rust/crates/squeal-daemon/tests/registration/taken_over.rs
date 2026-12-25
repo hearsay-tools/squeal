@@ -7,8 +7,11 @@ use squeal_daemon::{
     socket::Settings,
 };
 use squeal_engine::outcomes::{Known, Outcome};
-use squeal_store::{layout::worktree_id_of_real_path, repos::TestFileRef};
-use std::{fs, path::Path, path::PathBuf};
+use squeal_store::layout::worktree_id_of_real_path;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 const PASS: &str = "import test from 'node:test';test('works',()=>{});";
 const FAIL: &str = "import test from 'node:test';test('works',()=>{throw Error('red')});";
