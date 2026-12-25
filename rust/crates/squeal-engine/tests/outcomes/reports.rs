@@ -250,6 +250,7 @@ fn a_refusal_before_a_rest_names_the_file_why_and_until_when() {
             names: false,
             runs: seq as u32,
             next: Next::At(86_400_000 + 45_296_789),
+            outside: vec![],
             listings: vec![],
         };
         t.out.rests(seq, [(file(), rest)].into());
@@ -303,6 +304,7 @@ fn a_refusal_before_a_rest_names_the_file_why_and_until_when() {
             names: false,
             runs: 3,
             next,
+            outside: vec!["/work/dep/run.log".into()],
             listings: vec![],
         };
         t.out.rests(seq, [(file(), rest)].into());
@@ -311,7 +313,7 @@ fn a_refusal_before_a_rest_names_the_file_why_and_until_when() {
         assert_eq!(
             told,
             format!(
-                "inputs changed during 3 runs in a row (helper); \
+                "inputs changed during 3 runs in a row (/work/dep/run.log, helper); \
                  it runs again only {moment}when you ask (`squeal run suite`)"
             )
         );

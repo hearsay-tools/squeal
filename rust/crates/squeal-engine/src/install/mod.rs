@@ -3,10 +3,13 @@ mod boundary;
 #[cfg(test)]
 mod faults;
 mod folder;
+mod outside;
 mod root;
+mod written;
 
 use crate::revision::FileStat;
 pub(crate) use boundary::Boundary;
+pub(crate) use outside::Folders;
 use root::{DIRECTORY, READ, Root};
 use rustix::fs::{AtFlags, Dir, FileType, Mode, Stat, openat, readlinkat, statat};
 use squeal_keys::{
@@ -21,7 +24,9 @@ use std::{
     io::{self, Read},
     os::{fd::OwnedFd, unix::fs::MetadataExt},
     path::{Path, PathBuf},
+    rc::Rc,
 };
+pub(crate) use written::{Open, held, is_watched, watch};
 
 #[derive(Default)]
 pub(crate) struct PatchPaths {
@@ -55,27 +60,12 @@ pub struct DiskInstall {
     first_read: OnceCell<String>,
     patch_root: OnceCell<PathBuf>,
     /// The worktree, for a source that reads from the file system's root.
-    worktree: Option<Worktree>,
+    worktree: Option<PathBuf>,
+    folders: Rc<RefCell<Folders>>,
+    /// Not what this one holds, or, if it is empty, none of them.
+    apart: Option<String>,
     #[cfg(test)]
     fault: Option<(&'static str, rustix::io::Errno)>,
-}
-
-#[derive(Clone)]
-struct Worktree {
-    path: PathBuf,
-    /// Device and inode.
-    id: (u64, u64),
-}
-
-impl Worktree {
-    fn of(root: &Path) -> io::Result<Self> {
-        let path = root.canonicalize()?;
-        let meta = path.metadata()?;
-        Ok(Self {
-            path,
-            id: (meta.dev(), meta.ino()),
-        })
-    }
 }
 
 impl DiskInstall {
@@ -89,6 +79,8 @@ impl DiskInstall {
             first_read: OnceCell::new(),
             patch_root: OnceCell::new(),
             worktree: None,
+            folders: Rc::default(),
+            apart: None,
             #[cfg(test)]
             fault: None,
         })
@@ -98,6 +90,16 @@ impl DiskInstall {
     /// A retry must start a new observation, never clear this failure.
     pub fn finish(self) -> io::Result<()> {
         self.failure.into_inner().map_or(Ok(()), Err)
+    }
+
+    pub(crate) fn apart(mut self, folder: Option<&str>) -> Self {
+        self.apart = folder.map(str::to_owned);
+        self
+    }
+
+    /// The linked folders of all reads until now.
+    pub(crate) fn folders(&self) -> Folders {
+        self.folders.borrow().clone()
     }
 
     pub(crate) fn finish_patches(self) -> io::Result<PatchPaths> {
@@ -148,6 +150,17 @@ impl DiskInstall {
             Err(e) if root::escapes(&e) => Ok(true),
             result => Ok(self.observe("look for", path, result)? == Some(true)),
         }
+    }
+
+    /// `own`: of a linked folder, the files that the runs write themselves.
+    fn look(&self, path: &str, own: Option<&BTreeSet<String>>) -> io::Result<folder::Look> {
+        let path = path.trim_start_matches('/');
+        self.root.at(path, true, |dir, name, stat| {
+            if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
+                return Err(io::ErrorKind::NotADirectory.into());
+            }
+            folder::look(dir, name, own).map_err(changed)
+        })
     }
 
     fn observe<T>(&self, op: &str, path: &str, result: io::Result<T>) -> io::Result<T> {
@@ -322,29 +335,46 @@ impl InstallSource for DiskInstall {
         let worktree = self
             .worktree
             .clone()
-            .map_or_else(|| Worktree::of(self.root.path()), Ok);
+            .map_or_else(|| self.root.path().canonicalize(), Ok);
         let worktree = self.observe("worktree", path, worktree)?;
-        if real.starts_with(&worktree.path) {
+        if real.starts_with(&worktree) {
             return Ok(());
         }
         let dir = real.to_str().ok_or(io::ErrorKind::InvalidData)?;
+        // Nobody means all of it as one package (032-613).
+        if worktree.starts_with(&real) || std::env::home_dir().as_ref() == Some(&real) {
+            let mut folders = self.folders.borrow_mut();
+            folders.refused.insert(dir.to_owned(), path.to_owned());
+            return Ok(());
+        }
         let mut outside = Self::new(Path::new("/"))?;
         outside.worktree = Some(worktree);
+        outside.folders = Rc::clone(&self.folders);
+        outside.apart.clone_from(&self.apart);
         let result = read(dir.trim_start_matches('/'), &outside);
         self.observe("linked folder", path, outside.finish().and(result))
     }
 
     fn folder(&self, path: &str) -> io::Result<String> {
-        let result = self.root.at(path, true, |dir, name, stat| {
-            if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
-                return Err(io::ErrorKind::NotADirectory.into());
-            }
-            let skip = self.worktree.as_ref().map(|w| w.id);
-            folder::digest(dir, name, skip).map_err(changed)
-        });
+        let dir = format!("/{path}");
+        let apart = self.apart.as_ref();
+        if self.worktree.is_some() && apart.is_some_and(|f| f.is_empty() || *f == dir) {
+            return Ok("apart".into());
+        }
+        let result = match self.worktree {
+            Some(_) => written::read(self, &dir),
+            None => self.look(path, None),
+        };
         match result {
             Err(e) if is_absent(&e) => Err(e),
-            result => self.observe("folder", path, result),
+            result => {
+                let look = self.observe("folder", path, result)?;
+                if self.worktree.is_some() {
+                    let mut folders = self.folders.borrow_mut();
+                    folders.read.insert(dir, (look.digest.clone(), look.last));
+                }
+                Ok(look.digest)
+            }
         }
     }
 }

@@ -4,22 +4,23 @@ use super::linked_modules::{Clock, node_test, vitest};
 use super::*;
 use std::{os::unix::fs::symlink, path::Path};
 
-fn write(path: &Path, text: &str) {
+pub(super) fn write(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
 }
-fn package(at: &Path, name: &str, index: &str) {
+pub(super) fn package(at: &Path, name: &str, index: &str) {
     let manifest = format!(r#"{{"name":"{name}","version":"1.0.0","type":"module"}}"#);
     write(&at.join("package.json"), &manifest);
     write(&at.join("index.js"), index);
 }
 /// npm's record of one package `name` that is a link to the folder beside.
-fn npm(at: &Path, name: &str) {
+pub(super) fn npm(at: &Path, name: &str) {
     let lock = format!(
         r#"{{"packages":{{"../{name}":{{"version":"1.0.0"}},"node_modules/{name}":{{"resolved":"../{name}","link":true}}}}}}"#
     );
+    symlink_in(at, name);
+    // Last, as npm does: a lock older than a package is not believed.
     write(&at.join("node_modules/.package-lock.json"), &lock);
-    symlink(format!("../../{name}"), at.join("node_modules").join(name)).unwrap();
 }
 fn pnpm(at: &Path, name: &str) {
     symlink_in(at, name);
@@ -89,7 +90,7 @@ fn node_tests_follow_a_folder_that_pnpm_links() {
     follows(&node_test("folder-pnpm-node"), pnpm);
 }
 
-fn with_vitest(name: &str) -> Scratch {
+pub(super) fn with_vitest(name: &str) -> Scratch {
     let t = vitest(name);
     let modules = t.0.join("repo/node_modules");
     fs::create_dir_all(&modules).unwrap();

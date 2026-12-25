@@ -310,10 +310,16 @@ mod left_out;
 mod leftovers;
 #[path = "assembly/linked_folders.rs"]
 mod linked_folders;
+#[path = "assembly/linked_loads.rs"]
+mod linked_loads;
 #[path = "assembly/linked_modules.rs"]
 mod linked_modules;
 #[path = "assembly/linked_python.rs"]
 mod linked_python;
+#[path = "assembly/linked_saves.rs"]
+mod linked_saves;
+#[path = "assembly/linked_writes.rs"]
+mod linked_writes;
 #[path = "assembly/listing_edits.rs"]
 mod listing_edits;
 #[path = "assembly/listings.rs"]

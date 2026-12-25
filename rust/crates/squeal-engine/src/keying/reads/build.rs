@@ -135,6 +135,7 @@ pub(in crate::keying) fn build(
             environment,
             filters_from: host.filters_from.clone(),
             installed,
+            folders: Default::default(),
             note,
             patches,
             imports,
@@ -212,6 +213,7 @@ pub(in crate::keying) fn build(
         // Nothing escapes this attempt before every source passes finish().
         drop(keys);
         beyond = inputs.beyond;
+        project.folders = source.folders();
         let paths = source.finish_patches()?;
         let mut intern = |p: std::path::PathBuf| ledger.intern(p.as_os_str().as_encoded_bytes());
         project.patch_components = paths

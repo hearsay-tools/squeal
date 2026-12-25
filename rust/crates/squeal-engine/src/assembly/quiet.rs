@@ -1,7 +1,7 @@
 //! Quiet retains the last inventory, never a dispatchable selection. The
 //! scheduler still owns eligibility; a synthetic start spends no capacity.
 use super::*;
-use crate::install::DiskInstall;
+use crate::install::{DiskInstall, Folders};
 use squeal_keys::packages::Fingerprints;
 use squeal_scheduler::{Ask, End, Grant, Kind, Step};
 
@@ -312,21 +312,31 @@ impl WorktreeEngine {
             return Ok(true);
         }
         let index = self.inventory.index.as_ref().unwrap();
-        let mut fingerprints = Fingerprints::default();
-        for (project, root) in &self.inventory.install_roots {
+        let mut installs = self.installs(&self.inventory, None)?.into_iter();
+        Ok(installs.any(|(project, installed, _)| installed != index.projects[project].installed))
+    }
+
+    /// What each project has installed now, and the linked folders in it.
+    /// `apart`: without what this one holds, or, if it is empty, any of them.
+    pub(super) fn installs<'a>(
+        &self,
+        of: &'a Inventory,
+        apart: Option<&str>,
+    ) -> io::Result<Vec<(&'a str, String, Folders)>> {
+        let (mut fingerprints, mut installs) = (Fingerprints::default(), vec![]);
+        for (project, root) in &of.install_roots {
             let name = match root {
                 Some(id) => {
                     str::from_utf8(self.ledger.paths().require(*id)?).map_err(io::Error::other)?
                 }
                 None => "",
             };
-            let source = DiskInstall::new(self.reg.env.root())?;
+            let source = DiskInstall::new(self.reg.env.root())?.apart(apart);
             let installed = fingerprints.of(&source, name)?;
+            let folders = source.folders();
             source.finish()?;
-            if installed != index.projects[project].installed {
-                return Ok(true);
-            }
+            installs.push((project.as_str(), installed, folders));
         }
-        Ok(false)
+        Ok(installs)
     }
 }

@@ -91,6 +91,10 @@ impl WorktreeEngine {
                 },
                 listings: key.map(|key| key.listings.clone()).unwrap_or_default(),
                 names: rest.names,
+                outside: (f.moved.folders.iter())
+                    .filter(|_| f.moved.users.contains(&id))
+                    .map(|(folder, file)| format!("{folder}/{file}"))
+                    .collect(),
             };
             Some((file.clone(), rest))
         });
@@ -197,6 +201,7 @@ impl WorktreeEngine {
         {
             self.last_loss = Some(format!("retiring {}: {e}", f.run));
         }
+        let written = self.close_folders(&mut f);
         let batch = self.outcomes.pending().unwrap();
         self.inventory.record_selection(&f, batch);
         if f.routed {
@@ -235,6 +240,9 @@ impl WorktreeEngine {
         self.scheduler.finish(f.tier.id, end, reports);
         for work in grown {
             self.scheduler.cached(work);
+        }
+        for id in written {
+            self.scheduler.rest_briefly(id);
         }
         self.outcomes.ack(batch.seq)?;
         self.run_again(outdated, f.tier.kind, f.tier.many);

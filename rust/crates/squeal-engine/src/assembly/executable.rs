@@ -228,10 +228,14 @@ impl WorktreeEngine {
         false
     }
 
-    pub(super) fn invalidate_hosts(&mut self) {
+    pub(super) fn restart_hosts(&mut self) {
         self.restart = true;
         self.stands = None;
         self.state = State::Dirty;
+    }
+
+    pub(super) fn invalidate_hosts(&mut self) {
+        self.restart_hosts();
         for f in self.flights.iter_mut() {
             f.bar_all = true;
         }

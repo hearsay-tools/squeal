@@ -86,9 +86,53 @@ sandbox, release build, files of 8 kB: 1,000 files 19 ms once, then 1 ms a look;
 
 `linked` follows a package's path and, if it ends outside the worktree, hands
 over a source rooted at `/`. That source takes paths without a leading slash and
-only reads. It leaves out the observed worktree itself, by device and inode: a
-linked folder can hold it. A file or directory without read permission counts
+only reads. A file or directory without read permission counts
 as "denied" and is no fault: the tests cannot read it either. Files are hashed
 in a stream, as nothing limits their size. The remembered stats of `folder.rs`
 serve here too. No watch covers such a folder: a change is found at the next
 look at the install, at the latest after 30 seconds, or with the next edit.
+
+A link to a folder that holds the worktree, or to the user's home folder, is not
+read at all. The keys are as if it were no link, and status names it.
+
+Files named `*.log` in a linked folder are in no key, by their name: a program
+writes them and no test is about them. A test that does read such a file does not
+see it change. `squeal-ci` leaves them out as well.
+
+A folder can also change in every run, by a package that writes a cache or `dist`
+into itself. It stays followed. `written.rs` finds the files that the runs write
+themselves and leaves only those out of the key; its head has the states and the
+times. `assembly/folders.rs` tells it when a run of a test that uses the folder
+begins and ends:
+
+- Only the tests that use the folder are refused, by a replay of their
+  dependency segments. The others of the group keep their results.
+- After three refused runs in a row the test rests, 30 s and then longer
+  (032-585). If the folder moves in that time, the rest starts again. Meanwhile
+  the state is unknown and names the folder and the file that changed last.
+- The digest names each file that it leaves out so. A folder without that file,
+  or a daemon that has not learned it, has another key.
+
+What that means for a person who works in the package while tests run: the result
+for the last save comes after the rest and one run. A package that writes the
+same files in each run has its first result after about 6 runs, then one run for
+each edit, and again so after each start of the daemon. With a new name in each
+run no file is ever known: about 6 runs an hour, and unknown. A program beside
+that writes anything but a log all the time means no run and unknown, until it
+stops.
+
+Vitest's process lives on from run to run and keeps what it loaded. Its adapter
+sees to that before each run (`src/runners/vitest/sources.ts`), for the modules
+from outside the worktree:
+
+- It compares them with the disk and loads a changed one anew. That is for a save
+  between the listing and the look of the key. A save after that comparison falls
+  into the run, and refuses it like any other.
+- It drops those that changed since the last run began, and all before the first
+  run. A run can build such a file before it loads it, and if the file is known as
+  the runs' own, no comparison refuses the run.
+
+What remains wrong: a file that is known as the runs' own and that somebody saves
+only while such a run is open. The next save outside a run ends that. And with
+Vitest, a listing beside a run that loads a module after that drop and before the
+run has built it.

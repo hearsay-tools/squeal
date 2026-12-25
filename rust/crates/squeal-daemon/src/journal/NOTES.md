@@ -140,6 +140,13 @@ Two scratch `meta` stamps (decimal, like `dev.inventory.growth`):
   of keys from a peer, replay loop or per-owner path cache. Continuous new
   growth can still defer a fresh reply.
 
+## Linked folders that nobody reads (032-613)
+
+`linked.rs` keeps one note of its topic for links to a folder that holds the
+worktree or is the home folder. It compares what the engine says after each step
+with the note in the store, so a start does not say it again. Nothing waits for
+it, and a worktree without such a link never writes.
+
 ## Failure and retirement
 
 Capture at `pending()` outside SQL. `Revision` applies the whole stage,

@@ -50,6 +50,10 @@ pub(in crate::assembly) struct Flight {
     /// nothing the run wrote can be told from an input. A guest's tree is.
     pub launch: Option<crate::listing::Launch>,
     pub barred: HashSet<FileId>,
+    /// Linked folders that moved since it was sent (032-613).
+    pub moved: folders::Moved,
+    /// Those that refused runs before, while it can write there.
+    pub open: crate::install::Open,
     pub bar_all: bool,
     /// It ran in a slot and ended cleanly, so its place in the pool is free
     /// before the save. Known here and not only by the scheduler: settings

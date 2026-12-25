@@ -76,6 +76,11 @@ impl WorktreeEngine {
             self.scheduler.finish(tier.id, Finish::NotStarted, []);
             return Ok(());
         }
+        let Some(open) = self.open_folders(&tier.files) else {
+            self.scheduler.finish(tier.id, Finish::NotStarted, []);
+            self.withdraw_producers();
+            return Ok(());
+        };
         let timeout = self.config.timeout;
         let workers = match tier.allocation {
             Allocation::Local(n) | Allocation::Remote(Some(n)) => n,
@@ -241,6 +246,8 @@ impl WorktreeEngine {
             barred: HashSet::new(),
             bar_all: false,
             left_place: false,
+            moved: Default::default(),
+            open,
         });
         if !self.claim_before_send {
             self.send_prepared(seq, true)?;

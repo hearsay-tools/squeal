@@ -9,6 +9,7 @@ mod edit;
 mod executable;
 mod first;
 mod first_look;
+mod folders;
 mod gap;
 pub use earlier::Unanswered;
 pub use gap::{FailedRunner, NoRunner, Withheld};
@@ -273,6 +274,7 @@ pub struct WorktreeEngine {
     barred: HashSet<usize>,
     /// Why no runner can be configured at all.
     unlisted: Option<String>,
+    linked: folders::Linked,
     listing_failures: u64,
     retry_at: u64,
     /// The earliest next try when something asks for one.
@@ -409,6 +411,7 @@ impl WorktreeEngine {
             gaps: BTreeMap::new(),
             barred: HashSet::new(),
             unlisted: None,
+            linked: Default::default(),
             listing_failures: 0,
             retry_at: 0,
             retry_from: 0,

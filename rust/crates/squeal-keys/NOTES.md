@@ -69,6 +69,6 @@ A manual run of the same check, 2026-12-11: `lineHash "plain"`'s output `e20f8fe
 ## Packages linked to a folder outside the worktree (032-613, 2026-12-24)
 
 - npm links a `file:` package by default and with `npm link`, pnpm with `link:`. The lockfile holds the path only. `packages/linked.rs` adds a digest for such a package, in the same places as for a copied one: the whole fingerprint and the package's identity. The stable differs on purpose.
-- The digest covers the folder's files, without `node_modules` and `.git`, and the fingerprint of the install that Node finds from there. Folders which that install links to outside count too, each once, however deep. No path is in a digest, so a checkout elsewhere gets the same key.
+- The digest covers the folder's files, without `node_modules`, `.git` and every `*.log`, and the fingerprint of the install that Node finds from there. Folders which that install links to outside count too, each once, however deep. No path is in a digest, so a checkout elsewhere gets the same key.
 - `InstallSource::linked` decides what leaves the worktree. A link that stays inside (a workspace package) adds nothing and its keys stay: `a_link_in_the_worktree_keeps_the_keys` pins digests of the version before.
 - Without a trusted graph every link found in the install counts in the whole fingerprint.

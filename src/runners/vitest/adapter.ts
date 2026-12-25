@@ -753,6 +753,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
         const coverage = this.#instanceCoverage;
         const uncovered =
           coverage === null ? null : await this.#uncovered(vitest, coverage, testFiles, options);
+        this.#sources.dropBuilt(vitest);
         const exitCode = process.exitCode;
         const unsure = this.#unsure;
         const loadedSince = Date.now();

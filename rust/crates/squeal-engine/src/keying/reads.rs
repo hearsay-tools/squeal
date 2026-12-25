@@ -435,39 +435,53 @@ impl Index {
     /// A matching lock alone proves neither pnpm graph selection nor npm
     /// package transparency. Replay just the installed inputs of `build`.
     pub(crate) fn installs_match(&self, root: &std::path::Path) -> io::Result<bool> {
-        let mut checked = 0;
+        let (users, same) = self.users_of_moved(root, None)?;
+        Ok(same && users.is_empty())
+    }
+
+    /// The files that no longer have the same packages or cannot be shown to,
+    /// by their place in `rows`. Then if every install is the same as a whole.
+    /// `of`: as if this linked folder had moved.
+    pub(crate) fn users_of_moved(
+        &self,
+        root: &std::path::Path,
+        of: Option<&str>,
+    ) -> io::Result<(BTreeSet<usize>, bool)> {
+        let (mut users, mut same) = (BTreeSet::from_iter(0..self.rows().len()), true);
         for (name, project) in &self.projects {
             let Some(replay) = &project.replay else {
-                return Ok(false);
+                same = false;
+                continue;
             };
             let source = ReplaySource {
-                disk: DiskInstall::new(root)?,
+                disk: DiskInstall::new(root)?.apart(of),
                 scans_complete: Cell::new(false),
             };
             let deps = installed_dependencies(&source, &replay.root)?;
             source.scans_complete.set(true);
             let proven = deps.note.is_none() && project.note.is_none();
             let mut keys = deps.dependency_keys(Some(&replay.environment));
-            let matches = proven
-                && keys.installed == project.installed
-                && keys.environment == project.environment.descriptor.installed_dependencies
-                && replay.runs.iter().all(|(range, packages)| {
+            same &= keys.installed == project.installed;
+            let mut kept = vec![];
+            if proven && keys.environment == project.environment.descriptor.installed_dependencies {
+                for (range, packages) in &replay.runs {
                     let segment = keys.of(Some(packages));
-                    checked += range.len();
-                    self.rows().get(range.clone()).is_some_and(|rows| {
-                        rows.iter()
-                            .all(|((owner, _), file)| owner == name && file.dependencies == segment)
-                    })
-                });
+                    kept.extend(range.clone().filter(|&at| {
+                        (self.rows().get(at)).is_some_and(|((owner, _), file)| {
+                            owner == name && file.dependencies == segment
+                        })
+                    }));
+                }
+            }
             // A failed lazy read can produce the same opaque fallback as a
             // successful scan. Consume the source only after the last `of`.
             drop(keys);
             source.disk.finish()?;
-            if !matches || !source.scans_complete.get() {
-                return Ok(false);
+            if source.scans_complete.get() {
+                kept.iter().for_each(|at| _ = users.remove(at));
             }
         }
-        Ok(checked == self.rows().len())
+        Ok((users, same))
     }
 }
 

@@ -106,6 +106,8 @@ pub struct Rest {
     pub listings: Vec<(Option<PathId>, String)>,
     /// Only names in the worktree itself moved during this run.
     pub names: bool,
+    /// Files that changed in the linked folders that it uses.
+    pub outside: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

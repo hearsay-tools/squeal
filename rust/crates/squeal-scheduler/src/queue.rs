@@ -233,9 +233,10 @@ impl Scheduler {
             // Names that come and go in the worktree itself are none.
             let names_only =
                 old.by_names && old.phase != Phase::Settled && entry.work.same_but_names(&old.work);
-            let ours = open || names_only;
+            let outside = entry.work.outside && !open && !names_only;
+            let ours = open || names_only || outside;
             if !same && ours && !entry.work.forced && !entry.work.edited {
-                entry.carry(old, asked, names.as_ref());
+                entry.carry(old, asked, outside, names.as_ref());
                 if entry.rest.is_some() {
                     entry.origin = origin.kept();
                     self.files.insert(entry.work.id, entry);

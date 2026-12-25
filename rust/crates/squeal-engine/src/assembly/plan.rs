@@ -347,6 +347,7 @@ impl WorktreeEngine {
                     !self.first.told(&p) && self.keying.is_code(&self.ledger, &file, index, p)
                 };
                 work.edited = edits_of.iter().any(is_code);
+                work.outside = !edited && self.linked.moved.contains(&id);
                 // The first part queued it for an edit that is told by now, and
                 // its own run moved the key. The entry must not keep the old one.
                 let follows = self.inventory.partial && moved && self.scheduler.state(id).is_some();
@@ -416,6 +417,7 @@ impl WorktreeEngine {
                 self.changed.clear();
                 self.earlier.clear();
                 self.moves.clear();
+                self.linked.moved.clear();
             }
         }
         self.carried = !self.changed.is_empty();

@@ -133,3 +133,16 @@ fn a_run_that_another_input_refused_is_followed_by_a_growing_rest() {
     root.step(0);
     root.start(30_000);
 }
+
+/// 032-613. It waits for other names, and a linked folder outside changes.
+#[test]
+fn what_moves_outside_ends_the_wait_for_other_names() {
+    let mut root = Root::new();
+    root.gives_up();
+    let mut w = Work::new(ID, "linked+one".into(), root.1, Lane(0));
+    (w.bare, w.outside) = (Some("linked".into()), true);
+    root.0.enqueue(20_000_000, w, Origin::Backlog);
+    root.step(20_000_000);
+    assert!(root.rests(), "the rest starts again");
+    root.start(20_030_000);
+}

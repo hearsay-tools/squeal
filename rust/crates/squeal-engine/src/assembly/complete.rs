@@ -172,6 +172,9 @@ impl WorktreeEngine {
                 &mut self.ledger,
                 &self.config,
             )?;
+            if !self.set_install(&next) {
+                return Ok(()); // keyed once more
+            }
             next.cuts = std::mem::take(&mut self.scan.cuts);
             next.partial = self.scan.left_out;
             next.lanes = next
@@ -323,6 +326,7 @@ impl WorktreeEngine {
             self.relist_run();
             return Ok(());
         }
+        let folders = self.only_folders_moved().is_some();
         self.learn()?;
         if self.state != State::Ready || !self.producer_ready()? {
             return Ok(());
@@ -330,9 +334,12 @@ impl WorktreeEngine {
         // One look after the environment and executable probes closes the disk
         // window for both. An edit that it finds goes first: it can be what
         // moved the environment.
-        let stands = self
-            .environment_moved()
-            .map(|moved| !moved && self.check_project_nodes());
+        let moved = if folders {
+            Ok(false)
+        } else {
+            self.environment_moved()
+        };
+        let stands = moved.map(|moved| !moved && self.check_project_nodes());
         let check = match self.full_pass(at) {
             Err(e) if self.looks_again(&e) => return Ok(()),
             check => check?,
@@ -346,7 +353,11 @@ impl WorktreeEngine {
             self.pass = Some(check);
             return self.submit();
         }
-        self.finish_after(at, true)
+        self.finish_after(at, true)?;
+        if folders {
+            self.relist_for_folders();
+        }
+        Ok(())
     }
 
     /// A writer ack may have taken arbitrarily long. Do not spend the discovery
@@ -368,13 +379,13 @@ impl WorktreeEngine {
             }
             return self.finish(at);
         }
-        let again = if self.stands_keyed() {
-            None
+        let (again, users) = if self.stands_keyed() {
+            (None, None)
         } else {
-            let Some(index) = self.key_again()? else {
+            let Some((index, users)) = self.key_again()? else {
                 return Ok(());
             };
-            Some(index)
+            (Some(index), users)
         };
         if !self.check_project_nodes() {
             return Ok(());
@@ -391,10 +402,14 @@ impl WorktreeEngine {
                 self.hosts.get(f.part),
                 Some(Host::Pytest(_) | Host::Container(_))
             ) {
-                f.proven = now;
+                f.proven = now.filter(|_| users.is_none());
             }
         }
-        self.finish(at)
+        self.finish(at)?;
+        if users.is_some() {
+            self.relist_for_folders();
+        }
+        Ok(())
     }
 
     /// The keys that were just saved are the ones that `key_again` would make.
@@ -423,30 +438,34 @@ impl WorktreeEngine {
             )
     }
 
-    /// None when an input moved, and the run is judged again.
-    fn key_again(&mut self) -> io::Result<Option<Index>> {
+    /// None when an input moved, and the run is judged again. With the files
+    /// that `only_folders_moved` refuses.
+    fn key_again(&mut self) -> io::Result<Option<(Index, Option<HashSet<FileId>>)>> {
         let Some(index) = self.refresh()? else {
             self.state = State::Dirty;
             self.watch.request_reconcile();
             return Ok(None);
         };
+        let users = self.only_folders_moved();
         let old = self.inventory.index.as_ref().unwrap();
         if index.rows().len() != old.rows().len()
             || index.projects.iter().any(|(name, project)| {
                 old.projects.get(name).is_none_or(|p| {
-                    p.installed != project.installed || p.environment != project.environment
+                    users.is_none() && p.installed != project.installed
+                        || p.environment != project.environment
                 })
             })
             || self.inventory.files(&self.ledger).any(|(id, f)| {
                 self.scan.incomplete.get(&f) != self.inventory.gap(id)
-                    || (index.get(&self.ledger, &f))
-                        .zip(old.get(&self.ledger, &f))
-                        .is_none_or(|(k, old)| k.key != old.key || k.outside != old.outside)
+                    || users.as_ref().is_none_or(|users| !users.contains(&id))
+                        && (index.get(&self.ledger, &f))
+                            .zip(old.get(&self.ledger, &f))
+                            .is_none_or(|(k, old)| k.key != old.key || k.outside != old.outside)
             })
         {
             self.invalidate_hosts();
             return Ok(None);
         }
-        Ok(Some(index))
+        Ok(Some((index, users)))
     }
 }

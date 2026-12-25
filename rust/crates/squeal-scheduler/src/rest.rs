@@ -97,14 +97,30 @@ impl Entry {
     }
 
     /// The key moved during a run of `old`. That run cannot be accepted, and
-    /// nothing tells whether it moved the key itself.
-    pub(super) fn carry(&mut self, old: &Entry, asked: bool, names: Option<&Arc<str>>) {
+    /// nothing tells whether it moved the key itself. If something `outside`
+    /// moved it and none is open, the rest starts again, whatever the names.
+    pub(super) fn carry(
+        &mut self,
+        old: &Entry,
+        asked: bool,
+        outside: bool,
+        names: Option<&Arc<str>>,
+    ) {
         self.count_on(old);
         self.rest = old.rest;
         match old.phase {
             Phase::Running(_) => self.refuse(asked, names),
+            Phase::Settled => self.refused = 0,
             Phase::Unknown if old.rest.is_some() => self.phase = Phase::Unknown,
             _ => (),
+        }
+        if !outside {
+            return;
+        }
+        self.by_names = false;
+        if !(asked || old.requested || old.commit_asked) && self.refused >= AT_ONCE {
+            self.phase = Phase::Unknown;
+            self.rest = Some(Rest::Due);
         }
     }
 }
@@ -170,6 +186,14 @@ impl Scheduler {
             names,
             wait_ms: (!self.asked_only(&entry.work)).then(|| wait_ms(runs)),
         })
+    }
+
+    /// What refused the runs of this file should not do so any more. Its next
+    /// run shows that, after the shortest rest.
+    pub fn rest_briefly(&mut self, id: FileId) {
+        if let Some(entry) = self.files.get_mut(&id).filter(|e| e.rest.is_some()) {
+            entry.refused = AT_ONCE;
+        }
     }
 
     /// The files that will run again, but not now.

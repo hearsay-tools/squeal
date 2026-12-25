@@ -78,6 +78,9 @@ pub struct Work {
     /// The key without the names in the worktree itself, if it has them. When
     /// only those moved, nobody has edited anything (`note_names`).
     pub bare: Option<String>,
+    /// Only files outside the worktree moved the key, which no run of it may
+    /// have written. That is no edit of the test: its rest starts again.
+    pub outside: bool,
     pub duration_ms: Option<u64>,
     /// Background route for backlog tiers and turns.
     pub placement: Placement,
@@ -118,6 +121,7 @@ impl Work {
             second: false,
             edited: false,
             bare: None,
+            outside: false,
             duration_ms: None,
             placement: Placement::Local,
             promoted_placement: Placement::Local,

@@ -125,6 +125,9 @@ export class SourceStamps {
     readonly stamp: Stamp;
   }[] = [];
 
+  /** When the last run began, 0 before the first one. */
+  #ranSince = 0;
+
   constructor(
     readonly paths: WorktreePaths,
     private readonly now: () => EpochMs = Date.now,
@@ -174,7 +177,7 @@ export class SourceStamps {
     for (const environment of environments(vitest)) {
       const reads = this.#containers.get(environment.pluginContainer);
       if (!reads) continue;
-      for (const [id, file] of cachedModules(environment, this.paths)) {
+      for (const [id, file] of cachedModules(environment)) {
         const stamp = reads.stamps.get(id);
         if (stamp)
           this.#held.push({ stamps: reads.stamps, key: id, file, stamp, loadedAt: stamp.loadedAt });
@@ -200,6 +203,24 @@ export class SourceStamps {
   }
 
   /**
+   * 032-613, before a run: drops each module outside the worktree whose file
+   * a run can write before it loads it, as a build in a `globalSetup` or by the
+   * package itself does. Those are the files that changed since the last run
+   * began and, as nobody knows better before the first run, all of them.
+   */
+  dropBuilt(vitest: Vitest): void {
+    for (const environment of environments(vitest)) {
+      const stamps = this.#containers.get(environment.pluginContainer)?.stamps;
+      for (const [id, file] of cachedModules(environment)) {
+        const changedAt = stamps?.get(id)?.stat.ctimeMs ?? this.#ranSince;
+        const module = environment.moduleGraph.getModuleById(id);
+        if (module && changedAt >= this.#ranSince && !this.paths.isProjectFile(file))
+          environment.moduleGraph.invalidateModule(module);
+      }
+    }
+  }
+
+  /**
    * The hash (sha1) of the bytes `environment`'s container read for module
    * `id`, when it stamped that read (row 015-11: the blob a coverage record
    * names is of these bytes).
@@ -209,12 +230,10 @@ export class SourceStamps {
   }
 
   async #stamp(reads: Reads, id: string): Promise<void> {
-    const file = sourceOf(id, this.paths);
+    const file = fileOf(id);
     const loadedAt = this.now();
-    if (file === null) {
-      reads.virtual.set(id, { loadedAt, inputs: new Map() });
-      return;
-    }
+    if (sourceOf(id, this.paths) === null) reads.virtual.set(id, { loadedAt, inputs: new Map() });
+    if (file === null) return;
     const read = await readStamp(file);
     const replaced = reads.stamps.get(id);
     if (replaced && replaced.hash !== read?.hash)
@@ -237,6 +256,10 @@ export class SourceStamps {
    * and starts the log again, and the stamps `hold` kept read since then
    * (task 001-264), and lets them go, and every other read since then whose
    * module is no longer cached, and those a later load replaced (task 001-343).
+   *
+   * Without it, before a run, also the files outside the worktree (032-613):
+   * one of a linked package can be saved between a listing that loads it and
+   * the key of the run, which names the new bytes.
    */
   async stale(vitest: Vitest, loadedSince?: EpochMs): Promise<AbsolutePath[]> {
     this.attach(vitest);
@@ -255,7 +278,7 @@ export class SourceStamps {
     for (const environment of environments(vitest)) {
       const reads = this.#containers.get(environment.pluginContainer);
       if (!reads) continue;
-      for (const [id, file] of cachedModules(environment, this.paths)) {
+      for (const [id, file] of cachedModules(environment)) {
         const stamps = reads.stamps;
         if ((stamps.get(id)?.loadedAt ?? unknownAt) >= since)
           checks.push({ stamps, key: id, file });
@@ -274,6 +297,7 @@ export class SourceStamps {
       }
     }
     if (loadedSince !== undefined) {
+      this.#ranSince = loadedSince;
       const checked = new Set(checks.map(({ stamps, key }) => stamps.get(key)));
       for (const { stamps, key, file, stamp, loadedAt, after } of this.#held) {
         // A virtual input with no stamp at `hold` takes the one the check before the drop took.
@@ -348,7 +372,11 @@ export class SourceStamps {
       for (const m of this.#moved) if (m.loadedAt >= loadedSince) found.add(m.file);
       this.#moved = [];
     }
-    return [...found].sort();
+    // 032-613: what a run read outside the worktree is the caller's to judge,
+    // by the folder's digest. A package can write such a file in each run.
+    const named = (file: AbsolutePath) =>
+      loadedSince === undefined || this.paths.isProjectFile(file);
+    return [...found].filter(named).sort();
   }
 }
 
@@ -368,7 +396,7 @@ export async function invalidateStale(
   const files = new Set<AbsolutePath>(stale);
   for (const environment of environments(vitest)) {
     const graph = environment.moduleGraph;
-    for (const [id, file] of cachedModules(environment, stamps.paths)) {
+    for (const [id, file] of cachedModules(environment)) {
       const module = graph.getModuleById(id);
       if (files.has(file) && module) graph.invalidateModule(module);
     }
@@ -387,11 +415,11 @@ export function environments(vitest: Vitest): Set<Environment> {
   return new Set(vitest.projects.flatMap((p) => Object.values(p.vite.environments)));
 }
 
-/** Each module ID with a cached transform in `environment` that names a project file, and that file. */
-function cachedModules(environment: Environment, paths: WorktreePaths): Map<string, AbsolutePath> {
+/** Each module ID with a cached transform in `environment` that names a file, and that file. */
+function cachedModules(environment: Environment): Map<string, AbsolutePath> {
   const modules = new Map<string, AbsolutePath>();
   for (const [id, module] of environment.moduleGraph.idToModuleMap) {
-    const file = cachedTransform(module) === null ? null : sourceOf(id, paths);
+    const file = cachedTransform(module) === null ? null : fileOf(id);
     if (file !== null) modules.set(id, file);
   }
   return modules;
@@ -450,8 +478,14 @@ export function isUrlOf(module: { readonly url: string; readonly id: string | nu
  * when it names none.
  */
 export function sourceOf(id: string, paths: WorktreePaths): AbsolutePath | null {
+  const file = fileOf(id);
+  return file !== null && paths.isProjectFile(file) ? file : null;
+}
+
+/** The same for any file, also outside the worktree, but for installed packages. */
+function fileOf(id: string): AbsolutePath | null {
   const file = id.replace(/^\0/, "").replace(/[?#].*$/s, "") as AbsolutePath;
-  return file.startsWith("/") && paths.isProjectFile(file) ? file : null;
+  return file.startsWith("/") && !file.includes("/node_modules/") ? file : null;
 }
 
 function memo<K, V>(cache: Map<K, Promise<V>>, key: K, compute: () => Promise<V>): Promise<V> {

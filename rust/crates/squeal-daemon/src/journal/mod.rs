@@ -1,6 +1,7 @@
 //! One disposable owner. On error retire, then start with a fresh registration.
 mod batch;
 pub(crate) mod coverage;
+mod linked;
 mod owed;
 use crate::registration::{CoverageStats, coverage::Mapper};
 pub(crate) mod queue;
@@ -55,6 +56,7 @@ pub struct Journal {
     local_save: Option<Request<()>>,
     /// Walks that the last inventory left without a reader.
     sweep: Option<Request<Option<Sweep>>>,
+    linked: linked::Linked,
     logged_loss: Option<String>,
     pub(crate) coverage_generation: Arc<AtomicU64>,
     failed: bool,
@@ -116,7 +118,7 @@ impl Journal {
             results::copy_legacy(writer, &id)?;
             start.done("copying the results of the stable release");
         }
-        let (mut seed, unproved, cursor, stamp, owed, unanswered, looks, alone) =
+        let (mut seed, unproved, cursor, stamp, owed, unanswered, looks, alone, linked) =
             main_snapshot(scratch, |tx| {
                 let ledger = ledger::load(tx, &id)?;
                 let shared = inventory::load(tx)?;
@@ -142,6 +144,7 @@ impl Journal {
                     unanswered,
                     results::again::owed(tx, &id)?,
                     !others,
+                    linked::load(tx, &id)?,
                 ))
             })?;
         start.done("reading what is recorded");
@@ -190,6 +193,7 @@ impl Journal {
             first_result: Default::default(),
             local_save: None,
             sweep: None,
+            linked,
             logged_loss: None,
             coverage_generation: Arc::default(),
             failed: false,
@@ -244,6 +248,7 @@ impl Journal {
         }
         self.poll_local();
         self.poll_sweep();
+        self.linked.poll(&self.engine, &self.writer);
         let result = self.advance(at, checkpoint);
         self.failed = result.is_err();
         result
@@ -428,6 +433,7 @@ impl Journal {
             && self.code.is_none()
             && self.local_save.is_none()
             && self.sweep.is_none()
+            && self.linked.job.is_none()
             && !self.mapper.stats.pending
             && self.checked.is_some()
     }

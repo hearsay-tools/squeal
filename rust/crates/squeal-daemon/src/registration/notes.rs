@@ -43,7 +43,7 @@ pub(super) fn list(raw: Option<String>) -> Vec<Value> {
 }
 
 /// Adds a note of `topic`. Without a `revision`, the latest committed one.
-pub(super) fn add(
+pub(crate) fn add(
     id: &str,
     text: &str,
     topic: Option<&str>,
@@ -105,8 +105,19 @@ pub(crate) fn insert(
     set(tx, &key, &to_string(&Value::Array(rows)))
 }
 
+/// The text of the last note of `topic`.
+pub(crate) fn latest(
+    tx: &Transaction<'_>,
+    id: &str,
+    topic: &str,
+) -> rusqlite::Result<Option<String>> {
+    let rows = list(read(tx, &key(id))?);
+    let last = rows.iter().rfind(|v| v["topic"].as_str() == Some(topic));
+    Ok(last.and_then(|v| v["text"].as_str()).map(str::to_owned))
+}
+
 /// Drops every note of `topic`: what it said is over.
-pub(super) fn clear(tx: &Transaction<'_>, id: &str, topic: &str) -> rusqlite::Result<()> {
+pub(crate) fn clear(tx: &Transaction<'_>, id: &str, topic: &str) -> rusqlite::Result<()> {
     let key = key(id);
     let mut rows = list(read(tx, &key)?);
     let before = rows.len();

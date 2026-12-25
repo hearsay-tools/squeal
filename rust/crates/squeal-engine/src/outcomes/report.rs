@@ -255,6 +255,7 @@ impl<'a> Report<'a> {
             .filter_map(|&p| ledger.paths().require(p).ok())
             .map(|p| String::from_utf8_lossy(p).into_owned())
             .chain(reported("rewritten"))
+            .chain(rest.outside.iter().cloned())
             .collect();
         let unread: BTreeSet<_> = reported("paths")
             .filter(|p| {

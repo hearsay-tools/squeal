@@ -82,8 +82,15 @@ impl WorktreeEngine {
 
     pub(super) fn withdraw_producers(&mut self) {
         self.withdraw_next = true;
-        self.invalidate_hosts();
+        self.invalidate_installs();
         self.reconcile();
+    }
+    /// Packages moved, or something that no comparison could tell.
+    fn invalidate_installs(&mut self) {
+        match self.only_folders_moved() {
+            Some(_) => self.restart_hosts(),
+            None => self.invalidate_hosts(),
+        }
     }
     pub(super) fn watch_check_pending(&mut self) -> io::Result<bool> {
         if matches!(self.state, State::Quiet | State::Ready)
@@ -222,7 +229,7 @@ impl WorktreeEngine {
         };
         check.environment_confirmed = !moved;
         if moved {
-            self.invalidate_hosts();
+            self.invalidate_installs();
             check.force_withdrawal = true;
         } else if !check.withdraws(&self.ledger) {
             if Instant::now() >= end {

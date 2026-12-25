@@ -196,6 +196,48 @@ fn what_is_known_as_an_edit_or_asked_for_runs_at_once_and_starts_the_row_again()
     rests(&mut s);
 }
 
+/// 032-613. A folder outside moves the key while no run of the file is open.
+#[test]
+fn what_moves_outside_in_a_rest_starts_it_again_at_the_same_length() {
+    let mut s = Scheduler::new(Policy::new(2, 10, None));
+    let outside = |s: &mut Scheduler, now, revision: u64| {
+        let mut w = work(0);
+        (w.key, w.revision, w.outside) = (format!("o{revision}"), revision, true);
+        s.enqueue(now, w, Origin::Edit);
+    };
+    rekey(&mut s, 0, 1);
+    rests(&mut s);
+    for n in 0..5 {
+        let now = n * 25_000;
+        outside(&mut s, now, 2 + n);
+        assert_eq!((next(&mut s, now), phase(&s, 0)), (30_000, Phase::Unknown));
+    }
+    // The rest has ended, but its run has not begun.
+    assert_eq!(next(&mut s, 130_000), 0);
+    outside(&mut s, 130_000, 7);
+    assert_eq!(next(&mut s, 130_000), 30_000);
+    let refused = |s: &mut Scheduler, now| {
+        let t = start(s, now);
+        s.finish(t.id, End::Completed, [(work(0).id, Report::Unstable)]);
+    };
+    refused(&mut s, 160_000);
+    assert_eq!(next(&mut s, 160_000), 60_000);
+    refused(&mut s, 220_000);
+    // The runs wrote it themselves.
+    s.rest_briefly(work(0).id);
+    outside(&mut s, 220_000, 8);
+    assert_eq!(next(&mut s, 220_000), 30_000);
+    // Who asks does not wait, and a result ends the row.
+    assert!(s.request(work(0).id, "o8"));
+    outside(&mut s, 220_000, 9);
+    rests(&mut s);
+    let t = start(&mut s, 30_000);
+    complete(&mut s, &t);
+    outside(&mut s, 40_000, 10);
+    assert_eq!(phase(&s, 0), Phase::Queued);
+    rests(&mut s);
+}
+
 /// The rest begins when the run has ended, also if the key moved at its start.
 #[test]
 fn a_long_run_is_no_part_of_the_rest_and_a_second_move_counts_once() {

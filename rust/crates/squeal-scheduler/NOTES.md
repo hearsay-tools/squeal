@@ -110,6 +110,10 @@ cannot be told apart is run after that rest at the latest.
 - The row starts again, with a run at once: the key moves while no run of the
   file is open, `Work::edited` (its code or configuration changed, also during
   a run), an accepted run, a request or a forced one.
+- `Work::outside` says that only files outside the worktree moved the key, with
+  no run of the file open (032-613). That is no edit of the test: the count
+  stays, and a rest starts again at the same length. `rest_briefly` makes the
+  next rest the shortest one, when what refused the runs is known.
 - A manual or commit group has no moment of its own, so there the file rests
   until somebody asks (three runs again) or, in a commit group, until the next
   commit (one run, also if the commit changed nothing that the test reads: the

@@ -76,9 +76,10 @@ impl FolderFiles {
         Ok(length)
     }
 
-    /// No test that this user runs can read it either.
-    pub fn denied(&mut self, path: String) {
-        self.0.push((path, "denied", String::new()));
+    /// A file with the reason why its content is left out, for example that no
+    /// test that this user runs can read it either.
+    pub fn unread(&mut self, path: String, why: &'static str) {
+        self.0.push((path, why, String::new()));
     }
 
     pub fn link(&mut self, path: String, target: String) {

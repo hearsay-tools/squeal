@@ -53,6 +53,8 @@ pub struct ProjectKey {
     pub(super) walk_files: Option<Box<[ClosurePath]>>,
     pub(crate) installed_inputs: Vec<String>,
     pub installed: String,
+    /// The folders outside the worktree that `installed` follows (032-613).
+    pub(crate) folders: crate::install::Folders,
     pub note: Option<JsString>,
     pub patches: String,
     // Physical patch directories and link dependencies, never hash inputs.

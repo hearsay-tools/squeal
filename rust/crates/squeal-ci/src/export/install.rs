@@ -47,7 +47,7 @@ impl InstallSource for Disk<'_> {
         let Some(d) = self.resolve(p)? else {
             return Ok(vec![]);
         };
-        fs::read_dir(d)?
+        let all: io::Result<Vec<_>> = fs::read_dir(d)?
             .map(|e| {
                 let e = e?;
                 let k = e.file_type()?;
@@ -64,7 +64,11 @@ impl InstallSource for Disk<'_> {
                     },
                 ))
             })
-            .collect()
+            .collect();
+        // As the engine does, which leaves each log of a linked folder out.
+        let log = |(name, kind): &(String, _)| *kind == EntryKind::File && name.ends_with(".log");
+        let outside = self.root != self.checkout;
+        Ok((all?.into_iter()).filter(|e| !outside || !log(e)).collect())
     }
     fn patch_directory_id(&self, p: &str) -> io::Result<Option<String>> {
         Ok(self
@@ -96,5 +100,38 @@ impl InstallSource for Disk<'_> {
             checkout: self.checkout,
         };
         read(dir.trim_start_matches('/'), &outside)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_log_counts_in_the_checkout_and_not_in_a_folder_outside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        let (app, dep) = (home.join("app"), home.join("dep"));
+        for at in [&app, &dep] {
+            fs::create_dir(at).unwrap();
+            fs::write(at.join("index.js"), "").unwrap();
+            fs::write(at.join("run.log"), "").unwrap();
+        }
+        std::os::unix::fs::symlink(&dep, app.join("linked")).unwrap();
+        let names = |source: &dyn InstallSource, p: &str| {
+            let mut names: Vec<_> = (source.entries(p).unwrap().into_iter())
+                .map(|e| e.0)
+                .collect();
+            names.sort();
+            names
+        };
+        let disk = Disk::new(&app);
+        assert_eq!(names(&disk, ""), ["index.js", "linked", "run.log"]);
+        let mut seen = None;
+        let mut read = |p: &str, outside: &dyn InstallSource| {
+            seen = Some(names(outside, p));
+            Ok(())
+        };
+        disk.linked("linked", &mut read).unwrap();
+        assert_eq!(seen.unwrap(), ["index.js"]);
     }
 }

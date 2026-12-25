@@ -480,15 +480,20 @@ fn a_link_that_leads_nowhere_is_no_install() -> io::Result<()> {
 
 /// 032-613: what a link leads to, of a folder that also holds the worktree.
 #[test]
-fn a_linked_folder_is_read_without_the_worktree_in_it() -> io::Result<()> {
+fn a_linked_folder_is_read_unless_it_holds_the_worktree() -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let t = Tree::new("around");
     let app = t.0.join("lib/examples/app");
     fs::create_dir_all(app.join("node_modules"))?;
     fs::create_dir_all(app.join("packages/own"))?;
     t.write("lib/index.js", "1");
-    t.write("lib/secret", "1");
+    t.write("dep/index.js", "1");
+    t.write("dep/secret", "1");
+    let home = std::env::home_dir().expect("a home folder");
     t.link("lib/examples/app/node_modules/lib", "../../..");
+    t.link("lib/examples/app/node_modules/root", "/");
+    t.link("lib/examples/app/node_modules/home", home.to_str().unwrap());
+    t.link("lib/examples/app/node_modules/dep", "../../../../dep");
     t.link("lib/examples/app/node_modules/own", "../packages/own");
     t.link("lib/examples/app/node_modules/gone", "../../../../gone");
     let digest = |name: &str| -> io::Result<Option<String>> {
@@ -501,15 +506,16 @@ fn a_linked_folder_is_read_without_the_worktree_in_it() -> io::Result<()> {
         source.finish()?;
         Ok(digest)
     };
-    assert_eq!((digest("own")?, digest("gone")?), (None, None));
-    let first = digest("lib")?.expect("a link out of the worktree");
-    t.write("lib/examples/app/a.test.js", "1");
-    t.write("lib/.git/index", "1");
-    assert_eq!(digest("lib")?.as_ref(), Some(&first));
+    for name in ["own", "gone", "lib", "root", "home"] {
+        assert_eq!(digest(name)?, None, "{name}");
+    }
+    let first = digest("dep")?.expect("a link out of the worktree");
+    t.write("dep/.git/index", "1");
+    assert_eq!(digest("dep")?.as_ref(), Some(&first));
     // A file that nobody may read is no reason to stop.
-    fs::set_permissions(t.0.join("lib/secret"), fs::Permissions::from_mode(0o000))?;
-    assert!(digest("lib")?.is_some());
-    t.write("lib/index.js", "2");
-    assert_ne!(digest("lib")?.as_ref(), Some(&first));
+    fs::set_permissions(t.0.join("dep/secret"), fs::Permissions::from_mode(0o000))?;
+    assert!(digest("dep")?.is_some());
+    t.write("dep/index.js", "2");
+    assert_ne!(digest("dep")?.as_ref(), Some(&first));
     Ok(())
 }
