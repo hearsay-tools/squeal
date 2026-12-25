@@ -6,7 +6,7 @@ use super::{
     now,
     store::{self, State},
 };
-use crate::VERSION;
+use crate::{VERSION, serving};
 use squeal_daemon::{
     scratch::Scratch,
     socket::{self, Lifecycle},
@@ -112,6 +112,7 @@ pub(super) fn run(repo: &Repo, io: &mut Io<'_>) -> Result<u8> {
         .finish(repo, io);
     }
     let mut ask = Instant::now();
+    let mut busy = false;
     while !store::free(repo)? {
         if let Some(p) = legacy::ping(repo, record, now(io))?
             && p.phase == "ready"
@@ -120,12 +121,15 @@ pub(super) fn run(repo: &Repo, io: &mut Io<'_>) -> Result<u8> {
         }
         // 032-436: this root's own native owner holds it while registered.
         if Instant::now() >= ask {
-            if super::stop::native_holds(repo)? {
+            if super::stop::native_holds(repo, &mut busy)? {
                 break;
             }
             ask = Instant::now() + super::stop::NATIVE_EVERY;
         }
         if began.elapsed() >= Duration::from_secs(30) {
+            if busy {
+                return Err(kept_busy(repo).into());
+            }
             return Err(format!(
                 "no daemon could be reached or started for {}",
                 repo.root.display()
@@ -171,12 +175,20 @@ fn serve_native(repo: &Repo, io: &mut Io<'_>, handoff: Option<&Handoff>) -> Resu
             cmd = command(io)
         )
         .into()),
+        Err(e) if e.downcast_ref().is_some_and(serving::is_busy) => Err(kept_busy(repo).into()),
         Err(e) => Err(format!(
             "no daemon could be reached or started for {}: {e}",
             repo.root.display()
         )
         .into()),
     }
+}
+fn kept_busy(repo: &Repo) -> String {
+    let e = serving::busy();
+    format!(
+        "the start for {} is not confirmed: {e}",
+        repo.root.display()
+    )
 }
 struct Handoff {
     old: Option<String>,
@@ -262,7 +274,7 @@ impl Handoff {
                 if self.follows(&p, &repo.read()?) {
                     return self.report(repo, io, false);
                 }
-            } else if (store::free(repo)? || super::stop::native_holds(repo)?)
+            } else if (store::free(repo)? || super::stop::native_holds(repo, &mut false)?)
                 && (state.record.is_none() || state.record.as_ref().map(|r| r.from()) == self.old)
             {
                 // No legacy lock waiter is ever spawned. The native launcher

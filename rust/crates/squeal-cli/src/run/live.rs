@@ -46,15 +46,22 @@ fn budget(end: Instant, cap: Duration) -> Instant {
     end.min(Instant::now() + cap)
 }
 fn call(layout: &Scratch, owner: &Pong, request: &Request, by: Instant) -> io::Result<Value> {
-    let reply = socket::call(layout, owner, request, by).map_err(|e| {
+    ask(layout, owner, request, by)?.map_err(serving::refused)
+}
+fn ask(
+    layout: &Scratch,
+    owner: &Pong,
+    request: &Request,
+    by: Instant,
+) -> io::Result<socket::Reply> {
+    socket::call(layout, owner, request, by).map_err(|e| {
         // At the deadline the daemon closes the connection without an answer.
         if e.kind() == io::ErrorKind::UnexpectedEof && Instant::now() + EARLY >= by {
             io::ErrorKind::TimedOut.into()
         } else {
             serving::lost(layout, owner, e, by)
         }
-    })?;
-    reply.map_err(serving::refused)
+    })
 }
 impl Live {
     pub(crate) fn connect(root: &Path, end: Instant, start: bool) -> io::Result<Self> {
@@ -68,22 +75,20 @@ impl Live {
             (layout, owner)
         };
         let id = worktree_id_for(root)?;
-        let stats = call(&layout, &owner, &Request::Stats, budget(end, SOCKET))?;
+        let call = |request: &Request| {
+            serving::answered(end, || ask(&layout, &owner, request, budget(end, SOCKET)))
+        };
+        let stats = call(&Request::Stats)?;
         let joined = serving::registration(&stats, &owner, &id)?;
         let ours = joined.is_none();
         let registration = match joined {
             Some(id) => id,
             None if start => {
                 let settings = crate::daemon::settings(root)?;
-                let reply = call(
-                    &layout,
-                    &owner,
-                    &Request::Register {
-                        settings,
-                        replace: None,
-                    },
-                    budget(end, SOCKET),
-                )?;
+                let reply = call(&Request::Register {
+                    settings,
+                    replace: None,
+                })?;
                 reply["registration"]
                     .as_str()
                     .ok_or(io::ErrorKind::InvalidData)?
@@ -111,11 +116,16 @@ impl Live {
     }
     fn send(&self, make: impl FnOnce(PathBuf, String) -> Request) -> io::Result<Value> {
         let req = make(self.root.clone(), self.registration.clone());
+        let mut busy = false;
         loop {
             match call(&self.layout, &self.owner, &req, budget(self.end, self.cap)) {
                 // Only an explicit refusal before admission can be replayed.
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock && e.raw_os_error().is_none() => {
-                    self.pause()?
+                    busy = true;
+                    let _ = self.pause();
+                }
+                Err(e) if busy && e.kind() == io::ErrorKind::TimedOut => {
+                    return Err(serving::busy());
                 }
                 result => return result.map_err(|e| serving::owned(e, self.ours)),
             }

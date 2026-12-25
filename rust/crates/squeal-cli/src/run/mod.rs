@@ -205,7 +205,7 @@ pub(crate) fn command(args: &[String], io: &mut Io<'_>) -> u8 {
         Ok(code) => code,
         Err(e) => {
             let code = if plan.args.wait.is_some() { 3 } else { 1 };
-            let why = if e.kind() == io::ErrorKind::TimedOut {
+            let why = if e.kind() == io::ErrorKind::TimedOut && !serving::is_busy(&e) {
                 "the deadline passed before the daemon answered the request; it may still take it once its current work allows".into()
             } else {
                 let e = e.to_string();

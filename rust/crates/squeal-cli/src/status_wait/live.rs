@@ -3,7 +3,7 @@ use crate::serving;
 use squeal_daemon::{
     launch,
     scratch::Scratch,
-    socket::{self, Checkpoint, Explicit, Lifecycle, Pong, Refusal, Request},
+    socket::{self, Checkpoint, Explicit, Lifecycle, Pong, Request},
 };
 use squeal_json::Value;
 use squeal_states::{NEWEST_RUN, newest_run};
@@ -78,12 +78,10 @@ impl Live {
         }
         let id = worktree_id_for(root)?;
         let call = |r| {
-            socket::call(&layout, &owner, &r, end)
-                .map_err(|e| serving::lost(&layout, &owner, e, end))?
-                .map_err(|why| match why {
-                    Refusal::Busy => io::Error::other("the daemon is busy"),
-                    why => serving::refused(why),
-                })
+            serving::answered(end, || {
+                socket::call(&layout, &owner, &r, end)
+                    .map_err(|e| serving::lost(&layout, &owner, e, end))
+            })
         };
         let current = || serving::registration(&call(Request::Stats)?, &owner, &id);
         let mut found = current()?;
