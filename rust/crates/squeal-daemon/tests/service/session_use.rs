@@ -34,9 +34,13 @@ fn runnable(s: &mut Settings) {
 }
 
 fn begin(s: &Service, settings: &Settings, process: Option<Process>) {
+    begin_as("s", s, settings, process);
+}
+
+fn begin_as(session: &str, s: &Service, settings: &Settings, process: Option<Process>) {
     let hook = Hook {
         harness: Harness::ClaudeCode,
-        session: "s".into(),
+        session: session.into(),
         agent: "main".into(),
         action: Lifecycle::Open {
             process,
@@ -166,4 +170,47 @@ fn a_session_of_a_dead_agent_does_not_keep_its_worktree() {
     look(s);
     s.tick(last + UNUSED);
     assert_ne!(phase(s, &f.settings).as_deref(), Some("active"));
+}
+
+/// 032-686: the layout of the clone is proven once for a look, not once or
+/// twice for each worktree. A clone that is not what it was is still noticed.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn one_look_proves_the_clone_once_for_all_its_worktrees() {
+    let f = live();
+    let s = &f.service;
+    let mut all = vec![f.settings.clone()];
+    for name in ["b", "c", "d"] {
+        let mut other = f.settings.clone();
+        other.root = f.settings.root.with_file_name(name);
+        let path = other.root.to_str().unwrap();
+        git(
+            &f.settings.root,
+            &["worktree", "add", "-q", "--detach", path],
+        );
+        runnable(&mut other);
+        all.push(other);
+    }
+    for (one, session) in all.iter().zip(["a", "b", "c", "d"]) {
+        settled(s, one);
+        begin_as(session, s, one, None);
+    }
+    // Idle for more than 10 minutes: the look asks for each waiter's lock too.
+    let later = hooks::now().unwrap() + 660_000;
+    let proofs = || {
+        let before = crate::scratch::PROOFS.get();
+        let result = s.expire_consumers(later, end());
+        (crate::scratch::PROOFS.get() - before, result.is_ok())
+    };
+    assert_eq!(proofs(), (2, true));
+    // Its folder moved, and a link in its place.
+    let clone = f.settings.root.join(".git");
+    let moved = f.settings.root.join("moved");
+    fs::rename(&clone, &moved).unwrap();
+    assert!(!proofs().1);
+    std::os::unix::fs::symlink(&moved, &clone).unwrap();
+    assert!(!proofs().1);
+    fs::remove_file(&clone).unwrap();
+    fs::rename(&moved, &clone).unwrap();
+    assert!(proofs().1);
 }
