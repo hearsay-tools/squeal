@@ -45,7 +45,10 @@ impl Lines {
 
 const MAX_RECORD: usize = 64 * 1024;
 fn key(pin: &Pin) -> String {
-    format!("dev.lifecycle-lines:{}", pin.generation().0)
+    lines_key(&pin.generation().0)
+}
+pub(crate) fn lines_key(generation: &str) -> String {
+    format!("dev.lifecycle-lines:{generation}")
 }
 
 fn target(pin: &Pin) -> Target {

@@ -58,6 +58,22 @@ impl Registry {
             activity.held = held;
         }
     }
+
+    pub(in crate::service) fn knows(&self, root: &std::ffi::OsStr) -> bool {
+        self.roots.contains_key(root) || self.intents.contains(root)
+    }
+
+    /// No worktree starts, ends, has an edit to look at or runs a test.
+    pub(in crate::service) fn rests(&self) -> bool {
+        let still = |o: Observation| !(o.pending || o.running || o.executing);
+        !self.changing
+            && self.roots.values().all(|slot| match slot {
+                Slot::History { .. } => true,
+                Slot::Active { engine, .. } => engine.handle.last().is_ok_and(still),
+                _ => false,
+            })
+    }
+
     fn candidates(&mut self, now: Instant) -> Vec<(OsString, Arc<Engine>)> {
         if self.changing {
             return vec![];

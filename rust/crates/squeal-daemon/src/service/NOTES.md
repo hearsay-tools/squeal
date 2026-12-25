@@ -429,3 +429,42 @@ clone, so a Preflight that another worktree reads at that moment ends in
   daemon that still beats, and nothing is registered for it.
 - The retry holds the worktree's lifecycle reservation for as long as the hook
   lives. An end that comes meanwhile waits (above) and wins.
+
+## The end of a removed worktree (032-666)
+
+- `cleaner.rs` is one thread of the daemon. A minute after the start and then
+  every 5 minutes it looks at the folders of all rows in `worktrees`. One is
+  removed when its `.git` is missing, the folder around it can be read and git
+  has no worktree there (`<common>/worktrees/*/gitdir`), at two looks in a row.
+  So a disk that is not mounted and a folder that is moved away and back cost
+  nothing. The price: a worktree that was deleted without `git worktree remove`
+  stays until git prunes it. The stable asks once and only for `.git`.
+- After `git worktree move` the old path is a removed worktree, for git and here.
+  An id is the hash of a root, so nothing reads the old rows again: the worktree
+  registers at its new path and takes the results, which stay.
+- `removal.rs` lists what goes, in this order: rows and `meta` of the code and
+  the lint store, the ledger's proof with the sessions, the tables of the main
+  store, its `meta`, the row in `worktrees`. Results, runs and checkpoints stay
+  for their own age. A key of `meta` belongs to the worktree when it holds the
+  id, 16 digits of a hash. A table with a `worktree_id` that nobody added to
+  `TABLES` fails `a_removed_worktree_leaves_the_stores_in_small_writes...`.
+- Each step is one write of `Priority::Prune`: 256 rows, or as many parts of 32
+  as begin within 50 ms. A pause as long as the step follows. It asks for `.git`
+  again under the lock: a new worktree at that root writes only after its `.git`
+  is there. A worktree in the registry is left alone, whatever its folder is.
+- A stop between two steps needs no repair. The row in `worktrees` is left, so
+  the next daemon finds the worktree again. A worktree that comes back at the
+  same root has no proof of its ledger any more: it reads its files again, and a
+  result whose rows are cut does not fit its witness (032-655).
+- A step waits until no request is under way, no writer has work, and no
+  worktree starts, ends, runs a test or has an edit to look at. After an hour
+  without such a moment it goes beside the runs, at most one step a second, but
+  never beside a request or another write.
+- `prune:last-at` is the clone's hour, as the stable takes it: whoever finds it
+  older than an hour takes it. A cleaner keeps its own hour from worktree to
+  worktree. So a stable and this daemon on one store do not clean together.
+  Every step is right without it, too.
+- The writes say that they touch the removed worktree only (`Effect::Worktree`),
+  so the hooks of the others keep what they read. An inherited check names the
+  folder of its origin, which goes with the last step. That folder is read for
+  each hook and never kept (`test_news/parity/images.rs`).

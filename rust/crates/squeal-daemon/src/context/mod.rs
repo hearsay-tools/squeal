@@ -24,6 +24,7 @@ pub(crate) use external::{facts, inventory};
 pub use recorded::Recorded;
 #[cfg(test)]
 pub(crate) use seed::FEW;
+pub(crate) use seed::seed_key;
 pub use seed::{Owed, Registration, Seed, forget, owed};
 pub use warning::Existing;
 

@@ -1,4 +1,7 @@
 //! Clone service for an explicitly selected layout.
+mod cleaner;
+#[cfg(test)]
+pub(crate) use cleaner::removal;
 pub(crate) mod hooks;
 pub use hooks::{History, HistoryAccess, HistoryRequest};
 mod inputs;
@@ -30,7 +33,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicI64, Ordering::Relaxed},
+        atomic::{AtomicI64, AtomicUsize, Ordering::Relaxed},
     },
     thread,
     time::{Duration, Instant},
@@ -58,6 +61,8 @@ struct Service {
     controls: allocator::Controls,
     purges: AtomicI64,
     purge_failures: AtomicI64,
+    /// Requests under way.
+    calls: AtomicUsize,
 }
 impl Service {
     fn new(
@@ -95,6 +100,7 @@ impl Service {
             controls,
             purges: AtomicI64::new(0),
             purge_failures: AtomicI64::new(0),
+            calls: AtomicUsize::new(0),
         })
     }
 
@@ -358,13 +364,29 @@ fn unavailable(e: io::Error) -> Refusal {
     }
 }
 
+struct Call<'a>(&'a AtomicUsize);
+impl<'a> Call<'a> {
+    fn new(calls: &'a AtomicUsize) -> Self {
+        calls.fetch_add(1, Relaxed);
+        Self(calls)
+    }
+}
+impl Drop for Call<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Relaxed);
+    }
+}
+
 #[derive(Default)]
 struct Desk(OnceLock<Service>, OnceLock<bool>);
 impl Handler for Desk {
     fn handle(&self, req: Request, end: Instant) -> Reply {
         let service = self.0.get().ok_or(Refusal::Unavailable)?;
         let shutdown = matches!(req, Request::Shutdown);
-        let reply = service.dispatch(req, end)?;
+        let reply = {
+            let _call = Call::new(&service.calls);
+            service.dispatch(req, end)?
+        };
         if !shutdown {
             return Ok(reply);
         }
@@ -484,6 +506,9 @@ fn serve_layout(
     // Taken and published as stop evidence under one registry lock (032-369).
     let intents = intake::spawn(&desk, service.take_intents(|| server.ready_taking()))?;
     start.whole("until it answered, in all");
+    let cleaner = cleaner::spawn(&desk)
+        .inspect_err(|e| eprintln!("cleaner: {e}"))
+        .ok();
     let mut last = [0; 3];
     let mut expiry = Instant::now() + CONSUMER_EXPIRY;
     let mut away = false;
@@ -520,6 +545,9 @@ fn serve_layout(
             thread::sleep(TICK);
             service.tick(Instant::now());
         }
+    }
+    if let Some(cleaner) = cleaner {
+        let _ = cleaner.join();
     }
     let pool = service.shared.close();
     let closed = writers.close();

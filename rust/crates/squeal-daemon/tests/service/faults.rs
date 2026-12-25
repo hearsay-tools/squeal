@@ -12,15 +12,15 @@ use repo::{repo, wait};
 fn end() -> Instant {
     Instant::now() + Duration::from_secs(8)
 }
-struct Fixture {
-    service: Service,
-    settings: Settings,
+pub(super) struct Fixture {
+    pub service: Service,
+    pub settings: Settings,
     writers: Option<Writers>,
     _guard: ServerGuard,
     _tmp: tempfile::TempDir,
 }
 impl Fixture {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let tmp = repo();
         let root = tmp.path().join("repo").canonicalize().unwrap();
         let scratch = Scratch::initialize(&root).unwrap();
@@ -57,7 +57,7 @@ impl Fixture {
             _tmp: tmp,
         }
     }
-    fn register(&self) -> String {
+    pub fn register(&self) -> String {
         self.service
             .register(self.settings.clone(), None, end())
             .unwrap()["registration"]
@@ -79,7 +79,7 @@ impl Fixture {
         crate::writer::ANSWER_BY.set(Duration::ZERO);
         tx
     }
-    fn drain(&self) {
+    pub fn drain(&self) {
         wait(|| {
             self.service.tick(Instant::now());
             self.service.registry.lock().unwrap().drained()

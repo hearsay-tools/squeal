@@ -14,6 +14,7 @@ pub(crate) use client::open_inactive;
 pub use client::{call, open_offline_checked, open_seeded};
 pub use open::{Open, Registered, Seed};
 pub use prior::{OpenPrior, OpenTarget};
+pub(crate) use sides::lines_key;
 pub use sides::{Lines, Sides, forget_lines, lines};
 
 use crate::{
