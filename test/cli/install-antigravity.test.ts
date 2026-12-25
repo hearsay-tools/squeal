@@ -305,13 +305,13 @@ describe("install.sh 0.2.0-beta.81 with Antigravity (032-447)", { timeout: 30_00
     antigravityCli(m);
     const tmp = scratchTmp(m);
     m.publish(STABLE);
-    m.publish("0.2.0-beta.99");
+    m.publish("0.2.0-beta.9999");
     const r = install(m, "--antigravity");
     expect(r.status).toBe(1);
-    expect(r.stdout).toContain(`${archive(m, "0.2.0-beta.99")}\n`);
+    expect(r.stdout).toContain(`${archive(m, "0.2.0-beta.9999")}\n`);
     expect(r.stdout).not.toContain(archive(m, STABLE));
     expect(r.stderr).toBe(
-      `squeal install: agy plugin install did not leave Squeal 0.2.0-beta.99 in ${antigravityPluginOf(m)}\n`,
+      `squeal install: agy plugin install did not leave Squeal 0.2.0-beta.9999 in ${antigravityPluginOf(m)}\n`,
     );
     expect(entriesOf(tmp)).toEqual([]);
   });
