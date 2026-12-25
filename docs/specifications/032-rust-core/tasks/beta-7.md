@@ -6817,3 +6817,9 @@ Found by @6524.34 on 2026-12-25 while explaining the open case of row 640. After
 ## 697. A group's run right after a start ends without a verdict
 
 Found by @6524.37 with row 735, 2026-12-25. `squeal run tests --wait` right after `squeal start` exits 3, "20 test files without a current result", 4 of 4 with Vitest and with Jest, while all 100 are current. A group's request is not a checkpoint, so row 735 does not reach it. Repair: the same rules.
+
+## 698. Any created or deleted file throws away all import lists
+
+**696 measured (@6524.34, 2026-12-25).** The slow case is not the pause alone, but a file created or deleted after it. Plain edit after 130 s of rest, told by a hook, Rust / stable: 504 tests 1.11 / 1.05 s, 2,004 tests 1.12 / 1.10, 12,000 tests (2,000 files) 1.9 to 2.5 / 1.7 to 2.0. The same with one file beside it, 12,000 tests: new `docs/n.md` 14.1 / 6.8, new source file 10.0 / 6.6, deleted source file 12.5 / 7.6, new test 11.4 / 8.1; without the rest 1.9 / 1.4. One round each. Of the 9.2 s for a new file 8.2 are the import lists of all 2,000 test files, read again in a cold runner: `begin_scan` in `scan/cache.rs` throws all of them away for any created or deleted file. The rest saves about 150 MB per clone (237 to 77; stable 478 to 744, at rest 286) and stays.
+
+Order: first 696, the edited files' own tests and those the old lists name are read and run before the rest, as at a fresh start; no result counts on an old list. Then, with its numbers, 698: keep the lists a created or deleted file cannot change. A kept list that is wrong would give a wrong pass, so 698 needs every way to resolve an import as a test against a full read, and a strict review.
