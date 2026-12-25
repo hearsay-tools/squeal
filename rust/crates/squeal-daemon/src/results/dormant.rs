@@ -8,6 +8,7 @@ use history::Evidence;
 use rusqlite::{OptionalExtension, Statement};
 use squeal_engine::outcomes::{Known, transitions};
 use squeal_keys::volatile::TempRoots;
+use std::collections::HashSet;
 use write::{location, outcome, text};
 
 // An own set gives way only to another key's, and only if its witness says
@@ -110,6 +111,7 @@ pub(crate) fn adopt(
         location_path=excluded.location_path,location_line=excluded.location_line,
         location_column=excluded.location_column,summary=excluded.summary,fingerprint=excluded.fingerprint")?;
     let mut failures = metadata::Failures::read(tx, wt)?;
+    let mut answered = HashSet::new();
     let mut hits: Vec<_> = files.iter().collect();
     hits.sort_unstable_by_key(|(f, _)| (&f.project, &f.path));
     for (f, k) in hits {
@@ -129,6 +131,7 @@ pub(crate) fn adopt(
             continue;
         }
         failures.applied(f, &k.states, key, &p.run_id, k.recorded_at);
+        answered.insert(f);
         let (mut order, mut ids) = (vec![], vec![]);
         for state in &k.states {
             let id = writer.ensure(f, &state.check, k.recorded_at)?;
@@ -177,5 +180,8 @@ pub(crate) fn adopt(
         )?;
     }
     failures.save(tx)?;
+    if !answered.is_empty() {
+        unresolved::answered(tx, wt, &answered)?;
+    }
     Ok((retained, notes))
 }
