@@ -18,7 +18,9 @@ turn. No consumer means allow without opening one. No retries on refusal.
   refund it. `Owner::fresh` (136) also checks settled selections during an
   unrelated flight. Never treat inspection as proof or retry a failed
   refresh as history.
-- Edits: 122 observes only 110's regression peek under reservation, not the
+- Edits: first the store is asked whether it has a regression at all, and
+  without one the hook ends there (032-634, `hook_read/NOTES.md`). Any doubt goes
+  on to the peek. 122 observes only 110's regression peek under reservation, not the
   general boundary. A silent immediate bundle revalidates the original guard.
   A speaking peek or Pi handed-debt clear holds the exact bundle for 127's
   verdict, even when the latter has no text. Do not refresh at vote. The

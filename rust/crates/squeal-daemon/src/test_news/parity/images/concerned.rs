@@ -17,6 +17,10 @@ struct Count {
     /// Guards of a part that still held after the next commit.
     held: usize,
     refused: usize,
+    /// Before an edit: none by the store alone, one, and a doubt for none.
+    no_regression: usize,
+    regressions: usize,
+    unsure: usize,
 }
 
 /// A read for a message, and all that it would say, to look at again later.
@@ -273,6 +277,12 @@ impl Bed {
         let unmarked = concerned::files(tx, pin, true)?.is_none();
         assert_eq!(marked, (passes && !unmarked).then_some(at));
         count.passes += usize::from(marked.is_some());
+        let peek = news::plan(&snapshot, Some(&concerned::regression));
+        let none = concerned::no_regression(tx, pin, at, &roots)?;
+        let quiet = peek.entries.is_empty() && peek.patch == news::Patch::default();
+        assert!(!none || quiet, "{:?}", shown(&peek));
+        count.no_regression += usize::from(none);
+        count.regressions += usize::from(!quiet);
         for changed_only in [true, false] {
             let Some(files) = concerned::files(tx, pin, changed_only)? else {
                 count.unmarked += 1;
@@ -294,6 +304,7 @@ impl Bed {
         count.nothing += usize::from(nothing);
         count.news += usize::from(!silent);
         count.doubts += usize::from(silent && !nothing);
+        count.unsure += usize::from(quiet && !none);
         Ok(())
     }
 }
@@ -364,12 +375,18 @@ fn the_concerned_files_plan_as_the_whole_store() {
         whole,
         held,
         refused,
+        no_regression,
+        regressions,
+        unsure,
     } = count;
     // Each case occurred often enough to mean something.
     assert!(nothing > 300 && news > 300 && passes > 10 && unmarked > 50);
     println!("held {held} refused {refused}");
     assert!(held > 100 && refused > 100);
     assert_eq!(doubts, 0);
+    println!("no regression {no_regression}, one {regressions}");
+    assert!(no_regression > 500 && regressions > 80);
+    assert_eq!(unsure, 0);
     assert!(files * 2 < whole);
 }
 

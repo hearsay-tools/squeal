@@ -316,8 +316,25 @@ It runs before the ordinary read, and any doubt or error goes on to that read.
   the latest 30 s after its last comparison ended. No hook has to.
 
 `tests/hook_read/quiet.rs` and `test_news/parity/images/concerned.rs` compare
-it with the ordinary read over random stores. A new source of a message needs
-its part here and in the first of them.
+it with the ordinary read over random stores, and so the question before an edit.
+A new source of a message needs its part here and in the first of them.
+
+## An edit with no regression to tell (032-634)
+
+The hook before an edit tells one thing, a test that passed and now fails, and
+denies the edit with it. `Request::no_regression` asks the store for that alone,
+with the plan of `Event::Peek` over the files of `concerned.rs`. A fix, a first
+failure or UNKNOWN that is not told is no doubt here: it stays news for the hook
+after the tool. The hook then asks nothing of the engine. It does not wait for a
+listing, and it compares no file with the disk.
+
+- *What it writes*, as the ordinary read in its silence: contact, the resumed
+  turn of an idle session, the end of a leaving child. The registration that is
+  still owed is guarded, and one that is owed leaves the hook to the ordinary
+  read. It marks no result as told.
+- *A failure that lands after the question* is told by the next hook, before an
+  edit or after a tool.
+- *Without an engine* the ordinary read of the history decides, as before.
 
 ## A hook with news reads its files alone (032-577)
 

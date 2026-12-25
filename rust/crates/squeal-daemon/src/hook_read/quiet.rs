@@ -105,6 +105,35 @@ impl Request<'_> {
             cold,
         }))
     }
+
+    /// Before an edit only a regression is told, so the store alone can say
+    /// that there is none (032-634). None on any doubt, as `quiet`. It claims
+    /// nothing: the bundle has the contact, the turn it resumes and the end of
+    /// a leaving child, and a failure that lands meanwhile is news for the next
+    /// hook.
+    pub(crate) fn no_regression(
+        &self,
+        scratch: &Scratch,
+        env: &WorktreeEnv,
+        handed: Option<&Generation>,
+    ) -> io::Result<Option<Bundle>> {
+        self.check_time()?;
+        let roots = Presentation::new(env)?.roots;
+        let pin = self.pin;
+        let bundle = writer::snapshot(scratch, StoreKind::Main, |tx| {
+            if delivery::debt(tx, pin, self.harness, handed)? != delivery::Debt::Clear
+                || !test_news::no_regression(tx, pin, self.at, &roots)?
+            {
+                return Ok(None);
+            }
+            let mut bundle = Bundle::new(pin);
+            let owed = pin.read(tx, crate::consumers::Slot::RegistrationOwed)?;
+            bundle.patches.push(owed.guard());
+            bundle.heard(tx, false).map(Some)
+        })?;
+        self.check_time()?;
+        Ok(bundle)
+    }
 }
 
 #[cfg(test)]

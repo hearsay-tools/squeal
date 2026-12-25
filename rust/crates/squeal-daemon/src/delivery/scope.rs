@@ -99,7 +99,7 @@ impl Scope {
     pub(super) fn plan<'a>(&self, snapshot: &news::Snapshot<'a>) -> news::Plan<'a> {
         match self {
             Self::All => news::plan(snapshot, None),
-            Self::Peek => news::plan(snapshot, Some(&|e| e.kind == Kind::PassToFail)),
+            Self::Peek => news::plan(snapshot, Some(&test_news::regression)),
             Self::Failures(proven) => news::plan(
                 snapshot,
                 Some(&|e| {

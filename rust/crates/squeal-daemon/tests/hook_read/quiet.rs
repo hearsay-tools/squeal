@@ -39,6 +39,9 @@ struct Count {
     passes: usize,
     /// Silent by the whole read, and a doubt here.
     doubts: usize,
+    /// Before an edit: silent by the store alone, and a regression told.
+    edits: usize,
+    regressions: usize,
 }
 
 fn marks(updates: &[(i64, Option<consumers::Entry>)], advance: Option<i64>) -> String {
@@ -59,6 +62,15 @@ struct Whole {
     marks: bool,
     text: String,
     bundle: crate::settlement::Bundle,
+}
+
+/// The slots that a hook writes.
+fn changed(bundle: &crate::settlement::Bundle) -> Vec<u8> {
+    let slots = bundle.patches.iter().map(|p| p.retained());
+    slots
+        .filter(|(.., prior, next)| prior != next)
+        .map(|(_, slot, ..)| slot as u8)
+        .collect()
 }
 
 impl Whole {
@@ -141,9 +153,10 @@ impl Bed {
     /// Today's read. Before the files are listed the engine does not answer in
     /// time, and the hook speaks of recorded failures alone.
     fn whole(&self, agent: &Agent, edited: bool, busy: bool) -> io::Result<Whole> {
-        let whole = self.read(agent, edited, busy, false, false)?;
+        let tool = Event::Tool;
+        let whole = self.read(agent, (tool, edited), busy, false, false)?;
         // The read of the concerned files alone, which the hook now makes.
-        let part = self.read(agent, edited, busy, true, false)?;
+        let part = self.read(agent, (tool, edited), busy, true, false)?;
         assert_eq!(part.settles(), whole.settles(), "{:#?}", self.log);
         assert_eq!((part.says, part.marks), (whole.says, whole.marks));
         assert!(part.bundle.contact == whole.bundle.contact);
@@ -153,7 +166,7 @@ impl Bed {
     fn read(
         &self,
         agent: &Agent,
-        edited: bool,
+        (event, edited): (Event, bool),
         busy: bool,
         part: bool,
         grown: bool,
@@ -169,7 +182,7 @@ impl Bed {
             pin: c,
             harness: Harness::ClaudeCode,
             handed: None,
-            event: Event::Tool,
+            event,
             edited,
             existing: Some(&existing),
             at: self.at,
@@ -216,9 +229,9 @@ impl Bed {
             > 0
     }
 
-    fn ask(&self, agent: &Agent, edited: bool, busy: bool) -> Option<Quiet> {
+    fn request<T>(&self, agent: &Agent, ask: impl FnOnce(&Request<'_>) -> T) -> T {
         let command = "my sq".into();
-        let request = Request {
+        ask(&Request {
             pin: &agent.consumer,
             turn: 0,
             harness: Harness::ClaudeCode,
@@ -227,13 +240,37 @@ impl Bed {
             command: &command,
             at: self.at,
             end: end(),
-        };
-        let presence = self.presence();
-        let asked = request.quiet(&self.r.scratch, &self.r.env, presence, (edited, busy), None);
+        })
+    }
+
+    fn ask(&self, agent: &Agent, edited: bool, busy: bool) -> Option<Quiet> {
+        let (presence, at) = (self.presence(), (edited, busy));
+        let asked = self.request(agent, |r| {
+            r.quiet(&self.r.scratch, &self.r.env, presence, at, None)
+        });
         // The service would take a refusal as a doubt. None of these is one. It
         // asks an engine that answers for the report of a commit (032-690).
         let quiet = asked.unwrap().ok();
         quiet.filter(|q| !(q.commit && self.answers))
+    }
+
+    /// The hook before an edit, asked both ways. It settles nothing here.
+    fn before_an_edit(&self, agent: &Agent, busy: bool, count: &mut Count) {
+        let bundle = self.request(agent, |r| {
+            r.no_regression(&self.r.scratch, &self.r.env, None)
+        });
+        let bundle = bundle.unwrap();
+        let whole = self.read(agent, (Event::Peek, false), busy, false, false);
+        let whole = whole.unwrap();
+        count.regressions += usize::from(whole.says);
+        if let Some(bundle) = bundle {
+            let silent = !whole.says && !whole.marks;
+            assert!(silent, "{}\n{:#?}", whole.text, self.log);
+            // What the whole read compares beside that is of news it does not tell.
+            assert_eq!(changed(&bundle), changed(&whole.bundle));
+            assert!(bundle.contact == whole.bundle.contact);
+            count.edits += 1;
+        }
     }
 
     fn settle(&mut self, i: usize, bundle: crate::settlement::Bundle) {
@@ -267,11 +304,12 @@ impl Bed {
         if r.below(4) == 0 {
             // Beside files whose inputs another worktree extended.
             let grown = |part| {
-                let read = self.read(agent, edited, busy, part, true);
+                let read = self.read(agent, (Event::Tool, edited), busy, part, true);
                 read.map_or_else(|e| e.to_string(), |read| read.settles())
             };
             assert_eq!(grown(true), grown(false), "{:#?}", self.log);
         }
+        self.before_an_edit(agent, busy, count);
         let whole = self.whole(agent, edited, busy).unwrap();
         if let Some(q) = &quiet {
             assert!(!whole.says, "{}\n{:#?}", whole.text, self.log);
@@ -338,4 +376,5 @@ fn a_quiet_hook_leaves_nothing_unsaid() {
     // Each case occurred often enough to mean something.
     assert!(count.quiet > 120 && count.after_an_edit > 50 && count.unlisted > 10);
     assert!(count.spoken > 100 && count.passes > 5, "{count:?}");
+    assert!(count.edits > 200 && count.regressions > 10, "{count:?}");
 }

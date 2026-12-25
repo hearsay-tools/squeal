@@ -240,3 +240,30 @@ fn passes(tx: &Transaction<'_>, view: View, at: i64) -> Result<Silence> {
         guard,
     })))
 }
+
+/// The only news before an edit: a test that passed and now fails.
+pub(crate) fn regression(entry: &news::Entry<'_>) -> bool {
+    entry.kind == news::Kind::PassToFail
+}
+
+/// Whether the whole read would find no regression. False on any doubt.
+pub(crate) fn no_regression(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    at: i64,
+    roots: &news::TempRoots,
+) -> Result<bool> {
+    let Some(files) = files(tx, pin, true)? else {
+        return Ok(false);
+    };
+    if files.is_empty() {
+        return Ok(true);
+    }
+    // The whole read tells them, and has no time for a second one (032-662).
+    if part(tx, pin, at, true)?.is_some() {
+        return Ok(false);
+    }
+    let read = cache::limited(tx, pin, at, files, None, false)?;
+    let plan = news::plan(&read.snapshot(roots), Some(&regression));
+    Ok(plan.entries.is_empty() && plan.patch == news::Patch::default())
+}
