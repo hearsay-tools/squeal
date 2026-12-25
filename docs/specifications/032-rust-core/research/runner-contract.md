@@ -1,0 +1,120 @@
+# Execution contract and runner facts (draft)
+
+Status: **draft for the human, 2026-12-25** (coordinator `1d14fa2f`). Nothing here is decided. On approval it becomes D17 of `../spec.md`. Row 032-720.
+
+Read at `afa251cac3` (0.2.0-beta.100); `main` was 488 files behind it. Findings are `read in source code` unless tagged. Paths starting `E/` are under `rust/crates/squeal-engine/src/assembly/`.
+
+## The problem
+
+The Rust engine asks "which runner, which host is this?" at 111 lines outside `E/host/` ([inventory](runner-branches.md)). Half of them (54) only want a property, such as "can this run be told why it was cut?", and work it out from the type. The answer is written nowhere, so:
+
+- **A new runner or host has no checklist.** The compiler points at exhaustive matches. It says nothing about `matches!(h, Host::Js(_))`, which quietly answers "no".
+- **The same list is written by hand in several places.** `E/remote/wake.rs:27` and `squeal-cli/src/status_wait/wake.rs:156` both hold `["nodeTest", "pytest"]`, without Jest. Today that is harmless, because Jest's test files match by extension.
+- **Some rules hold by coincidence.** See the slot rule below.
+
+TypeScript has the boundary already: `RunnerTraits` with every default and clamp in one function (011 C14), and `RunnerDescription` with one registry (016 D5).
+
+**What this does not do.** It makes no runner faster. The first comparison of other runners (@7127, beta.98 against stable 0.1.812, 100 files, one run, 2026-12-25; `verified by experiment`) shows a large gap in the first full pass: pytest 36.0 s against 5.3, Jest 22.0 against 6.9, node:test in Docker 201.9 against 11.4. Vitest is faster than stable (8.2 against 13.9). That gap needs its own measurements and fixes (row 032-723).
+
+## Three kinds of question
+
+| Kind | Test | Where the answer lives |
+| --- | --- | --- |
+| **Fact** | The answer is known before anything runs and never changes for that runner or place. | One table entry |
+| **Operation** | The code makes the host do something, or reads something the host produced. | A method on `Host` or `Run`; each form implements it its own way |
+| **Exception** | One case with its own reason, which no second runner or place shares. | A named function with the reason beside it. It stays |
+
+A fact is named after the **question**, not after the set of types that answer yes today. `confirm.rs` shows why. Line 21 asks for local JS, line 43 for any JS configuration, line 56 for routed JS only. One shared "is JS" fact would change two of the three.
+
+## Runner and place are separate
+
+pytest can run here, in a container or on another machine. So there are two tables, and neither is a product of both.
+
+**Runner facts**, by `squeal_policy::Kind`:
+
+| Fact | Vitest | node:test | Jest | pytest | Asked at |
+| --- | --- | --- | --- | --- | --- |
+| `id`, `key`, `name` | exist in `squeal-policy/src/runners.rs` | | | | `config.rs` 70, `gap.rs` 85 |
+| `native` (no Node host) | no | no | no | yes | `config.rs` 79 |
+| `own_node` (a project can pin its Node) | no | yes | no | no | `config.rs` 196, `gap.rs` 303 |
+| `slot` (files in one backlog slot) | none | 1 | `batchSize`, 5 | `batchSize`, 5 | `host/mod.rs`, `Spec::lane` |
+| `separate_pass` (a second session may run beside the first) | yes | no | no | no | `drive.rs` 194, `run/launch.rs` 75, 98 |
+| `startup_reads` | if `observe` | never | if `observe` | always | `run/claims.rs` 64 to 66 |
+| `imports_can_be_missing` | no | yes | no | no | `complete.rs` 69 |
+| `dormant_listing` | yes | yes | no | no | `remote/dormant/mod.rs` 150 |
+
+**Place facts**, by the form a host has:
+
+| Fact | JS here | JS routed | pytest here | pytest routed | Container | Process |
+| --- | --- | --- | --- | --- | --- | --- |
+| `cancel` | any cause, with a receipt | stop only; delivery known later (`handoff`) | stop only | stop only; `handoff` | stop only | stop only |
+| `producer_proof` | session | lane | per run | lane | per run | none |
+| `loss_owner` | engine | lane | engine | lane | engine | engine |
+| `keeps_walks`, `partial_listing` | yes | yes | no | no | no | no |
+| `exclusive` (nothing beside it) | no | no | no | no | yes | no |
+| `needs_node` (the worktree's Node) | yes | yes | no | no | no | no |
+| `confirms_refresh` | yes | no | no | no | no | no |
+| `evidence` | local | remote, per file | local | remote, per file | local | local |
+
+The other seven place facts answer one or two lines each and are in the inventory: `routable`, `joins_discovery`, `compares_routed`, `first_look`, `tentative_keys`, `records_empty_crash`, `host_logs`.
+
+A place can override a runner fact. The only case found is `startup_reads`, which is "always" in a container. The override is written once, in the place table.
+
+`Spec` is what the configuration asks for and `Host` is what runs now: a JS spec can be running here or routed. A fact is asked of the one today's line asks, and changing that is a behaviour change.
+
+`Process` is not reachable by users: only tests fill `Registration.processes`. It keeps its form and gets no `Kind`.
+
+## The contract
+
+Each rule holds today by reading the source. Rows 032-721 and 032-722 prove or disprove it per place.
+
+1. **An interrupted file never counts as a pass**, whatever cut it.
+2. **Delivery is stated, never assumed.** A cut ends as delivered, not delivered or unsupported. A routed stop flag is not delivery.
+3. **A stop-only host never gets a policy cut.** `Run::cancel` answers `Unsupported` for any cause but `Stop`, and `Flight::request` passes that error up. Nothing sends one today: outside tests, only the scheduler's own cuts (`yield_tier`) carry another cause, and the scheduler never preempts work with a slot (`squeal-scheduler/src/runs.rs`, `preempt`). Every stop-only runner happens to have a slot. So `cancel = stop only` requires `slot`. No test says so, and no test cuts a native host with another cause.
+4. **Every completed file names where it ran**, also after a fallback.
+5. **Losing a host costs only its own runs**, if the engine owns the loss. If the lane owns it, the lane recovers and the engine does not contain it.
+6. **After shutdown nothing is left**: no process, container, lease or permit. A failed cleanup is reported.
+
+Not unified, on purpose: container consent, the per-run install proof of pytest and containers, remote runs taking no local permit, and the three ways to cancel. The contract says what each must report, not how it works.
+
+## Compatibility rule for the enum
+
+1. `Kind` stays the one runner identity: closed, four variants. No registry, no loading, no trait objects.
+2. `HostRunner` stays the wire's type and does not change (D3). The engine converts in one total function. Today it converts by string in places (`host/routed.rs`: find by `id() == as_str()`, then `unwrap`).
+3. Ids, configuration keys and names stay byte for byte the same. Facts are never stored, sent, or part of a key. `KEY_FORMAT_VERSION` and adapter versions do not move.
+4. The table functions match every variant, with no `_` arm. A fifth variant does not compile until every fact is stated.
+5. A branch is replaced only in a commit that also tests the old answer for every form it can meet.
+
+Rejected: a trait per runner now. Half the lines want data, and a trait would hide which facts differ. Look at it again after S5, if the operations still repeat.
+
+## Migration
+
+Each slice keeps behaviour, reverts alone, and moves no key, schema or protocol. `check.mjs` counts the lines left. Fixes found on the way are separate commits.
+
+| Slice | Change | Lines | Files | Starts after |
+| --- | --- | --- | --- | --- |
+| S1 | Both tables and the conversion. A test compares them with today's branches. No caller changes. | 0 | new `E/host/facts.rs`, one line in `E/host/mod.rs` | the freeze |
+| S2 | Runner facts replace branches | 17 | `config`, `complete`, `gap`, `run/claims`, `run/launch`, `remote/{discover,wake,dormant/mod}` | S1, 613, 621, 676 |
+| S3 | Place facts, unprotected files | 30 | `complete`, `config`, `first_look`, `gap`, `learn`, `plan`, `run`, `run/*`, `scan*`, `remote/*` | S2, 649, 655, 663, 657, 682 |
+| S4 | One cancel outcome: delivered, not delivered, unsupported | 3 | `host/mod`, `run/{flight,poll}`, `quiet` | S3; `quiet` released |
+| S5 | Other operations become methods on `Host` and `Run`. The 9 lines that build a host stay, in one place | 28 | `run/*`, `scan`, `edit`, `plan`, `rest` | S4 |
+| S6 | Facts in the hook path: `confirm`, `drive`, `standing` | 7 | those three | S3; its own `@hooks` pair |
+
+S6 goes alone because it can change hook time. `confirms_refresh` is "no" for anything but local JS, so one pytest project may switch that shortcut off for the whole worktree (`inferred`; row 032-723 measures it).
+
+**Every slice:** the contract tests are unchanged and pass, an independent review passes, and one paired `@quick` run on boat.dev shows no correctness failure. S6 runs `@hooks`.
+
+**Stop and revert** when a slice changes a verdict, key, provenance or message, or needs a wire or schema change.
+
+**The end state:** no fact line outside `E/host/`. A new JS runner is a `Kind`, its column in the runner table and a kit pack; a native one also needs a host module. The other crates are not counted here (row 032-724).
+
+## The freeze
+
+Protected until the hook checkpoint: `squeal-hooks`; the daemon's hook, readiness and delivery paths; `E/{confirm,standing,status,drive,rest,quiet}.rs`; `squeal-store`; `squeal-scheduler`; `squeal-wire`; Cargo profiles and dependencies; the existing benchmark cells.
+
+The checkpoint is **the first published beta that holds rows 634, 640, 625 and 669 part B**. It has no SHA yet (@6524, 2026-12-25), and @6524 sends it when it is published. `c55d308df2` is not it. Rows 613, 621 and 682 move the host files most, so the inventory is run again after them.
+
+## For the human
+
+1. **Approve this direction?** Declared facts over the current enum, in the six slices, starting after the freeze.
+2. **Do speed limits for the other runners block a stable release?** `docs/process.md` says timing alone never gates. The proposal of the planning session was an edit's result and hook p95 within 1.25 times stable, and catch-up at least 0.8 times stable, for each runner. At beta.98 pytest and Jest would fail it.

@@ -331,6 +331,8 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 
 - 2026-12-22, the human (task `8e974372`, decision 73344): “Publish candidate 9 (590d00a501) as beta.7, opt-in, Linux only. No more fixes go into beta.7.” [D15](spec.md#d15-which-differences-matter-2026-12-13) records the new beta criteria and [522](tasks/beta-7.md#decision-73344-frozen-linux-beta7) the required Cezar check and disclosures. On failure stop, on pass publish without asking again. Start beta.8 from candidate 10 only after publication.
 
+- 2026-12-25, coordinator `1d14fa2f` (progress, no decision): a [draft](research/runner-contract.md) of the execution contract and declared runner facts, an [inventory](research/runner-branches.md) of 111 engine lines and [wave 1](tasks/runner-contract-1.md), rows 032-720 to 032-725. The draft waits for the human. No product code changes before the hook checkpoint.
+
 ## Open questions
 
 Spec 032 question 5 (a SQLite floor for TypeScript); question 4 settled 2026-12-15 (static `musl` Linux binaries in Wave 11).

@@ -1,0 +1,112 @@
+set	file	line	class	name	text
+A	complete.rs	65	place-fact	tentative_keys	if !matches!(self.hosts[part], Host::Js(_))
+A	complete.rs	69	runner-fact	imports_can_be_missing	Spec::Js(squeal_wire::HostRunner::NodeTest, _)
+A	complete.rs	135	place-fact	records_empty_crash	&& matches!(self.hosts[f.part], Host::Js(_))
+A	complete.rs	211	exception	vitest-session-beside	Some(host @ Host::Js(_)) if f.beside_batch() => {
+A	complete.rs	311	place-fact	producer_proof	Some(Host::Pytest(_) | Host::Container(_))
+A	config.rs	67	operation	build	hosts.push(Spec::Js(HostRunner::Vitest, options));
+A	config.rs	70	runner-fact	config_key	(HostRunner::NodeTest, "nodeTest"),
+A	config.rs	71	runner-fact	config_key	(HostRunner::Jest, "jest"),
+A	config.rs	72	runner-fact	config_key	(HostRunner::Pytest, "pytest"),
+A	config.rs	76	operation	build	hosts.push(Spec::Container(kind, project.clone()));
+A	config.rs	79	runner-fact	native	if kind == HostRunner::Pytest {
+A	config.rs	80	operation	build	hosts.push(Spec::Pytest(project.clone()));
+A	config.rs	87	operation	build	hosts.push(Spec::Js(kind, options));
+A	config.rs	92	operation	build	hosts.push(Spec::Process(command.clone()));
+A	config.rs	103	place-fact	needs_node	|| hosts.iter().any(|spec| matches!(spec, Spec::Js(..)));
+A	config.rs	137	operation	build	if let Spec::Pytest(project) = &self.hosts[id]
+A	config.rs	149	operation	build	let Spec::Js(kind, options) = &self.hosts[id] else {
+A	config.rs	177	operation	build	.map(|s| Host::Js(Box::new(s)))
+A	config.rs	195	operation	attempt	if let Spec::Js(kind, options) = spec {
+A	config.rs	196	runner-fact	own_node	if *kind == HostRunner::NodeTest {
+A	confirm.rs	21	place-fact	confirms_refresh	Host::Js(_) => h.omitted().is_some(),
+A	confirm.rs	43	place-fact	joins_discovery	&& self.config.hosts.iter().all(|h| matches!(h, Spec::Js(..)))
+A	confirm.rs	56	place-fact	compares_routed	matches!(h, Host::Routed(r) if r.native.is_none())
+A	drive.rs	194	runner-fact	separate_pass	Spec::Js(squeal_wire::HostRunner::Vitest, _)
+A	drive.rs	215	place-fact	exclusive	if self.restart || matches!(self.config.hosts[f.part], Spec::Container(..)) {
+A	drive.rs	223	exception	vitest-session-beside	if let (true, Host::Js(fast)) = (vitest, &self.hosts[f.part]) {
+A	edit.rs	33	operation	affected	Host::Js(host) => host.affected(&bare, budget).map(Bare::Local),
+A	edit.rs	34	operation	affected	Host::Routed(lane) => lane.affected(bare, budget).map(Bare::Routed),
+A	first_look.rs	62	place-fact	first_look	|| !self.config.hosts.iter().all(|h| matches!(h, Spec::Js(..)))
+A	gap.rs	85	runner-fact	runner_id	Self::Pytest(_) => squeal_wire::HostRunner::Pytest.as_str(),
+A	gap.rs	212	place-fact	loss_owner	&& matches!(self.config.hosts[part], Spec::Js(..)))
+A	gap.rs	226	place-fact	loss_owner	|| matches!(self.hosts.get(part), Some(Host::Routed(_)))
+A	gap.rs	252	place-fact	loss_owner	|| matches!(self.hosts.get(part), Some(Host::Routed(_)))
+A	gap.rs	278	place-fact	needs_node	let js = matches!(self.config.hosts.get(part), Some(Spec::Js(..)));
+A	gap.rs	303	runner-fact	own_node	matches!(spec, Spec::Js(squeal_wire::HostRunner::NodeTest, _))
+A	learn.rs	151	place-fact	evidence	if !f.routed
+A	plan.rs	50	place-fact	needs_node	if !matches!(config.hosts[part], Spec::Js(..)) {
+A	plan.rs	169	place-fact	exclusive	w.alone = matches!(self.config.hosts[part as usize], Spec::Container(..));
+A	plan.rs	182	operation	widths	Some(Host::Js(host)) => Some(&host.values().widths),
+A	plan.rs	183	operation	widths	Some(Host::Routed(host)) => {
+A	quiet.rs	222	operation	cancel	if f.routed {
+A	remote/discover.rs	379	runner-fact	runner_id	Spec::Js(k, _) => k,
+A	remote/discover.rs	380	runner-fact	runner_id	Spec::Pytest(_) => squeal_wire::HostRunner::Pytest,
+A	remote/dormant/list.rs	90	operation	build	let Spec::Js(kind, options) = spec else {
+A	remote/dormant/list.rs	93	exception	node-test-prepare	if *kind == HostRunner::NodeTest
+A	remote/dormant/mod.rs	150	runner-fact	dormant_listing	.all(|s| matches!(s, Spec::Js(HostRunner::Vitest | HostRunner::NodeTest, _)))
+A	remote/mod.rs	84	place-fact	routable	matches!(s, Spec::Js(..)) || self.remote.python && matches!(s, Spec::Pytest(_))
+A	remote/mod.rs	107	exception	handshake-probe	squeal_wire::HostRunner::NodeTest,
+A	remote/mod.rs	153	place-fact	routable	if (matches!(spec, Spec::Js(..))
+A	remote/mod.rs	154	place-fact	routable	|| self.remote.python && matches!(spec, Spec::Pytest(_)))
+A	remote/mod.rs	296	operation	place	let Some(Host::Routed(h)) = self.hosts.get(w.part as usize) else {
+A	rest.rs	35	operation	ended	Host::Js(h) => inputs.push(h.ended()),
+A	rest.rs	36	operation	ended	Host::Pytest(w) | Host::Process(w) | Host::Container(w) => inputs.push(w.ended()),
+A	rest.rs	38	operation	ended	Host::Routed(_) => return None,
+A	run.rs	50	place-fact	evidence	if !f.routed {
+A	run.rs	173	operation	settle	if f.routed {
+A	run/claims.rs	64	runner-fact	startup_reads	Spec::Js(HostRunner::NodeTest, _) | Spec::Process(_) => false,
+A	run/claims.rs	65	runner-fact	startup_reads	Spec::Js(..) => self.config.policy["observe"] == Value::Bool(true),
+A	run/claims.rs	66	runner-fact	startup_reads	Spec::Pytest(_) | Spec::Container(..) => true,
+A	run/claims.rs	68	place-fact	evidence	if reports && !f.routed {
+A	run/flight.rs	158	operation	cancel	delivered: delivery.is_none() && !self.routed,
+A	run/flight.rs	202	operation	cancel	if let Host::Routed(r) = self.owned.as_ref().unwrap_or_else(|| &hosts[self.part]) {
+A	run/flight.rs	230	operation	retire	if let Some(Host::Routed(r)) = self.owned.as_ref().or_else(|| hosts.get(self.part)) {
+A	run/launch.rs	24	place-fact	evidence	let routed = matches!(self.hosts[part], Host::Routed(_));
+A	run/launch.rs	75	runner-fact	separate_pass	Spec::Js(squeal_wire::HostRunner::Vitest, _)
+A	run/launch.rs	98	runner-fact	separate_pass	Spec::Js(squeal_wire::HostRunner::Vitest, _)
+A	run/launch.rs	101	operation	instance	Host::Routed(h) => h.instance(&self.remote, lane.as_deref().unwrap_or("batch"))?,
+A	run/launch.rs	102	exception	vitest-session-beside	Host::Js(_)
+A	run/launch.rs	112	operation	instance	Host::Js(fast) => self.config.vitest_instance(&self.reg, part, fast)?,
+A	run/launch.rs	127	operation	stage	if routed && let Host::Routed(host) = owned.as_ref().unwrap_or(&self.hosts[part]) {
+A	run/launch.rs	137	place-fact	host_logs	matches!(self.hosts[part], Host::Js(_) | Host::Routed(_)),
+A	run/launch.rs	147	operation	options	if routed {
+A	run/launch.rs	162	operation	stage	if routed
+A	run/launch.rs	177	operation	stage	if routed {
+A	run/launch.rs	243	operation	instance	let Host::Js(pass) = &instance else {
+A	run/poll.rs	61	operation	settle	Ok(true) if f.routed => {
+A	run/poll.rs	74	place-fact	loss_owner	|| several && f.routed && self.hosts[f.part].healthy() =>
+A	run/poll.rs	142	operation	prove	&& let Host::Js(host) = self.owned.as_mut().unwrap_or_else(|| &mut hosts[self.part])
+A	run/poll.rs	148	operation	prove	&& let Host::Js(host) = self.owned.as_mut().unwrap_or_else(|| &mut hosts[self.part])
+A	run/poll.rs	159	place-fact	producer_proof	|| self.tier.kind == Kind::Batch && matches!(self.owned, Some(Host::Js(_)))
+A	scan.rs	150	place-fact	partial_listing	&& !matches!(host, Host::Js(_))
+A	scan.rs	151	place-fact	partial_listing	&& !matches!(host, Host::Routed(r) if r.native.is_none())
+A	scan.rs	161	operation	list	if let Host::Routed(h) = host {
+A	scan.rs	200	operation	list	let Host::Js(host) = host else {
+A	scan.rs	203	operation	list	let (Host::Pytest(worker)
+A	scan.rs	204	operation	list	| Host::Process(worker)
+A	scan.rs	205	operation	list	| Host::Container(worker)) = host
+A	scan.rs	224	exception	process-without-admission	} else if !matches!(config.hosts[self.part], Spec::Process(_)) {
+A	scan.rs	326	operation	list	let Spec::Js(kind, _) = &config.hosts[self.part] else {
+A	scan/cache.rs	41	place-fact	keeps_walks	&& matches!(self.hosts.get(scan.part), Some(Host::Routed(r)) if r.native.is_none())
+A	scan/cache.rs	73	place-fact	keeps_walks	if matches!(self.hosts.get(part), Some(Host::Js(_)))
+A	scan/cache.rs	74	place-fact	keeps_walks	|| matches!(self.hosts.get(part), Some(Host::Routed(r)) if r.native.is_none())
+A	scan/proof.rs	11	place-fact	producer_proof	let Some(Host::Pytest(worker) | Host::Container(worker)) = self.hosts.get(f.part) else {
+A	standing.rs	26	place-fact	evidence	let routed = self.hosts.iter().all(|h| matches!(h, Host::Routed(_)));
+A	standing.rs	33	place-fact	evidence	ended.iter().all(|f| f.routed)
+B	confirm.rs	19	exception	failed-slot	&& self.cache.len() == self.hosts.iter().filter(|h| !matches!(h, Host::Failed)).count()
+B	confirm.rs	22	exception	failed-slot	Host::Failed => true,
+B	drive.rs	273	exception	failed-slot	self.hosts.push(Host::Failed);
+B	gap.rs	131	exception	failed-slot	.is_none_or(|h| matches!(h, Host::Failed))
+B	gap.rs	236	exception	failed-slot	let old = std::mem::replace(slot, Host::Failed);
+B	gap.rs	242	exception	failed-slot	None => self.hosts.push(Host::Failed),
+B	gap.rs	321	exception	failed-slot	if self.hosts.is_empty() || !self.hosts.iter().all(|h| matches!(h, Host::Failed)) {
+B	gap.rs	371	exception	failed-slot	if !matches!(self.hosts.get(part), Some(Host::Failed)) {
+B	remote/discover.rs	228	operation	peer_install	if native.is_none() {
+B	remote/mod.rs	75	place-fact	routable	self.remote.python = stack.as_ref().is_some_and(|(_, s)| {
+B	remote/mod.rs	78	place-fact	routable	.is_some_and(|l| l.runners.contains(&settings::RemoteRunner::Pytest))
+B	remote/wake.rs	27	runner-fact	wake_globs	for key in ["nodeTest", "pytest"] {
+B	rest.rs	37	exception	failed-slot	Host::Failed => (),
+B	scan.rs	141	exception	failed-slot	if matches!(host, Host::Failed) {
+B	scan.rs	166	place-fact	partial_listing	let pick = self.pick.clone().filter(|_| h.native.is_none());
+B	status.rs	253	exception	failed-slot	.filter(|h| !matches!(h, Host::Failed))
