@@ -10,11 +10,13 @@ use squeal_keys::{
     js::stat_ms,
 };
 use std::{
+    cell::RefCell,
+    collections::HashSet,
     ffi::OsStr,
     fs::File,
     io::{self, Read},
     os::{fd::OwnedFd, unix::ffi::OsStrExt},
-    path::{Component, Path},
+    path::{Component, Path, PathBuf},
 };
 
 const READ: OFlags = OFlags::RDONLY
@@ -23,12 +25,24 @@ const READ: OFlags = OFlags::RDONLY
     .union(OFlags::NOFOLLOW);
 const DIRECTORY: OFlags = READ.union(OFlags::DIRECTORY);
 
+#[cfg(test)]
+thread_local!(pub(crate) static OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
+/// One step down from a pinned directory.
+pub(crate) fn down(parent: &OwnedFd, name: &OsStr, flags: OFlags) -> rustix::io::Result<OwnedFd> {
+    #[cfg(test)]
+    OPENS.set(OPENS.get() + 1);
+    openat(parent, name, flags, Mode::empty())
+}
+
 pub struct Disk<'a, C> {
     root: &'a Path,
     fd: OwnedFd,
     format: ObjectFormat,
     clock: C,
     listed: bool,
+    /// Folders that this listing did not find. Each is opened once.
+    gone: RefCell<HashSet<PathBuf>>,
 }
 
 impl<'a, C: FnMut() -> i64> Disk<'a, C> {
@@ -47,6 +61,7 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
             format,
             clock,
             listed: false,
+            gone: Default::default(),
         })
     }
 
@@ -64,6 +79,7 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
             format,
             clock,
             listed: true,
+            gone: Default::default(),
         })
     }
 
@@ -82,8 +98,16 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
             return Ok(None);
         }
         let result = if self.listed {
-            self.listed_parent(parent)
-                .and_then(|dir| read(dir.as_ref().unwrap_or(&self.fd), leaf))
+            if self.gone.borrow().contains(parent) {
+                return Ok(None);
+            }
+            match self.listed_parent(parent) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    self.gone.borrow_mut().insert(parent.into());
+                    return Ok(None);
+                }
+                dir => dir.and_then(|dir| read(dir.as_ref().unwrap_or(&self.fd), leaf)),
+            }
         } else {
             let mut dirs = Vec::new();
             self.walk(parent, &mut dirs, &mut 40)
@@ -116,7 +140,7 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
         let mut current = None;
         for name in path {
             let parent = current.as_ref().unwrap_or(&self.fd);
-            let next = match openat(parent, name, DIRECTORY, Mode::empty()) {
+            let next = match down(parent, name, DIRECTORY) {
                 Ok(dir) => dir,
                 Err(Errno::NOTDIR | Errno::LOOP) => {
                     let stat = statat(parent, name, AtFlags::SYMLINK_NOFOLLOW)?;
@@ -262,6 +286,29 @@ fn hash_reader(input: impl Read, size: u64, format: ObjectFormat) -> io::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 032-686: 2,000 test files ask for a snapshot in one folder that is not there.
+    #[test]
+    fn a_missing_folder_is_opened_once_for_all_its_names() {
+        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let root = tmp.join(format!("squeal-gone-disk-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(root.join("test")).unwrap();
+        let fd = open(&root, DIRECTORY, Mode::empty()).unwrap();
+        let mut disk = Disk::listed(&root, &fd, ObjectFormat::Sha1, || 0).unwrap();
+        let before = OPENS.get();
+        for i in 0..50 {
+            let name = format!("test/__snapshots__/{i}.snap");
+            assert!(disk.stat(name.as_bytes()).unwrap().is_none());
+        }
+        assert_eq!(OPENS.get() - before, 2);
+        // The next batch looks again.
+        std::fs::create_dir(root.join("test/__snapshots__")).unwrap();
+        std::fs::write(root.join("test/__snapshots__/7.snap"), "").unwrap();
+        let mut next = Disk::listed(&root, &fd, ObjectFormat::Sha1, || 0).unwrap();
+        assert!(next.stat(b"test/__snapshots__/7.snap").unwrap().is_some());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn stop_one_byte_past_observed_length_and_reject_both_size_races() {
