@@ -28,6 +28,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 pub(crate) use told::{Movement, Told, changed};
 
+pub(crate) use concerned::Rest;
+
 use crate::registration::evidence::Evidence;
 
 /// Classification against the recorded inventory only. Never a live validity.
@@ -57,6 +59,8 @@ pub struct Read {
     prior: View,
     rows: std::sync::Arc<Collected>,
     guard: Guard,
+    /// News that this read counts and does not read, for its cost (032-662).
+    rest: Rest,
     at: i64,
     pub installed: Option<bool>,
 }
@@ -248,6 +252,10 @@ impl Read {
         &self.rows.withheld
     }
 
+    pub(crate) fn rest(&self) -> &Rest {
+        &self.rest
+    }
+
     /// Read every file, not only those that a message can speak of.
     pub(crate) fn whole(&self) -> bool {
         self.guard.files.is_none()
@@ -302,6 +310,12 @@ impl Read {
                 return Err(Error::InvalidQuery);
             }
             updates.push((id, None));
+        }
+        for (id, entry) in self.rest.checks {
+            if !used.insert(id) {
+                return Err(Error::InvalidQuery);
+            }
+            updates.push((id, Some(entry)));
         }
         if let Some(mark) = patch.advance {
             if Some(mark.mark) != self.prior.high() || mark.at != self.at {

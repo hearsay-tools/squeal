@@ -20,6 +20,86 @@ const FILES_SQL: &str = "WITH news(id) AS (
     UNION SELECT check_id FROM state_born WHERE worktree_id=?1 AND id>?4)
 SELECT DISTINCT c.project,c.test_path FROM news LEFT JOIN checks c USING(id)";
 
+/// Each failure that is not told yet, then each told one that passes now. A
+/// lapsed mark or a first pass is no entry of a message.
+const UNTOLD_SQL: &str = "WITH news(id,fixed,print) AS (
+    SELECT s.check_id,0,s.fingerprint FROM known_states s INDEXED BY known_states_non_pass
+    LEFT JOIN consumer_views v ON v.worktree_id=?1 AND v.session_id=?2 AND v.agent_id=?3 AND v.check_id=s.check_id
+    WHERE s.worktree_id=?1 AND s.outcome!='pass' AND s.outcome='fail' AND NOT (v.outcome IS 'fail' AND v.fingerprint IS s.fingerprint
+        AND coalesce((SELECT t.at FROM transitions t
+            WHERE t.worktree_id=?1 AND t.check_id=s.check_id ORDER BY t.id DESC LIMIT 1),0)<=v.told_at)
+    UNION ALL SELECT v.check_id,1,s.fingerprint FROM consumer_views v
+    JOIN known_states s ON s.worktree_id=?1 AND s.check_id=v.check_id
+    WHERE v.worktree_id=?1 AND v.session_id=?2 AND v.agent_id=?3 AND v.outcome='fail' AND s.outcome='pass')
+SELECT c.project,c.test_path,id,fixed,print FROM news JOIN checks c USING(id) ORDER BY fixed,1,2,id";
+
+/// The files, and their news, that one hook can read, prove and tell in its
+/// time, also on a slow machine (032-662). It reads whole files, and one always.
+const MOST: (usize, usize) = (250, 1500);
+
+fn most() -> (usize, usize) {
+    #[cfg(test)]
+    if let n @ 1.. = super::cache::PART.get() {
+        return (n, n);
+    }
+    MOST
+}
+
+/// The news of the files that a hook has no time to read. Its message counts
+/// them, as it counts the failures of a read file that have no room in it, and
+/// so they are told: their fix or another failure is news again.
+#[derive(Default)]
+pub(crate) struct Rest {
+    pub files: HashSet<TestFileRef>,
+    pub checks: Vec<(i64, Entry)>,
+    /// All known failures of the files that were not read, told ones too.
+    pub failing: usize,
+}
+
+impl Rest {
+    pub fn count(&self, outcome: Outcome) -> usize {
+        let same = |c: &&(i64, Entry)| c.1.outcome == outcome;
+        self.checks.iter().filter(same).count()
+    }
+}
+
+/// More news than one hook can read: the files that it reads, failures first,
+/// and the rest, which has no fix where `fixes` cannot be told. None where one
+/// hook can read them all.
+pub(super) fn part(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    at: i64,
+    fixes: bool,
+) -> Result<Option<(HashSet<TestFileRef>, Rest)>> {
+    let c = pin.key().identity();
+    let mut q = tx.prepare(UNTOLD_SQL)?;
+    let mut rows = q.query(params![c.worktree_id, c.session_id, c.agent_id])?;
+    let (mut read, mut rest, mut more) = (HashSet::new(), Rest::default(), false);
+    let ((files, checks), mut news) = (most(), 0);
+    while let Some(r) = rows.next()? {
+        let text = |i| r.get_ref(i)?.as_str().map_err(Error::from);
+        let (file, fixed) = (TestFileRef::new(text(0)?, text(1)?), r.get(3)?);
+        if read.contains(&file) || read.len() < files && news < checks {
+            news += 1;
+            read.insert(file);
+            continue;
+        }
+        more = true;
+        if fixed && !fixes {
+            continue;
+        }
+        let entry = Entry {
+            outcome: if fixed { Outcome::Pass } else { Outcome::Fail },
+            fingerprint: r.get(4)?,
+            told_at: at,
+        };
+        rest.checks.push((r.get(2)?, entry));
+        rest.files.insert(file);
+    }
+    Ok(more.then_some((read, rest)))
+}
+
 /// None where the store cannot say: without the marks every check is one.
 pub(super) fn files(
     tx: &Transaction<'_>,
@@ -55,6 +135,9 @@ pub(crate) fn nothing(
     };
     if files.is_empty() {
         return Ok(true);
+    }
+    if part(tx, pin, at, true)?.is_some() {
+        return Ok(false);
     }
     // An unproved result, a withheld one or a fingerprint of older rules: the
     // planner decides.

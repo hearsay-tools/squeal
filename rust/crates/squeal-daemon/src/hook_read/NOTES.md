@@ -287,6 +287,29 @@ validity and the pending phase: a message counts them. `Epoch.told` holds the
 evidence that admitted it, since no whole projection does. A start, a Stop, an
 answer to a status and every consumer without a mark read the whole worktree.
 
+## More news than a hook has time for (032-662)
+
+To read, prove and mark a file costs a hook time, so beside some thousand
+failures it said nothing in its 1.8 s, and neither did any hook after it.
+`concerned::part` gives a hook the first files with news, up to 250 files or
+1,500 checks: failures before fixes, then by project and path. The rest (`Rest`) is counted from the store in
+one sentence, and what it counts is told, as are the failures of a read file
+that have no room in a message. So the next hooks are silent instead of naming
+250 files each, and `status` has the names. A fix of a counted check, or
+another failure of it, is news. An entry of the rest holds the outcome and the
+fingerprint that were counted: a result that lands meanwhile differs from it.
+
+- *Two sources.* The rest is recorded, not proven: the sentence says "recorded
+  changes". Without an engine answer it counts failures only, since a later
+  hook proves a fix.
+- *Other news.* A told failure whose test is gone or unknown now is neither read
+  nor counted. It stays untold, so a hook after this one names it.
+- *Still failing.* A message of recovered tests ends with the failures that are
+  left. `Rest::failing` counts those of the files that were not read.
+- *The mark stays.* A message of a part never moves the mark of the told
+  passes.
+- A start, a Stop and the hook before an edit read the whole worktree.
+
 ## The results for the next Stop (032-577)
 
 A Stop reads every result and counts them for its status. The commits of an

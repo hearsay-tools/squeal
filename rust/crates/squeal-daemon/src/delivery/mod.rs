@@ -283,7 +283,7 @@ impl Draft<'_> {
         let plan = self.scope.plan(&self.read.snapshot(req.roots));
         let text = render::delta(
             req,
-            (&self.status, &d, &self.scope),
+            (&self.status, &d, &self.scope, self.read.rest()),
             &plan,
             code,
             lint,
