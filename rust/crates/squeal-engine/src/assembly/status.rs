@@ -30,6 +30,16 @@ pub struct Control<'a> {
     /// One of them is being tried again now.
     pub retrying: bool,
 }
+impl Control<'_> {
+    /// For a hook that names its files. At most one of the two is not `No`.
+    pub fn named(&self) -> Standing {
+        if self.standing == Standing::No {
+            self.first
+        } else {
+            self.standing
+        }
+    }
+}
 #[derive(Debug)]
 pub struct Status {
     pub revision: i64,

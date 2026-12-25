@@ -127,6 +127,7 @@ impl Bed {
             let read = Read {
                 rest: Default::default(),
                 passes: false,
+                confirmed: None,
                 prior,
                 installed: rows.installed,
                 guard: rows.guard.clone(),
@@ -237,6 +238,7 @@ impl Bed {
         let whole = Read {
             rest: Default::default(),
             passes: false,
+            confirmed: None,
             prior,
             installed: rows.installed,
             guard: rows.guard.clone(),
@@ -274,6 +276,7 @@ impl Bed {
         let whole = Read {
             rest: Default::default(),
             passes: false,
+            confirmed: None,
             prior,
             installed: rows.installed,
             guard: rows.guard.clone(),
@@ -379,6 +382,7 @@ fn whole_marks(
         rows: std::sync::Arc::new(rows),
         rest: Rest::default(),
         passes: false,
+        confirmed: None,
         at,
     };
     let snapshot = read.snapshot(roots);

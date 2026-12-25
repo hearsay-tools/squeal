@@ -235,6 +235,7 @@ pub(super) fn reads(
     let end = ctx.deadline;
     let cut = ctx.history.is_none() && compare != Compare::Once;
     let by = end.checked_sub(AFTER_CUT).filter(|_| cut).unwrap_or(end);
+    path.end = Some(end);
     loop {
         path.reads += 1;
         let began = Instant::now();
@@ -347,7 +348,7 @@ fn passes(
 
 /// One read of the news. It offers and marks nothing, so it can be made again.
 pub(super) fn read(
-    ctx: &Live<'_>,
+    ctx: &mut Live<'_>,
     step: &Step<'_>,
     (event, edited): (context::Event, bool),
     compare: Compare,
@@ -400,6 +401,14 @@ pub(super) fn read(
         at_revision: None,
         handed: step.entry().handed.then_some(c.generation()),
     });
+    let mut question = None;
+    if matches!(mode, hook_read::Mode::Unanswered(_)) {
+        // No comparison is left to cut, so the whole time is for what follows.
+        ctx.deadline = path.end.unwrap_or(ctx.deadline);
+        if event == context::Event::Tool && path.named.is_none() {
+            question = short::question(ctx)?;
+        }
+    }
     let began = Instant::now();
     let read = ctx.project_or(
         step.entry().harness,
@@ -408,10 +417,11 @@ pub(super) fn read(
         plan,
         Miss::news,
         |view, started| {
-            let (delta, guard) = view.settle()?;
+            let (delta, guard) = view.settle(question.as_mut())?;
             Ok((delta, guard, started))
         },
     );
+    path.asked(question);
     path.recorded = owner.as_ref().is_some_and(|owner| owner.unproven());
     if let (true, Some((took, answered))) = (path.recorded, &mut path.engine) {
         (*took, *answered) = (began.elapsed(), false);

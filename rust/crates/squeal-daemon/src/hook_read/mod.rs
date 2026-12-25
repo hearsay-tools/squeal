@@ -3,6 +3,8 @@ mod first;
 mod guard;
 mod held;
 #[cfg(feature = "daemon-allocator")]
+mod named;
+#[cfg(feature = "daemon-allocator")]
 mod own_proof;
 mod owner;
 mod presentation;
@@ -27,6 +29,8 @@ pub use guard::Guard;
 pub(crate) use guard::holds;
 pub(crate) use held::Held;
 #[cfg(feature = "daemon-allocator")]
+pub(crate) use named::Question;
+#[cfg(feature = "daemon-allocator")]
 pub(crate) use owner::Compare;
 use owner::Opening;
 pub(crate) use owner::check_policy;
@@ -35,7 +39,7 @@ pub use presentation::Presentation;
 use squeal_hooks::{Generation, Harness, Process, header::Display, news};
 use squeal_json::JsString;
 use squeal_keys::volatile::VtPattern;
-use squeal_store::StoreKind;
+use squeal_store::{StoreKind, repos::TestFileRef};
 use squeal_worktree::WorktreeEnv;
 use std::{io, sync::Arc, time::Instant};
 
@@ -163,6 +167,8 @@ thread_local! {
     pub(crate) static AFTER_QUIET: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// Before a hook compares the inputs of a pass with the disk by itself.
     pub(crate) static BEFORE_LOOK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Before a hook asks the engine about the files of its message.
+    pub(crate) static BEFORE_QUESTION: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// After the read of a hook whose engine did not answer.
     pub(crate) static AFTER_UNANSWERED: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }

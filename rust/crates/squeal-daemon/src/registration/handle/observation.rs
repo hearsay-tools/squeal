@@ -9,6 +9,8 @@ pub struct Observation {
     pub ready: bool,
     /// Not ready, but a hook read can still compare its last publication.
     pub stands: bool,
+    /// Neither, but a hook can ask about files that a first part has.
+    pub first: bool,
     pub quiet: bool,
     pub running: bool,
     pub executing: bool,
@@ -45,6 +47,7 @@ impl Counters {
             revision: c.revision,
             ready: c.ready,
             stands: c.standing != Standing::No,
+            first: c.first != Standing::No && !c.quiet,
             quiet: c.quiet,
             running: c.running,
             executing: c.executing,

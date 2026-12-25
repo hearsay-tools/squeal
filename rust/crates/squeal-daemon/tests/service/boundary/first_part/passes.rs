@@ -3,7 +3,7 @@
 use super::*;
 
 /// The daemon started with this content of `x`, and has run it.
-fn ran(before: &str, after: &str) -> Repo {
+pub(super) fn ran(before: &str, after: &str) -> Repo {
     let mut r = Repo::new();
     if before == FAIL {
         r.run("x", FAIL);
@@ -17,7 +17,16 @@ fn ran(before: &str, after: &str) -> Repo {
 }
 
 impl Repo {
-    fn listing(&self) -> bool {
+    /// As after a question that the engine did not answer in time.
+    fn asks_no_question(&self) {
+        self.engine().pause("s\nmain\nnamed".into());
+    }
+    pub(super) fn engine(&self) -> crate::registration::Handle {
+        let mut registry = self.f.service.registry.lock().unwrap();
+        let entry = registry.engine(&self.f.settings.root, end()).unwrap();
+        entry.unwrap().handle.clone()
+    }
+    pub(super) fn listing(&self) -> bool {
         self.keys() == 1 && self.status()["observation"]["ready"].as_bool() == Some(false)
     }
 }
@@ -50,28 +59,35 @@ fn a_fix_is_told_before_the_rest_is_listed() {
 }
 
 /// The pass was true, and is still in the store. The engine has not seen the
-/// edit either: only the disk has it.
+/// edit either: only the disk has it. It comes before the engine compares, or
+/// before the hook does without a word of the engine (032-715).
 #[test]
 #[ignore = "requires paired Node executables"]
 fn an_edit_after_the_read_withholds_the_fix() {
-    let r = ran(FAIL, PASS);
-    let file = r.f.settings.root.join("x.test.mjs");
-    let broken = format!("{FAIL}// again");
-    let edit = broken.clone();
-    crate::hook_read::BEFORE_LOOK.set(Some(Box::new(move || fs::write(file, edit).unwrap())));
-    let reply = r.try_hook();
-    let looked = crate::hook_read::BEFORE_LOOK.take().is_none();
-    assert!(looked, "the pass was not compared with the disk");
-    let silent = |r: &Reply| matches!(r, Reply::Answer { report: None, .. });
-    assert!(reply.as_ref().is_ok_and(silent), "{:?}", reply.err());
-    r.list();
-    wait_for(|| r.ended("x", &broken));
-    // The pass was never told, but the same failure is a new one (032-576).
-    r.told("x.test.mjs", "PASS -> FAIL");
-    r.silent();
-    r.run("x", PASS);
-    r.told("x.test.mjs", "FAIL -> PASS");
-    r.silent();
+    use crate::hook_read::{BEFORE_LOOK, BEFORE_QUESTION};
+    for (asks, seam) in [(true, &BEFORE_QUESTION), (false, &BEFORE_LOOK)] {
+        let r = ran(FAIL, PASS);
+        if !asks {
+            r.asks_no_question();
+        }
+        let file = r.f.settings.root.join("x.test.mjs");
+        let broken = format!("{FAIL}// again");
+        let edit = broken.clone();
+        seam.set(Some(Box::new(move || fs::write(file, edit).unwrap())));
+        let reply = r.try_hook();
+        let looked = seam.take().is_none();
+        assert!(looked, "the pass was not compared with the disk");
+        let silent = |r: &Reply| matches!(r, Reply::Answer { report: None, .. });
+        assert!(reply.as_ref().is_ok_and(silent), "{:?}", reply.err());
+        r.list();
+        wait_for(|| r.ended("x", &broken));
+        // The pass was never told, but the same failure is a new one (032-576).
+        r.told("x.test.mjs", "PASS -> FAIL");
+        r.silent();
+        r.run("x", PASS);
+        r.told("x.test.mjs", "FAIL -> PASS");
+        r.silent();
+    }
 }
 
 /// Without a pass to tell nothing is compared, as before.

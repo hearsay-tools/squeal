@@ -56,6 +56,9 @@ pub(super) enum Command {
     Confirm {
         pin_idle: bool,
     },
+    /// Are the results of these files current? As `Confirm`, but a first part
+    /// answers too, for what it lists (032-715).
+    Named(Vec<TestFileRef>),
     Refresh(bool),
     Run(Vec<TestFileRef>, u32),
     Explicit(crate::socket::Explicit),
@@ -63,7 +66,10 @@ pub(super) enum Command {
 impl Command {
     /// A hook's bounded read, and its comparison before the answer leaves.
     pub fn hook(&self) -> bool {
-        matches!(self, Self::Fresh { .. } | Self::Confirm { .. })
+        matches!(
+            self,
+            Self::Fresh { .. } | Self::Confirm { .. } | Self::Named(_)
+        )
     }
 }
 pub(super) struct Call {

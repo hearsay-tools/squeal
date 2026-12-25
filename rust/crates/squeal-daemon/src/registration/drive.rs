@@ -66,7 +66,11 @@ struct Refresh {
 
 impl Refresh {
     fn compares(&self) -> bool {
-        self.flight_withdrawals.is_some() || matches!(self.call.command, Command::Confirm { .. })
+        self.flight_withdrawals.is_some()
+            || matches!(
+                self.call.command,
+                Command::Confirm { .. } | Command::Named(_)
+            )
     }
 }
 
@@ -317,11 +321,18 @@ impl Driver {
             {
                 Err(io::ErrorKind::WouldBlock.into())
             }
+            Command::Named(_)
+                if !(e.control().ready || e.control().named() != Standing::No)
+                    || e.control().quiet =>
+            {
+                Err(io::ErrorKind::WouldBlock.into())
+            }
             Command::Checkpoint(_)
             | Command::Refresh(_)
             | Command::Evidence
             | Command::Fresh { .. }
             | Command::Confirm { .. }
+            | Command::Named(_)
                 if self.refresh.is_some() =>
             {
                 Err(io::ErrorKind::WouldBlock.into())
@@ -330,7 +341,8 @@ impl Driver {
             | Command::Refresh(_)
             | Command::Evidence
             | Command::Fresh { .. }
-            | Command::Confirm { .. } => {
+            | Command::Confirm { .. }
+            | Command::Named(_) => {
                 let view = e.status_view();
                 let c = view.control();
                 // A hook must not restart a remote walk or wait for a dormant
@@ -485,6 +497,9 @@ impl Driver {
 
     fn snapshot(&self, e: &WorktreeEngine, pool: &Pool, call: &Call) -> Response {
         let files = matches!(call.command, Command::Status | Command::Refresh(true));
+        if let Command::Named(files) = &call.command {
+            return Response::Evidence(evidence::capture_named(&e.named_view(), files));
+        }
         let view = if call.command.hook() {
             e.hook_view()
         } else {

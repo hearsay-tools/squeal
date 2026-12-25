@@ -161,7 +161,7 @@ impl WorktreeEngine {
     }
     fn comparable(&self, named: bool) -> bool {
         let c = self.control();
-        c.ready || c.standing == Standing::Yes || named && c.first == Standing::Yes
+        c.ready || c.standing == Standing::Yes || named && c.named() == Standing::Yes
     }
     fn compare(&mut self, at: i64, end: Instant, named: bool) -> io::Result<Option<bool>> {
         let Some(current) = self.producers_current(Some(end))? else {

@@ -183,6 +183,16 @@ and returns it with the guard. Only the tool and prompt news use it.
   leave the whole message to the engine. It looks at the disk a second time when
   the message is ready. The message does not speak of the edit, so what a later
   hook has to say of that (no test reads it) stays owed.
+- **Beside a first part** (032-560) a tool hook asks the engine about the files
+  of its message, once and before its own proof (`named.rs`, 032-715). A yes for
+  every one, with the key and the results of the read, and a last snapshot that
+  still has them make it a confirmed message: no "workspace not confirmed", no
+  "stale". Everything else is the message as it was without the question. A
+  question that got no answer in time (all but the last 0.6 s of the hook) is
+  not repeated by this agent for 30 s, and an engine whose comparison takes over
+  0.8 s is not asked. Any other engine answers for the whole worktree, or has
+  just not done so. The hook of an edit that the engine has not seen does not
+  ask either: the answer could only be no.
 - Such a message is always alone: no look proves the other files, so it says
   nothing of them.
 - The hook does not see what the list does not name: a new file that an import

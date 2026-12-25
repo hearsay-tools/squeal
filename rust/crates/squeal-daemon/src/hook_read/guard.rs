@@ -152,7 +152,10 @@ impl Step<'_> {
     /// next hook. Silence and all other text keep the whole proof (032-584),
     /// but a silent hook whose evidence moved does not read again: its guard
     /// refuses every mark, and the next hook has the news.
-    pub(crate) fn settle(mut self) -> io::Result<(delivery::Delta, Guard)> {
+    pub(crate) fn settle(
+        mut self,
+        #[cfg(feature = "daemon-allocator")] question: Option<&mut Question>,
+    ) -> io::Result<(delivery::Delta, Guard)> {
         let (mut draft, mut sides) = self.draft.take().ok_or(io::ErrorKind::InvalidInput)?;
         if let (Mode::Fresh(owner), Some(told)) = (self.mode, draft.take_told()) {
             self.guard.held = self.settle_told(owner, &told, &mut draft, &mut sides)?;
@@ -161,7 +164,13 @@ impl Step<'_> {
         let fresh = matches!(self.mode, Mode::Fresh(_));
         #[cfg(feature = "daemon-allocator")]
         if let Mode::Unanswered(env) = self.mode {
-            self.guard.held = self.add_passes(env, &mut draft)?;
+            let confirmed = match question {
+                Some(question) => self.confirm(question, &mut draft)?,
+                None => false,
+            };
+            if !confirmed {
+                self.guard.held = self.add_passes(env, &mut draft)?;
+            }
         }
         let delta = draft.complete(sides, None)?;
         if self.edited
@@ -241,7 +250,7 @@ impl Step<'_> {
     }
 
     /// What is neither the engine's nor in the main store.
-    fn compare_outside(&self) -> io::Result<()> {
+    pub(super) fn compare_outside(&self) -> io::Result<()> {
         let g = &self.guard;
         if Instant::now() >= g.end {
             return Err(io::ErrorKind::TimedOut.into());

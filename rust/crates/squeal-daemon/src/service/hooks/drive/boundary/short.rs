@@ -31,11 +31,22 @@ pub(super) fn soon(ctx: &Live<'_>) -> Result<Duration> {
     Ok((ctx.engine()?.comparison() * 2 + ROOM).min(MOST))
 }
 
-/// Of the hooks that ask for the proof of other news.
-fn news_of(ctx: &Live<'_>) -> Result<String> {
+fn consumer(ctx: &Live<'_>) -> Result<String> {
     let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     let id = c.key().identity();
-    Ok(format!("{}\n{}\nnews", id.session_id, id.agent_id))
+    Ok(format!("{}\n{}", id.session_id, id.agent_id))
+}
+/// Of the hooks that ask for the proof of other news.
+fn news_of(ctx: &Live<'_>) -> Result<String> {
+    Ok(consumer(ctx)? + "\nnews")
+}
+
+/// What this hook may ask the engine about the files of its message.
+pub(super) fn question(ctx: &Live<'_>) -> Result<Option<hook_read::Question>> {
+    if ctx.history.is_some() {
+        return Ok(None);
+    }
+    Ok(hook_read::Question::new(ctx.engine()?, &consumer(ctx)?))
 }
 
 /// This agent waited in vain a short time ago, and a comparison is still too
@@ -56,7 +67,7 @@ pub(super) fn waited(ctx: &Live<'_>) -> Result<()> {
 /// message (032-625). None where the record alone has none to tell or holds a
 /// pass back: then the hook asks, so that no news waits for the pause.
 pub(super) fn recorded(
-    ctx: &Live<'_>,
+    ctx: &mut Live<'_>,
     step: &Step<'_>,
     edited: bool,
     path: &mut trace::Path,

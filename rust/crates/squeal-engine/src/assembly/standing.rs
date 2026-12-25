@@ -111,8 +111,7 @@ impl WorktreeEngine {
 
     /// The view of a hook that names its files. As `hook_view`.
     pub fn named_view(&self) -> StatusView<'_> {
-        let yes = [self.standing(), self.first_standing()].contains(&Standing::Yes);
-        StatusView::new(self, yes)
+        StatusView::new(self, self.control().named() == Standing::Yes)
     }
 
     /// The view of a hook read. Only for a caller that compares it with disk.

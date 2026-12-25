@@ -338,6 +338,13 @@ most `whole_listing` test files, and with a kit or an analysis of a commit.
   part without end (032-775).
 - It ends when its tests have run or cannot, at a lost runner and at a new
   configuration. An edit meanwhile gets a first part of its own.
+- A hook that names its files may ask about them (`poll_confirm_named`,
+  `first_standing`, 032-715): after the comparison of any hook the engine says
+  whether their results are current. It has listed them, and an edit, a hold, a
+  restart or a problem ends that answer as it ends any. So does a lane that
+  now lists the rest and names another environment, or no longer has such a
+  file (`first::Lanes`). `standing()` stays `No`: a caller that asks about the
+  worktree gets no part for the whole.
 - The next publication enqueues a file of the first part only if its key moved,
   and the edits of the first part are no new edits to it. So a file that rests
   (032-585) keeps its rest and its count of refused runs.

@@ -91,7 +91,8 @@ stays silent, also beside an engine that answered (032-551). The 110, 122 and 12
 - `drive/trace.rs` writes one line to the daemon's log
   (`logs/daemon-<worktree>.log`) when such a hook was refused or held news back:
   its time, its reads, how long it asked the engine and whether that answered,
-  the file and the reason. No line for a hook that told all of it. One with
+  the file and the reason. No line for a hook that told all of it, unless it
+  asked for 0.1 s about its files without a yes (032-715). One with
   nothing to tell has a line only when the store alone could not end it, with
   what the full read was for (`context::Doubt`, 032-690). The agent never sees it. A thread of its own writes the line
   (`Scratch::log_later`), so no answer waits for the disk. With 64 lines

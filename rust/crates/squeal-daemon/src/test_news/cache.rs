@@ -39,6 +39,7 @@ impl Cached {
             prior,
             rest: Default::default(),
             passes: false,
+            confirmed: None,
             installed: self.rows.installed,
             rows: self.rows.clone(),
             guard: self.guard.clone(),
@@ -223,6 +224,7 @@ pub(super) fn limited(
     }
     Ok(Read {
         passes: concerned::Births::of(tx, &prior)?.is_some(),
+        confirmed: None,
         prior,
         rest: Default::default(),
         installed: read.installed,
