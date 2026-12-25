@@ -84,6 +84,13 @@ impl WorktreeEngine {
         result
     }
 
+    /// A run that goes on, or one that ended with files whose results wait to
+    /// be saved. A run whose results cannot count is neither.
+    pub fn has_unsaved_runs(&self) -> bool {
+        let counts = |f: &&Flight| !f.bar_all && !f.lost_or_not_started();
+        (self.flights.iter().filter(counts)).any(|f| f.active() || !f.completions().is_empty())
+    }
+
     /// True means a first request was submitted, not that it interrupted the
     /// adapter. Keep stepping to obtain the terminal ResultBatch. Targets
     /// the foreground edit when both slots are occupied.

@@ -220,6 +220,9 @@ refuse runnable work. Watcher, wake scheduling and reconciliation continue.
 and bounds service inactivity separately. No automatic root or daemon exit
 on host close. No host load sampler or remote dispatch here.
 
+A stopped owner cancels its runs. If one had finished files, it looks at the
+worktree once more and saves those results, for 10 s at most, and starts
+nothing (032-739, `drive/last.rs`).
 `stop()` is immediate and independent of queue space. `finished()` is only
 a hint. **Only `retire(deadline) -> Ok(Exit)` permits replacement.** It
 requests stop too. Keep the handle and wait again after timeout. On failure
@@ -243,10 +246,10 @@ budget. No ownership of detached test groups or recovery from process abort.
 Main and Code commit separately. The first result poll submits Main. Only
 when a later poll collects its committed ticket does `Journal::advance`
 form the optional remote coverage job and call `save_coverage`. A stop
-observed between those polls can leave the result current on disk and no
-coverage row, with `Exit.failed == false`. Retirement does not run another
-poll to submit missing work or replay Main. Zero reported drops alone is
-not evidence of a write.
+observed between those polls goes on polling, for 10 s at most (032-739).
+Past that limit it can leave the result current on disk and no coverage
+row, with `Exit.failed == false`: `retire` itself runs no further poll.
+Zero reported drops alone is not evidence of a write.
 
 Once Code accepts the job, dropping its ticket does not cancel it. The
 owner fences Code for this root before releasing it. The fence proves

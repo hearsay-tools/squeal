@@ -6,6 +6,7 @@ mod host_wait;
 #[cfg(test)]
 #[path = "../../tests/registration/idle.rs"]
 mod idle;
+mod last;
 #[cfg(test)]
 #[path = "../../tests/registration/order.rs"]
 mod order;
@@ -202,6 +203,7 @@ impl Owner {
             }
             delay = driver.delay(self.pool.now(), wake);
         }
+        driver.save_finished(self, j);
         if let Some(host) = driver.host.take() {
             host.stop(self);
         }

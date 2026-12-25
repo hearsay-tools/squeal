@@ -57,13 +57,13 @@ fn coverage(repo: &Repo) -> Vec<String> {
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn retirement_before_code_submission_leaves_only_main() {
+fn retirement_before_code_submission_saves_the_record_too() {
     let (repo, settings) = remote_fixture::fixture("not-run", false, "remote");
-    let (h, _, release) = held_main(&repo, settings);
+    let (h, key, release) = held_main(&repo, settings);
     h.stop();
     release.send(()).unwrap();
     assert!(!h.retire(end()).unwrap().failed);
-    assert!(coverage(&repo).is_empty());
+    assert_eq!(coverage(&repo), [key]);
 }
 
 #[test]
