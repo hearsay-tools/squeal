@@ -18,6 +18,7 @@ use std::{
 
 #[path = "../../../squeal-engine/tests/assembly/python.rs"]
 mod python;
+mod reasons;
 mod refused;
 
 /// `python.rs` writes to the `repo` of this folder.
