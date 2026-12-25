@@ -7058,6 +7058,14 @@ only taken results over (4 of 4). Cause by reading: `src/runners/vitest/stale.ts
 modules whose present target has a similar name are read again. The engine does ask for every file; the runner answers from Vite's kept
 transform. Repair in the shared TypeScript; 598's names rule needs the same.
 
+Built 2026-12-26, `2e0a100744` (red), `869b01d3f6`: the adapter keeps each question that Vite's resolver answered, asks it again when files
+come or go, and loads the modules with another answer anew (`src/runners/vitest/asked-imports.ts`). 33 cases, the project's own Vitest as
+judge: 0 wrong (base 12, beta.115 and stable 17); 8 more: one stays wrong, a computed import through a target list (row 712); a second
+worktree with results taken over: 0 of 12. The environment field `leadsImports` (tsconfig paths, an own plugin that resolves, an alias for one
+file) makes such projects run once after the update; an older wrong pass through a folder alias or a root path with the file's ending, whose
+error the test catches, stays (accepted: B would run every project with an `@` alias again and still miss root paths). Asking once per folder
+is not safe: tsconfig `references` give two files of one folder different paths. Cost: row 765. Jest and node:test: row 766.
+
 ### 719 Imported CI results save no run
 
 2026-12-26 (@6524.41, note of the joint review of 114 to 117; proven on beta.113 and `e41074d218`). `squeal import` gives the results the
