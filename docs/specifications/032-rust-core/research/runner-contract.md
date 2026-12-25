@@ -130,7 +130,7 @@ Read on 2026-12-25 at `cez/60735288-runners-734` (`0acb934f96`, rows 602 and 734
 
 | Repair | Where it sits | In the plan |
 | --- | --- | --- |
-| A clean run is saved without a new listing (602) | `learn.rs`, `walked`: only for a walk with `imports` | A runner fact, "its closure names its imports". Jest and pytest have none, so by reading the repair does not reach them. `check.mjs` cannot see it: the line asks the data, not the runner |
+| A clean run is saved without a new listing (602) | `learn.rs`, `walked`: only for a walk with `imports` | A runner fact, "its closure names its imports". Jest and pytest have none, so the repair does not reach them. Confirmed for Jest by @6524.35: 4 listings for 8 batches of 40 files, with and without it. The engine keeps no walks for Jest, so accepting a walk without imports is not enough (row 032-738). `check.mjs` cannot see it: the line asks the data, not the runner |
 | The place of an ended slot goes to the next file at once (602) | `quiet.rs`, `run/poll.rs`, the scheduler | Shared already, through `slot`. Nothing to do |
 | Ten or more changed sources are catch-up, not an edit (734) | `earlier.rs`, `edit.rs`, `plan.rs` | Shared already. Nothing to do |
 | A listing without a change is answered again without Python (734) | `host/python.rs`; the container, the process host and routed pytest pass no count | An operation of the host, S5: "list again, nothing changed". The container could use it too, unproven |
