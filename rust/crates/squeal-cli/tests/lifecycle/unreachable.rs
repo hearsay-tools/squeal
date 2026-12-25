@@ -72,6 +72,14 @@ impl Drop for Bed {
 fn mode(path: &std::path::Path, bits: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(bits)).unwrap();
 }
+#[track_caller]
+fn until(mut ready: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !ready() {
+        assert!(Instant::now() < end, "still waiting");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
 /// Each run leaves one byte, and lasts `ms`.
 fn test(ms: u32) -> String {
     format!(
@@ -126,11 +134,7 @@ fn a_run_without_its_folder_ends_and_is_run_again() {
         bed.passes();
         let runs = bed.runs();
         fs::write(bed.r.root.join("x.test.mjs"), test(ms)).unwrap();
-        let end = Instant::now() + Duration::from_secs(20);
-        while bed.runs() == runs {
-            assert!(Instant::now() < end, "no run");
-            thread::sleep(Duration::from_millis(10));
-        }
+        until(|| bed.runs() > runs);
         if with_parent {
             fs::remove_dir_all(&bed.runtime).unwrap();
             bed.login();
@@ -138,8 +142,41 @@ fn a_run_without_its_folder_ends_and_is_run_again() {
             fs::remove_dir_all(bed.runtime.join("squeal")).unwrap();
         }
         bed.starts();
+        // By itself: nobody asked for it.
+        until(|| bed.runs() == runs + 2);
         bed.passes();
         assert_eq!(bed.runs(), runs + 2, "{ms}");
+        assert!(!bed.log().contains("ended with an error"), "{}", bed.log());
+    }
+}
+
+/// The socket is still there, but no run can have a temporary folder.
+#[test]
+fn a_daemon_that_lost_only_its_temporary_folders_ends_too() {
+    for ms in [0, 700] {
+        let bed = Bed::new(&test(0));
+        bed.passes();
+        let (old, runs) = (bed.daemon(), bed.runs());
+        if ms > 0 {
+            fs::write(bed.r.root.join("x.test.mjs"), test(ms)).unwrap();
+            until(|| bed.runs() > runs);
+        }
+        let folder = fs::read_dir(bed.runtime.join("squeal")).unwrap();
+        let mut owners = folder.map(|e| e.unwrap().path());
+        let owners = owners.find(|p| p.to_string_lossy().contains("/owners-"));
+        fs::remove_dir_all(owners.unwrap()).unwrap();
+        let socket = bed.runtime.join("squeal");
+        until(|| {
+            let names = fs::read_dir(&socket).unwrap();
+            let mut names = names.map(|e| e.unwrap().path());
+            !names.any(|p| p.extension().is_some_and(|x| x == "sock"))
+        });
+        bed.starts();
+        assert_ne!(bed.daemon(), old);
+        let want = runs + if ms > 0 { 2 } else { 0 };
+        until(|| bed.runs() == want);
+        bed.passes();
+        assert_eq!(bed.runs(), want);
         assert!(!bed.log().contains("ended with an error"), "{}", bed.log());
     }
 }
