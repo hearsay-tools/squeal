@@ -272,6 +272,11 @@ impl Part {
         self.files.len().max(self.closures.len())
     }
 
+    /// How many of them need no new walk.
+    pub(in crate::assembly) fn walked(&self) -> usize {
+        self.closures.len()
+    }
+
     fn unpack(&mut self) {
         for c in self.packed.take().into_iter().flat_map(|p| p.open()) {
             self.closures.insert(c.test_file.clone(), c);

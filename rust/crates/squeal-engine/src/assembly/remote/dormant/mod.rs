@@ -271,11 +271,13 @@ impl WorktreeEngine {
             self.leave_dormant();
             return Ok(());
         }
-        self.publishing =
-            Some(
-                self.inventory
-                    .replace(&self.scan, index, &mut self.ledger, &self.config)?,
-            );
+        self.publishing = Some(self.inventory.replace(
+            None,
+            &self.scan,
+            index,
+            &mut self.ledger,
+            &self.config,
+        )?);
         self.remote.lookup.inherited = inherited;
         self.state = State::Publish;
         self.submit()

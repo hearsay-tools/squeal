@@ -17,7 +17,7 @@ pub(super) struct Log {
     pub(super) lists: Vec<(bool, Vec<String>)>,
     pub(super) runs: Vec<Vec<String>>,
     /// The engine's time goes on from here. It stands still without this.
-    clock: Option<Instant>,
+    pub(super) clock: Option<Instant>,
 }
 impl Log {
     pub(super) fn step(&mut self, e: &mut WorktreeEngine) {
@@ -75,7 +75,7 @@ impl Log {
             s.ready && !s.running && s.files.iter().all(|f| f.phase != Some(Phase::Queued))
         });
     }
-    fn ran(&self) -> BTreeSet<&str> {
+    pub(super) fn ran(&self) -> BTreeSet<&str> {
         self.runs.iter().flatten().map(String::as_str).collect()
     }
     pub(super) fn first_parts(&self) -> Vec<&[String]> {
@@ -86,10 +86,10 @@ impl Log {
     }
 }
 
-fn set<const N: usize>(tests: [usize; N]) -> BTreeSet<String> {
+pub(super) fn set<const N: usize>(tests: [usize; N]) -> BTreeSet<String> {
     tests.map(test).into()
 }
-fn names(files: &BTreeSet<String>) -> BTreeSet<&str> {
+pub(super) fn names(files: &BTreeSet<String>) -> BTreeSet<&str> {
     files.iter().map(String::as_str).collect()
 }
 

@@ -43,22 +43,66 @@ fn only_what_stays_runs_and_the_rest_keeps_its_place() {
 }
 
 #[test]
-fn an_open_run_stays_and_what_was_decided_meanwhile_too() {
+fn what_was_decided_meanwhile_stays_and_is_still_the_edits() {
     let mut s = Scheduler::new(Policy::new(1, 10, None));
-    s.enqueue(0, file(0), Origin::Edit);
-    let t = start(&mut s, 0);
-    s.enqueue(0, file(1), Origin::Edit);
+    let edit = Work {
+        priority: Priority::Edited,
+        ..file(1)
+    };
+    s.enqueue(0, edit, Origin::Edit);
     let aside = s.set_aside(|_| false);
-    assert!(s.state(t.files[0]).is_some());
     assert!(s.state(file(1).id).is_none());
     let new = Work {
         key: "new".into(),
         ..file(1)
     };
-    s.enqueue(1, new, Origin::Edit);
-    s.finish(t.id, End::Completed, [(t.files[0], Report::Accepted)]);
+    s.enqueue(1, new, Origin::Backlog);
     s.take_back(aside);
-    assert_eq!(s.state(file(1).id).unwrap().0.key, "new");
+    let work = s.state(file(1).id).unwrap().0;
+    assert_eq!((&*work.key, work.priority), ("new", Priority::Edited));
+    assert_eq!(s.origin(file(1).id), Origin::Edit);
+
+    // One that has its result owes nothing.
+    let aside = s.set_aside(|_| false);
+    s.cached(Work {
+        key: "last".into(),
+        ..file(1)
+    });
+    s.take_back(aside);
+    assert_eq!(s.state(file(1).id).unwrap().1, Phase::Settled);
+}
+
+/// Its run began for a listing that is no more, and its edit still waits.
+#[test]
+fn a_file_with_an_open_run_waits_with_its_origin_and_rank() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    let edit = Work {
+        priority: Priority::Edited,
+        ..file(0)
+    };
+    s.enqueue(0, edit, Origin::Edit);
+    let run = start(&mut s, 0);
+    s.enqueue(0, file(1), Origin::Edit);
+    let aside = s.set_aside(|id| id.path == 1);
+    assert!(s.state(file(0).id).is_none());
+    assert_eq!(aside.owed().count(), 1);
+    s.finish(run.id, End::Completed, [(run.files[0], Report::Accepted)]);
+    let first = start(&mut s, 1);
+    assert_eq!(paths(&first), [1]);
+    s.finish(
+        first.id,
+        End::Completed,
+        [(first.files[0], Report::Accepted)],
+    );
+    s.take_back(aside);
+    let moved = Work {
+        key: "moved".into(),
+        ..file(0)
+    };
+    s.enqueue(2, moved, Origin::Backlog);
+    let (work, phase) = s.state(file(0).id).unwrap();
+    assert_eq!((work.priority, phase), (Priority::Edited, Phase::Queued));
+    assert_eq!(start(&mut s, 2).kind, Kind::Edit);
 }
 
 #[test]

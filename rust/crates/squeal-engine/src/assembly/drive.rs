@@ -462,6 +462,8 @@ impl WorktreeEngine {
                 remote.begin_exit();
                 remote.release().map_err(io::Error::other)?;
             }
+            self.scheduler
+                .take_back(std::mem::take(&mut self.first.queue));
             let waits = self.scheduler.queued().chain(self.scheduler.resting());
             let runs = self.flights.iter().flat_map(|f| &f.tier.files);
             for id in waits.map(|w| w.id).chain(runs.copied()) {

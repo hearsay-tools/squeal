@@ -21,11 +21,17 @@ impl Aside {
 
 impl Scheduler {
     /// Only these files may run until `take_back`. The others keep their place,
-    /// their wait and their rest there. A file whose run is open stays too.
+    /// their wait and their rest there. An open run of one of them counts for
+    /// nothing here, so the file waits for its next run, as it waited for this.
     pub fn set_aside(&mut self, stays: impl Fn(FileId) -> bool) -> Aside {
-        let (aside, files) = std::mem::take(&mut self.files)
+        let (mut aside, files) = std::mem::take(&mut self.files)
             .into_iter()
-            .partition(|(id, e)| !stays(*id) && !matches!(e.phase, Phase::Running(_)));
+            .partition::<BTreeMap<_, _>, _>(|(id, _)| !stays(*id));
+        for entry in aside.values_mut() {
+            if matches!(entry.phase, Phase::Running(_)) {
+                entry.phase = Phase::Queued;
+            }
+        }
         self.files = files;
         let (waits, left) = std::mem::take(&mut self.waits)
             .into_iter()
@@ -38,14 +44,26 @@ impl Scheduler {
         }
     }
 
-    /// What was decided for a file meanwhile stays.
+    /// What was decided for a file meanwhile stays. If that has no result yet,
+    /// it is still the work of the edit that waited here (032-760).
     pub fn take_back(&mut self, aside: Aside) {
-        for (id, entry) in aside.files {
-            if let btree_map::Entry::Vacant(e) = self.files.entry(id) {
-                e.insert(entry);
-                if let Some(wait) = aside.waits.get(&id) {
-                    self.waits.insert(id, *wait);
+        for (id, old) in aside.files {
+            let wait = aside.waits.get(&id);
+            match self.files.entry(id) {
+                btree_map::Entry::Vacant(e) => {
+                    e.insert(old);
                 }
+                btree_map::Entry::Occupied(mut e) => {
+                    let new = e.get_mut();
+                    if new.phase == Phase::Settled || old.phase == Phase::Settled {
+                        continue;
+                    }
+                    new.origin = new.origin.min(old.origin);
+                    new.keep(&old, new.by_edit);
+                }
+            }
+            if let Some(wait) = wait {
+                self.waits.entry(id).or_insert(*wait);
             }
         }
         for (id, spent) in aside.spent {

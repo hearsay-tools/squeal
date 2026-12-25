@@ -168,9 +168,13 @@ impl WorktreeEngine {
                 self.look.clear();
                 self.owe(held);
             }
-            let mut next =
-                self.inventory
-                    .replace(&self.scan, index, &mut self.ledger, &self.config)?;
+            let mut next = self.inventory.replace(
+                self.first.before.as_ref(),
+                &self.scan,
+                index,
+                &mut self.ledger,
+                &self.config,
+            )?;
             next.cuts = std::mem::take(&mut self.scan.cuts);
             next.partial = self.scan.left_out;
             next.lanes = next
