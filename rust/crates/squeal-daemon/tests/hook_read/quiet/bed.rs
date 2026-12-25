@@ -34,7 +34,7 @@ pub(super) struct Bed {
     pub log: Vec<String>,
 }
 
-fn known(r: &mut Random) -> Known {
+pub(super) fn known(r: &mut Random) -> Known {
     let run = Provenance {
         worktree: "third".into(),
         run_id: "run".into(),
@@ -98,7 +98,7 @@ impl Bed {
         bed
     }
 
-    fn start(&mut self, session: &str, delivered: bool) {
+    pub fn start(&mut self, session: &str, delivered: bool) {
         let (pin, consumer) = self.r.start(session, Harness::ClaudeCode, "startup");
         self.r
             .header(&pin, &consumer, Harness::ClaudeCode, delivered);
@@ -183,7 +183,7 @@ impl Bed {
         self.record(path, known, true, false);
     }
 
-    fn record(&mut self, path: &'static str, known: Known, own: bool, again: bool) {
+    pub fn record(&mut self, path: &'static str, known: Known, own: bool, again: bool) {
         let wt = self.r.root.clone();
         if let Some(owed) = self.moved.get_mut(path) {
             owed.0 = None;
