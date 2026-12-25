@@ -102,6 +102,7 @@ fn the_old_failure_of_the_finished_run_itself_is_not_told() {
     let before = t.held("testFiles");
     t.force(&f, "a.test.mjs");
     wait(|| t.held("testFiles") > before);
+    t.stands(&f);
     t.untold(&f);
     t.release("testFiles");
     t.settled(&f, "a.test.mjs", "pass");

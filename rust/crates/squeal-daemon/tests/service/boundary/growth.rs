@@ -31,6 +31,7 @@ fn grown(name: &str, row: &str) -> (Fixture, Tree, Tree) {
     let before = second.held("testFiles");
     reads(&f, &first, name, row);
     wait(|| second.held("testFiles") > before);
+    second.stands(&f);
     let o = second.status(&f)["observation"].clone();
     assert_eq!(o["ready"].as_bool(), Some(false));
     assert_eq!(o["running"].as_bool(), Some(false));
@@ -176,6 +177,7 @@ fn a_file_that_grew_does_not_hold_back_the_news_of_another() {
             let before = t.held("testFiles");
             reads(&f, &first, b, r#"{"paths":["tracked"]}"#);
             wait(|| t.held("testFiles") > before);
+            t.stands(&f);
         };
         let news = if during {
             told::beside(&f, &t, grow).0

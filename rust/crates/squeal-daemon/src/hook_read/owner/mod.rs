@@ -142,7 +142,9 @@ impl Owner<'_> {
 
     /// The first cut of an attempt, kept for its projection. False when the
     /// engine does not answer and leave `rest` until `end`: it lists, or its
-    /// thread is busy. Any other failure stays a failure (032-545).
+    /// thread is busy. False at once when it is not ready or says so, as
+    /// beside a run with an edit it has not published (032-669). Any other
+    /// failure stays a failure (032-545).
     ///
     /// The guard compares the publication with the disk after the read. That
     /// is the proof; a comparison here only finds a change sooner. Where one
@@ -157,13 +159,15 @@ impl Owner<'_> {
             Duration::from_millis(200)..Duration::from_millis(800);
         self.start_stop_attempt();
         self.answers = true;
-        if self.handle.late(false) {
+        // A listing answers at its end, and a wait for that is lost. While a
+        // finished run settles, its last publication still answers (032-669).
+        let last = self.handle.last().ok().filter(|o| o.ready || o.stands);
+        if self.handle.late(false) || last.is_none() {
             self.handle.live()?;
             return Ok(false);
         }
         let once = once && SLOW.contains(&self.handle.comparison());
-        // A listing rarely ends within the hook. Do not wait long for one.
-        let ready = self.handle.last().is_ok_and(|o| o.ready);
+        let ready = last.is_some_and(|o| o.ready);
         let rest = rest + Duration::from_millis(if ready { 0 } else { 300 });
         let by = end.checked_sub(rest).unwrap_or(end);
         let first = if once {
@@ -173,11 +177,13 @@ impl Owner<'_> {
         };
         match first {
             Ok(()) => Ok(true),
-            Err(e) if e.kind() == io::ErrorKind::TimedOut => {
-                self.handle.live()?;
-                Ok(false)
-            }
-            Err(e) => Err(e),
+            Err(e) => match e.kind() {
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {
+                    self.handle.live()?;
+                    Ok(false)
+                }
+                _ => Err(e),
+            },
         }
     }
 

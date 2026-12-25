@@ -11,6 +11,8 @@ exec /usr/bin/git "$@"
 
 #[path = "busy/own_proof.rs"]
 mod own_proof;
+#[path = "busy/refused.rs"]
+mod refused;
 
 fn batch(f: &Fixture, id: &str) -> (Option<String>, Duration) {
     batch_of(f, id, false)

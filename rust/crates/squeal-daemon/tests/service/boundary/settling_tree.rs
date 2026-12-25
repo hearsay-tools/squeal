@@ -309,6 +309,19 @@ impl Tree {
         fs::remove_file(self.home.join(format!("hold-{call}"))).unwrap();
     }
 
+    pub fn handle(&self, f: &Fixture) -> crate::registration::Handle {
+        let mut registry = f.service.registry.lock().unwrap();
+        let engine = registry.engine(&self.root, end()).unwrap();
+        engine.unwrap().handle.clone()
+    }
+
+    /// The engine says that its last publication can be compared again. Until
+    /// then a hook does not ask it and tells what is recorded (032-669).
+    pub fn stands(&self, f: &Fixture) {
+        let handle = self.handle(f);
+        wait(|| handle.last().is_ok_and(|o| o.stands));
+    }
+
     /// Runs `name` and keeps its end unsettled: the lane is asked for its
     /// files again and does not answer.
     pub fn window(&self, f: &Fixture, name: &str) {

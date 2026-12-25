@@ -38,10 +38,18 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   missing proof, expired deadline or oversized projection is an error. **Do not
   retry it as inspection or history.** One exception, before the projection
   and never after it (032-545): when `Owner::answers` got no reply 1.2 s
-  before the deadline of a tool or prompt hook (1.5 s during a listing), that hook reads
+  before the deadline of a tool or prompt hook (1.5 s while a run settles), that hook reads
   `Mode::Unanswered(env)`. It tells recorded failures, labelled as not
   confirmed. A pass may be older than the last edit: the hook tells it only
-  with its own proof (032-607, below). A reply that refuses (`WouldBlock`) still refuses the hook.
+  with its own proof (032-607, below). A reply that refuses (`WouldBlock`)
+  there is no answer either (032-669): beside a run with an edit that is not
+  published the engine says at once that it cannot say, and the hook then said
+  nothing. A refusal after the projection still refuses the hook, and Stop
+  never comes here: it waits. An engine that is not ready is not asked: while
+  it lists the answer comes at the end, and the wait was lost. One exception:
+  while a finished run settles (`Observation::stands`) the last publication
+  still answers. Without that question a hook told the old failure of a file
+  that this run had fixed (`settling.rs`, `growth.rs`).
   032-549: where the last comparison with the disk took 0.2 to 0.8 s, a tool
   or prompt hook without an edit takes the publication uncompared, and only
   the guard's comparison after the read proves it. That one is never cut
