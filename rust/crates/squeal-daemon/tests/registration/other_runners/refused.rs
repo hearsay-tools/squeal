@@ -90,6 +90,37 @@ def test_works():\n    assert importlib.import_module(NAME).OK\n";
     }
 }
 
+/// The first worktree has the input that a run makes, the second one does not:
+/// the same key, but only a run can show that input there.
+#[test]
+fn a_pass_is_not_taken_over_where_the_run_makes_an_input() {
+    use squeal_store::repos::TestFileRef;
+    for runner in [Pytest, PytestInContainer] {
+        let two = Two::new(runner, pass(runner));
+        let config = fs::read_to_string(two.repo.root.join("squeal.config.json")).unwrap();
+        let runtime = r#"{"runtimeFiles":[{"project":"app","tests":["test_x.py"],
+            "paths":["runtime"],"createdByRun":true}],"#;
+        for root in [&two.repo.root, &two.peer] {
+            let text = config.replacen('{', runtime, 1);
+            fs::write(root.join("squeal.config.json"), text).unwrap();
+        }
+        fs::write(two.repo.root.join("runtime"), "made").unwrap();
+        let first = two.start(&two.repo.root);
+        first.refresh(false, end()).unwrap();
+        first
+            .request(vec![TestFileRef::new("app", "test_x.py")], 500, end())
+            .unwrap();
+        let there = current(&first, None);
+        let second = two.start(&two.peer);
+        wait(|| two.runs(&two.peer) > 0 && !second.last().unwrap().running);
+        let here = second.status(true, end()).unwrap().detail.unwrap();
+        assert_eq!(Some(&here.files[0].key), there.key.as_ref(), "{runner:?}");
+        let known = here.files[0].known.as_ref();
+        assert!(known.is_none_or(|k| k.run != there.run), "{runner:?}");
+        end_all([second, first]);
+    }
+}
+
 /// Neither waits for the other: each has the pass, from one run or two.
 #[test]
 fn both_worktrees_can_start_at_once() {

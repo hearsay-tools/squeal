@@ -53,7 +53,7 @@ The containers' digest (`container/probe.py`) replaces the path of the worktree 
 | only the worktree's path in the `command =` line of `pyvenv.cfg` | yes | no | **no** | **yes, and right** |
 | path outside the mount | the first worktree has a failure, which runs again in the second | | | |
 
-The last but one row is the only pass that the open copy takes over and stable refuses. Python 3.11 and later write that line with the full path of the environment, so stable never takes over the result of a `python -m venv` environment in a mounted worktree. The environments are equal, and the pass is right. For pytest in the worktree both keys hold the text of `pyvenv.cfg`, so there such an environment is never equal in two worktrees, on either side. `uv venv` writes no such line.
+The last but one row is the only pass that the open copy takes over and stable refuses. Python 3.11 and later write that line with the full path of the environment, so stable never takes over the result of a `python -m venv` environment in a mounted worktree. That is an accident: its hash writes the path as `<worktree>` (`hash.ts`), but the raw file is also among the hashed files of the environment (`adapter-environment.ts`), which undoes it. Spec 007 asks for equal keys in every worktree. The environments are equal, and the pass is right, so the coordinator decided on 2026-12-25 that Rust takes it over. For pytest in the worktree both keys hold the text of `pyvenv.cfg`, so there such an environment is never equal in two worktrees, on either side. That stays a limit: with Python 3.11 or later, environments from `python -m venv` take nothing over for pytest in the worktree, those from `uv venv` do.
 
 Mounts are bind mounts of the worktree at its own path and are in the configuration of the target, which is a tracked file.
 
@@ -95,4 +95,26 @@ Both stay refused within the life of one engine, where the change was seen.
 | daemon restart: `status` | 6 current | 6 current | 6 current |
 | daemon restart: next `run --all` | 6 current, 0 run | 0 current, 6 run | 0 current, 6 run |
 
-The restart is a difference from stable that the guard does not cause: the seed carries no evidence of the install (`seed_without_local_selection_cannot_settle_pytest`).
+The restart is a difference from stable that the guard does not cause: the seed carries no evidence of the install (`seed_without_local_selection_cannot_settle_pytest`). It stays, and is row 032-741.
+
+# Step 2: the repair
+
+- `Host::takes_stored_results` is true for pytest here and for every runner in a container. It stays false for another machine that has not shown an equal install, for pytest on another machine, and for commands.
+- A result that is taken over gets the install that the engine reads now as its evidence, at the moment it is published (`Inventory::record_taken`). So the engine counts it as current, and a later change of the install withdraws it as it does an own result.
+- `Installs` remembers which install each environment hash was seen with. Once an engine has seen two at one hash, a stored result at it is refused, since nothing says which of the two it is of. A restart forgets this.
+- node:test in a container follows the rule of node:test here: no take-over for a file with an import that the listing cannot name.
+
+## What Rust now takes over wrongly, as stable does
+
+For the release notes:
+
+> A new worktree now takes over the pytest results of another worktree of the same clone, and the results of tests that run in a container, instead of running all of them again. The same goes for undo, merge and branch switch. A result is taken over only when the test, what it imports, the Python version, the installed packages and their versions are the same. As in the stable version, some differences between two worktrees do not show, and a pass can then be taken over that a run would not give:
+>
+> - an installed package whose code was edited in place, at the same version
+> - entry points of a package installed in the old `.egg-info` form
+> - code of a module in site-packages that a `.pth` file imports, for example the finder of an editable install (pytest outside a container)
+> - a module outside the worktree that a `.pth` file points to
+> - an environment variable that is not in `env.allowlist`
+> - another build of Python at the same path and with the same version
+>
+> `squeal run --all` does not run such tests again, since they count as current. Set the variable in `env.allowlist`, or change the test or the package's version. An environment made with `python -m venv` on Python 3.11 or later has its own path in it, so for pytest outside a container nothing is taken over between two such worktrees. One made with `uv venv` has not.
