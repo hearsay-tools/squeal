@@ -11,9 +11,9 @@ use std::sync::{
 const CAP: Duration = Duration::from_millis(200);
 
 /// Answers nothing before `from`, as a daemon does while it lists.
-struct Listing {
+pub(super) struct Listing {
     from: Instant,
-    reads: AtomicUsize,
+    pub reads: AtomicUsize,
     runs: AtomicUsize,
 }
 impl socket::Handler for Listing {
@@ -32,7 +32,7 @@ impl socket::Handler for Listing {
 }
 
 /// Runs `ask` against a daemon that lists for `listing`, with `wait` to spare.
-fn with(listing: Duration, wait: Duration, ask: impl FnOnce(&Live)) -> Arc<Listing> {
+pub(super) fn with(listing: Duration, wait: Duration, ask: impl FnOnce(&Live)) -> Arc<Listing> {
     let tmp = tempfile::tempdir_in(fs::canonicalize("/tmp").unwrap()).unwrap();
     let (root, run) = (tmp.path().join("repo"), tmp.path().join("run"));
     fs::create_dir(&run).unwrap();

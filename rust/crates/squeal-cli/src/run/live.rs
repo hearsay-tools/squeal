@@ -2,6 +2,8 @@
 #[cfg(test)]
 mod cap;
 mod checkpoint;
+#[cfg(test)]
+mod paced;
 use super::*;
 use squeal_daemon::{
     launch,
