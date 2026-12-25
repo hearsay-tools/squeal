@@ -6737,7 +6737,16 @@ Found with row 680, 2026-12-25. With no daemon, `status --wait` lists the test o
 
 ## 685. A new worktree of a large store hears nothing while tests run
 
-Found by @6524.27 on row 624's line, 2026-12-25. A new worktree takes over 46,949 results while its session is registered. Its first tool hook has to mark all of them as known: it reads them (0.8 to 1.3 s) and reads them again before it stores the mark (0.7 to 1.1 s). If both do not fit into 1.8 s nothing is stored, the next hook starts from zero, and the daemon still works on the old one. Measured with the code of beta.99 and nothing slowed down: 31 hooks in a row cut, a new failure told 52 s after the edit; with a slowed disk comparison 50 hooks and 79 s. It ends when the tests end. In three of the rounds the first or second hook made it. The checks in Cezar never showed it. Whether betas before 99 do the same is being measured.
+Found by @6524.27 on row 624's line, 2026-12-25. A new worktree takes over 46,949 results while its session is registered. Its first tool hook has to mark all of them as known: it reads them (0.8 to 1.3 s) and reads them again before it stores the mark (0.7 to 1.1 s). If both do not fit into 1.8 s nothing is stored, the next hook starts from zero, and the daemon still works on the old one. Measured with the code of beta.99 and nothing slowed down: 31 hooks in a row cut, a new failure told 52 s after the edit; with a slowed disk comparison 50 hooks and 79 s. It ends when the tests end. In three of the rounds the first or second hook made it. The checks in Cezar never showed it. Betas before 99 do the same; public builds in turns on two sandboxes, up to two minutes of tests:
+
+| Sandbox | Build | Hooks cut in a row | Failure told after the edit |
+|---|---|---|---|
+| faster | beta.98, 3 rounds | 49, 24, 29 | 4.5, 6.5, 4.6 s |
+| faster | beta.99, 2 rounds | 3, 1 | 5.0, 2.9 s |
+| slower | beta.98, 1 round | 66 (the whole time) | not told in 2 minutes |
+| slower | beta.99, 2 rounds | 66, 66 (the whole time) | not told in 2 minutes |
+
+So beta.99 stays; a slower computer never gets out of it while tests run.
 
 Decided: one query says that all births since the mark are plain passes, the mark is stored up to that number, and the writer checks only that no birth below it changed; no row is decoded, no stored format changes.
 
