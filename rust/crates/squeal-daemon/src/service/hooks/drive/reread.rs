@@ -9,7 +9,7 @@ const READS: u32 = 5;
 const PAUSE: Duration = Duration::from_millis(10);
 /// Kept for the offer, the host's output and its vote. A message printed
 /// without a settled vote would be told again at the next batch.
-pub(super) const ROOM: Duration = Duration::from_millis(300);
+const ROOM: Duration = Duration::from_millis(300);
 
 /// Why one read ended without a presentation.
 pub(super) struct Miss {

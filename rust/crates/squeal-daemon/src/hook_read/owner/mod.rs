@@ -43,8 +43,8 @@ struct Once {
     began: Instant,
     /// When a comparison before the read would have given up.
     by: Instant,
-    /// How long it read, when that comparison did not prove the publication.
-    unproven: std::sync::OnceLock<Duration>,
+    /// That comparison found a change, or did not end by `look_until`.
+    unproven: std::sync::atomic::AtomicBool,
 }
 
 impl<'a> Owner<'a> {
@@ -251,20 +251,21 @@ impl Owner<'_> {
         self.once.is_some()
     }
 
-    /// How long this read took before its one comparison, when that one found
-    /// a change or did not end in time.
+    /// Whether the one comparison after this read found a change, or did not
+    /// end in time.
     #[cfg(feature = "daemon-allocator")]
-    pub(crate) fn unproven(&self) -> Option<Duration> {
-        self.once.as_ref()?.unproven.get().copied()
+    pub(crate) fn unproven(&self) -> bool {
+        let unproven = |once: &Once| once.unproven.load(std::sync::atomic::Ordering::Relaxed);
+        self.once.as_ref().is_some_and(unproven)
     }
 
     /// Until when the last comparison may take. What is recorded then has as
     /// much time as after a comparison before the read, or at least the time
-    /// of another read, and more than `reread::ROOM`. Where the first read left
+    /// of another read, and a little more. Where the first read left
     /// no such time, the comparison has it all. After a slow read it gets as
     /// long as that read took: what slowed one slows the other.
     fn look_until(&self, end: Instant) -> Instant {
-        const ROOM: Duration = Duration::from_millis(400);
+        const ROOM: Duration = Duration::from_millis(100);
         let Some(once) = &self.once else { return end };
         let now = Instant::now();
         let took = now - once.began;

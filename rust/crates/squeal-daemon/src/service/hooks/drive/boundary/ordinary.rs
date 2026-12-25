@@ -249,8 +249,8 @@ pub(super) fn reads(
         };
         // The one comparison found a change, or did not end. What is recorded
         // is still told, as when a comparison before the read says so (032-691).
-        let left = ctx.deadline.saturating_duration_since(Instant::now());
-        if path.recorded.is_some_and(|read| read + reread::ROOM < left) {
+        // There is time: `ROOM` is left at least.
+        if path.recorded {
             ctx.recheck()?;
             continue;
         }
@@ -362,7 +362,7 @@ pub(super) fn read(
         Compare::After if path.reads > 1 => Compare::Twice,
         compare => compare,
     };
-    if compare == Compare::Never || path.recorded.is_some() {
+    if compare == Compare::Never || path.recorded {
         mode = hook_read::Mode::Unanswered(ctx.env);
     } else if ctx.history.is_none() {
         let mut live = ctx.bind_owner(unavailable)?;
@@ -411,8 +411,8 @@ pub(super) fn read(
             Ok((delta, guard, started))
         },
     );
-    path.recorded = owner.as_ref().and_then(|owner| owner.unproven());
-    if let (Some(_), Some((took, answered))) = (path.recorded, &mut path.engine) {
+    path.recorded = owner.as_ref().is_some_and(|owner| owner.unproven());
+    if let (true, Some((took, answered))) = (path.recorded, &mut path.engine) {
         (*took, *answered) = (began.elapsed(), false);
     }
     let (delta, guard, started) = read?;

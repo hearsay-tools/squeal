@@ -55,7 +55,7 @@ pub(super) fn look<T>(
     if let Some(run) = crate::registration::BEFORE_CONFIRM.take() {
         run();
     }
-    let (began, by) = (Instant::now(), owner.look_until(end));
+    let by = owner.look_until(end);
     let seen = compare(owner.handle, by);
     #[cfg(feature = "daemon-allocator")]
     match seen.as_ref().err().map(|e| e.kind()) {
@@ -64,7 +64,8 @@ pub(super) fn look<T>(
         }
         Some(io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {
             if let Some(once) = &owner.once {
-                let _ = once.unproven.set(began - once.began);
+                once.unproven
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
             }
         }
         _ => (),

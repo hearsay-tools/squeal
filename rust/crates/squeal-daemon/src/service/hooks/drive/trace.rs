@@ -16,9 +16,9 @@ pub(super) struct Path {
     pub told: bool,
     /// The last read compared nothing before it.
     pub uncompared: bool,
-    /// How long a read took that its one comparison did not prove. The next
-    /// one reads what is recorded.
-    pub recorded: Option<Duration>,
+    /// The one comparison of the last read did not prove it. The next one reads
+    /// what is recorded.
+    pub recorded: bool,
 }
 impl Path {
     pub fn new() -> Self {
@@ -30,7 +30,7 @@ impl Path {
             doubt: None,
             told: false,
             uncompared: false,
-            recorded: None,
+            recorded: false,
         }
     }
 
