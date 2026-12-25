@@ -109,9 +109,25 @@ fn no_node_live_hooks_observation_fail_recovery_and_bounded_argv() {
         }
     }
     // Only the admitted environment's shared bytecode survives a run.
-    assert_eq!(fs::read_dir(w.temp()).unwrap().count(), 1);
+    let kept = || fs::read_dir(w.temp()).unwrap().count();
+    assert_eq!(kept(), 1);
+    // The same installation read again goes on with it, and still with no
+    // bytecode of the worktree.
+    let again = read_environment(&w, &p).unwrap();
+    again.warm_from(&env);
     drop(env);
-    assert_eq!(fs::read_dir(w.temp()).unwrap().count(), 0);
+    assert_eq!(kept(), 1);
+    for (n, expected) in [(2, Outcome::Fail), (1, Outcome::Pass)] {
+        write(r, "helper.py", &format!("value={n}\n"));
+        let report = run_pytest(&again, &files[..1], &opts).unwrap();
+        assert_eq!(report.completed[0].results[0].outcome, expected);
+    }
+    // Another one starts without it.
+    write(r, "pytest.ini", "[pytest]\naddopts = -q\n");
+    let other = read_environment(&w, &p).unwrap();
+    other.warm_from(&again);
+    drop(again);
+    assert_eq!(kept(), 0);
 }
 
 #[test]

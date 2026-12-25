@@ -106,6 +106,9 @@ fn discover<'a>(
         Some(old) => (old.env.clone(), old.graph.unpack()),
         None => {
             let env = Arc::new(read_environment_cancellable(tree, p, Some(stop))?);
+            if let Some(old) = selected.as_ref() {
+                env.warm_from(&old.env);
+            }
             let vars = activated(tree, p, &env.discovery.env)?;
             let graph = graph::local(&vars, p, &env, stop)?;
             *selected = Some(Selected {
