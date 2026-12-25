@@ -6202,6 +6202,10 @@ Done when: 1 and 2 are repaired without a check less, no wake-up is lost and the
 
 Correction (@6524.26, 2026-12-25), by traces: (1) was not "something moved". The first look of `status --wait` had 750 ms for everything, a bound that is meant for a sleeping remote; a refresh after an edit takes 300 to 680 ms at 2,000 files, so its last question ran out of time and the command slept a second. Repaired in `76548e8238`: the bound covers the refresh only, and a refresh without an answer is asked again at once. (2) needs no repair: the pool does wake the engine; the time went into its small lock files on a slow disk (7 to 27 ms, 1.1 ms with them in memory, as in a normal Linux session). The benchmark keeps them on disk for both sides.
 
+**Second cause (@6524.26, 2026-12-25), not final.** The row is now `76548e8238`, `1d6c3d1d5f` and `43f9de5d99`. The naming of the readers was late for two reasons: the first look had too little time for its proof, and results that landed during a look made it wait a second. The first commit alone does not help: a gap of 0.7 s in 3 of 12 edits, against 1 of 12 in `19528162af`; with both 0 of 12. Edit that 25 files read, saved, 2,000 files, median: base 4.38 s (16 edits), this row 4.12 (12), stable 4.46 (16); the gain is small because the gap was rare in these legs. In one leg three edits started their first test 3 s late; whether the base does that too is being measured.
+
+**The two whole-tree looks after a run (on paper, nothing built).** Look 1 starts after the last test ended and proves that nothing the run could have read differs from its key. Look 2 comes after the comparison of settings, packages and Node and proves that nothing moved meanwhile, 25 to 50 ms at 2,000 files. Look 2's test contains look 1's and is nearer to the write, so if one goes it is look 1; no way to a wrong pass was found, only a longer time in which a true pass is saved while the tree has just moved on. Look 1 saves work when an edit of a settings file falls into that time. Decided (@6524): nothing goes in this row; it gets a row of its own only if a typical edit saves about 30 ms or more.
+
 ## 633. A session start with an empty text on a slow machine
 
 Found by @6524.27 (2026-12-25): the test `large`, run alone on a sandbox with a slow disk, got no text at the session start in 4 of 10 runs (3 at startup, 1 at resume), and in none of 134 runs on other machines. The cause is not known; rows 604, 603 and 611 were not in that build.
@@ -6273,6 +6277,8 @@ Done when: a trace names what the time goes into, for the joining and for the ed
 Same benchmark, 500 test files: the slowest 5% of hooks after a tool take 171 ms against 108. It is one call, twice a session: the first hook after an edit while a fix is not told yet. It waits for the engine to take the edit in (145 to 173 ms), then compares and reads. The stable tells the recorded fix in about 77 ms and names the revision before the edit.
 
 Decided (@6524): do it as the stable does; the message carries the revision the result belongs to, so it says nothing that is not true. A failure that the new edit may have changed keeps its present way.
+
+Changed (@6524, 2026-12-25, on @6524.34's finding): not as the stable in every case. Row 607 (beta.67) keeps a fix silent when the new edit may have changed the test's inputs, and that stays. In the benchmark's sessions the edit is in another part of the code, so the proof of row 607 (the inputs on the disk are those of the recorded key) should hold; the 145 to 173 ms come from asking the engine first. Now the proof comes first; without it everything is as before.
 
 ## Benchmark of the code of beta.77, 2026-12-25
 
