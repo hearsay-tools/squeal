@@ -118,7 +118,7 @@ A copy without each refusal, one at a time, is red in at least one test:
 | `index.is_current` | `key_without_an_input_that_a_run_makes_is_not_looked_up` (the daemon refuses it once more) |
 | pytest on another machine | `pytest_on_another_machine_takes_no_stored_result` |
 | the install as evidence of a taken result | three tests of `proof/stored.rs` |
-| that evidence compared with the present install | four, both held tests or their twins among them |
+| that evidence compared with the present install | four, both held tests among them |
 | another worktree's failure | `a_failure_of_another_worktree_runs_here_first` |
 
 Another package, version, entry point, `.pth` file or source has another key: `a_result_of_another_install_or_source_is_not_taken_over`.
