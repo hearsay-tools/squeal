@@ -31,8 +31,9 @@ pub(super) fn named(
     let snapshot = opts.wait.is_none();
     let complete = sel.paths.iter().all(|p| p["kind"] == "test-file")
         || (a.synced && !unlisted && !sel.failed);
-    for f in &sel.files {
-        files.push(details::entry(f, &a.status, cmd));
+    for (i, f) in sel.files.iter().enumerate() {
+        let unseen = unseen::entry(&sel.unseen, i, f, rev);
+        files.push(unseen.unwrap_or_else(|| details::entry(f, &a.status, cmd)));
     }
     let total = files.len();
     if total > 0 {
@@ -134,6 +135,7 @@ pub(super) fn named(
         insert(&mut payload, "reason", reason);
     }
     if outcome == "timeout" || a.outcome != "settled" || counts[0] != total as i64 {
+        unseen::lines(&sel.unseen, &sel.files, rev, &mut lines);
         details::classes(&files, &mut lines);
     }
     insert(&mut payload, "testFiles", files);
@@ -159,6 +161,10 @@ pub(super) fn named(
     }
     if !asked.is_empty() {
         insert(&mut payload, "asked", asked);
+    }
+    if !sel.unseen.is_empty() {
+        let unseen = unseen::payload(&sel.unseen, &sel.files, rev);
+        insert(&mut payload, "unseen", unseen);
     }
     let result = if failed.is_empty() {
         "no known failures".to_owned()

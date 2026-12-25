@@ -40,6 +40,7 @@ mod records;
 mod report;
 mod selection;
 mod snapshot;
+mod unseen;
 mod wake;
 mod walks;
 use live::Live;
@@ -212,7 +213,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         if !yes(&status["available"]) {
             return report::unavailable(status, opts, io);
         }
-        let selected = match selection {
+        let mut selected = match selection {
             Ok(v) => v,
             Err(e) => {
                 let v = squeal_status::open::unavailable_of(&e, &store.paths);
@@ -300,6 +301,13 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let mut outcome = None;
         if no_daemon {
             outcome = Some("no-daemon");
+            selected.unseen = match store.unseen(&selected) {
+                Ok(v) => v,
+                Err(e) => {
+                    let v = squeal_status::open::unavailable_of(&e, &store.paths);
+                    return report::unavailable(Value::Object(v.to_object()), opts, io);
+                }
+            };
         } else if refreshed && crate::failed_runner::alone(obs) {
             outcome = Some("runner-failed");
         } else if synced {
