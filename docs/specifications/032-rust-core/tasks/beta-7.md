@@ -6449,3 +6449,9 @@ A trap: `trusted` also wants the runner selection that made a result, and a stor
 ## 656. A second `squeal daemon` ends without a useful word
 
 Seen by @6524.37, 2026-12-25. When two start at the same moment only one serves, as it must, but the other prints "operation would block" or "No such file or directory (os error 2)", or ends with 0 and no text. Beside a running stable daemon `squeal daemon .` hung for 45 s without a word. Nobody needs that command by hand, so later.
+
+## 657. A result of another worktree counts only while that worktree stays there
+
+Found by @6524.35 in row 655, 2026-12-25. A results row is accepted from another worktree only with the "last known result" proof beside it (row 318, "complete, independently witnessed"). That proof goes when the other worktree moves on, so its valid pass is lost here and the test runs again; the stable takes the row by its key alone.
+
+The rule was there to reject rows that no accepted run wrote. So first a list of every writer of results rows (Rust, stable, remote runs, imports, migration, rows from before beta.69): is the set complete, are refused runs left out, does the key hold what the proof checked. Only proven writers count. Passes only (001-170). Its own beta, after 655.
