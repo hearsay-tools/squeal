@@ -196,7 +196,6 @@ impl Handle {
             Ok(())
         }
     }
-    #[cfg(feature = "daemon-allocator")]
     pub(crate) fn comparison(&self) -> Duration {
         Duration::from_millis(self.0.shared.compared.load(Ordering::Relaxed))
     }
