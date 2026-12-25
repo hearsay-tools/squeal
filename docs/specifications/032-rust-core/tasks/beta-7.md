@@ -6188,6 +6188,8 @@ Found in row 600 (@6524.26, 2026-12-25), 2,000 test files, an edit that 25 of th
 
 Done when: 1 and 2 are repaired without a check less, no wake-up is lost and the idle processor time is unchanged; the edits of row 600 are measured beside the version before and the stable at one boundary; 3 is decided.
 
+Correction (@6524.26, 2026-12-25), by traces: (1) was not "something moved". The first look of `status --wait` had 750 ms for everything, a bound that is meant for a sleeping remote; a refresh after an edit takes 300 to 680 ms at 2,000 files, so its last question ran out of time and the command slept a second. Repaired in `76548e8238`: the bound covers the refresh only, and a refresh without an answer is asked again at once. (2) needs no repair: the pool does wake the engine; the time went into its small lock files on a slow disk (7 to 27 ms, 1.1 ms with them in memory, as in a normal Linux session). The benchmark keeps them on disk for both sides.
+
 ## 633. A session start with an empty text on a slow machine
 
 Found by @6524.27 (2026-12-25): the test `large`, run alone on a sandbox with a slow disk, got no text at the session start in 4 of 10 runs (3 at startup, 1 at resume), and in none of 134 runs on other machines. The cause is not known; rows 604, 603 and 611 were not in that build.
@@ -6207,3 +6209,9 @@ Beside it, not started: the first hook after an edit that still has an earlier f
 Against the stable code of the same commit, boat.dev, four processors; the full reading and the scorecards follow. Every verdict right and no message missed in `ref` (3 pairs), `wt-3` (2), `load-50` (3) and `size-l` (2 of 3). Rust / stable: edit to verdict 1.32 / 1.50 s, 1.35 / 1.84, 2.01 / 2.14, 2.14 / 2.34; hook after a tool 14 / 67 ms, 22 / 155, 35 / 142, 19 / 111; idle processor time 0.44 / 0.47%, 2.1 / 2.4, 0.58 / 0.82, 0.45 / 0.75.
 
 `stress`: the Rust leg failed as with beta.46, since the last edit, which reaches all 500 files in each of six worktrees, was not finished after 300 s (296 to 496 of 500 pending per worktree). Nothing false was told. The stable did not finish it in 300 s either, in none of the recorded runs of 13 and 21 December. Beta.46 got further (about 1,220 files against 350) because it ran the tests at normal priority (row 601); its numbers under load are no target.
+
+## 635. A wait for a result asks for the queued tests only once
+
+Found by @6524.34 in the benchmark (2026-12-25, `size-l`, 1 of 11 Rust legs of the day): `squeal status --wait 60000 <file>` ended after 60 s with 17 of 25 files queued and the line "readers not moved up: operation would block". After an edit that many tests read, 8 files run at once and the rest waits for 120 quiet seconds or for somebody who asks. The daemon refuses that question while it is not ready (`move_up` in `assembly/groups.rs`), and the command asks once for each wait (`status_wait/ask.rs`). So nothing ran for the whole minute. Nothing false was told. It is a race that a larger repository meets more often; the code is from the beta.5 line, so every published beta has it.
+
+Done when: a refusal because the daemon is busy is asked again within the wait, a refusal that stays is named, a red test shows the first refusal and a verdict after it; nothing else is asked twice. On top of row 632, which changes the same place.
