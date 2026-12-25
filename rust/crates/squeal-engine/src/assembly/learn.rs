@@ -130,6 +130,42 @@ impl WorktreeEngine {
         Ok(())
     }
 
+    /// The runs that the results here are of, each once.
+    pub fn result_runs(&self) -> HashSet<&str> {
+        let known = |(_, name, _)| self.outcomes.known_by_id(name);
+        (self.inventory.rows().filter_map(known))
+            .filter(|known| known.key.is_some())
+            .map(|known| known.run.run_id.as_str())
+            .collect()
+    }
+
+    /// The store no longer has these runs, so nothing there proves their
+    /// results: stable's clean-up took them (032-764). Those of the present
+    /// keys are owed a run, also where a start looks up only. True if any is.
+    pub fn lost_runs(&mut self, runs: &HashSet<String>) -> io::Result<bool> {
+        let (mut lost, mut files) = (vec![], vec![]);
+        for (id, name, key) in self.inventory.rows() {
+            let Some(known) = self.outcomes.known_by_id(name) else {
+                continue;
+            };
+            if runs.contains(&known.run.run_id) {
+                lost.push(name.clone());
+                if known.key.as_ref() == Some(&key.key) {
+                    files.push(self.inventory.file(&self.ledger, id));
+                }
+            }
+        }
+        for name in &lost {
+            self.outcomes.unproved(name);
+        }
+        if files.is_empty() {
+            return Ok(false);
+        }
+        self.owe(files.iter().cloned());
+        self.restore_keys(&files, false)?;
+        Ok(true)
+    }
+
     /// Reads that another worktree reported key only the files they name. No
     /// walk of this worktree depends on them, so a listing under way goes on,
     /// and one that is due keeps the walks of the last (032-525). A native

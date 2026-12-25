@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 use squeal_engine::outcomes::Known;
 use squeal_json::parse;
 use squeal_keys::failure::SourceLocation;
+use std::collections::HashSet;
 
 /// The file's item in the `test_files` of the run that stores these sets.
 pub(super) fn recorded<'a>(
@@ -156,6 +157,15 @@ impl<'a> Stored<'a> {
         });
         Ok(whole.then_some(k))
     }
+}
+
+/// Those of this JSON list of runs that are not on record.
+pub(crate) fn lost(tx: &Transaction<'_>, runs: &str) -> Result<HashSet<String>> {
+    tx.prepare(
+        "SELECT value FROM json_each(?) WHERE NOT EXISTS (SELECT 1 FROM runs WHERE id=value)",
+    )?
+    .query_map([runs], |r| r.get(0))?
+    .collect()
 }
 
 fn decode(r: &Row<'_>) -> Result<Run> {

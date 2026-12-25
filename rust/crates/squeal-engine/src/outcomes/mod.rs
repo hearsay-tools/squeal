@@ -116,6 +116,14 @@ impl Outcomes {
         self.known.get(id)
     }
 
+    /// The store lost the proof of this result (032-764). What was seen stays
+    /// known, so the same failure is no news, but it is current at no key.
+    pub(crate) fn unproved(&mut self, id: &Id) {
+        if let Some(k) = self.known.get_mut(id) {
+            k.key = None;
+        }
+    }
+
     /// Drop a delisted file and invalidate any in-flight observation of it.
     pub fn forget(&mut self, ledger: &Ledger, file: &TestFileRef) -> io::Result<()> {
         self.ready()?;

@@ -103,6 +103,13 @@ before the connected machine has shown an equal environment and install
 (`Lane::install_matches`). A key with an input that the run makes, or with
 imports that are not known whole, still needs its run; so does remote pytest.
 
+Stable's clean-up can also take the run behind a result that the engine still
+shows: another worktree ran the same failure since, so the shared rows name that
+run. The witness then proves nothing. Each forced snapshot (`check_shared`)
+asks which runs of the engine's results are gone. Those results stay known, so
+the same failure is no news, but are current at no key, and a file that was
+current is owed a run, also where a start looks up only (032-764).
+
 The run and accepted results carry the **selected** revision. Transitions
 and unknown observations use the **completion** revision. D5's run ends
 are `completed` (including cancellation, as in `not-run.ts`), `timed-out`
