@@ -40,7 +40,7 @@ if !matches!(self.hosts[part], Host::Js(_))
 { continue; }
 ```
 
-**Why it is there.** It came with row 032-318 (`8c9a087660`, `317f56b1e4`, 2026-12-16), whose brief covers JavaScript results only. I found no safety reason in the brief, the commits, the reviews wave-10c-1 to r6 or the notes (read).
+**Why it is there.** It came with row 032-318 (`8c9a087660`, `317f56b1e4`, 2026-12-16), whose brief covers JavaScript results only. I found no safety reason in the brief, the commits, the reviews wave-10c-1 to r6 or the notes (read). **Corrected by the coordinator, 2026-12-25: there is one, for pytest.** `assembly/plan/evidence.rs` trusts a pytest result only with a proof of the local Python that made it, and stored results do not carry that proof. It came from two proven wrong passes (reviews wave-8b-r2 and r3, B2a). So the condition is not the whole repair; row 032-736 first has to show what the key does not cover.
 
 **What a take-over must refuse.** Tested with pytest, 20 files; stable and the copy did the same in each case.
 
