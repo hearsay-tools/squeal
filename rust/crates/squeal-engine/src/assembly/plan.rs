@@ -164,8 +164,8 @@ impl Inventory {
     }
 }
 
-pub(in crate::assembly) use evidence::Settled;
 pub(super) use evidence::duration;
+pub(in crate::assembly) use evidence::{Installs, Settled};
 impl WorktreeEngine {
     pub(super) fn work(&self, inventory: &Inventory, id: FileId, f: &TestFileRef) -> Work {
         let part = inventory.entries[&id].part;
@@ -226,6 +226,7 @@ impl WorktreeEngine {
 
     pub(super) fn publish(&mut self, mut next: Inventory) -> io::Result<()> {
         for (f, k) in self.remote.lookup.inherited.drain() {
+            next.record_taken(&self.ledger, &f);
             self.outcomes.take_over(&self.ledger, &f, k)?;
         }
         // The first complete inventory is also a replacement for the restart seed.

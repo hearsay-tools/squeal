@@ -182,15 +182,16 @@ impl Host {
         }
     }
     /// Whether a stored result at one of its keys may stand for a run on it. Not
-    /// for another machine that has not shown its install yet, or for Python,
-    /// whose runs have a proof that the rows do not carry (032-663).
+    /// for another machine that has not shown its install yet, for its Python,
+    /// or for a command (032-663). The key of pytest and of a container names
+    /// the install that the listing read (032-736).
     pub fn takes_stored_results(&self) -> bool {
         match self {
-            Self::Js(_) => true,
+            Self::Js(_) | Self::Pytest(_) | Self::Container(_) => true,
             Self::Routed(r) => {
                 r.native.is_none() && r.runner.lane().is_some_and(|lane| lane.install_matches())
             }
-            _ => false,
+            Self::Process(_) | Self::Failed => false,
         }
     }
     /// A failed slot has no session to lose; its gap keeps the listing incomplete.

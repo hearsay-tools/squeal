@@ -1,4 +1,5 @@
 use super::*;
+use squeal_wire::HostRunner;
 /// Results from the store that stand here.
 type Peers = HashMap<TestFileRef, Known>;
 
@@ -79,14 +80,17 @@ impl WorktreeEngine {
             }
             if !self.tentative_inventory() {
                 let part = self.scan.parts[&f.project] as usize;
+                let environment = &index.projects[&f.project].environment;
                 // node:test omits imports for an incomplete static closure.
                 // Its observed dynamic loads can differ between worktrees even
                 // at the same key. Jest, by contrast, never supplies imports.
                 if !self.hosts[part].takes_stored_results()
                     || !index.is_current(&self.ledger, key)
+                    || !self.installs.one(&environment.hash)
                     || (matches!(
                         self.config.hosts[part],
-                        Spec::Js(squeal_wire::HostRunner::NodeTest, _)
+                        Spec::Js(HostRunner::NodeTest, _)
+                            | Spec::Container(HostRunner::NodeTest, _)
                     ) && c.imports.is_none())
                 {
                     continue;
@@ -144,6 +148,11 @@ impl WorktreeEngine {
                 kit.capture(&self.ledger, &self.scan, &index, &self.inventory)?;
             }
             if !self.tentative_inventory() {
+                for (project, key) in &index.projects {
+                    let install = self.scan.admissions.get(project);
+                    let install = install.and_then(|a| a.local_selection());
+                    self.installs.note(&key.environment.hash, install);
+                }
                 let (inherited, held) = self.peer_results(&index)?;
                 self.remote.lookup.inherited = inherited;
                 self.look.clear();
