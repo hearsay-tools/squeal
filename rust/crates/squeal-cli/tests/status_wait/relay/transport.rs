@@ -1,7 +1,6 @@
 //! The CLI waits for a greeting. A ping then closes without a request.
-use super::{Instead, Log, MOVE_UP, Moves, Pass, Rule, Told};
-use squeal_daemon::socket::Refusal;
-use squeal_json::{Value, parse};
+use super::{Asked, Call, Instead, Log, Pass, Rule, STATUS, Told};
+use squeal_json::{Value, object, parse};
 use std::{
     io::{self, Read, Write},
     net::Shutdown,
@@ -68,36 +67,44 @@ fn told_queue(reply: Vec<u8>, told: &Told) -> Vec<u8> {
     framed(&Value::Array(fields).to_string())
 }
 
-/// The daemon gets the question at a revision it has left: it takes it and
-/// moves nothing. The CLI gets that answer, or a refusal in its place.
-fn instead(frame: Vec<u8>, index: usize, log: &Log, moves: &Moves) -> (Vec<u8>, Option<Refusal>) {
-    let (before, revision) = {
-        let calls = log.calls.lock().unwrap();
-        let Some(revision) = calls[index].moves_up() else {
-            return (frame, None);
-        };
-        let before = calls[..index].iter().filter(|c| c.moves_up().is_some());
-        (before.count(), revision)
-    };
-    let refusal = match moves(revision, before) {
-        None => return (frame, None),
-        Some(Instead::Take) => None,
-        Some(Instead::Refuse(why)) => Some(why),
-    };
-    let body = String::from_utf8(frame[5..].to_vec()).unwrap();
-    let left = body.replace(&format!("{MOVE_UP}{revision},"), &format!("{MOVE_UP}0,"));
-    let mut out = ((left.len() + 1) as u32).to_be_bytes().to_vec();
-    out.push(frame[4]);
-    out.extend_from_slice(left.as_bytes());
-    (out, refusal)
+fn instead(index: usize, log: &Log, asked: &Asked) -> Option<Instead> {
+    let calls = log.calls.lock().unwrap();
+    let one = calls[index].sooner()?;
+    let before = calls[..index].iter().filter_map(Call::sooner);
+    let before = before.filter(|other| one.alike(*other)).count();
+    drop(calls);
+    asked(one, before)
 }
 
-fn refused(reply: &[u8], why: Refusal) -> io::Result<Vec<u8>> {
+/// The daemon gets a status read in the question's place: its first two
+/// parameters are the same, and it does nothing.
+fn only_status(frame: &[u8]) -> io::Result<Vec<u8>> {
+    let invalid = || io::Error::other("not a request of a worktree");
+    let Value::Array(mut fields) =
+        parse(&String::from_utf8_lossy(&frame[5..])).map_err(|_| invalid())?
+    else {
+        return Err(invalid());
+    };
+    let Some(Value::Array(params)) = fields.last_mut() else {
+        return Err(invalid());
+    };
+    params.truncate(2);
+    let body = Value::Array(fields).to_string();
+    let mut out = ((body.len() + 1) as u32).to_be_bytes().to_vec();
+    out.push(STATUS);
+    out.extend_from_slice(body.as_bytes());
+    Ok(out)
+}
+
+fn answered(reply: &[u8], answer: Instead) -> io::Result<Vec<u8>> {
     let Ok(Value::Array(mut fields)) = parse(&String::from_utf8_lossy(&reply[4..])) else {
         return Err(io::Error::other("not a reply"));
     };
     fields.truncate(2);
-    fields.extend([Value::Bool(false), Value::Int(why as i64)]);
+    fields.extend(match answer {
+        Instead::Take => [Value::Bool(true), object! {}],
+        Instead::Refuse(why) => [Value::Bool(false), Value::Int(why as i64)],
+    });
     Ok(framed(&Value::Array(fields).to_string()))
 }
 
@@ -129,7 +136,7 @@ pub(super) fn relay(
     mut client: UnixStream,
     real: &Path,
     started: Instant,
-    (rule, told, moves): (&Rule, &Told, &Moves),
+    (rule, told, asked): (&Rule, &Told, &Asked),
     log: &Log,
     pass: &Pass,
 ) -> io::Result<()> {
@@ -140,7 +147,7 @@ pub(super) fn relay(
     let mut up = log.record("connect", UnixStream::connect(real))?;
     let mut up_read = log.record("clone upstream", up.try_clone())?;
     let mut client_write = log.record("clone client", client.try_clone())?;
-    let (mark, marked) = std::sync::mpsc::channel::<(usize, bool, Option<Refusal>)>();
+    let (mark, marked) = std::sync::mpsc::channel::<(usize, bool, Option<Instead>)>();
     thread::scope(|scope| {
         scope.spawn(move || {
             let _ = respond(&mut up_read, &mut client_write, log, marked, started, told);
@@ -148,10 +155,14 @@ pub(super) fn relay(
         });
         if let Ok(Some(frame)) = log.record("request", request(&mut client)) {
             let (index, flip) = log.request(&frame, started, rule, pass);
-            let (frame, refusal) = instead(frame, index, log, moves);
-            if log.record("forward request", up.write_all(&frame)).is_ok() {
+            let answer = instead(index, log, asked);
+            let sent = match answer {
+                Some(_) => only_status(&frame).and_then(|f| up.write_all(&f)),
+                None => up.write_all(&frame),
+            };
+            if log.record("forward request", sent).is_ok() {
                 log.calls.lock().unwrap()[index].forwarded = true;
-                let _ = mark.send((index, flip, refusal));
+                let _ = mark.send((index, flip, answer));
             }
         }
         drop(mark);
@@ -170,7 +181,7 @@ fn respond(
     up_read: &mut UnixStream,
     client_write: &mut UnixStream,
     log: &Log,
-    marked: std::sync::mpsc::Receiver<(usize, bool, Option<Refusal>)>,
+    marked: std::sync::mpsc::Receiver<(usize, bool, Option<Instead>)>,
     started: Instant,
     told: &Told,
 ) -> io::Result<()> {
@@ -179,7 +190,7 @@ fn respond(
         Err(e) if left(&e) => return Ok(()),
         written => log.record("write greeting", written)?,
     }
-    let Ok((index, flip, refusal)) = marked.recv() else {
+    let Ok((index, flip, answer)) = marked.recv() else {
         return Ok(());
     };
     let Some(reply) = log.record("reply", read_frame(up_read))? else {
@@ -188,8 +199,8 @@ fn respond(
         }
         return log.record("early reply EOF", Err(io::ErrorKind::UnexpectedEof.into()));
     };
-    let reply = match refusal {
-        Some(why) => log.record("refuse", refused(&reply, why))?,
+    let reply = match answer {
+        Some(answer) => log.record("answer", answered(&reply, answer))?,
         None => told_queue(reply, told),
     };
     let reply = if flip {
