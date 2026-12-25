@@ -228,6 +228,78 @@ fn a_set_that_is_not_as_its_run_stored_it_is_no_earlier_result() {
     }
 }
 
+/// The rows of a run that is no longer on record: the test runs, and the
+/// worktree goes on, also after a restart.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn an_earlier_result_whose_run_is_not_on_record_is_run_again() {
+    for restart in [false, true] {
+        let repo = Repo::live(PASS, true);
+        let (pool, _) = single_slot(&repo);
+        let mut h = pool.start(settings(&repo.root)).unwrap();
+        let first = current(&h, None);
+        fs::write(repo.root.join(TEST), FAIL).unwrap();
+        let fail = current(&h, Some(&first));
+        let sql = "DELETE FROM runs WHERE id=?";
+        assert_eq!(
+            repo.fault_db().execute(sql, [&first.run.run_id]).unwrap(),
+            1
+        );
+        if restart {
+            assert!(!h.retire(end()).unwrap().failed);
+        }
+        fs::write(repo.root.join(TEST), PASS).unwrap();
+        if restart {
+            h = pool.start(settings(&repo.root)).unwrap();
+        }
+        let again = current(&h, Some(&fail));
+        assert_eq!(again.key, first.key);
+        assert_ne!(again.run, first.run);
+        fs::write(repo.root.join(TEST), FAIL).unwrap();
+        assert_eq!(current(&h, Some(&again)).run, fail.run);
+        assert!(!h.retire(end()).unwrap().failed);
+    }
+}
+
+/// The run goes from the store after the look-up and before the write.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_run_that_is_dropped_before_the_write_is_no_earlier_result() {
+    use journal::{drive, settle};
+    use squeal_engine::assembly::Write;
+    let repo = Repo::live(PASS, true);
+    let mut j = repo.start("one");
+    settle(&mut j);
+    let first = j.engine().status().files.remove(0).known.unwrap();
+    let answer = first.clone();
+    j.engine_mut().dormant_results(move |files| {
+        let at = |(_, key): &&(_, String)| Some(key) == answer.key.as_ref();
+        let hit = files.iter().find(at);
+        Ok(hit
+            .map(|(f, _)| (f.clone(), answer.clone()))
+            .into_iter()
+            .collect())
+    });
+    let write = |text: &str| fs::write(repo.root.join(TEST), text).unwrap();
+    write(FAIL);
+    j.engine_mut().reconcile();
+    settle(&mut j);
+    write(PASS);
+    j.engine_mut().reconcile();
+    drive(&mut j, |j| {
+        let held = matches!(j.engine().pending(), Some((_, Write::Inventory(_))));
+        held && !j.engine().pending_inherited().is_empty()
+    });
+    let sql = "DELETE FROM runs WHERE id=?";
+    let run = [&first.run.run_id];
+    assert_eq!(repo.fault_db().execute(sql, run).unwrap(), 1);
+    settle(&mut j);
+    let last = j.engine().status().files.remove(0).known.unwrap();
+    assert_eq!(last.key, first.key);
+    assert_ne!(last.run, first.run);
+    j.retire().unwrap();
+}
+
 /// The same bytes under another variable have another key.
 #[test]
 #[ignore = "requires paired Node executables"]
