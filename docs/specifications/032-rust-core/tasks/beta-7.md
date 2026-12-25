@@ -6330,6 +6330,8 @@ Same benchmark, one leg a side on two machines: 212 s against 34 s (beta.46: 157
 
 Done when: a trace names what the time goes into, for the joining and for the edits; then a repair by what it shows.
 
+**Correction (@6524.37, 2026-12-25, checked in the raw files by @6524): the factor is about 1.6, not six.** The stable runs one daemon for each worktree, and 34 s is the largest of them with its store process. All six use 122.6 s and the store process 7.0, together 129.6 s; the Rust daemon, which also writes the store, 212.3 s. The "4 s a minute" for the stable's edits has the same fault. Whole clone: tests 741 s against 487, commands and hooks 158 against 107. The same sum is too low for the stable in every cell with several worktrees. A paired run on one machine is under way.
+
 ## 640. A fix is told only after the new edit is taken in
 
 Same benchmark, 500 test files: the slowest 5% of hooks after a tool take 171 ms against 108. It is one call, twice a session: the first hook after an edit while a fix is not told yet. It waits for the engine to take the edit in (145 to 173 ms), then compares and reads. The stable tells the recorded fix in about 77 ms and names the revision before the edit.
