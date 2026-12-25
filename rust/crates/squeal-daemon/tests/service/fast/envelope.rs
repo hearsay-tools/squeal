@@ -228,8 +228,8 @@ fn open_group(n: usize, at: &str) -> Case {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn first_combined_wire_overflow_preserves_main_and_side_priors() {
-    // Five copies in the reason and last-hold advice plus two long commands
-    // and the preview exceed 1 MiB. The same seed fits with a short command.
+    // Five copies in the reason and last-hold advice plus the long commands
+    // exceed 1 MiB. The same seed fits with a short command.
     let mut c = open_group(205_000, "stop");
     c.who = Harness::ClaudeCode;
     let before = priors(&c);
@@ -241,8 +241,14 @@ fn first_combined_wire_overflow_preserves_main_and_side_priors() {
     assert_eq!(sides(), submitted);
     assert_eq!(priors(&c), before);
     let (text, id) = block(c.request(delayed(false)));
-    assert!(id.is_none() && text.len() > 1_035_000 && text.contains("last hold"));
-    assert!(text.contains("...\n\nFull output: sq why"));
+    assert!(id.is_none() && text.len() > 5 * 205_000 && text.contains("last hold"));
+    // The status has no room for a sixth copy: it says so, and does not cut
+    // the failure off (032-665).
+    let (reason, status) = text.split_once("\n\nSQUEAL · registered").unwrap();
+    assert_eq!(reason.matches(&"w".repeat(205_000)).count(), 5);
+    assert!(status.len() < 10_000 && status.contains("Not shown, too long: 1 part"));
+    assert!(status.contains("FAIL  [app] x.test.mjs > red"));
+    assert!(status.contains("\n\nFull output: sq why"));
     assert_eq!(c.turn("main").unwrap().0.holds, 1);
     let (paid, known) = fingerprints(&c);
     assert_eq!(paid, known);
