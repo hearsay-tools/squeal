@@ -4,6 +4,7 @@
 //! so a read without them decides the same. First passes are not read either:
 //! the store can say that there are some, and the mark tells them all (032-685).
 use super::*;
+use crate::context::Doubt;
 use rusqlite::params;
 
 /// `?4`: a told failure that has not changed is no news either. A message
@@ -199,25 +200,28 @@ pub(crate) fn silence(
     pin: &Pin,
     at: i64,
     roots: &news::TempRoots,
-) -> Result<Option<Silence>> {
+) -> Result<std::result::Result<Silence, Doubt>> {
     let Some(files) = files(tx, pin, true)? else {
-        return Ok(None);
+        return Ok(Err("a session without a mark"));
     };
     if files.is_empty() {
-        return passes(tx, pin.view(tx)?, at).map(Some);
+        return passes(tx, pin.view(tx)?, at).map(Ok);
     }
     if part(tx, pin, at, true)?.is_some() {
-        return Ok(None);
+        return Ok(Err("more news of tests than one hook reads"));
     }
     // An unproved result, a withheld one or a fingerprint of older rules: the
     // planner decides.
     let read = cache::limited(tx, pin, at, files, None, false)?;
     let plan = news::plan(&read.snapshot(roots), None);
     let patch = &plan.patch;
-    if !plan.entries.is_empty() || !patch.writes.is_empty() || !patch.removals.is_empty() {
-        return Ok(None);
+    if !plan.entries.is_empty() {
+        return Ok(Err("news of tests"));
     }
-    passes(tx, read.prior, at).map(Some)
+    if !patch.writes.is_empty() || !patch.removals.is_empty() {
+        return Ok(Err("results to mark"));
+    }
+    passes(tx, read.prior, at).map(Ok)
 }
 
 /// No result is read for it, here or in the writer. With 47,000 of them a hook

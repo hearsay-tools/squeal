@@ -316,6 +316,10 @@ fn commit_id(s: &Snapshot<'_>, id: &str, line: &Value) -> Result<Option<J>> {
     }))
 }
 
+/// Why a tool hook cannot end with the store alone: for the daemon's log.
+#[cfg_attr(not(feature = "daemon-allocator"), allow(dead_code))]
+pub(crate) type Doubt = &'static str;
+
 #[cfg(test)]
 thread_local! {
     pub(crate) static DELIVERY_PROJECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };

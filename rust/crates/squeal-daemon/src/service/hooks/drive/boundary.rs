@@ -1,6 +1,7 @@
 //! Ordinary live events. A paired prepare collects an earlier lifecycle
 //! result. Only a later prompt or tool can replace an unpaid registration.
 mod ordinary;
+mod short;
 use super::*;
 use crate::{delivery, hook_read, service::unavailable, writer};
 use squeal_hooks::{Answer, Generation, PiRegistration, ReportId, header};

@@ -230,8 +230,10 @@ impl Bed {
         };
         let presence = self.presence();
         let asked = request.quiet(&self.r.scratch, &self.r.env, presence, (edited, busy), None);
-        // The service would take a refusal as a doubt. None of these is one.
-        asked.unwrap()
+        // The service would take a refusal as a doubt. None of these is one. It
+        // asks an engine that answers for the report of a commit (032-690).
+        let quiet = asked.unwrap().ok();
+        quiet.filter(|q| !(q.commit && self.answers))
     }
 
     fn settle(&mut self, i: usize, bundle: crate::settlement::Bundle) {

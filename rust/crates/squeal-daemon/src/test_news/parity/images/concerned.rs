@@ -257,7 +257,7 @@ impl Bed {
         let mut full = news::plan(&snapshot, None);
         full.patch = by_the_mark(full.patch, &snapshot);
         let silent = full.entries.is_empty() && full.patch == news::Patch::default();
-        let silence = concerned::silence(tx, pin, at, &roots)?;
+        let silence = concerned::silence(tx, pin, at, &roots)?.ok();
         let nothing = matches!(silence, Some(concerned::Silence::Nothing));
         assert!(!nothing || silent, "{:?}", full.patch);
         // Passes alone, which the mark tells.

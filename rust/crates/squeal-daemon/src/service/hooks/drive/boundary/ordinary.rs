@@ -169,22 +169,31 @@ fn tell(
     edited: bool,
     path: &mut trace::Path,
 ) -> Result<Reply> {
-    let mut lease = reserve(ctx)?;
-    let mut edited = edited;
+    let lease = reserve(ctx)?;
+    let (mut edited, mut short) = (edited, None);
     if event == context::Event::Tool && ctx.history.is_none() {
-        lease = match quiet(ctx, &step, &mut edited, lease)? {
-            Asked::Nothing(reply) => return Ok(reply),
-            Asked::Doubt(lease) => lease,
-        };
+        match short::ask(ctx, &step, &mut edited)? {
+            Ok(quiet) if !quiet.commit() => return quiet.settle(ctx, &step, lease),
+            Ok(quiet) => {
+                path.doubt = Some("the report of a commit");
+                short = Some(quiet);
+            }
+            Err(doubt) => path.doubt = Some(doubt),
+        }
     }
     // An engine publishes also while its runs are open (032-551).
     let (delta, mut guard) = loop {
         path.reads += 1;
         let began = Instant::now();
-        let mut miss = match read(ctx, &step, (event, edited), path) {
+        let mut miss = match read(ctx, &step, (event, edited), short.is_some(), path) {
             Ok(news) => break news,
             Err(miss) => miss,
         };
+        // Without an answer there was only a commit, which waits (032-690).
+        if let Some(quiet) = short.take() {
+            path.doubt = path.doubt.filter(|_| path.engine.is_some_and(|e| e.1));
+            return quiet.settle(ctx, &step, lease);
+        }
         miss.moved &= ctx.history.is_none();
         reread::again(ctx, miss, path.reads, began)?;
     };
@@ -197,6 +206,7 @@ fn tell(
     let answer = step.answer(prepared.text, wait);
     let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
     let generation = c.generation().clone();
+    path.told = prepared.vote;
     if prepared.vote {
         time_to_vote(ctx, &mut prepared.bundle)?;
         lease.offer(ctx, prepared.bundle, |report| {
@@ -231,84 +241,13 @@ fn tell(
     }
 }
 
-enum Asked<'a> {
-    Nothing(Reply),
-    Doubt(Lease<'a>),
-}
-
-/// Ends the hook when the store has nothing to tell it (032-577). Any doubt or
-/// failure leaves it to the ordinary read, which then speaks for an earlier
-/// edit of this consumer as well.
-fn quiet<'a>(
-    ctx: &mut Live<'a>,
-    step: &Step<'_>,
-    edited: &mut bool,
-    lease: Lease<'a>,
-) -> Result<Asked<'a>> {
-    let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
-    let c = c.clone();
-    let engine = ctx.engine()?;
-    let id = c.key().identity();
-    let consumer = format!("{}\n{}", id.session_id, id.agent_id);
-    let before = engine.edit(&consumer);
-    let now_edited = std::mem::replace(edited, *edited || before.is_some());
-    let busy = engine.last().is_ok_and(|o| o.running || o.pending);
-    let p = step.prepare();
-    let request = hook_read::Request {
-        pin: &c,
-        turn: 0,
-        harness: step.entry().harness,
-        process: p.process.as_ref(),
-        command: &p.command,
-        endpoint: true,
-        at: now()?,
-        end: ctx.deadline,
-    };
-    let handed = step.entry().handed.then_some(c.generation());
-    let asked = ctx.presence().ok().and_then(|presence| {
-        let asked = request.quiet(ctx.scratch, ctx.env, presence, (*edited, busy), handed);
-        asked.ok().flatten()
-    });
-    let Some(quiet) = asked else {
-        return Ok(Asked::Doubt(lease));
-    };
-    #[cfg(test)]
-    if let Some(run) = hook_read::AFTER_QUIET.take() {
-        run();
-    }
-    let wait = step
-        .needs_policy()
-        .then(|| wait_ms(quiet.external.policy()))
-        .transpose()?;
-    if *edited {
-        let before = before.filter(|_| !now_edited).unwrap_or(quiet.revision);
-        let open = quiet.unlisted || quiet.revision <= before;
-        engine.set_edit(consumer, open.then_some(before));
-    }
-    let answer = step.answer(None, wait);
-    let reply = || response(c.generation().clone(), None, answer.clone(), quiet.pi);
-    let current = c.clone();
-    let check = move |tx: &rusqlite::Transaction<'_>| current.current(tx);
-    let settled = if quiet.bundle.contact_alone() {
-        lease.leave(ctx, quiet.bundle, check, reply())
-    } else {
-        lease.ordinary().silent(ctx, quiet.bundle, check, reply())
-    };
-    if quiet.cold && !quiet.unlisted {
-        crate::test_news::cache::decode_beside(ctx.scratch, &c);
-    }
-    if matches!(settled, Err(Refusal::Conflict)) {
-        ctx.recheck()?;
-        return Ok(Asked::Nothing(reply()));
-    }
-    settled.map(Asked::Nothing)
-}
-
 /// One read of the news. It offers and marks nothing, so it can be made again.
+/// `commit`: without an answer of the engine there is nothing to read for.
 fn read(
     ctx: &Live<'_>,
     step: &Step<'_>,
     (event, edited): (context::Event, bool),
+    commit: bool,
     path: &mut trace::Path,
 ) -> std::result::Result<(delivery::Delta, hook_read::Guard), Miss> {
     let (c, _) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;
@@ -319,13 +258,16 @@ fn read(
     if ctx.history.is_none() {
         let mut live = ctx.bind_owner(unavailable)?;
         let began = Instant::now();
-        let answers = live
-            .answers(ctx.deadline, RECORDED, !edited)
-            .map_err(Miss::news)?;
+        let answers = if commit {
+            live.answers(began + short::soon(ctx)?, Duration::ZERO, false)
+        } else {
+            live.answers(ctx.deadline, RECORDED, !edited)
+        };
+        let answers = answers.map_err(Miss::news)?;
         path.engine = Some((began.elapsed(), answers));
         if answers {
             mode = hook_read::Mode::Fresh(owner.insert(live));
-        } else if path.reads > 1 {
+        } else if commit || path.reads > 1 {
             return Err(Refusal::Unavailable.into());
         } else {
             mode = hook_read::Mode::Unanswered(ctx.env);

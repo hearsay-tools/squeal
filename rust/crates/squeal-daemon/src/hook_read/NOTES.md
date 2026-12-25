@@ -283,6 +283,14 @@ It runs before the ordinary read, and any doubt or error goes on to that read.
 - *What stays a doubt.* Every entry of the plan (also a pass after a told failure
   and an UNKNOWN after a told pass) and every other silent mark: a first skip or
   UNKNOWN, a check that is gone.
+- *The report of a commit.* Only an engine that answers tells it, and nothing
+  else here needs one. While the engine lists or its thread was busy, each hook
+  waited, read everything, could not say it and marked nothing, and the next one
+  did the same: 12 hooks of 0.5 to 1.3 s in a row on a used store. So
+  `Quiet::commit` asks the engine first, no longer than its last comparisons
+  took twice (`boundary/short.rs`). Without an answer the hook ends as any other
+  quiet one, and the report stays owed. With one the ordinary read tells it, or
+  marks it where no message names commits (032-690).
 - *When it is stored.* A hook that has only its contact to store answers at once
   (032-624). An edit, or another process, holds the store's writer for up to
   some seconds, and each quiet hook waited for that. Three places read the time

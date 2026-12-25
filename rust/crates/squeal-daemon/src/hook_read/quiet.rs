@@ -3,7 +3,7 @@
 //! (032-577). It says so of what is recorded. An edit that the engine has not
 //! read yet, and a result that lands later, are news for the next hook.
 use super::*;
-use crate::{settlement::Bundle, surfaces};
+use crate::{context::Doubt, settlement::Bundle, surfaces};
 use squeal_hooks::PiRegistration;
 
 pub(crate) struct Quiet {
@@ -13,6 +13,8 @@ pub(crate) struct Quiet {
     pub external: External,
     pub pi: Option<PiRegistration>,
     pub revision: i64,
+    /// As `context::Quiet`. With it this is quiet only while no engine answers.
+    pub commit: bool,
     /// Whether an edit of before `revision` can still be one that no test reads.
     pub unlisted: bool,
     /// The next Stop would have to decode every result.
@@ -20,8 +22,8 @@ pub(crate) struct Quiet {
 }
 
 impl Request<'_> {
-    /// None on any doubt: then the ordinary read decides. `busy` is whether the
-    /// engine has work.
+    /// On any doubt the ordinary read decides. `busy` is whether the engine has
+    /// work.
     pub(crate) fn quiet(
         &self,
         scratch: &Scratch,
@@ -29,7 +31,7 @@ impl Request<'_> {
         presence: Presence,
         (edited, busy): (bool, bool),
         handed: Option<&Generation>,
-    ) -> io::Result<Option<Quiet>> {
+    ) -> io::Result<Result<Quiet, Doubt>> {
         self.check_time()?;
         let external = External::acquire(
             scratch,
@@ -46,13 +48,15 @@ impl Request<'_> {
         let pin = self.pin;
         let found = writer::snapshot(scratch, StoreKind::Main, |tx| {
             if delivery::debt(tx, pin, self.harness, handed)? != delivery::Debt::Clear {
-                return Ok(None);
+                return Ok(Err("a registration that is owed"));
             }
-            let Some(tests) = test_news::silence(tx, pin, self.at, &roots)? else {
-                return Ok(None);
+            let tests = match test_news::silence(tx, pin, self.at, &roots)? {
+                Ok(tests) => tests,
+                Err(doubt) => return Ok(Err(doubt)),
             };
-            let Some(quiet) = external.quiet(tx, pin, edited, busy)? else {
-                return Ok(None);
+            let quiet = match external.quiet(tx, pin, edited, busy)? {
+                Ok(quiet) => quiet,
+                Err(doubt) => return Ok(Err(doubt)),
             };
             let mut bundle = Bundle::new(pin);
             let owed = pin.read(tx, crate::consumers::Slot::RegistrationOwed)?;
@@ -62,13 +66,14 @@ impl Request<'_> {
             }
             let since = stop_facts::code_seen_up_to(tx, pin.key())?;
             let cold = test_news::cache::cold(tx, pin);
-            Ok(Some((quiet, bundle.heard(tx, false)?, since, cold)))
+            Ok(Ok((quiet, bundle.heard(tx, false)?, since, cold)))
         })?;
-        let Some((quiet, mut bundle, since, cold)) = found else {
-            return Ok(None);
+        let (quiet, mut bundle, since, cold) = match found {
+            Ok(found) => found,
+            Err(doubt) => return Ok(Err(doubt)),
         };
         if quiet.uncovered.iter().any(|p| env.root().join(p).exists()) {
-            return Ok(None);
+            return Ok(Err("a changed file that no test reads"));
         }
         let target = surfaces::Target {
             consumer: pin.key().identity().clone(),
@@ -84,17 +89,18 @@ impl Request<'_> {
         };
         let (code, lint, missing) = delivery::sides(scratch, read, &sides, false, None)?;
         if !code.lines.is_empty() || !lint.lines.is_empty() || !missing.is_empty() {
-            return Ok(None);
+            return Ok(Err("news of code or lint"));
         }
         for patch in [code.patch, lint.patch].into_iter().flatten() {
             bundle = bundle.side(patch).map_err(|_| io::ErrorKind::InvalidData)?;
         }
         self.check_time()?;
-        Ok(Some(Quiet {
+        Ok(Ok(Quiet {
             bundle,
             external,
             pi: (self.harness == Harness::Pi).then_some(PiRegistration::Cleared),
             revision: quiet.revision,
+            commit: quiet.commit,
             unlisted: quiet.refining,
             cold,
         }))
