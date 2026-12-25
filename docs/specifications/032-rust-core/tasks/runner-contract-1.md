@@ -24,7 +24,7 @@ Read first: [the design draft](../research/runner-contract.md), [the inventory](
 | 032-722 tests, routed hosts | slice | now | nothing |
 | 032-723 performance | slice | when `bench/runners/` is on main (@7127) | nothing |
 | 032-724 inventory, other crates | survey | now | nothing |
-| 032-725 fact tables (S1) | slice | after the freeze, 720 approved, 721 and 722 landed | the host files of 613, 621, 682 |
+| 032-725 fact tables (S1) | slice | after the beta with 602 and 734, 721 and 722 landed | the host files of 613, 621, 682 |
 
 ## 720. The contract
 
@@ -86,13 +86,14 @@ Use /worker. Claude Opus, medium. Shape: survey.
 
 ## 725. The fact tables
 
-Use /worker. Claude Opus, high. **Blocked** until all three hold: the checkpoint beta is published and its SHA is written here, the human approved 720, and 721 and 722 landed.
+Use /worker. Claude Opus, high. **Blocked** until both hold: the published beta with rows 602 and 734 is out and its SHA is written here (@6524 names it; it comes after the hook checkpoint), and 721 and 722 landed. The human approved 720 on 2026-12-25.
 
 - **Outcome:** slice S1 of the design. Both tables and the conversion from the wire's runner exist, and nothing calls them yet.
 - **Owns:** new `rust/crates/squeal-engine/src/assembly/host/facts.rs` and its `mod` line in `host/mod.rs`.
-- **Before the first edit:** run `check.mjs` on the freeze SHA and classify what is new.
-- **Done when:** a test compares every fact with the branch it will replace, for every runner and place; a wrong cell makes it fail; no caller changes; and a paired `@quick` run on boat.dev, freeze SHA against candidate, shows no correctness failure.
-- **Freeze SHA:** not published yet. The first published beta that holds rows 634, 640, 625 and 669 part B. Not `c55d308df2`.
+- **Before the first edit:** run `check.mjs` on the base SHA and classify what is new.
+- **Done when:** a test compares every fact with the branch it will replace, for every runner and place; a wrong cell makes it fail; no caller changes; and a paired `@quick` run on boat.dev, base SHA against candidate, shows no correctness failure.
+- **Base SHA:** not published yet. The first published beta that holds rows 602 and 734. It also holds the hook checkpoint (634, 640, 625, 669 part B).
+- **Read before it:** "What @6524's repairs change in this plan" in the design. One fact is new since the approval: "its closure names its imports".
 
 ## After this wave
 

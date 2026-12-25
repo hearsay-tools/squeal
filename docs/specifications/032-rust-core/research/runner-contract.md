@@ -118,7 +118,24 @@ S6 goes alone because it can change hook time. `confirms_refresh` is "no" for an
 
 Protected until the hook checkpoint: `squeal-hooks`; the daemon's hook, readiness and delivery paths; `E/{confirm,standing,status,drive,rest,quiet}.rs`; `squeal-store`; `squeal-scheduler`; `squeal-wire`; Cargo profiles and dependencies; the existing benchmark cells.
 
-The checkpoint is **the first published beta that holds rows 634, 640, 625 and 669 part B**. It has no SHA yet (@6524, 2026-12-25), and @6524 sends it when it is published. `c55d308df2` is not it. Rows 613, 621 and 682 move the host files most, so the inventory is run again after them.
+The checkpoint is **the first published beta that holds rows 634, 640, 625 and 669 part B**. It has no SHA yet (@6524, 2026-12-25), and @6524 sends it when it is published. The slices wait longer: `E/` is taken until the beta with rows 602 and 734 (see the next section). `c55d308df2` is not it. Rows 613, 621 and 682 move the host files most, so the inventory is run again after them.
+
+## What @6524's repairs change in this plan
+
+Read on 2026-12-25 at `cez/60735288-runners-734` (`0acb934f96`, rows 602 and 734), `cez/60735288-checkpoint-735` (`7df5f4016c`) and `cez/60735288-625-on-690` (`771b5e3d74`). Not built or run here.
+
+- **The inventory still holds.** `check.mjs` finds all 366 classified lines on each of the three, none new and none gone. The six slices keep their shape.
+- **The base moves.** The repairs change `complete`, `drive`, `earlier`, `edit`, `groups`, `learn`, `plan`, `quiet`, `status`, `writer`, `run/poll`, `scan*` and `host/{attempt,graph,python,worker}`, and about 20 more rows wait behind them. S1 starts on the published beta that holds 602 and 734, not on the hook checkpoint, which comes before it (the human, 2026-12-25: prepare, change no code until then).
+- **What the slices take in:**
+
+| Repair | Where it sits | In the plan |
+| --- | --- | --- |
+| A clean run is saved without a new listing (602) | `learn.rs`, `walked`: only for a walk with `imports` | A runner fact, "its closure names its imports". Jest and pytest have none, so by reading the repair does not reach them. `check.mjs` cannot see it: the line asks the data, not the runner |
+| The place of an ended slot goes to the next file at once (602) | `quiet.rs`, `run/poll.rs`, the scheduler | Shared already, through `slot`. Nothing to do |
+| Ten or more changed sources are catch-up, not an edit (734) | `earlier.rs`, `edit.rs`, `plan.rs` | Shared already. Nothing to do |
+| A listing without a change is answered again without Python (734) | `host/python.rs`; the container, the process host and routed pytest pass no count | An operation of the host, S5: "list again, nothing changed". The container could use it too, unproven |
+
+- **One shared line leaves pytest out:** `complete.rs` 67 looks for results of other worktrees only for `Host::Js`. It may be the cause of row 032-736; `research/pytest-jest-causes.md` will say.
 
 ## Decisions of the human, 2026-12-25
 

@@ -338,6 +338,7 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 - 2026-12-25, the human (task `c15c0ec0`, decision 528): design "Approve", speed "Decide after measuring", coverage "Before stable, not now". [D17](spec.md#d17-runner-contract-and-declared-facts-2026-12-25) records it.
 - 2026-12-25, the human (`askSeq: 1088`), coordinator `c15c0ec0`: the speed limit of D17 is set. Before a stable Rust release every runner is as fast as the TypeScript stable, with 10% slack. Betas go on without a limit. Row 032-723 measured beta.99 against 0.1.812: node:test and pytest miss it for the first full pass, Jest, pytest and mixed for a branch switch. The first full pass of Vitest, Jest and mixed has no valid time yet: `run --all` ended without a verdict on beta (row 032-735; found by the review @3118.7).
 - 2026-12-25, the human in the session of coordinator `c15c0ec0`: pytest and Jest wait until @6524 has the core right, with Vitest and node:test, so that not too many things go on independently. Rows 032-726 to 728, 731, 732 and the pytest and Jest part of 734 start after that. Rows 602 and 735 go on.
+- 2026-12-25, the human (`askSeq: 1700`), coordinator `c15c0ec0`: until the beta with rows 602 and 734 is published, the runner work prepares and changes no code. It looks for the causes of 731, 732 and 736 and plans the slices around @6524's repairs. This replaces the line above: pytest and Jest may start after that beta, because the point was no double work in the shared part.
 
 ## Open questions
 
