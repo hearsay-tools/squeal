@@ -9,13 +9,37 @@ use std::collections::HashSet;
 /// Per worktree, the newest.
 const KEPT: usize = 256;
 
+fn rows(tx: &Transaction<'_>, name: &str) -> Result<Vec<Value>> {
+    Ok(match remote::read(tx, name)? {
+        Some(Value::Array(rows)) => rows,
+        _ => vec![],
+    })
+}
+
+fn drop_files(rows: &mut Vec<Value>, files: &HashSet<&TestFileRef>) {
+    rows.retain(|v| TestFileRef::from_json(&v["testFile"]).is_some_and(|f| !files.contains(&f)));
+}
+
+/// These files took over a result that was stored before (032-649).
+pub(super) fn answered(
+    tx: &Transaction<'_>,
+    wt: &str,
+    files: &HashSet<&TestFileRef>,
+) -> Result<()> {
+    let name = format!("unknown-files:{wt}");
+    let mut rows = rows(tx, &name)?;
+    let before = rows.len();
+    drop_files(&mut rows, files);
+    if rows.len() == before {
+        return Ok(());
+    }
+    remote::put(tx, &name, Value::Array(rows))
+}
+
 pub(super) fn record(tx: &Transaction<'_>, b: &Captured) -> Result<()> {
     let wt = &b.run.worktree;
     let name = format!("unknown-files:{wt}");
-    let mut rows = match remote::read(tx, &name)? {
-        Some(Value::Array(rows)) => rows,
-        _ => vec![],
-    };
+    let mut rows = rows(tx, &name)?;
     // Lost contact with a machine has a record of its own (`remote::record`).
     let marked: &[_] = if b.not_run.is_none() {
         &b.unresolved
@@ -25,7 +49,7 @@ pub(super) fn record(tx: &Transaction<'_>, b: &Captured) -> Result<()> {
     let changed = b.changes.iter().map(|c| &c.file);
     let replaced: HashSet<_> = changed.chain(marked.iter().map(|u| &u.file)).collect();
     let before = rows.len();
-    rows.retain(|v| TestFileRef::from_json(&v["testFile"]).is_some_and(|f| !replaced.contains(&f)));
+    drop_files(&mut rows, &replaced);
     if marked.is_empty() && rows.len() == before {
         return Ok(());
     }
