@@ -130,12 +130,17 @@ fn changed_key_runs_only_the_edited_file_before_and_after_join() {
         }
         settled(&sibling, 2);
         let selected: Vec<String> = repo.read(|tx| {
-            tx.prepare("SELECT test_files FROM runs WHERE worktree_id=?")?
-                .query_map([id(&peer)], |r| r.get(0))?
-                .collect()
+            tx.prepare(
+                "SELECT group_concat(value->>'path') FROM runs,json_each(test_files)
+                 WHERE worktree_id=? GROUP BY id",
+            )?
+            .query_map([id(&peer)], |r| r.get(0))?
+            .collect()
         });
-        let own = r#"[{"project":"app","path":"x.test.mjs"}]"#;
-        assert_eq!(selected, vec![own; if before_join { 1 } else { 2 }]);
+        assert_eq!(
+            selected,
+            vec!["x.test.mjs"; if before_join { 1 } else { 2 }]
+        );
         let files = sibling.refresh(true, end()).unwrap().detail.unwrap().files;
         assert_eq!(files.len(), 2);
         for f in files {

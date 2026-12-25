@@ -88,19 +88,6 @@ fn a_wait_after_an_undo_ends_with_the_own_earlier_result() {
     assert_eq!(runs(), ran);
     r.run(&["run", "--all", "--force", "--wait"], 0);
     assert_eq!(runs(), ran + 1);
-    // Its set replaced one at the same key, and is again one that shows by its
-    // order that it is whole: the clean-up takes the lowest rows of one time.
-    let odd: i64 = rusqlite::Connection::open(r.root.join(".git/squeal/store.sqlite"))
-        .unwrap()
-        .query_row(
-            "SELECT count(*) FROM (SELECT c.kind,min(r.rowid),
-             count(DISTINCT r.last_used_at) n FROM results r JOIN checks c ON c.id=r.check_id
-             GROUP BY r.key) WHERE kind<>'file' OR n<>1",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(odd, 0);
     // Also a failure that came back without a run.
     fs::write(&test, fail).unwrap();
     r.status(&["--wait", "20000", "x.test.mjs"], 1);

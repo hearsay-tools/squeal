@@ -39,14 +39,6 @@ const STATE: &str = "INSERT INTO known_states(worktree_id,check_id,outcome,valid
     location_path=excluded.location_path,location_line=excluded.location_line,
     location_column=excluded.location_column,summary=excluded.summary,fingerprint=excluded.fingerprint";
 
-/// The order in which a set gets its rows: `Stored` proves by it that none is
-/// missing (032-655).
-fn file_first(states: &[State]) -> impl Iterator<Item = &State> {
-    let of = |file| move |s: &&State| (s.check == Check::File) == file;
-    let tests = states.iter().filter(of(false));
-    states.iter().filter(of(true)).chain(tests)
-}
-
 // rusqlite's optional cache is disabled. Prepare once per tier instead of
 // compiling the upsert and its triggers for every test case.
 pub(super) struct Writer<'a> {
@@ -221,7 +213,7 @@ impl<'a> Writer<'a> {
         // known-state replacement or transition generation for the selection.
         if let Some((actual, states)) = &c.other {
             tx.execute("DELETE FROM results WHERE key=? AND check_id IN (SELECT id FROM checks WHERE project=? AND test_path=? AND kind IN ('test','file'))",params![actual,f.project,f.path])?;
-            for s in file_first(states) {
+            for s in states {
                 let id = self.ensure(f, &s.check, b.at)?;
                 self.result(b, c, id, actual, s)?;
             }
@@ -254,7 +246,7 @@ impl<'a> Writer<'a> {
             ])?;
         }
         if let Some(k) = &c.key {
-            for s in file_first(&c.states) {
+            for s in &c.states {
                 self.result(b, c, ids[&s.check], k, s)?;
             }
         }
