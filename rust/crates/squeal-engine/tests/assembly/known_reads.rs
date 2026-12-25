@@ -196,3 +196,185 @@ fn an_edit_during_two_runs_refuses_the_one_that_loaded_it() {
         w.e.shutdown().unwrap();
     }
 }
+
+/// What happens to the files while `a` runs, or after its process ended and
+/// before its result is saved. No new listing follows a clean run, so the look
+/// at its end has to find each of these by itself.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Meanwhile {
+    TestAdded,
+    TestRemoved,
+    TestRenamed,
+    CaseAdded,
+    MissingImportAdded,
+}
+use Meanwhile::*;
+
+/// `a` passes while no `later.mjs` is there.
+fn meanwhile(what: Meanwhile, ended: bool) {
+    let label = format!(
+        "{what:?} {}",
+        if ended { "after the end" } else { "during" }
+    );
+    let t = project(
+        &format!("known-{}", label.replace(' ', "-")),
+        |name| match (name, what) {
+            ("a", MissingImportAdded) => {
+                "if(await import('./later.mjs').catch(()=>null))throw Error('later');".into()
+            }
+            _ => String::new(),
+        },
+    );
+    FILES.iter().for_each(|name| hold(&t, name));
+    let mut w = Watched::new(WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap());
+    w.until("two run", |_| ran(&t).len() == 2);
+    // Whatever runs beside `a` ends last.
+    assert!(ran(&t).contains(&"a".to_string()), "{:?}", ran(&t));
+    let hosts = w.e.status().hosts;
+    let children = || -> usize {
+        let of = |h: &i64| fs::read_to_string(format!("/proc/{h}/task/{h}/children")).unwrap();
+        hosts.iter().map(|h| of(h).split_whitespace().count()).sum()
+    };
+    if ended {
+        release(&t, "a");
+        until(|| children() == 1);
+        hold(&t, "a");
+    }
+    let old = t.0.join("repo/a.test.mjs");
+    let text = fs::read_to_string(&old).unwrap();
+    match what {
+        TestAdded => t.write("z.test.mjs", &text),
+        TestRemoved => fs::remove_file(&old).unwrap(),
+        TestRenamed => fs::rename(&old, t.0.join("repo/z.test.mjs")).unwrap(),
+        CaseAdded => t.write("a.test.mjs", &format!("{text}\ntest('more',()=>{{}});")),
+        MissingImportAdded => t.write("later.mjs", "export default 1;"),
+    }
+    FILES.iter().for_each(|name| {
+        let _ = fs::remove_file(t.0.join(format!("hold-{name}")));
+    });
+    let after = match what {
+        TestAdded | TestRenamed => "z.test.mjs",
+        TestRemoved => "e.test.mjs",
+        _ => "a.test.mjs",
+    };
+    let accepted = |w: &Watched, path: &str| {
+        let said = w.said(path);
+        (said.into_iter())
+            .filter(|s| s.0 == Decision::Accepted)
+            .collect::<Vec<_>>()
+    };
+    w.until(&label, |w| !accepted(w, after).is_empty());
+    w.settled();
+    let fresh = match what {
+        TestAdded | CaseAdded => vec![PASS],
+        TestRemoved | TestRenamed => vec![],
+        MissingImportAdded => vec![FAIL],
+    };
+    assert_eq!(accepted(&w, "a.test.mjs"), fresh, "{label}");
+    for name in &FILES[1..] {
+        assert_eq!(accepted(&w, &format!("{name}.test.mjs")), [PASS], "{label}");
+    }
+    let new = matches!(what, TestAdded | TestRenamed);
+    assert_eq!(
+        accepted(&w, "z.test.mjs"),
+        vec![PASS; new.into()],
+        "{label}"
+    );
+    let listed = w.e.status().files;
+    let has = |path: &str| listed.iter().any(|f| f.file.path == path);
+    assert_eq!(
+        has("a.test.mjs"),
+        !matches!(what, TestRemoved | TestRenamed)
+    );
+    assert_eq!(has("z.test.mjs"), new);
+    if what == CaseAdded {
+        let cases = |path: &str| {
+            let files = w.batches.iter().flat_map(|b| &b.files);
+            let of = files.filter(|f| f.file.path == path && f.decision == Decision::Accepted);
+            of.map(|f| f.states.len()).collect::<Vec<_>>()
+        };
+        assert_eq!(cases("a.test.mjs"), [cases("b.test.mjs")[0] + 1]);
+    }
+    w.e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn what_moved_during_a_run_is_found_at_its_end() {
+    for what in [
+        TestAdded,
+        TestRemoved,
+        TestRenamed,
+        CaseAdded,
+        MissingImportAdded,
+    ] {
+        meanwhile(what, false);
+        meanwhile(what, true);
+    }
+}
+
+/// A folder and a file that only the run reads, so no walk names them. Vitest
+/// reports such reads; node:test reports the modules that it loaded, as in the
+/// stable, and a test that reads more names it in `inputs`.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn what_only_the_run_read_is_no_known_read() {
+    for (name, read, path) in [
+        (
+            "folder",
+            "fs.readdirSync('./folder').length",
+            "folder/two.txt",
+        ),
+        (
+            "file",
+            "fs.readFileSync('./folder/one.txt','utf8').length",
+            "folder/one.txt",
+        ),
+    ] {
+        for during in [true, false] {
+            let t = super::lanes::both(&format!("known-only-{name}-{during}"), "");
+            fs::create_dir(t.0.join("repo/folder")).unwrap();
+            t.write("folder/one.txt", "1");
+            let at = |f: &str| squeal_json::Value::from(t.0.join(f).to_str().unwrap()).to_string();
+            t.write(
+                "v.spec.mjs",
+                &format!(
+                    "import {{it}} from 'vitest';import fs from 'node:fs';
+it('works',{{timeout:60000}},async()=>{{const n={read};fs.appendFileSync({},'v\\n');
+while(fs.existsSync({}))await new Promise(r=>setTimeout(r,5));if(n!==1)throw Error('wrong');}});",
+                    at("ran"),
+                    at("hold-v")
+                ),
+            );
+            if during {
+                hold(&t, "v");
+            }
+            let mut w = Watched::new(WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap());
+            w.until("it runs", |_| ran(&t).len() == 1);
+            if !during {
+                w.until("its result", |w| !w.said("v.spec.mjs").is_empty());
+                w.settled();
+            }
+            let before = w.said("v.spec.mjs").len();
+            t.write(path, "22");
+            if during {
+                release(&t, "v");
+            }
+            // The old result counts for nothing. When the file runs again is the
+            // scheduler's matter: as catch-up it waits for a quiet worktree.
+            let withdrawn = |w: &Watched| {
+                let files = w.e.status().files;
+                files
+                    .iter()
+                    .any(|f| f.file.path == "v.spec.mjs" && !f.current)
+            };
+            w.until("the refusal", |w| {
+                w.said("v.spec.mjs").len() > before || (!during && withdrawn(w))
+            });
+            let said = w.said("v.spec.mjs");
+            assert_eq!(said.contains(&PASS), !during, "{name}: {said:?}");
+            assert!(withdrawn(&w) || said.contains(&FAIL), "{name}: {said:?}");
+            w.e.shutdown().unwrap();
+        }
+    }
+}
