@@ -18,8 +18,9 @@ impl Repo {
     /// What a session start with this source tells the agent.
     fn session(&self, source: &str) -> Option<String> {
         let input = squeal_json::to_string(&squeal_json::object! {
-            "cwd" => ".", "session_id" => "s", "hook_event_name" => "SessionStart",
-            "source" => source,
+            "cwd" => ".",
+            "session_id" => "s",
+            "hook_event_name" => "SessionStart", "source" => source,
         });
         let mut hook = self
             .cli()
