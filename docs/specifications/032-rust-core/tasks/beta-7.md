@@ -6154,6 +6154,10 @@ Found by @6524.37 in row 608 (2026-12-25). When the store or the engine refuses 
 
 Done when: the fast Stop asks again inside its own time while its turn is the same, and never after a lost answer; the end of the turn takes no longer than its limit today; 40 pairs of release packages lose nothing, beside beta.56 and the stable; the silent case with a daemon that just starts has a named cause. Goes out together with row 608.
 
+Built (@6524.37, 2026-12-25, `daf00451f8..07bf103ab7`, about 230 product lines with comments, on 608's second attempt). Three causes of a silent fast Stop, each with a red test: it met the slow Stop's write and was refused as busy; beside a daemon that has just started it counted the wait for the engine as reading time and saw no room for a second look; its first answer named no engine, and every later question without one was refused after the project was registered. Release packages, four at once, without a waiter, rounds that told the failure: live daemon 20 of 20 (608 19, stable 20); a daemon just starting 35 of 40 (608 12, stable 30, beta.56 0). With a waiter every version told every round. Fast Stop, middle: 0.44 s live, 1.34 s just starting (stable 0.11, 0.61), longest 1.81 s.
+
+The two findings of the 608 review: (1) a slow Stop alone beside a dead daemon is silent with and without a held store, in beta.56 too; the next prompt tells the failure in 10 of 10. In Claude Code all three hooks start together. (2) No message came twice in 1,000 rounds. A failure told after its fix was on disk: 7 of 150 with 608, 3 of 150 with beta.56, 52 of 150 with the stable in one loop; 1 of 200, 1 of 200 and 18 of 200 in another. The Rust text says "stale" and "workspace not verified" there. Decided (@6524): kept, since the message says what it does not know and the stable does it more often.
+
 ## 628. After a rest, a Node from a shim costs every key
 
 Found in row 618 (@6524.27, 2026-12-25). Squeal takes the first `node` on the PATH of whoever starts it, or the real binary when the repository pins one exact version in `.node-version` or `.nvmrc`. nvm, fnm and mise in an activated shell give the real binary. mise's shims, Volta and asdf give a script or a link to their own program, which may pick another Node, so the first edit after two quiet minutes withdraws every key there, as before row 618.
@@ -6265,3 +6269,9 @@ Decided (@6524): do it as the stable does; the message carries the revision the 
 ## Benchmark of the code of beta.77, 2026-12-25
 
 `19528162af` beside the stable of the same commit (@6524.34, scorecards in commit `e36ebac080` on `cez/60735288-bench77`, to be landed with the code): complete pairs ref 3, load-50 3, size-l 2, wt-3 2, stress one leg a side. No wrong result and no missed message. Quicker than the stable or level in ref, size-l and wt-3, with about half the memory. Behind in the hook before an edit (row 634) and in the stress project (rows 638, 639). In the stress project neither side finishes the edit that reaches every test in 300 s. The third size-l pair failed three times: once for Rust (row 635), once for each side because the broad edit passed 300 s on machines where other tenants took 13 and 23% of the processor.
+
+## 641. Two waiter tests now and then find no notice
+
+`waiter::contender_cannot_follow_a_prompt` and `waiter::expired_stop_leaves_no_waiter` fail in 3 to 10 of 40 runs, with 608 and with 627 alike (@6524.37, 2026-12-25). In a trace the test pauses the waiter right after its admission, and the waiter then never looks at the moved turn. It is not known whether only the test pauses too early or whether the hook has a gap there.
+
+Done when: that is known; a gap is repaired with a forced test, a test that pauses too early waits for the right moment.
