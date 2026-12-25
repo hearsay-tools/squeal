@@ -5416,6 +5416,8 @@ The used-store check does not compare like with like here (2026-12-25): the beta
 
 Both are limits of the check, and the check is changed (`d000d04054` on `cez/60735288-check-76`): it waits up to 120 s for the list, and up to 600 s for the files selected when it begins to look. That the file gets its saved result is likely, not proven, so this part of the check runs once more on the same commit, and beta.76 is not published before. This is a changed measurement and not a repeat until it passes: if the file has no result after 600 s, it counts as a fault of the beta.
 
+**Beta.76, fresh clone (2026-12-25).** First failure 115 s after the edit (stable 108), 22 s in the second worktree (stable 72; beta.75: 71), 18 s after the second switch (beta.75: 76); fixes 12.6, 11.8 and 3.8 s (stable 10.3 and 14.9); told after 1 to 2 s; hooks 0.03 s (0.09), none of 56 cut. One line failed: `pid-file.testkit.test.ts` in the second worktree had no saved result. Its first run began 0.7 s before the fix edit and was rightly refused, and the status said unknown. Stable starts this file two quiet minutes after the edit; the check looked 37 s after it and did not wait, because the file has no older result that could be shown as stale. The corrected check makes this race each time, as it sends the fix when the list is there. That a test which a second edit overtakes waits two quiet minutes is row 631's gap, older than this beta. In a small project both beta.75 and beta.76 ran such a test again at once, within 0.4 s, when it could be interrupted. The check now also waits for such files, at most 300 s (`88afb8e8d3` on `cez/60735288-check-76b`), and runs once more on the same commit after the used store.
+
 ## 561. The first ignored file in a folder no listing names
 
 A test lists `src/parts/**/*.mjs`. The git-ignored folder `src/parts/out/in/` has no matching file. When the first one appears there, no listing that Squeal watches changes, and the old pass stays current. A test that uses only the names (`Object.keys(import.meta.glob(...))`) is missed also when the folder had a match. If the test itself is edited next, the live Vitest host still has the old list and the wrong pass is saved again. An edit of the module with the glob, or a restart, repairs it; in the stable a restart does not. The stable and all betas have it; found in the [review of row 559](../reviews/row-559.md) (N1).
@@ -6137,11 +6139,15 @@ Loop A of row 617. If the hook has no line to tell and its only marks are record
 
 Done when: with a comparison slowed by 0.5 s a hook with nothing to tell takes less than 0.15 s at the median (0.86 to 0.9 before); a failure between the read and the mark is told once; every kind of news is still told exactly once.
 
+**Handed over (@6524.25, 2026-12-25), `23d11628d4` on beta.68, branch `cez/60735288-used-store-hook`.** A tool hook that finds only new passes marks them itself, without the engine or the disk; the writer reads the same rows again unless nothing was committed since, and leaves the mark out if they differ. Hooks over 250 ms while passes keep arriving, +500 ms: 12 of 12 before (median 863 ms), 1 of 12 now (158 ms), 0 of 12 with row 624 (63 ms); on a used store 12 of 12 (976 ms) and 0 of 12 (78 ms) with both. A pass that becomes unknown and passes again still needs the full read, and so do a new skipped check and a told check that is gone: row 625. Daemon library 772 of 772. The CLI's `update::` tests did not really run on the sandbox; CI has to show them.
+
 ## 624. A hook with nothing to tell waits for the store's writer
 
 Part B of row 617. The hook hands in its contact and its marks and answers at once. If they are lost, the next hook writes them again.
 
 Done when: beside a rewrite of all keys no quiet hook waits for the writer; the next hook, a Stop, a second session and the end of the daemon in the meantime lose no message, tell none twice and start no idle waiter for a session that works.
+
+**Handed over (@6524.25, 2026-12-25), `ae1eaf3a56` on row 623.** A hook that has only its time of contact to store answers at once, and the store takes it when it is free; at most one such write waits per session. A hook that begins a turn, a child that was leaving and every mark still wait. While another process holds the store for 4 s hooks answer in 0.04 to 0.2 s. After `kill -9` or a stop in that time the session is kept and the next failure is told once; the waiting contact is lost, and the time of the hook before it stands. Daemon library 778 of 778. Two hooks beside a busy writer still took 414 and 838 ms while it was not writing; the cause is not known.
 
 ## 625. News beside a slow comparison costs half a second
 
@@ -6302,6 +6308,8 @@ Changed (@6524, 2026-12-25, on @6524.34's finding): not as the stable in every c
 `waiter::contender_cannot_follow_a_prompt` and `waiter::expired_stop_leaves_no_waiter` fail in 3 to 10 of 40 runs, with 608 and with 627 alike (@6524.37, 2026-12-25). In a trace the test pauses the waiter right after its admission, and the waiter then never looks at the moved turn. It is not known whether only the test pauses too early or whether the hook has a gap there.
 
 Done when: that is known; a gap is repaired with a forced test, a test that pauses too early waits for the right moment.
+
+**Cause (@6524.37, 2026-12-25).** Neither the waiter nor the tests: a tool hook before it has nothing to tell, the engine publishes, the hook's write is refused and the start of the turn is lost with it. That is row 599, repaired in `11aa2d5f02` and shipped since beta.67; rows 608 and 627 are built on beta.56 and lack it. Beta.77's code: 0 failures in the first 26 runs; 80 runs of the branch with and without that commit are under way.
 
 ## 642. `squeal status --wait` uses four times the stable's processor time
 
