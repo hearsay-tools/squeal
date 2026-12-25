@@ -7033,3 +7033,9 @@ engine has published the new HEAD, so that a commit's report comes with the same
 stable lists later. Sandbox, 100 files, 30 changed: pytest 442 to 480 ms, of which the listing 273; the same switch with a reading tool 14 and
 140 ms; 200 files 516 to 629. The daemon's log line starts after this wait and does not show it; 715 adds it. Later: (a) wait only for the
 commit's report; (b) pytest: keep the environment that was read while its files are the same.
+
+### 717 A declared input that Git ignores does not reach node:test
+
+2026-12-25 (@6524.43, beside the review of the take-over chain; the same in the build before it and in the stable's code). `"inputs"` names
+`local/**`, Git ignores `local/`, a node:test file reads `local/x.txt` through a child process. A change of that file runs a Vitest test
+again; the node:test file keeps its key and still shows "pass". A declared input that Git does not ignore is right.
