@@ -6,6 +6,8 @@ use super::*;
 use crate::{hook_read::BEFORE_FRESH, registration::BEFORE_CONFIRM};
 use std::{os::unix::fs::PermissionsExt, path::PathBuf, sync::mpsc};
 
+#[path = "reread/before.rs"]
+mod before;
 #[path = "reread/lost.rs"]
 mod lost;
 #[path = "reread/quiet.rs"]
