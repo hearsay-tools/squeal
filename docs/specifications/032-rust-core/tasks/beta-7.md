@@ -6707,9 +6707,9 @@ Decided: a worktree with a registered session counts as used. Sessions leave by 
 | Memory right after the start (PSS) | 3,708 MiB | 1,269 MiB |
 | after 150 s of idleness | 1,314 MiB | 1,595 MiB (the test runners close after 120 s of quiet, a little later here) |
 | after 450 s | 1,302 MiB | 364 MiB |
-| Processor time in one idle minute | 0.56 s | 0.98 s |
+| Processor time in one idle minute, three readings | 0.56, 1.50, 0.81 s | 0.98, 0.87, 1.14 s |
 
-Decided: it goes out like this; the processor time is row 686.
+After 13 minutes all ten worktrees of both still have a living daemon. Decided: it goes out like this.
 
 ## 681. A busy daemon makes a command say there is none
 
@@ -6719,7 +6719,11 @@ Decided: ask again after "busy" until the command's own limit, with the retry th
 
 ## 682. Six daemons on one remote machine leave a test without a result
 
-Found by @6524.35 with row 674, 2026-12-25. Six daemons share one remote machine, a 20 s test is edited every 5 s for two minutes, and three other tests are edited once. Sometimes those three get no result from a run of about 30 s, are not queued again and wait until the edits stop, about 110 s more: 8 of 10 rounds with row 674, 2 of 10 without. In the three rounds that were logged, row 674's lines had no effect. The cause is not known, so row 674 waits for it.
+Found by @6524.35 with row 674, 2026-12-25. Six daemons share one remote machine, a 20 s test is edited every 5 s for two minutes, and three other tests are edited once. Sometimes those three get no result from a run of about 30 s, are not queued again and wait until the edits stop, about 110 s more: 8 of 10 rounds with row 674, 2 of 10 without. In the three rounds that were logged, row 674's lines had no effect.
+
+**Cause, and not row 674 (@6524.35, 2026-12-25).** The remote machine has room for about three of the six daemons. The others wait there, and the daemon counts that wait as running time, so a run was cut for a newer edit after 8 to 16 s of real work, and its short tests queued behind the 20 s test. Rounds with a cut run, builds in turns: base 12 of 24, row 674 9 of 18, stable 3 of 6; the short results came after 76.1, 75.7 and 75.3 s at worst. Always three of six daemons, so the earlier 8 against 2 rounds were not independent. In 2 of 24 rounds of the base a second cause showed: the long test is sent again inside the same run and the finished short results wait for it (54 to 56 s).
+
+**Built, held (`ca4c0fd416` on 674):** the wait for the machine does not count. 0 of 12 rounds cut, short results after 45.7 s at worst, but the long test's own result after the last edit comes after 47.7 s (base 44.0, row 674 33.4, stable 35.1).
 
 ## 683. A test that builds a file it imports runs without end
 
@@ -6739,7 +6743,7 @@ Decided: one query says that all births since the mark are plain passes, the mar
 
 ## 686. Ten idle worktrees use more processor time than the stable
 
-Measured by @6524.34 with row 680, 2026-12-25: 0.98 s of processor time in one minute, the stable 0.56. Two causes, from one trace: each engine looks for the folder `test/__snapshots__` once for each test file, 6,000 opens of the same missing folder in one burst; and the daemon's own loop resolves the whole path of every worktree again on each round, 3,520 `readlink` calls in 12 s. Before row 680 nobody saw this, because an idle worktree was let go after ten minutes.
+Measured by @6524.34 with row 680, 2026-12-25: 0.98 s of processor time in one minute, the stable 0.56; later readings (0.87 and 1.14 against 1.50 and 0.81) do not show that the beta needs more, so ten minutes of each are read next. Two wasteful looks were found in one trace: each engine looks for the folder `test/__snapshots__` once for each test file, 6,000 opens of the same missing folder in one burst; and every 3 s the look at the sessions proves the layout of the clone again, twice for each worktree, 3,520 `readlink` calls in 12 s. Built: a listing opens a missing folder once (50 missing snapshots: 51 and 100 opens before, 2 and 2 after), and one look proves the clone once (8 proofs before, 2 after); a clone that was moved or replaced by a link is still refused. Before row 680 nobody saw this, because an idle worktree was let go after ten minutes.
 
 ## 687. A rollback can fail once on a process that is just ending
 
