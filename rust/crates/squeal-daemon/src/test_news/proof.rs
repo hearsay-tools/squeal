@@ -1,6 +1,6 @@
 //! The shared results table can be overwritten by a peer. Verify local runs
 //! through the result writer's witness, not a row with a similar timestamp.
-use super::{Budget, Collected, attribution, budget::CHECKS, identity};
+use super::{Budget, Collected, asks::Asks, attribution, budget::CHECKS, identity};
 use crate::registration::evidence::{self, Evidence};
 use rusqlite::{Error, Result, Transaction};
 use squeal_engine::outcomes::{Check, Known, Outcome};
@@ -77,6 +77,7 @@ pub(super) fn verify(
     } else {
         inventory(tx, wt, b)?
     };
+    let mut asks = Asks::new(tx);
     for (i, s) in read.states.iter_mut().enumerate() {
         let (project, path, check) = match &s.check {
             CheckId::Test {
@@ -105,7 +106,8 @@ pub(super) fn verify(
             && let Some(key) = &k.key
         {
             let id = read.ids[&identity(&s.check)].id;
-            s.evidence.frame = attribution::witnessed_frame(tx, id, &name, &check, key, &k.run, b)?;
+            s.evidence.frame =
+                attribution::witnessed_frame(&mut asks, id, &name, &check, key, &k.run, b)?;
         }
         f.states.insert(check, i);
         if f.pending {
@@ -348,9 +350,10 @@ pub(super) fn digest(
             visit(&file, k.as_ref())
         })?;
     }
+    let mut asks = Asks::new(tx);
     for (failed, key, run) in frames {
         for s in failed {
-            attribution::frame(tx, s.id, &s.check, &key, Some(&run), &mut b)?;
+            attribution::frame(&mut asks, s.id, &s.check, &key, Some(&run), &mut b)?;
         }
     }
     b.charge(copies)?;

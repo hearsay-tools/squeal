@@ -1,5 +1,5 @@
 use super::records::{self, Record};
-use super::{Budget, Collected, RecordedClass, budget::CHECKS, evidence, identity};
+use super::{Budget, Collected, RecordedClass, asks::Asks, budget::CHECKS, evidence, identity};
 use crate::consumers::{Pin, View};
 use rusqlite::{Error, Result, Row, Transaction, params};
 use squeal_hooks::news::{
@@ -88,13 +88,13 @@ pub(super) fn outcome(s: &str) -> Result<Outcome> {
 /// Oldest first. Only what is newer than `told`, the time this consumer was
 /// told of the check. Read from the newest: a check can have 1,000 old steps.
 fn history(
-    tx: &Transaction<'_>,
+    asks: &mut Asks<'_>,
     wt: &str,
     id: i64,
     told: Option<i64>,
     b: &mut Budget,
 ) -> Result<Vec<History>> {
-    let mut q = tx.prepare(
+    let q = asks.ask(
         "SELECT kind,from_outcome,to_outcome,to_fingerprint,at FROM transitions
         WHERE worktree_id=? AND check_id=? ORDER BY id DESC",
     )?;
@@ -202,6 +202,7 @@ pub(super) fn collect<'r>(
         Target::Guard(..) => None,
     };
     let context = evidence::Context::load(tx, pin, output, b, records.is_some())?;
+    let mut asks = Asks::new(tx);
     let mut count = 0;
     let mut visit = |record: &Record, kept: Option<&'r Record>, b: &mut Budget| -> Result<()> {
         let id = record.id;
@@ -259,14 +260,14 @@ pub(super) fn collect<'r>(
         let history = if failed {
             let told =
                 (prior.told(id)).filter(|e| e.outcome != squeal_engine::outcomes::Outcome::Unknown);
-            history(tx, w, id, told.map(|e| e.told_at), b)?
+            history(&mut asks, w, id, told.map(|e| e.told_at), b)?
         } else {
             vec![]
         };
         let pending = fact.pending;
         match &mut target {
             Target::Guard(_, checks) => {
-                context.fill(tx, record, fact, failed, None, b)?;
+                context.fill(&mut asks, record, fact, failed, None, b)?;
                 let seen = kept.and_then(|r| r.state.as_ref()).map_or_else(
                     || Cow::Owned(fact.seen.clone()),
                     |fact| Cow::Borrowed(&fact.seen),
@@ -293,7 +294,7 @@ pub(super) fn collect<'r>(
                     baseline: None,
                     evidence: Default::default(),
                 };
-                context.fill(tx, record, fact, failed, Some(&mut state), b)?;
+                context.fill(&mut asks, record, fact, failed, Some(&mut state), b)?;
                 read.states.push(state);
             }
         }
