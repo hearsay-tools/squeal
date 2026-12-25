@@ -54,7 +54,7 @@ impl Idle {
         assert!(alive(&mut self.waiter), "left before the result");
         assert_eq!(self.lock(), State::Held);
         self.gate = None;
-        woke(finish(&mut self.waiter));
+        woke(self.woken());
         assert_eq!(self.lock(), State::Free);
         self.told_no_more();
     }

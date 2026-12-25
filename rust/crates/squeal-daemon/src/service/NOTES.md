@@ -126,7 +126,9 @@ printf 'PATH=%s:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0' "${N%/*}" |
   `runner.hostIdleMinutes` overrides the default (including `--quiet-ms`);
   null uses it and zero disables this timer. Engine idle due can still
   quiet hosts earlier. No-op watch scans do not restart the host timer.
-  Normal retirement after 600 s unused **and** settled quiet. Targeted calls,
+  Normal retirement after 600 s unused **and** settled quiet. A settled root with a
+  registered session counts as used (032-680), so it goes 600 s after its last
+  session left by the rules of `hooks/expiry.rs`. Targeted calls,
   changes in revision/events/notification count and active flights renew use.
   A periodic no-op write defers expiry without renewing. No expiry while
   running, executing or pending. A stalled start or unsettled owner with no
@@ -159,12 +161,17 @@ printf 'PATH=%s:/usr/bin:/bin\0GIT_NO_REPLACE_OBJECTS=1\0' "${N%/*}" |
   retirement retains the handle until `Ok(Exit)`. An unproven fence stops
   the clone, retaining the quarantined owner through writer close. Never
   force unlock, delete its temp on timeout or start a second pool.
-* Startup under the guard cleans at most 32 abandoned `registration-<32 hex>`
-  entries in the canonical 0700 `owners-<clone>` sibling of the socket, only
-  before creating the pool. 68 validates each and descends without following
-  links (8192 entries, depth 16 each). Never put fixtures or unrelated files
-  there. Cleanup does not prove child death. Wrong-mode sockets, including
-  death between bind and chmod, unknown entries or unsafe paths fail closed.
+* Startup under the guard clears the abandoned `registration-<32 hex>` folders
+  in the 0700 `owners-<clone>` sibling of the socket, only before creating the
+  pool. 68 opens each without following links and descends the same way (8192
+  entries, depth 16 each; 32 times 8192 entries in one start). A runner that
+  outlived its daemon can still write there and makes the folders again with
+  the mode of its umask (032-711). So a folder of our own user is cleared
+  whatever its mode is, and whatever cannot be cleared stays for the next start
+  with one line in the daemon log. It never ends a start. `owners-<clone>`
+  itself is made private again when only its mode is wrong. As a link, or of
+  another user, it fails closed. Cleanup does not prove child death. Wrong-mode
+  sockets, including death between bind and chmod, or unsafe paths fail closed.
   Re-open after transient errors. If persistent, inspect the orphan and
   discard the disposable fixture, never repair it on open. No D15 exception
   or change to the D14 patch limitation.

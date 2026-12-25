@@ -351,6 +351,31 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   `Control.settling` says that a run has ended and waits for its proof or its
   write; `running && !executing` no longer does, since another may execute.
   A new growth of the inputs re-checks the ended ones only.
+  Several slots can end during one listing. An edit that the listing found
+  starts before their results are saved (`start_before_saving`, 032-602): it
+  needs no grant, and each save takes a disk pass and a write. The next waiting
+  files start before that too: the processes of an ended slot are gone, so its
+  place is free (`Scheduler::answered`, `Flight::left_place`, `charged_tiers`). At most `tier_size`
+  ended slots wait for their save; then the next file waits as well.
+  A clean run is proved without a new listing (`verify_tier`): what it read is
+  in the walk that its key was made of (`walked`), nothing was withdrawn since
+  it started (`stood`), and one full pass of the disk, after the environment
+  and executable probes, finds no edit. The epoch is no part of that: a pass
+  that found nothing moves it too, and then each listing asked for the next
+  one for every other open run (032-602).
+- **A refused plan** stands for 25 ms while the open runs are polled more
+  often. `kept_ask` tells the caller of such a step that the request holds,
+  so that the pool's answer finds it (032-602).
+- **A checkout or a pull is no edit** (`earlier::Moves`, 032-734; 011-22 in the
+  stable). One revision that changes ten or more paths of keys queues its files
+  as catch-up, so they use the background slots. A path that a smaller revision
+  changed after it is an edit again. Ten small edits do not add up to one.
+- **One import graph for pytest runs in a row** (`Request::Discover`, 032-734).
+  The worker answers a discovery from the graph it has while `withdrawals`
+  is the number that the graph was built at and its environment is current.
+  Every change that a look finds raises that number. An ignored Python file
+  that is new and would win an import is seen with the next change, as with
+  the walks of the JS runners.
 - **Listing beside a run.** A JS session answers planning calls while it runs
   tests, as the stable's gate does; only exclusive calls wait. A planning call
   then gets the longer `call_budget`. It waits when the session must be
@@ -384,7 +409,8 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
 - **Cancel, withdrawal, stop.** Each run has its own cancel and its own
   reason. `cancel()` cuts all of them. An edit cuts only the runs whose tier
   the planner supersedes.
-- **Capacity.** Every tier has its own charge from start to ack
+- **Capacity.** Every tier has its own charge from start to ack, a clean
+  backlog slot only to the end of its run
   (`squeal-scheduler/src/capacity/NOTES.md`). An edit tier is unleased.
 
 ## Scope and evidence

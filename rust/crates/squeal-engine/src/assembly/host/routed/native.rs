@@ -96,7 +96,7 @@ impl Native {
             .worker
             .lock()
             .unwrap()
-            .discover(self.timeout)
+            .discover(self.timeout, None)
             .map_err(|e| e.to_string())?;
         let d = Arc::new(
             call.rx

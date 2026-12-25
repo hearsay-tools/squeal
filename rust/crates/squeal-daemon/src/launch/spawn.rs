@@ -1,4 +1,5 @@
 use super::remaining;
+use crate::socket::OtherVersion;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io;
@@ -96,6 +97,50 @@ impl Launch {
     }
 }
 
+/// 032-711: the launched daemon ended before it served. It has no terminal, so
+/// its reason is what it wrote to the daemon log.
+#[derive(Debug)]
+pub(super) struct NotStarted {
+    status: ExitStatus,
+    why: Option<String>,
+}
+impl NotStarted {
+    fn why(&self) -> String {
+        self.why.clone().unwrap_or_else(|| self.status.to_string())
+    }
+}
+impl std::fmt::Display for NotStarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "daemon exited before ready: {}", self.status)?;
+        self.why.iter().try_for_each(|why| write!(f, ": {why}"))
+    }
+}
+impl std::error::Error for NotStarted {}
+
+/// Why a session that starts has no daemon (032-711), for its agent, which can
+/// only start it again. None: it is busy or slow, and may still come.
+pub fn told(e: &io::Error) -> Option<String> {
+    if let Some(other) = OtherVersion::of(e) {
+        return Some(other.to_string());
+    }
+    if matches!(
+        e.kind(),
+        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+    ) {
+        return None;
+    }
+    let ended = e.get_ref().and_then(|e| e.downcast_ref::<NotStarted>());
+    let mut why = ended.map_or_else(|| e.to_string(), NotStarted::why);
+    why = why.replace('\n', " ");
+    if let Some((end, _)) = why.char_indices().nth(200) {
+        why.truncate(end);
+        why.push('…');
+    }
+    Some(format!(
+        "its daemon could not start ({why}), so nothing runs your tests in the background; `squeal start` tries again and shows the error"
+    ))
+}
+
 pub(super) struct Started {
     pub mode: Mode,
     pub pid: Receiver<u32>,
@@ -103,11 +148,12 @@ pub(super) struct Started {
 }
 
 impl Started {
-    pub fn check(&self) -> io::Result<()> {
+    pub fn check(&self, why: impl FnOnce(u32) -> Option<String>) -> io::Result<()> {
         match self.exit.try_recv() {
-            Ok(Ok(status)) => Err(io::Error::other(format!(
-                "daemon exited before ready: {status}"
-            ))),
+            Ok(Ok(status)) => Err(io::Error::other(NotStarted {
+                status,
+                why: self.pid.try_recv().ok().and_then(why),
+            })),
             Ok(Err(e)) => Err(e),
             Err(TryRecvError::Disconnected) => Err(io::Error::other("lost daemon reaper")),
             Err(TryRecvError::Empty) => Ok(()),

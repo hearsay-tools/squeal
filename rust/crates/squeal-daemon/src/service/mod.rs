@@ -23,8 +23,10 @@ use crate::{
 use registry::Registry;
 use squeal_json::{Value, object};
 use squeal_store::StoreKind;
+#[cfg(test)]
+use std::fs;
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock,
@@ -452,7 +454,7 @@ fn serve_layout(
         // Stopped while it waited.
         Err(_) if !starting() => {
             server.close()?;
-            return fs::remove_dir(&temp);
+            return temp::remove(&temp);
         }
         opened => opened?,
     };
@@ -520,7 +522,7 @@ fn serve_layout(
         return Err(io::Error::other("quarantined registration"));
     }
     socket.and(closed).and(pool)?;
-    fs::remove_dir(&service.temp)
+    temp::remove(&service.temp)
 }
 
 /// Whether the clone is gone at two looks in a row (032-589). One look can

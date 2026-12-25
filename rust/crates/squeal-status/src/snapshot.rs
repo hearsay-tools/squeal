@@ -6,7 +6,9 @@ use std::path::Path;
 use squeal_code::Collation;
 use squeal_json::{Object, Value};
 use squeal_presence::host::{HostEnv, HostProbes, host_load};
-use squeal_presence::{RevisionCommit, System, daemon_view, live_daemon_version, status_identity};
+use squeal_presence::{
+    DaemonView, RevisionCommit, System, daemon_view, live_daemon_version, status_identity,
+};
 use squeal_sections::code::code_status;
 use squeal_sections::daemon_notes::{daemon_notes, listing_failed};
 use squeal_sections::imports::{imports_of, read_imports, squeal_mismatch_of};
@@ -96,20 +98,25 @@ pub(super) fn snapshot(
             heartbeat: Some(last_heartbeat_at),
             ..
         })
-        | Source::Scratch(_, last_heartbeat_at) => squeal_presence::DaemonView::Alive {
+        | Source::Scratch(_, last_heartbeat_at) => DaemonView::Alive {
             last_heartbeat_at,
             stopping: None,
             short: None,
             late: None,
         },
-        Source::Live(_) => daemon_view(
-            s,
-            &wt,
-            reads.now,
-            row.as_ref(),
-            Some(reads.common_dir),
-            &System,
-        )?,
+        Source::Live(daemon) => {
+            let common = Some(reads.common_dir);
+            match daemon_view(s, &wt, reads.now, row.as_ref(), common, &System)? {
+                // It answered now. Only a stop here says that it does not serve this worktree.
+                DaemonView::Down(d) if daemon.busy && !d.stopped => DaemonView::Alive {
+                    last_heartbeat_at: reads.now as i64,
+                    stopping: None,
+                    short: None,
+                    late: None,
+                },
+                stored => stored,
+            }
+        }
     };
     let daemon = squeal_states::DaemonView(view.to_json());
     let at = row

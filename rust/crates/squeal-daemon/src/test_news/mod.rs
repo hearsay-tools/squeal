@@ -18,8 +18,9 @@ use crate::consumers::{Entry, Pin, View};
 #[cfg(test)]
 pub(crate) use budget::LATE;
 pub(crate) use budget::{Budget, FILES, within};
+pub(crate) use concerned::regression;
 #[cfg(feature = "daemon-allocator")]
-pub(crate) use concerned::{Silence, silence};
+pub(crate) use concerned::{Owed, no_regression, owed};
 use rusqlite::{Error, Result, Transaction};
 use squeal_engine::outcomes::Outcome;
 use squeal_hooks::news::{self, CheckId, Mark};
@@ -109,8 +110,11 @@ pub struct Guard {
     files: Option<Arc<HashSet<TestFileRef>>>,
     /// Beside `files`, what a message counts of all others.
     others: bool,
-    /// Only that these are told by the mark, and nothing of the read.
+    /// These are told by the mark, which no digest compares.
     births: Option<concerned::Births>,
+    /// The checks that get their own row with that mark, and are no pass. None:
+    /// nothing was read, and the births alone decide.
+    given: Vec<i64>,
     /// Where it was read. There every fact of the read still holds.
     epoch: Weak<cache::Epoch>,
     /// Where the digest was found equal last. That says nothing of the facts
@@ -127,6 +131,7 @@ impl Guard {
             files: None,
             others: false,
             births: None,
+            given: vec![],
             epoch: Default::default(),
             equal: Default::default(),
         }
@@ -159,8 +164,13 @@ impl Guard {
         {
             return Ok(true);
         }
-        if let Some(births) = self.births {
-            return births.plain(tx, &self.pin);
+        if let Some(births) = self.births
+            && !births.plain(tx, &self.pin, &self.given)?
+        {
+            return Ok(false);
+        }
+        if self.births.is_some() && self.given.is_empty() {
+            return Ok(true);
         }
         match cache::digest(tx, self) {
             Ok(now) if now == self.digest => {

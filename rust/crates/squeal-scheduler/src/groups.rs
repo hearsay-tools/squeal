@@ -121,6 +121,14 @@ impl Scheduler {
         true
     }
 
+    /// `request` once more, for an ask that follows its file to a new key. It
+    /// ends no rest, so a test that moves its own key does not run for ever.
+    pub fn request_again(&mut self, id: FileId, key: &str) -> bool {
+        let entry = self.files.get_mut(&id);
+        let queued = entry.filter(|e| e.phase == Phase::Queued && e.work.key == key);
+        queued.map(Entry::ask_again).is_some()
+    }
+
     /// Commit asks open the moment at this key only. Unlike a human request
     /// they do not bypass the group's load guard or capacity budget.
     pub fn ask_commit(&mut self, id: FileId, key: &str) {

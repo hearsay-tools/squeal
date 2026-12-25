@@ -1,7 +1,7 @@
 //! The terminal report is evidence only after a new, full observation.
 use super::*;
 use crate::{
-    outcomes::{Completion, Current, Decision, End, Next, Rest},
+    outcomes::{Completion, Current, Decision, End, Next, Rest, Words},
     revision::Disk,
 };
 use host::Run;
@@ -23,7 +23,9 @@ mod claims;
 mod flight;
 mod launch;
 mod poll;
+mod unresolved;
 pub(super) use flight::Flight;
+pub use unresolved::Unresolved;
 impl WorktreeEngine {
     /// Available exactly during `Write::Results`. Copy with that token outside
     /// the transaction. Retry unchanged on rollback. Commit before exact ack.
@@ -90,6 +92,12 @@ impl WorktreeEngine {
             Some((file.clone(), rest))
         });
         self.outcomes.rests(f.sequence, rests.collect());
+        let words = Words {
+            runner: self.config.hosts[f.part].runner().into(),
+            limit: self.config.timeout,
+            splits: !(self.scheduler).leaves_unknown(f.tier.id, Finish::TimedOut, None),
+        };
+        self.outcomes.words(f.sequence, words);
         let batch = self.outcomes.finish_with_source(
             f.sequence,
             f.completion(),
@@ -175,7 +183,7 @@ impl WorktreeEngine {
             self.remote.inputs.lock().unwrap().release(&f.run);
             self.remote.remember(f.valid_report(), batch);
         }
-        let returned = f.returned();
+        let end = f.end(batch.end);
         if let Some(kit) = &mut self.kit {
             kit.run = Some(kit::KitRun {
                 delivered: f.delivered(),
@@ -184,14 +192,6 @@ impl WorktreeEngine {
                 committed: batch.clone(),
             });
         }
-        let end = match batch.end {
-            End::NotStarted if f.not_started => Finish::NotStarted,
-            End::Completed => Finish::Completed,
-            End::TimedOut => Finish::TimedOut,
-            End::Cancelled if returned => Finish::Returned,
-            End::Cancelled => Finish::Cancelled,
-            _ => Finish::Lost,
-        };
         // Settled at the key its run was stored under. The publication of that
         // key may have queued it, or left the entry at the one before.
         let grown = batch.files.iter().zip(&f.tier.files).filter(|(file, id)| {
@@ -205,16 +205,8 @@ impl WorktreeEngine {
             .files
             .iter()
             .zip(f.tier.files)
-            .filter_map(|(file, id)| {
-                let report = match file.decision {
-                    _ if self.inventory.incomplete(id).is_some() => Report::Unknown,
-                    Decision::Accepted => Report::Accepted,
-                    Decision::Unstable | Decision::Stale => Report::Unstable,
-                    Decision::Cancelled | Decision::TimedOut => return None,
-                    _ => Report::Unknown,
-                };
-                Some((id, report))
-            });
+            .filter_map(|(file, id)| Some((id, self.heard(id, file.decision)?)))
+            .collect::<Vec<_>>();
         self.scheduler.finish(f.tier.id, end, reports);
         for work in grown {
             self.scheduler.cached(work);

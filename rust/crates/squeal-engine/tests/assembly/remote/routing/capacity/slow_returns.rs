@@ -14,7 +14,7 @@ const TWO: &str = "two.test.mjs";
 const FAST: &str = "n.test.mjs";
 
 fn start(name: &str, files: &[&str], more: &str) -> Lost {
-    let mut w = Lost::start(name, files, &format!("{GROUPS}{more}"), array![]);
+    let mut w = Lost::start(name, files, &format!("{GROUPS}{more}"), 4, array![]);
     w.until("listed", |w| w.e.control().ready);
     w
 }

@@ -180,8 +180,10 @@ impl Job {
         };
         for test_file in files {
             let paths = saved.remove(&test_file).unwrap_or_else(|| {
-                scan.incomplete
-                    .insert(test_file.clone(), "no stored closure".into());
+                scan.incomplete.insert(
+                    test_file.clone(),
+                    host::Gap::Unverified("no stored closure".into()),
+                );
                 vec![test_file.path.clone()]
             });
             scan.closures.push(Closure {

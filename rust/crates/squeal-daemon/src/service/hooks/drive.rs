@@ -25,6 +25,10 @@ pub(in crate::service) use step::*;
 #[cfg(test)]
 pub(in crate::service) use trace::LINES;
 
+/// What a hook keeps of its 1.8 s to read the recorded results. The read of
+/// 46,000 checks takes 0.95 s on a loaded host.
+const RECORDED: Duration = Duration::from_millis(1200);
+
 /// How long a vote may wait for the store, also after its hook has ended. It
 /// waited up to 1.3 s beside a long write. Each one that waits holds one of the
 /// clone's eight request slots (032-569).

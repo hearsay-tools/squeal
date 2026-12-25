@@ -5,6 +5,7 @@ use crate::{consumers::Opened, test_news::within};
 use sha2::{Digest, Sha256};
 use squeal_json::{Object, to_string};
 use squeal_keys::digest::sha256_text;
+use squeal_states::model::KnownState;
 use squeal_text::{
     detail::config::{ConfigView, ignored_config_lines},
     js,
@@ -115,7 +116,7 @@ fn name(key: &Key) -> String {
 
 struct Proof {
     witness: Option<String>,
-    /// Of the first failures. The witness is of all of them.
+    /// Of the failures that it keeps. The witness is of all of them.
     failures: String,
 }
 
@@ -184,10 +185,6 @@ impl Seed {
         Self { by, ..self }
     }
 
-    fn named(&self) -> usize {
-        named(&self.key.identity().worktree_id)
-    }
-
     fn has_debt(&self, tx: &Transaction<'_>, opened: &Opened) -> Result<bool> {
         let pin = &opened.consumer;
         if opened.kept
@@ -201,21 +198,23 @@ impl Seed {
     }
 
     fn record(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<String> {
-        let proven = within(self.by, || self.proven(tx, pin))?;
+        let newest = newest::Newest::read(tx, &self.key.identity().worktree_id)?;
+        let known = newest.first(&self.capture.failures);
+        let proven = within(self.by, || self.proven(tx, pin, &newest))?;
         let short = proven.is_none();
         let (mut failures, proof) = match proven {
             Some((failures, proof)) => (failures, Some(proof)),
-            None => (self.plain(tx, pin)?, None),
+            None => (self.plain(tx, pin, &known)?, None),
         };
         let mut left = NAMED_BYTES;
-        let named = failures.iter().take(self.named()).take_while(|f| {
+        let named = failures.iter().take_while(|f| {
             let fits = left.checked_sub(to_string(f).len());
             left = fits.unwrap_or(0);
             fits.is_some()
         });
         let named = named.count();
         failures.truncate(named);
-        let (named, rest) = self.capture.failures.split_at(named);
+        let (named, rest) = known.split_at(named);
         let rules = Some(Value::Array(self.rules.clone())).filter(fits);
         let settings = rules.is_none().then_some(self.rules.len() as i64);
         let data = object! {
@@ -238,10 +237,15 @@ impl Seed {
         Ok(raw)
     }
 
-    fn proven(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<(Vec<Value>, Proof)> {
+    fn proven(
+        &self,
+        tx: &Transaction<'_>,
+        pin: &Pin,
+        newest: &newest::Newest,
+    ) -> Result<(Vec<Value>, Proof)> {
         let read = crate::test_news::read(tx, pin, self.at, None)?;
         let known = self.capture.failures.iter();
-        let failures = producer::annotate(tx, pin, &read, known, &self.fingerprint, self.named())?;
+        let failures = producer::annotate(tx, pin, &read, known, &self.fingerprint, newest)?;
         let tests = read.registration_digest(pin, false);
         let witness = confirmation::witness(tx, pin, self.policy, tests)?;
         let all = Value::Array(failures);
@@ -253,11 +257,11 @@ impl Seed {
     }
 
     /// The recorded failures alone, without who else has or had them.
-    fn plain(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<Vec<Value>> {
+    fn plain(&self, tx: &Transaction<'_>, pin: &Pin, known: &[&KnownState]) -> Result<Vec<Value>> {
         let revision = self.header["revision"]
             .as_i64()
             .ok_or(Error::InvalidQuery)?;
-        let known = self.capture.failures.iter().take(self.named());
+        let known = known.iter().take(named(&self.key.identity().worktree_id));
         let mut failures: Vec<_> = known
             .map(|state| Value::Object(states::known_failure(state, revision)))
             .collect();

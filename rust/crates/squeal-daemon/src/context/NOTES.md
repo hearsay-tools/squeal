@@ -63,7 +63,12 @@ refused and the next publication writes every row.
 - No number of failures refuses a start (032-665). Until beta.81 1,700 short
   ones, or 240 with long messages, did, and that session heard nothing for as
   long as they lasted. What bounds the row:
-  - failures: the first 200, and 256 KiB of JSON. A start has room for some 30.
+  - failures: the 200 that began last, and 256 KiB of JSON. A start has room for
+    some 30. They stand in that order, so that one that began while a session was
+    idle is named beside any number of known ones (032-679). A failure begins at
+    the revision of its last step to `fail` from anything else. Those of one
+    revision, such as a whole first run, stay in the order of files. The stable
+    has the order of files alone.
     `more` counts the rest by validity and kind, so the text is the same as
     with all of them. What a session is told later depends on its views of the
     checks, which its opening writes for all of them, never on this row.

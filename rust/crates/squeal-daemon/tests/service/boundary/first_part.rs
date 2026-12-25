@@ -5,6 +5,8 @@
 use super::*;
 use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 
+#[path = "first_part/before.rs"]
+mod before;
 #[path = "first_part/passes.rs"]
 mod passes;
 

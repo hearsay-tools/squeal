@@ -320,6 +320,7 @@ fn late(path: &str) -> Captured {
             transitions: vec![],
         }],
         not_run: None,
+        unresolved: vec![],
     }
 }
 

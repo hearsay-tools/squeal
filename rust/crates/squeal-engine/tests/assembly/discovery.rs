@@ -123,10 +123,9 @@ fn clean_completion_reuses_inventory_but_mid_run_edit_rejects_it() {
     e.request_forced(std::slice::from_ref(&file), 10000)
         .unwrap();
     assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
-    // The first Vitest run reports a new snapshot read. It must rekey, but
-    // only this file's walk can have changed: no new listing of the others.
-    // Repeating the same observation must not invalidate the index again.
-    assert_eq!(calls(&t), ["a.test.mjs"]);
+    // The first Vitest run reports its snapshot file, which the walk names
+    // already: the key stands, and nobody walks again (032-602).
+    assert!(calls(&t).is_empty());
     assert_eq!(fs::read(&lists).unwrap(), b"");
     e.request_forced(std::slice::from_ref(&file), 10000)
         .unwrap();
@@ -360,6 +359,8 @@ mod edit;
 
 #[path = "discovery/kept_walks.rs"]
 mod kept_walks;
+#[path = "discovery/longer_extension.rs"]
+mod longer_extension;
 #[path = "discovery/second_edit.rs"]
 mod second_edit;
 

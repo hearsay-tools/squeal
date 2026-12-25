@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 pub(super) struct Report<'a> {
     pub end: End,
     pub outage: bool,
+    splits: bool,
     epoch: u64,
     pub failure: Option<JsString>,
     files: HashMap<TestFileRef, Evidence<'a>>,
@@ -56,6 +57,7 @@ impl<'a> Report<'a> {
         let mut reply = Self {
             end,
             outage: false,
+            splits: false,
             epoch: flight.epoch,
             failure: None,
             files: HashMap::new(),
@@ -195,6 +197,23 @@ impl<'a> Report<'a> {
         Some(())
     }
 
+    /// The words of stable. A lost machine has its own, which are read back.
+    pub fn word(&mut self, words: &Words) {
+        self.splits = words.splits;
+        if let Some(ms) = words.limit.filter(|_| self.end == End::TimedOut) {
+            let text = format!("timed out after {} s", ms as f64 / 1000.);
+            self.failure = Some(text.into());
+        } else if !words.runner.is_empty()
+            && !self.outage
+            && !matches!(self.end, End::NotStarted | End::Cancelled)
+            && let Some(failure) = &self.failure
+        {
+            let mut text = JsString::from(format!("{}: ", words.runner));
+            text.push_js(failure);
+            self.failure = Some(text);
+        }
+    }
+
     pub fn has_results(&self) -> bool {
         self.files.values().any(|e| e.completed)
     }
@@ -311,6 +330,7 @@ impl<'a> Report<'a> {
                 End::NotStarted => Decision::NotStarted,
                 End::Lost => Decision::Lost,
                 End::Cancelled => Decision::Cancelled,
+                End::TimedOut if self.splits => Decision::Cancelled,
                 End::TimedOut => Decision::TimedOut,
                 End::Crashed => Decision::Unknown,
                 End::Completed => Decision::Missing,

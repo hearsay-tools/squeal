@@ -43,6 +43,7 @@ use std::{
 };
 use temp::Temp;
 pub use temp::cleanup_abandoned;
+pub(crate) use temp::{LIMIT, clean_abandoned};
 
 /// Construct once per clone. Clones share a clock, root exclusion and capacity.
 #[derive(Clone)]

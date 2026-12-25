@@ -1,4 +1,6 @@
-use super::{Namespace, Scratch, check, geteuid, optional, private_dir, validate_removable};
+use super::{
+    Namespace, Scratch, check, geteuid, optional, private_again, private_dir, validate_removable,
+};
 use std::fs::{self, DirBuilder, Metadata};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt};
@@ -11,7 +13,13 @@ impl Scratch {
         if let Err(e) = DirBuilder::new().mode(0o700).create(&dir)
             && e.kind() != io::ErrorKind::AlreadyExists
         {
-            return Err(e);
+            let text = format!("{}: {e}", dir.display());
+            return Err(io::Error::new(e.kind(), text));
+        }
+        // Stable shares this folder: only its mode is changed. Below `/tmp`
+        // or an open runtime folder others may have come in: refused.
+        if private_dir(&dir).is_err() && self.runtime.as_deref().is_some_and(closed) {
+            let _ = private_again(&dir);
         }
         private_dir(&dir)?;
         let path = dir.join(format!("squeal-{}.sock", self.id));
@@ -40,6 +48,11 @@ impl Scratch {
         };
         Ok(tmp.join(format!("{prefix}-{}", geteuid().as_raw())))
     }
+}
+
+/// `socket_dir` has checked that this folder is ours. Nobody else gets in.
+fn closed(runtime: &Path) -> bool {
+    fs::symlink_metadata(runtime).is_ok_and(|m| m.mode() & 0o077 == 0)
 }
 
 fn validate(path: &Path, stat: &Metadata) -> io::Result<()> {

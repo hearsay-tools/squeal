@@ -9,6 +9,8 @@ while [ -e "$0.busy" ]; do /bin/sleep 0.01; done
 exec /usr/bin/git "$@"
 "#;
 
+#[path = "busy/commit.rs"]
+mod commit;
 #[path = "busy/own_proof.rs"]
 mod own_proof;
 #[path = "busy/refused.rs"]
@@ -105,35 +107,41 @@ macro_rules! restored {
     };
 }
 
-fn write(writer: &writer::Writer, sql: &'static str) {
+pub(super) fn write(writer: &writer::Writer, sql: &'static str) {
     let job = Job::new("engine", Priority::Edit, move |tx| tx.execute_batch(sql));
     let done = writer.submit(job).unwrap().wait_until(end());
     assert!(matches!(done, writer::Completion::Committed(())));
 }
 
 /// A hook beside an engine that does not answer. `sql` is published after the
-/// hook has read the recorded results and before it settles. `quiet`: it asks
-/// the store alone.
-fn beside(f: &Fixture, id: &str, quiet: bool, sql: &'static str) -> Option<String> {
-    let (writer, (tell, told)) = (f.service.writers[0].clone(), mpsc::channel());
-    let publish = Some(Box::new(move || {
-        write(&writer, sql);
-        tell.send(()).unwrap();
-    }) as Box<dyn FnOnce()>);
-    if quiet {
-        crate::hook_read::AFTER_QUIET.set(publish);
-    } else {
-        crate::hook_read::AFTER_UNANSWERED.set(publish);
+/// hook has read the recorded results and before it settles. That is its quick
+/// read where this has nothing to say (032-625).
+fn beside(f: &Fixture, id: &str, sql: &'static str) -> Option<String> {
+    use crate::hook_read::{AFTER_QUIET, AFTER_UNANSWERED};
+    let (tell, told) = mpsc::channel();
+    for read in [&AFTER_QUIET, &AFTER_UNANSWERED] {
+        let (writer, tell) = (f.service.writers[0].clone(), tell.clone());
+        read.set(Some(Box::new(move || {
+            write(&writer, sql);
+            tell.send(()).unwrap();
+        })));
     }
     let (text, _) = batch(f, id);
-    told.try_recv().expect("a read of the asked kind");
+    AFTER_QUIET.take();
+    AFTER_UNANSWERED.take();
+    assert_eq!(told.try_iter().count(), 1, "reads beside the engine");
     text
 }
 
-/// Only an engine that answers can tell a commit, so each hook until then
-/// reads in full.
-const COMMIT: &str = r#"INSERT INTO meta SELECT 'commit-reports:'||id,
+/// Only an engine that answers can tell a commit.
+pub(super) const COMMIT: &str = r#"INSERT INTO meta SELECT 'commit-reports:'||id,
     '{"seen":"abcdef12","reports":[{"commit":"abcdef12","revision":1,"at":1,"failed":"unknown"}]}'
+    FROM worktrees;"#;
+
+/// The daemon was last told as another state, so that the store alone cannot
+/// end a hook.
+const DOUBT: &str = r#"INSERT OR REPLACE INTO meta
+    SELECT 'liveness-told:'||id,json_object('s'||char(10)||'main',json('{"state":"starting"}'))
     FROM worktrees;"#;
 
 /// A session starts while its engine still lists: each hook then ended with
@@ -163,11 +171,12 @@ fn a_publication_beside_the_read_costs_no_hook_and_is_told_later() {
     // when its fix is published after that read. The first hook marks a first
     // pass (032-685), the second one has nothing to mark.
     write(main, restored!("passed"));
-    assert_eq!(beside(&f, &id, true, restored!("failed")), None);
+    assert_eq!(beside(&f, &id, restored!("failed")), None);
     write(main, restored!("passed"));
-    write(main, COMMIT);
-    assert_eq!(beside(&f, &id, false, restored!("failed")), None);
-    let text = beside(&f, &id, false, restored!("passed")).expect("the recorded failure");
+    write(main, DOUBT);
+    let text = beside(&f, &id, restored!("failed")).expect("the state");
+    assert!(!text.contains("x.test.mjs > works"), "{text}");
+    let text = beside(&f, &id, restored!("passed")).expect("the recorded failure");
     assert!(text.contains("PASS -> FAIL"), "{text}");
 
     // Told is the failure, not what replaced it. So its fix is told, once.

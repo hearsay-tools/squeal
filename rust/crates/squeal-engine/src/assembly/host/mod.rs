@@ -111,12 +111,23 @@ pub(super) enum Host {
     Failed,
 }
 
+/// Why the walk of a test file does not name all that the file can read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Gap {
+    /// Nothing else answers for those inputs, so the file keeps no result.
+    Unverified(String),
+    /// A computed import, or a source that does not parse. The run names what it
+    /// imports, and its result is kept only under a key that holds those files
+    /// and only if none of them moved since before the run (032-671, 032-740).
+    /// Another worktree can import other files at the same key: no takeover.
+    Learned(String),
+}
 pub(super) struct Discovery {
     pub producer: Producer,
     pub admission: Option<Arc<Admission>>,
     pub environment: Environment,
     pub closures: Vec<Closure>,
-    pub incomplete: HashMap<TestFileRef, String>,
+    pub incomplete: HashMap<TestFileRef, Gap>,
 }
 impl Discovery {
     fn new(producer: Producer, runner: RunnerEnvironment, files: Vec<String>) -> Self {

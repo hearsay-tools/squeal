@@ -249,6 +249,7 @@ fn external_inputs_require_a_real_scratch_root_time_budget_and_checked_head() {
     w.close().unwrap();
 }
 
+mod newest;
 mod recorded;
 
 mod producer;

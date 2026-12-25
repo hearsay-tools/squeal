@@ -13,6 +13,8 @@ const LATE_MS: f64 = 60_000.;
 
 pub(crate) struct Quiet {
     pub revision: i64,
+    /// The report of a commit is owed. Only an engine that answers tells it.
+    pub commit: bool,
     /// The engine lists the test files, of this revision or of an edit that is
     /// not recorded yet. Before that ends it answers no hook, so no hook tells
     /// of others, and none can say which edit no test reads.
@@ -22,7 +24,7 @@ pub(crate) struct Quiet {
 }
 
 impl External {
-    /// None on any doubt. `busy`: the engine has work, of which only it knows
+    /// `busy`: the engine has work, of which only it knows
     /// the files.
     pub(crate) fn quiet(
         &self,
@@ -30,7 +32,7 @@ impl External {
         pin: &Pin,
         edited: bool,
         busy: bool,
-    ) -> Result<Option<Quiet>> {
+    ) -> Result<std::result::Result<Quiet, Doubt>> {
         let (s, id) = (&Snapshot::borrowed(tx, StoreKind::Main), &self.id);
         if pin.key().identity().worktree_id != *id
             || self.live.edit_down.is_some()
@@ -41,34 +43,35 @@ impl External {
                 &object! {"state"=>"validating","notes"=>Vec::<Value>::new()},
             )
         {
-            return Ok(None);
+            return Ok(Err("the state of the daemon"));
         }
         let holds = states::read_holds(s, id, self.live.started, self.at, self).map_err(store)?;
         let told = slot(tx, pin, Slot::Holds)?;
         if !holds.is_empty() || told.as_array().is_some_and(|told| !told.is_empty()) {
-            return Ok(None);
+            return Ok(Err("a hold"));
         }
-        if let Some(line) = states::commit_line(s, id).map_err(store)?
-            && let Some(commit) = commit_id(s, id, &line)?
-            && slot(tx, pin, Slot::Commit)?.as_js_str() != Some(&commit)
-        {
-            return Ok(None);
-        }
+        let commit = match states::commit_line(s, id).map_err(store)? {
+            Some(line) => commit_id(s, id, &line)?,
+            None => None,
+        };
+        let commit =
+            commit.is_some() && slot(tx, pin, Slot::Commit)?.as_js_str() != commit.as_ref();
         let latest = repos::latest_revision(s, id).map_err(store)?;
         let revision = latest.map_or(0, |r| r.number);
         let refined = s.meta(&format!("refined.{id}")).map_err(store)?;
         let refined = refined.and_then(|n| n.parse::<i64>().ok());
         let refining = !self.live.scanned || refined.is_some_and(|n| revision > n);
         if !refining && !self.edits_quiet(tx, pin, revision, busy)? {
-            return Ok(None);
+            return Ok(Err("the edits of this session"));
         }
         let uncovered = if edited && !refining {
             self.uncovered(tx, pin)?
         } else {
             vec![]
         };
-        Ok(Some(Quiet {
+        Ok(Ok(Quiet {
             revision,
+            commit,
             refining,
             uncovered,
         }))

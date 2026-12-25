@@ -262,3 +262,66 @@ fn a_file_that_changed_before_and_after_the_start_is_an_edit() {
     assert_eq!(ran(&tiers), (0..12).map(test).collect());
     e.shutdown().unwrap();
 }
+
+/// Writes these sources at once, as a checkout does, and has them found by
+/// one look.
+fn move_sources(t: &Scratch, e: &mut WorktreeEngine, sources: std::ops::Range<usize>) {
+    for n in sources {
+        t.write(&format!("s{n:02}.mjs"), "export default 3;");
+    }
+    let before = e.ledger().number();
+    e.reconcile();
+    until(|| {
+        pump(e, 0);
+        e.ledger().number() == before + 1
+    });
+}
+fn rested(name: &str) -> (Scratch, WorktreeEngine) {
+    let (t, seed) = stopped(name, 0);
+    let mut e = restart(&t, seed);
+    tiers(&mut e);
+    (t, e)
+}
+
+/// 032-734: a branch switch is no edit for a daemon that runs either (011-22).
+/// Its files run in the background slots, several at once.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_revision_of_many_sources_is_no_edit() {
+    for (moved, kind) in [(9, Kind::Edit), (10, Kind::Backlog)] {
+        let (t, mut e) = rested(&format!("switch{moved}"));
+        // No test reads these, so they do not count.
+        (0..12).for_each(|n| t.write(&format!("note{n}.md"), "x"));
+        move_sources(&t, &mut e, 0..moved);
+        let tiers = tiers(&mut e);
+        assert!(tiers.iter().all(|t| t.0 == kind), "{moved}: {tiers:?}");
+        assert_eq!(ran(&tiers), (0..moved).map(test).collect(), "{moved}");
+        e.shutdown().unwrap();
+    }
+}
+
+/// Edits one after another do not add up to one, and a source that is edited
+/// after the switch is an edit again.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_beside_a_revision_of_many_sources_stays_an_edit() {
+    let (t, mut e) = rested("switch-two");
+    move_sources(&t, &mut e, 0..6);
+    move_sources(&t, &mut e, 6..12);
+    let all = tiers(&mut e);
+    assert!(all.iter().all(|t| t.0 == Kind::Edit), "{all:?}");
+    e.shutdown().unwrap();
+
+    for edited in [3, 13] {
+        let (t, mut e) = rested(&format!("switch-edit{edited}"));
+        move_sources(&t, &mut e, 0..12);
+        edit(&t, &mut e, &format!("s{edited:02}.mjs"));
+        let tiers = tiers(&mut e);
+        let of = |n: usize| tiers.iter().rfind(|t| t.1.contains(&test(n))).unwrap().0;
+        assert_eq!(of(edited), Kind::Edit, "{edited}: {tiers:?}");
+        assert_eq!(of(0), Kind::Backlog, "{edited}: {tiers:?}");
+        let all = (0..12).chain([edited]).map(test).collect();
+        assert_eq!(ran(&tiers), all, "{edited}");
+        e.shutdown().unwrap();
+    }
+}

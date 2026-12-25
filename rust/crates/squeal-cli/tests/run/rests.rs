@@ -61,18 +61,10 @@ fn rests(r: &Repo) -> bool {
         .is_ok_and(|n| n > 0)
 }
 
-/// The answer of `squeal run suite`, and whether it took one request. A slow
-/// computer sees what `RESTORES` writes before it is taken back. That is a new
-/// revision, and the request rightly ends there without a verdict: ask again.
-fn ask(r: &Repo) -> (String, bool) {
-    let mut once = true;
-    loop {
-        let text = r.cli(&["run", "suite", "--wait", "20000"], 3);
-        if !text.contains("was recorded after the request's revision") {
-            return (text, once);
-        }
-        once = false;
-    }
+/// The answer of `squeal run suite`. A slow computer sees what `RESTORES`
+/// writes before it is taken back. The request follows that (032-697).
+fn ask(r: &Repo) -> String {
+    r.cli(&["run", "suite", "--wait", "20000"], 3)
 }
 
 #[test]
@@ -101,9 +93,58 @@ fn run_all_takes_a_resting_file_as_unknown_and_names_it() {
     let full = &r.json(&["status", "--json"], 0)["fullSuite"];
     assert_eq!(full["lastCompletedRevision"], squeal_json::Value::Null);
     // Asked for by force, it runs.
-    r.cli(&["run", "--all", "--force", "--wait", "10000"], 3);
-    assert!(runs(&r) > before + 1);
+    let before = runs(&r);
+    let text = r.cli(&["run", "--all", "--force", "--wait", "20000"], 3);
+    assert!(runs(&r) > before);
+    ends_after_three_runs(&r, &text, before);
     r.stop();
+}
+
+/// 032-735: a checkpoint follows a file to its new key, but not one that moves
+/// its own with every run. Three of `a`, one of `b`, and nothing after the end.
+#[track_caller]
+fn ends_after_three_runs(r: &Repo, text: &str, before: i64) {
+    let id = text.split_whitespace().nth(1).unwrap();
+    let end: Option<String> = r
+        .db()
+        .query_row("SELECT end_state FROM checkpoints WHERE id=?", [id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(end.as_deref(), Some("abandoned"), "{text}");
+    let after = runs(r);
+    assert!(after <= before + 4, "{before} {after}: {text}");
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert_eq!(runs(r), after);
+}
+
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_test_that_moves_its_own_key_ends_a_checkpoint_after_three_runs() {
+    for args in [&["run", "--all"][..], &["run", "--all", "--force"]] {
+        let r = repo("", CHANGES);
+        r.cli(&["start"], 0);
+        let text = r.cli(&[args, &["--wait", "20000"]].concat(), 3);
+        ends_after_three_runs(&r, &text, 0);
+        r.stop();
+    }
+}
+
+/// 032-697: nor does a group's request go on for ever.
+#[test]
+#[ignore = "requires pnpm install"]
+fn a_test_that_moves_its_own_key_ends_a_groups_request_after_three_runs() {
+    for args in [&["run", "tests"][..], &["run", "tests", "a.test.mjs"]] {
+        let r = repo("", CHANGES);
+        r.cli(&["start"], 0);
+        let text = r.cli(&[args, &["--wait", "20000"]].concat(), 3);
+        assert!(text.contains("inputs changed during 3 runs"), "{text}");
+        let after = runs(&r);
+        assert!(after <= 4, "{after}: {text}");
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert_eq!(runs(&r), after);
+        r.stop();
+    }
 }
 
 #[test]
@@ -113,12 +154,12 @@ fn a_file_of_a_manual_group_runs_again_only_when_asked() {
         r#""checks":[{"name":"suite","runner":"vitest","tests":["a.test.mjs"],"at":"manual"}],"#,
         RESTORES,
     );
-    // The first run learns what the test reads, which moves the key. A run
-    // that was asked for at the old key does not go on at the new one.
-    let (text, once) = ask(&r);
-    let new = text.contains("(1 unknown):\n  a.test.mjs\n");
-    assert!(new || !once, "{text}");
-    let (text, _) = ask(&r);
+    // The first run learns what the test reads, which moves the key, and the
+    // request goes on at the new one.
+    let text = ask(&r);
+    let of_a = "SELECT count(*) FROM runs WHERE test_files LIKE '%a.test.mjs%'";
+    let of_a = r.db().query_row(of_a, [], |row| row.get::<_, i64>(0));
+    assert_eq!(of_a, Ok(3), "{text}");
     let why = "; it runs again only when you ask (`squeal run suite`)";
     assert!(text.contains(why), "{text}");
     assert!(
@@ -135,10 +176,9 @@ fn a_file_of_a_manual_group_runs_again_only_when_asked() {
     assert!(text.contains(why), "{text}");
     assert_eq!(runs(&r), before);
     // Asked again, it has three runs again.
-    let (text, once) = ask(&r);
+    let text = ask(&r);
     assert!(text.contains(why), "{text}");
-    let more = runs(&r) - before;
-    assert!(more == 3 || !once && more > 3, "{more} runs");
+    assert_eq!(runs(&r) - before, 3, "{text}");
     // A wait that names it asks for a run too, and ends with the answer.
     // It has none when it saw the revision of `ask` above.
     until(|| {
@@ -163,8 +203,7 @@ fn a_file_of_a_commit_group_gets_one_run_at_each_new_commit() {
     };
     git(&["add", "."]);
     git(&["commit", "-qm", "first"]);
-    ask(&r);
-    let (text, _) = ask(&r);
+    let text = ask(&r);
     let why = "; it runs again only at the next commit or when you ask (`squeal run suite`)";
     assert!(text.contains(why), "{text}");
     r.cli(&["status", "--wait", "20000", "b.test.mjs"], 0);
@@ -190,4 +229,40 @@ fn a_file_of_a_commit_group_gets_one_run_at_each_new_commit() {
         assert!(text.contains(why), "{text}");
     }
     r.stop();
+}
+
+/// 032-735. The first run of a test reads a file that nobody knew, which moves
+/// its key at the same revision. Found with 100 files right after a start.
+#[test]
+#[ignore = "requires pnpm install"]
+fn run_all_after_a_start_has_a_verdict_when_a_first_run_learns_what_it_reads() {
+    for args in [
+        &["run", "--all"][..],
+        &["run", "--all", "--force"],
+        &["run", "--fast"],
+        // 032-697.
+        &["run", "tests"],
+        &["run", "tests", "data.txt", "a.test.mjs", "b.test.mjs"],
+    ] {
+        let r = repo("", "void s;fs.readFileSync('data.txt')");
+        let config = r.root.join("squeal.config.json");
+        let text = fs::read_to_string(&config).unwrap();
+        fs::write(
+            config,
+            text.replace("lookup-then-run-missing", "lookup-only"),
+        )
+        .unwrap();
+        r.put("data.txt", "1");
+        r.cli(&["start"], 0);
+        let text = r.cli(&[args, &["--wait", "20000"]].concat(), 0);
+        assert!(text.contains("no known failures; 2 test files, "), "{text}");
+        let line = if args[1].starts_with("--") {
+            ", 0 already current, 2 run now"
+        } else {
+            ", 2 queued by this request"
+        };
+        assert!(text.contains(line), "{text}");
+        assert_eq!(runs(&r), 1);
+        r.stop();
+    }
 }

@@ -1,0 +1,190 @@
+//! 032-690: only an engine that answers can tell the report of a commit. While
+//! it does not, a hook with nothing else to tell stays with the store, and does
+//! not read everything for a line that it cannot say.
+use super::super::settling::tree::*;
+use super::*;
+
+const LINE: &str = "Commit abcdef1: no report (unknown)";
+
+/// A worktree with a check for the Stop, so that a message names commits.
+fn grouped() -> (Fixture, Tree) {
+    let (f, t) = start(peer_config());
+    let config = t.root.join("squeal.config.json");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(config, text.replace(r#""at":"edit""#, r#""at":"stop""#)).unwrap();
+    t.edit(&f, "a.test.mjs", "grouped", "pass");
+    t.batch(&f).unwrap();
+    t.silent(&f);
+    (f, t)
+}
+
+/// `b` runs and does not settle, `c` has a change that the engine does not
+/// know yet, and a commit has its report.
+fn owed(f: &Fixture, t: &Tree) {
+    t.window(f, "b.test.mjs");
+    t.stands(f);
+    fs::write(t.root.join("c.test.mjs"), format!("{PASS}// newer")).unwrap();
+    let handle = t.handle(f);
+    assert!(handle.fresh(end()).is_err());
+    wait(|| handle.last().is_ok_and(|o| !o.ready && !o.stands));
+    super::write(&f.service.writers[0], COMMIT);
+    logged();
+}
+
+fn released(f: &Fixture, t: &Tree) {
+    t.release("testFiles");
+    for name in ["b.test.mjs", "c.test.mjs"] {
+        t.settled(f, name, "pass");
+    }
+}
+
+/// How many of `n` hooks read in full beside an engine without an answer.
+fn full_reads(n: usize, hook: impl Fn()) -> usize {
+    let one = || {
+        crate::hook_read::AFTER_UNANSWERED.set(Some(Box::new(|| ())));
+        hook();
+        crate::hook_read::AFTER_UNANSWERED.take().is_none()
+    };
+    (0..n).filter(|_| one()).count()
+}
+
+/// `None` for an answer without a text.
+fn ended(f: &Fixture, t: &Tree, event: Event) -> Option<String> {
+    let hook = super::event(Harness::ClaudeCode, "main", None, event);
+    let mut last = t.hook(f, &hook);
+    while let Ok(Reply::Pending { wait, retry_ms }) = last {
+        thread::sleep(Duration::from_millis(retry_ms.into()));
+        let action = Action::Poll(wait);
+        last = t.hook(
+            f,
+            &Hook {
+                action,
+                ..hook.clone()
+            },
+        );
+    }
+    let Ok(Reply::Answer { answer, report, .. }) = last else {
+        panic!("no answer: {:?}", last.err())
+    };
+    if let Some(report) = report {
+        t.accept(f, &hook, report);
+    }
+    match answer {
+        Answer::Context(text) | Answer::Block(text) => Some(text.as_str().unwrap().into()),
+        _ => None,
+    }
+}
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_commit_that_no_hook_can_tell_yet_costs_no_full_read() {
+    let (f, t) = grouped();
+    owed(&f, &t);
+    assert_eq!(full_reads(5, || t.silent(&f)), 0);
+    assert_eq!(logged(), [""; 0]);
+    released(&f, &t);
+    let text = t.batch(&f).unwrap().expect("the commit");
+    assert!(text.contains(LINE), "{text}");
+    t.silent(&f);
+}
+
+/// The first answer is that of a Stop or of a prompt.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn the_first_hook_with_an_answer_tells_the_commit_once() {
+    let stop = Event::Stop {
+        active: false,
+        guarded: false,
+    };
+    for event in [stop, Event::Prompt { interactive: true }] {
+        let (f, t) = grouped();
+        owed(&f, &t);
+        assert_eq!(full_reads(2, || t.silent(&f)), 0);
+        released(&f, &t);
+        let text = ended(&f, &t, event).expect("the commit");
+        assert!(text.contains(LINE), "{text}");
+        t.silent(&f);
+    }
+}
+
+/// Spec 019: a session that registers after a commit is not told an older one,
+/// also when it goes on after its end. It hears the next one, once.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_session_that_goes_on_hears_of_later_commits() {
+    let (f, t) = grouped();
+    owed(&f, &t);
+    t.silent(&f);
+    let hook = Hook {
+        harness: Harness::ClaudeCode,
+        session: "s".into(),
+        agent: "main".into(),
+        action: Lifecycle::EndSession { generation: None },
+    };
+    let request = Request::HookLifecycle {
+        root: t.root.clone(),
+        hook,
+    };
+    f.service.dispatch(request, end()).unwrap();
+    let start = Origin::Start {
+        source: Some("resume".into()),
+    };
+    lifecycle(&f, Harness::ClaudeCode, "main", start);
+    let mut told = t.batch(&f).unwrap().expect("the start message");
+    released(&f, &t);
+    let mut later = || {
+        for _ in 0..3 {
+            told += &t.batch(&f).unwrap().unwrap_or_default();
+        }
+        std::mem::take(&mut told)
+    };
+    let text = later();
+    assert!(!text.contains("Commit "), "{text}");
+    let next = "UPDATE meta SET value=replace(value,'abcdef12','fedcba98')
+        WHERE key LIKE 'commit-reports:%'";
+    super::write(&f.service.writers[0], next);
+    let text = later();
+    let line = LINE.replace("abcdef1", "fedcba9");
+    assert_eq!(text.matches(&line).count(), 1, "{text}");
+}
+
+/// The engine's thread is held: it says nothing, not even that it cannot.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_held_engine_costs_no_full_read_for_a_commit() {
+    let (f, id) = live_with(|s| {
+        s.git = s.root.parent().unwrap().join("git");
+        fs::write(&s.git, GIT).unwrap();
+        fs::set_permissions(&s.git, fs::Permissions::from_mode(0o700)).unwrap();
+    });
+    let start = Origin::Start {
+        source: Some("startup".into()),
+    };
+    lifecycle(&f, Harness::ClaudeCode, "main", start);
+    batch(&f, &id).0.expect("the start message");
+    while batch(&f, &id).0.is_some() {}
+    let busy = format!("{}.busy", f.settings.git.display());
+    fs::write(&busy, "").unwrap();
+    super::write(&f.service.writers[0], COMMIT);
+    assert_eq!(full_reads(5, || assert_eq!(batch(&f, &id).0, None)), 0);
+    fs::remove_file(&busy).unwrap();
+    // Without a check that is no part of an edit no message names a commit,
+    // and a hook only marks it.
+    let marked = || {
+        let sql = "SELECT EXISTS(SELECT 1 FROM meta WHERE key LIKE 'commit-told:%')";
+        writer::snapshot(&f.service.scratch, StoreKind::Main, |tx| {
+            tx.query_row(sql, [], |r| r.get::<_, bool>(0))
+        })
+        .unwrap()
+    };
+    assert!(!marked());
+    logged();
+    wait(|| batch(&f, &id).0.is_none() && marked());
+    // The log says what the full read of a silent hook was for.
+    let line = logged().pop().expect("a line");
+    let why = " for the report of a commit, engine answered in ";
+    assert!(line.contains(why), "{line}");
+    assert!(line.ends_with("; nothing to tell"), "{line}");
+    assert_eq!(batch(&f, &id).0, None);
+    assert_eq!(logged(), [""; 0]);
+}

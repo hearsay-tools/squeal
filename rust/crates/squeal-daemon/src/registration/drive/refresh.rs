@@ -54,6 +54,13 @@ impl Driver {
             _ if c.settling && refresh.flight_withdrawals.is_some() => {
                 return Ok(false);
             }
+            // The save of a run that ended takes milliseconds, and beside
+            // many short runs one is nearly always under way (032-602).
+            _ if matches!(call.command, Command::Confirm { .. })
+                && matches!(j.engine().pending(), Some((_, Write::Results(_)))) =>
+            {
+                return Ok(false);
+            }
             _ => (),
         }
         if !(c.ready || stands) || c.quiet {

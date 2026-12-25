@@ -284,6 +284,7 @@ mod cutover;
 mod evidence;
 mod legacy;
 mod live;
+mod unresolved;
 
 fn meta(db: &Connection, key: &str) -> squeal_json::Value {
     let raw: String = db

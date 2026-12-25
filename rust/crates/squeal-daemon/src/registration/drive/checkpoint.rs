@@ -51,8 +51,8 @@ pub(super) struct Active {
     withdrawals: i64,
     // The revision of the selection: no earlier run can be credited.
     since: i64,
-    // Set once with `selected` and never replaced. Only a resume rebuilds the
-    // two, and it has to prove them equal to the stored original (`owed`).
+    // Of the inventory that `selected` was last held against. A resume has to
+    // prove the two equal to what the daemon before it stored (`owed`).
     policy: Arc<LoadedPolicy>,
     fast: bool,
     // A resumed request has no kind of its own; never issue its old ID as a new receipt.
@@ -60,15 +60,15 @@ pub(super) struct Active {
     queue: Vec<TestFileRef>,
     selected: HashMap<TestFileRef, Input>,
     dirty: bool,
-    // Its queue still has to reach the scheduler, at a published inventory.
-    unsent: bool,
+    // Those still to reach the scheduler, at the inventory that `check` saw.
+    asks: Vec<TestFileRef>,
 }
 
 /// What the published inventory says about a selection.
 enum Check {
     /// A listing, a keying or a write is pending: neither complete nor abandon.
     Unpublished,
-    /// Set, keys and config are as selected; results are still owed.
+    /// Results are still owed.
     Held,
     End(&'static str),
 }
@@ -78,10 +78,28 @@ struct Input {
     requested: bool,
     strict: bool,
     // It rested when it was selected (032-585), so it has no result and gets no
-    // run from here. Later runs and keys of it change nothing.
+    // run from here, unless its key moves.
     unknown: bool,
     // Only the journal's own accepted run can satisfy --force.
     run: Option<String>,
+    // Requested at this key. One that then has no result and no run gets none.
+    asked: bool,
+    // Asked before, at another key.
+    again: bool,
+}
+
+impl Input {
+    fn new(f: &FileView<'_>, strict: bool) -> Self {
+        Self {
+            key: f.key.to_owned(),
+            requested: false,
+            strict,
+            unknown: false,
+            run: None,
+            asked: false,
+            again: false,
+        }
+    }
 }
 
 fn current(f: &FileView<'_>) -> bool {
@@ -108,14 +126,18 @@ impl Active {
 
     /// Only right after `check` answered `Held` for this same inventory.
     fn dispatch(&mut self, e: &mut WorktreeEngine) -> io::Result<()> {
-        self.unsent = false;
+        if self.asks.is_empty() {
+            return Ok(());
+        }
         self.dirty = true;
-        for group in self
-            .queue
-            .chunk_by(|a, b| self.selected[a].strict == self.selected[b].strict)
-        {
+        let asks = std::mem::take(&mut self.asks);
+        let kind = |file: &TestFileRef| (self.selected[file].strict, self.selected[file].again);
+        for group in asks.chunk_by(|a, b| kind(a) == kind(b)) {
             for chunk in group.chunks(1024) {
-                if self.selected[&chunk[0]].strict {
+                let (strict, again) = kind(&chunk[0]);
+                if again {
+                    e.request_again(chunk, strict)?;
+                } else if strict {
                     e.request_live_forced(chunk)?;
                 } else {
                     e.request_backlog(chunk)?;
@@ -125,9 +147,9 @@ impl Active {
         Ok(())
     }
 
-    /// A newer revision alone ends nothing (005 D1, 011-500). A published one
-    /// that moved the set, a key or the config ends the checkpoint at once,
-    /// also when a later one moves it back.
+    /// It follows the worktree until each listed file of its lane has a result
+    /// at the key it has now (032-735). A file whose key moved, by an edit or by
+    /// what its own run read, counts with the new one; a new file counts too.
     fn check(&mut self, e: &WorktreeEngine) -> Check {
         let view = e.status_view();
         let c = view.control();
@@ -143,40 +165,51 @@ impl Active {
         {
             return Check::Unpublished;
         }
-        let policy = view.policy();
-        if !Arc::ptr_eq(&policy, &self.policy) && policy.policy != self.policy.policy {
-            return Check::End("abandoned");
+        let rows: Vec<_> = view.file_details().collect();
+        if rows.iter().any(stale) {
+            return Check::Unpublished;
         }
-        let (mut seen, mut owed, mut unproved, mut unknown) = (0, self.unsent, false, false);
-        for row in view.file_details() {
-            if stale(&row) {
-                return Check::Unpublished;
-            }
+        self.policy = view.policy();
+        let forced = self.forced();
+        let mut before = std::mem::take(&mut self.selected);
+        let (mut owed, mut unproved, mut unknown) = (false, false, false);
+        for row in &rows {
             if self.fast && !row.owner.is_some_and(|g| g.name == "tests") {
                 continue;
             }
-            let f = row.file;
-            let Some(input) = self
-                .selected
-                .get(&TestFileRef::new(f.project, f.path))
-                .filter(|input| input.unknown || input.key == f.key)
-            else {
-                return Check::End("abandoned");
-            };
-            seen += 1;
-            if input.unknown || (f.rests && !input.strict) {
+            let f = &row.file;
+            let file = TestFileRef::new(f.project, f.path);
+            let input = before.remove(&file);
+            let mut input = input.unwrap_or_else(|| Input::new(f, forced));
+            let ran = f.known.map(|k| &k.run.run_id);
+            if input.key != f.key {
+                input.key = f.key.to_owned();
+                input.again |= input.asked;
+                (input.unknown, input.asked) = (false, false);
+                // A run that itself moved the key is still the one that counts.
+                input.run = input.run.filter(|run| current(f) && Some(run) == ran);
+            }
+            if input.unknown || (f.rests && (!input.strict || input.again)) {
                 unknown = true;
-                continue;
+            } else if !current(f) || (input.strict && input.run.as_ref() != ran) {
+                if !input.asked {
+                    input.asked = true;
+                    if !std::mem::replace(&mut input.requested, true) {
+                        self.queue.push(file.clone());
+                    }
+                    self.asks.push(file.clone());
+                    owed = true;
+                } else if matches!(f.phase, Some(Phase::Queued | Phase::Running(_))) {
+                    owed = true;
+                } else {
+                    unproved = true;
+                }
             }
-            if matches!(f.phase, Some(Phase::Queued | Phase::Running(_))) {
-                owed = true;
-            } else {
-                unproved |= !current(&f)
-                    || (input.strict && input.run.as_ref() != f.known.map(|k| &k.run.run_id));
-            }
+            self.selected.insert(file, input);
         }
+        self.queue.retain(|file| self.selected.contains_key(file));
         self.dirty = false;
-        if seen != self.selected.len() || (unproved && !self.unsent) {
+        if unproved {
             return Check::End("abandoned");
         }
         self.revision = c.revision;
@@ -190,6 +223,10 @@ impl Active {
         } else {
             Check::End("completed")
         }
+    }
+
+    fn forced(&self) -> bool {
+        self.force == Some(true) || self.selected.values().any(|input| input.strict)
     }
 }
 
@@ -274,8 +311,7 @@ impl Tracker {
             queue: vec![],
             selected: HashMap::new(),
             dirty: true,
-            // A covered lane's files are its parent's to dispatch.
-            unsent: covering.is_none(),
+            asks: vec![],
         };
         for row in view.file_details() {
             if fast && !row.owner.is_some_and(|g| g.name == "tests") {
@@ -306,11 +342,11 @@ impl Tracker {
             active.selected.insert(
                 file,
                 Input {
-                    key: f.key.to_owned(),
                     requested,
-                    strict: force,
                     unknown,
-                    run: None,
+                    // A covered lane's files are its parent's to dispatch.
+                    asked: covering.is_some(),
+                    ..Input::new(&f, force)
                 },
             );
         }

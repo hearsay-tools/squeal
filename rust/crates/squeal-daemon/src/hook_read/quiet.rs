@@ -3,25 +3,52 @@
 //! (032-577). It says so of what is recorded. An edit that the engine has not
 //! read yet, and a result that lands later, are news for the next hook.
 use super::*;
-use crate::{settlement::Bundle, surfaces};
+use crate::{context::Doubt, settlement::Bundle, surfaces};
+use rusqlite::OptionalExtension;
 use squeal_hooks::PiRegistration;
 
 pub(crate) struct Quiet {
-    /// Contact, what the side stores mark in silence, and first passes. Only
+    /// Contact, and what the side stores and the tests mark in silence. Only
     /// these are compared again in the writer.
     pub bundle: Bundle,
     pub external: External,
     pub pi: Option<PiRegistration>,
     pub revision: i64,
+    /// As `context::Quiet`. With it this is quiet only while no engine answers.
+    pub commit: bool,
     /// Whether an edit of before `revision` can still be one that no test reads.
     pub unlisted: bool,
     /// The next Stop would have to decode every result.
     pub cold: bool,
+    /// A test became UNKNOWN, which needs the proof of the whole read. Nothing
+    /// here says or marks it (032-625).
+    pub unknown: bool,
+}
+
+/// What the store alone can say to a hook after a tool.
+pub(crate) enum Asked {
+    Quiet(Box<Quiet>),
+    /// The only news are tests that pass now, as recorded at this revision. The
+    /// agent has had a hook since.
+    Fixes(i64),
+    Doubt(Doubt),
+}
+
+/// The last revision, if it is older than the last hook of this agent. A newer
+/// one can have this edit: then the engine answers at once and can confirm.
+fn before_this_hook(tx: &rusqlite::Transaction<'_>, pin: &Pin) -> rusqlite::Result<Option<i64>> {
+    let c = pin.key().identity();
+    let older = "SELECT r.number FROM consumers c JOIN revisions r ON r.worktree_id=c.worktree_id
+         AND r.number=(SELECT max(number) FROM revisions WHERE worktree_id=c.worktree_id)
+         WHERE c.worktree_id=? AND c.session_id=? AND c.agent_id=?
+             AND r.created_at<=max(c.last_seen_at,coalesce(c.last_delivered_at,0))";
+    let agent = [&c.worktree_id, &c.session_id, &c.agent_id];
+    tx.query_row(older, agent, |r| r.get(0)).optional()
 }
 
 impl Request<'_> {
-    /// None on any doubt: then the ordinary read decides. `busy` is whether the
-    /// engine has work.
+    /// On any doubt the ordinary read decides. `busy` is whether the engine has
+    /// work.
     pub(crate) fn quiet(
         &self,
         scratch: &Scratch,
@@ -29,7 +56,7 @@ impl Request<'_> {
         presence: Presence,
         (edited, busy): (bool, bool),
         handed: Option<&Generation>,
-    ) -> io::Result<Option<Quiet>> {
+    ) -> io::Result<Asked> {
         self.check_time()?;
         let external = External::acquire(
             scratch,
@@ -44,31 +71,44 @@ impl Request<'_> {
             hook_registration::sides(external.policy()).map_err(|_| io::ErrorKind::InvalidData)?;
         let roots = Presentation::new(env)?.roots;
         let pin = self.pin;
+        let mut fixes = None;
         let found = writer::snapshot(scratch, StoreKind::Main, |tx| {
             if delivery::debt(tx, pin, self.harness, handed)? != delivery::Debt::Clear {
-                return Ok(None);
+                return Ok(Err("a registration that is owed"));
             }
-            let Some(tests) = test_news::silence(tx, pin, self.at, &roots)? else {
-                return Ok(None);
+            let mut unknown = false;
+            let marks = match test_news::owed(tx, pin, self.at, &roots)? {
+                test_news::Owed::Nothing => None,
+                test_news::Owed::Marks(marks) => Some(marks),
+                test_news::Owed::Unknown => {
+                    unknown = true;
+                    None
+                }
+                test_news::Owed::Fixes => {
+                    fixes = before_this_hook(tx, pin)?;
+                    return Ok(Err("news of tests"));
+                }
+                test_news::Owed::Other(doubt) => return Ok(Err(doubt)),
             };
-            let Some(quiet) = external.quiet(tx, pin, edited, busy)? else {
-                return Ok(None);
+            let quiet = match external.quiet(tx, pin, edited, busy)? {
+                Ok(quiet) => quiet,
+                Err(doubt) => return Ok(Err(doubt)),
             };
             let mut bundle = Bundle::new(pin);
             let owed = pin.read(tx, crate::consumers::Slot::RegistrationOwed)?;
             bundle.patches.push(owed.guard());
-            if let test_news::Silence::Passes(passes) = tests {
-                bundle.passes = Some(passes);
-            }
+            bundle.marks = marks;
             let since = stop_facts::code_seen_up_to(tx, pin.key())?;
             let cold = test_news::cache::cold(tx, pin);
-            Ok(Some((quiet, bundle.heard(tx, false)?, since, cold)))
+            let heard = bundle.heard(tx, false)?;
+            Ok(Ok((quiet, heard, since, cold, unknown)))
         })?;
-        let Some((quiet, mut bundle, since, cold)) = found else {
-            return Ok(None);
+        let (quiet, mut bundle, since, cold, unknown) = match found {
+            Ok(found) => found,
+            Err(doubt) => return Ok(fixes.map_or(Asked::Doubt(doubt), Asked::Fixes)),
         };
         if quiet.uncovered.iter().any(|p| env.root().join(p).exists()) {
-            return Ok(None);
+            return Ok(Asked::Doubt("a changed file that no test reads"));
         }
         let target = surfaces::Target {
             consumer: pin.key().identity().clone(),
@@ -84,20 +124,51 @@ impl Request<'_> {
         };
         let (code, lint, missing) = delivery::sides(scratch, read, &sides, false, None)?;
         if !code.lines.is_empty() || !lint.lines.is_empty() || !missing.is_empty() {
-            return Ok(None);
+            return Ok(Asked::Doubt("news of code or lint"));
         }
         for patch in [code.patch, lint.patch].into_iter().flatten() {
             bundle = bundle.side(patch).map_err(|_| io::ErrorKind::InvalidData)?;
         }
         self.check_time()?;
-        Ok(Some(Quiet {
+        Ok(Asked::Quiet(Box::new(Quiet {
             bundle,
             external,
             pi: (self.harness == Harness::Pi).then_some(PiRegistration::Cleared),
             revision: quiet.revision,
+            commit: quiet.commit,
             unlisted: quiet.refining,
             cold,
-        }))
+            unknown,
+        })))
+    }
+
+    /// Before an edit only a regression is told, so the store alone can say
+    /// that there is none (032-634). None on any doubt, as `quiet`. It claims
+    /// nothing: the bundle has the contact, the turn it resumes and the end of
+    /// a leaving child, and a failure that lands meanwhile is news for the next
+    /// hook.
+    pub(crate) fn no_regression(
+        &self,
+        scratch: &Scratch,
+        env: &WorktreeEnv,
+        handed: Option<&Generation>,
+    ) -> io::Result<Option<Bundle>> {
+        self.check_time()?;
+        let roots = Presentation::new(env)?.roots;
+        let pin = self.pin;
+        let bundle = writer::snapshot(scratch, StoreKind::Main, |tx| {
+            if delivery::debt(tx, pin, self.harness, handed)? != delivery::Debt::Clear
+                || !test_news::no_regression(tx, pin, self.at, &roots)?
+            {
+                return Ok(None);
+            }
+            let mut bundle = Bundle::new(pin);
+            let owed = pin.read(tx, crate::consumers::Slot::RegistrationOwed)?;
+            bundle.patches.push(owed.guard());
+            bundle.heard(tx, false).map(Some)
+        })?;
+        self.check_time()?;
+        Ok(bundle)
     }
 }
 

@@ -7,8 +7,13 @@ use crate::{random::in_place, test_news::concerned};
 struct Count {
     nothing: usize,
     news: usize,
-    /// Of `news`, first passes alone.
+    /// Of `news`, marks alone: with first passes, or only others.
     passes: usize,
+    others: usize,
+    skips: usize,
+    /// News, all of it an UNKNOWN.
+    unknown: usize,
+    gone: usize,
     /// Nothing by the whole read, and a doubt here.
     doubts: usize,
     unmarked: usize,
@@ -17,6 +22,11 @@ struct Count {
     /// Guards of a part that still held after the next commit.
     held: usize,
     refused: usize,
+    /// Before an edit: none by the store alone, one, and a doubt for none.
+    fixes: usize,
+    no_regression: usize,
+    regressions: usize,
+    unsure: usize,
 }
 
 /// A read for a message, and all that it would say, to look at again later.
@@ -44,7 +54,7 @@ impl Bed {
         ];
         let step = r.of(&steps);
         let print = format!("print {}", r.below(3));
-        let sql = match r.below(16) {
+        let sql = match r.below(20) {
             // The whole message was told, or a hook had nothing to say.
             0..3 => return self.settle(&pin, at, true),
             3..6 => return self.parts(&pin, at),
@@ -80,6 +90,23 @@ impl Bed {
             10 => {
                 "UPDATE known_states SET outcome='skip',fingerprint=NULL WHERE worktree_id=?1
                  AND check_id=1+?2%4"
+            }
+            // A run that ended without an answer.
+            16..20 => {
+                let (path, key) = (r.of(&FILES), r.of(&["A", "B"]));
+                let mut known = known(r, key);
+                for state in &mut known.states {
+                    (state.outcome, state.fingerprint) = (Outcome::Unknown, None);
+                }
+                return self.submit(root, move |tx| {
+                    let file = TestFileRef::new("p", path);
+                    results::reclassify_files(tx, root, std::slice::from_ref(&file), &[])?;
+                    let sql = "UPDATE test_file_keys SET key=?1,pending=NULL WHERE worktree_id=?2 AND path=?3";
+                    if tx.execute(sql, [key, root, path])? != 0 {
+                        results::dormant::adopt(tx, root, &[(file, known.clone())].into())?;
+                    }
+                    Ok(Effect::Unknown)
+                });
             }
             // The check itself is gone.
             _ => "DELETE FROM known_states WHERE worktree_id=?1 AND check_id=1+?2%4",
@@ -257,22 +284,43 @@ impl Bed {
         let mut full = news::plan(&snapshot, None);
         full.patch = by_the_mark(full.patch, &snapshot);
         let silent = full.entries.is_empty() && full.patch == news::Patch::default();
-        let silence = concerned::silence(tx, pin, at, &roots)?;
-        let nothing = matches!(silence, Some(concerned::Silence::Nothing));
+        let owed = concerned::owed(tx, pin, at, &roots)?;
+        let nothing = matches!(owed, concerned::Owed::Nothing);
         assert!(!nothing || silent, "{:?}", full.patch);
-        // Passes alone, which the mark tells.
-        let passes = news::Patch {
-            advance: full.patch.advance,
-            ..Default::default()
-        };
-        let passes = !silent && full.entries.is_empty() && full.patch == passes;
-        let marked = match &silence {
-            Some(concerned::Silence::Passes(p)) => p.advance,
-            _ => None,
-        };
         let unmarked = concerned::files(tx, pin, true)?.is_none();
-        assert_eq!(marked, (passes && !unmarked).then_some(at));
-        count.passes += usize::from(marked.is_some());
+        // Without an entry it marks what the whole read marks.
+        let marks = !silent && full.entries.is_empty() && !unmarked;
+        let unknown = |e: &news::Entry<'_>| e.kind == news::Kind::ToUnknown;
+        let unknown = !full.entries.is_empty() && full.entries.iter().all(unknown);
+        let found = matches!(owed, concerned::Owed::Unknown);
+        assert_eq!(found, unknown && !unmarked);
+        count.unknown += usize::from(found);
+        if let concerned::Owed::Marks(p) = &owed {
+            assert!(marks);
+            let patch = &full.patch;
+            count.passes += usize::from(patch.advance.is_some());
+            count.others += usize::from(patch.advance.is_none());
+            count.skips += usize::from(!patch.writes.is_empty());
+            count.gone += usize::from(!patch.removals.is_empty());
+            let expected = whole_marks(tx, pin, at, &roots)?;
+            assert_eq!(updates(tx, p)?, updates(tx, &expected)?);
+        } else {
+            assert!(!marks);
+        }
+        let pass = |e: &news::Entry<'_>| {
+            let state = e.state;
+            state.is_some_and(|s| s.seen.outcome == news::Outcome::Pass)
+        };
+        let fixes = !full.entries.is_empty() && full.entries.iter().all(pass);
+        let said = matches!(owed, concerned::Owed::Fixes);
+        assert_eq!(said, fixes && !unmarked, "{:?}", shown(&full));
+        count.fixes += usize::from(said);
+        let peek = news::plan(&snapshot, Some(&concerned::regression));
+        let none = concerned::no_regression(tx, pin, at, &roots)?;
+        let quiet = peek.entries.is_empty() && peek.patch == news::Patch::default();
+        assert!(!none || quiet, "{:?}", shown(&peek));
+        count.no_regression += usize::from(none);
+        count.regressions += usize::from(!quiet);
         for changed_only in [true, false] {
             let Some(files) = concerned::files(tx, pin, changed_only)? else {
                 count.unmarked += 1;
@@ -294,6 +342,7 @@ impl Bed {
         count.nothing += usize::from(nothing);
         count.news += usize::from(!silent);
         count.doubts += usize::from(silent && !nothing);
+        count.unsure += usize::from(quiet && !none);
         Ok(())
     }
 }
@@ -315,6 +364,45 @@ fn by_the_mark(mut patch: news::Patch, read: &news::Snapshot<'_>) -> news::Patch
     patch
 }
 
+/// What the whole read marks where it says nothing.
+fn whole_marks(
+    tx: &Transaction<'_>,
+    pin: &Pin,
+    at: i64,
+    roots: &news::TempRoots,
+) -> Result<Prepared> {
+    let (prior, rows) = cache::scan(tx, pin, None)?;
+    let read = Read {
+        prior,
+        installed: rows.installed,
+        guard: rows.guard.clone(),
+        rows: std::sync::Arc::new(rows),
+        rest: Rest::default(),
+        passes: false,
+        at,
+    };
+    let snapshot = read.snapshot(roots);
+    let patch = by_the_mark(news::plan(&snapshot, None).patch, &snapshot);
+    read.prepare(patch)
+}
+
+/// Without the passes that lack their run, as `by_the_mark`: a file that is read
+/// for another reason stores them as UNKNOWN, and the mark tells the others.
+fn updates(tx: &Transaction<'_>, p: &Prepared) -> Result<String> {
+    let of = |e: &Entry| (e.outcome, e.fingerprint.clone(), e.told_at);
+    let passed = "SELECT EXISTS(SELECT 1 FROM known_states WHERE worktree_id=? AND check_id=? AND outcome='pass')";
+    let mut shown = vec![];
+    for (id, e) in &p.updates {
+        let unknown = e.as_ref().is_some_and(|e| e.outcome == Outcome::Unknown);
+        let wt = r_of(p.view.retained().0);
+        if unknown && tx.query_row(passed, rusqlite::params![wt, id], |r| r.get(0))? {
+            continue;
+        }
+        shown.push((id, e.as_ref().map(of)));
+    }
+    Ok(format!("{shown:?} {:?}", p.advance))
+}
+
 fn shown(plan: &news::Plan<'_>) -> Vec<String> {
     let show = |e: &news::Entry<'_>| {
         let state = e.state.map(|s| (&s.seen, &s.summary, s.observed_at));
@@ -327,7 +415,7 @@ fn shown(plan: &news::Plan<'_>) -> Vec<String> {
 #[test]
 fn the_concerned_files_plan_as_the_whole_store() {
     let mut count = Count::default();
-    for seed in 1..=8u64 {
+    for seed in 1..=10u64 {
         let mut r = Random::seeded(seed);
         let mut bed = Bed::new();
         let mut kept: Vec<Option<Kept>> = vec![];
@@ -358,18 +446,36 @@ fn the_concerned_files_plan_as_the_whole_store() {
         nothing,
         news,
         passes,
+        others,
+        skips,
+        unknown,
+        gone,
         doubts,
         unmarked,
         files,
         whole,
         held,
         refused,
+        fixes,
+        no_regression,
+        regressions,
+        unsure,
     } = count;
     // Each case occurred often enough to mean something.
     assert!(nothing > 300 && news > 300 && passes > 10 && unmarked > 50);
+    let marks = (unknown, others, skips, gone);
+    assert!(
+        unknown > 10 && others > 10 && skips > 10 && gone > 5,
+        "{marks:?}"
+    );
     println!("held {held} refused {refused}");
     assert!(held > 100 && refused > 100);
     assert_eq!(doubts, 0);
+    println!("only fixes {fixes}");
+    assert!(fixes > 5);
+    println!("no regression {no_regression}, one {regressions}");
+    assert!(no_regression > 500 && regressions > 80);
+    assert_eq!(unsure, 0);
     assert!(files * 2 < whole);
 }
 
@@ -384,8 +490,8 @@ fn a_pass_is_news_only_after_the_mark_that_told_it() {
             let newest = "SELECT max(id) FROM state_born WHERE worktree_id='w'";
             let newest: i64 = tx.query_row(newest, [], |r| r.get(0))?;
             let roots = news::TempRoots::new(&["/tmp"]);
-            let silence = concerned::silence(tx, pin, 5, &roots)?.unwrap();
-            let news = matches!(silence, concerned::Silence::Passes(_));
+            let owed = concerned::owed(tx, pin, 5, &roots)?;
+            let news = matches!(owed, concerned::Owed::Marks(_));
             assert!(concerned::files(tx, pin, false)?.unwrap().is_empty());
             Ok((newest - pin.told_up_to(tx)?.unwrap(), news))
         })

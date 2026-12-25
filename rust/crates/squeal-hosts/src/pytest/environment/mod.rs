@@ -40,7 +40,7 @@ pub struct Environment<'a> {
     pub(crate) tree: &'a WorktreeEnv,
     pub(crate) project: &'a Project,
     pub(crate) vars: hash::Vars,
-    pub(super) bytecode: std::sync::OnceLock<super::runtime::Scratch>,
+    pub(super) bytecode: std::sync::OnceLock<std::sync::Arc<super::runtime::Scratch>>,
     pub cwd: PathBuf,
     pub discovery: Discovery,
     pub interpreter: Interpreter,
@@ -83,6 +83,16 @@ impl Environment<'_> {
             adapter_version: "4".into(),
             resolved_config: to_string(&resolved),
             files: sorted_unique(plugin_paths),
+        }
+    }
+    /// Goes on with what an earlier read of the same installation compiled.
+    /// The worktree's own files are never in it (032-734).
+    pub fn warm_from(&self, old: &Self) {
+        if (&self.hash, &self.fingerprint) == (&old.hash, &old.fingerprint)
+            && self.discovery == old.discovery
+            && let Some(compiled) = old.bytecode.get()
+        {
+            let _ = self.bytecode.set(compiled.clone());
         }
     }
     pub fn is_current(&self) -> io::Result<bool> {

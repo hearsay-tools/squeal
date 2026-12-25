@@ -7,6 +7,9 @@ mod observe;
 
 pub use batch::{Batch, Candidate, Change, HeadState, Staged, Trigger, Update};
 pub use disk::Disk;
+#[cfg(test)]
+pub(crate) use disk::OPENS;
+pub(crate) use disk::down;
 pub use observe::{FileStat, Record, Source};
 
 use crate::paths::{PathId, PathTable};

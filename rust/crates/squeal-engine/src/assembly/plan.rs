@@ -20,7 +20,7 @@ struct Entry {
     part: u32,
     path: PathId,
     owner: u32,
-    incomplete: Option<String>,
+    gap: Option<host::Gap>,
     settled: Settled,
 }
 impl Inventory {
@@ -76,7 +76,7 @@ impl Inventory {
                     settled: (self.entries.get(&id))
                         .map(|e| e.settled.clone())
                         .unwrap_or_default(),
-                    incomplete: scan.incomplete.get(f).cloned(),
+                    gap: scan.incomplete.get(f).cloned(),
                     part: scan.parts[&f.project],
                     path,
                     owner: slot(
@@ -126,8 +126,16 @@ impl Inventory {
         ordered.sort_unstable_by_key(|row| row.0);
         ordered.into_iter()
     }
+    /// Why this file can keep no result.
     pub fn incomplete(&self, id: FileId) -> Option<&str> {
-        self.entries.get(&id)?.incomplete.as_deref()
+        match self.gap(id)? {
+            host::Gap::Unverified(reason) => Some(reason),
+            host::Gap::Learned(_) => None,
+        }
+    }
+    /// Also a gap that the file's own runs close.
+    pub fn gap(&self, id: FileId) -> Option<&host::Gap> {
+        self.entries.get(&id)?.gap.as_ref()
     }
     pub fn owner(&self, id: FileId) -> usize {
         self.entries[&id].owner as usize
@@ -255,6 +263,7 @@ impl WorktreeEngine {
             || std::mem::take(&mut self.remote.lookup.baseline);
         let warm = self.config.facts.baseline_on_start() == "lookup-then-run-missing";
         let late = baseline && self.earlier.catches_up(next.index.as_ref().unwrap());
+        let moved_late = self.moves.late(next.index.as_ref().unwrap());
         let mut edits = Vec::new();
         for (id, file) in next.files(&self.ledger) {
             // Nothing of a runner's first listing is news, also when it failed at start.
@@ -316,7 +325,12 @@ impl WorktreeEngine {
                     owed::consume(&mut self.owed, &mut self.scheduler, id, &file, &key.key);
                 }
                 if !baseline && moved && !self.changed.is_empty() && work.group.is_none() {
-                    edits.push((file, work));
+                    let late = moved_late.as_ref().is_some_and(|late| {
+                        let of = key.inputs.iter().filter(|p| self.changed.contains(p));
+                        self.moves
+                            .catches_up(late, &of.copied().collect::<Vec<_>>())
+                    });
+                    edits.push((file, work, late));
                     continue;
                 }
                 let origin = if baseline && !edited && !follows {
@@ -340,6 +354,7 @@ impl WorktreeEngine {
                 self.first.listed();
                 self.changed.clear();
                 self.earlier.clear();
+                self.moves.clear();
             }
         }
         self.planner_wake = None;

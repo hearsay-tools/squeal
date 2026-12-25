@@ -14,6 +14,7 @@ use crate::{
 };
 pub use identity::{Identity, Producer, ci_mode};
 pub use index::{ClosureList, FileKey, Impact, Imports, Index, Pack, Packed, ProjectKey};
+pub(crate) use names::walks;
 pub use observed::GlobListings;
 use observed::Observed;
 use plan::Plan;

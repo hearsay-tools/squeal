@@ -2,6 +2,7 @@
 //! and what it could not know yet is told by the next hook.
 use super::*;
 use crate::test_news::cache::{DECODING, FETCHED};
+use std::sync::{Arc, Mutex};
 
 impl Pair {
     fn asked(&self, edited: bool) -> (Option<String>, usize) {
@@ -103,20 +104,64 @@ impl Pair {
     }
 
     /// `during` runs in the decode that a quiet hook starts here, after an
-    /// edit. A result does not make this decode worthless, an edit would.
+    /// edit. The edited test fails, but it has no result before `lands`. A
+    /// result does not make this decode worthless, an edit would.
     fn decoding(during: impl FnOnce() + Send + 'static) -> Self {
         let p = Self::new();
         fixed(&p);
         assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
-        p.edit("x.test.mjs", FAIL);
-        let (reached, reaches) = std::sync::mpsc::channel();
-        DECODING.set(Some(Box::new(move || {
-            reached.send(()).unwrap();
-            during();
-        })));
-        assert!(news(p.batch()).is_none());
-        reaches.recv().unwrap();
-        p
+        let held = p.file(".run");
+        fs::write(&held, "").unwrap();
+        let held = format!(
+            "import {{existsSync}} from 'node:fs';\
+             while(existsSync({held:?}))await new Promise(r=>setTimeout(r,5));"
+        );
+        p.edit("x.test.mjs", &(held + FAIL));
+        // Its run follows all writes of this edit.
+        wait(|| {
+            let request = Request::Status {
+                root: p.f.settings.root.clone(),
+                registration: p.id.clone(),
+                files: true,
+            };
+            let v = p.f.service.dispatch(request, end()).unwrap();
+            v["observation"]["running"].as_bool() == Some(true)
+        });
+        // A decode whose snapshot meets a write at each of its three tries does
+        // not begin, 1 of 1,063 (the hook's own contact comes some 0.8 ms after
+        // its start, 032-624). Then the next quiet hook starts one.
+        let during = Arc::new(Mutex::new(Some(during)));
+        for _ in 0..3 {
+            let (reached, reaches) = std::sync::mpsc::channel();
+            let during = during.clone();
+            DECODING.set(Some(Box::new(move || {
+                reached.send(()).unwrap();
+                let during = during.lock().unwrap().take().unwrap();
+                during();
+            })));
+            assert!(news(p.batch()).is_none());
+            if reaches.recv().is_ok() {
+                return p;
+            }
+        }
+        panic!("no quiet hook began a decode")
+    }
+
+    /// Ends the held run, on any thread, and waits for its failure.
+    fn lands(&self) -> impl FnOnce() + 'static {
+        let (held, scratch) = (self.file(".run"), self.f.service.scratch.clone());
+        let root = self.f.settings.root.to_str().unwrap();
+        let wt = squeal_store::layout::worktree_id_of_real_path(root);
+        move || {
+            fs::remove_file(held).unwrap();
+            let sql = "SELECT 1 FROM known_states WHERE worktree_id=? AND outcome='fail'";
+            wait(|| {
+                writer::snapshot(&scratch, StoreKind::Main, |tx| {
+                    tx.prepare(sql)?.exists([&wt])
+                })
+                .unwrap()
+            });
+        }
     }
 }
 
@@ -130,13 +175,59 @@ fn a_stop_after_a_quiet_hook_decodes_no_result() {
     assert_eq!(FETCHED.take(), 0);
 }
 
+/// Runs `then` before look `n` of the next hook of this thread at the disk.
+fn before_look(n: usize, then: impl FnOnce() + 'static) {
+    BEFORE_FRESH.set(Some(Box::new(move || match n {
+        1 => then(),
+        _ => before_look(n - 1, then),
+    })));
+}
+
+/// The result of the edited file lands after the decode: before the Stop (0),
+/// or before one of its two looks, for news and to end the turn. The Stop reads
+/// that one file again. The hook that waits tells what came after the news.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_result_that_lands_before_or_in_a_stop_is_told_once() {
+    for look in 0..=2 {
+        let p = Pair::decoding(|| ());
+        FETCHED.take();
+        match look {
+            0 => p.lands()(),
+            _ => before_look(look, p.lands()),
+        }
+        let told = p.ends().unwrap();
+        assert!(BEFORE_FRESH.take().is_none(), "no look {look}");
+        assert_eq!(FETCHED.take(), 1, "{look}: {told:?}");
+        let waits = Event::Wait { timeout_ms: 60_000 };
+        let waits = event(Harness::ClaudeCode, "main", None, waits);
+        let woken = match call(&p.f, &p.id, waits.clone()).unwrap() {
+            Reply::Answer {
+                report: Some(report),
+                answer: Answer::Wake(text),
+                ..
+            } => {
+                vote(&p.f, &p.id, &waits, report, true);
+                Some(text.as_str().unwrap().to_owned())
+            }
+            Reply::Pending { .. } => None,
+            _ => panic!("expected a wake or a wait"),
+        };
+        let failures =
+            |text: Option<String>| text.map_or(0, |text| text.matches("PASS -> FAIL").count());
+        let by = (failures(told), failures(woken));
+        assert_eq!(by, if look < 2 { (1, 0) } else { (0, 1) }, "{look}");
+        p.silent();
+    }
+}
+
 /// A decode that never ends costs that Stop its answer, and no news.
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_stop_that_a_decode_holds_to_its_end_leaves_its_news_to_the_next_hook() {
     let (go, gone) = std::sync::mpsc::channel::<()>();
     let p = Pair::decoding(move || _ = gone.recv());
-    run(&p.f, &p.id, FAIL);
+    p.lands()();
     assert!(p.ends().is_err());
     // No tool hook waits for it.
     assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
@@ -157,7 +248,7 @@ fn a_stop_tells_what_came_beside_the_decode() {
             thread::sleep(Duration::from_millis(200));
             assert!(!fails, "on purpose");
         });
-        run(&p.f, &p.id, FAIL);
+        p.lands()();
         go.send(()).unwrap();
         let told = p.ends().unwrap().expect("a failure");
         assert_eq!(told.matches("PASS -> FAIL").count(), 1, "{told}");

@@ -95,6 +95,8 @@ struct Shared {
     late: AtomicBool,
     /// Edits that no hook could judge yet: `Handle::edit`.
     edits: Mutex<std::collections::HashMap<String, i64>>,
+    /// When a consumer last waited in vain to tell an UNKNOWN: `Handle::pause`.
+    pauses: Mutex<std::collections::HashMap<String, Instant>>,
     /// Waits that an answer of the test pool ended.
     #[cfg(test)]
     answers: AtomicU64,
@@ -146,6 +148,7 @@ impl Handle {
             compared: Default::default(),
             late: Default::default(),
             edits: Default::default(),
+            pauses: Default::default(),
             #[cfg(test)]
             answers: Default::default(),
             #[cfg(test)]
@@ -215,6 +218,26 @@ impl Handle {
         if let Some(before) = before {
             edits.insert(consumer, before);
         }
+    }
+    /// Whether this consumer waited in vain a short time ago for a comparison
+    /// that only an UNKNOWN needs (032-625). All other news asks anyway.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn paused(&self, consumer: &str) -> bool {
+        const PAUSE: Duration = Duration::from_secs(30);
+        let pauses = self.0.shared.pauses.lock().unwrap();
+        pauses.get(consumer).is_some_and(|at| at.elapsed() < PAUSE)
+    }
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn pause(&self, consumer: String) {
+        let mut pauses = self.0.shared.pauses.lock().unwrap();
+        if pauses.len() >= 256 && !pauses.contains_key(&consumer) {
+            pauses.clear();
+        }
+        pauses.insert(consumer, Instant::now());
+    }
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn unpause(&self, consumer: &str) {
+        self.0.shared.pauses.lock().unwrap().remove(consumer);
     }
     pub fn last(&self) -> io::Result<Observation> {
         let last = *self.0.shared.last.lock().unwrap();
@@ -344,7 +367,7 @@ impl Handle {
         remaining(deadline)?;
         let (reply, rx) = mpsc::sync_channel(1);
         #[cfg(test)]
-        let fresh = matches!(command, Command::Fresh { .. });
+        let fresh = matches!(command, Command::Fresh { .. } | Command::Confirm { .. });
         #[cfg(test)]
         let groups = matches!(command, Command::Groups(_));
         #[cfg(test)]

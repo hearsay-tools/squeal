@@ -31,44 +31,56 @@ afterEach(() => {
 });
 
 describe("a part's descriptor beside the daemon's", () => {
-  it("differs in config only where Squeal's instance sets its own options", SLOW, async () => {
-    const fixture = await openFixture("basic", {}, (root) =>
-      createVitestAdapter({ root, observe: () => true }),
-    );
-    execFileSync("git", ["init", "-q"], { cwd: fixture.root });
-    const environments = await fixture.adapter.environment();
-    const core = coreEnvironmentInputs({
-      squealVersion: "0.0.0",
-      installedDependencies: "none",
-      allowlist: [],
-    });
-    const daemon = describeEnvironment(
-      KEY_FORMAT_VERSION,
-      core,
-      environments[0] as never,
-      [],
-      false,
-    );
+  const web = `import { include } from "./vitest.shared.ts";
+export default { resolve: { extensions: [".web.ts", ".ts"] }, test: { include, setupFiles: ["test/setup.ts"] } };
+`;
+  it.each([
+    { project: "the usual one", files: {}, mark: false },
+    // Row 032-700: the daemon's mark, or no result of this run would be taken over.
+    { project: "one with longer extensions", files: { "vitest.config.ts": web }, mark: true },
+  ])(
+    "differs in config only where Squeal's instance sets its own options: $project",
+    SLOW,
+    async ({ files, mark }) => {
+      const fixture = await openFixture("basic", files, (root) =>
+        createVitestAdapter({ root, observe: () => true }),
+      );
+      execFileSync("git", ["init", "-q"], { cwd: fixture.root });
+      const environments = await fixture.adapter.environment();
+      const core = coreEnvironmentInputs({
+        squealVersion: "0.0.0",
+        installedDependencies: "none",
+        allowlist: [],
+      });
+      const daemon = describeEnvironment(
+        KEY_FORMAT_VERSION,
+        core,
+        environments[0] as never,
+        [],
+        false,
+      );
 
-    const out = mkdtempSync(join(tmpdir(), "squeal-ci-parts-"));
-    temps.push(out);
-    const io = { stdout: () => {}, stderr: () => {}, cwd: fixture.root, env: process.env };
-    const exit = await ciCommand(
-      ["record", "--out", out, "--", process.execPath, VITEST, "run"],
-      io,
-    );
-    expect(exit).toBe(0);
-    const [name] = readdirSync(out);
-    const part = readPart(join(out, name as string));
-    if (typeof part === "string") throw new Error(part);
-    const run = part.projects[0]?.descriptor;
+      const out = mkdtempSync(join(tmpdir(), "squeal-ci-parts-"));
+      temps.push(out);
+      const io = { stdout: () => {}, stderr: () => {}, cwd: fixture.root, env: process.env };
+      const exit = await ciCommand(
+        ["record", "--out", out, "--", process.execPath, VITEST, "run"],
+        io,
+      );
+      expect(exit).toBe(0);
+      const [name] = readdirSync(out);
+      const part = readPart(join(out, name as string));
+      if (typeof part === "string") throw new Error(part);
+      const run = part.projects[0]?.descriptor;
 
-    expect(run?.project).toBe(daemon.project);
-    expect(run?.adapterVersion).toBe(daemon.adapterVersion);
-    expect(run?.runnerVersion).toBe(daemon.runnerVersion);
-    const fields = new Set([...Object.keys(daemon.config), ...Object.keys(run?.config ?? {})]);
-    const differing = [...fields].filter((field) => daemon.config[field] !== run?.config[field]);
-    expect(differing.filter((field) => !SQUEAL_OPTIONS.includes(field))).toEqual([]);
-    expect(differing).not.toContain("includeTaskLocation");
-  });
+      expect(run?.project).toBe(daemon.project);
+      expect(run?.adapterVersion).toBe(daemon.adapterVersion);
+      expect(run?.runnerVersion).toBe(daemon.runnerVersion);
+      const fields = new Set([...Object.keys(daemon.config), ...Object.keys(run?.config ?? {})]);
+      const differing = [...fields].filter((field) => daemon.config[field] !== run?.config[field]);
+      expect(differing.filter((field) => !SQUEAL_OPTIONS.includes(field))).toEqual([]);
+      expect(differing).not.toContain("includeTaskLocation");
+      expect("longerExtensions" in daemon.config).toBe(mark);
+    },
+  );
 });

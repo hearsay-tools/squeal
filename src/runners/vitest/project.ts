@@ -1,4 +1,4 @@
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import type { TestProject, Vitest } from "vitest/node";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
@@ -105,6 +105,21 @@ export function snapshotPath(project: TestProject, testFile: AbsolutePath): Abso
 /** `resolve.extensions` of the environment tests run in (`ssr`, see `importClosure`). */
 export function resolveExtensions(project: TestProject): readonly string[] {
   return (project.vite.environments.ssr?.config ?? project.vite.config).resolve.extensions;
+}
+
+/**
+ * Row 032-700: whether an extension that any environment of the project adds
+ * to an import has several parts, such as `.web.js`. Until that row a running
+ * Vitest could keep `./foo` at `foo.js` after `foo.web.js` came, and stored
+ * the result under the key that names `foo.web.js`. The environment of such a
+ * project has a mark (`canonicalConfig`), so those results are not believed.
+ * `vitest-ci.cjs` asks the same for a recorded run.
+ */
+export function longerExtensions(project: TestProject): boolean {
+  const { config, environments } = project.vite;
+  return [config, ...Object.values(environments).map((e) => e.config)].some(({ resolve }) =>
+    resolve.extensions.some((e) => e !== "" && extname(`x${e}`) !== e),
+  );
 }
 
 export function findProject(vitest: Vitest, testFile: TestFileRef): TestProject {

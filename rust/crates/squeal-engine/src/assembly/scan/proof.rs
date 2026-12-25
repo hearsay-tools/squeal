@@ -14,7 +14,7 @@ impl WorktreeEngine {
         let Some(proof) = &self.scan.proof else {
             self.scan.proof = Some(
                 worker
-                    .discover(self.reg.call_timeout)
+                    .discover(self.reg.call_timeout, Some(self.withdrawals))
                     .map_err(io::Error::other)?,
             );
             return Ok(false);

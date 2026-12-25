@@ -19,7 +19,7 @@ use super::*;
 use crate::journal::Progress;
 use crate::socket::Explicit;
 use handle::{Call, Command, Counters, Response};
-use squeal_engine::assembly::{Standing, WorktreeEngine};
+use squeal_engine::assembly::{Standing, WorktreeEngine, Write};
 
 #[derive(Default)]
 struct Driver {
@@ -106,6 +106,9 @@ impl Owner {
             };
             if self.mail.stopped() {
                 break;
+            }
+            if self.mail.pool_answered() {
+                j.engine_mut().pool_answered();
             }
             if j.engine().pending().is_none() {
                 j.sync_shared()?;
@@ -264,12 +267,13 @@ impl Driver {
             },
         );
         let turn = std::mem::ManuallyDrop::into_inner(turn);
-        // A refused ask proves demand the pool never saw.
-        let planned = !refused && !unplanned(&e.control());
+        // A refused ask proves demand the pool never saw, and a kept plan
+        // demand that it did see.
+        let planned = !refused && !e.kept_ask() && !unplanned(&e.control());
         let decision = if !planned {
-            turn.interrupted(e.active_tiers())
+            turn.interrupted(e.charged_tiers())
         } else {
-            turn.finish(e.active_tiers())
+            turn.finish(e.charged_tiers())
         };
         self.counters.unsatisfiable = decision.unsatisfiable;
         let retry = decision.retry_at.unwrap_or(u64::MAX);
@@ -444,6 +448,7 @@ impl Driver {
                     .map(|()| e.reconcile()),
                 Explicit::Wake => Ok(()),
                 Explicit::Force(files) => e.request_live_forced(files),
+                Explicit::Again(files) => e.request_again(files, false),
                 Explicit::MoveUp {
                     revision,
                     files,
@@ -554,7 +559,7 @@ impl Driver {
 /// The observation right after a journal commit is not a planned step. It
 /// releases an acknowledged tier but keeps a waiter's place (032-353).
 fn acknowledged(admission: &mut Admission, now: u64, e: &WorktreeEngine) {
-    admission.turn(now).interrupted(e.active_tiers());
+    admission.turn(now).interrupted(e.charged_tiers());
 }
 
 /// The engine plans only when ready: no deferred watch batch, reconciliation,

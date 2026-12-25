@@ -6,6 +6,8 @@ use super::*;
 use crate::{hook_read::BEFORE_FRESH, registration::BEFORE_CONFIRM};
 use std::{os::unix::fs::PermissionsExt, path::PathBuf, sync::mpsc};
 
+#[path = "reread/before.rs"]
+mod before;
 #[path = "reread/lost.rs"]
 mod lost;
 #[path = "reread/quiet.rs"]
@@ -15,10 +17,11 @@ mod stop;
 #[path = "reread/tool.rs"]
 mod tool;
 
-const GIT: &str = r#"#!/bin/sh
+pub(super) const GIT: &str = r#"#!/bin/sh
 umask 077
 while [ -e "$0.stuck" ]; do /bin/sleep 0.01; done
 if [ -e "$0.slow" ]; then /bin/sleep 0.15; fi
+if [ -e "$0.crawl" ]; then /bin/sleep 0.9; fi
 if [ -e "$0.armed" ]; then
     echo call >> "$0.calls"
     n=$(($(/usr/bin/wc -l < "$0.calls")))
@@ -419,9 +422,26 @@ fn another_turn_ends_the_start_even_when_the_evidence_moved() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_tool_hook_compares_once_where_a_comparison_is_slow() {
+    compares_once(FAIL, "PASS -> FAIL", READ);
+    // Of a fix alone the hook of an edit asks no engine at all (032-640).
+    compares_once(PASS, "FAIL -> PASS", 0);
+}
+
+/// With one kind of news that is owed all the time. `edited`: the calls of a
+/// hook after an edit.
+fn compares_once(test: &str, owed: &str, edited: usize) {
     let p = Pair::new();
     fixed(&p);
+    if test != PASS {
+        assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+        run(&p.f, &p.id, test);
+        p.settled(&p.f.settings.root, &p.id);
+    }
     let count = |edited| {
+        // It would tell a failure itself.
+        if edited && test == PASS {
+            begins_an_edit(&p.f, &p.id, None);
+        }
         let before = p.calls();
         let hook = after_a_tool(edited);
         let (reply, _) = p.run(&hook, &[], |_| ());
@@ -433,20 +453,23 @@ fn a_tool_hook_compares_once_where_a_comparison_is_slow() {
         {
             vote(&p.f, &p.id, &hook, r.clone(), false);
         }
-        (calls, news(reply))
+        let told = news(reply).unwrap();
+        assert!(told.contains(owed), "{told}");
+        calls
     };
     // Two of 20 ms each are no matter. Two of 0.3 s show the cost.
     fs::write(p.file(".slow"), "").unwrap();
-    let (calls, text) = count(false);
-    assert!(calls == READ && text.unwrap().contains("FAIL -> PASS"));
+    assert_eq!(count(false), READ);
     // The duration is known now.
-    let (calls, text) = count(false);
-    assert!(calls == READ / 2 && text.unwrap().contains("FAIL -> PASS"));
+    assert_eq!(count(false), READ / 2);
     // An edit is found before the read, not after it.
-    assert_eq!(count(true).0, READ);
+    assert_eq!(count(true), edited);
     fs::remove_file(p.file(".slow")).unwrap();
-    assert_eq!(count(true).0, READ);
-    assert_eq!(count(false).0, READ);
+    assert_eq!(count(true), edited);
+    // Only a hook that asked knows that one is quick now.
+    if edited == READ {
+        assert_eq!(count(false), READ);
+    }
 }
 
 /// What the read did not see, the one comparison after it does.

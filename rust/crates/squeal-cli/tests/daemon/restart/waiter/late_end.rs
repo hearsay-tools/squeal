@@ -98,7 +98,7 @@ impl Idle {
 
     fn wakes(&mut self) {
         self.gate = None;
-        woke(finish(&mut self.waiter));
+        woke(self.woken());
         self.told_no_more();
     }
 }

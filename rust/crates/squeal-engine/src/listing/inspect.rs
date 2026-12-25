@@ -2,13 +2,13 @@
 use super::{Scope, path};
 use crate::{
     paths::PathId,
-    revision::{FileStat, Ledger},
+    revision::{FileStat, Ledger, down},
 };
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags, Stat};
 use rustix::io::Errno;
 use squeal_watch::Watch;
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     ffi::OsStr,
     io,
     os::fd::OwnedFd,
@@ -102,7 +102,7 @@ fn descend(dir: &OwnedFd, part: &OsStr) -> io::Result<Entry> {
     if part == ".git" {
         return Ok(Entry::Outside);
     }
-    let next = match fs::openat(dir, part, FLAGS, Mode::empty()) {
+    let next = match down(dir, part, FLAGS) {
         Ok(fd) => fd,
         Err(Errno::NOENT) => return Ok(Entry::Missing),
         Err(Errno::NOTDIR | Errno::LOOP) => {
@@ -158,6 +158,9 @@ const MAX_PARENTS: usize = 15;
 pub(super) struct Walk {
     dirs: HashMap<PathBuf, (OwnedFd, Stat)>,
     closed: HashMap<PathBuf, Stat>,
+    // Folders that were not there, until the walk rests. A missing file is
+    // no proof here: the ledger asks the disk again.
+    gone: HashSet<PathBuf>,
 }
 impl Walk {
     // Decide holds exactly once, in PathId order. Git rejects paths beyond
@@ -236,6 +239,9 @@ impl Walk {
         if parent.as_os_str().is_empty() || self.dirs.contains_key(parent) {
             return Ok(None);
         }
+        if self.gone.contains(parent) {
+            return Ok(Some(Entry::Missing));
+        }
         let mut prefix = PathBuf::new();
         for part in parent {
             prefix.push(part);
@@ -261,7 +267,12 @@ impl Walk {
                     }
                     self.dirs.insert(prefix.clone(), (fd, stat));
                 }
-                boundary => return Ok(Some(boundary)),
+                boundary => {
+                    if matches!(boundary, Entry::Missing) {
+                        self.gone.insert(parent.into());
+                    }
+                    return Ok(Some(boundary));
+                }
             }
         }
         Ok(None)
@@ -274,6 +285,7 @@ impl Walk {
     }
 
     pub fn spill(&mut self) {
+        self.gone.clear();
         self.spill_except(None);
     }
 
@@ -288,5 +300,37 @@ impl Walk {
             verify(&before, fs::fstat(fd))?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::revision::OPENS;
+
+    /// 032-686: 2,000 test files ask for a snapshot in one folder that is not there.
+    #[test]
+    fn a_missing_folder_is_opened_once_until_the_walk_rests() {
+        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let dir = tmp.join(format!("squeal-gone-walk-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::create_dir(dir.join("test")).unwrap();
+        let root = Root::open(&dir).unwrap();
+        let mut walk = Walk::default();
+        let snap = |i: usize| PathBuf::from(format!("test/__snapshots__/{i}.snap"));
+        let before = OPENS.get();
+        for i in 0..50 {
+            let entry = walk.inspect(&root, &snap(i)).unwrap();
+            assert!(matches!(entry, Entry::Missing));
+        }
+        assert_eq!(OPENS.get() - before, 2);
+        // Git runs while the walk rests: what comes after it is a new look.
+        walk.spill();
+        std::fs::create_dir(dir.join("test/__snapshots__")).unwrap();
+        std::fs::write(dir.join(snap(7)), "").unwrap();
+        // The file, or that its parent moved if the clock has ticked since.
+        let entry = walk.inspect(&root, &snap(7));
+        assert!(!matches!(entry, Ok(Entry::Missing)));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1,5 +1,5 @@
 //! The CLI waits for a greeting. A ping then closes without a request.
-use super::{Asked, Call, Instead, Log, Pass, Rule, STATUS, Told};
+use super::{Asked, Instead, Log, Pass, REGISTER, Rule, STATS, STATUS, Told};
 use squeal_json::{Value, object, parse};
 use std::{
     io::{self, Read, Write},
@@ -68,30 +68,33 @@ fn told_queue(reply: Vec<u8>, told: &Told) -> Vec<u8> {
 }
 
 fn instead(index: usize, log: &Log, asked: &Asked) -> Option<Instead> {
-    let calls = log.calls.lock().unwrap();
-    let one = calls[index].sooner()?;
-    let before = calls[..index].iter().filter_map(Call::sooner);
-    let before = before.filter(|other| one.alike(*other)).count();
-    drop(calls);
-    asked(one, before)
+    let calls = log.calls.lock().unwrap()[..=index].to_vec();
+    asked(&calls[index], &calls[..index])
 }
 
-/// The daemon gets a status read in the question's place: its first two
-/// parameters are the same, and it does nothing.
-fn only_status(frame: &[u8]) -> io::Result<Vec<u8>> {
+/// The daemon gets a read in the question's place, which does nothing: a
+/// status, whose two parameters are a worktree question's first, or stats.
+fn only_read(frame: &[u8]) -> io::Result<Vec<u8>> {
     let invalid = || io::Error::other("not a request of a worktree");
     let Value::Array(mut fields) =
         parse(&String::from_utf8_lossy(&frame[5..])).map_err(|_| invalid())?
     else {
         return Err(invalid());
     };
-    let Some(Value::Array(params)) = fields.last_mut() else {
-        return Err(invalid());
+    let tag = match fields.last_mut() {
+        Some(Value::Array(params)) if ![STATS, REGISTER].contains(&frame[4]) => {
+            params.truncate(2);
+            STATUS
+        }
+        Some(params) => {
+            *params = Value::Null;
+            STATS
+        }
+        None => return Err(invalid()),
     };
-    params.truncate(2);
     let body = Value::Array(fields).to_string();
     let mut out = ((body.len() + 1) as u32).to_be_bytes().to_vec();
-    out.push(STATUS);
+    out.push(tag);
     out.extend_from_slice(body.as_bytes());
     Ok(out)
 }
@@ -102,6 +105,7 @@ fn answered(reply: &[u8], answer: Instead) -> io::Result<Vec<u8>> {
     };
     fields.truncate(2);
     fields.extend(match answer {
+        Instead::Lose => return Err(io::Error::other("no answer to give")),
         Instead::Take => [Value::Bool(true), object! {}],
         Instead::Refuse(why) => [Value::Bool(false), Value::Int(why as i64)],
     });
@@ -157,8 +161,10 @@ pub(super) fn relay(
             let (index, flip) = log.request(&frame, started, rule, pass);
             let answer = instead(index, log, asked);
             let sent = match answer {
-                Some(_) => only_status(&frame).and_then(|f| up.write_all(&f)),
-                None => up.write_all(&frame),
+                Some(Instead::Refuse(_) | Instead::Take) => {
+                    only_read(&frame).and_then(|f| up.write_all(&f))
+                }
+                Some(Instead::Lose) | None => up.write_all(&frame),
             };
             if log.record("forward request", sent).is_ok() {
                 log.calls.lock().unwrap()[index].forwarded = true;
@@ -199,6 +205,9 @@ fn respond(
         }
         return log.record("early reply EOF", Err(io::ErrorKind::UnexpectedEof.into()));
     };
+    if let Some(Instead::Lose) = answer {
+        return Ok(());
+    }
     let reply = match answer {
         Some(answer) => log.record("answer", answered(&reply, answer))?,
         None => told_queue(reply, told),

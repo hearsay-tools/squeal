@@ -52,6 +52,8 @@ fn writer_delay_after_completion_scan_cannot_hide_a_listing_edit() {
             ..Seed::default()
         },
     );
+    // The run reads only what its walk names. Ask for the listing (032-602).
+    e.reconcile();
     fs::write(t.0.join("tmp/done"), "").unwrap();
     until(|| {
         e.step(0, 1000).unwrap();

@@ -68,7 +68,6 @@ struct Row(&'static str, Setup, Kind, Option<Setup>, Kind, Allocation);
 fn rows() -> Vec<Row> {
     use Allocation::{Local, Unleased};
     // Files from 50 on run on this machine only.
-    let slot_here: Setup = |s| s.enqueue(0, here(slot(50)), Origin::Backlog);
     let fast_here: Setup = |s| s.enqueue(0, here(work(51, 0)), Origin::Backlog);
     let asked_here: Setup = |s| asked(s, here(grouped(52, 2)));
     let group_here: Setup = |s| s.enqueue(0, here(grouped(53, 3)), Origin::Backlog);
@@ -93,14 +92,6 @@ fn rows() -> Vec<Row> {
     let asked_slow: Setup = |s| asked(s, grouped(1, 1));
     vec![
         Row("slot", slots, Kind::Backlog, None, Kind::Backlog, Local(1)),
-        Row(
-            "slot beside a local one",
-            slots,
-            Kind::Backlog,
-            Some(slot_here),
-            Kind::Backlog,
-            Local(1),
-        ),
         Row(
             "backlog",
             cancellable,

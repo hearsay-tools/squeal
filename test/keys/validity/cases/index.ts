@@ -18,6 +18,7 @@ import { PYTEST_NAMED } from "./adapter/pytest-named.js";
 import { PYTEST_PDM } from "./adapter/pytest-pdm.js";
 import { PYTEST_SLOTS, SLOT_POLICY } from "./adapter/pytest-slots.js";
 import { VITEST_RUNS } from "./adapter/vitest.js";
+import { VITEST_EXTENSIONS } from "./adapter/vitest-extensions.js";
 import { VITEST_FAILED_IMPORTS } from "./adapter/vitest-failed-imports.js";
 import { VITEST_GLOBS } from "./adapter/vitest-globs.js";
 import { VITEST_INCLUDE_SOURCE } from "./adapter/vitest-include-source.js";
@@ -153,4 +154,5 @@ export const CASES: readonly Case[] = [
   ...VITEST_RELATED,
   ...VITEST_LEFT_OUT,
   ...VITEST_LINKED_MODULES,
+  ...VITEST_EXTENSIONS,
 ];

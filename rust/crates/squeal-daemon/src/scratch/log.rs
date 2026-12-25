@@ -1,15 +1,17 @@
 //! The stable release's own daemon log. A detached daemon's stderr is /dev/null.
 use super::Scratch;
-use squeal_store::StoreKind;
+use squeal_store::{StoreKind, layout};
 use std::{
     fs,
-    io::Write,
+    io::{self, Read, Seek, SeekFrom, Write},
+    path::PathBuf,
     sync::{OnceLock, mpsc},
     thread,
     time::SystemTime,
 };
 
 const MAX: u64 = 1 << 20;
+const ENDED: &str = "ended with an error: ";
 
 impl Scratch {
     /// One line in `logs/daemon-<worktree id>.log`. Best effort: no caller may
@@ -29,14 +31,46 @@ impl Scratch {
         });
     }
 
+    fn log_path(&self, worktree: &str) -> Option<PathBuf> {
+        let logs = self.database(StoreKind::Main).ok()?.with_file_name("logs");
+        Some(logs.join(format!("daemon-{worktree}.log")))
+    }
+
+    /// The clone's own worktree, for a daemon that serves none yet.
+    fn own_log(&self) -> Option<String> {
+        layout::worktree_id_for(self.common.parent()?).ok()
+    }
+
+    /// Why this process, a detached daemon, ends (032-711).
+    pub fn log_ended(&self, e: &io::Error) {
+        if let Some(id) = self.own_log() {
+            let why = e.to_string().replace('\n', " ");
+            self.log(&id, &format!("{ENDED}{why}"));
+        }
+    }
+
+    /// What `log_ended` wrote as the process `pid`, for its launcher.
+    pub(crate) fn ended(&self, pid: u32) -> Option<String> {
+        let mut file = fs::File::open(self.log_path(&self.own_log()?)?).ok()?;
+        let from = file.metadata().ok()?.len().saturating_sub(4096);
+        file.seek(SeekFrom::Start(from)).ok()?;
+        let mut tail = vec![];
+        file.take(4096).read_to_end(&mut tail).ok()?;
+        let tail = String::from_utf8_lossy(&tail);
+        let (_, why) = tail
+            .lines()
+            .last()?
+            .split_once(&format!(" [{pid}] squeal daemon: {ENDED}"))?;
+        Some(why.to_owned())
+    }
+
     fn log_at(&self, at: SystemTime, worktree: &str, text: &str) {
         if !self.is_live() {
             return eprintln!("squeal daemon: {text}"); // A development layout is closed.
         }
         let write = || -> Option<()> {
-            let logs = self.database(StoreKind::Main).ok()?.with_file_name("logs");
-            fs::create_dir_all(&logs).ok()?;
-            let path = logs.join(format!("daemon-{worktree}.log"));
+            let path = self.log_path(worktree)?;
+            fs::create_dir_all(path.parent()?).ok()?;
             if path.metadata().is_ok_and(|m| m.len() > MAX) {
                 fs::rename(&path, path.with_extension("log.1")).ok()?;
             }

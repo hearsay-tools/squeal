@@ -2,9 +2,11 @@
 //! A returned path is not a capability against a concurrent same-user rename.
 //! See NOTES.md for the private-directory trust boundary.
 
+mod again;
 mod git;
 mod live;
 mod log;
+pub(crate) use again::private_again;
 use live::Namespace;
 pub(crate) use live::Place;
 #[cfg(test)]
@@ -96,6 +98,8 @@ impl Scratch {
     }
 
     fn validate(&self) -> io::Result<()> {
+        #[cfg(test)]
+        PROOFS.set(PROOFS.get() + 1);
         git::validate(&self.common, self.ns)?;
         if self.ns == Namespace::Live {
             return self.validate_live();
@@ -134,6 +138,9 @@ impl Scratch {
         })
     }
 }
+
+#[cfg(test)]
+thread_local!(pub(crate) static PROOFS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 
 fn fixed_files() -> impl Iterator<Item = &'static str> {
     StoreKind::ALL

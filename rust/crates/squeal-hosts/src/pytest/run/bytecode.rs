@@ -6,7 +6,7 @@ use std::{fs, io, os::unix::fs::symlink, path::Path};
 pub(super) fn prepare(env: &Environment<'_>, dir: &Path) -> io::Result<()> {
     if env.bytecode.get().is_none() {
         // A concurrent first run can win this race. Drop the unused scratch.
-        let _ = env.bytecode.set(Scratch::new(env.tree)?);
+        let _ = env.bytecode.set(Scratch::new(env.tree)?.into());
     }
     let cache = env.bytecode.get().unwrap();
     cache.check()?;

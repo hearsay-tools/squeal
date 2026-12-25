@@ -109,6 +109,7 @@ pub trait Provider {
 
     /// Why a session start that got no answer has no Squeal, when the session
     /// can act on it (032-597). No daemon took part, so nothing is settled.
+    /// Also asked when no root was located, then without `prepare` (032-711).
     fn absent(&mut self) -> Option<JsString> {
         None
     }
@@ -269,7 +270,7 @@ impl Port for Driver<'_> {
         let mut result = exchange::decide(self.provider, call, self.entry, self.by);
         if let (Err(_), None) = &result
             && matches!(call.event, Event::Start { .. })
-            && let Some(why) = self.provider.absent()
+            && let Some(why) = self.absent(call.event)
         {
             result.0 = Ok(Answer::Context(why));
         }
@@ -282,6 +283,12 @@ impl Port for Driver<'_> {
             Err(_) => Decision::Miss,
         };
         result
+    }
+
+    fn absent(&mut self, event: &Event) -> Option<JsString> {
+        // A session goes on after it was compacted. It was told at its start.
+        let goes_on = matches!(event, Event::Start { source: Some(s) } if s == "compact");
+        self.provider.absent().filter(|_| !goes_on)
     }
 
     fn elapsed_ms(&self) -> u64 {

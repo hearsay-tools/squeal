@@ -371,7 +371,10 @@ export interface VitestInput {
      */
     readonly storeGone?: true;
   }[];
-  /** Read each project's environment files once open, as the case's keys (row 011-88). */
+  /**
+   * Read each project's environment once open, as the case's keys: its files
+   * (row 011-88), and its resolved config and adapter version (row 032-700).
+   */
   readonly environment?: true;
   /**
    * Spec 020 D14.4 (row 020-15b): call `globalSetups()` once open, so its
@@ -398,6 +401,13 @@ export interface VitestInput {
     readonly edits: readonly { readonly path: string; readonly text: string | null }[];
     readonly closures: readonly TestFileRef[];
   };
+  /**
+   * Row 032-700: after `closures`, these files written in turn, each with its
+   * `invalidate`, `affected` and the closures read again, as a daemon follows
+   * a tree that ends as it began. There it knows the key it had, so the key
+   * stays the first closures' and the later ones are left out.
+   */
+  readonly thereAndBack?: NonNullable<VitestInput["closuresAfter"]>["edits"];
   /**
    * Row 015-11: coverage on, through Squeal's provider (spec 015 D8). The
    * adapter takes it as its tenth argument, which a release before it

@@ -107,7 +107,7 @@ fn a_run_is_never_asked_for_twice() {
             project: "app".into(),
             path: "x.test.mjs".into(),
         };
-        let error = live.queue(vec![file]).unwrap_err();
+        let error = live.queue(&[file]).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut, "{error}");
     });
     assert_eq!(daemon.runs.load(SeqCst), 1);

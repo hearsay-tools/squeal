@@ -23,6 +23,10 @@ fn config(root: &Path, project: &Value) -> Value {
     let mut stable = keep(config, &["disableColors", "isAgent", "maxWorkers"]);
     stable.insert("sequence", keep(&config["sequence"], &["seed"]));
     stable.insert("globalSetup", project["globalSetup"].clone());
+    // As the runner marks its environment (row 032-700).
+    if project["longerExtensions"].as_bool() == Some(true) {
+        stable.insert("longerExtensions", true);
+    }
     sorted(&Value::Object(stable), Some(root))
 }
 

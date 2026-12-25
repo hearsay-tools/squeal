@@ -5,6 +5,7 @@ mod inventory;
 mod legacy;
 mod metadata;
 mod remote;
+mod unresolved;
 mod write;
 
 pub use history::load;
@@ -14,7 +15,7 @@ pub(crate) use inventory::{Invalidation, invalidate, invalidate_files, reclassif
 pub(crate) use legacy::adopt_legacy;
 use rusqlite::{Result, Transaction, params};
 use squeal_engine::{
-    assembly::{PendingRun, WorktreeEngine, Write},
+    assembly::{PendingRun, Unresolved, WorktreeEngine, Write},
     outcomes::{Check, Decision, End, Failure, Outcome, Provenance, State, Transition},
 };
 use squeal_json::{Value, to_string};
@@ -39,9 +40,17 @@ pub struct Captured {
     selection: String,
     changes: Vec<Change>,
     not_run: Option<Value>,
+    unresolved: Vec<Unresolved>,
 }
 
 impl Captured {
+    /// What `capture` reads from the engine, for a batch made without one.
+    #[must_use]
+    pub fn leaving(mut self, unresolved: Vec<Unresolved>) -> Self {
+        self.unresolved = unresolved;
+        self
+    }
+
     pub(crate) fn touched(&self) -> Vec<TestFileRef> {
         self.changes.iter().map(|c| c.file.clone()).collect()
     }
@@ -76,6 +85,7 @@ pub fn capture(engine: &WorktreeEngine) -> io::Result<Captured> {
         let mut captured = Captured::try_from(run)?;
         captured.tier_load = engine.pending_tier_load();
         captured.not_run = engine.pending_not_run().cloned();
+        captured.unresolved = engine.pending_unresolved();
         return Ok(captured);
     }
     Err(io::Error::other("no pending result run"))
@@ -130,6 +140,7 @@ impl TryFrom<PendingRun<'_>> for Captured {
             )),
             changes,
             not_run: None,
+            unresolved: vec![],
         })
     }
 }
@@ -162,6 +173,7 @@ pub fn apply(tx: &Transaction<'_>, batch: &Captured) -> Result<Vec<Notification>
     failures.save(tx)?;
     metadata::failed_load(tx, batch)?;
     remote::record(tx, batch)?;
+    unresolved::record(tx, batch)?;
     Ok(notes)
 }
 

@@ -321,13 +321,16 @@ impl Index {
         });
         for (id, kind) in changes.chain(rev.touched().iter().map(|&id| (id, Change::Touch))) {
             let name = path(ledger, id)?;
-            if let Some(readers) = self.readers.get(&id) {
+            let readers = self.readers.get(&id);
+            // Git may show a `node_modules`. Only what an install is known by
+            // counts there, and that is an input of every file (032-701).
+            if readers.is_none() && name.split('/').any(|p| p == "node_modules") {
+                continue;
+            }
+            if let Some(readers) = readers {
                 affected.extend(readers);
             }
-            if name == "squeal.config.json"
-                || name.ends_with(".gitignore")
-                || name.split('/').any(|p| p == "node_modules")
-            {
+            if name == "squeal.config.json" || name.ends_with(".gitignore") {
                 affected.extend(self.slots.values());
             } else if matches!(kind, Change::Add | Change::Delete) {
                 for rule in &self.declared {

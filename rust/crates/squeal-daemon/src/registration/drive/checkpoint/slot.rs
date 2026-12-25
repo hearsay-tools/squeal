@@ -16,14 +16,14 @@ impl Slot {
 
     fn advance(mut active: Active, owner: &Owner, e: &mut WorktreeEngine) -> io::Result<Self> {
         let end = match active.check(e) {
-            Check::Held if active.unsent => match active.dispatch(e) {
+            Check::Held => match active.dispatch(e) {
                 Ok(()) => return Ok(Self::Running(active)),
                 Err(error) => {
                     eprintln!("checkpoint {}: {error}", active.id);
                     "abandoned"
                 }
             },
-            Check::Unpublished | Check::Held => return Ok(Self::Running(active)),
+            Check::Unpublished => return Ok(Self::Running(active)),
             Check::End(end) => end,
         };
         let write = store::finish(&owner.id, &active, end)?;
@@ -67,8 +67,8 @@ impl Slot {
             return None;
         };
         let batch = e.pending_run()?.batch;
-        // Later is fine: the key below is the selected one, and only an
-        // accepted result counts, never a run whose inputs moved under it.
+        // Later is fine: only an accepted result counts, never a run whose
+        // inputs moved under it, and `check` holds its key against the file's.
         if batch.run.revision < active.since {
             return None;
         }
@@ -77,7 +77,6 @@ impl Slot {
             if let Some(input) = active.selected.get_mut(&file.file)
                 && input.run.is_none()
                 && input.requested
-                && input.key == file.key
             {
                 matched = true;
                 if file.decision == Decision::Accepted {

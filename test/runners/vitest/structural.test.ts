@@ -25,6 +25,34 @@ describe("resolutionBases", () => {
       }
     }
   });
+
+  // Row 032-700.
+  it("takes off every configured extension that the name ends with", () => {
+    const web = [".web.mjs", ".mjs", ".web.ts", ".ts"];
+    expect(resolutionBases("/r/src/foo.web.mjs", web)).toEqual([
+      "/r/src/foo.web.mjs",
+      "/r/src/foo",
+      "/r/src/foo.web",
+    ]);
+    expect(resolutionBases("/r/src/pkg/index.web.mjs", web)).toContain("/r/src/pkg");
+    // The name is not the extension alone, and the folder's name does not count.
+    expect(resolutionBases("/r/src/.web.mjs", web)).toEqual(["/r/src/.web.mjs", "/r/src/.web"]);
+    expect(resolutionBases("/r/a.web/b.mjs", web)).toEqual(["/r/a.web/b.mjs", "/r/a.web/b"]);
+    for (const path of ["/r/src/foo.web.mjs", "/r/src/pkg/index.web.ts"]) {
+      for (const base of resolutionBases(path, web)) {
+        expect(resolutionCandidates(base, web)).toContain(path);
+      }
+    }
+  });
+
+  it("means no more by a usual name than before", () => {
+    for (const name of ["foo.d.ts", "foo.test.ts", "foo.config.js", "foo.min.js"]) {
+      const path = `/r/src/${name}`;
+      const cut = path.lastIndexOf(".");
+      const twin = name.endsWith(".ts") ? [`${path.slice(0, cut)}.js`] : [];
+      expect(resolutionBases(path, extensions)).toEqual([path, path.slice(0, cut), ...twin]);
+    }
+  });
 });
 
 /*
@@ -106,6 +134,54 @@ describe("vitest adapter: targeted invalidation on add and delete", SLOW, () => 
     expect(paths(await fx.adapter.affected(["src/util.ts"]))).toEqual(["test/util.test.ts"]);
     expect(all(await fx.adapter.affected(["src/util/index.ts"]))).toEqual([]);
     expect(outcomes(await fx.adapter.run(test, fx.runOptions()))).toEqual(["pass"]);
+  });
+
+  // Row 032-700: `./part` means `part.web.ts` before `part.ts`.
+  it("a file with a longer extension comes, goes and gets another name", async () => {
+    const config = [
+      'import { defineConfig } from "vitest/config";',
+      'import { include } from "./vitest.shared.ts";',
+      'export default defineConfig({ resolve: { extensions: [".web.ts", ".ts", ".js"] }, test: { include } });',
+      "",
+    ].join("\n");
+    const which = (name: string) => `export const which = "${name}";\n`;
+    const fx = await openFixture("basic", {
+      "vitest.config.ts": config,
+      "src/part.ts": which("part"),
+      "src/uses-part.ts": 'export { which } from "./part";\n',
+      "test/part.test.ts": readsTest("../src/uses-part.ts", "web"),
+      // Only the longer name is there, and then nothing.
+      "src/only.web.ts": which("web"),
+      "src/uses-only.ts": 'export { which } from "./only";\n',
+      "test/only.test.ts": readsTest("../src/uses-only.ts", "web"),
+    });
+    const part = [ref("test/part.test.ts")];
+    const only = [ref("test/only.test.ts")];
+    const outcome = async (test: typeof part) =>
+      outcomes(await fx.adapter.run(test, fx.runOptions()));
+    expect(await outcome(part)).toEqual(["fail"]);
+    expect(await outcome(only)).toEqual(["pass"]);
+
+    fx.write("src/part.web.ts", which("web"));
+    await fx.adapter.invalidate([{ path: "src/part.web.ts", kind: "add" }]);
+    expect(paths(await fx.adapter.affected(["src/part.web.ts"]))).toEqual(["test/part.test.ts"]);
+    expect(all(await fx.adapter.affected(["src/part.ts"]))).toEqual([]);
+    expect(await outcome(part)).toEqual(["pass"]);
+
+    fx.remove("src/part.web.ts");
+    fx.write("src/other.web.ts", which("web"));
+    await fx.adapter.invalidate([
+      { path: "src/part.web.ts", kind: "delete" },
+      { path: "src/other.web.ts", kind: "add" },
+    ]);
+    expect(paths(await fx.adapter.affected(["src/part.ts"]))).toEqual(["test/part.test.ts"]);
+    expect(all(await fx.adapter.affected(["src/other.web.ts"]))).toEqual([]);
+    expect(await outcome(part)).toEqual(["fail"]);
+
+    fx.remove("src/only.web.ts");
+    await fx.adapter.invalidate([{ path: "src/only.web.ts", kind: "delete" }]);
+    expect(paths(await fx.adapter.affected(["src/only.web.ts"]))).toEqual(["test/only.test.ts"]);
+    expect((await fx.adapter.run(only, fx.runOptions())).fileErrors).toHaveLength(1);
   });
 
   it("an unrelated add or delete leaves every other transform cached", async () => {

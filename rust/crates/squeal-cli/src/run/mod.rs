@@ -1,5 +1,5 @@
-//! Explicit validation. Keep the request's file identities fixed across the
-//! wait, even if discovery or policy reload changes the next inventory.
+//! Explicit validation. A request follows its files to the keys they have now
+//! (032-735, 032-697): a verdict is of the worktree as it was read last.
 mod args;
 mod lint;
 pub(crate) mod live;
@@ -160,13 +160,7 @@ impl Plan {
         if matches!(self.args.mode, Mode::All | Mode::Fast) {
             selection.admitted(live.begin(self, &first, &selection)?);
         } else {
-            let queue = selection
-                .files
-                .iter()
-                .filter(|f| !f.initial)
-                .map(|f| f.file.clone())
-                .collect();
-            live.queue(queue)?;
+            live.queue(&selection.owed())?;
         }
         let mut verdict = None;
         let mut status = None;
@@ -205,7 +199,7 @@ pub(crate) fn command(args: &[String], io: &mut Io<'_>) -> u8 {
         Ok(code) => code,
         Err(e) => {
             let code = if plan.args.wait.is_some() { 3 } else { 1 };
-            let why = if e.kind() == io::ErrorKind::TimedOut {
+            let why = if e.kind() == io::ErrorKind::TimedOut && !serving::is_busy(&e) {
                 "the deadline passed before the daemon answered the request; it may still take it once its current work allows".into()
             } else {
                 let e = e.to_string();

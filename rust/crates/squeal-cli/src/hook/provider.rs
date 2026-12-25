@@ -2,7 +2,7 @@
 //! the stamped lifecycle and admission. No private child, rebind or replay.
 mod handoff;
 mod late_end;
-use crate::daemon::settings;
+use crate::{daemon::settings, serving::when_free};
 use squeal_daemon::{
     invocation::{
         Admission, Entry, Prepared, Provider,
@@ -14,8 +14,7 @@ use squeal_daemon::{
     scratch::Scratch,
     session_roots::LiveRoots,
     socket::{
-        self, BindPhase, Intended, Lifecycle as Greeting, OpenCheck, OtherVersion, Pong, Request,
-        Settings,
+        self, BindPhase, Intended, Lifecycle as Greeting, OpenCheck, Pong, Request, Settings,
         native::{Operation, Prior, Stamp},
     },
     waiter_lock,
@@ -28,7 +27,6 @@ use squeal_json::JsString;
 use squeal_store::layout::worktree_id_of_real_path;
 use std::{
     cell::RefCell,
-    io,
     ops::ControlFlow,
     path::Path,
     sync::atomic::Ordering,
@@ -50,7 +48,8 @@ pub(super) struct Client<'a> {
     pub cwd: &'a Path,
     pub origin: Instant,
     pub waiter: Option<handoff::Waiter>,
-    /// The daemon of another version that a session start met.
+    /// Why a session start got no daemon: one of another version, or none
+    /// that could start.
     pub other: Option<String>,
 }
 
@@ -96,22 +95,6 @@ pub(super) fn bind(
     Ok((session.owner, bound))
 }
 
-/// The daemon serves a few calls of a kind at a time and refuses the next one
-/// as Busy without a look at it. Sessions that start together are more than
-/// that (032-593): ask again. Only for a call that is safe to send twice.
-fn when_free<T>(
-    end: Instant,
-    mut call: impl FnMut() -> io::Result<std::result::Result<T, socket::Refusal>>,
-) -> io::Result<std::result::Result<T, socket::Refusal>> {
-    const AGAIN: Duration = Duration::from_millis(5);
-    loop {
-        match call() {
-            Ok(Err(socket::Refusal::Busy)) if Instant::now() + AGAIN < end => thread::sleep(AGAIN),
-            reply => return reply,
-        }
-    }
-}
-
 struct Session {
     scratch: Scratch,
     owner: Pong,
@@ -141,12 +124,13 @@ impl Session {
     ) -> Result<Option<Self>> {
         let end = request.by().min(Instant::now() + CONNECT);
         let root = &request.call().at.root;
-        let settings = settings(Path::new(root)).map_err(|_| MISS)?;
-        let at = end.checked_sub(HANDOFF).unwrap_or(end);
-        let owner = match launch::ensure_live_or_starting(&scratch, end, at).map_err(|e| {
-            *other = OtherVersion::of(&e).map(ToString::to_string);
+        let mut refused = |e| {
+            *other = launch::told(&e);
             MISS
-        })? {
+        };
+        let settings = settings(Path::new(root)).map_err(&mut refused)?;
+        let at = end.checked_sub(HANDOFF).unwrap_or(end);
+        let owner = match launch::ensure_live_or_starting(&scratch, end, at).map_err(refused)? {
             Ok(owner) => owner,
             Err(starting) => {
                 let intent = Request::Intend {
@@ -415,7 +399,10 @@ impl Provider for Client<'_> {
     }
     fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>> {
         let call = request.call();
-        let layout = self.roots.borrow_mut().lookup(call.at).map_err(|_| MISS)?;
+        let layout = self.roots.borrow_mut().lookup(call.at).map_err(|e| {
+            self.other = launch::told(&e);
+            MISS
+        })?;
         // First of all, so that a hook which runs out of time still counts.
         if !late_end::at_stop(call.event) {
             late_end::keep_going(call, &layout);
@@ -457,7 +444,8 @@ impl Provider for Client<'_> {
         self.resume_wait(request)
     }
     fn absent(&mut self) -> Option<JsString> {
-        let why = self.other.take()?;
+        let refused = || launch::told(&self.roots.borrow_mut().take_refused()?);
+        let why = self.other.take().or_else(refused)?;
         Some(format!("SQUEAL · not running: {why}").into())
     }
     fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {

@@ -15,6 +15,8 @@ use std::time::Duration;
 /// Kept to print the message and to settle its vote. On a used store with runs
 /// that end one after another that took up to 0.3 s.
 pub(super) const ROOM: Duration = Duration::from_millis(500);
+/// For the files of a hook that could still ask the engine (032-640).
+const FIRST: Duration = Duration::from_millis(100);
 /// Of all lists of one hook. Those beyond wait for the engine.
 const BYTES: usize = 4 << 20;
 
@@ -31,6 +33,11 @@ struct Recorded {
 struct Store {
     files: HashMap<TestFileRef, Recorded>,
     stats: HashMap<String, Option<FileStat>>,
+}
+
+struct Proof {
+    held: Option<Held>,
+    store: Store,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -50,6 +57,44 @@ impl Step<'_> {
         env: &WorktreeEnv,
         draft: &mut delivery::Draft<'_>,
     ) -> io::Result<Option<Held>> {
+        Ok(self.prove(env, draft, self.guard.end)?.and_then(|p| p.held))
+    }
+
+    /// Ends `Plan::Told` for a hook whose only news are passes: all of them by
+    /// its own proof, or None and the ordinary read decides (032-640). It looks
+    /// at the disk again when the message is ready, so an edit beside this hook
+    /// costs the proof as well.
+    pub(crate) fn settle_passes(mut self) -> io::Result<Option<(delivery::Delta, Guard)>> {
+        let Mode::Unanswered(env) = self.mode else {
+            return Err(io::ErrorKind::InvalidInput.into());
+        };
+        let (mut draft, sides) = self.draft.take().ok_or(io::ErrorKind::InvalidInput)?;
+        if draft.tells_failures() {
+            return Ok(None);
+        }
+        let by = self.guard.end.min(Instant::now() + ROOM + FIRST);
+        let proof = self.prove(env, &mut draft, by)?;
+        let Some(Proof { held: None, store }) = proof else {
+            return Ok(None);
+        };
+        let delta = draft.complete(sides, None)?;
+        #[cfg(test)]
+        if let Some(run) = AFTER_LOOK.take() {
+            run();
+        }
+        self.recheck()?;
+        let looks = store.look(env.root(), by)?;
+        let same = looks.values().all(|look| *look == Look::Same);
+        Ok(same.then_some((delta, self.guard)))
+    }
+
+    /// None without a pass to tell.
+    fn prove(
+        &self,
+        env: &WorktreeEnv,
+        draft: &mut delivery::Draft<'_>,
+        by: Instant,
+    ) -> io::Result<Option<Proof>> {
         let Some(passes) = draft.passes().map_err(io::Error::other)? else {
             return Ok(None);
         };
@@ -61,7 +106,7 @@ impl Step<'_> {
         if let Some(run) = BEFORE_LOOK.take() {
             run();
         }
-        let looks = store.look(env.root(), self.guard.end)?;
+        let looks = store.look(env.root(), by)?;
         let any = |look| looks.values().any(|l| *l == look);
         let why = if any(Look::Moved) {
             "an input changed on the disk"
@@ -72,7 +117,8 @@ impl Step<'_> {
         };
         let same = looks.iter().filter(|(_, look)| **look == Look::Same);
         let same = same.map(|(file, _)| (*file).clone()).collect();
-        self.add(draft, &passes, same, &store, why)
+        let held = self.add(draft, &passes, same, &store, why)?;
+        Ok(Some(Proof { held, store }))
     }
 
     /// Tells those of `proven` that the store still has as the hook read them.

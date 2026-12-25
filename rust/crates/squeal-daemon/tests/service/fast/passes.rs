@@ -32,15 +32,15 @@ fn unchanged_hook_passes() {
     let log = c.f.settings.git.with_file_name("calls");
     let mut counts = vec![];
     for (event, limit) in [
+        // With nothing to tell these two do not look at the disk (032-577, 032-634).
         (
             Event::Before {
                 tool: "Edit".into(),
                 command: None,
                 cwd: c.f.settings.root.to_str().unwrap().into(),
             },
-            2,
+            0,
         ),
-        // With nothing to tell it does not look at the disk (032-577).
         (Event::PostToolBatch { edited: false }, 0),
         (
             Event::Stop {

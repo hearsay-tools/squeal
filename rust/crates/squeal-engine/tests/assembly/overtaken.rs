@@ -39,6 +39,13 @@ fs.appendFileSync('../ended',v+'\\n');}});"
     )
 }
 
+fn git(t: &Scratch, args: &[&str]) {
+    let mut git = Command::new("git");
+    git.args(["-c", "user.name=T", "-c", "user.email=t@example.org"]);
+    let git = git.args(args).current_dir(t.0.join("repo"));
+    assert!(git.status().unwrap().success());
+}
+
 struct Bed {
     t: Scratch,
     e: WorktreeEngine,
@@ -75,12 +82,8 @@ impl Bed {
         for file in OTHERS {
             t.write(file, &other(runner, 0));
         }
-        for args in [&["add", "."][..], &["commit", "-qm", "base"]] {
-            let mut git = Command::new("git");
-            git.args(["-c", "user.name=T", "-c", "user.email=t@example.org"]);
-            let git = git.args(args).current_dir(t.0.join("repo"));
-            assert!(git.status().unwrap().success());
-        }
+        git(&t, &["add", "."]);
+        git(&t, &["commit", "-qm", "base"]);
         let e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
         let mut bed = Self {
             t,
@@ -105,6 +108,10 @@ impl Bed {
     }
     fn edit(&mut self, path: &str, text: &str) {
         self.t.write(path, text);
+        self.e.reconcile();
+    }
+    fn commit(&mut self) {
+        git(&self.t, &["commit", "-q", "--allow-empty", "-m", "more"]);
         self.e.reconcile();
     }
     fn lines(&self, name: &str) -> Vec<String> {
@@ -223,4 +230,35 @@ fn a_vitest_file_overtaken_for_a_minute_leaves_the_others_their_turn() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_node_test_file_overtaken_for_a_minute_leaves_the_others_their_turn() {
     a_minute("node:test");
+}
+
+/// Somebody commits during a run, and the run ends at any moment of the
+/// listing that follows (032-701, 032-704). `step` hears of a listing that
+/// names a file twice. The moments are steps and no times: a listing that
+/// nothing disturbs says how many it has.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_run_ends_in_any_step_of_a_listing() {
+    const ROUNDS: usize = 40;
+    let mut b = Bed::new("anystep", "node:test");
+    for round in 1..=ROUNDS {
+        let mut steps = 0;
+        b.commit();
+        while !b.e.status().ready {
+            b.step();
+            steps += 1;
+        }
+        b.commit();
+        for _ in 0..steps * round / ROUNDS {
+            b.step();
+        }
+        b.gate(false);
+        until(|| b.lines("ended").len() == round);
+        std::thread::sleep(Duration::from_millis(40));
+        b.gate(true);
+        b.steps(100);
+        b.edit("n.mjs", &text("n.mjs", round + 1));
+        b.until(|b| b.lines("started").len() > round);
+    }
+    b.e.shutdown().unwrap();
 }

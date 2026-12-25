@@ -99,10 +99,11 @@ fn a_withdrawn_key_keeps_the_owed_file_and_its_result_still_wakes() {
     let w = pending(s.call(Action::Poll(w)).unwrap());
     assert_eq!(s.idle(), Some(idle.clone()));
     let key = key.as_str().unwrap();
+    // No claims in this scratch: the mark of a run is `queued` up to its save.
     sql(
         &l,
         &format!(
-            "UPDATE test_file_keys SET key='{key}',pending='running' WHERE worktree_id='@wt' AND path='x.test.mjs'"
+            "UPDATE test_file_keys SET key='{key}',pending='queued' WHERE worktree_id='@wt' AND path='x.test.mjs'"
         ),
     );
     l.release();

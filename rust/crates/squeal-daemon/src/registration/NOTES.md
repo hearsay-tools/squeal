@@ -453,7 +453,9 @@ is not the settled answer. A `Fresh` dispatched during this flight keeps
 the exclusive refresh slot and original deadline across that work. The
 ordinary owner loop still services one control per step and polls the
 journal. A still executing test gets 136's immediate comparison, not a
-wait for completion. `Confirm` and `published` do not join settlement.
+wait for completion. `Confirm` and `published` do not join settlement, only
+a save of results that is under way: beside many short runs there is nearly
+always one, and it takes milliseconds (032-602).
 
 Refuse on withdrawal since dispatch, conflict, engine problem or failed
 comparison. Journal failure retires the owner. After ack compare inputs,

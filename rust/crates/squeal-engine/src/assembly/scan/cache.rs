@@ -21,6 +21,12 @@ pub(in crate::assembly) struct Part {
     pub(super) moved: bool,
 }
 
+impl Part {
+    pub(in crate::assembly) fn walk(&self, file: &TestFileRef) -> Option<&Closure> {
+        self.closures.get(file)
+    }
+}
+
 impl WorktreeEngine {
     pub(in crate::assembly) fn release_scan(&mut self) {
         let scan = std::mem::take(&mut self.scan);
@@ -92,7 +98,13 @@ impl WorktreeEngine {
                 }
             }
         }
+        let begun = scan.parts.values().any(|&p| p as usize == scan.part);
         if let Some(cache) = self.cache.get_mut(&scan.part) {
+            // Its own list was not compared with the kept one yet (032-701).
+            if scan.listed && !begun {
+                cache.moved |= scan.files != cache.files;
+                cache.files.clear();
+            }
             for (file, walk) in scan.window.unread() {
                 cache.files.push(file);
                 if let Some(c) = walk {

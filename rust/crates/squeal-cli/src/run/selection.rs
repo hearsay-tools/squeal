@@ -1,4 +1,6 @@
+mod follow;
 use super::*;
+use follow::print;
 use std::collections::{HashMap, HashSet};
 
 pub(super) struct File {
@@ -11,6 +13,9 @@ pub(super) struct File {
     pub rests: bool,
     key: String,
     prior: Value,
+    /// Asked for at this key, and before that at another one.
+    asked: bool,
+    again: bool,
 }
 pub(super) struct Receipt {
     pub id: String,
@@ -30,6 +35,8 @@ pub(super) struct Selection {
     /// The runners with no listing, when the verdict was read (003-52).
     pub failed: Option<String>,
     covered: HashSet<TestFileRef>,
+    /// The inventory that the files were last held against.
+    seen: u64,
 }
 fn rows(reply: &Value) -> io::Result<&[Value]> {
     let obs = &reply["observation"];
@@ -72,6 +79,7 @@ impl Selection {
             omitted: 0,
             failed: None,
             covered: HashSet::new(),
+            seen: print(first)?,
         };
         let mut inventory = vec![];
         for row in rows(first)? {
@@ -112,10 +120,17 @@ impl Selection {
                     result: "not-finished",
                     failures: 0,
                     prior: row["known"]["runId"].clone(),
+                    asked: !current(row),
+                    again: false,
                 });
             }
         }
         Ok(selection)
+    }
+    /// What a group's request asks for.
+    pub fn owed(&self) -> Vec<TestFileRef> {
+        let owed = self.files.iter().filter(|f| !f.initial);
+        owed.map(|f| f.file.clone()).collect()
     }
     /// The daemon chose what to queue later than the read that made this
     /// selection, and a rest can begin or end between the two.
@@ -127,30 +142,14 @@ impl Selection {
     }
     pub fn queued(&self, plan: &Plan) -> usize {
         if let Some(receipt) = &self.checkpoint {
-            return receipt.queued;
+            // Of the files as they are now: one that it queued can be gone.
+            let rests = self.files.iter().filter(|f| f.rests).count();
+            return receipt.queued.min(self.files.len() - rests);
         }
         self.files
             .iter()
             .filter(|f| plan.args.force || !f.initial)
             .count()
-    }
-    /// 005 D1 (011-500): a later revision ends the request only when it moved
-    /// the covered set, a selected file's key or the settings that chose them.
-    fn holds(&self, plan: &Plan, live: &Live, reply: &Value) -> io::Result<bool> {
-        let later = Self::new(plan, live, reply)?;
-        let mut keys = HashMap::new();
-        for row in rows(reply)? {
-            keys.insert(
-                TestFileRef::from_json(row).ok_or(io::ErrorKind::InvalidData)?,
-                &row["key"],
-            );
-        }
-        Ok(later.covered == self.covered
-            && self.files.iter().all(|f| {
-                keys.get(&f.file)
-                    .is_some_and(|k| f.rests || **k == f.key.as_str())
-            })
-            && Value::Object(load_policy(&plan.root).policy) == plan.settings)
     }
     fn update(&mut self, reply: &Value, force: bool) -> io::Result<()> {
         let mut map = HashMap::new();
@@ -180,25 +179,26 @@ impl Selection {
         Ok(())
     }
     pub fn wait(&mut self, plan: &Plan, live: &Live) -> (String, u8) {
-        if self.files.is_empty() && plan.args.mode == Mode::Group {
-            return (
-                if plan.args.paths.is_empty() {
-                    format!(
-                        "the group has no listed test files at revision {}",
-                        self.revision
-                    )
-                } else {
-                    "these paths select none".into()
-                },
-                3,
-            );
+        if let Some(none) = self.none(plan) {
+            return none;
         }
         let mut confirm = false;
+        // Why the checkpoint ended without a verdict.
+        let mut ended = None;
         if let Some(receipt) = &self.checkpoint {
             let fast = plan.args.mode == Mode::Fast;
             let rests = self.files.iter().any(|f| f.rests);
-            if let Err(e) = live.wait_checkpoint(&receipt.id, self.revision, fast, rests) {
-                return (e.to_string(), 3);
+            match live.wait_checkpoint(&receipt.id, self.revision, fast, rests) {
+                Ok(why) => ended = why,
+                Err(e) => {
+                    let late = e.kind() == io::ErrorKind::TimedOut && !serving::is_busy(&e);
+                    let why = if late {
+                        "the deadline passed before every test file had a result at its present inputs; the checkpoint goes on in the daemon".into()
+                    } else {
+                        e.to_string()
+                    };
+                    return (why, 3);
+                }
             }
             confirm = true;
         }
@@ -225,12 +225,16 @@ impl Selection {
             if rows(&reply).is_ok()
                 && let Ok(rev) = revision(&reply)
             {
-                if rev != self.revision && (confirm || rev != self.read) {
-                    match self.holds(plan, live, &reply) {
+                if print(&reply).is_ok_and(|now| now != self.seen) {
+                    match self.follow(plan, live, &reply) {
                         Ok(true) => (),
                         Ok(false) => return self.moved(rev),
-                        // Yet another revision landed under this look.
-                        Err(_) if live.revision().is_ok_and(|now| now != rev) => {
+                        // Yet another revision landed under this look, or its
+                        // first runs are still being saved.
+                        Err(e)
+                            if e.kind() == io::ErrorKind::WouldBlock
+                                || live.revision().is_ok_and(|now| now != rev) =>
+                        {
                             if live.pause().is_err() {
                                 break;
                             }
@@ -243,11 +247,34 @@ impl Selection {
                     }
                 }
                 self.read = rev;
+                if let Some(none) = self.none(plan) {
+                    return none;
+                }
             }
-            if self.update(&reply, plan.args.force).is_ok()
-                && self.files.iter().all(|f| f.result != "not-finished")
-            {
+            let read = self.update(&reply, plan.args.force).is_ok();
+            if read && self.checkpoint.is_none() {
+                match self.ask(live, &reply) {
+                    Ok(false) => (),
+                    Ok(true) => confirm = false,
+                    // A file can leave between the look and the question.
+                    Err(e) if e.kind() == io::ErrorKind::TimedOut => break,
+                    Err(_) if live.revision().is_ok_and(|now| now != self.read) => {
+                        if live.pause().is_err() {
+                            break;
+                        }
+                        continue;
+                    }
+                    Err(e) => return (format!("the daemon stopped or did not answer: {e}"), 3),
+                }
+            }
+            if read && self.files.iter().all(|f| f.result != "not-finished") {
                 if confirm {
+                    // Whoever gave the files their results, it did not.
+                    if let Some(why) = &ended
+                        && self.files.iter().all(|f| f.result != "unknown")
+                    {
+                        return (why.clone(), 3);
+                    }
                     self.failed = failed_runner::why(&plan.root, &reply["observation"]);
                     return self.verdict(plan, live);
                 }
@@ -259,6 +286,9 @@ impl Selection {
                 break;
             }
         }
+        if let Some(why) = ended {
+            return (why, 3);
+        }
         let pending = self
             .files
             .iter()
@@ -269,11 +299,24 @@ impl Selection {
             format!(
                 "the deadline passed with {} pending at revision {}; the request goes on in the daemon: {}",
                 plural(pending.len(), "test file"),
-                self.revision,
+                self.read,
                 pending.join(", ")
             ),
             3,
         )
+    }
+    /// Why a group's request has nothing to wait for.
+    fn none(&self, plan: &Plan) -> Option<(String, u8)> {
+        if !self.files.is_empty() || plan.args.mode != Mode::Group {
+            return None;
+        }
+        let why = if plan.args.paths.is_empty() {
+            let read = self.read;
+            format!("the group has no listed test files at revision {read}")
+        } else {
+            "these paths select none".into()
+        };
+        Some((why, 3))
     }
     fn moved(&mut self, rev: i64) -> (String, u8) {
         for f in &mut self.files {
@@ -384,6 +427,8 @@ mod tests {
             rests,
             key: "k".into(),
             prior: Value::Null,
+            asked: !rests,
+            again: false,
         };
         let mut s = Selection {
             revision: 1,
@@ -395,6 +440,7 @@ mod tests {
             omitted: 0,
             failed: None,
             covered: HashSet::new(),
+            seen: 0,
         };
         s.admitted(Receipt {
             id: "id".into(),

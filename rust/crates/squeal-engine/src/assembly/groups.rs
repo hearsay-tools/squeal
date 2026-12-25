@@ -15,13 +15,13 @@ impl WorktreeEngine {
         if let Some(remote) = self.remote() {
             remote.reach_now();
         }
-        self.request_local(files, Some(until), false)
+        self.request_local(files, Some(until), false, false)
     }
 
     /// Join or enqueue a broad wait without promoting it onto the named batch lane.
     pub fn request_backlog(&mut self, files: &[TestFileRef]) -> io::Result<()> {
         self.wake_remote(false).map_err(io::Error::other)?;
-        self.request_local(files, None, false)?;
+        self.request_local(files, None, false, false)?;
         self.scheduler.release_catch_up(None);
         Ok(())
     }
@@ -70,13 +70,32 @@ impl WorktreeEngine {
                 "forced dispatch requires an idle local engine",
             ));
         }
-        self.request_local(files, Some(until), true)
+        self.request_local(files, Some(until), true, false)
     }
 
     /// Re-run settled inputs through normal live admission (including remote
     /// placement, holds and claims). Unlike a named wait this never promotes
     /// a retry. Join an existing flight instead of replacing its scheduler row.
     pub fn request_live_forced(&mut self, files: &[TestFileRef]) -> io::Result<()> {
+        self.request_joined(files, true, false)
+    }
+
+    /// An ask of either kind above follows its files to the keys they have
+    /// now. Runs that were refused before still count (032-585, 032-735).
+    pub fn request_again(&mut self, files: &[TestFileRef], forced: bool) -> io::Result<()> {
+        self.request_joined(files, forced, true)?;
+        if !forced {
+            self.scheduler.release_catch_up(None);
+        }
+        Ok(())
+    }
+
+    fn request_joined(
+        &mut self,
+        files: &[TestFileRef],
+        forced: bool,
+        again: bool,
+    ) -> io::Result<()> {
         self.wake_remote(false).map_err(io::Error::other)?;
         if self.tentative_inventory() || !self.control().ready {
             return Err(io::ErrorKind::WouldBlock.into());
@@ -90,7 +109,7 @@ impl WorktreeEngine {
             })
             .cloned()
             .collect();
-        self.request_local(&requested, None, true)
+        self.request_local(&requested, None, forced, again)
     }
 
     fn request_local(
@@ -98,6 +117,7 @@ impl WorktreeEngine {
         files: &[TestFileRef],
         until: Option<u64>,
         forced: bool,
+        again: bool,
     ) -> io::Result<()> {
         // A pending write, reconciliation or recovery fences requests before
         // any mutation. Busy lets the client replay it (032-350); a request
@@ -124,8 +144,12 @@ impl WorktreeEngine {
                 work.forced = forced;
                 self.scheduler.enqueue(self.now, work, Origin::Backlog);
             }
-            self.scheduler
-                .request(id, self.inventory.key(&self.ledger, file));
+            let key = self.inventory.key(&self.ledger, file);
+            if again {
+                self.scheduler.request_again(id, key);
+            } else {
+                self.scheduler.request(id, key);
+            }
         }
         if let Some(until) = until {
             self.scheduler.promote(self.now, &ids, until);

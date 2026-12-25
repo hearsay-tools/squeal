@@ -17,14 +17,16 @@ use squeal_keys::js::{compare_utf16, stat_ms};
 use squeal_presence::{System, daemon_view, read_git_head};
 use squeal_store::layout::{StorePaths, find_worktree_root, resolve_common_dir, worktree_id_for};
 use squeal_store::repos::{latest_revision, worktree, worktree_liveness};
-use squeal_store::{Snapshot, StoreError, StoreKind, Stored};
+use squeal_store::{Row, Snapshot, StoreError, StoreKind, Stored};
 use squeal_text::words::{PATHS_NAMED, list_paths, plural};
 use squeal_text::zone::utc_time_text;
 
 use crate::timing;
 
 mod advice;
+mod edited;
 use advice::Advice;
+pub use edited::edited_on_disk;
 
 /// `STALE_GIT_TIMEOUT_MS`: past it, no notice; unknown is not stale.
 pub const STALE_GIT_TIMEOUT: Duration = Duration::from_millis(1_000);
@@ -195,35 +197,35 @@ fn staleness(
     ])
 }
 
+/// The stat's columns of a `file_hashes` row.
+const COLUMNS: [&str; 5] = ["path", "mtime_ms", "ctime_ms", "size", "inode"];
+
 /// `store.fileHashes.list(id)`, the stat of each, by path.
 fn file_hashes(s: &Snapshot<'_>, id: &str) -> Result<Vec<Cached>, StoreError> {
-    let columns = ["path", "mtime_ms", "ctime_ms", "size", "inode"];
     let rows = s.select(
         "file_hashes",
-        &columns,
+        &COLUMNS,
         "WHERE worktree_id = ?1 ORDER BY path",
         [id],
     )?;
+    Ok(rows.iter().map(cached).collect())
+}
+
+fn cached(row: &Row) -> Cached {
     let real = |v: Option<&Stored>| match v {
         Some(Stored::Real(x)) => *x,
         #[allow(clippy::cast_precision_loss)]
         Some(Stored::Integer(n)) => *n as f64,
         _ => f64::NAN,
     };
-    Ok(rows
-        .iter()
-        .map(|row| Cached {
-            path: row
-                .get("path")
-                .and_then(Stored::as_text)
-                .unwrap_or_default()
-                .to_owned(),
-            mtime_ms: real(row.get("mtime_ms")),
-            ctime_ms: real(row.get("ctime_ms")),
-            size: real(row.get("size")),
-            inode: real(row.get("inode")),
-        })
-        .collect())
+    let path = row.get("path").and_then(Stored::as_text);
+    Cached {
+        path: path.unwrap_or_default().to_owned(),
+        mtime_ms: real(row.get("mtime_ms")),
+        ctime_ms: real(row.get("ctime_ms")),
+        size: real(row.get("size")),
+        inode: real(row.get("inode")),
+    }
 }
 
 /// `lastScannedHead`: the `HEAD` the last finished start scan saw; `None` when none is

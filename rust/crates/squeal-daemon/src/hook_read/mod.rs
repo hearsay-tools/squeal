@@ -9,6 +9,8 @@ mod presentation;
 mod project;
 #[cfg(feature = "daemon-allocator")]
 mod quiet;
+#[cfg(feature = "daemon-allocator")]
+pub(crate) use quiet::{Asked, Quiet};
 
 use crate::{
     consumers::Pin,
@@ -24,6 +26,8 @@ pub use first::{FirstDecision, FirstPlan, FirstRequest, FirstSeed, FirstStop};
 pub use guard::Guard;
 pub(crate) use guard::holds;
 pub(crate) use held::Held;
+#[cfg(feature = "daemon-allocator")]
+pub(crate) use owner::Compare;
 use owner::Opening;
 pub(crate) use owner::check_policy;
 pub use owner::{Command, Cut, Guard as CutGuard, Inputs, Owner};
@@ -150,6 +154,8 @@ struct Setup {
 
 #[cfg(test)]
 thread_local! {
+    /// How often a tool or prompt hook asked the engine.
+    pub(crate) static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     pub(crate) static BEFORE_FRESH: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// Between the last look at the disk and the last snapshot.
     pub(crate) static AFTER_LOOK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };

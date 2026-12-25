@@ -227,7 +227,7 @@ impl Journal {
                     Priority::Ledger
                 };
                 let stamp = self.stamp;
-                Job::journal(id.clone(), priority, move |tx, _| {
+                Job::journal(id.clone(), priority, move |tx, verified| {
                     let mut dirty = results.touched();
                     if !claims.is_empty() {
                         let mut clear = tx.prepare(
@@ -269,6 +269,11 @@ impl Journal {
                             dirty,
                             inventory: None,
                         }
+                    } else if verified && growth.before == stamp {
+                        // New shared reads took keys from other worktrees. Here
+                        // only the saved files moved: no listing follows a run
+                        // whose reads its key held already (032-602).
+                        Effect::Verified { alone: false }
                     } else {
                         Effect::Unknown
                     };

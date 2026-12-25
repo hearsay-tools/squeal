@@ -28,7 +28,7 @@ pub(super) fn failures(states: &WorktreeStates) -> impl Iterator<Item = &KnownSt
     states.notable.iter().filter(|s| s.outcome == Outcome::Fail)
 }
 
-pub(super) fn origins(failures: &[KnownState]) -> Vec<Value> {
+pub(super) fn origins(failures: &[&KnownState]) -> Vec<Value> {
     failures
         .iter()
         .map(|s| match &s.origin {
@@ -74,7 +74,7 @@ fn origin(v: &Value) -> Result<Option<Origin>> {
 }
 
 /// The failures that the record does not keep.
-pub(super) fn more(rest: &[KnownState]) -> header::More {
+pub(super) fn more(rest: &[&KnownState]) -> header::More {
     use squeal_states::model::{Kind, Validity as V};
     header::More::count(rest.iter().map(|s| {
         let kind = match s.check.kind {

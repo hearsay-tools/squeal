@@ -30,14 +30,20 @@ fn listed(t: &Scratch, e: &mut WorktreeEngine) -> i64 {
 }
 
 /// Before the runs, which can ask for a walk again.
-fn keyed(e: &mut WorktreeEngine) {
+fn keyed(e: &mut WorktreeEngine) -> Walks {
+    let mut walks = Walks::new();
     until(|| {
         if e.control().ready {
             return true;
         }
-        pump(e, now());
+        e.step(now(), 1000).unwrap();
+        if let Some((token, write)) = e.pending() {
+            note(e, write, &mut walks);
+            e.ack(token).unwrap();
+        }
         false
     });
+    walks
 }
 
 fn walked(t: &Scratch) -> [usize; 2] {
@@ -64,8 +70,8 @@ fn read(path: &str, dir: &str) -> Seed {
 }
 
 /// Settle, and compare the keys and the runs with a runner that starts now.
-fn as_fresh(t: &Scratch, e: &mut WorktreeEngine) -> [String; 3] {
-    let mut walks = Walks::new();
+/// The runs publish again only if they read what no walk names.
+fn as_fresh(t: &Scratch, e: &mut WorktreeEngine, mut walks: Walks) -> [String; 3] {
     settle(e, &mut walks);
     let found = seen(t);
     assert_eq!((walks, found.clone()), fresh(t));
@@ -98,10 +104,10 @@ fn a_folder_that_a_glob_lists_asks_for_its_readers_again() {
             assert!(e.pending().is_none());
             e.reconcile();
         }
-        keyed(&mut e);
+        let walks = keyed(&mut e);
         assert_eq!(e.status().hosts, [host], "{again}");
         assert_eq!(walked(&t), [6, 3], "{again}");
-        as_fresh(&t, &mut e);
+        as_fresh(&t, &mut e, walks);
         e.shutdown().unwrap();
     }
 }
@@ -114,7 +120,7 @@ fn an_ignored_file_after_the_glob_was_expanded() {
     let mut e = start(&t, Seed::default());
     listed(&t, &mut e);
     t.write("src/parts/a.gen.mjs", "export default 3;");
-    let found = as_fresh(&t, &mut e);
+    let found = as_fresh(&t, &mut e, Walks::new());
     assert!(found[0].contains("a.gen"), "{found:?}");
     e.shutdown().unwrap();
 }
@@ -184,7 +190,7 @@ fn a_package_that_was_installed_meanwhile() {
         "node_modules/.package-lock.json",
         r#"{"lockfileVersion":3,"packages":{"node_modules/late":{"version":"1.0.0"}}}"#,
     );
-    let found = as_fresh(&t, &mut e);
+    let found = as_fresh(&t, &mut e, Walks::new());
     assert_eq!(found[0], "[\"installed\"]");
     assert_ne!(e.status().hosts, [host]);
     e.shutdown().unwrap();
@@ -206,7 +212,7 @@ fn an_ignored_part_of_the_configuration_changed_meanwhile() {
     let mut e = start(&t, read("p0.test.mjs", "src/parts"));
     listed(&t, &mut e);
     t.write("value.gen.mjs", "export default 'new';");
-    assert_eq!(as_fresh(&t, &mut e)[0], "[\"new\"]");
+    assert_eq!(as_fresh(&t, &mut e, Walks::new())[0], "[\"new\"]");
     e.shutdown().unwrap();
 }
 
@@ -309,7 +315,7 @@ fn a_first_part_that_is_listed_twice_is_not_taken_for_the_whole() {
     partial(&mut e);
     e.reconcile();
     partial(&mut e);
-    as_fresh(&t, &mut e);
+    as_fresh(&t, &mut e, Walks::new());
     e.shutdown().unwrap();
 }
 
@@ -357,9 +363,9 @@ fn an_ignored_file_that_was_replaced_by_its_copy_keeps_the_runner() {
     replaced(&t, "export default 'old';");
     let mut e = start(&t, seed);
     let host = listed(&t, &mut e);
-    keyed(&mut e);
+    let walks = keyed(&mut e);
     assert_eq!(e.status().hosts, [host]);
-    assert_eq!(as_fresh(&t, &mut e)[0], "[\"old\"]");
+    assert_eq!(as_fresh(&t, &mut e, walks)[0], "[\"old\"]");
     e.shutdown().unwrap();
 }
 
@@ -384,7 +390,7 @@ fn an_ignored_file_that_was_replaced_by_its_copy_keeps_the_first_part() {
         e.partial_inventory() || e.control().ready
     });
     assert!(e.partial_inventory(), "listed everything");
-    assert_eq!(as_fresh(&t, &mut e)[0], "[\"old\"]");
+    assert_eq!(as_fresh(&t, &mut e, Walks::new())[0], "[\"old\"]");
     e.shutdown().unwrap();
 }
 
@@ -405,7 +411,11 @@ fn an_ignored_file_that_was_put_back_after_the_runner_read_it() {
             let file = fs::File::options().write(true).open(&file).unwrap();
             file.set_modified(before).unwrap();
         }
-        assert_eq!(as_fresh(&t, &mut e)[0], "[\"old\"]", "{dated}");
+        assert_eq!(
+            as_fresh(&t, &mut e, Walks::new())[0],
+            "[\"old\"]",
+            "{dated}"
+        );
         assert_ne!(e.status().hosts, [host], "{dated}");
         e.shutdown().unwrap();
     }
@@ -418,6 +428,6 @@ fn an_ignored_file_that_changed_while_the_daemon_was_stopped() {
     replaced(&t, "export default 'new';");
     let mut e = start(&t, seed);
     listed(&t, &mut e);
-    assert_eq!(as_fresh(&t, &mut e)[0], "[\"new\"]");
+    assert_eq!(as_fresh(&t, &mut e, Walks::new())[0], "[\"new\"]");
     e.shutdown().unwrap();
 }

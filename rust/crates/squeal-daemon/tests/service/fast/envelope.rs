@@ -232,6 +232,9 @@ fn first_combined_wire_overflow_preserves_main_and_side_priors() {
     // exceed 1 MiB. The same seed fits with a short command.
     let mut c = open_group(205_000, "stop");
     c.who = Harness::ClaudeCode;
+    // Only `suite` was asked for: the other file runs in the background, and
+    // its save is no part of the refusal compared below.
+    wait(|| (priors(&c)[0].iter()).any(|(k, v)| k == "observed.app" && v.contains("y.test.mjs")));
     let before = priors(&c);
     let failures = c.f.service.writers[0].stats().failures;
     let sides = || [1, 2].map(|i| c.f.service.writers[i].stats().submitted);

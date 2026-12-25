@@ -29,7 +29,9 @@ use std::{
 /// Request tags (`squeal_daemon::socket::message`).
 pub(super) const STATUS: u8 = 2;
 pub(super) const REFRESH: u8 = 4;
-const STATS: u8 = 7;
+pub(super) const REGISTER: u8 = 1;
+pub(super) const STATS: u8 = 7;
+pub(super) const REMOTE: u8 = 13;
 pub(super) const CHECKPOINT: u8 = 14;
 const RUN: u8 = 5;
 
@@ -122,10 +124,12 @@ impl Sooner {
 pub(super) enum Instead {
     Refuse(Refusal),
     Take,
+    /// The daemon takes it, but its answer never arrives.
+    Lose,
 }
 
-/// Runs on each such question, with how many of its kind came before.
-type Asked = dyn Fn(Sooner, usize) -> Option<Instead> + Send + Sync;
+/// Runs on each request, with those that came before it.
+type Asked = dyn Fn(&Call, &[Call]) -> Option<Instead> + Send + Sync;
 
 /// The pass the CLI is in: its call's arrival and plain checkpoints since.
 type Pass = Mutex<(Duration, usize)>;
@@ -206,6 +210,18 @@ impl Relay {
         r: &Repo,
         asked: impl Fn(Sooner, usize) -> Option<Instead> + Send + Sync + 'static,
     ) -> Self {
+        Self::replying(r, move |call, before| {
+            let one = call.sooner()?;
+            let before = before.iter().filter_map(Call::sooner);
+            asked(one, before.filter(|other| one.alike(*other)).count())
+        })
+    }
+
+    /// In the daemon's place, on any request.
+    pub fn replying(
+        r: &Repo,
+        asked: impl Fn(&Call, &[Call]) -> Option<Instead> + Send + Sync + 'static,
+    ) -> Self {
         Self::with(r, |_| false, |_| {}, asked)
     }
 
@@ -213,7 +229,7 @@ impl Relay {
         r: &Repo,
         rule: impl Fn(&Seen) -> bool + Send + Sync + 'static,
         told: impl Fn(&mut squeal_json::Object) + Send + Sync + 'static,
-        asked: impl Fn(Sooner, usize) -> Option<Instead> + Send + Sync + 'static,
+        asked: impl Fn(&Call, &[Call]) -> Option<Instead> + Send + Sync + 'static,
     ) -> Self {
         let real = real_socket(&r.home);
         let runtime = tempfile::tempdir_in("/tmp").unwrap();
@@ -331,6 +347,7 @@ impl Relay {
                 _ if c.sooner().is_some() => "sooner",
                 15 => "explicit",
                 STATS => "stats",
+                REGISTER => "register",
                 _ => "other",
             };
             let reply: String = c.reply.chars().take(240).collect();

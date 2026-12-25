@@ -133,10 +133,17 @@ fn pump(e: &mut WorktreeEngine, now: u64) -> Option<ResultBatch> {
 }
 // A wait that does not end is reported at the line that waits.
 #[track_caller]
-fn until(mut ready: impl FnMut() -> bool) {
+fn until(ready: impl FnMut() -> bool) {
+    until_in(12, ready);
+}
+#[track_caller]
+fn until_in(seconds: u64, mut ready: impl FnMut() -> bool) {
     let start = Instant::now();
     while !ready() {
-        assert!(start.elapsed() < Duration::from_secs(12), "still waiting");
+        assert!(
+            start.elapsed() < Duration::from_secs(seconds),
+            "still waiting"
+        );
         std::thread::sleep(Duration::from_millis(4));
     }
 }
@@ -277,6 +284,8 @@ mod globs;
 mod groups;
 #[path = "assembly/ignored_seed.rs"]
 mod ignored_seed;
+#[path = "assembly/known_reads.rs"]
+mod known_reads;
 #[path = "assembly/lanes.rs"]
 mod lanes;
 #[path = "assembly/left_out.rs"]
@@ -291,6 +300,8 @@ mod look_again;
 mod lost_root;
 #[path = "assembly/nice.rs"]
 mod nice;
+#[path = "assembly/open_modules.rs"]
+mod open_modules;
 #[path = "assembly/overtaken.rs"]
 mod overtaken;
 #[path = "assembly/owed.rs"]
@@ -303,6 +314,8 @@ mod project_node;
 mod quiet;
 #[path = "assembly/recovery.rs"]
 mod recovery;
+#[path = "assembly/reloaded.rs"]
+mod reloaded;
 #[path = "assembly/rests.rs"]
 mod rests;
 #[path = "assembly/reverted_inputs.rs"]
@@ -335,6 +348,8 @@ fn separate_tiers_cannot_learn_one_anothers_graphs() {
 
 #[path = "assembly/python.rs"]
 mod python;
+#[path = "assembly/python_again.rs"]
+mod python_again;
 #[path = "assembly/python_kit.rs"]
 mod python_kit;
 #[path = "assembly/twice.rs"]
@@ -342,6 +357,8 @@ mod twice;
 use python::python;
 #[path = "assembly/container.rs"]
 mod container;
+#[path = "assembly/contract.rs"]
+mod contract;
 #[path = "assembly/discovery.rs"]
 mod discovery;
 #[path = "assembly/kit.rs"]

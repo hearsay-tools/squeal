@@ -65,7 +65,7 @@ fn gate() -> (impl Fn() + Send + Sync, mpsc::Sender<()>) {
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn panic_after_local_submission_holds_capacity_and_temp_until_fifo_fence() {
+fn panic_after_local_submission_holds_temp_but_no_capacity_until_fifo_fence() {
     let repo = Repo::live(BLOCK, true);
     let peer = repo.linked();
     let (mut pool, capacity) = single_slot(&repo);
@@ -105,17 +105,15 @@ fn panic_after_local_submission_holds_capacity_and_temp_until_fifo_fence() {
     fs::write(a.temp().join("go"), "").unwrap();
     // Result and fallback fence behind the blocked transaction.
     wait(|| repo.writer.stats().depth >= 2 && a.last().is_err());
-    let at = b.last().unwrap().at_ms;
-    wait(|| b.last().unwrap().at_ms >= at + 75);
+    // The run of `a` had ended: its place is free, its result is not saved
+    // (032-602). The peer has the one slot, and `a` has none beside it.
+    wait(|| b.temp().join("starts").exists());
     assert_eq!(capacity.usage().local, 1);
-    assert!(!b.last().unwrap().running);
-    assert!(!b.temp().join("starts").exists());
     assert!(a.temp().exists());
     assert!(a.retire(Instant::now()).is_err());
     release.send(()).unwrap();
     assert!(a.retire(end()).unwrap().failed);
     assert!(!a.temp().exists());
-    wait(|| b.temp().join("starts").exists());
     fs::write(b.temp().join("go"), "").unwrap();
     let next = pool.start(settings(&repo.root)).unwrap();
     let snapshot = next.refresh(true, end()).unwrap();
@@ -176,7 +174,8 @@ fn retirement_drops_certain_rollback_before_retry() {
     db.execute_batch("ROLLBACK").unwrap();
     let stats = repo.writer.stats();
     assert_eq!(stats.busy_attempts, 7);
-    assert_eq!(capacity.usage().local, 1);
+    // Its run has ended, so the unsaved result holds no place (032-602).
+    assert_eq!(capacity.usage().local, 0);
     assert_eq!(a.last().unwrap().notifications, 0);
     assert!(pool.start(settings(&repo.root)).is_err());
     let id = layout::worktree_id_for(&repo.root).unwrap();

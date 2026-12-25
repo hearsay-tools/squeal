@@ -140,14 +140,51 @@ impl Store {
         }
     }
 
+    /// The hook before an edit, which only looks at the store (032-634). It asks
+    /// the engine beside a failure alone, and it claims nothing: what is owed
+    /// stays so, first passes too.
+    fn before_an_edit(&mut self, r: &mut Random, count: &mut Count) {
+        let agent = r.below(self.model.told.len());
+        let owed = self.model.owed(agent);
+        let a = &self.bed.agents[agent];
+        let (scratch, env) = (&self.bed.r.scratch, &self.bed.r.env);
+        let quiet = (self.bed).request(a, |r| r.no_regression(scratch, env, None).unwrap());
+        let Some(bundle) = quiet else {
+            assert!(owed.iter().any(|(_, fix)| !fix), "a doubt: {owed:?}");
+            return;
+        };
+        let mark = first::mark(&self.bed, agent);
+        assert!(bundle.tests.is_none() && bundle.marks.is_none());
+        self.bed.settle(agent, bundle);
+        assert_eq!(first::mark(&self.bed, agent), mark);
+        count.edits += usize::from(!owed.is_empty());
+        count.edits_beside_passes += usize::from(mark < first::newest(&self.bed));
+    }
+
+    /// Whether the store alone says that all news of an edited hook are fixes.
+    /// Then this hook proves and tells them by itself (032-640).
+    fn only_fixes(&self, agent: usize) -> bool {
+        let (scratch, env) = (&self.bed.r.scratch, &self.bed.r.env);
+        let presence = self.bed.presence();
+        let asked = self.bed.request(&self.bed.agents[agent], |r| {
+            r.quiet(scratch, env, presence, (true, false), None)
+        });
+        matches!(asked.unwrap(), Asked::Fixes(_))
+    }
+
     /// A tool hook. A result can land between its look and its vote.
     fn hook(&mut self, r: &mut Random, count: &mut Count) {
         let agent = r.below(self.model.told.len());
         let owed = self.model.owed(agent);
+        // Not where the last edit is newer than the last hook of the session.
+        let fixes = self.only_fixes(agent);
+        assert!(!fixes || !owed.is_empty() && owed.iter().all(|(_, fix)| *fix));
+        let passes = first::mark(&self.bed, agent) < first::newest(&self.bed);
+        count.fixes_beside_passes += usize::from(fixes && passes);
         let lands = (r.below(3) == 0).then(|| r.of(&self.files));
         if let Some(quiet) = self.bed.ask(&self.bed.agents[agent], false, false) {
             assert!(owed.is_empty(), "{owed:?}");
-            count.marks += usize::from(quiet.bundle.passes.is_some());
+            count.marks += usize::from(quiet.bundle.marks.is_some());
             if let Some(path) = lands {
                 self.lands(r, path, false);
             }
@@ -174,6 +211,10 @@ struct Count {
     marks: usize,
     told: usize,
     refused: usize,
+    /// Hooks before an edit that are silent beside a failure or a fix to tell.
+    edits: usize,
+    edits_beside_passes: usize,
+    fixes_beside_passes: usize,
 }
 
 #[test]
@@ -189,7 +230,7 @@ fn each_failure_and_each_fix_is_told_once_beside_first_passes() {
         s.bed.answers = true;
         s.model.told = vec![Told::new(); 2];
         for step in 0..80 {
-            match r.below(9) {
+            match r.below(11) {
                 0..3 => {
                     let (path, mostly) = (r.of(&s.files), r.below(2) == 0);
                     s.lands(&mut r, path, mostly);
@@ -209,6 +250,7 @@ fn each_failure_and_each_fix_is_told_once_beside_first_passes() {
                         s.lands(&mut r, path, true);
                     }
                 }
+                5 | 6 => s.before_an_edit(&mut r, &mut count),
                 _ => s.hook(&mut r, &mut count),
             }
             if step == 40 {
@@ -229,12 +271,16 @@ fn each_failure_and_each_fix_is_told_once_beside_first_passes() {
             assert!(votes(&s.bed, prepared));
             assert!(tells(&s.bed, agent).0.is_empty());
             let quiet = s.bed.ask(&s.bed.agents[agent], false, false);
-            assert!(quiet.is_none_or(|q| q.bundle.passes.is_none()));
+            assert!(quiet.is_none_or(|q| q.bundle.marks.is_none()));
         }
         s.bed.r.writers.close().unwrap();
     }
     assert!(
         count.marks > 20 && count.told > 100 && count.refused > 10,
+        "{count:?}"
+    );
+    assert!(
+        count.edits > 20 && count.edits_beside_passes > 20 && count.fixes_beside_passes > 10,
         "{count:?}"
     );
 }

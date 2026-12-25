@@ -2,6 +2,7 @@
 //! Every run settles exactly once, whatever happens meanwhile.
 use super::discovery::busy::{alive, now};
 use super::*;
+use squeal_scheduler::{Ask, Grant};
 use std::collections::BTreeSet;
 
 /// One Vitest project (`*.spec.mjs`) and one node:test project (`*.test.mjs`).
@@ -22,7 +23,7 @@ pub(crate) fn both(name: &str, settings: &str) -> Scratch {
 }
 /// A file of either runner that imports `<name>.mjs`, says that it runs, and
 /// goes on once `hold-<name>` is gone. It passes while the import is 1.
-fn file(t: &Scratch, path: &str) {
+pub(crate) fn file(t: &Scratch, path: &str) {
     let (name, rest) = path.split_once('.').unwrap();
     let runner = if rest.starts_with("spec") {
         "import {it} from 'vitest';const run=(f)=>it('works',{timeout:60000},f);"
@@ -43,16 +44,16 @@ if(n!==1)throw Error('wrong');}});",
         ),
     );
 }
-fn hold(t: &Scratch, names: &[&str]) {
+pub(crate) fn hold(t: &Scratch, names: &[&str]) {
     for name in names {
         fs::write(t.0.join(format!("hold-{name}")), "").unwrap();
     }
 }
-fn release(t: &Scratch, name: &str) {
+pub(crate) fn release(t: &Scratch, name: &str) {
     fs::remove_file(t.0.join(format!("hold-{name}"))).unwrap();
 }
 /// The files that began to run, in order.
-fn ran(t: &Scratch) -> Vec<String> {
+pub(crate) fn ran(t: &Scratch) -> Vec<String> {
     let text = fs::read_to_string(t.0.join("ran")).unwrap_or_default();
     text.lines().map(str::to_owned).collect()
 }
@@ -305,12 +306,12 @@ fn a_reload_while_two_run_settles_both() {
     w.e.shutdown().unwrap();
 }
 
-/// Outcome 2. This machine runs one backlog slot of a lane at a time, whatever
-/// `tierSize` says, and an edit in the same lane runs beside it. The remote
-/// counterpart is `remote/routing/lanes.rs`, with several slots.
+/// Outcome 2, and 032-602. A lane fills `tierSize` backlog slots on this
+/// machine too, as far as it gets grants, and an edit runs beside them. The
+/// remote counterpart is `remote/routing/lanes.rs`.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn a_local_lane_runs_one_slot_and_an_edit_meanwhile_beside_it() {
+fn a_local_lane_fills_its_slots_and_an_edit_meanwhile_runs_beside_them() {
     let t = both("lanes-slots", r#","runner":{"tierSize":2}"#);
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
     for path in ["b.test.mjs", "c.test.mjs", "d.test.mjs", "e.test.mjs"] {
@@ -318,19 +319,19 @@ fn a_local_lane_runs_one_slot_and_an_edit_meanwhile_beside_it() {
     }
     hold(&t, &["b", "c", "d"]);
     let mut w = Watched::start(&t);
-    w.until("a slot", |_| ran(&t).len() == 1);
+    w.until("two slots", |_| ran(&t).len() == 2);
     let end = Instant::now() + Duration::from_millis(300);
-    w.until("no second", |_| Instant::now() > end);
-    assert_eq!(open(&w.e), 1, "{:?}", ran(&t));
+    w.until("no third", |_| Instant::now() > end);
+    assert_eq!(open(&w.e), 2, "{:?}", ran(&t));
     let first = ran(&t);
     let held: Vec<_> = w.e.active_tiers().map(|t| t.id).collect();
-    // `e` is the last in the queue. As an edit it starts beside the slot.
+    // `e` is the last in the queue. As an edit it starts beside the slots.
     assert!(!first.contains(&"e".into()));
     t.write("e.mjs", "export default 2;");
     w.until("the edit", |w| !w.said("e.test.mjs").is_empty());
     assert_eq!(w.said("e.test.mjs"), [FAIL]);
     let open: Vec<_> = w.e.active_tiers().map(|t| t.id).collect();
-    assert_eq!(open, held, "the slot goes on");
+    assert_eq!(open, held, "the slots go on");
     assert_eq!(w.batches.len(), 1);
     for name in ["b", "c", "d"] {
         release(&t, name);
@@ -341,5 +342,157 @@ fn a_local_lane_runs_one_slot_and_an_edit_meanwhile_beside_it() {
     }
     assert_eq!(ran(&t).len(), 4);
     assert_eq!(w.e.status().hosts.len(), 2, "one session per project");
+    w.e.shutdown().unwrap();
+}
+
+/// 032-602. A refused plan stands for 25 ms while a run is polled more often.
+/// Each step in between says that the request still holds.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_step_that_keeps_a_refused_plan_says_so() {
+    let t = both("lanes-kept", r#","runner":{"tierSize":2}"#);
+    fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
+    for path in ["b.test.mjs", "c.test.mjs"] {
+        file(&t, path);
+    }
+    hold(&t, &["b", "c"]);
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    // One step at `at`: how often it asked, and whether it says that a
+    // request of an earlier one stands. Only the first run is granted.
+    let step = |e: &mut WorktreeEngine, at: u64, free: usize| {
+        let (mut asked, taken) = (0, open(e));
+        let grant = |ask: Ask| {
+            asked += 1;
+            let wait = taken >= free;
+            let workers = if wait { 0 } else { ask.want };
+            Some(Grant {
+                wait,
+                ..Grant::local(workers)
+            })
+        };
+        e.step_with(at, 1_000 + at as i64, grant, |_| {}).unwrap();
+        if let Some((token, _)) = e.pending() {
+            e.ack(token).unwrap();
+        }
+        (asked, e.kept_ask())
+    };
+    until(|| {
+        assert!(!step(&mut e, now(), 1).1 || open(&e) == 1);
+        ran(&t).len() == 1
+    });
+    let mut at = now() + 25;
+    until(|| {
+        at += 25;
+        step(&mut e, at, 1).0 > 0
+    });
+    assert_eq!(step(&mut e, at + 5, 1), (0, true));
+    assert_eq!(step(&mut e, at + 24, 1), (0, true));
+    assert_eq!(step(&mut e, at + 25, 1), (1, false));
+    assert_eq!(step(&mut e, at + 50, 2), (1, false));
+    assert_eq!(open(&e), 2);
+    assert!(!step(&mut e, at + 51, 2).1, "nothing waits any more");
+    for name in ["b", "c"] {
+        release(&t, name);
+    }
+    e.shutdown().unwrap();
+}
+
+/// 032-602. Several runs can have ended by the time that an edit is listed.
+/// Each result is saved on its own, so the edit starts before the first.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_edit_starts_before_the_runs_that_ended_are_saved() {
+    let t = both("lanes-first", r#","runner":{"tierSize":2}"#);
+    fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
+    for path in ["b.test.mjs", "c.test.mjs", "d.test.mjs"] {
+        file(&t, path);
+    }
+    hold(&t, &["b", "c", "d"]);
+    let mut w = Watched::start(&t);
+    w.until("two slots", |_| ran(&t).len() == 2);
+    let mut first = ran(&t);
+    first.sort();
+    let names = ["b", "c", "d"].map(str::to_owned);
+    let last = names.iter().find(|n| !first.contains(n)).unwrap().as_str();
+    // Both end and the third file changes while the engine looks away.
+    for name in &first {
+        release(&t, name);
+    }
+    let hosts = w.e.status().hosts;
+    until(|| {
+        hosts.iter().all(|host| {
+            let children = format!("/proc/{host}/task/{host}/children");
+            fs::read_to_string(children).unwrap().is_empty()
+        })
+    });
+    t.write(&format!("{last}.mjs"), "export default 2;");
+    // The next step looks. A watch that is late would let the file start as a
+    // waiting one first, in the place of a run that ended.
+    w.e.reconcile();
+    let edit = |w: &Watched| {
+        w.e.active_tiers()
+            .any(|t| t.kind == squeal_scheduler::Kind::Edit)
+    };
+    w.until("the edit", edit);
+    assert!(w.batches.is_empty(), "{:?}", w.batches);
+    release(&t, last);
+    w.settled();
+    assert_eq!(w.said(&format!("{last}.test.mjs")), [FAIL]);
+    for name in &first {
+        assert_eq!(w.said(&format!("{name}.test.mjs")), [PASS]);
+    }
+    assert_eq!(ran(&t).len(), 3);
+    w.e.shutdown().unwrap();
+}
+
+/// The setting that asks for one background run at a time holds.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_tier_size_of_one_runs_one_file_at_a_time() {
+    let t = both("lanes-one", r#","runner":{"tierSize":1}"#);
+    fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
+    let names = ["b", "c", "d"];
+    for name in names {
+        file(&t, &format!("{name}.test.mjs"));
+    }
+    hold(&t, &names);
+    let mut w = Watched::start(&t);
+    for n in 1..=names.len() {
+        w.until("the next", |_| ran(&t).len() == n);
+        let end = Instant::now() + Duration::from_millis(300);
+        w.until("time", |w| {
+            assert_eq!((ran(&t).len(), w.e.control().executing), (n, true));
+            Instant::now() > end
+        });
+        release(&t, &ran(&t)[n - 1]);
+    }
+    w.settled();
+    w.e.shutdown().unwrap();
+}
+
+/// 032-602. A waiting file starts once a run has ended, before that is saved.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_waiting_file_starts_before_the_run_that_ended_is_saved() {
+    let t = both("lanes-refill", r#","runner":{"tierSize":2}"#);
+    fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
+    for path in ["b.test.mjs", "c.test.mjs", "d.test.mjs"] {
+        file(&t, path);
+    }
+    hold(&t, &["b", "c", "d"]);
+    let mut w = Watched::start(&t);
+    w.until("two slots", |_| ran(&t).len() == 2);
+    release(&t, &ran(&t)[0]);
+    w.until("a third tier", |w| open(&w.e) == 3);
+    assert!(w.batches.is_empty(), "{:?}", w.batches);
+    assert_eq!(w.e.charged_tiers().count(), 2, "the ended one has no place");
+    w.until("the third file", |_| ran(&t).len() == 3);
+    for name in &ran(&t)[1..] {
+        release(&t, name);
+    }
+    w.settled();
+    for name in ["b", "c", "d"] {
+        assert_eq!(w.said(&format!("{name}.test.mjs")), [PASS]);
+    }
     w.e.shutdown().unwrap();
 }

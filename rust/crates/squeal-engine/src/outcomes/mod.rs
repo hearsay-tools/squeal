@@ -31,6 +31,18 @@ struct Flight {
     root: PathBuf,
     /// Files whose next run waits if this one is refused.
     rests: HashMap<TestFileRef, Rest>,
+    words: Words,
+}
+
+/// What a reason needs beside the report.
+#[derive(Debug, Clone, Default)]
+pub struct Words {
+    pub runner: String,
+    /// The run's own time limit, in milliseconds.
+    pub limit: Option<u64>,
+    /// Past that limit, the files without a result run again in smaller runs.
+    /// It says nothing of them yet.
+    pub splits: bool,
 }
 
 type Id = (String, PathId);
@@ -154,6 +166,7 @@ impl Outcomes {
                 files,
                 root: PathBuf::new(),
                 rests: HashMap::new(),
+                words: Words::default(),
             },
         );
         Ok(())
@@ -182,6 +195,13 @@ impl Outcomes {
     pub fn rests(&mut self, seq: u64, files: HashMap<TestFileRef, Rest>) {
         if let Some(flight) = self.active.get_mut(&seq) {
             flight.rests = files;
+        }
+    }
+
+    /// How to say why the run left files without a result.
+    pub fn words(&mut self, seq: u64, words: Words) {
+        if let Some(flight) = self.active.get_mut(&seq) {
+            flight.words = words;
         }
     }
 
@@ -236,7 +256,8 @@ impl Outcomes {
             .map(|s| id(ledger, &s.file))
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| io::Error::other(format!("run {seq} does not belong to this ledger")))?;
-        let reply = report::Report::read(completion, flight);
+        let mut reply = report::Report::read(completion, flight);
+        reply.word(&flight.words);
         let now: Vec<_> = flight.files.iter().map(|s| &s.file).map(current).collect();
         let moved = if reply.has_results() {
             let selected = flight.files.iter().flat_map(|s| &s.inputs);

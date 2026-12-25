@@ -83,6 +83,7 @@ impl WorktreeEngine {
             return Step::Idle(Some(at));
         }
         self.refresh_routes();
+        (self.asking, self.planned) = (false, true);
         let mut asked = false;
         let step = self.scheduler.step(self.now, |ask| {
             asked = true;
@@ -93,6 +94,20 @@ impl WorktreeEngine {
             _ => None,
         };
         step
+    }
+
+    /// The last step made no plan, and the one before was refused. It asked
+    /// for nothing, but the earlier request holds: without this, the host
+    /// would drop it before it can answer (032-602).
+    pub fn kept_ask(&self) -> bool {
+        self.asking && !self.planned
+    }
+
+    /// The pool has an answer to the refused request: plan at the next step.
+    pub fn pool_answered(&mut self) {
+        if self.asking {
+            self.planner_wake = None;
+        }
     }
 
     fn runnable(&mut self) -> bool {
@@ -127,6 +142,43 @@ impl WorktreeEngine {
         } else {
             return Ok(wake);
         };
+        self.follow(next, wake, at, sample)
+    }
+
+    /// A slot whose run has ended while files can start: they do so before
+    /// the listing and the save that this run needs (`start_before_saving`).
+    pub(super) fn refills_first(&self) -> bool {
+        self.state == State::Ready
+            && !self.can_record_empty_crash()
+            && (self.flights.first())
+                .is_some_and(|f| !f.active() && self.scheduler.in_slot(f.tier.id))
+    }
+
+    /// Several slots can have ended, and each result is saved on its own.
+    /// Neither an edit nor the next waiting files wait for that (032-602).
+    pub(super) fn start_before_saving(
+        &mut self,
+        at: i64,
+        grant: impl FnMut(Ask) -> Option<Grant>,
+        sample: impl FnOnce() -> Option<f64>,
+    ) -> io::Result<bool> {
+        let slot = self.flights.first().map(|f| f.tier.id);
+        if !slot.is_some_and(|id| self.scheduler.in_slot(id)) {
+            return Ok(false);
+        }
+        match self.plan_beside(grant) {
+            None | Some(Step::Idle(_)) => Ok(false),
+            Some(next) => self.follow(next, self.now, at, sample).map(|_| true),
+        }
+    }
+
+    fn follow(
+        &mut self,
+        next: Step,
+        wake: u64,
+        at: i64,
+        sample: impl FnOnce() -> Option<f64>,
+    ) -> io::Result<u64> {
         match next {
             Step::Start(tier) => {
                 let id = tier.id;
@@ -164,6 +216,7 @@ impl WorktreeEngine {
             return None;
         }
         self.refresh_routes();
+        self.planned = true;
         let mut denied = false;
         let mut ask = |ask| {
             let offer = grant(ask);
@@ -197,6 +250,7 @@ impl WorktreeEngine {
             let soon = denied.then(|| self.now.saturating_add(DENIED_MS));
             self.planner_wake = Some(earlier(wake, soon).unwrap_or(u64::MAX));
         }
+        self.asking = denied && matches!(next, Step::Idle(_));
         Some(next)
     }
 

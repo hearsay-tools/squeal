@@ -17,7 +17,7 @@ struct Question {
 }
 
 /// The daemon's own word that it did nothing yet, not a call without an answer.
-fn busy(e: &io::Error) -> bool {
+pub(super) fn busy(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::WouldBlock && e.raw_os_error().is_none()
 }
 

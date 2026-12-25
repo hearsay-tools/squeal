@@ -122,7 +122,7 @@ impl Target {
         let mut selected = None;
         for request in rx {
             match request {
-                Request::Discover(tx) => {
+                Request::Discover(_, tx) => {
                     let result =
                         self.discover(tree, &mut runner, dir)
                             .and_then(|(mut discovery, ready)| {
