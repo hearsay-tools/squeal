@@ -19,7 +19,6 @@
 //! that is gone can hide none.
 use super::*;
 use rusqlite::{Error, OptionalExtension, Row, Statement};
-use sha2::{Digest, Sha256};
 use squeal_engine::outcomes::Known;
 use squeal_json::parse;
 use squeal_keys::failure::SourceLocation;
@@ -36,25 +35,15 @@ pub(super) fn recorded<'a>(
     object! { "project" => &file.project, "path" => &file.path, "sets" => sets }
 }
 
-/// Of a set at its key, in the order and the text form of its rows.
 fn digest(key: &str, states: &[State]) -> String {
-    let mut hash = Sha256::new();
-    let mut put = |text: &str| {
-        hash.update((text.len() as u64).to_le_bytes());
-        hash.update(text);
-    };
-    put(key);
-    for s in states {
-        match &s.check {
-            Check::File => put("file"),
-            Check::Test(name) => {
-                put("test");
-                put(&name.to_string_lossy());
-            }
-        }
-        put(write::outcome(s.outcome));
-    }
-    squeal_keys::digest::hex(&hash.finalize()[..16])
+    let rows = states.iter().map(|s| {
+        let (kind, name) = match &s.check {
+            Check::File => ("file", None),
+            Check::Test(name) => ("test", Some(name.to_string_lossy())),
+        };
+        (kind, name, write::outcome(s.outcome))
+    });
+    squeal_store::result_set::digest(key, rows)
 }
 
 struct Run {

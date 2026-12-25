@@ -18,6 +18,7 @@ mod not_run;
 mod read;
 pub mod read_only;
 pub mod repos;
+pub mod result_set;
 mod value;
 
 pub use error::StoreError;

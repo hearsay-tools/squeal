@@ -277,3 +277,14 @@ fn what_a_failed_run_left_of_an_import_is_no_result() {
         assert!(child.wait().unwrap().success());
     }
 }
+
+/// The clean-up can take only the failure of a set. The rest reads as a pass.
+#[test]
+fn a_set_that_lost_a_row_is_not_exported() {
+    let (r, file) = donor("");
+    fs::remove_file(&file).unwrap();
+    let gone = "DELETE FROM results WHERE check_id=(SELECT id FROM checks WHERE full_name='green')";
+    assert_eq!(r.store().execute(gone, []).unwrap(), 1);
+    r.run(&["export", "--out", file.to_str().unwrap()], 1);
+    assert!(!file.exists());
+}
