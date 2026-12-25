@@ -53,7 +53,7 @@ pub(super) fn beside_at(
                 crate::hook_read::AFTER_QUIET.set(wait.take());
             }
             before_the_first(wait, looks.clone());
-            let news = t.batch(f);
+            let news = t.held_batch(f);
             BEFORE_CONFIRM.take();
             (news, looks.get())
         });
