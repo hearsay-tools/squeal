@@ -1,34 +1,46 @@
-//! A worktree's own earlier result, from the rows that its run stored at that
-//! key (032-655). Only an accepted run writes them, and it replaces the whole
-//! set of the file at the key. So unlike `known_states` they say themselves
-//! which key and which run they are of. A set that a later run elsewhere
-//! replaced is that run's.
+//! An earlier result, from the rows that its run stored at that key: this
+//! worktree's own (032-655), or a pass of another one that has moved on since
+//! (032-657). Only an accepted run writes them, and it replaces the whole set
+//! of the file at the key. So unlike `known_states` they say themselves which
+//! key and which run they are of. A set that a later run elsewhere replaced is
+//! that run's.
 //!
 //! They do not say how many they were, and the clean-up of a TypeScript daemon
 //! (`prune.ts`) can end inside a set: it takes the least recently used first,
 //! and of one time the lowest rowid. A set has one such time. So `Writer`
 //! gives the file's row the lowest rowid, and a set that starts with it has
 //! lost none. TypeScript and the betas up to 81 have that row last: such a set
-//! never counts, also not one that is down to that row.
+//! never counts, also not one that is down to that row. The rows of a CI import
+//! have no run at all, and `import:` as their worktree.
 use super::*;
 use rusqlite::{Error, Row, Statement};
 use squeal_engine::outcomes::Known;
 use squeal_json::parse;
 use squeal_keys::failure::SourceLocation;
 
-pub(super) struct Stored<'a>(Statement<'a>);
+pub(super) struct Stored<'a> {
+    rows: Statement<'a>,
+    run: Statement<'a>,
+}
 
 impl<'a> Stored<'a> {
     pub fn new(tx: &'a Transaction<'_>) -> Result<Self> {
-        Ok(Self(tx.prepare(
-            "SELECT c.kind,c.full_name,r.outcome,r.duration_ms,r.location_path,r.location_line,
+        Ok(Self {
+            rows: tx.prepare(
+                "SELECT c.kind,c.full_name,r.outcome,r.duration_ms,r.location_path,r.location_line,
                 r.location_column,f.summary,r.fingerprint,f.errors,
                 r.worktree_id,r.run_id,r.revision,r.commit_sha,r.dirty,r.recorded_at
              FROM checks c JOIN results r ON r.check_id=c.id AND r.key=?
              LEFT JOIN failure_texts f ON f.id=r.failure_id
              WHERE c.project=? AND c.test_path=? AND c.kind IN ('test','file')
              ORDER BY r.rowid",
-        )?))
+            )?,
+            run: tx.prepare(
+                "SELECT 1 FROM runs WHERE id=? AND worktree_id=? AND revision=? AND ended_at=?
+                 AND end_state='completed' AND EXISTS (SELECT 1 FROM json_each(test_files)
+                 WHERE value->>'project'=? AND value->>'path'=?)",
+            )?,
+        })
     }
 
     /// None also for a set that is not whole or of one run, or that cannot be
@@ -45,8 +57,20 @@ impl<'a> Stored<'a> {
         }
     }
 
+    /// Another worktree's: only a pass (001-170), and only of a run that is on
+    /// record as completed with this file.
+    pub fn pass(&mut self, wt: &str, f: &TestFileRef, key: &str) -> Result<Option<Known>> {
+        let Some(k) = self.read(wt, f, key)? else {
+            return Ok(None);
+        };
+        let p = &k.run;
+        let run = params![p.run_id, wt, p.revision, k.recorded_at, f.project, f.path];
+        let failed = k.states.iter().any(|s| s.outcome == Outcome::Fail);
+        Ok((!failed && self.run.exists(run)?).then_some(k))
+    }
+
     fn set(&mut self, wt: &str, f: &TestFileRef, key: &str) -> Result<Option<Known>> {
-        let mut rows = self.0.query(params![key, f.project, f.path])?;
+        let mut rows = self.rows.query(params![key, f.project, f.path])?;
         let mut known: Option<Known> = None;
         while let Some(r) = rows.next()? {
             let run = Provenance {
