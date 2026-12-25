@@ -6848,7 +6848,7 @@ Found by @6524.34, 2026-12-25; the stable has it too. Vitest is running, `resolv
 
 ## 701. node_modules counts as the project's own files when git does not ignore it
 
-Found by the joint review (@6524.40, 2026-12-25). A repository with an installed `node_modules` and no `.gitignore`, the stock Vitest config, two test files; ten edits, each beside a plain `npx vitest run`: beta.89 and beta.104 end with "unknown" 10 of 10 after "inputs changed during 3 runs", since Vitest writes `node_modules/.vite/vitest/<hash>/results.json`; the stable has a current result 10 of 10 (1.0 to 2.8 s). No result is wrong. Outside the reviewed range, so it does not hold back the landing. Until then: put `node_modules` into `.gitignore`.
+Found by the joint review (@6524.40, 2026-12-25). A repository with an installed `node_modules` and no `.gitignore`, the stock Vitest config, two test files; ten edits, each beside a plain `npx vitest run`: beta.89 and beta.104 end with "unknown" 10 of 10 after "inputs changed during 3 runs", since Vitest writes `node_modules/.vite/vitest/<hash>/results.json`; the stable has a current result 10 of 10 (1.0 to 2.8 s). In that bed `node_modules` was committed as well; with a normal `.gitignore`, also with `node_modules` as a link to another worktree's, beta.104 has a current result in 20 of 20 (0.4 to 1.5 s). Which of the two states does it is being checked first. No result is wrong. Outside the reviewed range, so it does not hold back the landing. Until then: put `node_modules` into `.gitignore`.
 
 ## 698. Any created or deleted file throws away all import lists
 
