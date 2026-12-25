@@ -69,8 +69,10 @@ inventory transaction. An own set at the present key, or one that cannot be
 read, stays. An older one is replaced, and its failed checks that pass now
 write `fail-to-pass` in that transaction, at this worktree's revision. The
 adopted set then has the present key, so no later listing writes them again.
-A result with a failure is confirmed by a run here (001-170). Only a worktree
-without results still takes one over at its start.
+Another worktree's failure is run here before it counts, by the human's
+ruling of 2026-10-09 (001-170). At a first
+listing the engine owes that run, as it owes a predecessor's `queued` row, so
+it is made where a start looks up only too (032-651).
 
 This worktree's own earlier result (032-655), after an undo, a stash or a
 branch switch, comes from the `results` rows at the key instead: the witness is

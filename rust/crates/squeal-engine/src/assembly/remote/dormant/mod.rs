@@ -211,7 +211,7 @@ impl WorktreeEngine {
             self.watch.request_reconcile();
             return Ok(());
         };
-        let mut candidates = self.peer_results(&index)?;
+        let (mut candidates, unconfirmed) = self.peer_results(&index)?;
         let mut inherited = HashMap::new();
         let mut miss = false;
         let mut held = false;
@@ -245,6 +245,7 @@ impl WorktreeEngine {
                         && !k.states.is_empty()
                         && k.states.iter().all(|s| s.outcome != Outcome::Unknown)
                 });
+            held |= runtime_ok && unconfirmed.contains(f);
             held |= hit.is_some_and(|k| k.states.iter().any(|s| s.outcome == Outcome::Fail));
             if hit.is_some() {
                 if let Some(k) = candidates.remove(f) {

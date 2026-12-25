@@ -27,9 +27,18 @@ fn runs(repo: &Repo, root: &Path) -> i64 {
     })
 }
 
+/// By the human's decision of 2026-10-09 (001-170) a failure of another
+/// worktree is run here before it counts. Row 032-318 took it over (032-651).
 #[test]
 #[ignore = "requires paired Node executables"]
-fn unchanged_sibling_inherits_without_a_run() {
+fn unchanged_sibling_inherits_a_pass_and_runs_a_failure() {
+    // The start runs what is missing, or only looks up, which is the default.
+    for lookup_only in [false, true] {
+        unchanged_sibling(lookup_only);
+    }
+}
+
+fn unchanged_sibling(lookup_only: bool) {
     let repo = Repo::live(FAIL, true);
     let peer = repo.linked();
     for root in [&repo.root, &peer] {
@@ -38,55 +47,59 @@ fn unchanged_sibling_inherits_without_a_run() {
     let (pool, _) = single_slot(&repo);
     let root = pool.start(settings(&repo.root)).unwrap();
     settled(&root, 2);
+    if lookup_only {
+        let config = peer.join("squeal.config.json");
+        let text = fs::read_to_string(&config).unwrap();
+        let other = text.replace("lookup-then-run-missing", "lookup-only");
+        assert_ne!(text, other);
+        fs::write(config, other).unwrap();
+    }
     let sibling = pool.start(settings(&peer)).unwrap();
     settled(&sibling, 2);
-    assert_eq!(runs(&repo, &peer), 0);
-    let inherited: i64 = repo.read(|tx| {
-        tx.query_row(
-            "SELECT count(*) FROM known_states s JOIN checks c ON s.check_id=c.id
-             WHERE s.worktree_id=? AND c.kind='file' AND origin_kind='inherited'
-             AND origin_worktree=? AND validity='current' AND origin_commit=commit_sha",
-            [id(&peer), id(&repo.root)],
-            |r| r.get(0),
-        )
+    assert_eq!(runs(&repo, &peer), 1);
+    let load = |root: &Path| repo.read(|tx| squeal_daemon::results::load(tx, &id(root)));
+    let (first, saved) = (load(&repo.root), load(&peer));
+    let producers = |rows: &[(_, squeal_engine::outcomes::Known)]| {
+        let of = |k: &squeal_engine::outcomes::Known| k.run.worktree.clone();
+        rows.iter().map(|(_, k)| of(k)).collect::<Vec<_>>()
+    };
+    assert_eq!(producers(&saved), [id(&peer), id(&repo.root)]);
+    assert_eq!(saved[0].1.key, first[0].1.key);
+    assert_eq!(saved[1], first[1]);
+    let origins: Vec<(String, Option<String>)> = repo.read(|tx| {
+        tx.prepare(
+            "SELECT origin_kind,origin_worktree FROM known_states s JOIN checks c
+             ON s.check_id=c.id WHERE s.worktree_id=? AND c.kind='file'
+             AND validity='current' ORDER BY c.test_path",
+        )?
+        .query_map([id(&peer)], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect()
     });
-    assert_eq!(inherited, 2);
-    let saved = repo.read(|tx| squeal_daemon::results::load(tx, &id(&peer)));
-    assert_eq!(saved.len(), 2);
-    assert_eq!(
-        saved,
-        repo.read(|tx| squeal_daemon::results::load(tx, &id(&repo.root)))
-    );
-    for key in ["failure-keys", "failure-producers"] {
-        let meta = |root: &Path| -> String {
-            repo.read(|tx| {
-                tx.query_row(
-                    "SELECT value FROM meta WHERE key=?",
-                    [format!("{key}:{}", id(root))],
-                    |r| r.get(0),
-                )
-            })
-        };
-        assert_eq!(meta(&repo.root), meta(&peer));
-    }
+    let inherited = ("inherited".into(), Some(id(&repo.root)));
+    assert_eq!(origins, [("own".into(), None), inherited]);
+    // Confirmed by its own run, so no later start runs it again.
+    let failures = |root: &Path| -> String {
+        repo.read(|tx| {
+            tx.query_row(
+                "SELECT value FROM meta WHERE key=?",
+                [format!("failure-keys:{}", id(root))],
+                |r| r.get(0),
+            )
+        })
+    };
+    assert_eq!(failures(&repo.root), failures(&peer));
     assert!(!sibling.retire(end()).unwrap().failed);
     let restarted = pool.start(settings(&peer)).unwrap();
     settled(&restarted, 2);
-    assert_eq!(runs(&repo, &peer), 0);
-    assert_eq!(
-        repo.read(|tx| squeal_daemon::results::load(tx, &id(&peer))),
-        saved
-    );
+    assert_eq!(runs(&repo, &peer), 1);
+    assert_eq!(load(&peer), saved);
     fs::remove_file(peer.join("x.test.mjs")).unwrap();
     let remaining = restarted.evidence(end()).unwrap();
     assert_eq!(remaining.files.len(), 1);
     assert_eq!(remaining.files[0].path, "y.test.mjs");
     assert!(remaining.files[0].current);
-    assert_eq!(
-        repo.read(|tx| squeal_daemon::results::load(tx, &id(&peer))),
-        saved[1..]
-    );
-    assert_eq!(runs(&repo, &peer), 0);
+    assert_eq!(load(&peer), saved[1..]);
+    assert_eq!(runs(&repo, &peer), 1);
     assert!(!restarted.retire(end()).unwrap().failed);
     assert!(!root.retire(end()).unwrap().failed);
 }
@@ -110,20 +123,19 @@ fn changed_key_runs_only_the_edited_file_before_and_after_join() {
         let sibling = pool.start(settings(&peer)).unwrap();
         if !before_join {
             settled(&sibling, 2);
-            assert_eq!(runs(&repo, &peer), 0);
+            // The other worktree's failure, confirmed here (001-170).
+            assert_eq!(runs(&repo, &peer), 1);
             edit();
-            wait(|| runs(&repo, &peer) > 0);
+            wait(|| runs(&repo, &peer) > 1);
         }
         settled(&sibling, 2);
-        assert_eq!(runs(&repo, &peer), 1);
-        let selected: String = repo.read(|tx| {
-            tx.query_row(
-                "SELECT test_files FROM runs WHERE worktree_id=?",
-                [id(&peer)],
-                |r| r.get(0),
-            )
+        let selected: Vec<String> = repo.read(|tx| {
+            tx.prepare("SELECT test_files FROM runs WHERE worktree_id=?")?
+                .query_map([id(&peer)], |r| r.get(0))?
+                .collect()
         });
-        assert_eq!(selected, r#"[{"project":"app","path":"x.test.mjs"}]"#);
+        let own = r#"[{"project":"app","path":"x.test.mjs"}]"#;
+        assert_eq!(selected, vec![own; if before_join { 1 } else { 2 }]);
         let files = sibling.refresh(true, end()).unwrap().detail.unwrap().files;
         assert_eq!(files.len(), 2);
         for f in files {
@@ -221,10 +233,15 @@ fn newer_own_witness_between_lookup_and_ack_wins_in_store_and_engine() {
         [id(&peer)],
     )
     .unwrap();
+    // Of another worktree only a pass is a hit (001-170).
+    let mut candidate = older;
+    for s in &mut candidate.states {
+        s.outcome = squeal_engine::outcomes::Outcome::Pass;
+    }
     let mut next = repo.at(&peer, "restart");
     next.engine_mut().dormant_results(move |files| {
         assert_eq!(files.len(), 1);
-        Ok([(files[0].0.clone(), older.clone())].into())
+        Ok([(files[0].0.clone(), candidate.clone())].into())
     });
     drive(&mut next, |j| {
         matches!(j.engine().pending(), Some((_, Write::Inventory(_))))

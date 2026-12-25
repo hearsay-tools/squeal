@@ -1,4 +1,7 @@
 use super::*;
+/// Results from the store that stand here.
+type Peers = HashMap<TestFileRef, Known>;
+
 impl WorktreeEngine {
     pub(super) fn refresh(&mut self) -> io::Result<Option<Index>> {
         if self.hosts.is_empty() && !self.tentative_inventory() {
@@ -41,17 +44,18 @@ impl WorktreeEngine {
     }
     /// What the store has for the keys that this listing moved: our own earlier
     /// result (032-655), or another worktree's. A result of our own stays at
-    /// its key and gives way at any other (032-649). A failure from elsewhere
-    /// is not known here before a run here (001-170), except, so far, in a
-    /// worktree without results at its start (032-651). A run that somebody
-    /// asked for is not answered from the store.
+    /// its key and gives way at any other (032-649). The human ruled on
+    /// 2026-10-09 (001-170) that another worktree's failure is run here before
+    /// it counts. At a first listing such files come second in the answer, as
+    /// nothing else would run them (032-651). A run that somebody asked for is
+    /// not answered from the store.
     /// Dormant listings have their own runtime-input proof.
-    pub(super) fn peer_results(&self, index: &Index) -> io::Result<HashMap<TestFileRef, Known>> {
+    pub(super) fn peer_results(&self, index: &Index) -> io::Result<(Peers, HashSet<TestFileRef>)> {
         let Some(read) = &self.remote.lookup.results else {
-            return Ok(HashMap::new());
+            return Ok(Default::default());
         };
         let mut files = Vec::new();
-        let mut vacant = HashSet::new();
+        let mut at_first = HashSet::new();
         let cold = self.no_whole_inventory();
         let before = self.inventory.index.as_ref();
         for c in &self.scan.closures {
@@ -72,9 +76,6 @@ impl WorktreeEngine {
             {
                 continue;
             }
-            if first && own.is_none() {
-                vacant.insert(f.clone());
-            }
             if !self.tentative_inventory() {
                 let part = self.scan.parts[&f.project] as usize;
                 // node:test omits imports for an incomplete static closure.
@@ -90,37 +91,43 @@ impl WorktreeEngine {
                     continue;
                 }
             }
+            if first {
+                at_first.insert(f.clone());
+            }
             files.push((f.clone(), key.key.clone()));
         }
         if files.is_empty() {
-            return Ok(HashMap::new());
+            return Ok(Default::default());
         }
         let mut hits = match read(&files) {
             Ok(hits) => hits,
             // The tests run here then.
-            Err(_) if !cold => return Ok(HashMap::new()),
+            Err(_) if !cold => return Ok(Default::default()),
             Err(e) => return Err(e),
         };
-        let mut inherited = HashMap::new();
+        let (mut inherited, mut held) = (HashMap::new(), HashSet::new());
         for (f, key) in files {
-            if let Some(k) = hits.remove(&f)
+            let Some(k) = hits.remove(&f).filter(|k| {
                 // A dormant listing does not say where our own run was.
-                && (k.run.worktree != self.worktree || !self.tentative_inventory())
-                && !key.is_empty()
-                && k.key.as_ref() == Some(&key)
-                && k.states
-                    .iter()
-                    .any(|s| s.check == crate::outcomes::Check::File)
-                && k.states.iter().all(|s| match s.outcome {
-                    Outcome::Unknown => false,
-                    Outcome::Fail => k.run.worktree == self.worktree || vacant.contains(&f),
-                    Outcome::Pass | Outcome::Skip => true,
-                })
+                (k.run.worktree != self.worktree || !self.tentative_inventory())
+                    && !key.is_empty()
+                    && k.key.as_ref() == Some(&key)
+                    && k.states
+                        .iter()
+                        .any(|s| s.check == crate::outcomes::Check::File)
+                    && k.states.iter().all(|s| s.outcome != Outcome::Unknown)
+            }) else {
+                continue;
+            };
+            if k.run.worktree == self.worktree
+                || k.states.iter().all(|s| s.outcome != Outcome::Fail)
             {
                 inherited.insert(f, k);
+            } else if at_first.contains(&f) {
+                held.insert(f);
             }
         }
-        Ok(inherited)
+        Ok((inherited, held))
     }
     fn forced(&self, file: &TestFileRef) -> bool {
         let id = self.inventory.id(&self.ledger, file);
@@ -136,7 +143,9 @@ impl WorktreeEngine {
                 kit.capture(&self.ledger, &self.scan, &index, &self.inventory)?;
             }
             if !self.tentative_inventory() {
-                self.remote.lookup.inherited = self.peer_results(&index)?;
+                let (inherited, held) = self.peer_results(&index)?;
+                self.remote.lookup.inherited = inherited;
+                self.owe(held);
             }
             let mut next =
                 self.inventory
