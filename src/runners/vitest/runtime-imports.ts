@@ -1,5 +1,5 @@
-import { existsSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import type { DevEnvironment } from "vite";
 import type { TestProject, Vitest } from "vitest/node";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
@@ -8,7 +8,6 @@ import type { TestFileRef } from "../../core/types/keys.js";
 import { ComputedImports } from "./computed-imports.js";
 import { resolutionCandidates } from "./graph.js";
 import { resolveExtensions } from "./project.js";
-import { sourceOf } from "./sources.js";
 import { fileOfUrl } from "./urls.js";
 
 /** What a worker asks for a module: the same function in every project that shares a server. */
@@ -96,7 +95,7 @@ export class RuntimeImports {
       // that the worker holds: this run asked for it before.
       if (importer !== undefined && served.id !== undefined) {
         if (!this.#computed.note(served.id, importer, environment)) return served;
-        const file = sourceOf(served.id, this.paths);
+        const file = fileOfUrl(served.id);
         const paths = this.#targets(url, root).flatMap((target) =>
           deciding(target, file, extensions),
         );
@@ -176,16 +175,32 @@ export class RuntimeImports {
  * file named in full is what the import means.
  *
  * Also a path that is there (032-957): Vite can have answered from what it
- * keeps for the run, and that file has come since.
+ * keeps for the run, and that file has come since. It counts where its folder
+ * really is, as Vite names the served file: nothing below a link is an input.
  */
 function deciding(
   target: AbsolutePath,
   served: AbsolutePath | null,
   extensions: readonly string[],
 ): AbsolutePath[] {
-  if (target === served) return [];
-  const others = resolutionCandidates(target, extensions).filter((path) => path !== served);
-  return isFolder(target) ? [join(target, "package.json"), ...others] : others;
+  const manifest = isFolder(target) ? [join(target, "package.json")] : [];
+  const names = isFile(target)
+    ? [target]
+    : [...manifest, ...resolutionCandidates(target, extensions)];
+  return names.map(inPlace).filter((path) => path !== served);
+}
+
+/**
+ * A path that is there, named by where its folder really is. The last part stays:
+ * a link that takes the name over is itself what decides.
+ */
+function inPlace(path: AbsolutePath): AbsolutePath {
+  if (!existsSync(path)) return path;
+  try {
+    return join(realpathSync(dirname(path)), basename(path));
+  } catch {
+    return path; // Its folder has just gone.
+  }
 }
 
 const isFile = (path: AbsolutePath) => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
