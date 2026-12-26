@@ -2,9 +2,9 @@ use super::super::{real, resolve, text};
 use super::{
     BatchFile,
     errors::{error, location},
-    events::{Failures, Owners, final_attempt, pair_xdist},
+    events::{Failures, Owners, final_attempt},
     observed::{Graph, Observed},
-    parse_events,
+    parse_events, reporters,
 };
 use crate::process::command::CommandFailure;
 use squeal_json::{JsString, Value};
@@ -63,7 +63,7 @@ pub struct BatchReport {
     /// Conflicting file identities or a failure without a unique reported owner.
     pub unmatched_failure: bool,
     pub session_finished: bool,
-    /// A worker's events have no id to join its collection to its teardowns.
+    /// Only a whole container run can certify results from multiple processes.
     pub multiple_reporters: bool,
     pub session: Vec<String>,
     pub refused: Vec<String>,
@@ -189,15 +189,13 @@ pub(super) fn read_files(
     let mut deselected = std::collections::BTreeSet::new();
     let mut items = None;
     let mut counts = &Value::Null;
-    let mut started = false;
+    report.multiple_reporters = reporters::multiple(&events);
     for event in &events {
         match event["type"].as_str() {
             Some("session") => {
                 report.session_finished = true;
                 finished_collection = matches!(event["exitstatus"].as_i64(), Some(0 | 1 | 5));
             }
-            Some("start") if started => report.multiple_reporters = true,
-            Some("start") => started = true,
             Some("refused") => report.refused.extend(
                 event["flags"]
                     .as_array()
@@ -236,7 +234,7 @@ pub(super) fn read_files(
     report.unmatched_failure = failures.unmatched();
     let Some(items) = items else { return report };
     let mirrored = report.multiple_reporters;
-    if mirrored && !pair_xdist(&events, items, &mut phases) {
+    if mirrored && reporters::controller_reports(&events, items, &mut phases).is_none() {
         return report;
     }
     let copies = if mirrored { 2 } else { 1 };

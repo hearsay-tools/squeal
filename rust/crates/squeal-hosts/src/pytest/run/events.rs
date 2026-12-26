@@ -51,60 +51,6 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
         .then_some(attempt)
 }
 
-/// xdist logs the same phases at the worker and the controller. No phase
-/// carries a worker id. Require *two* matching, ordered streams for each
-/// item, never a union of their phases. The exit and whole-batch checks
-/// still apply in RunReport::merge.
-pub(super) fn pair_xdist(
-    events: &[Value],
-    items: &[Value],
-    phases: &mut BTreeMap<&JsString, Vec<&Value>>,
-) -> bool {
-    let mut starts = 0;
-    let mut ends = 0;
-    for event in events {
-        match event["type"].as_str() {
-            Some("start") => starts += 1,
-            Some("session") => ends += 1,
-            Some("collected") if event["items"].as_array().map(Vec::as_slice) != Some(items) => {
-                return false;
-            }
-            _ => {}
-        }
-    }
-    if starts != ends || items.len() != phases.len() {
-        return false;
-    }
-    let mut seen = BTreeSet::new();
-    for item in items {
-        let Some(id) = item["nodeid"].as_js_str() else {
-            return false;
-        };
-        let Some(reports) = phases.get_mut(id) else {
-            return false;
-        };
-        if !seen.insert(id) {
-            return false;
-        }
-        // Either copy can arrive first, but the next pending report must
-        // match in every field, including the duration and diagnostic.
-        let mut first = Vec::new();
-        let mut matched = 0;
-        for &report in reports.iter() {
-            if first.get(matched) == Some(&report) {
-                matched += 1;
-            } else {
-                first.push(report);
-            }
-        }
-        if matched != first.len() {
-            return false;
-        }
-        *reports = first;
-    }
-    true
-}
-
 /// Both sides of the join are pinned before pytest starts. Resolve logical
 /// names lexically: the filesystem may now say that A is a symlink to B.
 pub(super) struct Owners<'a> {

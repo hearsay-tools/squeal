@@ -3,6 +3,7 @@ mod errors;
 mod events;
 mod observed;
 mod report;
+mod reporters;
 pub use events::parse_events;
 pub use observed::Observed;
 pub use report::{BatchReport, CheckResult, FileReport, Focused, Outcome, read_batch};

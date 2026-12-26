@@ -147,7 +147,7 @@ impl RunReport {
             parsed.completed.retain(FileReport::is_complete);
         }
         // Local pytest runs without xdist. Docker can only combine reporters
-        // on a whole run; no event identifies its worker. Exit 5 also covers
+        // on a whole run with agreeing phases. Exit 5 also covers
         // deselection, so require a proven empty collection for every file.
         let container = matches!(source, Source::Container);
         let whole = parsed.session_finished

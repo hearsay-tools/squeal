@@ -62,7 +62,10 @@ fn matching_copies_count_once_with_or_without_a_retry() {
 
 fn no_result(input: &str) {
     let report = batch(input);
-    assert!(report.completed.is_empty(), "{input}");
+    assert!(
+        report.completed.iter().all(|f| f.results.is_empty()),
+        "{input}"
+    );
 }
 
 #[test]
@@ -108,11 +111,11 @@ fn only_the_controller_and_one_worker_can_report_an_item() {
         "{{\"type\":\"start\",\"pid\":3}}\n{input}{{\"type\":\"session\",\"pid\":3,\"exitstatus\":0}}\n"
     );
     no_result(&three); // two workers, no controller copy
-    no_result(
-        &three
-            .replace("\"phase\",\"pid\":2", "\"phase\",\"pid\":3")
-            .replace("\"phase\",\"pid\":1", "\"phase\",\"pid\":2"),
+    let split = log("s1 s2 p1 p3 t1 t2");
+    let split = format!(
+        "{split}{{\"type\":\"start\",\"pid\":3}}\n{{\"type\":\"session\",\"pid\":3,\"exitstatus\":0}}\n"
     );
+    no_result(&split); // no one worker reported the whole item
     no_result(
         &input
             .replace("\"phase\",\"pid\":2", "\"phase\"")
@@ -121,4 +124,5 @@ fn only_the_controller_and_one_worker_can_report_an_item() {
     no_result(&input.replace("\"session\",\"pid\":2", "\"session\",\"pid\":1"));
     no_result(&input.replace("\"start\",\"pid\":2", "\"start\",\"pid\":1"));
     no_result(&input.replace("{\"type\":\"start\",\"pid\":2}\n", ""));
+    no_result(&log("s1 p2 t1").replace("{\"type\":\"start\",\"pid\":2}\n", ""));
 }
