@@ -60,7 +60,8 @@ fn without(tokens: &[String], hooks: &[&str]) -> Vec<String> {
     }
     kept
 }
-pub(in crate::record) fn own_node_options(value: &str) -> Option<String> {
+/// `NODE_OPTIONS` without Squeal's recorders, `None` when they were all of it.
+pub fn own_node_options(value: &str) -> Option<String> {
     let Some(tokens) = tokenize(value) else {
         return Some(value.into());
     };

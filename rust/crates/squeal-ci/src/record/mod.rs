@@ -2,6 +2,7 @@
 mod args;
 mod end;
 mod raw;
+pub use raw::own_node_options;
 pub(crate) use raw::tokenize;
 mod signal;
 mod start;

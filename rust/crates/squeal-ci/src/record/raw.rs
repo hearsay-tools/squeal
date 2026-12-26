@@ -13,7 +13,7 @@ mod tests;
 mod vitest;
 
 use crate::withheld::{items, number};
-pub(super) use flags::own_node_options;
+pub use flags::own_node_options;
 pub(crate) use flags::tokenize;
 use squeal_json::{JsString, Object, Value, array, object, parse, to_string};
 use squeal_keys::js::{sort_utf16, sorted_unique};
