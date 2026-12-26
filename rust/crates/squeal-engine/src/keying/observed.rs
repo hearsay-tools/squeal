@@ -116,6 +116,9 @@ impl Directories {
         }
         Ok(())
     }
+    pub fn named(&self) -> &BTreeSet<Directory> {
+        &self.named
+    }
     pub fn recursive(&self) -> impl Iterator<Item = Directory> + '_ {
         self.recursive.iter().copied()
     }
