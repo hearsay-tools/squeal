@@ -402,6 +402,29 @@ fn host_close_allows_large_projects() {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
+fn shutdown_reaps_a_local_host_that_does_not_answer_close() {
+    let t = Scratch::new("silent-close");
+    t.write("peer.cjs", include_str!("assembly/remote/peer.cjs"));
+    t.write("peer.json", r#"{"files":[]}"#);
+    t.write("hold-here", "");
+    let calls = || fs::read_to_string(t.0.join("repo/calls")).unwrap_or_default();
+    let mut reg = t.reg();
+    reg.cli = t.0.join("repo/peer.cjs");
+    reg.close_timeout = Duration::from_secs(1);
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        calls().contains("gated testFiles")
+    });
+    let pid = e.status().hosts[0];
+    assert!(discovery::busy::alive(pid));
+    e.shutdown().unwrap();
+    assert!(calls().contains("gated close"), "{}", calls());
+    assert!(!discovery::busy::alive(pid));
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
 fn confirmation_consumes_only_pre_pass_hints() {
     let t = Scratch::new("confirm-hints");
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
