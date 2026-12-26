@@ -109,6 +109,8 @@ impl Node {
 
 pub(super) enum Target {
     Launcher,
+    /// Without the guard: Codex trusts its plugin by the bytes of its files.
+    CodexLauncher,
     Write(Node),
 }
 pub(super) type Plan = BTreeMap<PathBuf, Target>;
@@ -174,7 +176,7 @@ impl Paths {
         )
     }
 
-    pub(super) fn missing_hook(&self, agy: bool) -> String {
+    fn missing_hook(&self, agy: bool) -> String {
         let message = self.missing_native();
         let output = if agy {
             object! {"injectSteps" => vec![object! {"systemMessage" => object! {"systemMessage" => message}}]}
@@ -197,8 +199,8 @@ if [ "$1" != hook ]; then
 fi
 [ "$3" = session-start ] || exit 0
 case "$2" in
-  claude-code|codex)
-    if [ "$2" = claude-code ] && [ ! -t 0 ] && grep -q '"SubagentStart"'; then exit 0; fi
+  claude-code)
+    if [ ! -t 0 ] && grep -q '"SubagentStart"'; then exit 0; fi
     printf '%s\n' {} ;;
   antigravity) printf '%s\n' {} ;;
 esac
@@ -209,13 +211,17 @@ esac
         )
     }
 
-    pub(super) fn launcher_script(&self) -> Node {
+    pub(super) fn after(&self, target: Target) -> Node {
+        let body = match target {
+            Target::Write(node) => return node,
+            Target::Launcher => self.native_exec(),
+            Target::CodexLauncher => {
+                let bin = quote(&self.native.join("current/bin/squeal"));
+                format!("exec {bin} \"$@\"\n")
+            }
+        };
         File(
-            format!(
-                "#!/bin/sh\n# squeal-launcher format 11\n{}",
-                self.native_exec()
-            )
-            .into_bytes(),
+            format!("#!/bin/sh\n# squeal-launcher format 11\n{body}").into_bytes(),
             0o755,
         )
     }
@@ -262,7 +268,7 @@ esac
             plan.insert(self.launcher.clone(), Target::Launcher);
             for (path, target) in plan {
                 let before = Node::read(&path)?;
-                if matches!(target, Target::Launcher) && !originals.contains_key(&path) {
+                if !matches!(target, Target::Write(_)) && !originals.contains_key(&path) {
                     if before != Missing && !history::recognized(&path, &before) {
                         return Err(format!(
                             "refusing to overwrite unrecognized launcher at {}",
@@ -276,10 +282,7 @@ esac
                         originals.insert(path.clone(), Missing);
                     }
                 }
-                let after = match target {
-                    Target::Launcher => self.launcher_script(),
-                    Target::Write(node) => node,
-                };
+                let after = self.after(target);
                 originals
                     .entry(path.clone())
                     .or_insert_with(|| before.clone());

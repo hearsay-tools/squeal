@@ -2230,13 +2230,18 @@ if [ "$1" != hook ]; then
 fi
 [ "$3" = session-start ] || exit 0
 case "$2" in
-  claude-code|codex)
-    if [ "$2" = claude-code ] && [ ! -t 0 ] && grep -q '"SubagentStart"'; then exit 0; fi
+  claude-code)
+    if [ ! -t 0 ] && grep -q '"SubagentStart"'; then exit 0; fi
     printf '%s\\n' ${quote(missingHook(false))} ;;
   antigravity) printf '%s\\n' ${quote(missingHook(true))} ;;
 esac
 `;
-const launcherScript = regular(`#!/bin/sh\n# squeal-launcher format 11\n${nativeExec}`,0o755);
+const launcherText = body => regular(`#!/bin/sh\n# squeal-launcher format 11\n${body}`,0o755);
+const launcherScript = launcherText(nativeExec);
+// Codex trusts its plugin by a hash of every file there. A change of this
+// launcher, of codexForwarder or of Codex's hook commands makes every user
+// approve the hooks again: see test/fixtures/codex-trusted/README.md.
+const codexLauncher = launcherText(`exec ${quote(exe)} "$@"\n`);
 function recognizedLauncher(bytes) {
   if (bytes.includes(0)) return false;
   // Match history.rs: marked launchers can exceed 8 KiB. Decode only
@@ -2262,14 +2267,14 @@ function recognizedLauncher(bytes) {
   // commands, including the proxy and compile-cache blocks, not just the exec.
   return hash(commands.join('\n'))==='e7b31a80ea1ea0a6a58f601b222f75dc631665368494c8e0bba08b6f73fa700d';
 }
-function manageLauncher(path) {
+function manageLauncher(path,script=launcherScript) {
   const old = snapshot(path);
-  manage(path,launcherScript,old?.file && recognizedLauncher(Buffer.from(old.file,'base64')),old);
+  manage(path,script,old?.file && recognizedLauncher(Buffer.from(old.file,'base64')),old);
 }
-function pluginLaunchers(dir) {
+function pluginLaunchers(dir,script) {
   for (const name of ['squeal','squeal-launcher']) {
     const path = join(dir,'bin',name);
-    if (path!==launcher && stat(path)?.isFile()) manageLauncher(path);
+    if (path!==launcher && stat(path)?.isFile()) manageLauncher(path,script);
   }
 }
 function children(path) {
@@ -2291,15 +2296,11 @@ function codexForwarder(dir,event) {
   const before = snapshot(path);
   if (!before) return;
   // Match update/harness.rs, including its JSON-quoted executable path.
-  const spawn = `spawnSync(${JSON.stringify(exe)}, ['hook','codex','${event}'], {stdio:'inherit'})`;
-  const header = `import { spawnSync } from 'node:child_process';\n`;
-  const previous = `${header}process.exitCode = ${spawn}.status ?? 1;\n`;
-  const missing = event==='session-start' ? `console.log(${JSON.stringify(missingHook(false))});` : '';
-  const code = `${header}const result = ${spawn};
-if (result.error?.code === 'ENOENT') { ${missing} } else process.exitCode = result.status ?? 1;
+  const code = `import { spawnSync } from 'node:child_process';
+process.exitCode = spawnSync(${JSON.stringify(exe)}, ['hook','codex','${event}'], {stdio:'inherit'}).status ?? 1;
 `;
   const source = before.file && content(before);
-  manage(path,regular(code),source && (source===code || source===previous || codexAdapter(source,event)),before);
+  manage(path,regular(code),source && (source===code || codexAdapter(source,event)),before);
 }
 // A Claude session keeps the hook commands it loaded at start, each one
 // <plugin>/hooks/run node ... /dist/<event>.mjs, so a new hooks.json alone
@@ -2388,7 +2389,7 @@ function hooks(name,version) {
   }
   for (const dir of dirs) {
     stableTree(dir);
-    pluginLaunchers(dir);
+    pluginLaunchers(dir,claude ? launcherScript : codexLauncher);
     if (claude) claudeRunner(dir);
   }
   let replaced = false;

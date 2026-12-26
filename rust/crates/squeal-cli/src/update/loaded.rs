@@ -40,10 +40,7 @@ impl Paths {
         plan.insert(self.launcher.clone(), Target::Launcher);
         let mut settled = BTreeSet::new();
         for (path, target) in plan {
-            let after = match target {
-                Target::Launcher => self.launcher_script(),
-                Target::Write(node) => node,
-            };
+            let after = self.after(target);
             if Node::read(&path).is_ok_and(|node| node == after) {
                 settled.insert(path);
             }

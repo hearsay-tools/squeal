@@ -6,7 +6,7 @@ use super::{
     install::{
         Node::{File, Link},
         Plan,
-        Target::{Launcher, Write},
+        Target::{CodexLauncher, Launcher, Write},
     },
     variable,
 };
@@ -137,7 +137,12 @@ impl Paths {
         for name in ["bin/squeal", "bin/squeal-launcher"] {
             let file = dir.join(name);
             if file.try_exists()? {
-                plan.insert(file, Launcher);
+                let target = if harness == "codex" {
+                    CodexLauncher
+                } else {
+                    Launcher
+                };
+                plan.insert(file, target);
             }
         }
         let binary = self.native.join("current/bin/squeal");
@@ -165,7 +170,9 @@ esac
         }
         if harness == "codex" {
             // Codex trusts the literal Node commands in hooks.json. Keep
-            // them unchanged and replace just their adapter entrypoints.
+            // them unchanged and replace just their adapter entrypoints. It
+            // hashes these files too: a change here makes every user approve
+            // the hooks again (test/fixtures/codex-trusted/README.md).
             let exe = to_string(&Value::from(binary.to_str().ok_or("invalid binary path")?));
             for event in [
                 "session-start",
@@ -181,16 +188,8 @@ esac
             ] {
                 let file = dir.join(format!("dist/{event}.mjs"));
                 if file.try_exists()? {
-                    let missing = if event == "session-start" {
-                        format!(
-                            "console.log({});",
-                            to_string(&Value::from(self.missing_hook(false)))
-                        )
-                    } else {
-                        String::new()
-                    };
                     let code = format!(
-                        "import {{ spawnSync }} from 'node:child_process';\nconst result = spawnSync({exe}, ['hook','codex','{event}'], {{stdio:'inherit'}});\nif (result.error?.code === 'ENOENT') {{ {missing} }} else process.exitCode = result.status ?? 1;\n"
+                        "import {{ spawnSync }} from 'node:child_process';\nprocess.exitCode = spawnSync({exe}, ['hook','codex','{event}'], {{stdio:'inherit'}}).status ?? 1;\n"
                     );
                     plan.insert(file, Write(File(code.into_bytes(), 0o644)));
                 }
