@@ -12,7 +12,9 @@ export const imageId = (ref: string) => {
 
 /**
  * An already-local image with Node 22.19 or later: `SQUEAL_TEST_NODE_IMAGE`,
- * else one whose `NODE_VERSION` says so. Never pulled.
+ * else an official `node` image whose `NODE_VERSION` says so. Never pulled.
+ * Another image can have that variable and not run a command as Node's does:
+ * GitHub's runners come with one (032-876).
  */
 function localNodeImage(): string | undefined {
   if (!DOCKER) return undefined;
@@ -21,7 +23,7 @@ function localNodeImage(): string | undefined {
   const listed = docker("images", "--format", "{{.Repository}}:{{.Tag}}");
   return listed.stdout
     .split("\n")
-    .filter((ref) => ref !== "" && !ref.includes("<none>"))
+    .filter((ref) => /^(?:docker\.io\/(?:library\/)?)?node:/.test(ref) && !ref.includes("<none>"))
     .find((ref) => {
       const env = docker("image", "inspect", "--format", "{{json .Config.Env}}", "--", ref);
       const found = /"NODE_VERSION=v?(\d+)\.(\d+)/.exec(env.stdout);

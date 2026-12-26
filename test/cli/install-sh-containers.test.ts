@@ -2,7 +2,9 @@
 // installer ends a daemon's runner host in its container with that daemon. Any
 // other process in a container is never signalled. It refuses the switch when it
 // runs this installation's files or works in a repository of this machine, and
-// is left alone otherwise. Needs Docker with a local Node image.
+// is left alone otherwise. The kernel hides a process with our user but another
+// group, such as group 0 in an image that does not know the user: its command
+// line, cgroup and mounts must do. Needs Docker with a local Node image.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -15,11 +17,13 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { docker, NODE_IMAGE } from "../helpers/docker.js";
 import { fixture, VERSION } from "./install-loaded-fixture.js";
+
+const [USER, GROUP] = [process.getuid?.(), process.getgid?.()];
 
 const until = async (what: string, done: () => boolean) => {
   for (const end = Date.now() + 30_000; !done(); await sleep(100))
@@ -70,6 +74,10 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
   interface Box {
     /** The folder of this machine that the container has at the plugin's path. */
     files: string;
+    /** It has a copy of the files and no folder of this machine at all. */
+    alone?: boolean;
+    /** Its group, where that is not ours. */
+    group?: number;
     /** The project's path there. */
     app: string;
     /** The folder of this machine there. Without it the container has its own. */
@@ -80,34 +88,41 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
    * A stable process in a container that Squeal did not start: a command that
    * waits, or one with the arguments, HOME and open lock of a daemon.
    */
-  async function beside(f: Fixture, { files, app, mount, daemon }: Box) {
+  async function beside(f: Fixture, { files, alone, group, app, mount, daemon }: Box) {
     const name = `sq-876-${process.pid}-${Date.now()}`;
     const made = docker(
       ...["run", "-d", "--rm", "--pull=never", "--init", `--name=${name}`, "--user=0"],
-      ...["-v", `${files}:${f.plugin}:ro`, "-v", `${f.marks}:${f.marks}`],
+      ...(alone ? [] : ["-v", `${files}:${f.plugin}:ro`, "-v", `${f.marks}:${f.marks}`]),
       ...(mount === undefined ? [] : ["-v", `${mount}:${app}`]),
       ...["--entrypoint=sleep", NODE_IMAGE as string, "600"],
     );
     expect(made.status, made.stderr).toBe(0);
     onTestFinished(() => void docker("rm", "-f", name));
-    const user = `${process.getuid?.()}`;
     const locks = join(app, ".git/squeal/locks");
-    const own = `mkdir -p '${app}' && chown ${user} '${app}'`;
+    // The image's own folders above can be closed to us, on this machine too.
+    const own = `mkdir -p '${app}' '${f.marks}' '${dirname(f.plugin)}' && chown ${USER} '${app}' '${f.marks}' && chmod a+x '${dirname(app)}'`;
     if (mount === undefined) expect(docker("exec", name, "sh", "-c", own).status).toBe(0);
+    if (alone) expect(docker("cp", files, `${name}:${f.plugin}`).status).toBe(0);
     const entry = join(f.plugin, "dist/cli/squeal.mjs");
     const id = createHash("sha256").update(app).digest("hex").slice(0, 16);
     const command = daemon
       ? `exec node '${entry}' daemon '${app}' 3>>'${locks}/${id}.sqlite'`
       : `exec node '${entry}' hold`;
-    const inside = await enter(f, name, app, `mkdir -p '${locks}' && ${command}`);
+    const inside = await enter(f, name, app, `mkdir -p '${locks}' && ${command}`, { alone, group });
     return { id: made.stdout.trim(), ...inside };
   }
-  /** Runs a command that holds in a container that has `marks`. */
-  async function enter(f: Fixture, box: string, cwd: string, command: string, marks = f.marks) {
+  /** Runs a command that holds in a container that has `marks`, or its own when `alone`. */
+  async function enter(
+    f: Fixture,
+    box: string,
+    cwd: string,
+    command: string,
+    { marks = f.marks, group = GROUP, alone = false }: Partial<Box> & { marks?: string } = {},
+  ) {
     const [loaded, go] = [join(marks, "box.loaded"), join(marks, "box.go")];
     const child: ChildProcess = spawn(
       "docker",
-      ["exec", `--user=${process.getuid?.()}`, `--workdir=${cwd}`, "-e", `HOME=${f.home}`].concat([
+      ["exec", `--user=${USER}:${group}`, `--workdir=${cwd}`, "-e", `HOME=${f.home}`].concat([
         "-e",
         `LOADED=${loaded}`,
         "-e",
@@ -120,9 +135,11 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
       { stdio: "ignore" },
     );
     const exited = new Promise((done) => child.once("exit", done));
-    await until("loaded", () => existsSync(loaded));
+    const there = (...args: string[]) => docker("exec", box, ...args).status === 0;
+    await until("loaded", () => (alone ? there("test", "-e", loaded) : existsSync(loaded)));
     const release = () => {
-      writeFileSync(go, "");
+      if (alone) there("touch", go);
+      else writeFileSync(go, "");
       return exited;
     };
     return { running: () => child.exitCode === null, release };
@@ -162,6 +179,25 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
     await box.release();
   });
 
+  // Another group than ours, and a folder that we may not read on this machine.
+  for (const [what, group, app] of [
+    ["another group", 0, "/srv/app"],
+    ["a folder closed to us", undefined, "/root/app"],
+  ] as const)
+    for (const daemon of [false, true])
+      it.skipIf(group === GROUP)(
+        `leaves a ${daemon ? "daemon" : "command"} of a container with a disk of its own and ${what} alone`,
+        { timeout: 60_000 },
+        async () => {
+          const f = fixture();
+          const box = await beside(f, { files: copied(f), alone: true, group, app, daemon });
+          const done = install(f);
+          expect(done.status, done.stderr).toBe(0);
+          expect([done.signals, box.running()]).toEqual([[], true]);
+          await box.release();
+        },
+      );
+
   it("signals no daemon of a container, not at an equal path", { timeout: 90_000 }, async () => {
     const f = fixture();
     const [files, root] = [copied(f), project(f)];
@@ -183,35 +219,62 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
   });
 
   for (const daemon of [false, true])
-    for (const [what, theirs, at] of [
-      ["this installation", false, undefined],
-      ["a project of this machine", true, undefined],
-      ["a project of this machine at another path", true, "/work"],
+    for (const [what, theirs, at, group] of [
+      ["this installation", false, undefined, undefined],
+      ["a project of this machine", true, undefined, undefined],
+      ["a project of this machine at another path", true, "/work", undefined],
+      ["this installation and another group", false, undefined, 0],
+      ["a project of this machine and another group", true, undefined, 0],
     ] as const)
-      it(`refuses beside a ${daemon ? "daemon" : "command"} of a container with ${what}`, {
-        timeout: 60_000,
-      }, async () => {
-        const f = fixture();
-        const [before, root] = [f.state(), project(f)];
-        const app = at ?? root;
-        const box = await beside(
-          f,
-          theirs
-            ? { files: copied(f), app, mount: root, daemon }
-            : { files: f.plugin, app, daemon },
-        );
-        const refused = install(f);
-        expect(refused.status, refused.stderr).toBe(1);
-        expect(refused.stderr).toContain(`in container ${box.id.slice(0, 12)}`);
-        expect(refused.stderr).toContain("Nothing changed.");
-        expect([refused.signals, box.running(), f.state()]).toEqual([[], true, before]);
-        await box.release();
-        expect(install(f).status).toBe(0);
-      });
+      it.skipIf(group === GROUP)(
+        `refuses beside a ${daemon ? "daemon" : "command"} of a container with ${what}`,
+        {
+          timeout: 60_000,
+        },
+        async () => {
+          const f = fixture();
+          const [before, root] = [f.state(), project(f)];
+          const app = at ?? root;
+          const box = await beside(
+            f,
+            theirs
+              ? { files: copied(f), app, mount: root, daemon, group }
+              : { files: f.plugin, app, daemon, group },
+          );
+          const refused = install(f);
+          expect(refused.status, refused.stderr).toBe(1);
+          expect(refused.stderr).toContain(`in container ${box.id.slice(0, 12)}`);
+          expect(refused.stderr).toContain("Nothing changed.");
+          expect([refused.signals, box.running(), f.state()]).toEqual([[], true, before]);
+          await box.release();
+          expect(install(f).status).toBe(0);
+        },
+      );
 
   const can = (command: string, ...args: string[]) =>
     spawnSync(command, [...args, "true"]).status === 0;
   const disk = ["--bind", "/", "/", "--dev", "/dev"];
+
+  // `newgrp docker` gives a shell, and the daemon it starts, another group.
+  const group = spawnSync("sg", ["docker", "-c", "id -g"], { encoding: "utf8" });
+  it.skipIf(group.status !== 0 || Number(group.stdout) === GROUP)(
+    "names a daemon beside us that another group hides",
+    { timeout: 60_000 },
+    async () => {
+      const f = fixture();
+      const [before, root] = [f.state(), project(f)];
+      const stop = () => run(f, root, "node", join(f.plugin, "dist/cli/squeal.mjs"), "stop", root);
+      onTestFinished(stop);
+      await start(f, root, ["sh", "-c", `sg docker -c "'$1' '$2' '$3'"`, "sh"]);
+      const refused = install(f);
+      expect(refused.status, refused.stderr).toBe(1);
+      expect(refused.stderr).toContain(` of ${root} (EACCES)`);
+      expect(refused.stderr).toContain(`Run \`squeal stop '${root}'\`, then retry`);
+      expect([refused.signals, f.state()]).toEqual([[], before]);
+      stop();
+      expect(install(f).status).toBe(0);
+    },
+  );
 
   // A session's sandbox, or a service with a /tmp of its own.
   for (const sandbox of [
@@ -291,7 +354,7 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
     await until("in its container", () => hosts().length === 1);
     // A session that someone started in that container by hand would go with it.
     const held = `exec node '${join(f.plugin, "dist/held.mjs")}'`;
-    const inside = await enter(f, boxes(), root, held, join(root, ".git"));
+    const inside = await enter(f, boxes(), root, held, { marks: join(root, ".git") });
     const refused = install(f);
     expect(refused.status, refused.stderr).toBe(1);
     expect(refused.stderr).toContain(`in container ${boxes()}`);

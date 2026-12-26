@@ -460,6 +460,10 @@ jobs:
           enable-cache: true
       - name: Pythons for the pytest fixtures
         run: uv python install 3.10 3.13
+      # Row 032-876: the tests beside real containers take a local official Node image, never pull
+      # one, and skip without it.
+      - name: Node image for the container tests
+        run: docker pull -q node:24-slim
       - name: Cache the e2e fixture installs
         uses: actions/cache@v4
         with:
@@ -510,6 +514,10 @@ jobs:
           enable-cache: true
       - name: Pythons for the pytest fixtures
         run: uv python install 3.10 3.13
+      # Row 032-876: the tests beside real containers take a local official Node image, never pull
+      # one, and skip without it.
+      - name: Node image for the container tests
+        run: docker pull -q node:24-slim
       - name: Cache the e2e fixture installs
         uses: actions/cache@v4
         with:
