@@ -69,6 +69,35 @@ describe("vitest adapter: coverage of a project of its own config", SLOW, () => 
   });
 });
 
+describe("vitest adapter: coverage of a config with its own root (row 032-898)", SLOW, () => {
+  it.each([
+    ["root", 'root: "a", test: { '],
+    ["test.root", 'test: { root: "a", '],
+  ])("names the sources from the worktree: %s", async (_, start) => {
+    const opened = covering();
+    const fx = await openFixture(
+      "own-provider",
+      {
+        "vitest.config.ts": `export default { ${start}include: ["test/**/*.test.ts"] } };`,
+        "a/src/math.ts": fixture("src/math.ts"),
+        "a/test/math.test.ts": fixture("test/math.test.ts"),
+      },
+      opened.create,
+    );
+    const report = await fx.adapter.run([ref("a/test/math.test.ts")], fx.runOptions());
+
+    expect(report.failure).toBeNull();
+    const [file, ...more] = opened.runs.flatMap((r) => r.files);
+    expect(more).toEqual([]);
+    if (file === undefined) throw new Error("no coverage kept");
+    const { result } = JSON.parse(readFileSync(file.payload, "utf8")) as { result: V8Script[] };
+    expect(buildRecord(file, result, "sha1", new Map()).sources.map((s) => s.path)).toEqual([
+      "a/src/math.ts",
+      "a/test/math.test.ts",
+    ]);
+  });
+});
+
 describe("coveredFiles: a batch's test file name", () => {
   const paths = new WorktreePaths("/w");
   const project = (name: string, root: string) => ({

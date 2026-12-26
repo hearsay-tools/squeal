@@ -73,6 +73,35 @@ describe("vitest.excludeProjects under a config's own project filter (001-370)",
   );
 });
 
+describe("vitest.excludeProjects in a config with its own root (row 032-898)", () => {
+  it.each([
+    ["root", 'root: "app", test: { '],
+    ["test.root", 'test: { root: "app", '],
+  ])("resolves the projects from there: %s", SLOW, async (_, start) => {
+    const notes: string[] = [];
+    const project = (name: string) => ({
+      [`app/${name}/vitest.config.mjs`]: `export default { test: { name: "${name}" } };`,
+      [`app/${name}/a.test.mjs`]: 'import { it } from "vitest"; it("t", () => {});',
+    });
+    const fx = await openFixture(
+      "bare",
+      {
+        "vitest.config.ts": `export default { ${start}projects: ["p1", "p2"] } };`,
+        ...project("p1"),
+        ...project("p2"),
+      },
+      (root) =>
+        createVitestAdapter({
+          root,
+          note: (text) => notes.push(text),
+          excludeProjects: () => ["p2"],
+        }),
+    );
+    expect(await fx.adapter.testFiles()).toEqual([{ project: "p1", path: "app/p1/a.test.mjs" }]);
+    expect(notes).toEqual([]);
+  });
+});
+
 /** The environment hash `keying.ts` takes, with fixed core inputs and the fixture's own bytes. */
 function digest(root: string, env: RunnerEnvironment | undefined): string {
   if (env === undefined) throw new Error("no environment");
