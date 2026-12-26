@@ -1,5 +1,7 @@
 //! Only a positive check-ignore answer can remove a difference. A Git
 //! listing omits everything under a directory link, even project sources.
+//! A file of a nested repository is no part of any commit here, as an ignored
+//! one. Git refuses a whole batch that names a file of a submodule (032-767).
 use super::*;
 use crate::registration::Temp;
 use std::{
@@ -17,21 +19,28 @@ pub(super) fn paths<'a>(
     let mut links = HashSet::new();
     let mut asked = HashSet::new();
     let mut classified = vec![];
+    let mut nested = HashSet::new();
     let mut parents = HashMap::new();
-    for path in absent {
+    'paths: for path in absent {
         if Instant::now() >= end {
             break;
         }
         let mut name = path;
         for (i, _) in path.match_indices('/') {
             let parent = &path[..i];
-            if *parents
-                .entry(parent)
-                .or_insert_with(|| env.root().join(parent).is_symlink())
-            {
+            let (link, repository) = *parents.entry(parent).or_insert_with(|| {
+                let dir = env.root().join(parent);
+                let link = dir.is_symlink();
+                (link, !link && dir.join(".git").symlink_metadata().is_ok())
+            });
+            if link {
                 name = parent;
                 links.insert(parent);
                 break;
+            }
+            if repository {
+                nested.insert(path);
+                continue 'paths;
             }
         }
         asked.insert(name);
@@ -56,6 +65,7 @@ pub(super) fn paths<'a>(
         .filter_map(|(path, name)| {
             (ignored.contains(name) || (path != name && dirs.contains(name))).then_some(path)
         })
+        .chain(nested)
         .collect()
 }
 
@@ -180,6 +190,13 @@ fn commit_ignore_checks_outermost_link_as_file_and_directory() {
     }
     fs::write(root.join("src/.gitignore"), "off\nvendor/\nlocal.js\n").unwrap();
     fs::write(root.join("src/local.js"), "1").unwrap();
+    // As a submodule: git answers no batch with a name from there.
+    let mut git = std::process::Command::new("/usr/bin/git");
+    let lib = "160000,0123456789012345678901234567890123456789,lib";
+    git.args(["update-index", "--add", "--cacheinfo", lib]);
+    assert!(git.current_dir(root).status().unwrap().success());
+    fs::create_dir_all(root.join("lib/.git")).unwrap();
+    fs::write(root.join("lib/x.js"), "1").unwrap();
     let absent = vec![
         "src/vendor",
         "src/pkg/mod.js",
@@ -187,12 +204,18 @@ fn commit_ignore_checks_outermost_link_as_file_and_directory() {
         "src/off/mod.js",
         "src/local.js",
         "dest/mod.js",
+        "lib/x.js",
     ];
     let end = Instant::now() + Duration::from_secs(3);
     let ignored = paths(&repo.scratch, &reg.env, absent.clone(), end);
     assert_eq!(
         ignored,
-        HashSet::from(["src/vendor/mod.js", "src/off/mod.js", "src/local.js"])
+        HashSet::from([
+            "src/vendor/mod.js",
+            "src/off/mod.js",
+            "src/local.js",
+            "lib/x.js"
+        ])
     );
     assert!(paths(&repo.scratch, &reg.env, absent, Instant::now()).is_empty());
 }

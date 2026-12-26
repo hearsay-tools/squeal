@@ -49,7 +49,9 @@
 `WatchSpec` takes relative `excluded` and `extra_files` sets and a `hard_links`
 map from **each** in-scope alias of a multiply-linked regular file to its
 observed inode. Supply updated inodes on replacement. Exact extra names bypass
-ordinary exclusions, not `.git`, nested checkout boundaries or symlink checks.
+ordinary exclusions, not `.git` or symlink checks. In a nested repository
+Linux watches the folders of such names and no others (032-880). An extra name
+that is a folder tells of each name that comes or goes in it.
 The engine owns git scope, stat evidence, input discovery and durable path ids.
 Policy names have checked subscription-local u32 ids. The public `Feed` drives
 the same timing state with synthetic `hint` and `report_loss` inputs, without

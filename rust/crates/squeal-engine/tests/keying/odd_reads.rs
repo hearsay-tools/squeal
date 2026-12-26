@@ -130,8 +130,10 @@ fn a_read_that_names_nothing_in_the_worktree_is_named_in_the_key_too() {
     assert_eq!(t.key(&before, "b"), t.key(&after, "b"));
 }
 
+/// Git does not describe a nested repository, so its files are exact inputs
+/// (032-880). What is in its own `.git` is not looked at.
 #[test]
-fn a_read_in_another_checkout_is_absent_or_never_reused() {
+fn a_read_in_another_checkout_is_an_input_by_its_content() {
     for (read, directory) in [
         ("nest/.git/commondir", false),
         ("nest/file", false),
@@ -150,13 +152,28 @@ fn a_read_in_another_checkout_is_absent_or_never_reused() {
             assert_eq!(t.key(&before, "a"), t.key(&absent, "a"), "{read}");
             assert!(row(&t, &absent).inputs.contains(&t.id(read)), "{read}");
         }
-        t.write("nest/.git/commondir", "x");
-        t.write("nest/file", "x");
-        t.write("nest/sub/file", "x");
-        t.pass();
-        let present = t.index();
-        never_reused(&t, &present, read);
-        assert_ne!(t.key(&absent, "a"), t.key(&present, "a"), "{read}");
-        assert_eq!(t.key(&before, "b"), t.key(&present, "b"), "{read}");
+        let mut keys = vec![t.key(&absent, "a").to_owned()];
+        // The second time only what is in the file changes.
+        for (text, other) in [("x", "one"), ("y", "one"), ("y", "two")] {
+            t.write("nest/.git/commondir", text);
+            t.write("nest/file", text);
+            t.write(&format!("nest/sub/{other}"), "x");
+            t.pass();
+            let present = t.index();
+            assert_eq!(t.key(&before, "b"), t.key(&present, "b"), "{read}");
+            if read.contains(".git/") {
+                never_reused(&t, &present, read);
+                assert_ne!(t.key(&absent, "a"), t.key(&present, "a"), "{read}");
+                continue;
+            }
+            assert!(row(&t, &present).view.is_some(), "{read}");
+            keys.push(t.key(&present, "a").to_owned());
+        }
+        keys.dedup();
+        let moves = match read {
+            "nest/file" | "nest/sub" => 3,
+            _ => 1,
+        };
+        assert_eq!(keys.len(), moves, "{read}: {keys:?}");
     }
 }

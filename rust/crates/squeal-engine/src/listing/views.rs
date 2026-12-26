@@ -32,11 +32,16 @@ pub(super) struct Read {
     names: Option<String>,
     view: ViewRead,
     identity: Option<Identity>,
+    /// In a nested repository, or its own folder (032-880).
+    nested: bool,
 }
 
 impl Read {
-    /// False for a link, a nested checkout, an unreadable directory and a
-    /// directory holding a name JS cannot represent.
+    pub fn nested(&self) -> bool {
+        self.nested
+    }
+    /// False for a link, an unreadable directory and a directory holding a
+    /// name JS cannot represent.
     pub fn listed(&self) -> bool {
         self.names.is_some()
     }
@@ -48,6 +53,7 @@ impl Read {
             names: None,
             view: ViewRead::Unknown,
             identity: None,
+            nested: false,
         }
     }
 }
@@ -220,7 +226,13 @@ pub(super) fn look(root: &Root, name: &str) -> io::Result<(Read, Entries)> {
 }
 
 fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
-    let dir = match root.inspect(rel)? {
+    // Git does not describe a nested repository, but a listing needs no git.
+    let mut entry = root.inspect(rel)?;
+    let nested = matches!(entry, Entry::Outside);
+    if nested {
+        entry = root.inspect_nested(rel)?;
+    }
+    let dir = match entry {
         Entry::Directory(fd) => File::from(fd),
         Entry::Link(_) | Entry::Outside => return Ok((Read::unlisted(), vec![])),
         entry => {
@@ -233,6 +245,7 @@ fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
                 names: Some(ABSENT_LISTING.into()),
                 view: ViewRead::Hash(walk_hash(format!(r#"["{kind}"]"#).as_bytes())),
                 identity: None,
+                nested,
             };
             return Ok((read, vec![]));
         }
@@ -257,7 +270,11 @@ fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
         entries.push((name.to_bytes().to_vec(), kind));
     }
     // Reopen from the root as well: the original fd may be a moved directory.
-    let after = match root.inspect(rel)? {
+    let again = match nested {
+        true => root.inspect_nested(rel)?,
+        false => root.inspect(rel)?,
+    };
+    let after = match again {
         Entry::Directory(fd) => Some(identity(&File::from(fd))?),
         _ => None,
     };
@@ -284,6 +301,7 @@ fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
         names,
         view: proof(&entries),
         identity: Some(before),
+        nested,
     };
     Ok((read, entries))
 }

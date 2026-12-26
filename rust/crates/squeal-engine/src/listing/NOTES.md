@@ -44,7 +44,12 @@
   `ledger.hash(id)` distinguishes `Present`, `Absent` and `Unknown`. A path
   outside membership is not proof of physical absence: declare inputs before
   reading them. The worktree `.git` entry is a separate key-by-kind input,
-  never an extra file. Nested checkouts and directory links are opaque.
+  never an extra file. Directory links are opaque.
+- A nested repository or submodule is opaque to git, so its files are no
+  members (032-880). An exact input or a named listing there is looked at as
+  one that git ignores: `Walk::into_nested` goes to the named paths and to
+  nothing else, whatever the size of the repository. What is below its own
+  `.git` stays outside.
 - Register each listing with `listing.name(&mut ledger, "src/")?` or `"./"`
   for root. After initial reconciliation, `listing.below(&ledger, "src")?`
   expands a recursive glob to listing paths including self (use `""` for

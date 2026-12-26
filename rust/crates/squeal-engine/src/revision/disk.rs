@@ -43,6 +43,8 @@ pub struct Disk<'a, C> {
     listed: bool,
     /// Folders that this listing did not find. Each is opened once.
     gone: RefCell<HashSet<PathBuf>>,
+    /// Exact inputs of a nested repository, see `through`.
+    through: HashSet<PathBuf>,
 }
 
 impl<'a, C: FnMut() -> i64> Disk<'a, C> {
@@ -62,6 +64,7 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
             clock,
             listed: false,
             gone: Default::default(),
+            through: Default::default(),
         })
     }
 
@@ -80,7 +83,15 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
             clock,
             listed: true,
             gone: Default::default(),
+            through: Default::default(),
         })
+    }
+
+    /// The listing found these files in a nested repository, where a test
+    /// reads them. Links stay a boundary for them, as for any other (032-767).
+    pub(crate) fn through(mut self, files: HashSet<PathBuf>) -> Self {
+        self.through = files;
+        self
     }
 
     fn at<T>(
@@ -101,7 +112,7 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
             if self.gone.borrow().contains(parent) {
                 return Ok(None);
             }
-            match self.listed_parent(parent) {
+            match self.listed_parent(parent, self.through.contains(path)) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     self.gone.borrow_mut().insert(parent.into());
                     return Ok(None);
@@ -136,7 +147,7 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
 
     // Validated names have no `..` and listed walks never follow links.
     // Keep only the parent needed to open the next component.
-    fn listed_parent(&self, path: &Path) -> io::Result<Option<OwnedFd>> {
+    fn listed_parent(&self, path: &Path, through: bool) -> io::Result<Option<OwnedFd>> {
         let mut current = None;
         for name in path {
             let parent = current.as_ref().unwrap_or(&self.fd);
@@ -154,6 +165,7 @@ impl<'a, C: FnMut() -> i64> Disk<'a, C> {
             };
             match statat(&next, ".git", AtFlags::SYMLINK_NOFOLLOW) {
                 Err(Errno::NOENT) => current = Some(next),
+                Ok(_) if through => current = Some(next),
                 Ok(_) => return Err(io::ErrorKind::WouldBlock.into()),
                 Err(e) => return Err(e.into()),
             }

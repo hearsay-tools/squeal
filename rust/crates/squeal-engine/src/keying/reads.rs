@@ -110,8 +110,17 @@ impl Inputs<'_> {
         if self.unlisted(p) {
             return Ok(Some(ABSENT_LISTING.into()));
         }
-        let hash = self.hash(p)?;
+        let hash = self.hash(p)?.map(|h| self.placed(p, h));
         Ok(hash.or_else(|| self.stands(p).then(|| DIRECTORY.into())))
+    }
+    /// Stable hashes a file of a nested repository too, but does not see an
+    /// edit of it while it runs. So it can have saved a result beside the
+    /// content of before, and no key here may be one of stable's (032-880).
+    fn placed(&self, p: &str, hash: String) -> String {
+        match self.listing.nested(self.ledger, p) {
+            true => format!("nested:{hash}"),
+            false => hash,
+        }
     }
     fn stands(&self, p: &str) -> bool {
         !p.ends_with('/')
@@ -145,10 +154,13 @@ impl Inputs<'_> {
     }
     fn view(&self, name: &str) -> ViewRead {
         if name.ends_with('/') {
-            return self.listing.view(self.ledger, name);
+            return match self.listing.view(self.ledger, name) {
+                ViewRead::Hash(h) => ViewRead::Hash(self.placed(name, h)),
+                other => other,
+            };
         }
         match self.hash(name) {
-            Ok(Some(h)) => ViewRead::Hash(h),
+            Ok(Some(h)) => ViewRead::Hash(self.placed(name, h)),
             Ok(None) if self.stands(name) => ViewRead::Unknown,
             Ok(None) => ViewRead::Absent,
             Err(_) => ViewRead::Unknown,

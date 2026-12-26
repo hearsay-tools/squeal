@@ -163,8 +163,9 @@ fn changed_ignores_nested_checkouts_and_exact_inputs() -> io::Result<()> {
     let nested = e.ledger.intern(b"nested/a")?;
     e.listing.set_extras(&[extra, missing, nested]);
     e.start()?;
-    // No proof of absence: a key looks at the disk again (032-546, keying/odd_reads.rs).
-    assert_eq!(e.hash("nested/a"), Content::Absent);
+    // Git does not describe a nested repository. An exact input there is read
+    // as one that git ignores (032-880).
+    assert!(matches!(e.hash("nested/a"), Content::Present(_)));
     assert_eq!(e.hash("out/build"), Content::Unknown);
     assert!(matches!(e.hash("out/input"), Content::Present(_)));
     assert_eq!(e.hash("out/missing"), Content::Absent);

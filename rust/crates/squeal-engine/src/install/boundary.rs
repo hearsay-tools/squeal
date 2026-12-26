@@ -4,6 +4,7 @@ use rustix::fs::FileType;
 use std::{fmt, io};
 
 /// A linked folder. The listing never looks past one (`listing/inspect.rs`).
+/// It does look into a nested repository, for what a test reads there.
 pub(crate) struct Boundary(String);
 impl fmt::Display for Boundary {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

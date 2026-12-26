@@ -111,11 +111,14 @@ observations or within unobserved ignored paths.
   it in its runtime part as TypeScript does (`refused-observed.ts`). It is
   still an input under its literal name if the worktree can have that name.
   A read with no proof (a present file under a refused name, a file or
-  directory in another checkout or a `.git`) is no input, and its test keys as
-  `partial`: no saved result matches and `covered` accepts no run. An absent
-  one in another checkout is looked at only when keys are made: nothing
+  directory behind a linked folder or in a `.git`) is no input, and its test
+  keys as `partial`: no saved result matches and `covered` accepts no run. An
+  absent one behind a link is looked at only when keys are made: nothing
   watches there. A walk's or a project's own input with no proof stays an
   error, for the next listing can name it.
+- 032-880. A file or a named listing in a nested repository is an input by its
+  content. Its part of the key starts with `nested:`, for stable does not see
+  an edit there while it runs, and can have a pass beside old content.
 - 032-767. Not one behind a linked folder
   (`install/boundary.rs`): git never lists it, so an error there listed again
   without end and no test of the project had a result. It stays an input, held

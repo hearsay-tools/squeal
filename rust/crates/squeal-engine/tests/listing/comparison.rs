@@ -60,7 +60,7 @@ fn reject_ancestor_replacement_between_inspection_and_staging() -> io::Result<()
 }
 
 #[test]
-fn inspected_files_match_disk_and_scope_boundaries_stay_opaque() -> io::Result<()> {
+fn inspected_files_match_disk_and_a_linked_folder_stays_opaque() -> io::Result<()> {
     let repo = Repo::new();
     repo.write("src/sub/file", "abc");
     fs::hard_link(repo.0.join("src/sub/file"), repo.0.join("src/sub/alias"))?;
@@ -84,8 +84,9 @@ fn inspected_files_match_disk_and_scope_boundaries_stay_opaque() -> io::Result<(
         "src/sub/missing",
         "src/sub",
         "src/sub/file/child",
+        "src/nested/item",
     ];
-    let opaque = ["src/parent/file", "src/nested/item"];
+    let opaque = ["src/parent/file"];
     let extras = ordinary
         .iter()
         .chain(&opaque)

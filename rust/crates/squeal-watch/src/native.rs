@@ -216,8 +216,9 @@ impl Watch {
             if parent.as_os_str().is_empty() {
                 return true;
             }
-            match native.root.directory(parent, false) {
-                Ok(dir) => dir.is_some(),
+            let exact = || self.feed.spec.extra(path) || self.feed.spec.extra_below(path);
+            match native.root.directory(parent) {
+                Ok(dir) => !dir.above && !dir.nested || exact(),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => true,
                 // An input behind a link to packages (032-603).
                 Err(e) if e.kind() == io::ErrorKind::NotADirectory => self.feed.spec.extra(path),
@@ -287,9 +288,12 @@ impl Watch {
 fn subscribe(root: &Path, spec: &Rules) -> io::Result<Native> {
     let mut native = Native::new(root, spec)?;
     for (path, inode) in spec.links() {
-        let file = native.root.file(path, inode).map_err(|e| {
-            io::Error::new(e.kind(), format!("watch hard link {}: {e}", path.display()))
-        })?;
+        let file = native
+            .root
+            .file(path, inode, spec.extra(path))
+            .map_err(|e| {
+                io::Error::new(e.kind(), format!("watch hard link {}: {e}", path.display()))
+            })?;
         native.link(path, file)?;
     }
     Ok(native)
@@ -298,6 +302,15 @@ fn subscribe(root: &Path, spec: &Rules) -> io::Result<Native> {
 // Pin each component before opening the next. Neither descent nor registering
 // a hard link can be redirected by replacing an ancestor with a symlink.
 pub(super) struct Root(OwnedFd);
+
+/// A folder below the root. Git describes nothing in a nested checkout, which
+/// has a `.git` of any kind, so only exact inputs count there (032-767).
+pub(super) struct Opened {
+    pub fd: OwnedFd,
+    /// A folder above it is a nested checkout.
+    pub above: bool,
+    pub nested: bool,
+}
 const DIRECTORY: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
     .union(OFlags::NOFOLLOW)
@@ -308,20 +321,18 @@ impl Root {
         Ok(Self(fs::open(path, DIRECTORY, Mode::empty())?))
     }
 
-    // None means an opaque nested checkout, including a gitfile or dangling link.
-    pub fn directory(&self, path: &Path, allow_nested_leaf: bool) -> io::Result<Option<OwnedFd>> {
-        let mut dir = fs::openat(&self.0, ".", DIRECTORY, Mode::empty())?;
-        let mut parts = path.iter().peekable();
-        while let Some(part) = parts.next() {
-            dir = fs::openat(&dir, part, DIRECTORY, Mode::empty())?;
-            if (!allow_nested_leaf || parts.peek().is_some()) && Self::nested(&dir)? {
-                return Ok(None);
-            }
+    pub fn directory(&self, path: &Path) -> io::Result<Opened> {
+        let mut fd = fs::openat(&self.0, ".", DIRECTORY, Mode::empty())?;
+        let (mut above, mut nested) = (false, false);
+        for part in path {
+            above |= nested;
+            fd = fs::openat(&fd, part, DIRECTORY, Mode::empty())?;
+            nested = Self::nested(&fd)?;
         }
-        Ok(Some(dir))
+        Ok(Opened { fd, above, nested })
     }
 
-    pub fn nested(dir: &OwnedFd) -> io::Result<bool> {
+    fn nested(dir: &OwnedFd) -> io::Result<bool> {
         match fs::statat(dir, ".git", AtFlags::SYMLINK_NOFOLLOW) {
             Ok(_) => Ok(true),
             Err(Errno::NOENT) => Ok(false),
@@ -329,16 +340,17 @@ impl Root {
         }
     }
 
-    fn file(&self, path: &Path, inode: u64) -> io::Result<OwnedFd> {
-        let parent = self
-            .directory(path.parent().unwrap(), false)?
-            .ok_or_else(|| io::Error::other("nested checkout"))?;
+    fn file(&self, path: &Path, inode: u64, exact: bool) -> io::Result<OwnedFd> {
+        let parent = self.directory(path.parent().unwrap())?;
+        if (parent.above || parent.nested) && !exact {
+            return Err(io::Error::other("nested checkout"));
+        }
         #[cfg(target_os = "linux")]
         let flags = OFlags::PATH;
         #[cfg(target_os = "macos")]
         let flags = OFlags::RDONLY;
         let file = fs::openat(
-            &parent,
+            &parent.fd,
             path.file_name().unwrap(),
             flags | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
             Mode::empty(),

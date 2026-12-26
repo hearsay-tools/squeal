@@ -8,6 +8,7 @@ pub(super) struct Synced {
     owner: Arc<()>,
     excluded: BTreeSet<PathBuf>,
     links: BTreeMap<PathId, u64>,
+    folders: BTreeSet<PathId>,
 }
 
 /// The next look starts anew, and knows nothing of what came and went.
@@ -17,26 +18,33 @@ pub(super) fn failed(watch: &mut Watch) {
 }
 
 impl Synced {
-    pub(super) fn new(listing: &Listing, ledger: &Ledger, status: &Status, rules: &Rules) -> Self {
+    pub(super) fn new(
+        listing: &Listing,
+        ledger: &Ledger,
+        excluded: &BTreeSet<PathBuf>,
+        rules: &Rules,
+    ) -> Self {
         Self {
             registration: listing.registration.clone(),
             owner: ledger.owner().clone(),
-            excluded: status.excluded.clone(),
+            excluded: excluded.clone(),
             links: rules.links.clone(),
+            folders: rules.folders.clone(),
         }
     }
     pub(super) fn matches(
         &self,
         listing: &Listing,
         ledger: &Ledger,
-        status: &Status,
+        excluded: &BTreeSet<PathBuf>,
         rules: &Rules,
     ) -> bool {
         // Changing extras always replaces registration, even on a revert.
         Arc::ptr_eq(&self.registration, &listing.registration)
             && Arc::ptr_eq(&self.owner, ledger.owner())
-            && self.excluded == status.excluded
+            && self.excluded == *excluded
             && self.links == rules.links
+            && self.folders == rules.folders
     }
 }
 
@@ -69,20 +77,20 @@ impl Listing {
     /// Initial registration. The first drain closes the gap after reading exclusions.
     pub fn watch_spec(&self, ledger: &Ledger) -> io::Result<WatchSpec> {
         let status = Status::read(&self.repo.tree()?)?;
-        self.spec(ledger, &status, &self.rules)
+        self.spec(ledger, &status.excluded, &self.rules)
     }
 
     pub(super) fn spec(
         &self,
         ledger: &Ledger,
-        status: &Status,
+        excluded: &BTreeSet<PathBuf>,
         rules: &Rules,
     ) -> io::Result<WatchSpec> {
         let mut spec = WatchSpec {
-            excluded: status.excluded.clone(),
+            excluded: excluded.clone(),
             ..WatchSpec::default()
         };
-        for &id in self.extras.iter().flatten() {
+        for &id in self.extras.iter().flatten().chain(&rules.folders) {
             spec.extra_files
                 .insert(path(ledger.paths().require(id)?).to_owned());
         }

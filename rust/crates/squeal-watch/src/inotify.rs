@@ -18,6 +18,11 @@ use super::limits::{add_watch, init};
 #[cfg(not(test))]
 use inotify::{add_watch, init};
 
+const MOVED: Event = Event::CREATE
+    .union(Event::MOVED_FROM)
+    .union(Event::MOVED_TO)
+    .union(Event::DELETE);
+
 pub(super) struct Native {
     pub root: Root,
     path: PathBuf,
@@ -116,9 +121,9 @@ impl Native {
             if path.as_os_str().len() > MAX_PATH {
                 return Err(io::Error::other("watch path too long"));
             }
-            let dir = match self.root.directory(&path, true) {
-                Ok(Some(dir)) => dir,
-                Ok(None) => continue,
+            let dir = match self.root.directory(&path) {
+                Ok(dir) if dir.above && !spec.extra_below(&path) && !spec.extra(&path) => continue,
+                Ok(dir) => dir,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(e) if e.kind() == io::ErrorKind::NotADirectory => {
                     self.add_behind(&path, spec)?;
@@ -128,15 +133,17 @@ impl Native {
             };
             self.register(
                 &path,
-                &dir,
+                &dir.fd,
                 Mask::ONLYDIR | Mask::CREATE | Mask::DELETE | Mask::MOVE,
             )?;
-            // Keep the boundary watch to see the marker disappear, but never
-            // descend into the checkout. Drain filters its direct children.
-            if !path.as_os_str().is_empty() && Root::nested(&dir)? {
+            // Keep the boundary watch to see the marker disappear. In the
+            // checkout, follow only the folders of exact inputs. Drain filters
+            // what else is in them.
+            let inside = dir.above || dir.nested;
+            if inside && !spec.extra_below(&path) {
                 continue;
             }
-            for entry in Dir::new(dir)? {
+            for entry in Dir::new(dir.fd)? {
                 *budget = budget
                     .checked_sub(1)
                     .ok_or_else(|| io::Error::other("inotify scan budget exceeded"))?;
@@ -146,7 +153,12 @@ impl Native {
                     continue;
                 }
                 match entry.file_type() {
-                    FileType::Directory => todo.push(path.join(OsStr::from_bytes(name))),
+                    FileType::Directory => {
+                        let child = path.join(OsStr::from_bytes(name));
+                        if !inside || spec.extra_below(&child) || spec.extra(&child) {
+                            todo.push(child);
+                        }
+                    }
                     FileType::Symlink => {
                         let link = path.join(OsStr::from_bytes(name));
                         if spec.extra_below(&link) {
@@ -193,15 +205,18 @@ impl Native {
                                 continue;
                             }
                             feed.hint(feed.now, &path);
-                            let entry =
-                                Event::CREATE | Event::DELETE | Event::MOVED_FROM | Event::MOVED_TO;
-                            if dir.as_os_str().is_empty() && flags.intersects(entry) {
+                            if dir.as_os_str().is_empty() && flags.intersects(MOVED) {
                                 feed.entered(&path, flags.contains(Event::ISDIR));
+                            }
+                            // A test lists this folder. What git does not
+                            // describe there is news by its name alone.
+                            if flags.intersects(MOVED) && feed.spec.extra(dir) {
+                                feed.hint(feed.now, dir);
                             }
                             if name.to_bytes() == b".git" && !dir.as_os_str().is_empty() {
                                 changed.insert(dir.clone());
                             } else if (flags.contains(Event::ISDIR) || above)
-                                && flags.intersects(entry)
+                                && flags.intersects(MOVED)
                             {
                                 changed.insert(path);
                             }

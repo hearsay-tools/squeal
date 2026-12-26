@@ -66,22 +66,27 @@ impl Root {
 
     // Directory views deliberately re-resolve descendants for the second read.
     pub fn inspect(&self, path: &Path) -> io::Result<Entry> {
-        self.resolve(path, leaf)
+        self.resolve(path, false, leaf)
+    }
+    /// Also what is in a nested repository. For a folder that a test named.
+    pub fn inspect_nested(&self, path: &Path) -> io::Result<Entry> {
+        self.resolve(path, true, leaf)
     }
 
     fn resolve(
         &self,
         path: &Path,
-        last: fn(&OwnedFd, &OsStr) -> io::Result<Entry>,
+        nested: bool,
+        last: fn(&OwnedFd, &OsStr, bool) -> io::Result<Entry>,
     ) -> io::Result<Entry> {
         let mut child = None;
         let mut parts = path.iter().peekable();
         while let Some(part) = parts.next() {
             let dir = child.as_ref().unwrap_or(&self.fd);
             if parts.peek().is_none() {
-                return last(dir, part);
+                return last(dir, part, nested);
             }
-            match descend(dir, part)? {
+            match descend(dir, part, nested)? {
                 Entry::Directory(fd) => child = Some(fd),
                 boundary => return Ok(boundary),
             }
@@ -109,7 +114,7 @@ impl Root {
     }
 }
 
-fn leaf(dir: &OwnedFd, part: &OsStr) -> io::Result<Entry> {
+fn leaf(dir: &OwnedFd, part: &OsStr, nested: bool) -> io::Result<Entry> {
     if part == ".git" {
         return Ok(Entry::Outside);
     }
@@ -119,7 +124,7 @@ fn leaf(dir: &OwnedFd, part: &OsStr) -> io::Result<Entry> {
         Err(e) => return Err(e.into()),
     };
     Ok(match FileType::from_raw_mode(stat.st_mode) {
-        FileType::Directory => match descend(dir, part)? {
+        FileType::Directory => match descend(dir, part, nested)? {
             Entry::Missing => return Err(moved()),
             entry => entry,
         },
@@ -129,7 +134,8 @@ fn leaf(dir: &OwnedFd, part: &OsStr) -> io::Result<Entry> {
     })
 }
 
-fn descend(dir: &OwnedFd, part: &OsStr) -> io::Result<Entry> {
+/// `nested`: go on into a folder with a repository of its own.
+fn descend(dir: &OwnedFd, part: &OsStr, nested: bool) -> io::Result<Entry> {
     if part == ".git" {
         return Ok(Entry::Outside);
     }
@@ -149,6 +155,9 @@ fn descend(dir: &OwnedFd, part: &OsStr) -> io::Result<Entry> {
         }
         Err(e) => return Err(e.into()),
     };
+    if nested {
+        return Ok(Entry::Directory(next));
+    }
     match fs::statat(&next, ".git", NOFOLLOW) {
         Ok(_) => Ok(Entry::Outside),
         Err(Errno::NOENT) => Ok(Entry::Directory(next)),
@@ -187,6 +196,7 @@ const MAX_PARENTS: usize = 15;
 
 #[derive(Default)]
 pub(super) struct Walk {
+    nested: bool,
     dirs: HashMap<PathBuf, (OwnedFd, Stat)>,
     closed: HashMap<PathBuf, Stat>,
     // Folders that were not there, until the walk rests. A missing file is
@@ -194,6 +204,15 @@ pub(super) struct Walk {
     gone: HashSet<PathBuf>,
 }
 impl Walk {
+    /// For exact inputs only. It names each file it is asked for, so nothing
+    /// else of a nested repository gets in (032-767).
+    pub fn into_nested() -> Self {
+        Self {
+            nested: true,
+            ..Self::default()
+        }
+    }
+
     // Decide holds exactly once, in PathId order. Git rejects paths beyond
     // symlinks, so check scope before submitting names. Keep no leaf evidence.
     pub fn ignore_input(
@@ -253,15 +272,15 @@ impl Walk {
         let parent = path.parent().unwrap();
         let name = path.file_name().unwrap();
         if parent.as_os_str().is_empty() {
-            return leaf(&root.fd, name);
+            return leaf(&root.fd, name, self.nested);
         }
         if let Some((dir, _)) = self.dirs.get(parent) {
-            return leaf(dir, name);
+            return leaf(dir, name, self.nested);
         }
         if let Some(boundary) = self.guard(root, parent)? {
             return Ok(boundary);
         }
-        leaf(&self.dirs[parent].0, name)
+        leaf(&self.dirs[parent].0, name, self.nested)
     }
 
     // Keep ancestor swap detection across Git, without statting every leaf
@@ -290,7 +309,7 @@ impl Walk {
             } else {
                 &self.dirs[from].0
             };
-            match descend(dir, part)? {
+            match descend(dir, part, self.nested)? {
                 Entry::Directory(fd) => {
                     let stat = fs::fstat(&fd)?;
                     if let Some(before) = self.closed.remove(&prefix)
@@ -330,7 +349,7 @@ impl Walk {
         }
         self.spill();
         for (path, before) in self.closed {
-            let Entry::Directory(fd) = root.resolve(&path, descend)? else {
+            let Entry::Directory(fd) = root.resolve(&path, self.nested, descend)? else {
                 return Err(moved());
             };
             verify(&before, fs::fstat(fd))?;

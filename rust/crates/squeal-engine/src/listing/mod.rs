@@ -46,6 +46,9 @@ struct Rules {
     held: BTreeSet<PathId>,
     /// Exact inputs with no file, but with a directory in their place.
     standing: BTreeSet<PathId>,
+    /// Exact inputs in a nested repository, and the folders named there.
+    nested: BTreeSet<PathId>,
+    folders: BTreeSet<PathId>,
 }
 
 pub struct Listing {
@@ -113,6 +116,15 @@ impl Listing {
     /// Did the last pass find a directory where this input names a file?
     pub(crate) fn stands(&self, id: PathId) -> bool {
         self.rules.standing.contains(&id)
+    }
+
+    /// Whether this input, a file or a listing, is in a nested repository.
+    pub(crate) fn nested(&self, ledger: &Ledger, input: &str) -> bool {
+        if input.ends_with('/') {
+            return self.view_of(ledger, input).is_some_and(|v| v.nested());
+        }
+        let id = ledger.paths().lookup(input.as_bytes());
+        id.is_some_and(|id| self.rules.nested.contains(&id))
     }
 
     /// Declared input membership uses the registration, not any runner's PATH.
@@ -201,10 +213,13 @@ impl Listing {
         let selection = self.select(ledger, hints, full, &membership.ids, &status)?;
         let mut rules = self.rules.clone();
         rules.standing.retain(|id| self.exact(*id));
+        rules.nested.retain(|id| self.exact(*id));
         let mut candidates = Vec::with_capacity(selection.len());
         let mut root = Root::open(&self.repo.root)?;
         root.moving = self.moving;
         let mut walk = inspect::Walk::default();
+        let mut inner = inspect::Walk::into_nested();
+        let mut through = HashSet::new();
         let preflight = selection
             .iter()
             .any(|&(_, scope)| scope == Scope::CheckIgnore);
@@ -222,13 +237,24 @@ impl Listing {
                 continue;
             }
             let rel = path(ledger.paths().require(id)?);
-            let entry = walk.inspect(&root, rel)?;
+            let mut entry = walk.inspect(&root, rel)?;
             // Git never classified a path hidden by a boundary at preflight.
             if preflight && outside.contains(&id) && !matches!(entry, Entry::Outside) {
                 return Err(inspect::moved());
             }
+            // Git does not describe a nested repository, but a file there that
+            // a test reads is an input. A restart asks for it again soon.
+            let nested = matches!(entry, Entry::Outside)
+                && (self.extras.as_ref()).map_or(ledger.record(id).is_some(), |i| i.contains(&id));
+            if nested {
+                entry = inner.inspect(&root, rel)?;
+                through.insert(rel.to_owned());
+                rules.nested.insert(id);
+            } else {
+                rules.nested.remove(&id);
+            }
             let exists = matches!(entry, Entry::File(..) | Entry::Link(_));
-            let excluded = scope == Scope::Excluded;
+            let excluded = scope == Scope::Excluded || nested;
             if !preflight {
                 if watch.hold_temp(now, rel, exists, ledger.record(id).is_some()) {
                     rules.held.insert(id);
@@ -292,18 +318,7 @@ impl Listing {
             );
         }
         walk.spill();
-        let spec = if hints.lost.is_none()
-            && !watch.needs_rearm()
-            && synced
-                .as_ref()
-                .is_some_and(|s| s.matches(self, ledger, &status, &rules))
-        {
-            None
-        } else {
-            let spec = self.spec(ledger, &status, &rules)?;
-            *synced = Some(Synced::new(self, ledger, &status, &rules));
-            Some(spec)
-        };
+        inner.spill();
         let names = Arc::new(scratch::Names {
             members: membership.clone(),
             opaque: std::mem::take(&mut status.excluded),
@@ -315,12 +330,31 @@ impl Listing {
             head: status.into_head(ledger)?,
             candidates,
         };
-        let mut source = Disk::listed(&self.repo.root, &root.fd, self.repo.format, || created_at)?;
+        let mut source = Disk::listed(&self.repo.root, &root.fd, self.repo.format, || created_at)?
+            .through(through);
         let revision = ledger.stage_inspected(&mut source, batch, &inspected)?;
         let mut observed = self.observe_views(&root, ledger, &revision)?;
         let top_moved = self.top_moved(&top);
         observed.name_top(top_moved);
+        rules.folders = (observed.views.iter())
+            .filter(|(dir, read)| {
+                self.named.contains(*dir) && read.as_ref().is_some_and(|r| r.nested())
+            })
+            .filter_map(|(dir, _)| *dir)
+            .collect();
+        let excluded = &names.opaque;
+        let spec = if hints.lost.is_none()
+            && !watch.needs_rearm()
+            && (synced.as_ref()).is_some_and(|s| s.matches(self, ledger, excluded, &rules))
+        {
+            None
+        } else {
+            let spec = self.spec(ledger, excluded, &rules)?;
+            *synced = Some(Synced::new(self, ledger, excluded, &rules));
+            Some(spec)
+        };
         walk.verify(&root)?;
+        inner.verify(&root)?;
         root.verify(&self.repo.root)?;
         if let Some(spec) = spec {
             watch.update(spec)?;

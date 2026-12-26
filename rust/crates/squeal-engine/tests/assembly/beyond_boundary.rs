@@ -1,5 +1,5 @@
 //! 032-546: a run read a path that did not exist, inside a nested checkout.
-//! Git says nothing when the file appears, so every comparison looks itself.
+//! Git says nothing when the file appears, so every listing looks itself.
 use super::*;
 
 fn passed(name: &str, ignored: bool) -> (Scratch, WorktreeEngine) {
@@ -38,8 +38,8 @@ fn settle(e: &mut WorktreeEngine, now: u64) {
         e.control().ready && e.pending().is_none()
     });
 }
-/// Once keyed without the read, the answer holds: no withdrawal for ever.
-fn stays_withheld(mut e: WorktreeEngine, old: &str, now: u64) {
+/// Once keyed with the file, the answer holds: no withdrawal for ever.
+fn stays_keyed(mut e: WorktreeEngine, old: &str, now: u64) {
     settle(&mut e, now);
     assert_ne!(e.status().files[0].key, old);
     assert!(e.confirm_inputs(1001).unwrap());
@@ -53,16 +53,12 @@ fn a_confirmation_sees_a_file_that_appeared_in_a_nested_checkout() {
     for ignored in [true, false] {
         let (t, mut e) = passed(if ignored { "ignored" } else { "plain" }, ignored);
         let old = e.status().files[0].key.clone();
-        // A directory is no file to read, and changes nothing.
-        fs::create_dir(t.0.join("repo/nest/file")).unwrap();
-        assert!(e.confirm_inputs(1000).unwrap());
-        fs::remove_dir(t.0.join("repo/nest/file")).unwrap();
         t.write("nest/file", "now");
         assert!(!e.confirm_inputs(1000).unwrap(), "ignored: {ignored}");
         assert!(e.pending_pass_changed());
         pump(&mut e, 0);
         assert!(!current(&e));
-        stays_withheld(e, &old, 0);
+        stays_keyed(e, &old, 0);
     }
 }
 
@@ -75,7 +71,7 @@ fn a_periodic_pass_sees_it_without_a_hook() {
     // The timer's own pass: `reconcile()` would key everything again anyway.
     pump(&mut e, 30_000);
     assert!(!current(&e));
-    stays_withheld(e, &old, 30_000);
+    stays_keyed(e, &old, 30_000);
 }
 
 #[test]
@@ -89,7 +85,7 @@ fn a_sleeping_worktree_wakes_for_it() {
     t.write("nest/file", "now");
     pump(&mut e, 60_000);
     assert!(!e.control().quiet);
-    stays_withheld(e, &old, 60_000);
+    stays_keyed(e, &old, 60_000);
 }
 
 /// The absence was looked up on disk first, and the checkout made around it later.

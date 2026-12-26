@@ -187,6 +187,50 @@ fn setup_failure_is_visible_and_teardown_needs_no_events() {
     }
 }
 
+/// 032-767: tests read these files of a nested checkout, and nothing else there.
+#[test]
+fn an_exact_input_in_a_nested_checkout_is_news_and_nothing_else_there_is() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("work");
+    for dir in ["sub/.git", "sub/deep", "sub/other", "sub/inner/.git"] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    let inputs = ["sub/x", "sub/deep/y", "sub/inner/z", "sub/late/w"];
+    let mut spec = WatchSpec::default();
+    spec.extra_files.extend(inputs.map(PathBuf::from));
+    let mut live = Live::start(&root, spec);
+    let noise = |root: &Path| {
+        for name in [
+            "sub/.git/HEAD",
+            "sub/a",
+            "sub/deep/a",
+            "sub/other/a",
+            "sub/inner/a",
+        ] {
+            fs::write(root.join(name), "no input").unwrap();
+        }
+    };
+    for text in ["created", "edited"] {
+        noise(&root);
+        fs::create_dir_all(root.join("sub/late")).unwrap();
+        for name in inputs {
+            fs::write(root.join(name), text).unwrap();
+        }
+        let seen = live.until(&inputs[..3]);
+        let folders = ["sub", "sub/deep", "sub/inner", "sub/late"];
+        let known = |p: &PathBuf| inputs.iter().chain(&folders).any(|n| p == Path::new(n));
+        assert!(seen.iter().all(known), "{seen:?}");
+    }
+    // As a checkout of another commit does it.
+    fs::write(root.join("sub/deep/new"), "replaced").unwrap();
+    fs::rename(root.join("sub/deep/new"), root.join("sub/deep/y")).unwrap();
+    live.until(&["sub/deep/y"]);
+    fs::write(root.join("sub/late/w"), "in a folder that is new").unwrap();
+    live.until(&["sub/late/w"]);
+    fs::remove_file(root.join("sub/x")).unwrap();
+    live.until(&["sub/x"]);
+}
+
 #[test]
 fn gitfile_appearing_under_a_live_watch_makes_its_subtree_opaque() {
     let tmp = tempfile::tempdir().unwrap();

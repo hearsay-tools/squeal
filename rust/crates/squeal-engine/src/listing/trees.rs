@@ -95,7 +95,7 @@ impl Looks<'_> {
             let read = self.views[&dir].as_ref().unwrap();
             // A link, a nested checkout, an unreadable directory or a raw
             // name. A child that is gone again moves its parent's next read.
-            if !read.listed() || (dir != top && read.absent()) {
+            if !read.listed() || read.nested() || (dir != top && read.absent()) {
                 tree.whole = false;
                 continue;
             }
