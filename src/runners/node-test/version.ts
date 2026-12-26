@@ -40,5 +40,7 @@
  * failing `mkdtemp` or `open` that the test forgot to await fails the test, as
  * it does without Squeal, where a pass was stored (row 032-590; the human,
  * 2026-12-24: "Drop them once").
+ * "14": a computed folder require records its manifest and earlier file
+ * choices. Results stored without those inputs run once more (032-909).
  */
-export const NODE_TEST_ADAPTER_VERSION = "13";
+export const NODE_TEST_ADAPTER_VERSION = "14";
