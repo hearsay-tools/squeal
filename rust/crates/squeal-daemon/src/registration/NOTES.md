@@ -306,6 +306,20 @@ That is the only signal: no row, heartbeat or file beside the lock.
   `native_holds`) recognise this holder by the root's own settled row and,
   where `/proc/locks` is readable, by the daemon's pid as the only holder.
 
+## The wait for the report of a commit (032-742)
+
+- The hook after a tool call that moved `HEAD` waits at most 0.5 s, so that the
+  report of a commit comes with the same call. The report needs the listing.
+- A switch has no commit to report on, and its listing often takes longer. So
+  the hook looks at the end of `logs/HEAD`, without git. If every move
+  since the published `HEAD` is a checkout, a reset, a rebase or a pull, it asks
+  the owner for the pass and goes on. A commit among them, words that git does
+  not use, or a log that does not lead from the one to the other: it waits.
+- The owner makes that report after its listing. The next hook tells it,
+  also one that only reads or ends the turn.
+- The hook then reads as one of a reading tool does: an engine that is not ready
+  proves nothing, so no result of the old commit is told as current.
+
 ## Verification
 
 From `rust/`, absolute `SQUEAL_NODE` and `SQUEAL_PEER_NODE` set to 22.19.0
