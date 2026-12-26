@@ -21,7 +21,7 @@ fn vitest_keeps_completed_modules_and_shared_names_and_observations() {
     let project = object! {"name"=>"app","globalSetup"=>array![],"patterns"=>object!{"root"=>abs(""),"include"=>array!["**/*.test.ts","{ok,/private/file}"],"exclude"=>array!["node_modules"]},"config"=>object!{"sequence"=>object!{"seed"=>2},"snapshotOptions"=>object!{"updateSnapshot"=>"new"}}};
     let raw = object! {"state"=>"ended","vitest"=>"4","projects"=>array![project],"node"=>object!{},"unhandled"=>array![&file],"modules"=>array![object!{"project"=>"app","state"=>"passed","moduleId"=>&file,"tests"=>tests,"loaded"=>array![&file,abs("node_modules/foo")]},object!{"state"=>"pending","moduleId"=>abs("b")}],"coverage"=>object!{"on"=>true}};
     fs::write(root.join("raw/1.json"), to_string(&raw)).unwrap();
-    fs::write(root.join("observe/1.ndjson"),to_string(&object!{"t"=>&file,"f"=>array![abs("src/a"),abs("output")],"w"=>array![abs("output"),abs("src")]})).unwrap();
+    fs::write(root.join("observe/1.ndjson"),to_string(&object!{"t"=>&file,"f"=>array![abs("src/a"),abs("output")],"a"=>array![abs("src/none")],"w"=>array![abs("output"),abs("src")]})).unwrap();
     let bodies = runs(root, root, &object! {}).unwrap();
     let b = &bodies[0];
     assert_eq!(
@@ -40,6 +40,7 @@ fn vitest_keeps_completed_modules_and_shared_names_and_observations() {
     assert_eq!(f["checks"][1]["fullName"], "test (line 3)");
     assert_eq!(f["noRecord"], "unmapped");
     assert_eq!(f["loaded"], array!["a.test.ts"]);
+    assert_eq!(f["observed"]["paths"], array!["src/a", "src/none"]);
     assert_eq!(f["observed"]["written"], array!["src"]);
     assert_eq!(f["observed"]["rewritten"], array!["output"]);
 }

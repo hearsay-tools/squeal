@@ -108,8 +108,9 @@ impl Launch {
 
     /// The run overlapped another that says it wrote `scratch`.
     pub fn share(&mut self, scratch: &Scratch) {
-        let names = scratch.files.values().flat_map(HashMap::keys);
-        self.shared.extend(names.map(|p| fold(Path::new(p))));
+        let own = scratch.files.values().flatten();
+        let names = own.filter(|(_, own)| !own.missed);
+        self.shared.extend(names.map(|(p, _)| fold(Path::new(p))));
     }
 }
 

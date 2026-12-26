@@ -148,6 +148,14 @@ A path is scratch only when all three hold:
    pass. The topmost part that was missing at 1 must be gone too: `tmp/f`
    made in a new `tmp` needs `tmp` removed.
 
+A name in `absent` needs only 1 and 3, whether or not git ignores it (032-886).
+A load looked for it and it was not there: `require('./box')` asks for
+`box/package.json` and `box.js`. No other read of the run asked for it, in any
+process, so nothing it saw there can be hidden. It says nothing about who
+writes: two tests can miss the same name, and an overlapping run gets no word of
+it. It is learned as below. Only names that no pass has looked at yet: the key
+has the others.
+
 **Evidence for 1.** `Listing::launch` reads the directories on disk in
 `send_prepared`, after the writer's claim and directly before the run is
 sent. A name is absent when a directory that was read to its end does not

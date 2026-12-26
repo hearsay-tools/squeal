@@ -24,6 +24,8 @@ import type { RecordedFile } from "./read.js";
  * also wrote, which `paths` leaves out, whatever stands there after the run,
  * for the core to key the ones git tracks as files (row 023-47), `unlisted`
  * the directories of them whose names the run did not ask for (032-784).
+ * `absent` names the kept paths that were not there when a load looked for them, and that
+ * nothing else asked for (032-886).
  * `gitKind` says that `.git` was asked for its presence or kind alone (032-787).
  * Files of two projects at one path share their observations: the recorder
  * attributes by path.
@@ -57,13 +59,14 @@ export function observedInputs(
       return [...kept].sort(compare);
     };
     // The worktree's `.git` keys by its kind, a directory too (task 001-262).
-    const read = relative(entry.paths, (abs) => abs === git || !isDirectory(abs));
+    const asked = new Set([...entry.paths, ...entry.missed]);
+    const read = relative(asked, (abs) => abs === git || !isDirectory(abs));
     // Row 032-910: the worktree itself is a listing too, `""`, though it is no project file.
     // Never a recursive one: `.git` is below it, and a tree with that in it gets no result.
     const top = entry.listed.has(paths.root) ? [""] : [];
     const listed = [...top, ...relative(entry.listed, () => true)];
     const recursive = relative(entry.recursive, () => true);
-    const rewritten = rewrittenOf(entry, paths);
+    const rewritten = rewrittenOf(asked, entry.written, paths);
     if (read.length > 0 || listed.length > 0 || rewritten.length > 0) {
       const written = writtenAbove([...read, ...listed], entry.written, paths);
       const temporary = [
@@ -79,6 +82,7 @@ export function observedInputs(
         const abs = paths.toAbsolute(path);
         return isDirectory(abs) && !entry.listed.has(abs) && !entry.recursive.has(abs);
       });
+      const absent = read.filter((path) => !entry.paths.has(paths.toAbsolute(path)));
       out.push({
         testFile,
         paths: read,
@@ -86,6 +90,7 @@ export function observedInputs(
         ...(recursive.length > 0 ? { recursive } : {}),
         ...(written.length > 0 ? { written } : {}),
         ...(temporary.length > 0 ? { temporary } : {}),
+        ...(absent.length > 0 ? { absent } : {}),
         ...(rewritten.length > 0 ? { rewritten } : {}),
         ...(unlisted.length > 0 ? { unlisted } : {}),
         ...(direct.length > 0 ? { direct } : {}),
@@ -98,7 +103,7 @@ export function observedInputs(
 }
 
 /**
- * Row 023-47: the project paths `entry` both read and wrote, created or
+ * Row 023-47: the project paths a run both `read` and wrote, created or
  * removed, worktree-relative and sorted. Whether the read came before the
  * write is not recorded, nor what kind the path was when read: a file the
  * run read, removed and replaced with a directory is a directory now (review
@@ -106,10 +111,14 @@ export function observedInputs(
  * keys the ones git tracks as files; a directory the run stat'ed and wrote
  * is none, a listing is not here.
  */
-function rewrittenOf(entry: RecordedFile, paths: WorktreePaths): RelativePath[] {
+function rewrittenOf(
+  read: ReadonlySet<AbsolutePath>,
+  written: ReadonlySet<AbsolutePath>,
+  paths: WorktreePaths,
+): RelativePath[] {
   const out = new Set<RelativePath>();
-  for (const abs of entry.paths) {
-    if (!entry.written.has(abs) || !paths.isProjectFile(abs)) continue;
+  for (const abs of read) {
+    if (!written.has(abs) || !paths.isProjectFile(abs)) continue;
     const path = paths.toRelative(abs);
     if (path !== null) out.add(path);
   }
