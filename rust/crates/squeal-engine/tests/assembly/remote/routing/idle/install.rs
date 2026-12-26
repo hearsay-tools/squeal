@@ -103,15 +103,20 @@ fn a_change_just_before_sleep_is_seen_on_refresh_before_the_next_tick() {
 #[ignore = "requires SQUEAL_NODE"]
 fn the_watch_still_checks_local_python_while_node_sleeps() {
     let t = Scratch::new("install-local");
-    crate::python::python(&t);
-    t.write("test_sample.py", "def test_sample(): assert True\n");
-    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
     let clock = Arc::new(AtomicI64::new(0));
     let mut e = with_pool(&t, clock.clone(), single(), |pool| {
         pool.insert("runners", array!["node-test"]);
     });
+    // Bind the Node pool first. Adding pytest cannot put the local
+    // install on a machine that does not take Python.
+    assert_eq!(result(&mut e, 0).files[0].remote.as_deref(), Some("cmd:one"));
+    crate::python::python(&t);
+    t.write("test_sample.py", "def test_sample(): assert True\n");
+    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    e.reconcile();
     until(|| {
-        pump(&mut e, 0);
+        pump(&mut e, 1000);
+        assert!(e.control().problem.is_none(), "{:?}", e.control());
         let files = e.status().files;
         files.len() == 2 && files.iter().all(|f| f.current)
     });

@@ -188,9 +188,7 @@ fn an_edit_survives_another_tree_holding_the_only_slot() {
             .unwrap()
     );
     clock.store(31_000, SeqCst);
-    until(|| {
-        pump(&mut e, 32_000).is_some_and(|b| b.files[0].remote.as_deref() == Some("cmd:one"))
-    });
+    until(|| pump(&mut e, 32_000).is_some_and(|b| b.files[0].remote.as_deref() == Some("cmd:one")));
     assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
     e.shutdown().unwrap();
 }
