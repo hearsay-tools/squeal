@@ -115,6 +115,7 @@ fn an_image_that_moved_is_not_run_in() {
     assert!(!f.root().join("logs/out").exists());
 }
 
+/// `docker exec` can install a package in a container that runs (027 D7).
 #[test]
 fn the_key_is_of_this_moment() {
     let f = Fixture::new();
@@ -126,12 +127,16 @@ fn the_key_is_of_this_moment() {
     f.write("Dockerfile", "one");
     let mut r = f.runner();
     let first = r.preflight("tool").unwrap().key.descriptor;
-    assert!(f.read("calls").contains("dpkg-query"));
     since(&f);
     f.write("Dockerfile", "two");
     let second = r.preflight("tool").unwrap().key.descriptor;
     assert_eq!(first["packages"], second["packages"]);
     assert_ne!(first["dockerfileInputs"], second["dockerfileInputs"]);
-    // The image fixes the packages.
-    assert_eq!(since(&f), ["inspect"]);
+    f.write("installed", "libpq=16\n");
+    let e = r.run_batch(&batch(&f), None).unwrap_err();
+    assert_eq!(e.state, State::Rekey);
+    let third = r.preflight("tool").unwrap().key.descriptor;
+    assert_ne!(second["packages"], third["packages"]);
+    // One look, and one question for the packages.
+    assert_eq!(since(&f), ["inspect", "exec"].repeat(3));
 }

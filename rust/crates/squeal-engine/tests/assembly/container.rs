@@ -50,7 +50,10 @@ exec)
   case $1 in
     stat) /usr/bin/stat -c '%d:%i' . 2>/dev/null || /usr/bin/stat -f '%d:%i' .;;
     sh)
-      case $3 in *dpkg-query*) echo none;exit 0;; esac
+      case $3 in
+        *'%Z'*) if [ -f "$HOME/node-file" ];then /bin/cat "$HOME/node-file";else echo first;fi;exit 0;;
+        *dpkg-query*) echo none;exit 0;;
+      esac
       if [ "${4##*/}" = exit ]; then
         if [ -f "$HOME/rebuilt" ] && [ -f "$HOME/change-env" ];then export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1;fi
         case ${9-} in
@@ -308,6 +311,8 @@ fn rebuild_mandatory_env() {
 fn rebuild_equivalent_content() {
     rebuild(false, false);
 }
+#[path = "container/bytecode.rs"]
+mod bytecode;
 #[path = "container/digest.rs"]
 mod digest;
 #[path = "container/kept.rs"]

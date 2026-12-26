@@ -1,6 +1,5 @@
 //! What stays from one question to the next in a container (032-888).
 use super::*;
-use std::path::Path;
 
 fn calls(t: &Scratch) -> Vec<String> {
     let all = fs::read_to_string(t.0.join("calls")).unwrap_or_default();
@@ -118,109 +117,6 @@ fn a_restarted_container_is_checked_in_full() {
     e.shutdown().unwrap();
 }
 
-/// The bytecode kept for the next run.
-fn kept(t: &Scratch) -> Vec<PathBuf> {
-    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
-        for entry in fs::read_dir(dir).into_iter().flatten() {
-            let entry = entry.unwrap();
-            if entry.file_type().unwrap().is_dir() {
-                walk(&entry.path(), found);
-            } else if entry.path().extension().is_some_and(|e| e == "pyc") {
-                found.push(entry.path());
-            }
-        }
-    }
-    let mut found = vec![];
-    for run in fs::read_dir(t.0.join("tmp")).unwrap() {
-        walk(&run.unwrap().path().join("cache/bytecode/abcd"), &mut found);
-    }
-    found
-}
-
-/// Python takes a `.pyc` by the size and the second of its source.
-#[test]
-fn an_edit_within_a_second_and_of_the_same_size_never_runs_old_bytecode() {
-    let t = Scratch::new("kept-bytecode");
-    let reg = fixture(&t);
-    allow(&t, true);
-    let module = t.0.join("repo/app.py");
-    let write = |value: &str| {
-        fs::write(&module, format!("V = {value}\n")).unwrap();
-        let second = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        fs::File::options()
-            .append(true)
-            .open(&module)
-            .unwrap()
-            .set_modified(second)
-            .unwrap();
-    };
-    write("1");
-    t.write(
-        "test_sample.py",
-        "import app\ndef test_sample(): assert app.V == 1\n",
-    );
-    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
-    for (now, value, expected) in [(0, "1", Outcome::Pass), (1, "2", Outcome::Fail)] {
-        write(value);
-        e.reconcile();
-        let ran = result(&mut e, now);
-        assert_eq!(ran.files[0].states[0].outcome, expected, "{ran:?}");
-    }
-    // The interpreter's own modules are kept. The venv here lies on the mount.
-    let kept = kept(&t);
-    let on_mount = t.0.canonicalize().unwrap().join("repo");
-    let on_mount = on_mount.to_str().unwrap();
-    assert!(!kept.is_empty());
-    assert!(
-        kept.iter().all(|p| !p.to_str().unwrap().contains(on_mount)),
-        "{kept:?}"
-    );
-    e.shutdown().unwrap();
-}
-
-/// What `start.py` keeps of a folder of packages in the image.
-#[test]
-fn packages_that_lead_to_the_mount_keep_no_bytecode() {
-    let t = Scratch::new("kept-links");
-    let start = include_str!("../../../src/assembly/host/container/start.py");
-    let (functions, _) = start.split_once("\nroot = os.getcwd()").unwrap();
-    let (mount, image) = (t.0.join("mount"), t.0.join("image"));
-    fs::create_dir_all(mount.join("pkg")).unwrap();
-    fs::write(mount.join("pkg/x.py"), "").unwrap();
-    let own = |name: &str, link: &dyn Fn(&Path)| {
-        let folder = image.join(name);
-        fs::create_dir_all(folder.join("real/deep")).unwrap();
-        link(&folder);
-        let out = Command::new("python3")
-            .args(["-I", "-S", "-c"])
-            .arg(format!(
-                "import json,os,site,sys\n{functions}\nprint(own(*sys.argv[1:]))"
-            ))
-            .args([&folder, &mount])
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "{out:?}");
-        String::from_utf8(out.stdout).unwrap().trim() == "True"
-    };
-    use std::os::unix::fs::symlink;
-    assert!(own("plain", &|_| ()));
-    assert!(own("inside", &|f| symlink("deep", f.join("real/alias"))
-        .unwrap()));
-    let pkg = mount.join("pkg");
-    assert!(!own("folder", &|f| symlink(&pkg, f.join("pkg")).unwrap()));
-    assert!(!own("deep", &|f| symlink(&pkg, f.join("real/deep/pkg")).unwrap()));
-    assert!(!own("file", &|f| symlink(pkg.join("x.py"), f.join("x.py"))
-        .unwrap()));
-    // A folder elsewhere can lead to the mount in turn.
-    let other = t.0.join("other");
-    fs::create_dir(&other).unwrap();
-    assert!(!own("elsewhere", &|f| symlink(&other, f.join("o")).unwrap()));
-    let there = mount.join("site");
-    fs::create_dir(&there).unwrap();
-    symlink(&there, image.join("itself")).unwrap();
-    assert!(!own("itself", &|_| ()));
-}
-
 /// The same for a JS host, whose packages lie on the mount.
 #[test]
 #[ignore = "requires SQUEAL_NODE inside the fake container only"]
@@ -241,7 +137,11 @@ fn a_js_listing_is_kept_until_its_install_moves() {
     relist(&mut e, 0);
     forget(&t);
     relist(&mut e, 1);
-    assert_eq!(calls(&t), ["inspect"]);
+    // One look, and one question for the Node there.
+    assert_eq!(calls(&t), ["inspect", "exec"]);
+    fs::write(t.0.join("node-file"), "another\n").unwrap();
+    relist(&mut e, 1);
+    assert_eq!(count(&t, "payload"), 1, "{:?}", calls(&t));
     let modules = t.0.join("repo/node_modules");
     fs::create_dir_all(&modules).unwrap();
     let lock = r#"{"packages":{"node_modules/x":{"version":"1.0.0"}}}"#;

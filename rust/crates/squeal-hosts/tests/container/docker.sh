@@ -83,7 +83,9 @@ exec)
         exec /bin/sh -c "$script" "$status" /bin/sh payload.sh "$@"
       fi
       case "$*" in
-        *dpkg-query*) printf 'dpkg\nz=2\na=1\n' ;;
+        *dpkg-query*)
+          printf 'dpkg\nz=2\na=1\n'
+          if [ -f installed ]; then /bin/cat installed; fi ;;
         *absent*) exit 0 ;;
         *) echo /bin/tool ;;
       esac ;;
