@@ -47,7 +47,8 @@ impl Repo {
 
     fn hook(&self, session: &str, name: &str, event: &str) -> String {
         let payload = squeal_json::object! {
-            "cwd" => self.root.to_str().unwrap(), "session_id" => session,
+            "cwd" => self.root.to_str().unwrap(),
+            "session_id" => session,
             "hook_event_name" => event, "source" => "startup", "prompt" => "go on",
             "tool_calls" => squeal_json::array![], "stop_hook_active" => false
         };
