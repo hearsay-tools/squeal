@@ -33,4 +33,3 @@ jobs:
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: gh run download "$BETA_RUN" -R "$GITHUB_REPOSITORY" -n "squeal-$PLATFORM" -D "$RUNNER_TEMP/package"
       - run: python3 scripts/macos-state/facts.py
-      - run: bash scripts/macos-state/linked.sh "$RUNNER_TEMP/package"

@@ -26,3 +26,28 @@ print("start of /bin/sh", round((time.monotonic() - t) * 50, 1), "ms")
 t = time.monotonic()
 for _ in range(20): subprocess.run(["git", "--version"], capture_output=True)
 print("start of git", round((time.monotonic() - t) * 50, 1), "ms")
+import fcntl
+def tried(name, f):
+    try: print(" ", name, "->", f())
+    except OSError as e: print(" ", name, "->", e)
+for what in ("open", "deleted", "renamed", "deleted and made again"):
+    d = base + "/g-" + what.replace(" ", "-"); os.mkdir(d); fd = os.open(d, os.O_RDONLY)
+    if what.startswith("deleted"): os.rmdir(d)
+    if what == "renamed": os.rename(d, d + "x")
+    if what.endswith("again"): os.mkdir(d)
+    print("a folder that is", what)
+    tried("open .", lambda: os.close(os.open(".", os.O_RDONLY, dir_fd=fd)))
+    tried("stat .", lambda: os.stat(".", dir_fd=fd).st_nlink)
+    tried("stat ..", lambda: os.stat("..", dir_fd=fd).st_nlink)
+    tried("list", lambda: os.listdir(fd))
+    tried("make a file", lambda: os.close(os.open("x", os.O_CREAT | os.O_RDWR, dir_fd=fd)))
+    if platform.system() == "Darwin": tried("F_GETPATH", lambda: fcntl.fcntl(fd, 50, b"\0" * 1024).split(b"\0")[0][-24:])
+def ends(how):
+    a, b = socket.socketpair(); b.sendall(b"x"); a.recv(1)
+    if how == "close": b.close()
+    if how == "half": b.shutdown(socket.SHUT_WR)
+    out = []
+    for ev in (0, select.POLLIN, select.POLLOUT, select.POLLHUP):
+        p = select.poll(); p.register(a, ev); out.append((ev, [r for _, r in p.poll(0)]))
+    print("peer", how, out); return b
+keep = [ends(h) for h in ("stays", "half", "close")]
