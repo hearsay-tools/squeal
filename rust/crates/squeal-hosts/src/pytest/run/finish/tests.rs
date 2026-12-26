@@ -56,3 +56,40 @@ fn unfinished_file_does_not_discharge_its_directory_failure() {
     assert_eq!(report.completed.len(), 1);
     assert_eq!(report.completed[0].path, "a.py");
 }
+
+const SKIP: &str = r#"{"type":"collect","path":"/repo/a.py","nodeid":"a.py","kind":"Module","outcome":"skipped","hasItems":false,"longrepr":"no db"}"#;
+const END: &str = r#"{"type":"collected","items":[]}
+{"type":"session","exitstatus":5}"#;
+
+#[test]
+fn exit_five_accepts_a_module_skip_alone_or_beside_an_empty_file() {
+    let alone = container(5, &["a.py"], &format!("{SKIP}\n{END}"));
+    assert!(alone.failure.is_none(), "{alone:?}");
+    assert_eq!(alone.completed[0].skipped.as_ref().unwrap(), "no db");
+    let empty = r#"{"type":"collect","path":"/repo/b.py","nodeid":"b.py","outcome":"passed","hasItems":false}"#;
+    let mixed = container(5, &["a.py", "b.py"], &format!("{SKIP}\n{empty}\n{END}"));
+    assert!(mixed.failure.is_none(), "{mixed:?}");
+    assert_eq!(mixed.completed[0].skipped.as_ref().unwrap(), "no db");
+    assert!(mixed.completed[1].empty_collection);
+}
+
+#[test]
+fn exit_five_rejects_partial_or_filtered_skips() {
+    for input in [
+        format!("{SKIP}\n{{\"type\":\"collected\",\"items\":[]}}"),
+        format!("{SKIP}\n{}", END.replace(":5", ":2")),
+        format!("{}\n{END}", SKIP.replace("a.py\",\"kind", "a.py::Test\",\"kind")),
+        format!("{}\n{END}", SKIP.replace("\"nodeid\":\"a.py", "\"nodeid\":\"b.py")),
+        format!("{}\n{END}", SKIP.replace("false", "true")),
+        format!(r#"{SKIP}
+{{"type":"deselected","nodeids":["a.py::test_a"]}}
+{END}"#),
+        format!(r#"{SKIP}
+{{"type":"collect","path":"/repo/a.py","nodeid":"a.py::Test","outcome":"passed","hasItems":true}}
+{END}"#),
+    ] {
+        assert!(container(5, &["a.py"], &input).failure.is_some(), "{input}");
+    }
+    let input = format!("{SKIP}\n{END}");
+    assert!(container(5, &["a.py", "b.py"], &input).failure.is_some());
+}
