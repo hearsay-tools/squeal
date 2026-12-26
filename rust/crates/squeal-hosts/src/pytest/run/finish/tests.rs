@@ -78,15 +78,25 @@ fn exit_five_rejects_partial_or_filtered_skips() {
     for input in [
         format!("{SKIP}\n{{\"type\":\"collected\",\"items\":[]}}"),
         format!("{SKIP}\n{}", END.replace(":5", ":2")),
-        format!("{}\n{END}", SKIP.replace("a.py\",\"kind", "a.py::Test\",\"kind")),
-        format!("{}\n{END}", SKIP.replace("\"nodeid\":\"a.py", "\"nodeid\":\"b.py")),
+        format!(
+            "{}\n{END}",
+            SKIP.replace("a.py\",\"kind", "a.py::Test\",\"kind")
+        ),
+        format!(
+            "{}\n{END}",
+            SKIP.replace("\"nodeid\":\"a.py", "\"nodeid\":\"b.py")
+        ),
         format!("{}\n{END}", SKIP.replace("false", "true")),
-        format!(r#"{SKIP}
+        format!(
+            r#"{SKIP}
 {{"type":"deselected","nodeids":["a.py::test_a"]}}
-{END}"#),
-        format!(r#"{SKIP}
+{END}"#
+        ),
+        format!(
+            r#"{SKIP}
 {{"type":"collect","path":"/repo/a.py","nodeid":"a.py::Test","outcome":"passed","hasItems":true}}
-{END}"#),
+{END}"#
+        ),
     ] {
         assert!(container(5, &["a.py"], &input).failure.is_some(), "{input}");
     }

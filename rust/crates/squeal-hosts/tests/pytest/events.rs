@@ -48,7 +48,7 @@ fn no_results_before_collection_and_errors_are_not_passes() {
     );
     let report = batch(
         r#"{"type":"collect","path":"/repo/a.py","outcome":"failed","longrepr":"bad\nE   ImportError: missing"}
-{"type":"collect","path":"/repo/b.py","outcome":"skipped","longrepr":"no db"}
+{"type":"collect","path":"/repo/b.py","nodeid":"b.py","outcome":"skipped","hasItems":false,"longrepr":"no db"}
 {"type":"collected","items":[]}"#,
     );
     let error = report.completed[0].file_error.as_ref().unwrap();
@@ -108,11 +108,12 @@ fn a_deselected_file_and_an_unreported_file_are_not_empty_passes() {
 fn a_nested_collector_can_have_items_even_if_the_module_has_none() {
     let report = batch(
         r#"{"type":"collect","path":"/repo/a.py","nodeid":"a.py","outcome":"passed","hasItems":false}
+{"type":"collect","path":"/repo/a.py","nodeid":"a.py::SkippedClass","outcome":"skipped","hasItems":false}
 {"type":"collect","path":"/repo/a.py","nodeid":"a.py::Test","outcome":"passed","hasItems":true}
 {"type":"collected","items":[]}
 {"type":"session","exitstatus":5}"#,
     );
-    assert!(!report.completed[0].empty_collection);
+    assert!(!report.completed[0].is_complete());
 }
 
 #[test]
