@@ -186,16 +186,18 @@ fn retried(sequence: &str) -> squeal_hosts::pytest::run::BatchReport {
 {"type":"phase","nodeid":"a.py::a","when":"teardown","outcome":"passed"}
 "#,
     );
-    for (n, token) in sequence.split_whitespace().enumerate() {
-        if token.ends_with(".py") {
+    for (n, raw) in sequence.split_whitespace().enumerate() {
+        if raw.ends_with(".py") {
             input.push_str(&format!(
-                "{{\"type\":\"import\",\"ctx\":\"/repo/b.py\",\"to\":\"/repo/{token}\"}}\n"
+                "{{\"type\":\"import\",\"ctx\":\"/repo/b.py\",\"to\":\"/repo/{raw}\"}}\n"
             ));
             continue;
         }
+        let subtest = raw.strip_prefix("sub:").is_some();
+        let token = raw.strip_prefix("sub:").unwrap_or(raw);
         let (when, outcome) = token.split_once(':').unwrap();
         input.push_str(&format!(
-            r#"{{"type":"phase","nodeid":"b.py::b","when":"{when}","outcome":"{outcome}","longrepr":"E   phase {n}","duration":0.001}}
+            r#"{{"type":"phase","nodeid":"b.py::b","when":"{when}","outcome":"{outcome}","subtest":{subtest},"longrepr":"E   phase {n}","duration":0.001}}
 "#
         ));
     }

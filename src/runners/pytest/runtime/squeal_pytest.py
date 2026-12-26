@@ -280,8 +280,11 @@ def pytest_make_collect_report(collector):
     _write(
         {
             "type": "collect",
+            "pid": _getpid(),
             "nodeid": report.nodeid,
             "kind": type(collector).__name__,
+            # Before a plugin can drop items without calling pytest_deselected.
+            "hasItems": any(isinstance(child, pytest.Item) for child in report.result or ()),
             "path": os.path.realpath(collector.path),
             "outcome": report.outcome,
             "longrepr": _text(report.longrepr) if report.outcome != "passed" else None,
@@ -361,8 +364,6 @@ def pytest_runtest_logreport(report):
             "pid": _getpid(),
             "nodeid": report.nodeid,
             "when": report.when,
-            # pytest 9 and pytest-subtests respectively. Both also log the enclosing call.
-            **({"subtest": True} if type(report).__name__ in ("SubtestReport", "SubTestReport") else {}),
             "outcome": report.outcome,
             "duration": report.duration,
             "location": {"path": path, "line": line, "domain": domain},

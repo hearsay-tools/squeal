@@ -56,14 +56,29 @@ fn discarded_attempt(attempt: &[&Value]) -> bool {
     let Some((teardown, body)) = attempt.split_last() else {
         return false;
     };
-    teardown["when"] == "teardown"
-        && teardown["outcome"] == "passed"
-        && body.iter().enumerate().all(|(i, p)| {
-            p["when"] == if i == 0 { "setup" } else { "call" }
-                && p["outcome"].as_str().is_some_and(|o| {
-                    matches!(o, "passed" | "skipped" | "failed" | "rerun")
-                })
-        })
+    if teardown["when"] != "teardown"
+        || !teardown["outcome"]
+            .as_str()
+            .is_some_and(|o| matches!(o, "passed" | "skipped" | "failed"))
+    {
+        return false;
+    }
+    // Subtests are reported before pytest-rerunfailures flushes the ordinary
+    // setup/call pair. They are still part of the discarded attempt.
+    let Some(setup) = body.iter().position(|p| p["when"] == "setup") else {
+        return false;
+    };
+    body[..setup].iter().all(|p| {
+        p["when"] == "call"
+            && p["outcome"]
+                .as_str()
+                .is_some_and(|o| matches!(o, "passed" | "skipped" | "failed" | "rerun"))
+    }) && body[setup..].iter().enumerate().all(|(i, p)| {
+        p["when"] == if i == 0 { "setup" } else { "call" }
+            && p["outcome"].as_str().is_some_and(|o| {
+                matches!(o, "passed" | "skipped" | "failed" | "rerun")
+            })
+    })
 }
 
 pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<&'a [&'a Value]> {

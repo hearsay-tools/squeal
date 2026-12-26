@@ -5,6 +5,23 @@ use super::{Outcome, retried};
 const RETRY: &str = "call:passed setup:passed call:rerun teardown:passed";
 
 #[test]
+fn retry_subtests_keep_a_final_failure_but_never_hide_one() {
+    let failed = retried(
+        "sub:failed setup:passed call:rerun teardown:passed sub:failed setup:passed call:failed teardown:passed",
+    );
+    assert!(!failed.unmatched_failure);
+    assert_eq!(failed.completed.len(), 2);
+    assert_eq!(failed.completed[1].results[0].outcome, Outcome::Fail);
+    assert_eq!(failed.completed[1].results[0].errors.len(), 2);
+
+    let hidden = retried(
+        "sub:failed setup:passed call:rerun teardown:passed sub:failed setup:passed call:passed teardown:passed",
+    );
+    assert!(!hidden.unmatched_failure);
+    assert_eq!(hidden.completed.len(), 1);
+}
+
+#[test]
 fn subtests_can_precede_the_buffered_setup_of_the_last_attempt() {
     for (calls, expected) in [
         (
