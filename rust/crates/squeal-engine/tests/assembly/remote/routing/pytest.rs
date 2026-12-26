@@ -142,19 +142,31 @@ fn routed_pytest_listing_retry_stays_on_the_machine() {
             }
             assert!(!t.0.join("local-python").exists());
             let files = e.status().files;
-            published && attempts() >= before + 2 && files.iter().any(|f| f.file.project == "app" && f.current)
+            published
+                && attempts() >= before + 2
+                && files.iter().any(|f| f.file.project == "app" && f.current)
         });
         assert!(e.withheld().covers("py"));
-        assert!(!e.status().files.iter().any(|f| f.file.project == "py" && f.current));
+        assert!(
+            !e.status()
+                .files
+                .iter()
+                .any(|f| f.file.project == "py" && f.current)
+        );
         let failed = e.failed_runners();
         assert_eq!(failed.len(), 1);
-        assert!(failed[0].reason.contains("pytest listing denied"), "{failed:?}");
+        assert!(
+            failed[0].reason.contains("pytest listing denied"),
+            "{failed:?}"
+        );
     }
     // Only the lane's retry can notice this repair. No request or edit.
     fs::remove_file(denied).unwrap();
     until(|| {
         now += 25;
-        let Some(b) = pump(&mut e, now) else { return false };
+        let Some(b) = pump(&mut e, now) else {
+            return false;
+        };
         assert_eq!(b.files[0].decision, Decision::Accepted);
         assert_eq!(b.files[0].file.project, "py");
         assert_eq!(b.files[0].remote.as_deref(), Some("box"));

@@ -13,6 +13,7 @@ pub(in crate::assembly) enum Polled {
 pub(in crate::assembly) enum Attempt {
     Js(Worker, mpsc::Receiver<std::result::Result<Host, String>>),
     Native(Box<Host>, Reply<Discovery>),
+    Routed(Box<Routed>, remote::Discovery),
 }
 
 impl Attempt {
@@ -40,6 +41,15 @@ impl Attempt {
         let reply = worker.discover(budget, None).map_err(io::Error::other)?;
         Ok(Self::Native(Box::new(host), reply))
     }
+    pub(in crate::assembly) fn routed(
+        host: Box<Routed>,
+        remote: &remote::Remote,
+        budget: Duration,
+    ) -> io::Result<Self> {
+        let reply = remote::Discovery::submit(&host, &[], None, None, None, remote, budget)
+            .map_err(io::Error::other)?;
+        Ok(Self::Routed(host, reply))
+    }
     pub(in crate::assembly) fn poll(self) -> Polled {
         match self {
             Self::Js(worker, rx) => match rx.try_recv() {
@@ -48,6 +58,13 @@ impl Attempt {
                 Err(mpsc::TryRecvError::Empty) => Polled::Pending(Self::Js(worker, rx)),
                 Err(mpsc::TryRecvError::Disconnected) => {
                     Polled::Failed("its retry stopped".into(), worker)
+                }
+            },
+            Self::Routed(host, reply) => match reply.try_take() {
+                None => Polled::Pending(Self::Routed(host, reply)),
+                Some(Ok(_)) => Polled::Listed(Host::Routed(host)),
+                Some(Err((e, _))) => {
+                    Polled::Failed(e.to_string(), Self::Routed(host, reply).stop())
                 }
             },
             Self::Native(host, reply) => match reply.try_take() {
@@ -63,6 +80,10 @@ impl Attempt {
     pub(in crate::assembly) fn stop(self) -> Worker {
         let mut worker = match self {
             Self::Js(worker, _) => worker,
+            Self::Routed(host, _) => {
+                drop(host.tx);
+                host.worker
+            }
             Self::Native(host, _) => match *host {
                 Host::Pytest(w) | Host::Process(w) | Host::Container(w) => w,
                 _ => unreachable!(),

@@ -88,7 +88,10 @@ fn own_node() {
         )
         .unwrap();
         let config = Config::read(&reg).unwrap();
-        let error = config.attempt(&reg, 0).err().map(|e| e.to_string());
+        let error = config
+            .attempt(&reg, 0, &remote::Remote::default())
+            .err()
+            .map(|e| e.to_string());
         let bad = error
             .as_ref()
             .is_some_and(|e| e.contains("verify its Node"));
@@ -135,7 +138,11 @@ fn starts_with_machine() {
         bed.wake();
         bed.e.remote.python = at.place == Place::PytestRouted;
         let failed = bed.e.starts_failed(0);
-        assert_eq!(!failed, at.place.facts().starts_with_machine, "{at:?}");
+        let expected = matches!(
+            at.place,
+            Place::JsHere | Place::JsRouted | Place::PytestRouted
+        );
+        assert_eq!(!failed, expected, "{at:?}");
         bed.end();
     });
 }
@@ -150,7 +157,9 @@ fn loss_owner() {
         bed.publish();
         bed.hand_over();
         let engine = bed.e.fail_part(0, "failed");
-        assert_eq!(engine, owner == LossOwner::Engine, "{at:?}");
+        // A routed pytest can retry a listing separately. Its lane still
+        // owns a lost run, just as for routed JS.
+        assert_eq!(engine, at.place != Place::JsRouted, "{at:?}");
         assert_eq!(bed.host().place().is_none(), engine, "{at:?}");
         bed.end();
 

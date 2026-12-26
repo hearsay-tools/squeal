@@ -217,7 +217,7 @@ impl WorktreeEngine {
 
     /// Record why this part has no listing. True when the others can go on
     /// without it. A run still tied to its session needs the ordinary loss
-    /// fences, and a routed listing keeps the remote lane's own recovery.
+    /// fences. Routed JS has no separate listing attempt yet.
     pub(super) fn fail_part(&mut self, part: usize, error: &str) -> bool {
         self.record_gap(part, error);
         let busy = self.flights.iter().any(|f| {
@@ -226,7 +226,7 @@ impl WorktreeEngine {
         });
         if busy
             || self.config.hosts.len() < 2
-            || matches!(self.hosts.get(part), Some(Host::Routed(_)))
+            || matches!(self.hosts.get(part), Some(Host::Routed(host)) if host.native.is_none())
         {
             return false;
         }
@@ -381,7 +381,7 @@ impl WorktreeEngine {
             let attempt = match gap.attempt.take() {
                 Some(attempt) => attempt,
                 None if gap.due > self.now => continue,
-                None => match self.config.attempt(&self.reg, part) {
+                None => match self.config.attempt(&self.reg, part, &self.remote) {
                     Ok(attempt) => attempt,
                     Err(e) => {
                         self.record_gap(part, &e.to_string());
