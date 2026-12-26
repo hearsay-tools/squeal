@@ -192,6 +192,7 @@ fn one_execution_through_both_switches() {
     ok(r.ts().arg("start"));
 
     r.pass(&mut r.ts());
+    r.wait_for_store(|| r.ts());
     // A linked worktree shares this exact store but has its own engine.
     let sibling = Repo {
         home,
