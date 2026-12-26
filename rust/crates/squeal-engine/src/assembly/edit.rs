@@ -56,8 +56,15 @@ impl WorktreeEngine {
             paths.sort_unstable();
             let mut calls = vec![];
             let asks = !paths.is_empty() && !self.scan.left_out && self.kit.is_none();
+            // What this scan was told, and answered. The end of an earlier
+            // listing took the edits before it off that list, and a module that
+            // is only to be read again is no edit (032-1000).
+            let told = scan::edited(&self.invalidations);
+            let all = paths.iter().all(|p| told.contains(p));
+            let same = all && told.iter().all(|p| paths.contains(p));
             for part in (0..self.hosts.len()).filter(|_| asks) {
-                if self.scan.affected.contains_key(&part) {
+                let answered = self.scan.affected.contains_key(&part);
+                if answered && same {
                     continue;
                 }
                 match &self.hosts[part] {
@@ -67,6 +74,9 @@ impl WorktreeEngine {
                 }
                 if let Some(reply) = self.reach(part, &paths) {
                     self.scan.affected.insert(part, reply);
+                    continue;
+                }
+                if answered && all {
                     continue;
                 }
                 let call = self.ask_reach(part, paths.clone());

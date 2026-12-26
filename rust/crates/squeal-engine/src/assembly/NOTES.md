@@ -370,6 +370,14 @@ behind that call, and after `call_timeout` the runner is lost and the listing
 starts again (032-959). The same holds for a
 lane, and for the second question about the sources without a namesake.
 
+The answer is about every path in `changed`. A scan may have been told of
+others (`invalidations`): an earlier listing that ended before it counted took
+its edits off that list, and after a start the first look at a folder names the
+modules whose globs list it, though nobody edited them. `ask_late` then asks the
+walks again, about `changed` alone. Without that a repository with one such
+module listed twice after each start, and the direct test of an edit made
+meanwhile waited with all its other readers for a quiet moment (032-1000).
+
 A test that lists a folder is a reader of each file that comes into the folder
 or leaves it, though no input names the file. So is a test whose last run found
 out that it reads the changed path. A file whose key moved beside the

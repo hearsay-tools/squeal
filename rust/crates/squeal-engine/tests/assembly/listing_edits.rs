@@ -69,13 +69,26 @@ fn read(t: &Scratch, name: &str) -> String {
 
 /// With `over` 3 the edits get a first part, with 99 they do not.
 fn open(name: &str, over: usize) -> Open {
+    open_with(name, over, |_| ())
+}
+
+/// `more` adds to the repository before the daemon that left the store.
+fn open_with(name: &str, over: usize, more: impl Fn(&Scratch)) -> Open {
     let (t, mut seed) = stopped(&format!("{name}{over}"), 0);
+    more(&t);
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
     until(|| {
         pump(&mut e, 0);
         e.status().ready
     });
     let keys = e.status().files;
+    let ledger = e.ledger();
+    let row = |id| {
+        let name = ledger.paths().require(id).unwrap().to_vec();
+        (name, ledger.record(id).unwrap().clone())
+    };
+    seed.rows = ledger.present().map(row).collect();
+    seed.rows.sort_by(|a, b| b.0.cmp(&a.0));
     e.shutdown().unwrap();
     seed.known.retain_mut(|(file, known)| {
         let own = keys.iter().find(|f| f.file == *file);
@@ -273,4 +286,43 @@ fn the_second_edit_of_a_file_runs_before_the_listing_ends_too() {
     o.log.rest(&mut o.e);
     assert_eq!(o.log.ran(), names(&set([5])));
     o.e.shutdown().unwrap();
+}
+
+/// 032-1000. The listing knew what the first edit reaches, and the second one
+/// ended that listing just before it counted. The short listing after it asks
+/// what the second edit reaches. The first one's direct test then was one of the
+/// many that read the source somehow, and ran after all of them.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_keeps_its_direct_test_when_another_ends_the_listing() {
+    let more = |t: &Scratch| {
+        t.write("shared.mjs", "export default 1;");
+        t.write("other.mjs", "export default 1;");
+        let reads = |n: usize, source: &str| {
+            let own = format!("import './t{n:02}.mjs';import './{source}.mjs';");
+            format!("import test from 'node:test';{own}test('x',()=>{{}});")
+        };
+        t.write(&test(12), &reads(12, "shared"));
+        t.write(&test(1), &reads(1, "other"));
+        for n in 3..9 {
+            let source = "import './shared.mjs';export default 1;";
+            t.write(&format!("t{n:02}.mjs"), source);
+        }
+    };
+    // Steps after the last walk: one of them is between the end of the listing
+    // and its keys.
+    for steps in 0..5 {
+        let mut o = open_with(&format!("ended{steps}"), 99, more);
+        o.edit("shared.mjs");
+        o.go_on();
+        o.log.until(&mut o.e, |_, e| e.discovered_closures() == 14);
+        for _ in 0..steps {
+            o.log.step(&mut o.e);
+        }
+        o.edit("other.mjs");
+        o.log.rest(&mut o.e);
+        let first: BTreeSet<_> = o.log.runs.iter().flatten().take(2).cloned().collect();
+        assert_eq!(first, set([1, 12]), "{steps}: {:?}", o.log.runs);
+        o.e.shutdown().unwrap();
+    }
 }
