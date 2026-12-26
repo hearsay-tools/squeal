@@ -46,6 +46,7 @@ fn scratch(name: &str) -> (Scratch, Launch) {
         ]
         .into(),
         nice: 0,
+        sweeps: false,
     };
     (scratch, launch)
 }

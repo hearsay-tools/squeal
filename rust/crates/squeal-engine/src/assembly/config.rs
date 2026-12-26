@@ -199,6 +199,7 @@ impl Config {
             env: self.effective.vars().clone(),
             cli: reg.cli.clone(),
             nice: runner_nice(&self.loaded),
+            sweeps: true,
         }
     }
 

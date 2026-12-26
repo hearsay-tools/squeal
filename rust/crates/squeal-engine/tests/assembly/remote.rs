@@ -13,7 +13,7 @@ fn routed_local_plan_falls_back_without_accepting_false_remote_provenance() {
     assert_eq!(report.files[0].remote, None);
     e.shutdown().unwrap();
 }
-fn offline(t: &Scratch, when_lost: &str) -> WorktreeEngine {
+pub(super) fn offline(t: &Scratch, when_lost: &str) -> WorktreeEngine {
     fs::create_dir_all(t.0.join(".config/squeal")).unwrap();
     let settings = object! {"repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{
         "target"=>"fake", "runners"=>array!["node-test"], "lanes"=>"all", "start"=>"on-demand", "planning"=>"local", "whenLost"=>when_lost, "diskCheck"=>object!{"enabled"=>false}

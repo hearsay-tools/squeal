@@ -4,6 +4,7 @@ use squeal_hosts::pytest::{
     environment::{self, read_environment_cancellable},
     run::{RunOptions, run_pytest},
 };
+use squeal_wire::leftovers::{Mark, VARIABLE};
 use std::{ffi::OsStr, sync::mpsc::Receiver};
 use worker::Request;
 
@@ -159,13 +160,17 @@ pub(super) fn serve(
                         if let Some(max) = p.slot_max {
                             pool.concurrency = Some(job.workers.min(max));
                         }
+                        let mark = Mark::of_run(tree.root(), "pytest", &job.run_id);
                         let options = RunOptions {
+                            child_env: [(VARIABLE.into(), mark.value().into())].into(),
                             pool,
                             nice,
                             batch_size: v["batchSize"].as_i64().unwrap_or(5) as usize,
                             ..Default::default()
                         };
-                        let result = run_pytest(&env, &paths, &options).map(|r| {
+                        let result = run_pytest(&env, &paths, &options);
+                        mark.end(&job.cancel);
+                        let result = result.map(|r| {
                             if r.moved {
                                 report::Report::rekey(
                                     &job.files,

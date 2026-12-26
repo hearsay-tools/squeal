@@ -282,6 +282,8 @@ pub struct WorktreeEngine {
     restart: bool,
     /// None if it could not be read, so nothing is known of it.
     began: Option<first_look::Began>,
+    /// Ends what a killed daemon left in this worktree. The first run waits.
+    remains: Option<std::thread::JoinHandle<()>>,
 }
 
 impl WorktreeEngine {
@@ -334,6 +336,10 @@ impl WorktreeEngine {
         let watch = subscribe(env.root(), listing.watch_spec(&ledger)?, now)?;
         let config = Config::read(&reg).map_err(NoRunner::wrap)?;
         let scheduler = config.scheduler().map_err(NoRunner::wrap)?;
+        let root = env.root().to_owned();
+        let remains = std::thread::Builder::new()
+            .name("test leftovers".into())
+            .spawn(move || squeal_wire::leftovers::end_of_dead_daemons(&root))?;
         Ok(Self {
             claim_before_send: false,
             stopping: false,
@@ -409,6 +415,7 @@ impl WorktreeEngine {
             events: 0,
             restart: false,
             began: None,
+            remains: Some(remains),
         })
     }
     pub fn worktree(&self) -> &str {

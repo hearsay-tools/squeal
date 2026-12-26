@@ -33,12 +33,15 @@ fn crossing(publish: bool, expired: bool) {
                 deadline,
                 method: Method::Run,
                 send,
+                answered: Default::default(),
+                mark: None,
             },
         );
         Call {
             id,
             deadline,
             reply,
+            answered: Default::default(),
             end: end.clone(),
         }
     };

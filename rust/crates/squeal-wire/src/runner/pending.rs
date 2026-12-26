@@ -29,6 +29,11 @@ impl<T> Pending<T> {
         self.call.deadline()
     }
 
+    /// The host has answered, and only what the run left behind still ends.
+    pub fn answered(&self) -> bool {
+        self.call.answered()
+    }
+
     /// Nonblocking. Discard the handle after the first Some, including a loss.
     pub fn try_take(&mut self) -> Option<Result<T, ClientError>> {
         let reply = self.call.try_take()?;

@@ -1,5 +1,5 @@
 use super::{Pending, Session};
-use crate::{Cancel, Client, ClientError, Method, Notice, WireError, WireError::Invalid};
+use crate::{Cancel, Client, ClientError, Notice, WireError, WireError::Invalid};
 use squeal_json::{JsString, Value};
 use squeal_store::repos::TestFileRef;
 use std::time::Duration;
@@ -82,7 +82,7 @@ impl Client {
         options: Value,
         timeout: Duration,
     ) -> Result<Pending<Value>, ClientError> {
-        let call = self.request(Method::Run, vec![files, options], timeout)?;
+        let call = self.request_run(files, options, timeout)?;
         Ok(Pending::new(call, report))
     }
 }

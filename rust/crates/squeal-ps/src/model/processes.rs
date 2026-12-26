@@ -108,7 +108,8 @@ pub fn attribute(
             (None, Some(p)) => by_token
                 .iter()
                 .find(|(t, _)| **t == *p.token.as_str())
-                .map(|(_, o)| *o),
+                .map(|(_, o)| *o)
+                .or_else(|| hosts::native_owner(&p.token, owners)),
         };
         let Some(by) = by else {
             if mark.is_none() || !tokens_known {
