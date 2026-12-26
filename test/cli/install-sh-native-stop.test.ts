@@ -53,10 +53,12 @@ type Endpoint = {
     f: Fake,
   ) => void;
 };
+// The installer's clock runs this much faster, for the cases that use up time.
+const FAST = 10;
 type Fake = { exit: () => void; server: Server; path: string };
 
 // An isolated HOME, a packed native release and a fake daemon at PID 4242.
-async function daemon(endpoint: Endpoint) {
+async function daemon(endpoint: Endpoint, speed = 1) {
   const home = realpathSync(mkdtempSync("/tmp/sq-450-"));
   onTestFinished(() => rmSync(home, { recursive: true, force: true }));
   const env = {
@@ -103,6 +105,9 @@ async function daemon(endpoint: Endpoint) {
     `Object.defineProperty(process, 'platform', {value:'darwin'});
 const fs = require('node:fs');
 const {HOME} = process.env;
+const [now, timer, began] = [Date.now, setTimeout, Date.now()];
+Date.now = () => began+(now()-began)*${speed};
+globalThis.setTimeout = (run, ms, ...args) => timer(run, ms/${speed}, ...args);
 const gone = () => fs.existsSync(HOME+'/exited');
 const exe = HOME+'/My App/bin/squeal';
 const args = exe+' daemon ./work tree';
@@ -166,13 +171,15 @@ process.kill = (pid, signal) => {
       .map((p) => [p, readFileSync(p, "base64")]);
   const before = files();
   const current = join(env.SQUEAL_NATIVE_HOME, "current");
+  let said = "";
   const install = async () => {
     try {
-      await promisify(execFile)("sh", [script, "--native", "--version", version, "--pi", "--yes"], {
+      const done = await promisify(execFile)("sh", [script, "--native", "--version", version, "--pi", "--yes"], {
         cwd: home,
         env: { ...env, SQUEAL_RELEASE_SOURCE: assets, NODE_OPTIONS: `--require=${preload}` },
         timeout: 40000,
       });
+      said = done.stdout;
       return "";
     } catch (e) {
       return String((e as { stderr?: string }).stderr);
@@ -185,7 +192,7 @@ process.kill = (pid, signal) => {
     expect(existsSync(current)).toBe(false);
     expect(files()).toEqual(before);
   };
-  return { install, refused, current, shutdowns, exited: () => existsSync(join(home, "exited")) };
+  return { install, refused, said: () => said, current, shutdowns, exited: () => existsSync(join(home, "exited")) };
 }
 
 const drained = { drained: true, writers: {} };
@@ -205,8 +212,29 @@ it("asks the verified incarnation to drain and switches after it exits", {
   expect(f.shutdowns).toHaveLength(1);
   const [v, sent, , incarnation, expires, params] = f.shutdowns[0] ?? [];
   expect([v, sent, incarnation, params]).toEqual([1, version, "server", null]);
-  // The request carries the remaining stop budget, at most 15 s.
-  expect(expires).toBeLessThanOrEqual(Date.now() + 15000);
+  // The request carries the remaining stop budget, at most 60 s.
+  expect(expires).toBeLessThanOrEqual(Date.now() + 60000);
+  expect(f.said()).not.toContain("Waiting");
+});
+
+// 0.2.0-beta.135 needed 41 s once, and a rollback gave up after 15 s.
+it("waits for a daemon that needs long to close its store, and says so once", {
+  timeout: 60000,
+}, async () => {
+  const f = await daemon(
+    {
+      shutdown: ({ reply }, fake) => {
+        setTimeout(() => reply(true, drained), 45000 / FAST);
+        setTimeout(fake.exit, 50000 / FAST);
+      },
+    },
+    FAST,
+  );
+  expect(await f.install()).toBe("");
+  expect(readlinkSync(f.current)).toBe(`versions/${version}`);
+  expect(f.said().match(/Waiting for .*/g)).toEqual([
+    "Waiting for Squeal's daemon to end: it saves its results and lets go of remote machines. This can take up to a minute.",
+  ]);
 });
 
 // Each answer arrives, and the PID exits, after the request was sent.
@@ -252,7 +280,7 @@ it("refuses a connection lost after the request, though the PID is gone", {
 it("refuses a drained daemon that does not exit within the budget, sending no signal", {
   timeout: 60000,
 }, async () => {
-  const f = await daemon({ shutdown: ({ reply }) => reply(true, drained) });
+  const f = await daemon({ shutdown: ({ reply }) => reply(true, drained) }, FAST);
   const started = Date.now();
   f.refused(await f.install(), "timed out stopping 4242");
   expect(Date.now() - started).toBeLessThan(30000);
@@ -262,7 +290,7 @@ it("refuses a drained daemon that does not exit within the budget, sending no si
 it("refuses a daemon that never answers the request within the budget", {
   timeout: 60000,
 }, async () => {
-  const f = await daemon({});
+  const f = await daemon({}, FAST);
   f.refused(await f.install(), "timed out stopping 4242");
   expect(f.shutdowns).toHaveLength(1);
 });

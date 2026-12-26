@@ -1449,24 +1449,32 @@ async function stop(processes,scan=discover) {
     const group = fresh.filter(p=>(p.kind==='TS store-process')===stores);
     // One budget for a group's native requests and every exit in it.
     const native = group.some(p=>p.kind==='Rust clone daemon');
-    let end = Date.now()+15000;
-    for (const p of group) {
-      if (!running(p)) continue;
-      const step = {sent:false,reached:false};
-      try {
-        check(same(await probe(p.pid,p.args),p),'daemon changed: '+p.pid);
-        if (p.kind==='Rust clone daemon') await shutdownNative(p,end,step);
-        else process.kill(p.pid,'SIGTERM');
-      } catch(e) {
-        // Only a daemon that exited before its endpoint answered was not ours to stop.
-        if (step.sent || step.reached || running(p)) throw e;
+    // A native daemon may still have a large store to merge or a remote machine
+    // to let go. `squeal update` gives it as long.
+    let end = Date.now()+(native ? 60000 : 15000);
+    const long = native && setTimeout(()=>console.log("Waiting for Squeal's daemon to end: "+
+      'it saves its results and lets go of remote machines. This can take up to a minute.'),5000);
+    try {
+      for (const p of group) {
+        if (!running(p)) continue;
+        const step = {sent:false,reached:false};
+        try {
+          check(same(await probe(p.pid,p.args),p),'daemon changed: '+p.pid);
+          if (p.kind==='Rust clone daemon') await shutdownNative(p,end,step);
+          else process.kill(p.pid,'SIGTERM');
+        } catch(e) {
+          // Only a daemon that exited before its endpoint answered was not ours to stop.
+          if (step.sent || step.reached || running(p)) throw e;
+        }
       }
-    }
-    // TS writers keep their window from the signals.
-    if (!native) end = Date.now()+15000;
-    while (group.some(running)) {
-      check(Date.now()<end,'timed out stopping '+group.filter(running).map(p=>p.pid));
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50);
+      // TS writers keep their window from the signals.
+      if (!native) end = Date.now()+15000;
+      while (group.some(running)) {
+        check(Date.now()<end,'timed out stopping '+group.filter(running).map(p=>p.pid));
+        await new Promise(done=>setTimeout(done,50));
+      }
+    } finally {
+      clearTimeout(long);
     }
   }
   check(!(await scan()).length, 'new Squeal daemon started; retry');
