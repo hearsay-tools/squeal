@@ -16,6 +16,15 @@ pub(crate) struct Leads {
     checkout: bool,
 }
 
+/// What a test loaded from outside the project.
+pub(crate) enum Loaded {
+    /// Why it keeps no result.
+    Behind(String),
+    /// No result either, unless its key follows these files with a package
+    /// that a workspace folder, or another package, has as a link.
+    Strange(Vec<String>),
+}
+
 impl Listing {
     /// A look at each link, submodule and ignored entry. What is deeper in an
     /// ignored folder is not found.
@@ -69,22 +78,24 @@ impl Leads {
         self.checkout || self.links.iter().any(|(_, to)| !python(to))
     }
     /// Why a test that loaded these keeps no result.
-    pub fn why<'a>(&self, loaded: impl IntoIterator<Item = &'a String>) -> Option<String> {
+    pub fn why<'a>(&self, loaded: impl IntoIterator<Item = &'a String>) -> Option<Loaded> {
         self.links.first()?;
-        loaded.into_iter().find_map(|name| {
+        let mut strange = vec![];
+        for name in loaded {
             let file = Path::new(name);
-            let behind = self.links.iter().find(|(_, to)| file.starts_with(to));
-            let place = match behind {
-                Some((link, _)) => format!("behind the link {link}"),
-                // Another link can lead on from there. A file that the test made, or a
-                // package, is not of that kind.
-                None if self.package(file) || file.starts_with(temp()) => return None,
-                None => "outside the project".into(),
-            };
-            Some(format!("it loads {name}, a file {place}"))
-        })
+            if let Some((link, _)) = self.links.iter().find(|(_, to)| file.starts_with(to)) {
+                let why = format!("it loads {name}, a file behind the link {link}");
+                return Some(Loaded::Behind(why));
+            }
+            // Another link can lead on from there. A file that the test made, or a
+            // package, is not of that kind.
+            if !self.package(file) && !file.starts_with(temp()) {
+                strange.push(name.clone());
+            }
+        }
+        (!strange.is_empty()).then_some(Loaded::Strange(strange))
     }
-    /// Is it in a package that is installed as a link to its folder?
+    /// Is it in a package that the root has installed as a link to its folder?
     fn package(&self, file: &Path) -> bool {
         file.ancestors().skip(1).any(|dir| {
             let text = fs::read_to_string(dir.join("package.json")).ok();

@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     install::Boundary,
-    listing::Listing,
+    listing::{Listing, Loaded},
     paths::{PathId, validate},
     revision::{Content, Ledger},
 };
@@ -62,6 +62,8 @@ pub(super) struct File<'a> {
     /// Why it can keep no result: an input is in a place that git does not
     /// describe (032-767), or `inputs` name too many (032-717).
     pub outside: Option<String>,
+    /// `Loaded::Strange`, until `File::follow`.
+    strange: Vec<String>,
 }
 
 // Watch potential replacements as well as today's lock, including nearer
@@ -241,6 +243,11 @@ impl<'a> Plan<'a> {
                 let leads = leads.get_or_init(|| listing.leads(ledger));
                 leads.why(&r.outside)
             });
+            let (outside, strange) = match outside {
+                Some(Loaded::Behind(why)) => (Some(why), vec![]),
+                Some(Loaded::Strange(files)) => (None, files),
+                None => (None, vec![]),
+            };
             let mut trees = vec![];
             let mut refused = vec![];
             let mut extra = vec![];
@@ -344,6 +351,7 @@ impl<'a> Plan<'a> {
                 refused,
                 partial: outside.is_some() || trees.iter().any(|&dir| !listing.whole(dir)),
                 outside: outside.or_else(|| policy.short(&file.path)),
+                strange,
                 trees,
             });
         }
@@ -377,6 +385,15 @@ fn share(seen: &mut Marks, shared: &mut Vec<Name>, name: Name) {
 }
 
 impl File<'_> {
+    /// `follows`: whether the key moves with an edit of this file.
+    pub fn follow(&mut self, mut follows: impl FnMut(&str) -> bool) {
+        let strange = std::mem::take(&mut self.strange);
+        if let Some(name) = strange.iter().find(|name| !follows(name)) {
+            let why = || format!("it loads {name}, a file outside the project");
+            self.outside.get_or_insert_with(why);
+            self.partial = true;
+        }
+    }
     /// The walk, or the project, needs this input: only a run read the others.
     fn needs(&self, table: &Names, name: Name) -> bool {
         let text = table.text(name);

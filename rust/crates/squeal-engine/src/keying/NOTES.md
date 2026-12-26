@@ -119,6 +119,13 @@ observations or within unobserved ignored paths.
 - 032-880. A file or a named listing in a nested repository is an input by its
   content. Its part of the key starts with `nested:`, for stable does not see
   an edit there while it runs, and can have a pass beside old content.
+- 032-880. In a project with a link that leads outside, a test that loads a
+  file outside keeps no result (`src/listing/leads.rs`). A package is the
+  exception: one that the root has installed as a link, or one whose folder is
+  in this test's own key (`DependencyKeys::follows`). The second is for a
+  package that only a workspace folder has, or that another package links to.
+  A path below some `node_modules` proves nothing: an install further in is in
+  no key of the project. Neither is a folder with Yarn or Bun.
 - 032-767. Not one behind a linked folder
   (`install/boundary.rs`): git never lists it, so an error there listed again
   without end and no test of the project had a result. It stays an input, held

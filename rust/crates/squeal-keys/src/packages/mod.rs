@@ -13,12 +13,12 @@ use crate::digest::hex;
 use crate::js::sort_utf16;
 use copied::Copied;
 pub use copied::FolderFiles;
-use linked::Linked;
+use linked::{Linked, Place};
 use segments::Graph;
 pub use segments::{DependencyKeys, PackageImport, RunnerPackages};
 use sha2::{Digest, Sha256};
 use squeal_json::JsString;
-use std::{cell::OnceCell, io};
+use std::{cell::OnceCell, collections::BTreeMap, io};
 
 const NPM: &str = "node_modules/.package-lock.json";
 const PNPM: &str = "node_modules/.pnpm/lock.yaml";
@@ -84,6 +84,7 @@ pub struct InstalledDependencies<'a> {
     pub fingerprint: String,
     pub patches: String,
     pub note: Option<JsString>,
+    places: BTreeMap<String, Place>,
     graph: Option<Box<dyn Graph + 'a>>,
 }
 
@@ -228,6 +229,7 @@ fn read_install<'a>(
             fingerprint: "none".into(),
             patches: "none".into(),
             note: None,
+            places: BTreeMap::new(),
             graph: None,
         });
     };
@@ -279,6 +281,7 @@ fn read_install<'a>(
         fingerprint: hex(&hash.finalize()),
         patches: hex(&patch_hash.finalize()),
         note,
+        places: copied.places(),
         graph,
     })
 }

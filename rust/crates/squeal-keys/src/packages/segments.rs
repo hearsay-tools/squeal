@@ -1,7 +1,7 @@
-use super::InstalledDependencies;
+use super::{InstalledDependencies, linked::Place};
 use crate::digest::sha256_text;
 use squeal_json::{JsString, array, to_string};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PackageImport {
@@ -72,6 +72,7 @@ pub struct DependencyKeys<'a> {
     /// The segment of each list of imports that was asked for: most tests of a
     /// project load the same packages (032-600).
     known: HashMap<Vec<PackageImport>, String>,
+    places: BTreeMap<String, Place>,
 }
 
 impl<'a> InstalledDependencies<'a> {
@@ -84,6 +85,7 @@ impl<'a> InstalledDependencies<'a> {
             shared: Ids::new(),
             runner_starts: Ids::new(),
             known: HashMap::new(),
+            places: self.places,
         };
         let (Some(mut graph), Some(env)) = (self.graph, environment.filter(|e| !e.opaque())) else {
             return keys;
@@ -133,6 +135,35 @@ impl DependencyKeys<'_> {
             self.known.insert(packages.imports.clone(), segment.clone());
         }
         segment
+    }
+
+    /// Whether `file`, by its real path without the leading slash, is in a
+    /// package that is a link out of the worktree, and an edit there changes the
+    /// key. Ask after [`Self::of`] for the same packages, which gave `segment`:
+    /// then no lookup is new, and later segments stay as they were.
+    pub fn follows(
+        &mut self,
+        packages: Option<&RunnerPackages>,
+        segment: &str,
+        file: &str,
+    ) -> bool {
+        if !self.places.values().any(|place| place.holds(file)) {
+            return false;
+        }
+        let whole = segment.is_empty() || segment.starts_with("whole:");
+        let (Some(graph), Some(packages), false) = (&mut self.graph, packages, whole) else {
+            return true; // the key has the whole install
+        };
+        graph.identities(&packages.imports).iter().any(|id| {
+            let marked = id.as_str().and_then(|id| id.strip_prefix("workspace:"));
+            let name = marked.and_then(|id| id.rsplit_once('#')).map(|id| id.0);
+            // pnpm's own names begin so, npm's do not.
+            name.is_some_and(|name| {
+                let pnpm = format!("workspace:{name}");
+                let place = self.places.get(name).or_else(|| self.places.get(&pnpm));
+                place.is_some_and(|place| place.holds(file))
+            })
+        })
     }
 
     fn look_up(

@@ -36,6 +36,7 @@ fn keys(closures: &Rc<Cell<usize>>) -> DependencyKeys<'static> {
         shared: Ids::new(),
         runner_starts: Ids::new(),
         known: HashMap::new(),
+        places: BTreeMap::new(),
     }
 }
 fn loads(from: &str, names: &[&str], manifest: bool) -> RunnerPackages {

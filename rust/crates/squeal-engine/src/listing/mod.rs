@@ -3,6 +3,7 @@ mod declared;
 mod git;
 mod inspect;
 mod leads;
+pub(crate) use leads::Loaded;
 mod scratch;
 mod still;
 mod subscription;

@@ -1,7 +1,7 @@
 //! 032-611: packages that the install copied or hard-linked from a folder
 //! (`file:`, an injected workspace package). The lockfile names only that
 //! folder, so what is in them is read from the installed files.
-use super::{EntryKind, Install};
+use super::{EntryKind, Install, linked::Place};
 use crate::digest::{hex, sha256_text};
 use crate::js::compare_utf16;
 use sha2::{Digest, Sha256};
@@ -9,9 +9,10 @@ use squeal_json::{array, to_string};
 use std::collections::BTreeMap;
 use std::io;
 
-/// The digest of each such package, by its lockfile's name for it.
+/// The digest of each such package, by its lockfile's name for it, and the
+/// place of those that are links out of the worktree.
 #[derive(Default, Clone)]
-pub(super) struct Copied(BTreeMap<String, String>);
+pub(super) struct Copied(BTreeMap<String, String>, BTreeMap<String, Place>);
 
 impl Copied {
     pub fn add(&mut self, install: &Install, id: &str, folder: &str) -> io::Result<()> {
@@ -26,8 +27,13 @@ impl Copied {
     }
 
     /// A package that is a link out of the worktree.
-    pub fn set(&mut self, id: &str, digest: String) {
+    pub fn set(&mut self, id: &str, digest: String, place: Place) {
         self.0.insert(id.to_owned(), digest);
+        self.1.insert(id.to_owned(), place);
+    }
+
+    pub fn places(self) -> BTreeMap<String, Place> {
+        self.1
     }
 
     /// A marker of a workspace package, with the folder it links to.

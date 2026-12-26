@@ -16,21 +16,37 @@ struct Outside {
     /// By the folder that the search for a lockfile began or passed.
     lockfiles: RefCell<HashMap<String, Option<Rc<Found>>>>,
     /// By the lockfile, none for a folder without packages.
-    installs: RefCell<HashMap<Option<Place>, Rc<Other>>>,
+    installs: RefCell<HashMap<Option<Lock>, Rc<Other>>>,
 }
 
 /// The folder and the name of a lockfile.
-type Place = (String, &'static str);
+type Lock = (String, &'static str);
 
 /// The digest of the files, and the install that the folder uses.
 type Folder = (Rc<str>, Rc<Other>);
+
+type Reached = (String, Rc<BTreeSet<String>>);
 
 struct Other {
     fingerprint: String,
     /// The folders that packages in it are links to.
     links: Vec<String>,
-    /// The digest of all that these lead to.
-    reached: OnceCell<String>,
+    /// The digest of all that these lead to, and which folders that are.
+    reached: OnceCell<Reached>,
+}
+
+/// Where a linked package is, and the folders that it links to in turn. Its
+/// digest has the files of all.
+#[derive(Clone)]
+pub(super) struct Place {
+    dir: String,
+    reached: Rc<BTreeSet<String>>,
+}
+
+impl Place {
+    pub fn holds(&self, file: &str) -> bool {
+        (ancestors(file).skip(1)).any(|dir| dir == self.dir || self.reached.contains(dir))
+    }
 }
 
 #[derive(Default, Clone)]
@@ -53,7 +69,12 @@ impl Install<'_> {
                 next.borrow_mut().push(dir.to_owned());
                 return Ok(());
             }
-            copied.set(id, self.linked.outside.digest(outside, dir)?);
+            let (digest, reached) = self.linked.outside.digest(outside, dir)?;
+            let place = Place {
+                dir: dir.to_owned(),
+                reached,
+            };
+            copied.set(id, digest, place);
             Ok(())
         })
     }
@@ -85,14 +106,15 @@ fn stored(dir: &str) -> bool {
 impl Outside {
     /// The folder and all that its install links to, each folder once. The
     /// place of a folder is in no digest.
-    fn digest(&self, source: &dyn InstallSource, dir: &str) -> io::Result<String> {
+    fn digest(&self, source: &dyn InstallSource, dir: &str) -> io::Result<Reached> {
         let (files, install) = self.folder(source, dir)?;
-        let reached = self.reached(source, &install)?;
+        let (reached, folders) = self.reached(source, &install)?;
         let fingerprint = &install.fingerprint;
-        Ok(sha256_text(&format!("{files}\0{fingerprint}\0{reached}")))
+        let digest = sha256_text(&format!("{files}\0{fingerprint}\0{reached}"));
+        Ok((digest, folders))
     }
 
-    fn reached(&self, source: &dyn InstallSource, from: &Rc<Other>) -> io::Result<String> {
+    fn reached(&self, source: &dyn InstallSource, from: &Rc<Other>) -> io::Result<Reached> {
         if let Some(known) = from.reached.get() {
             return Ok(known.clone());
         }
@@ -113,8 +135,8 @@ impl Outside {
             }
         }
         pieces.sort();
-        let digest = sha256_text(&pieces.join("\0"));
-        Ok(from.reached.get_or_init(|| digest).clone())
+        let reached = (sha256_text(&pieces.join("\0")), Rc::new(seen));
+        Ok(from.reached.get_or_init(|| reached).clone())
     }
 
     fn folder(&self, source: &dyn InstallSource, dir: &str) -> io::Result<Folder> {

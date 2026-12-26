@@ -1,7 +1,10 @@
 //! 032-613: packages that are a link to a folder outside the worktree.
 use super::folders::keys;
 use crate::tree::Tree;
-use squeal_keys::{digest::sha256_text, packages::installed_dependencies};
+use squeal_keys::{
+    digest::sha256_text,
+    packages::{PackageImport, RunnerPackages, installed_dependencies},
+};
 
 const NPM: &str = "node_modules/.package-lock.json";
 const LAYOUT: &str = r#"{"nodeLinker":"isolated","virtualStoreDir":".pnpm"}"#;
@@ -122,6 +125,45 @@ fn a_change_behind_a_link_moves_the_keys_of_what_uses_it() {
         assert_eq!(moved(&mut npm, ["lib", "other", "r"], path), wanted);
         assert_eq!(moved(&mut pnpm, ["lib", "user", "r"], path), wanted);
     }
+}
+
+/// Which linked folders a key has. Two are in the key of whoever imports `lib`,
+/// as it links to `third`.
+#[test]
+fn a_key_follows_the_folders_that_its_packages_lead_to() {
+    let mut yarn = beside(disk("w"));
+    yarn.link("node_modules/lib", "/w/lib");
+    yarn.file("node_modules/.yarn-integrity", "{}");
+    let import = |name: &str| RunnerPackages {
+        imports: vec![PackageImport {
+            from: "src".into(),
+            name: name.into(),
+            manifest: false,
+        }],
+        ..RunnerPackages::default()
+    };
+    let opaque = RunnerPackages {
+        builtins: vec!["child_process".into()],
+        ..RunnerPackages::default()
+    };
+    let follows = |tree: &Tree, packages: &RunnerPackages| {
+        let deps = installed_dependencies(tree, "").unwrap();
+        let mut keys = deps.dependency_keys(Some(&RunnerPackages::default()));
+        let segment = keys.of(Some(packages));
+        ["lib", "third", "other", "elsewhere"].map(|dir| {
+            let file = format!("w/{dir}/src/x.js");
+            keys.follows(Some(packages), &segment, &file)
+        })
+    };
+    for (tree, other) in [(npm("w"), "other"), (pnpm(LAYOUT), "user")] {
+        let of = |name| follows(&tree, &import(name));
+        assert_eq!(of("lib"), [true, true, false, false]);
+        assert_eq!(of(other), [true, true, true, false]);
+        assert_eq!(of("r"), [false; 4]);
+        assert_eq!(follows(&tree, &opaque), [true, true, true, false]);
+    }
+    // Of these managers a key has the lockfile and no folder.
+    assert_eq!(follows(&yarn, &import("lib")), [false; 4]);
 }
 
 /// The packages of a workspace beside this worktree, which use one install and

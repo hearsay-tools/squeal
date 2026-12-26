@@ -152,12 +152,17 @@ pub(in crate::keying) fn build(
         for mut file in files {
             let mut trees = std::mem::take(&mut file.trees);
             trees.retain(|&dir| listing.whole(dir));
-            let unproven = file.partial.then(partial);
             let id = inputs.id(&file.closure.test_file.path)?;
             let dependencies = keys
                 .as_mut()
                 .map(|k| k.of(file.closure.packages.as_ref()))
                 .unwrap_or_default();
+            let packages = file.closure.packages.as_ref();
+            file.follow(|name| {
+                let name = name.trim_start_matches('/');
+                (keys.as_mut()).is_some_and(|k| k.follows(packages, &dependencies, name))
+            });
+            let unproven = file.partial.then(partial);
             let test = &file.closure.test_file;
             let mut entry = inputs.cached_file(
                 &source,
