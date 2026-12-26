@@ -1,14 +1,14 @@
 //! What stays from one question to the next in a container (032-888).
 use super::*;
 
-fn calls(t: &Scratch) -> Vec<String> {
+pub(super) fn calls(t: &Scratch) -> Vec<String> {
     let all = fs::read_to_string(t.0.join("calls")).unwrap_or_default();
     all.lines().map(str::to_owned).collect()
 }
-fn count(t: &Scratch, call: &str) -> usize {
+pub(super) fn count(t: &Scratch, call: &str) -> usize {
     calls(t).iter().filter(|c| *c == call).count()
 }
-fn forget(t: &Scratch) {
+pub(super) fn forget(t: &Scratch) {
     fs::write(t.0.join("calls"), "").unwrap();
 }
 fn engine(t: &Scratch) -> WorktreeEngine {
@@ -16,8 +16,23 @@ fn engine(t: &Scratch) -> WorktreeEngine {
     allow(t, true);
     WorktreeEngine::start(reg, Seed::default(), 0).unwrap()
 }
+/// One node:test project whose Node is behind the fake Docker only.
+pub(super) fn js(t: &Scratch) -> WorktreeEngine {
+    js_with(t, |_| ())
+}
+pub(super) fn js_with(t: &Scratch, set: impl FnOnce(&mut Registration)) -> WorktreeEngine {
+    let mut reg = docker(t);
+    set(&mut reg);
+    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"],"container":"backend"}],"containers":{"backend":{"image":"demo","keyMode":"image-id"}},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+    allow(t, true);
+    let js = t.reg();
+    let node = js.env.session_node().unwrap();
+    let path = format!("{}\n", node.parent().unwrap().display());
+    fs::write(t.0.join("js"), path).unwrap();
+    WorktreeEngine::start(reg, Seed::default(), 0).unwrap()
+}
 /// Until the engine has listed again.
-fn relist(e: &mut WorktreeEngine, now: u64) {
+pub(super) fn relist(e: &mut WorktreeEngine, now: u64) {
     e.reconcile();
     until(|| {
         assert!(pump(e, now).is_none());
@@ -122,17 +137,7 @@ fn a_restarted_container_is_checked_in_full() {
 #[ignore = "requires SQUEAL_NODE inside the fake container only"]
 fn a_js_listing_is_kept_until_its_install_moves() {
     let t = Scratch::new("kept-js");
-    let reg = docker(&t);
-    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"],"container":"backend"}],"containers":{"backend":{"image":"demo","keyMode":"image-id"}},"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
-    allow(&t, true);
-    let js = t.reg();
-    let node = js.env.session_node().unwrap();
-    fs::write(
-        t.0.join("js"),
-        format!("{}\n", node.parent().unwrap().display()),
-    )
-    .unwrap();
-    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    let mut e = js(&t);
     assert_eq!(result(&mut e, 0).files[0].decision, Decision::Accepted);
     relist(&mut e, 0);
     forget(&t);
@@ -141,7 +146,7 @@ fn a_js_listing_is_kept_until_its_install_moves() {
     assert_eq!(calls(&t), ["inspect", "exec"]);
     fs::write(t.0.join("node-file"), "another\n").unwrap();
     relist(&mut e, 1);
-    assert_eq!(count(&t, "payload"), 1, "{:?}", calls(&t));
+    assert_eq!(count(&t, "hosted"), 1, "{:?}", calls(&t));
     let modules = t.0.join("repo/node_modules");
     fs::create_dir_all(&modules).unwrap();
     let lock = r#"{"packages":{"node_modules/x":{"version":"1.0.0"}}}"#;
@@ -150,7 +155,7 @@ fn a_js_listing_is_kept_until_its_install_moves() {
     e.reconcile();
     until(|| {
         pump(&mut e, 2);
-        count(&t, "payload") > 0
+        count(&t, "hosted") > 0
     });
     e.shutdown().unwrap();
 }

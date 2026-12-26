@@ -67,6 +67,9 @@ exec)
         shift; exec /bin/sh "$@"
       fi
       echo executable;;
+    node) echo hosted >> "$HOME/calls"; echo $$ > "$HOME/host-pid"
+      if [ -f "$HOME/no-host" ];then exit 7;fi
+      read -r PATH < "$HOME/js";export PATH;exec "$@";;
     *) exit 92;;
   esac;;
 *) exit 95;;
@@ -319,3 +322,5 @@ mod digest;
 mod kept;
 #[path = "container/lifetime.rs"]
 mod lifetime;
+#[path = "container/warm.rs"]
+mod warm;
