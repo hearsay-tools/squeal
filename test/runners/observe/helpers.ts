@@ -89,7 +89,9 @@ export function observe(
   const all = takeRecorded(out);
   const recorded = all.get(test);
   const rel = (...sets: (Set<string> | undefined)[]) =>
-    [...new Set(sets.flatMap((set) => [...(set ?? [])]))].map((p) => p.slice(root.length + 1)).sort();
+    [...new Set(sets.flatMap((set) => [...(set ?? [])]))]
+      .map((p) => p.slice(root.length + 1))
+      .sort();
   return {
     stdout,
     appends,
