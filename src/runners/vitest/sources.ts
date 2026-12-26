@@ -438,7 +438,7 @@ export function virtualModules(
 }
 
 /** Whether `dep`, as a module's code has it, made `module`: Vite ends its URL as its file ends. */
-function isUrlOf(module: { readonly url: string; readonly id: string | null }, dep: string) {
+export function isUrlOf(module: { readonly url: string; readonly id: string | null }, dep: string) {
   const [path = "", ...query] = dep.split(/(?=[?#])/);
   const ext = extname((module.id ?? "").replace(/[?#].*$/s, ""));
   return module.url === dep || module.url === [path, ext, ...query].join("");

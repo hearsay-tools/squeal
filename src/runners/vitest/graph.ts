@@ -57,6 +57,8 @@ interface ImportTargets {
   readonly builtins: readonly string[];
   /** The package of the environment the file's docblock names. */
   readonly environment: string | null;
+  /** IDs of the virtual modules it imports statically. */
+  readonly virtual: readonly string[];
   /** `targets` by kind; `null` when the file has no transform, so its imports are unknown. */
   readonly edges: ImportEdges | null;
 }
@@ -73,6 +75,11 @@ const BUILTINS: ReadonlySet<string> = new Set(
  * Q2) with two differences: missing targets are kept, because Vitest's walk
  * drops the edge to a deleted file and loses its importers, and a file that
  * fails to transform ends the walk on that branch instead of rejecting.
+ *
+ * Row 032-771: the walk goes on through the static imports of a virtual
+ * module, which name no file of their own: what takes one over is in no recorded
+ * read. Its dynamic imports are left to `virtualReads`: a module of generated
+ * routes would bring the whole project into each test that reaches it.
  */
 export async function importClosure(
   project: TestProject,
@@ -85,7 +92,16 @@ export async function importClosure(
   const rooted = new Set<string>();
   const edges = new Map<AbsolutePath, ImportEdges>();
   const entrySet = new Set(entries);
+  const virtual = new Set<string>();
 
+  const through = async (id: string): Promise<void> => {
+    if (virtual.has(id)) return;
+    virtual.add(id);
+    const code = await transformOf(project, id);
+    if (code === null) return;
+    const files = (code.deps ?? []).flatMap((dep) => depToPath(dep, id, project.config.root) ?? []);
+    await Promise.all([...files.map(visit), ...virtualDeps(code).map(through)]);
+  };
   const visit = async (file: AbsolutePath): Promise<void> => {
     if (files.has(file) || missing.has(file)) return;
     if (!existsSync(file)) {
@@ -99,7 +115,7 @@ export async function importClosure(
     for (const name of hop.builtins) builtins.add(name);
     if (hop.environment !== null && entrySet.has(file)) rooted.add(hop.environment);
     if (hop.edges !== null) edges.set(file, hop.edges);
-    await Promise.all(hop.targets.map(visit));
+    await Promise.all([...hop.targets.map(visit), ...hop.virtual.map(through)]);
   };
 
   await Promise.all(entries.map(visit));
@@ -134,24 +150,31 @@ export async function directImports(
   };
 }
 
-/** One hop of the transform graph: the import targets of an existing project file. */
-async function importTargets(project: TestProject, file: AbsolutePath): Promise<ImportTargets> {
+type Transformed = NonNullable<Awaited<ReturnType<DevEnvironment["transformRequest"]>>>;
+
+/** The transform of a file or a virtual module, cached or made now; `null` when it has none. */
+async function transformOf(project: TestProject, id: string): Promise<Transformed | null> {
   const environment = project.vite.environments.ssr;
   if (!environment) {
     throw new Error(`vitest adapter: project "${project.name}" has no ssr environment`);
   }
-  let transformed: Awaited<ReturnType<typeof environment.transformRequest>>;
   try {
-    const known = environment.moduleGraph.getModuleById(file);
-    transformed =
+    const known = environment.moduleGraph.getModuleById(id);
+    return (
       known?.transformResult ??
-      (await environment.transformRequest(known?.url ?? (await urlOf(environment, file))));
+      (await environment.transformRequest(known?.url ?? (await urlOf(environment, id))))
+    );
   } catch {
     // A syntax error: the file stays in the closure and its run reports
     // the error as a file-level error. Its imports are unknown until fixed.
-    return NO_TARGETS;
+    return null;
   }
-  if (!transformed) return NO_TARGETS;
+}
+
+/** One hop of the transform graph: the import targets of an existing project file. */
+async function importTargets(project: TestProject, file: AbsolutePath): Promise<ImportTargets> {
+  const transformed = await transformOf(project, file);
+  if (transformed === null) return NO_TARGETS;
   const targets: AbsolutePath[] = [];
   const edges = { static: [] as AbsolutePath[], dynamic: [] as AbsolutePath[] };
   const bare: string[] = [];
@@ -195,7 +218,7 @@ async function importTargets(project: TestProject, file: AbsolutePath): Promise<
   // A relative `require` resolved here loads its target as an import does.
   edges.static.push(...targets.slice(fromDeps));
   const named = loads.environment === null ? null : environmentPackage(loads.environment);
-  return { targets, bare, builtins, environment: named, edges };
+  return { targets, bare, builtins, environment: named, virtual: virtualDeps(transformed), edges };
 }
 
 /**
@@ -205,7 +228,7 @@ async function importTargets(project: TestProject, file: AbsolutePath): Promise<
  * another one than the worker looks for: with `isolate: false` it was then not
  * evaluated again for the next test file, whose hooks were missing.
  */
-async function urlOf(environment: DevEnvironment, file: AbsolutePath): Promise<string> {
+async function urlOf(environment: DevEnvironment, file: string): Promise<string> {
   const resolved = await environment.pluginContainer.resolveId(file);
   if (!resolved || resolved.external) return file;
   const { id } = resolved;
@@ -219,6 +242,7 @@ const NO_TARGETS: ImportTargets = {
   bare: [],
   builtins: [],
   environment: null,
+  virtual: [],
   edges: null,
 };
 
@@ -349,11 +373,7 @@ export function packageName(specifier: string): string | null {
 }
 
 /** A transform dependency as a filesystem path, or `null` for virtual and bare ids. */
-export function depToPath(
-  dep: string,
-  importer: AbsolutePath,
-  root: AbsolutePath,
-): AbsolutePath | null {
+export function depToPath(dep: string, importer: string, root: AbsolutePath): AbsolutePath | null {
   if (dep.startsWith("\0") || dep.includes(":")) return null;
   // Review wave 7, N1: `?raw`, `?url` and the like name the same file.
   const path = dep.split("?")[0] ?? dep;
@@ -361,9 +381,16 @@ export function depToPath(
   if (path.startsWith("/@")) return null;
   if (path.startsWith("/")) return join(root, path);
   // Vite keeps a relative specifier it could not resolve (target missing).
+  if (!isAbsolute(importer)) return null;
   if (path.startsWith("./") || path.startsWith("../")) return resolve(dirname(importer), path);
   return null;
 }
+
+/** The IDs of the virtual modules that `code` imports statically, as Vite's `unwrapId` reads them. */
+const virtualDeps = (code: Transformed): string[] =>
+  (code.deps ?? [])
+    .filter((dep) => dep.startsWith("/@id/"))
+    .map((dep) => dep.slice("/@id/".length).replace("__x00__", "\0"));
 
 /** Vite resolves a JavaScript specifier to its TypeScript twin when the importer is TypeScript. */
 const TYPESCRIPT_TWINS: Readonly<Record<string, readonly string[]>> = {

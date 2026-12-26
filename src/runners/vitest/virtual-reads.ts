@@ -1,10 +1,11 @@
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import type { Vitest } from "vitest/node";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
-import { resolutionCandidates } from "./graph.js";
-import { type Environment, environments, virtualModules } from "./sources.js";
+import { resolutionBases, resolutionCandidates } from "./graph.js";
+import { type Environment, environments, isUrlOf, sourceOf, virtualModules } from "./sources.js";
+import { cachedTransform } from "./stale.js";
 import { listedTestFiles } from "./unlisted.js";
 
 /** What each test file looked at beside its own reads, by its path. */
@@ -17,6 +18,10 @@ export type Looked = Map<AbsolutePath, Set<AbsolutePath>>;
  * at a virtual module. So no key followed them. An import that is there is left
  * out, since the worker loads it. A missing one counts with every path that
  * would resolve it. What a setup file reaches counts for all of them.
+ *
+ * Row 032-771: with a file that it imports dynamically, and that was loaded,
+ * go the missing paths that would take the import over. The closure goes on
+ * through its static imports only.
  */
 export function virtualReads(
   vitest: Vitest,
@@ -36,12 +41,15 @@ export function virtualReads(
     const listed = new Set([...files, ...projects.flatMap((p) => listedTestFiles(p) ?? [])]);
     const extensions = environment.config.resolve.extensions;
     // An edit during the run drops code that the run has loaded.
-    for (const [id, inputs] of virtualModules(environment, paths, true)) {
-      const read = [...inputs].flatMap(([file, imported]) => {
+    const declared = virtualModules(environment, paths, true);
+    for (const [id, module] of environment.moduleGraph.idToModuleMap) {
+      if (sourceOf(id, paths) !== null) continue;
+      const named = [...(declared.get(id) ?? [])].flatMap(([file, imported]) => {
         const stat = statSync(file, { throwIfNoEntry: false });
         if (stat) return imported || stat.isDirectory() ? [] : [file];
         return imported === false ? [file] : resolutionCandidates(file, extensions);
       });
+      const read = [...named, ...overtaking(module, paths, extensions)];
       if (read.length === 0) continue;
       const above = modulesAbove(environment, id);
       const isTest = ({ file }: Node) => file !== null && listed.has(file);
@@ -60,6 +68,27 @@ export function virtualReads(
 }
 
 type Node = NonNullable<ReturnType<Environment["moduleGraph"]["getModuleById"]>>;
+
+/** The missing paths that would take over what `module` imported dynamically. */
+function overtaking(
+  module: Node,
+  paths: WorktreePaths,
+  extensions: readonly string[],
+): AbsolutePath[] {
+  const code = cachedTransform(module);
+  const dynamic = code && (code.dynamicDeps ?? []);
+  if (dynamic?.length === 0) return [];
+  return (
+    [...module.importedModules]
+      .filter((to) => cachedTransform(to) !== null)
+      .filter((to) => dynamic === null || dynamic.some((dep) => isUrlOf(to, dep)))
+      .flatMap((to) => sourceOf(to.id ?? "", paths) ?? [])
+      // Named in full, it is what the import means as long as it is there.
+      .flatMap((file) => resolutionBases(file, extensions).filter((base) => base !== file))
+      .flatMap((base) => resolutionCandidates(base, extensions))
+      .filter((path) => !existsSync(path))
+  );
+}
 
 /** Module `id` and the modules that import it, directly or not. */
 function modulesAbove(environment: Environment, id: string): Node[] {

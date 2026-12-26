@@ -28,6 +28,25 @@ export default {
 };
 `;
 
+/** Row 032-771: what a new file takes over behind a virtual module. */
+const TAKEN = `const at = import.meta.dirname;
+const code = {
+  "virtual:hub": 'export { which } from "@/thing"; export { between } from "/src/between.ts"; import "virtual:next";',
+  "virtual:next": 'import "virtual:hub"; export const load = () => import("@/late");',
+  "virtual:broken": "export const = ;",
+};
+export default {
+  resolve: { alias: { "@": at + "/src" } },
+  test: { include: ["*.test.ts"] },
+  plugins: [{
+    name: "virtual",
+    resolveId: (id) => (id in code ? "\\0" + id : undefined),
+    load: (id) => (id.startsWith("\\0virtual:") ? code[id.slice(1)] : undefined),
+  }],
+};
+`;
+const HUB = [{ project: "", path: "hub.test.ts" }];
+
 export const VITEST_VIRTUAL_READS: readonly Case[] = [
   {
     kind: "adapter:vitest",
@@ -77,6 +96,39 @@ export const VITEST_VIRTUAL_READS: readonly Case[] = [
           touched: [],
         },
       ],
+    },
+  },
+  {
+    kind: "adapter:vitest",
+    name: "a new file takes over an import behind a virtual module (row 032-771)",
+    why: "032-771: the closure goes on through a virtual module's static imports and the report names what could take over its dynamic ones, so a key names more than the last release's and no equal key stands for another result",
+    input: {
+      observe: true,
+      files: {
+        "package.json": '{ "name": "validity-taken", "private": true, "type": "module" }\n',
+        "vitest.config.ts": TAKEN,
+        "src/thing.ts": 'export const which = "old";\n',
+        "src/late.ts": "export const late = 1;\n",
+        "src/between.ts": 'export { which as between } from "@/thing";\n',
+        "hub.test.ts": [
+          'import { expect, test } from "vitest";',
+          'import { between, which } from "virtual:hub";',
+          'import { load } from "virtual:next";',
+          'test("reads", () => expect([which, between]).toEqual(["old", "old"]));',
+          'test("loads", async () => expect((await load()).late).toBe(1));',
+          "",
+        ].join("\n"),
+        "broken.test.ts": 'import "virtual:broken";\n',
+      },
+      closures: [...HUB, { project: "", path: "broken.test.ts" }],
+      closuresAfter: {
+        edits: [
+          { path: "src/thing.js", text: 'export const which = "new";\n' },
+          { path: "src/thing.js", text: null },
+        ],
+        closures: HUB,
+      },
+      runs: [{ files: HUB, touched: [], unwaited: true }],
     },
   },
 ];

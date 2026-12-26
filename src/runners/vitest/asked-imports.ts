@@ -1,7 +1,7 @@
+import { isAbsolute } from "node:path";
 import type { Vitest } from "vitest/node";
 import { mapConcurrent } from "../../core/fs/concurrency.js";
 import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
-import type { AbsolutePath } from "../../core/types/common.js";
 import { environments, sourceOf } from "./sources.js";
 
 /** A plugin container's `resolveId`, whatever options its Vite version passes. */
@@ -18,8 +18,8 @@ interface Asked {
 
 interface Container {
   readonly resolve: Resolve;
-  /** By importing file, then by specifier. */
-  readonly asked: Map<AbsolutePath, Map<string, Asked>>;
+  /** By importing file or virtual module, then by specifier. */
+  readonly asked: Map<string, Map<string, Asked>>;
   /** What the module graph and a worker asked for without an importer. */
   readonly urls: Map<string, Asked>;
 }
@@ -57,7 +57,7 @@ export class AskedImports {
       const kept: Resolve = (id, importer, ...rest) => {
         const answer = resolve(id, importer, ...rest);
         const question = { id, importer, rest, answer: answer.then(leadsTo, () => null) };
-        const file = importer === undefined ? null : sourceOf(importer, this.paths);
+        const file = importer === undefined ? null : importing(importer, this.paths);
         if (importer === undefined) urls.set(id, question);
         else if (file !== null) {
           const ids = asked.get(file) ?? new Map<string, Asked>();
@@ -71,7 +71,7 @@ export class AskedImports {
   }
 
   /** `file` is transformed anew, and asks for its imports again. */
-  forget(files: Iterable<AbsolutePath>, vitest: Vitest): void {
+  forget(files: Iterable<string>, vitest: Vitest): void {
     const gone = [...files];
     for (const { pluginContainer } of environments(vitest)) {
       const asked = this.#containers.get(pluginContainer)?.asked;
@@ -80,11 +80,11 @@ export class AskedImports {
   }
 
   /**
-   * The files with an import that leads elsewhere now. The module graph forgets
+   * The files and virtual modules with an import that leads elsewhere now. The module graph forgets
    * each URL that does, so the next request resolves it again.
    */
-  async moved(vitest: Vitest): Promise<Set<AbsolutePath>> {
-    const moved = new Set<AbsolutePath>();
+  async moved(vitest: Vitest): Promise<Set<string>> {
+    const moved = new Set<string>();
     for (const { pluginContainer, moduleGraph } of environments(vitest)) {
       const container = this.#containers.get(pluginContainer);
       if (container === undefined) continue;
@@ -109,6 +109,15 @@ export class AskedImports {
     }
     return moved;
   }
+}
+
+/**
+ * The project file that an importer names, or a virtual module as the module
+ * graph files it (row 032-771). `null` for a file that is not the project's.
+ */
+function importing(importer: string, paths: WorktreePaths): string | null {
+  const id = importer.replace(/[?#].*$/s, "");
+  return sourceOf(importer, paths) ?? (isAbsolute(id.replace(/^\0/, "")) ? null : id);
 }
 
 function leadsTo(answer: unknown): string | null {
