@@ -139,6 +139,8 @@ mod impact;
 mod installs;
 #[path = "keying/inventory.rs"]
 mod inventory;
+#[path = "keying/linked_packages.rs"]
+mod linked_packages;
 #[path = "keying/odd_reads.rs"]
 mod odd_reads;
 #[path = "keying/patches.rs"]

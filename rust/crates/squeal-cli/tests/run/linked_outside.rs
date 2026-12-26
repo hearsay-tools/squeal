@@ -97,3 +97,43 @@ fn vitest_a_link_that_leads_outside_costs_the_test_that_uses_it_alone() {
     one_test_alone(true, "");
     one_test_alone(true, "resolve:{preserveSymlinks:true},");
 }
+
+/// 032-613: the package `lib` is a link that only `packages/p` has. `docs` is
+/// another link that leads outside, and no test goes there.
+#[test]
+fn a_linked_package_of_a_workspace_folder_keeps_its_test_a_result() {
+    let r = Repo::new();
+    let config = r#"{"nodeTest":[{"name":"app","include":["packages/**/*.test.mjs"]}]}"#;
+    r.put("squeal.config.json", config);
+    r.put(".gitignore", "node_modules\n");
+    // A file below the temporary folder counts as one that the test made.
+    let place = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let (lib, docs) = (place.path().join("lib"), place.path().join("docs"));
+    for dir in [&lib, &docs] {
+        fs::create_dir(dir).unwrap();
+    }
+    fs::write(lib.join("package.json"), r#"{"name":"lib"}"#).unwrap();
+    symlink(docs, r.root.join("docs")).unwrap();
+    for dir in ["packages/p/node_modules", "node_modules/.pnpm"] {
+        fs::create_dir_all(r.root.join(dir)).unwrap();
+    }
+    let modules = r.root.join("packages/p/node_modules");
+    symlink(&lib, modules.join("lib")).unwrap();
+    let layout = r#"{"nodeLinker":"isolated","virtualStoreDir":".pnpm"}"#;
+    r.put("node_modules/.modules.yaml", layout);
+    let to = format!("../../../../..{}", lib.to_str().unwrap());
+    let lock = "lockfileVersion: '9.0'\nimporters:\n  .: {}\n  packages/p:\n    dependencies:\n      lib:\n        specifier: link:LIB\n        version: link:LIB\n";
+    r.put("node_modules/.pnpm/lock.yaml", &lock.replace("LIB", &to));
+    let test = "import {test} from 'node:test';import x from 'lib';\
+        test('linked',()=>{if(x!==1)throw Error('ouch')});";
+    r.put("packages/p/a.test.mjs", test);
+    fs::write(lib.join("index.js"), "module.exports = 1;").unwrap();
+    r.cli(&["run", "--all", "--wait", "30000"], 0);
+    for (text, code) in [("1", 0), ("2", 1), ("1", 0)] {
+        fs::write(lib.join("index.js"), format!("module.exports = {text};")).unwrap();
+        r.cli(
+            &["status", "--wait", "30000", "packages/p/a.test.mjs"],
+            code,
+        );
+    }
+}
