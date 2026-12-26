@@ -309,7 +309,11 @@ impl WorktreeEngine {
                     if !valid {
                         return Err(io::Error::other("runtime observation outside selection"));
                     }
-                    kept.push(without(row, &scratch));
+                    let mut row = without(row, &scratch);
+                    if field == "observed" {
+                        self.keying.bound(&self.ledger, &mut row, &f.run)?;
+                    }
+                    kept.push(row);
                 }
                 evidence.insert(field, kept);
             }

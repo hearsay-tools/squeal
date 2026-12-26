@@ -1,5 +1,6 @@
 //! Content keys from an acknowledged worktree and a complete host observation.
 pub(crate) mod changes;
+mod forget;
 mod identity;
 mod index;
 mod names;

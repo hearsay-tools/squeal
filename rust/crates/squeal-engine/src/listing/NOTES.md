@@ -230,6 +230,12 @@ Nothing is learned for these:
 
 A name made unique in another way (the time, a pid, `Math.random`, a counter) is
 learned. It costs one input for each new folder and run, never a refused run.
+They do not pile up (`keying/forget.rs`): when a test file holds more than 256
+names that nothing has and that its last run did not ask for, those go, here and
+in the store. A result of before may need one of them, so the file's key gets a
+mark that no key had before, and the run that found this runs once more. The
+mark is the listing of a folder below the test file itself. It must be new each
+time: two worktrees can forget different names. The marks stay.
 
 **`.git` (032-787).** The key has `.git` only by kind: file, folder, missing.
 So a run that asked for more is refused. `gitKind: true` in the report says
