@@ -26,7 +26,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { drainWriters, lateStore, loseDaemon } from "./install-ts-writers.js";
 
 const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
-const version = "0.2.0-beta.81";
+const version = "0.2.0-beta.182";
 const futureVersion = "0.2.0-beta.999";
 const tag = `squeal--v${version}`;
 const script = resolve("install.sh");
