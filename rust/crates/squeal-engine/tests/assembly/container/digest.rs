@@ -8,6 +8,7 @@ use std::{
     process::Output,
 };
 
+mod closed;
 mod folders;
 
 const PROBE: &str = include_str!("../../../src/assembly/host/container/probe.py");

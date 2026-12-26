@@ -82,6 +82,17 @@ class Mount:
         self.record('dir', base, names)
         return names
 
+    def optional(self, base):
+        # False where this user cannot read it: Python then imports nothing from
+        # it. No input can say so: the daemon could not read it either.
+        try:
+            os.stat(base)  # From Python 3.14 on, is_dir hides a closed parent.
+            return self.listing(base)
+        except PermissionError:
+            return False
+        except OSError:
+            return self.listing(base)
+
 
 def sites(prefix, data, env):
     # As site.venv() decides it: a pyvenv.cfg makes a venv, also an empty one,
@@ -252,7 +263,7 @@ def folders(executable, env, mount):
     names = mount.listing(lib) or []
     dirs = [*sites(prefix, data, env), *stable_folder(lib, names, data)]
     others = [lib / n / 'site-packages' for n in names]
-    others = [[str(d), mount.listing(d)] for d in others if str(d) not in dirs]
+    others = [[str(d), mount.optional(d)] for d in others if str(d) not in dirs]
     own = [d for d in dirs if prefix in Path(d).parents]
     return data, dirs, own, [o for o in others if o[1] is not None]
 
@@ -263,8 +274,8 @@ def probe(overlay, config):
     executable = Path(sys.executable)
     mount = Mount()
     mount.interpreter(executable)
-    data, dirs, own, entries = folders(executable, env, mount)
-    paths, plugins, mapped = [], [], []
+    data, dirs, own, others = folders(executable, env, mount)
+    entries, paths, plugins, mapped = [*others], [], [], []
     version = None
     for directory in dict.fromkeys(dirs):
         base = Path(directory)
@@ -279,6 +290,8 @@ def probe(overlay, config):
         for name in names:
             inputs(base, name, entries, paths, mapped, mount)
             distribution(base, name, entries, plugins, mount, directory in own)
+    closed = [folder for folder, names in others if names is False]
+    paths = [p for p in paths if os.path.abspath(p) not in closed]
     if not version:
         raise ValueError('no installed pytest in image')
     settings = decoded(Path(config).read_bytes()) if config else None
