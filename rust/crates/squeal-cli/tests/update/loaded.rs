@@ -3,6 +3,7 @@
 //! one runs, changes nothing, names it in `--check` without changing stdout,
 //! and switches once it has ended. The final check's gate and restore are
 //! unit-tested in update/install.rs; install.sh's test drives a late arrival.
+mod containers;
 use super::*;
 use std::{
     path::PathBuf,

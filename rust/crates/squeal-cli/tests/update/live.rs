@@ -60,6 +60,9 @@ impl<'a> Repo<'a> {
         cmd.current_dir(&self.root);
         cmd
     }
+    pub(super) fn stable(&self) -> Command {
+        self.ts()
+    }
     fn ts(&self) -> Command {
         let mut cmd = self.cmd("node");
         cmd.arg("--disable-warning=ExperimentalWarning")
