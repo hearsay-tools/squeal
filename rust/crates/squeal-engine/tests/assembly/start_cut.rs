@@ -2,26 +2,27 @@
 //! the same whether the daemon ran at the edit, had just started, or was down.
 //! And a runner's settings name no test: they run everything in the background.
 use super::{discovery::busy::now, *};
+use squeal_engine::{assembly::FileStatus, outcomes::FileOutcome};
 use squeal_scheduler::{Kind, RunId};
 use std::collections::{BTreeMap, BTreeSet};
 
-const TESTS: usize = 24;
+pub(super) const TESTS: usize = 24;
 const TIER: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum When {
+pub(super) enum When {
     Down,
     Listing,
     Up,
 }
 
-fn test(n: usize) -> String {
+pub(super) fn test(n: usize) -> String {
     format!("t{n:02}.test.mjs")
 }
 
 /// Every test reads `core.mjs` through a module of its own, but for its
 /// namesake, one that loads it itself and one that loads nothing.
-fn repo(name: &str, vitest: bool) -> Scratch {
+pub(super) fn repo(name: &str, vitest: bool) -> Scratch {
     let t = Scratch::new(name);
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
     super::discovery::install(&t);
@@ -54,20 +55,24 @@ fn settings(t: &Scratch, version: u32) {
     t.write(
         "vitest.config.mjs",
         &format!(
-            "export default {{test:{{include:['*.test.mjs'],name:'v',env:{{V:'{version}'}}}}}};"
+            "export default {{test:{{include:['**/*.test.mjs'],name:'v',env:{{V:'{version}'}}}}}};"
         ),
     );
 }
 
-struct Bed {
-    e: WorktreeEngine,
+pub(super) struct Bed {
+    pub(super) e: WorktreeEngine,
     /// Hours pass here when only a wait is left.
     ahead: u64,
     seen: BTreeSet<RunId>,
-    tiers: Vec<(Kind, Vec<String>)>,
+    pub(super) tiers: Vec<(Kind, Vec<String>)>,
+    /// Each result that was told, in order.
+    pub(super) told: Vec<FileOutcome>,
+    /// Files that an edit moved. None is current before its run is told.
+    pub(super) due: BTreeSet<String>,
 }
 impl Bed {
-    fn start(t: &Scratch, seed: Seed) -> Self {
+    pub(super) fn start(t: &Scratch, seed: Seed) -> Self {
         let mut reg = t.reg();
         reg.incarnation = format!("at-{}", seed.revision);
         Self {
@@ -75,17 +80,25 @@ impl Bed {
             ahead: 0,
             seen: BTreeSet::new(),
             tiers: vec![],
+            told: vec![],
+            due: BTreeSet::new(),
         }
     }
-    fn step(&mut self) {
-        pump(&mut self.e, now() + self.ahead);
+    pub(super) fn step(&mut self) {
+        for file in pump(&mut self.e, now() + self.ahead)
+            .into_iter()
+            .flat_map(|r| r.files)
+        {
+            self.due.remove(&file.file.path);
+            self.told.push(file);
+        }
         let s = self.e.status();
+        let current = |f: &&FileStatus| f.current && self.due.contains(&f.file.path);
+        assert!(!s.ready || !s.files.iter().any(|f| current(&f)), "{s:?}");
         assert!(s.problem.is_none(), "{s:?}");
         for tier in self.e.active_tiers() {
             if self.seen.insert(tier.id) {
-                let mine = |f: &&squeal_engine::assembly::FileStatus| {
-                    f.phase == Some(Phase::Running(tier.id))
-                };
+                let mine = |f: &&FileStatus| f.phase == Some(Phase::Running(tier.id));
                 let files = s.files.iter().filter(mine);
                 let files = files.map(|f| f.file.path.clone()).collect();
                 self.tiers.push((tier.kind, files));
@@ -93,7 +106,7 @@ impl Bed {
         }
     }
     #[track_caller]
-    fn until(&mut self, mut done: impl FnMut(&Self) -> bool) {
+    pub(super) fn until(&mut self, mut done: impl FnMut(&Self) -> bool) {
         let start = Instant::now();
         while !done(self) {
             self.step();
@@ -104,7 +117,7 @@ impl Bed {
     }
     /// Until every file that waits has run. Says how long they waited.
     #[track_caller]
-    fn rest(&mut self) -> u64 {
+    pub(super) fn rest(&mut self) -> u64 {
         let mut waited = 0;
         loop {
             let mut idle = 0;
@@ -122,8 +135,40 @@ impl Bed {
             assert!(waited < 200_000, "{s:?}");
         }
     }
+    /// Makes the edit at this moment. It moves at least the files `due`.
+    pub(super) fn edited(
+        self,
+        t: &Scratch,
+        when: When,
+        due: BTreeSet<String>,
+        edit: impl Fn(),
+    ) -> (Self, u64) {
+        let mut b = self;
+        if when != When::Up {
+            let seed = b.stop();
+            if when == When::Down {
+                edit();
+            }
+            b = Bed::start(t, seed);
+        }
+        if when == When::Listing {
+            b.until(|b| b.e.ledger().head().is_some());
+            assert!(!b.e.status().ready);
+        }
+        b.tiers.clear();
+        b.told.clear();
+        if when != When::Down {
+            edit();
+            b.e.reconcile();
+            b.step();
+        }
+        b.due = due;
+        b.until(|b| b.e.status().ready && !b.tiers.is_empty());
+        let waited = b.rest();
+        (b, waited)
+    }
     /// What the next daemon finds in the store.
-    fn stop(self) -> Seed {
+    pub(super) fn stop(self) -> Seed {
         let e = self.e;
         let ledger = e.ledger();
         let row = |id| {
@@ -132,16 +177,19 @@ impl Bed {
         };
         let mut rows: Vec<_> = ledger.present().map(row).collect();
         rows.sort_by(|a, b| b.0.cmp(&a.0));
+        let known = e.status().files.into_iter();
+        let known = known.filter_map(|f| Some((f.file, f.known?))).collect();
         let seed = Seed {
             revision: ledger.number(),
             rows,
+            known,
             ..Seed::default()
         };
         e.shutdown().unwrap();
         seed
     }
     /// The files of the edit's own runs, and the largest run of each kind.
-    fn kinds(&self) -> (BTreeSet<&str>, BTreeMap<String, usize>) {
+    pub(super) fn kinds(&self) -> (BTreeSet<&str>, BTreeMap<String, usize>) {
         let edits = self.tiers.iter().filter(|t| t.0 == Kind::Edit);
         let edits = edits.flat_map(|t| t.1.iter().map(String::as_str)).collect();
         let mut sizes = BTreeMap::new();
@@ -151,36 +199,18 @@ impl Bed {
         }
         (edits, sizes)
     }
-    fn ran(&self) -> BTreeSet<&str> {
+    pub(super) fn ran(&self) -> BTreeSet<&str> {
         let all = self.tiers.iter().flat_map(|t| &t.1);
         all.map(String::as_str).collect()
     }
 }
 
 /// Makes the edit at this moment, and lets everything run that it moved.
-fn edited(t: &Scratch, when: When, edit: impl Fn()) -> (Bed, u64) {
+pub(super) fn edited(t: &Scratch, when: When, edit: impl Fn()) -> (Bed, u64) {
     let mut b = Bed::start(t, Seed::default());
     b.until(|b| b.e.status().ready);
-    if when != When::Up {
-        let seed = b.stop();
-        if when == When::Down {
-            edit();
-        }
-        b = Bed::start(t, seed);
-    }
-    if when == When::Listing {
-        b.until(|b| b.e.ledger().head().is_some());
-        assert!(!b.e.status().ready);
-    }
-    if when != When::Down {
-        assert_eq!(b.tiers, []);
-        edit();
-        b.e.reconcile();
-        b.step();
-    }
-    b.until(|b| b.e.status().ready && !b.tiers.is_empty());
-    let waited = b.rest();
-    (b, waited)
+    assert_eq!(b.tiers, []);
+    b.edited(t, when, BTreeSet::new(), edit)
 }
 
 #[test]

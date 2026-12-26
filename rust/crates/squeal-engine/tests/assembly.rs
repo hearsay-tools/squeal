@@ -314,6 +314,8 @@ mod open_modules;
 mod overtaken;
 #[path = "assembly/owed.rs"]
 mod owed;
+#[path = "assembly/own_tests.rs"]
+mod own_tests;
 #[path = "assembly/policy.rs"]
 mod policy;
 #[path = "assembly/project_node.rs"]
