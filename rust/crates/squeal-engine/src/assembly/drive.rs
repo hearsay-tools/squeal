@@ -72,12 +72,15 @@ impl WorktreeEngine {
     /// open runs stay open: `handover` owes them to the next engine. A folder
     /// that a runner made at the path again is another one.
     fn lost_temp(&mut self) -> bool {
-        use std::os::unix::fs::MetadataExt;
-        let lost = self.temp.metadata().is_ok_and(|own| own.nlink() == 0);
+        let lost = self.temp_deleted();
         if lost {
             self.last_loss = Some("the temporary folder of the runs was deleted".into());
         }
         lost
+    }
+    pub(super) fn temp_deleted(&self) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        self.temp.metadata().is_ok_and(|own| own.nlink() == 0)
     }
     fn retry_discovery(&mut self) -> u64 {
         self.close_first();
