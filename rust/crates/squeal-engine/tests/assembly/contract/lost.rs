@@ -167,20 +167,31 @@ fn container_exit_one_with_no_failure_after_all_teardowns_is_a_crash() {
 #[test]
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
 fn container_accepts_only_whole_multi_reporter_runs() {
-    for (ending, expected) in [
-        ("pass", End::Completed),
+    for (ending, shutdown, expected) in [
+        ("pass", false, End::Completed),
+        ("assert False", false, End::Completed),
+        // Both workers can report teardowns without a final session.
+        ("pass", true, End::Crashed),
         // A worker's session record does not finish another worker's test,
         // even with a successful exit.
         (
             "squeal_pytest._write({'type':'session','exitstatus':0}); os._exit(0)",
+            false,
             End::Crashed,
         ),
         (
             "squeal_pytest._write({'type':'session','exitstatus':0}); os._exit(1)",
+            false,
             End::Crashed,
         ),
     ] {
         let (t, reg) = Bed::project(Container, r#"{"timeoutMs":null}"#, 5);
+        if shutdown {
+            t.write(
+                "conftest.py",
+                "import os\ndef pytest_sessionfinish(session, exitstatus): os._exit(0)\n",
+            );
+        }
         t.write(
             "test_b.py",
             &format!(
