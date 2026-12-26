@@ -5,6 +5,8 @@ use super::{discovery::busy::now, *};
 use squeal_engine::assembly::FileStatus;
 use std::path::Path;
 
+#[path = "first_folders/looks.rs"]
+mod looks;
 #[path = "first_folders/rounds.rs"]
 mod rounds;
 
