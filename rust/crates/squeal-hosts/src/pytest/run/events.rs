@@ -228,7 +228,14 @@ impl<'a> Failures<'a> {
     pub fn report_phases(&mut self, id: &JsString, errors: usize) -> bool {
         let matched = match self.checks.remove(id) {
             None => errors == 0,
-            Some(check) => check.items == 1 && check.phases == errors,
+            Some(check) => {
+                check.items == 1
+                    && if errors == 0 {
+                        check.phases == 0
+                    } else {
+                        check.phases >= errors
+                    }
+            }
         };
         self.ambiguous |= !matched;
         matched
