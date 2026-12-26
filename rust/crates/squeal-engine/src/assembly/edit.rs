@@ -155,9 +155,7 @@ impl WorktreeEngine {
                 lists = key.listings.iter().any(|(dir, _)| folders.contains(dir));
                 for path in key.inputs.iter().filter(|p| self.changed.contains(p)) {
                     held.insert(*path);
-                    if !key.declared.contains(path)
-                        || self.keying.observed_path(&self.ledger, f, *path)
-                    {
+                    if self.reads(key, f, *path) {
                         reads = true;
                     } else {
                         declared = true;
@@ -218,6 +216,11 @@ impl WorktreeEngine {
         (cut, bare)
     }
 
+    /// Not only because the settings say that this file needs it.
+    fn reads(&self, key: &crate::keying::FileKey, file: &TestFileRef, path: PathId) -> bool {
+        !key.declared.contains(&path) || self.keying.observed_path(&self.ledger, file, path)
+    }
+
     // Cut only edit misses, never a promotion or group. The flag marks what
     // only a checkout or a pull reached (`Moves`, `Earlier`).
     pub(super) fn enqueue_edits(
@@ -260,17 +263,24 @@ impl WorktreeEngine {
             let path = self.ledger.paths().lookup(file.path.as_bytes()).unwrap();
             if self.changed.contains(&path) || cut.keep.contains(&file) {
                 self.scheduler.enqueue(self.now, work, Origin::Edit);
-            } else if direct || cut.readers.contains(&file) {
-                others.push((distance, file, work, rest));
-            } else {
-                let key = next.index.as_ref().unwrap().get(&self.ledger, &file);
-                let named =
-                    |k: &crate::keying::FileKey| k.inputs.iter().any(|p| self.changed.contains(p));
-                let reached = cut.declared.contains(&file) || key.is_some_and(named);
+                continue;
+            }
+            // Whether it reads a changed path, or only settings name one for it.
+            // Its last run can have found out that it reads the path.
+            let mut reached = cut.declared.contains(&file).then_some(false);
+            if direct || cut.readers.contains(&file) {
+                reached = Some(true);
+            } else if let Some(key) = next.index.as_ref().unwrap().get(&self.ledger, &file) {
+                for &path in key.inputs.iter().filter(|p| self.changed.contains(p)) {
+                    reached = reached.max(Some(self.reads(key, &file, path)));
+                }
+            }
+            match reached {
+                Some(true) => others.push((distance, file, work, rest)),
+                Some(false) => self.scheduler.enqueue(self.now, work, rest),
                 // Its key moved beside the edit, or a setting brought the file
                 // back. Nobody waits for that (032-760), and it for no quiet.
-                let origin = if reached { rest } else { Origin::Backlog };
-                self.scheduler.enqueue(self.now, work, origin);
+                None => self.scheduler.enqueue(self.now, work, Origin::Backlog),
             }
         }
         others.sort_by(|(a, f, x, _), (b, g, y, _)| {
