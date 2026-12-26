@@ -143,11 +143,14 @@ impl Guards {
                 let name = entry.file_name();
                 let name = name.to_string_lossy();
                 if name.ends_with(".sqlite") && !name.starts_with("waiter-") {
-                    self.legacy.push(crate::lifecycle::store::lock(
-                        &entry.path(),
-                        false,
-                        Duration::ZERO,
-                    )?);
+                    use crate::lifecycle::store::{busy, lock};
+                    match lock(&entry.path(), false, Duration::ZERO) {
+                        Ok(held) => self.legacy.push(held),
+                        Err(e) if busy(e.as_ref()) => {
+                            return Err("a daemon started during cutover; retry".into());
+                        }
+                        Err(e) => return Err(e),
+                    }
                 }
             }
         }

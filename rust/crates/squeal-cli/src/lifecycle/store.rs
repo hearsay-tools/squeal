@@ -215,7 +215,7 @@ impl State {
     }
 }
 
-pub(super) fn busy(error: &(dyn std::error::Error + 'static)) -> bool {
+pub(crate) fn busy(error: &(dyn std::error::Error + 'static)) -> bool {
     error
         .downcast_ref::<rusqlite::Error>()
         .and_then(|e| e.sqlite_error_code())
