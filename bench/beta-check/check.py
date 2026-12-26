@@ -9,11 +9,13 @@ def sampler():
     sp.Popen(['nice', '-n', '10', sys.executable, '-IB', P(__file__).with_name('sampler.py'), G / 'store.sqlite', EV / 'activity.jsonl', stop_file],
              cwd='/', env={'PATH': '/usr/bin:/bin'}, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
 
+# Written after the daemon's first look at the worktree. An edit before that look belongs to the starting state and gets no run.
+SERVED = 'head-move.' if opt.local else 'remote-summary:'
 def register(w):
     sessions[w] = str(uuid.uuid4()); t = now(); text = event(w, 'SessionStart'); heard_at = now() - t; later = 0
     for n in range(240):
         i = roots().get(str(w))
-        if text and i and locked(i) and meta('remote-summary:' + i):
+        if text and i and locked(i) and meta(SERVED + i):
             break
         if opt.store and not text and n % 8 == 7:   # a start out of time goes on with the session's next hook, as an agent's would
             text = event(w, 'PostToolBatch'); heard_at = now() - t; later += 1
@@ -54,7 +56,11 @@ def stop(w):
     t = now(); sq(w, 'stop', '--until-start'); log('stop', w.name, 'rc 0', f'{now() - t:.2f}s')
 
 def handoff(t):
-    """B's edit waits while A holds the only guest. A's stop hands the guest over."""
+    """B's edit waits while A holds the only guest. A's stop hands the guest over. With --local only A's stop is left."""
+    if opt.local:
+        with step("A stops after B's edit"):
+            stop(A)
+        return
     with step('B waits for the only guest, then gets it') as note:
         for _ in range(240):
             if 'waiting for lease' in flags(B):
@@ -101,6 +107,8 @@ def rollback():
     return passed('restored stable serves B')
 
 def trial():
+    if opt.local:
+        print('left out without a remote machine:', *LEFT_OUT, sep='\n  ', flush=True)
     with step('package verified') as note:
         note.append(prepare.package())
     if not passed('package verified'):
@@ -166,7 +174,9 @@ def cleanup():
     """Always runs, also alone. Prunes a guest only after identity() proves it is ours. Returns whether all of it passed."""
     first = len(results); (W / 'sampler.stop').touch()
     try:
-        if cfg.exists() and cli.exists():
+        if opt.local:
+            stop_sessions()
+        elif cfg.exists() and cli.exists():
             stop_sessions(); remove_guest()
         else:
             log('no pool was configured, so there is no guest')
@@ -265,7 +275,7 @@ def finish(clean):
         log(f"{r['result']:8}{'' if r['required'] else '(not required) '}{r['step']} {r['seconds']}s")
     brief = lambda rows: [{k: r[k] for k in ('step', 'result', 'detail')} for r in rows]
     x = dict(verdict=verdict, exit=code, cleanup='clean' if clean else 'NOT PROVEN', at=clock(), minutes=round((now() - began) / 60, 1),
-             **{k: release.get(k) for k in ('tag', 'version', 'commit', 'archive', 'stable')},
+             **{k: release.get(k) for k in ('tag', 'version', 'commit', 'archive', 'stable', 'local')},
              passed=sum(r['required'] and r['result'] == 'PASS' for r in results), not_passed=brief(bad),
              cleanup_not_passed=brief(r for r in results if r['step'].startswith('cleanup') and r['result'] != 'PASS'),
              recorded=brief(r for r in results if not r['required'] and r['result'] != 'PASS'))
@@ -292,7 +302,7 @@ def remove():
         die('the cleanup of this trial is not proven: run cleanup first', DIRTY)
     if (G.exists() and any(map(locked, state['ids'].values()))) or mine():
         die('the trial is still in use', DIRTY)
-    if cfg.exists() and cli.exists():
+    if not opt.local and cfg.exists() and cli.exists():
         empty()
         if ours(inventory()):
             die('a guest with this trial\'s name exists', DIRTY)

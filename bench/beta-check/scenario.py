@@ -48,7 +48,7 @@ class Watch:
         x = sample(s.w, s.since); at = now() - s.t
         if x['files'] and s.listed is None:
             s.listed = at; log(s.w.name, f'+{at:.1f} listed', listing(s.w))
-        if 'awake' in x['remote'] and s.awake is None:
+        if there(x['remote']) and s.awake is None:
             s.awake = at
         if x != s.last:
             s.still = now()
@@ -68,7 +68,7 @@ class Watch:
             x = s.look(); s.next = now() + .5
             if now() - s.t > limit:
                 raise Product(f'no result of the edited test after {limit}s, last sample {x}')
-            idle = x['files'] and not x['pending'] and not x['open'] and 'awake' in x['remote']
+            idle = x['files'] and not x['pending'] and not x['open'] and there(x['remote'])
             if idle and now() - s.still > 180:
                 raise Product(f'nothing pending for 180s and no result of the edited test, last sample {x}')
     def settle(s, limit=60 if opt.store else 900, quiet=15, work=lambda: None):
@@ -118,7 +118,8 @@ def scenario(tag, w, broken, stable=False, handoff=None, limit=900, batches=1):
         note.append(f'{older} test files running at the edit')
     if not passed(names['edit']):
         for k in ('run', 'guest', 'once', 'other', 'clean'):
-            skip(names[k], 'the edit did not happen')
+            if k != 'guest' or not opt.local:
+                skip(names[k], 'the edit did not happen')
         return None
     if handoff:
         handoff(t)
@@ -132,6 +133,8 @@ def scenario(tag, w, broken, stable=False, handoff=None, limit=900, batches=1):
             check(all(x in (errors or '') for x in want), f'the failure text does not name {want}')
         check(any(rid[-8:] == q[0] for q in selected(w, since).get((projects[w], files[w]), [])), 'the run journal does not name the file for this run')
     def guest():
+        if opt.local:
+            return
         with step(names['guest']):
             mid = lease(w)
             if broken:
@@ -146,7 +149,7 @@ def scenario(tag, w, broken, stable=False, handoff=None, limit=900, batches=1):
             q = now(); text = sq(w, 'status', '--full'); q = now() - q
             note.append('names ' + str([x for x in ('awake', 'planning remote', 'remote-key', 'v' + NODE) if x in text]))
             record(f'{tag} status --full', 'MEASURED', q, f'{q:.1f}s, after {len(heard[w]) - mark[w]} hooks')
-    if not r:
+    if not r and not opt.local:
         skip(names['guest'], 'no result')
     index = 0 if broken else 1
     def told(x=w):

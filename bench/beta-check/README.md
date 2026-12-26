@@ -53,6 +53,26 @@ Before a beta is published, check the workflow's package instead. Take the diges
 python3 bench/beta-check/check.py run --package <dir> --commit <full SHA> --archive-sha256 <digest of squeal-linux-x64.tar.gz>
 ```
 
+## Without a remote machine, on boat.dev
+
+`check.py run --local` takes the same steps with the same rules, but the tests run on the machine itself with Squeal's default settings, as most users have it. It needs no Proxmox profile, `SQUEAL_PROXY` or `SSL_CERT_FILE`, and with `--package` and `--stable` no `gh` either. It prints the steps it leaves out. Before the first edit it waits for the daemon's first look at each worktree, where the form with a guest waits for the first word about the guest: an edit before that look belongs to the starting state and gets no run. Do not start it on this host while other work runs: the whole load is here.
+
+One command runs it on a boat.dev sandbox of its own (`large`, 8 processors, 16 GB):
+
+```sh
+bench/beta-check/boat-run.sh <package dir> <full commit> <sha256 of squeal-linux-x64.tar.gz> <new out dir> [stable version]
+```
+
+It uploads the Linux x64 package and the scripts of this folder, nothing else. The sandbox gets none of the account's stored secrets, clones both public repositories itself, and is always deleted at the end, also after a failure or a signal. `<out dir>` then has `result.json`, `evidence/`, `run.log`, `machine.txt` (processor, memory, speed of the disk) and `sandbox.txt` (seconds paid). The exit codes are those below; 2 is also a lost sandbox, 3 also a failed start or upload, and 4 a sandbox that may still exist. After `SIGKILL` nobody deletes the sandbox: it ends by itself an hour after its start.
+
+Many of these commands can run at the same time, also beside a check on this host. boat.dev allows 12 starts a minute, 60 an hour and 200 a day.
+
+What this mode does not cover:
+
+- Everything about the remote machine: starting it, connecting, its lease, that the tests really ran there, a second worktree that waits for the only guest, and that the guest is removed. A bug in Squeal's remote runner passes here.
+- A used store (`--store`). It stays on this host, because the copies are private.
+- One speed. The processor differs from sandbox to sandbox, so compare a beta's times only with the stable's times of the same run.
+
 ## Read the result
 
 | Exit | Meaning | What to do |

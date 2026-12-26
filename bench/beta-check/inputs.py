@@ -19,6 +19,7 @@ ap.add_argument('--package', help='run: check an unpublished package in this dir
 ap.add_argument('--commit', help='with --package: the commit it was built from')
 ap.add_argument('--archive-sha256', help='with --package: the archive digest from the reviewed package report')
 ap.add_argument('--store', help='run: directory with offline copies of a real store.sqlite, code.sqlite and lint.sqlite to start from')
+ap.add_argument('--local', action='store_true', help='run: no remote machine, the tests run on this one with the default settings')
 ap.add_argument('--stable', help='version to upgrade from and roll back to (default: the latest stable release)')
 ap.add_argument('--node-bin', default=str(P.home() / f'.nvm/versions/node/v{NODE}/bin'))
 ap.add_argument('--prep-cpu', default='0', help='CPU that the clone and install are pinned to')
@@ -64,8 +65,8 @@ def seal():
         if os.access(x, os.W_OK):
             die(f'the real repository can be written: {x}', NOT_STARTED)
 if opt.store:
-    if not fresh:
-        ap.error('--store belongs to run')
+    if not fresh or opt.local:
+        ap.error('--store belongs to run, without --local')
     seal()
 W = P(opt.work or P(tempfile.gettempdir()) / f'bc-{uuid.uuid4().hex[:6]}').resolve()
 R = W / 'p'; STATE = W / 'state.json'
@@ -132,4 +133,5 @@ try:
     release = resolve() if fresh else dict(stable='0') if lost else json.loads(STATE.read_text())['release']
 except RuntimeError as e:
     die(f'not started: {e}', NOT_STARTED)
+release['local'] = opt.local = opt.local or release.get('local', False)     # later commands follow the run
 STABLE = release['stable']

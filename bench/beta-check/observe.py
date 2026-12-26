@@ -1,6 +1,6 @@
 """Sessions, hook delivery, read-only store observation and the list of files without a saved result."""
 import collections, fcntl, shlex, sqlite3, uuid
-from provider import *
+from where import *
 
 files = {A: 'packages/web/src/lib/report-title.test.ts', B: 'packages/cezar/test/unit/planner.test.ts'}
 titles = {A: 'uses the title when present', B: 'proposeWorkflowName slugs a title to the file-name form'}
@@ -94,8 +94,13 @@ def heads(text, w):
 
 # ---- store side
 def flags(w):
+    if opt.local:
+        return ['this machine']
     s = meta('remote-summary:' + ids[w])
     return [x for x in ('waiting for lease', 'connecting', 'dormant', 'awake', 'unreachable', 'refused', 'degraded', 'timeout', 'error') if x in s]
+def there(remote):
+    """Whether tests can run: the guest is awake, or no guest is needed."""
+    return opt.local or 'awake' in remote
 def listing(w):
     return dict(store('select project,count(*) from test_file_keys where worktree_id=? group by project', ids[w]))
 def selected(w, since=0):

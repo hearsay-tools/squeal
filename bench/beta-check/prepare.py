@@ -1,6 +1,6 @@
 """Fetch and verify the package, clone Cezar twice, install the stable and upgrade it."""
 import shutil, tarfile
-from provider import *
+from where import *
 import seed
 script = IN / 'staged-install.sh'; git = IN / 'squeal.git'
 
@@ -69,6 +69,8 @@ def clones():
 
 def private_pool():
     """Read-only: the private registry is empty and no guest has this trial's name."""
+    if opt.local:
+        return
     config(1); empty(); sq(A, 'pools', 'prune', '--dry-run'); inv = inventory()
     if ours(inv):
         raise RuntimeError('a guest with this trial\'s name already exists')
