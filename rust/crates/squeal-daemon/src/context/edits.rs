@@ -116,7 +116,9 @@ impl Read<'_> {
                 if let Some(from) = open {
                     due.push((J::from(&file.path), from.max(first), &k.test_file));
                 } else if k.pending.is_some() || (!file.current && !missing) {
-                    return Err(Error::InvalidQuery);
+                    // Stable can close an edit without a result this engine can prove.
+                    // Leave the edit count and cursor alone, not the rest of the report.
+                    return Ok(notes);
                 }
                 unknown += usize::from(missing);
                 counted.insert(name);
