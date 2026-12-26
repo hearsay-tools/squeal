@@ -337,7 +337,8 @@ file to an edit's work: a test that loads its source through others takes one
 of the `tierSize` places.
 
 A test that lists a folder is a reader of each file that comes into the folder
-or leaves it, though no input names the file. A file whose key moved beside the
+or leaves it, though no input names the file. So is a test whose last run found
+out that it reads the changed path. A file whose key moved beside the
 edit, or that a setting brings back, is `Backlog`: no edit reaches it, and it
 must not wait for the quiet moment that an edit's rest waits for.
 
