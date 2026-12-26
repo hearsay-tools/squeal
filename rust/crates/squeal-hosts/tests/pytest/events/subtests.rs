@@ -105,7 +105,10 @@ fn flaky_can_withhold_the_call_or_both_setup_and_call() {
             assert!(!report.unmatched_failure);
             let result = &report.completed[1].results[0];
             assert_eq!(result.outcome, expected);
-            assert_eq!(result.duration_ms, sequence.split_whitespace().count() as f64);
+            assert_eq!(
+                result.duration_ms,
+                sequence.split_whitespace().count() as f64
+            );
             if expected == Outcome::Fail {
                 assert_eq!(result.errors.len(), 1);
             }
@@ -125,7 +128,9 @@ fn flaky_cannot_hide_a_failure_or_malformed_attempt_behind_a_pass() {
         "other:passed teardown:passed",
         "setup:passed teardown:passed setup:passed",
     ] {
-        let report = retried(&format!("{previous} setup:passed call:passed teardown:passed"));
+        let report = retried(&format!(
+            "{previous} setup:passed call:passed teardown:passed"
+        ));
         assert_eq!(report.completed.len(), 1, "{previous}");
         assert_eq!(report.completed[0].path, "a.py");
     }

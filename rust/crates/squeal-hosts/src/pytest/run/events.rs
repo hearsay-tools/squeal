@@ -45,9 +45,10 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
         }
         let (previous, rest) = attempt.split_at(end + 1);
         if previous.iter().any(|p| p["outcome"] != "passed")
-            || previous[..end].iter().enumerate().any(|(i, p)| {
-                p["when"] != if i == 0 { "setup" } else { "call" }
-            })
+            || previous[..end]
+                .iter()
+                .enumerate()
+                .any(|(i, p)| p["when"] != if i == 0 { "setup" } else { "call" })
         {
             return None;
         }
