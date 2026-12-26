@@ -159,7 +159,8 @@ fn a_stored_clean_checkpoint_does_not_outlive_its_runner() {
     // The live listing has only the healthy project. Registration must
     // still account for the stored file of the other project.
     let event = squeal_json::object! {
-        "cwd"=>r.root.to_str().unwrap(), "session_id"=>"s",
+        "cwd"=>r.root.to_str().unwrap(),
+        "session_id"=>"s",
         "hook_event_name"=>"SessionStart", "source"=>"startup"
     };
     r.put("../event", &squeal_json::to_string(&event));
