@@ -208,11 +208,15 @@ impl Worker<'_> {
         Ok(checkpoint)
     }
 
+    /// The last connection to a store puts its write-ahead log into its file.
     pub fn close(self) -> io::Result<()> {
-        if let Some(db) = self.db {
-            db.close().map_err(|(_, e)| io::Error::other(e))?;
-        }
-        Ok(())
+        let Some(db) = self.db else { return Ok(()) };
+        let start = Instant::now();
+        let closed = db.close().map_err(|(_, e)| io::Error::other(e));
+        let part = format!("closing {}", self.store.kind.file_name());
+        let scratch = &self.store.scratch;
+        scratch.log_stop(None, &part, start.elapsed());
+        closed
     }
 }
 

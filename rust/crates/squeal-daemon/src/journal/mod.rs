@@ -392,12 +392,18 @@ impl Journal {
 
     /// Consume every retry and ticket before fencing. Only Ok proves safe teardown.
     pub fn retire(self) -> io::Result<()> {
+        self.retire_in_parts(|_| ())
+    }
+
+    /// `done` hears each part at its end.
+    pub(crate) fn retire_in_parts(self, mut done: impl FnMut(&str)) -> io::Result<()> {
         let id = self.engine.worktree().to_owned();
         drop(self.pending);
         // 032-394: never skip shutdown or the fence when the handover fails.
         let handed = owed::hand_over(&self.writer, &id, self.engine.handover());
-        let stopped = self.engine.shutdown();
+        let stopped = self.engine.shutdown_in_parts(&mut done);
         fence(&self.writer, &id)?;
+        done("waiting for its last writes to store.sqlite");
         stopped.and(handed.map(drop))
     }
 }

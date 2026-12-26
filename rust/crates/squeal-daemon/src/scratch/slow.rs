@@ -1,14 +1,17 @@
-//! What took long while a daemon started, and each write that held a store for
-//! long: one line in the daemon's log, for a person (032-714). No path, name or
+//! What took long while a daemon started or stopped, and each write that held a
+//! store for long: one line in the daemon's log, for a person (032-714). No path, name or
 //! text of a test is in it.
 use super::Scratch;
 use squeal_store::StoreKind;
 use std::time::{Duration, Instant};
 
 const LONG: Duration = Duration::from_millis(300);
+/// Of a stop. Whoever stops a daemon waits for all of it.
+const STOP: Duration = Duration::from_millis(250);
 
-/// The parts of one start, one after the other.
+/// The parts of one start or stop, one after the other.
 pub(crate) struct Start<'a> {
+    stops: bool,
     scratch: &'a Scratch,
     /// None: the daemon's own, before it serves a worktree.
     worktree: Option<&'a str>,
@@ -20,10 +23,22 @@ impl<'a> Start<'a> {
     pub fn new(scratch: &'a Scratch, worktree: Option<&'a str>) -> Self {
         let now = Instant::now();
         Self {
+            stops: false,
             scratch,
             worktree,
             began: now,
             since: now,
+        }
+    }
+
+    /// Of a stop that began at `began`.
+    pub fn stopping(scratch: &'a Scratch, worktree: Option<&'a str>, began: Instant) -> Self {
+        Self {
+            stops: true,
+            scratch,
+            worktree,
+            began,
+            since: began,
         }
     }
 
@@ -40,7 +55,9 @@ impl<'a> Start<'a> {
     }
 
     fn say(&self, part: &str, took: Duration) {
-        if let Some(line) = slow(part, took) {
+        if self.stops {
+            self.scratch.log_stop(self.worktree, part, took);
+        } else if let Some(line) = slow(part, took) {
             self.scratch.log_slow(self.worktree, line);
         }
     }
@@ -59,6 +76,17 @@ impl Scratch {
     pub(crate) fn log_held(&self, worktree: &str, held: &Held) {
         if let Some(line) = held.line() {
             self.log_slow(Some(worktree), line);
+        }
+    }
+
+    /// Written before the next part begins: the process may end after this one,
+    /// or be killed in the next.
+    pub(crate) fn log_stop(&self, worktree: Option<&str>, part: &str, took: Duration) {
+        let own = || self.own_log();
+        if let Some(line) = slow_stop(part, took)
+            && let Some(id) = worktree.map(str::to_owned).or_else(own)
+        {
+            self.log(&id, &line);
         }
     }
 
@@ -85,6 +113,10 @@ fn slow(part: &str, took: Duration) -> Option<String> {
     (took > LONG).then(|| format!("slow start: {part} {} ms", took.as_millis()))
 }
 
+fn slow_stop(part: &str, took: Duration) -> Option<String> {
+    (took > STOP).then(|| format!("slow stop: {part} {} ms", took.as_millis()))
+}
+
 impl Held {
     fn line(&self) -> Option<String> {
         (self.whole > LONG).then(|| {
@@ -107,6 +139,11 @@ fn only_what_took_long_has_a_line() {
     assert_eq!(
         slow("opening store.sqlite", ms(301)).unwrap(),
         "slow start: opening store.sqlite 301 ms"
+    );
+    assert_eq!(slow_stop("closing store.sqlite", STOP), None);
+    assert_eq!(
+        slow_stop("closing store.sqlite", ms(251)).unwrap(),
+        "slow stop: closing store.sqlite 251 ms"
     );
     let mut held = Held {
         store: StoreKind::Main,

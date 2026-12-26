@@ -534,10 +534,15 @@ fn serve_layout(
         thread::sleep(TICK);
     }
     server.stopping();
+    let began = service.registry.lock().unwrap().stopped_at;
+    let began = began.unwrap_or_else(Instant::now);
+    let mut stop = Start::stopping(&scratch, None, began);
+    stop.done("until it saw the request");
     while !service.registry.lock().unwrap().drained() {
         thread::sleep(TICK);
         service.tick(Instant::now());
     }
+    stop.done("ending its worktrees");
     // Stopping refuses its Register; join before the writers close.
     if let Some(intents) = intents {
         let _ = intents.join();
@@ -546,11 +551,16 @@ fn serve_layout(
             service.tick(Instant::now());
         }
     }
+    stop.done("ending the starts under way");
     if let Some(cleaner) = cleaner {
         let _ = cleaner.join();
     }
+    stop.done("ending the clean-up of old records");
     let pool = service.shared.close();
+    stop.done("giving back its test slots");
     let closed = writers.close();
+    stop.done("closing its stores");
+    stop.whole("in all, until it answered");
     let _ = desk
         .1
         .set(closed.is_ok() && !service.registry.lock().unwrap().failed);

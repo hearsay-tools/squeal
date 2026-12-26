@@ -279,7 +279,10 @@ impl Owner {
             start.whole("the registration of the worktree, in all");
             let ended = self.drive(&mut j, seat.admission.as_mut().unwrap(), analysis, commit);
             self.mail.stop();
-            j.retire()?;
+            let began = self.mail.stopped_at().unwrap_or_else(Instant::now);
+            let mut stop = Start::stopping(&self.pool.scratch, Some(&self.id), began);
+            stop.done("saving what its runs had found");
+            j.retire_in_parts(|part| stop.done(part))?;
             ended.map(|()| false)
         }));
         self.mail.stop();
@@ -302,12 +305,15 @@ impl Owner {
         }
         // The journal fenced Main, including the unwind path. Sidecars and
         // analysis jobs share the same root FIFO, even for abandoned tickets.
+        let mut stop = Start::stopping(&self.pool.scratch, Some(&self.id), Instant::now());
         journal::fence(&self.pool.code, &self.id)?;
         journal::fence(&self.pool.lint, &self.id)?;
         // Remote cleanup and every fence are done: release before the exit
         // is reported, so a stop that saw this retirement finds it free.
         drop(lock.take());
+        stop.done("waiting for its last writes to code.sqlite and lint.sqlite");
         let cleanup_failed = self.temp.cleanup().is_err();
+        stop.done("removing its folder for temporary files");
         drop(seat.admission.take());
         self.pool.release(&self.id);
         Ok(Exit {

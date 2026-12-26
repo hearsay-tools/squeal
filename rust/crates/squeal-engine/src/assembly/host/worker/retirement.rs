@@ -94,7 +94,11 @@ impl WorktreeEngine {
         result
     }
     /// Stop with bounded cancel/close. An outstanding writer must be resolved separately.
-    pub fn shutdown(mut self) -> io::Result<()> {
+    pub fn shutdown(self) -> io::Result<()> {
+        self.shutdown_in_parts(&mut |_| ())
+    }
+    /// `done` hears each part at its end.
+    pub fn shutdown_in_parts(mut self, done: &mut dyn FnMut(&str)) -> io::Result<()> {
         let budget = self.reg.close_timeout;
         let start = std::time::Instant::now();
         self.remote.lookup.abort();
@@ -124,11 +128,13 @@ impl WorktreeEngine {
         self.remote
             .lookup
             .drain(budget.saturating_sub(start.elapsed()));
+        done("ending its test processes");
         let released = self
             .remote
             .handle
             .take()
             .map_or(Ok(()), |r| r.release().map_err(io::Error::other));
+        done("releasing its remote machine");
         cancel.and(closed).and(released)
     }
 }

@@ -14,6 +14,7 @@ use squeal_store::repos::TestFileRef;
 use std::{
     path::Path,
     sync::{
+        OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, SyncSender, TrySendError},
     },
@@ -98,7 +99,8 @@ pub(crate) const SLOW: std::ops::Range<Duration> =
 struct Shared {
     bell: Arc<Bell>,
     seen: Arc<Published>,
-    stopped: AtomicBool,
+    /// Since when.
+    stopped: OnceLock<Instant>,
     last: Mutex<Option<Observation>>,
     /// How long a comparison with the disk takes, in ms: `mailbox::counted`.
     compared: AtomicU64,
@@ -119,7 +121,7 @@ struct Shared {
 }
 impl Shared {
     fn stop(&self) {
-        self.stopped.store(true, Ordering::Release);
+        self.stopped.get_or_init(Instant::now);
         self.bell.ring();
     }
 }
@@ -192,7 +194,7 @@ impl Handle {
     }
     /// Compare the actual registration, including the literal root and session environment.
     pub(crate) fn matches(&self, settings: &Settings) -> bool {
-        !self.0.shared.stopped.load(Ordering::Acquire) && self.0.settings == *settings
+        self.0.shared.stopped.get().is_none() && self.0.settings == *settings
     }
     pub fn telemetry(&self) -> (squeal_json::Value, Vec<i64>) {
         self.0.trace.fields()
@@ -204,7 +206,7 @@ impl Handle {
         &self.0.temp
     }
     pub(crate) fn live(&self) -> io::Result<()> {
-        if self.0.shared.stopped.load(Ordering::Acquire) {
+        if self.0.shared.stopped.get().is_some() {
             Err(io::ErrorKind::BrokenPipe.into())
         } else {
             Ok(())

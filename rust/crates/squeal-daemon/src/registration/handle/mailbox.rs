@@ -119,10 +119,13 @@ impl Mailbox {
         self.shared.compared.store(ms, Ordering::Relaxed);
     }
     pub fn stopped(&self) -> bool {
-        self.shared.stopped.load(Ordering::Acquire)
+        self.stopped_at().is_some()
+    }
+    pub fn stopped_at(&self) -> Option<Instant> {
+        self.shared.stopped.get().copied()
     }
     pub fn stop(&self) {
-        self.shared.stopped.store(true, Ordering::Release);
+        self.shared.stopped.get_or_init(Instant::now);
     }
     pub fn publish(&self, o: Observation) {
         *self.shared.last.lock().unwrap() = Some(o);
