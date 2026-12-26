@@ -76,7 +76,7 @@ impl Config {
                     hosts.push(Spec::Container(kind, project.clone()));
                     continue;
                 }
-                if kind == HostRunner::Pytest {
+                if host::facts::runner(host::facts::kind(kind)).native {
                     hosts.push(Spec::Pytest(project.clone()));
                     continue;
                 }
@@ -190,10 +190,15 @@ impl Config {
     }
 
     /// Start one failed runner beside the others, off the owner's loop.
-    pub fn attempt(&self, reg: &Registration, id: usize) -> io::Result<host::Attempt> {
+    pub fn attempt(
+        &self,
+        reg: &Registration,
+        id: usize,
+        remote: &remote::Remote,
+    ) -> io::Result<host::Attempt> {
         let spec = &self.hosts[id];
         if let Spec::Js(kind, options) = spec {
-            if *kind == HostRunner::NodeTest {
+            if spec.at().own_node() {
                 self.project_node(&options["process"]["project"], &mut vec![])?;
             }
             return host::Attempt::js(
@@ -204,9 +209,12 @@ impl Config {
                 reg.call_timeout,
             );
         }
-        let nice = runner_nice(&self.loaded);
-        let host = Host::native(reg, spec.clone(), &self.policy, nice)?;
-        host::Attempt::native(host, reg.call_timeout)
+        // A missing session and a failed listing both retry through the
+        // same lane as first discovery. Its policy alone can choose local.
+        match self.start(reg, id, Some(remote))? {
+            Host::Routed(host) => host::Attempt::routed(host, remote, reg.call_timeout),
+            host => host::Attempt::native(host, reg.call_timeout),
+        }
     }
 
     pub fn limits(&self, id: usize) -> &Value {

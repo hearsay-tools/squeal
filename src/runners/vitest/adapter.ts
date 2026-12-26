@@ -84,6 +84,7 @@ import { hearTeardowns } from "./teardown.js";
 import { sortTouched, Touches } from "./touched.js";
 import { relistFor } from "./unlisted.js";
 import { VITEST_ADAPTER_VERSION } from "./version.js";
+import { virtualReads, withLooked } from "./virtual-reads.js";
 
 /**
  * Vitest adapter over one warm `vitest/node` instance per worktree.
@@ -256,7 +257,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     const env = { ...this.#childEnv, ...this.#observer.start().env };
     // Touches heard from here on are after this start read the disk; a failed start keeps all.
     const heard = this.#touches.mark();
-    const sources = new SourceStamps(this.paths);
+    const sources = new SourceStamps(this.paths, Date.now, () => this.#observer.active);
     const config = await ConfigStamps.take(this.paths, this.#configFiles);
     const excluded = [...this.#exclude()];
     const excludedFiles = [...this.#excludeFiles()];
@@ -753,6 +754,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
           // Task 013-06: read before a close below empties the instance.
           const reran = mayHaveRun(vitest, moved, testFiles, this.paths);
           const reread = mayHaveReadTouched(vitest, touched, testFiles, this.paths);
+          const declared = virtualReads(vitest, testFiles, this.paths);
           const broken = runnerFailure(collector, { paths: this.paths, tempDirs: this.#tempDirs });
           const rejected = execution.rejected;
           const startup =
@@ -794,7 +796,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
           );
           const observed = this.#observer.take(
             built.completedFiles,
-            this.#failedImports.take(built.completedFiles),
+            withLooked(this.#failedImports.take(built.completedFiles), declared),
           );
           // A warm-up's reads are what the recorder saw, ignored paths too, of every completed
           // file (tasks 001-307, 001-312).

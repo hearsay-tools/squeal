@@ -1,7 +1,7 @@
 use super::*;
 use squeal_json::array;
 use squeal_wire::{BUNDLE_VERSION, MARKER, RUNNER_HOST_PROTOCOL};
-use std::{fs, os::unix::fs::PermissionsExt};
+use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
 // Close is a barrier: the pump has routed both run replies, but the
 // worker has not polled the second one. No sleeps or Node required.
@@ -22,7 +22,12 @@ fn retirement_drains_current_alongside_the_previous_leg() {
         let frame = object! {"id"=>id, "r"=>reply};
         script.push_str(&format!("read -r line; printf '%s\\n' '{MARKER}{frame}'\n"));
     }
-    fs::write(&program, script).unwrap();
+    // `cp` writes the program, not this process: Linux starts no file that is
+    // open for writing, and a process another test starts would inherit it.
+    let text = dir.join("peer.txt");
+    fs::write(&text, script).unwrap();
+    let mut cp = Command::new("cp");
+    assert!(cp.args([&text, &program]).status().unwrap().success());
     fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
     let launch = Launch {
         program,

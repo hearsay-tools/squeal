@@ -96,16 +96,24 @@ impl WorktreeEngine {
     /// Poll with the original absolute deadline until Some. Abandon a pending
     /// request explicitly if its caller goes away.
     pub fn poll_confirm_inputs(&mut self, at: i64, end: Instant) -> io::Result<Option<bool>> {
+        self.poll_comparison(at, end, false)
+    }
+    /// For a caller that asks about files by name, which a first part can
+    /// answer too (032-715). Read `named_view` in the same turn.
+    pub fn poll_confirm_named(&mut self, at: i64, end: Instant) -> io::Result<Option<bool>> {
+        self.poll_comparison(at, end, true)
+    }
+    fn poll_comparison(&mut self, at: i64, end: Instant, named: bool) -> io::Result<Option<bool>> {
         if Instant::now() >= end {
             self.abandon_confirmation();
             return Err(io::ErrorKind::TimedOut.into());
         }
         let control = self.control();
-        if !self.comparable() || control.quiet {
+        if !self.comparable(named) || control.quiet {
             self.abandon_confirmation();
             return Ok(Some(false));
         }
-        let result = self.compare(at, end);
+        let result = self.compare(at, end, named);
         if let Err(error) = &result {
             if error.kind() == io::ErrorKind::TimedOut {
                 self.abandon_confirmation();
@@ -151,11 +159,11 @@ impl WorktreeEngine {
         }
         Ok(false)
     }
-    fn comparable(&self) -> bool {
+    fn comparable(&self, named: bool) -> bool {
         let c = self.control();
-        c.ready || c.standing == Standing::Yes
+        c.ready || c.standing == Standing::Yes || named && c.named() == Standing::Yes
     }
-    fn compare(&mut self, at: i64, end: Instant) -> io::Result<Option<bool>> {
+    fn compare(&mut self, at: i64, end: Instant, named: bool) -> io::Result<Option<bool>> {
         let Some(current) = self.producers_current(Some(end))? else {
             return Ok(None);
         };
@@ -210,7 +218,7 @@ impl WorktreeEngine {
             if Instant::now() >= end {
                 return Err(io::ErrorKind::TimedOut.into());
             }
-            return Ok(Some(self.comparable()));
+            return Ok(Some(self.comparable(named)));
         }
         self.pass = Some(check);
         self.submit()?;

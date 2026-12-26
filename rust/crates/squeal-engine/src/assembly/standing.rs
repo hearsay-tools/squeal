@@ -51,13 +51,7 @@ impl WorktreeEngine {
         {
             return Standing::No;
         }
-        // What the run read can be an input of every file. Learn it first.
-        let read = ended.iter().any(|f| {
-            f.learned.is_none()
-                && f.report.as_ref().is_some_and(|v| {
-                    v.get("observed").is_some() || v.get("environmentObserved").is_some()
-                })
-        });
+        let read = self.owes_reads();
         // A container that runs tests is not asked for its list before they end.
         let listing = matches!(self.state, State::Discover | State::Fence | State::Key)
             || executing && ended.is_empty() && self.state == State::Dirty;
@@ -70,6 +64,54 @@ impl WorktreeEngine {
             return Standing::Yes;
         }
         Standing::Soon
+    }
+
+    /// What an ended run read can be an input of every file. Learn it first.
+    fn owes_reads(&self) -> bool {
+        self.flights.iter().filter(|f| !f.active()).any(|f| {
+            f.learned.is_none()
+                && f.report.as_ref().is_some_and(|v| {
+                    v.get("observed").is_some() || v.get("environmentObserved").is_some()
+                })
+        })
+    }
+
+    /// The same for the tests of a first part, which was keyed as a whole
+    /// listing is. It answers for its own files alone, so only a hook that
+    /// names its files may ask. Every edit since then ends it, also of a file
+    /// that no listing names yet, and so does a lane that says something else
+    /// of these tests now (032-715).
+    pub(super) fn first_standing(&self) -> Standing {
+        let Some(lanes) = &self.inventory.lanes else {
+            return Standing::No;
+        };
+        if lanes.left()
+            || self.stands != Some(self.withdrawals)
+            || self.state == State::Quiet
+            || self.problem.is_some()
+            || self.restart
+            || self.withdraw_next
+            || self.held()
+            || self.tentative_inventory()
+            || !self.changed.iter().all(|path| self.first.told(path))
+            || self.hosts.len() != self.config.hosts.len()
+            || !self.hosts.iter().all(Host::comparable)
+        {
+            return Standing::No;
+        }
+        if self.owes_reads()
+            || self.reconciling
+            || self.deferred.is_some()
+            || self.pending().is_some()
+        {
+            return Standing::Soon;
+        }
+        Standing::Yes
+    }
+
+    /// The view of a hook that names its files. As `hook_view`.
+    pub fn named_view(&self) -> StatusView<'_> {
+        StatusView::new(self, self.control().named() == Standing::Yes)
     }
 
     /// The view of a hook read. Only for a caller that compares it with disk.

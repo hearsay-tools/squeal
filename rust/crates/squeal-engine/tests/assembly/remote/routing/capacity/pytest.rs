@@ -45,7 +45,9 @@ console.log(result.env.python);"#,
     let config = object! {"pytest"=>array![project],"baseline"=>object! {"onStart"=>"lookup-then-run-missing"}};
     t.write("squeal.config.json", &to_string(&config));
     t.write(".gitignore", "__pycache__/\n.pytest_cache/\n");
-    t.write("test_sample.py", "def test_sample(): assert False\n");
+    if !t.0.join("repo/test_sample.py").exists() {
+        t.write("test_sample.py", "def test_sample(): assert False\n");
+    }
     same_install(t);
     let peer = object! {"files"=>array!["test_sample.py"]};
     let e = with_capacity(t, on_demand(lanes), peer, Some(&o.seat));
@@ -176,14 +178,8 @@ fn a_pytest_edit_that_the_lane_keeps_runs_here_beside_its_machine() {
     e.shutdown().unwrap();
 }
 
-#[test]
-#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
-fn a_result_that_came_back_does_not_count_when_python_changed_meanwhile() {
-    let t = Scratch::new("pychanged");
-    let mut o = Owner::new(2);
-    let mut e = engine(&t, &o, "all".into());
-    ran_there(&o.result(&mut e));
-    fs::write(t.0.join("hold-run-test_sample.py"), "").unwrap();
+/// It fails when `go` is there, and tells by `here` that it runs.
+fn waiting(t: &Scratch) {
     let [here, go] = ["here", "go"].map(|n| t.0.join(n));
     let test = format!(
         "import os, time
@@ -194,14 +190,78 @@ def test_sample():
 "
     );
     t.write("test_sample.py", &test);
+}
+/// The machine is away when the run starts here and is back before it ends.
+/// What the file is current by is then no longer the Python here (032-694).
+fn back_meanwhile(name: &str, edited: bool) {
+    let t = Scratch::new(name);
+    let away = t.0.join("fail-pass");
+    fs::write(&away, "").unwrap();
+    let mut o = Owner::new(2);
+    if !edited {
+        waiting(&t);
+    }
+    let mut e = engine(&t, &o, "all".into());
+    if edited {
+        ran_locally(&o.result(&mut e));
+        waiting(&t);
+        e.reconcile();
+    }
+    until(|| {
+        assert!(o.step(&mut e).is_none());
+        t.0.join("here").exists()
+    });
+    let before = calls(&t).len();
+    fs::remove_file(away).unwrap();
+    e.wake_remote(true).unwrap();
+    e.remote().unwrap().reach_now();
+    e.reconcile();
+    let mut since = Instant::now();
+    until(|| {
+        assert!(o.step(&mut e).is_none());
+        if !e.control().ready || calls(&t).len() == before {
+            since = Instant::now();
+        }
+        since.elapsed() > Duration::from_millis(500)
+    });
+    let key = e.status().files[0].key.clone();
+    fs::write(t.0.join("go"), "").unwrap();
+    ran_locally(&o.result(&mut e));
+    assert_eq!(e.status().files[0].key, key);
+    ran_there(&o.result(&mut e));
+    assert!(at_rest(&mut o, &mut e), "{:?}", e.status());
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn a_pytest_edit_whose_machine_is_back_before_it_ends_runs_there() {
+    back_meanwhile("pyeditback", true);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn a_background_pytest_run_whose_machine_is_back_before_it_ends_runs_there() {
+    back_meanwhile("pybackgroundback", false);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn a_result_that_came_back_does_not_count_when_python_changed_meanwhile() {
+    let t = Scratch::new("pychanged");
+    let mut o = Owner::new(2);
+    let mut e = engine(&t, &o, "all".into());
+    ran_there(&o.result(&mut e));
+    fs::write(t.0.join("hold-run-test_sample.py"), "").unwrap();
+    waiting(&t);
     e.reconcile();
     cut_off(&t, &mut o, &mut e);
     until(|| {
         assert!(o.step(&mut e).is_none());
-        here.exists()
+        t.0.join("here").exists()
     });
     another_python(&t);
-    fs::write(go, "").unwrap();
+    fs::write(t.0.join("go"), "").unwrap();
     let b = o.result(&mut e);
     assert_eq!(b.files[0].decision, Decision::Unstable, "{b:?}");
     assert!(!e.status().files[0].current);

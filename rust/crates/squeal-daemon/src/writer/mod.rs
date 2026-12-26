@@ -4,12 +4,16 @@ mod queue;
 pub(crate) mod reader;
 mod transaction;
 
-pub use database::snapshot_until;
+pub(crate) use database::busy;
+pub use database::{snapshot_unless, snapshot_until};
 pub use queue::{CAPACITY, Stats};
 pub(crate) use transaction::epoch;
 pub use transaction::snapshot;
 
-use crate::scratch::Scratch;
+use crate::{
+    scratch::{Scratch, Start},
+    took::{Part, part},
+};
 use database::Database;
 use queue::{Entry, Queue};
 use rusqlite::{Transaction, TransactionBehavior};
@@ -271,7 +275,7 @@ impl<T> Ticket<T> {
     /// cancel an accepted job or prove a rollback: never replay it.
     pub fn wait_until(self, deadline: Instant) -> Completion<T> {
         let left = deadline.saturating_duration_since(Instant::now());
-        match self.0.recv_timeout(left) {
+        match part(Part::Stored, || self.0.recv_timeout(left)) {
             Ok(value) => value,
             Err(mpsc::RecvTimeoutError::Disconnected) => Self::lost(),
             Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -285,7 +289,7 @@ impl<T> Ticket<T> {
     /// only its answer says what is stored.
     pub(crate) fn settle(self, deadline: Instant) -> Option<Completion<T>> {
         let left = deadline.saturating_duration_since(Instant::now());
-        match self.0.recv_timeout(left) {
+        match part(Part::Stored, || self.0.recv_timeout(left)) {
             Ok(value) => Some(value),
             Err(mpsc::RecvTimeoutError::Disconnected) => Some(Self::lost()),
             #[cfg(test)]
@@ -304,7 +308,7 @@ impl<T> Ticket<T> {
         const LOOK: Duration = Duration::from_millis(5);
         while !over.load(Ordering::Acquire) {
             let left = deadline.saturating_duration_since(Instant::now());
-            match self.0.recv_timeout(left.min(LOOK)) {
+            match part(Part::Stored, || self.0.recv_timeout(left.min(LOOK))) {
                 Ok(value) => return Some(value),
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Some(Self::lost()),
                 Err(_) if left.is_zero() => break,
@@ -417,6 +421,7 @@ impl Writers {
     /// clone.
     pub(crate) fn open_while(scratch: &Scratch, wait: impl Fn() -> bool) -> io::Result<Self> {
         let mut owners = Self(Vec::new());
+        let mut start = Start::new(scratch, None);
         for kind in StoreKind::ALL {
             let store = Database::new(scratch, kind)?;
             let open = || {
@@ -434,6 +439,7 @@ impl Writers {
             .map_err(|e: io::Error| {
                 io::Error::new(e.kind(), format!("{}: {e}", kind.file_name()))
             })?;
+            start.done(&format!("opening {}", kind.file_name()));
             let writer = Writer(Arc::default(), None);
             let queue = writer.0.clone();
             let thread = thread::Builder::new()

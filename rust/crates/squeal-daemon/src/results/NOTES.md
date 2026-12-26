@@ -84,11 +84,26 @@ Those belong to 67 and 70. No TypeScript change or D15 exception.
 
 ## First TypeScript cutover (032 D12)
 
-Only `Journal::start`'s registration transaction can bridge a TS store. The
-worktree must have neither a `dev.ledger.<id>.stamp` nor **any** key in its
+Only `Journal::start` can bridge a TS store, before its engine exists. Its
+registration transaction decides it (`owe_legacy`): the worktree must have
+neither a `dev.ledger.<id>.stamp` nor **any** key in its
 `dev.results.["<id>",` range, even a corrupt or orphan one. TS does not
 clear either family on rollback. A second cutover with either marker uses
 normal recovery, never a repair of missing witnesses.
+
+The copy itself then runs in jobs of 8 files (`copy_legacy`, 032-714). In one
+job it held the store for 6 to 12 s with a cold disk cache, and every hook
+with it. The registration leaves the note `dev.ledger.<id>.copying`; the last
+job removes it. With the note, and only with it, a start goes on although
+there are witnesses: it was cut between two jobs.
+
+* Each file is verified against the rows of its own job, as if the copy began
+  there. After a rollback in the middle, that is what TS has now.
+* A file that has a witness is left alone: this copy or a newer run wrote it.
+* A stamp ends the note. This version starts no engine before the copy is
+  complete, so another version ran one in between.
+* No plan or run of the worktree sees a part of the copy. Hooks can: a file
+  without a witness yet is `unproved`, as every file was before the first job.
 
 `legacy` compares the union of current states and keyed results for each
 file with the recorded run and its selection. A mismatch skips that file.

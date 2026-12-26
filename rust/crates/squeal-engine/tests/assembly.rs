@@ -272,6 +272,8 @@ mod cancel;
 mod edit_first;
 #[path = "assembly/failed_runner.rs"]
 mod failed_runner;
+#[path = "assembly/first_ignored.rs"]
+mod first_ignored;
 #[path = "assembly/first_part.rs"]
 mod first_part;
 #[path = "assembly/first_run.rs"]
@@ -284,6 +286,8 @@ mod globs;
 mod groups;
 #[path = "assembly/ignored_seed.rs"]
 mod ignored_seed;
+#[path = "assembly/kept_edits.rs"]
+mod kept_edits;
 #[path = "assembly/known_reads.rs"]
 mod known_reads;
 #[path = "assembly/lanes.rs"]
@@ -298,6 +302,10 @@ mod listings;
 mod look_again;
 #[path = "assembly/lost_root.rs"]
 mod lost_root;
+#[path = "assembly/moved_keys.rs"]
+mod moved_keys;
+#[path = "assembly/moving_folder.rs"]
+mod moving_folder;
 #[path = "assembly/nice.rs"]
 mod nice;
 #[path = "assembly/open_modules.rs"]
@@ -306,6 +314,8 @@ mod open_modules;
 mod overtaken;
 #[path = "assembly/owed.rs"]
 mod owed;
+#[path = "assembly/own_tests.rs"]
+mod own_tests;
 #[path = "assembly/policy.rs"]
 mod policy;
 #[path = "assembly/project_node.rs"]
@@ -322,6 +332,8 @@ mod rests;
 mod reverted_inputs;
 #[path = "assembly/scratch.rs"]
 mod scratch;
+#[path = "assembly/start_cut.rs"]
+mod start_cut;
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
@@ -352,6 +364,8 @@ mod python;
 mod python_again;
 #[path = "assembly/python_kit.rs"]
 mod python_kit;
+#[path = "assembly/stopping.rs"]
+mod stopping;
 #[path = "assembly/twice.rs"]
 mod twice;
 use python::python;

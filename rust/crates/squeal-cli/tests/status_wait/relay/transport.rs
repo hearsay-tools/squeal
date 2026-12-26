@@ -6,6 +6,7 @@ use std::{
     net::Shutdown,
     os::unix::net::UnixStream,
     path::Path,
+    sync::atomic::Ordering,
     thread,
     time::Instant,
 };
@@ -70,6 +71,16 @@ fn told_queue(reply: Vec<u8>, told: &Told) -> Vec<u8> {
 fn instead(index: usize, log: &Log, asked: &Asked) -> Option<Instead> {
     let calls = log.calls.lock().unwrap()[..=index].to_vec();
     asked(&calls[index], &calls[..index])
+}
+
+/// The question for held files under a name of the same length that no
+/// daemon knows, so the real one answers as an older one does.
+fn unheard(mut frame: Vec<u8>) -> Vec<u8> {
+    let (known, unknown) = (br#"["holding","#, br#"["unknown","#);
+    if let Some(at) = frame.windows(known.len()).position(|w| w == known) {
+        frame[at..at + known.len()].copy_from_slice(unknown);
+    }
+    frame
 }
 
 /// The daemon gets a read in the question's place, which does nothing: a
@@ -157,7 +168,10 @@ pub(super) fn relay(
             let _ = respond(&mut up_read, &mut client_write, log, marked, started, told);
             let _ = client_write.shutdown(Shutdown::Write);
         });
-        if let Ok(Some(frame)) = log.record("request", request(&mut client)) {
+        if let Ok(Some(mut frame)) = log.record("request", request(&mut client)) {
+            if log.older.load(Ordering::Acquire) {
+                frame = unheard(frame);
+            }
             let (index, flip) = log.request(&frame, started, rule, pass);
             let answer = instead(index, log, asked);
             let sent = match answer {

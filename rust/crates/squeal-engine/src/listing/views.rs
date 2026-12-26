@@ -190,12 +190,25 @@ fn identity(dir: &File) -> io::Result<Identity> {
 }
 
 type Entries = Vec<(Vec<u8>, FileType)>;
+/// So often a folder that moves is read in one look.
+const READS: usize = 3;
 
 /// The view and the sorted entries behind it. An unreadable directory is one
 /// that cannot be listed, not a reason to stop observing the worktree.
 pub(super) fn look(root: &Root, name: &str) -> io::Result<(Read, Entries)> {
-    match observe(root, Path::new(name)) {
+    // To read one folder again costs less than another look at everything.
+    let moved = |read: &io::Result<_>| {
+        (read.as_ref()).is_err_and(|e: &io::Error| e.kind() == io::ErrorKind::WouldBlock)
+    };
+    let mut read = observe(root, Path::new(name));
+    for _ in 1..READS {
+        if moved(&read) {
+            read = observe(root, Path::new(name));
+        }
+    }
+    match read {
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok((Read::unlisted(), vec![])),
+        read if root.moving && moved(&read) => Ok((Read::unlisted(), vec![])),
         read => read.map_err(|e| io::Error::new(e.kind(), format!("list {name:?}: {e}"))),
     }
 }

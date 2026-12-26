@@ -10,7 +10,7 @@ pub use queue::fence;
 use crate::{
     inventory::{self, sweep::Sweep},
     ledger, results,
-    scratch::Scratch,
+    scratch::{Scratch, Start},
     writer::{self, Job, Priority, Writer},
 };
 use batch::Pending;
@@ -88,7 +88,10 @@ impl Journal {
             .ok_or_else(|| io::Error::other("non-UTF8 journal root"))?
             .to_owned();
         let id = layout::worktree_id_of_real_path(&root);
+        let wt = id.clone();
+        let mut start = Start::new(scratch, Some(&wt));
         fence(writer, &id)?;
+        start.done("waiting for earlier writes of the worktree");
         let expected = scratch.database(StoreKind::Main)?;
         let register = Job::new(id, Priority::Ledger, move |tx| {
             // Validate the injected writer too, before even registering a root.
@@ -99,10 +102,15 @@ impl Journal {
             // any later failure in this job rolls it back with the rest.
             ledger::serving(tx, &squeal_keys::files::worktree_id(&root))?;
             let id = ledger::register(tx, &root, &common, main, at)?;
-            results::adopt_legacy(tx, &id)?;
-            Ok(id)
+            let owed = results::owe_legacy(tx, &id)?;
+            Ok((id, owed))
         });
-        let id = Request::new(register).wait(writer)?;
+        let (id, owed) = Request::new(register).wait(writer)?;
+        start.done("recording the worktree");
+        if owed {
+            results::copy_legacy(writer, &id)?;
+            start.done("copying the results of the stable release");
+        }
         let (mut seed, unproved, cursor, stamp, owed) = main_snapshot(scratch, |tx| {
             let ledger = ledger::load(tx, &id)?;
             let shared = inventory::load(tx)?;
@@ -123,6 +131,7 @@ impl Journal {
                 owed::load(tx, &id)?,
             ))
         })?;
+        start.done("reading what is recorded");
         if let Some(f) = unproved.first() {
             let (n, f) = (unproved.len(), f.id());
             let text = "stored results without a matching proof; unverified until their next run";
@@ -161,6 +170,7 @@ impl Journal {
             failed: false,
         };
         journal.sync_shared()?;
+        start.done("the engine");
         Ok(journal)
     }
 
@@ -382,12 +392,18 @@ impl Journal {
 
     /// Consume every retry and ticket before fencing. Only Ok proves safe teardown.
     pub fn retire(self) -> io::Result<()> {
+        self.retire_in_parts(|_| ())
+    }
+
+    /// `done` hears each part at its end.
+    pub(crate) fn retire_in_parts(self, mut done: impl FnMut(&str)) -> io::Result<()> {
         let id = self.engine.worktree().to_owned();
         drop(self.pending);
         // 032-394: never skip shutdown or the fence when the handover fails.
         let handed = owed::hand_over(&self.writer, &id, self.engine.handover());
-        let stopped = self.engine.shutdown();
+        let stopped = self.engine.shutdown_in_parts(&mut done);
         fence(&self.writer, &id)?;
+        done("waiting for its last writes to store.sqlite");
         stopped.and(handed.map(drop))
     }
 }

@@ -6,6 +6,9 @@
 //! The publication of such a first part is `Inventory::partial`. To every
 //! reader outside the engine it is a listing that still goes on. What it left
 //! out waits here for the whole publication.
+mod lanes;
+pub(super) use lanes::Lanes;
+
 use super::*;
 use std::sync::Arc;
 
@@ -45,20 +48,34 @@ impl Pick {
         let named = |p: &String| self.paths.contains(p);
         named(&c.test_file.path) || c.paths.iter().any(named)
     }
-    /// The listed files that the edits name.
+    /// The listed files that the edits name. Of a name that several tests have
+    /// and none near the source, `covers` finds out which ones load it. They
+    /// are left out where that is more to walk than a first part.
     pub fn of(&self, files: &[TestFileRef]) -> Vec<TestFileRef> {
         let tests: HashSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
         let names = edit::namesakes(&tests);
         let mut own = HashSet::new();
+        let mut maybe = HashSet::new();
         for path in self.paths.iter() {
             match tests.get(path.as_str()) {
                 Some(test) => _ = own.insert(*test),
-                None => own.extend(names(path)),
+                None => {
+                    let (sure, all) = names(path);
+                    if sure.is_empty() {
+                        maybe.extend(all);
+                    }
+                    own.extend(sure);
+                }
             }
         }
-        let own = files.iter().filter(|f| own.contains(f.path.as_str()));
-        let own: Vec<_> = own.cloned().collect();
-        if own.len() > self.most { vec![] } else { own }
+        let of = |names: &HashSet<&str>| -> Vec<_> {
+            let files = files.iter().filter(|f| names.contains(f.path.as_str()));
+            files.cloned().collect()
+        };
+        maybe.extend(&own);
+        let picks = [of(&maybe), of(&own)];
+        let small = picks.into_iter().find(|p| p.len() <= self.most);
+        small.unwrap_or_default()
     }
 }
 
@@ -163,7 +180,7 @@ impl WorktreeEngine {
         let affected = std::mem::take(&mut self.affected).into_iter();
         let left = affected.filter(|&id| !next.contains(id));
         self.first.affected.extend(left);
-        self.reschedule.retain(|&id| !next.contains(id));
+        self.reschedule.retain(|&id, _| !next.contains(id));
     }
 
     /// The first part has run, or cannot. List everything.
@@ -174,7 +191,7 @@ impl WorktreeEngine {
             self.state = State::Dirty;
         }
     }
-    fn restore_first(&mut self) -> scan::Cache {
+    pub(super) fn restore_first(&mut self) -> scan::Cache {
         self.first.keep(&mut self.scan);
         let first = &mut self.first;
         self.changed.extend(first.changed.drain());
@@ -194,9 +211,9 @@ mod tests {
 
     #[test]
     fn an_edit_that_names_more_tests_than_a_tier_picks_none() {
-        let files: Vec<_> = (0..5)
-            .map(|n| TestFileRef::new("app", format!("t{n}.test.ts")))
-            .collect();
+        let names = (0..5).map(|n| format!("t{n}.test.ts"));
+        let names = names.chain(["a/t5.test.ts".into(), "b/t5.test.ts".into()]);
+        let files: Vec<_> = names.map(|p| TestFileRef::new("app", p)).collect();
         let of = |paths: &[&str]| {
             let paths = paths.iter().map(|p| p.to_string()).collect();
             Pick {
@@ -209,5 +226,8 @@ mod tests {
         };
         assert_eq!(of(&["t1.ts", "t1.test.ts", "t4.test.ts"]), 2);
         assert_eq!(of(&["t1.ts", "t2.ts", "t4.test.ts"]), 0);
+        // Two folders have a test of this name, and none is near its source.
+        assert_eq!(of(&["src/t5.ts"]), 2);
+        assert_eq!(of(&["src/t5.ts", "t1.ts"]), 1);
     }
 }

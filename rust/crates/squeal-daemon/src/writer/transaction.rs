@@ -1,4 +1,5 @@
 use super::{Completion, Effect, Job, database::Database, queue::Queue};
+use crate::scratch::Held;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -138,6 +139,7 @@ impl Worker<'_> {
             .map_err(io::Error::other)
         });
         let epoch = epoch.filter(|_| schema(&tx) == trusted);
+        let before_commit = Instant::now();
         // Keep the handle on COMMIT failure. A successful explicit ROLLBACK
         // is proof. Autocommit alone cannot distinguish commit from abort.
         let error = match result {
@@ -152,8 +154,18 @@ impl Worker<'_> {
                     if let Some(stamp) = &job.result {
                         let _ = stamp.set(committed);
                     }
-                    self.queue
-                        .record(&job, committed - start, db.total_changes() - before, false);
+                    let (whole, rows) = (committed - start, db.total_changes() - before);
+                    self.queue.record(&job, whole, rows, false);
+                    if matches!(job.behavior, TransactionBehavior::Immediate) {
+                        let held = Held {
+                            store: self.store.kind,
+                            kind: job.kind,
+                            whole,
+                            commit: committed - before_commit,
+                            rows,
+                        };
+                        self.store.scratch.log_held(&job.root, &held);
+                    }
                     return Completion::Committed(value);
                 }
                 Err(error) => io::Error::other(error),
@@ -180,7 +192,11 @@ impl Worker<'_> {
         #[cfg(test)]
         rest::tests::at(rest::tests::Step::CleanUp);
         crate::inventory::witness::clear();
+        let start = Instant::now();
         let checkpoint = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0));
+        self.store
+            .scratch
+            .log_merged(self.store.kind, start.elapsed());
         db.execute_batch("PRAGMA shrink_memory")?;
         let checkpoint = checkpoint.map(Some)?;
         #[cfg(test)]
@@ -192,11 +208,15 @@ impl Worker<'_> {
         Ok(checkpoint)
     }
 
+    /// The last connection to a store puts its write-ahead log into its file.
     pub fn close(self) -> io::Result<()> {
-        if let Some(db) = self.db {
-            db.close().map_err(|(_, e)| io::Error::other(e))?;
-        }
-        Ok(())
+        let Some(db) = self.db else { return Ok(()) };
+        let start = Instant::now();
+        let closed = db.close().map_err(|(_, e)| io::Error::other(e));
+        let part = format!("closing {}", self.store.kind.file_name());
+        let scratch = &self.store.scratch;
+        scratch.log_stop(None, &part, start.elapsed());
+        closed
     }
 }
 

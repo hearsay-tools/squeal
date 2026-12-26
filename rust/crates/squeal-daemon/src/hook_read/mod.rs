@@ -3,6 +3,8 @@ mod first;
 mod guard;
 mod held;
 #[cfg(feature = "daemon-allocator")]
+mod named;
+#[cfg(feature = "daemon-allocator")]
 mod own_proof;
 mod owner;
 mod presentation;
@@ -10,7 +12,7 @@ mod project;
 #[cfg(feature = "daemon-allocator")]
 mod quiet;
 #[cfg(feature = "daemon-allocator")]
-pub(crate) use quiet::{Asked, Quiet};
+pub(crate) use quiet::{Asked, Quiet, UNREAD};
 
 use crate::{
     consumers::Pin,
@@ -27,6 +29,8 @@ pub use guard::Guard;
 pub(crate) use guard::holds;
 pub(crate) use held::Held;
 #[cfg(feature = "daemon-allocator")]
+pub(crate) use named::Question;
+#[cfg(feature = "daemon-allocator")]
 pub(crate) use owner::Compare;
 use owner::Opening;
 pub(crate) use owner::check_policy;
@@ -35,7 +39,7 @@ pub use presentation::Presentation;
 use squeal_hooks::{Generation, Harness, Process, header::Display, news};
 use squeal_json::JsString;
 use squeal_keys::volatile::VtPattern;
-use squeal_store::StoreKind;
+use squeal_store::{StoreKind, repos::TestFileRef};
 use squeal_worktree::WorktreeEnv;
 use std::{io, sync::Arc, time::Instant};
 
@@ -163,6 +167,16 @@ thread_local! {
     pub(crate) static AFTER_QUIET: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// Before a hook compares the inputs of a pass with the disk by itself.
     pub(crate) static BEFORE_LOOK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Before a hook asks the engine about the files of its message.
+    pub(crate) static BEFORE_QUESTION: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Before a Stop reads the code and lint facts of its answer again.
+    pub(crate) static BEFORE_SIDES: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Between the last comparison of a first Stop and its registration.
+    pub(crate) static BEFORE_OPENING: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Between the last comparison of a known session's Stop and its hold.
+    pub(crate) static BEFORE_HOLD: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// The next sample of the engine meets one that looks at an edit.
+    pub(crate) static LOOKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// After the read of a hook whose engine did not answer.
     pub(crate) static AFTER_UNANSWERED: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
@@ -290,6 +304,9 @@ impl Request<'_> {
             Ok(value) => value,
             Err(refusal) => return Ok(Err(refusal)),
         };
+        if cut.is_some() && !matches!(plan, Plan::News(_) | Plan::Told(_)) && presence.looking() {
+            return Err(io::Error::other(Moved("the engine looks at an edit")));
+        }
         let mut pending = None;
         let (main, mut fresh, external) = match cut {
             Some((owner, cut, standalone)) => {

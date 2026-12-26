@@ -7,17 +7,20 @@ use squeal_store::repos::TestFileRef;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
+#[path = "first_part/named.rs"]
+mod named;
+
 /// What an engine published and ran since its start, in order.
 #[derive(Default)]
-struct Log {
+pub(super) struct Log {
     /// Whether the inventory was a first part, and its files.
-    lists: Vec<(bool, Vec<String>)>,
-    runs: Vec<Vec<String>>,
+    pub(super) lists: Vec<(bool, Vec<String>)>,
+    pub(super) runs: Vec<Vec<String>>,
     /// The engine's time goes on from here. It stands still without this.
     clock: Option<Instant>,
 }
 impl Log {
-    fn step(&mut self, e: &mut WorktreeEngine) {
+    pub(super) fn step(&mut self, e: &mut WorktreeEngine) {
         let now = self.clock.map_or(0, failed_runner::clock);
         e.step(now, 1000 + now as i64).unwrap();
         if let Some((token, write)) = e.pending() {
@@ -44,7 +47,7 @@ impl Log {
         }
     }
     #[track_caller]
-    fn until(
+    pub(super) fn until(
         &mut self,
         e: &mut WorktreeEngine,
         mut done: impl FnMut(&Self, &WorktreeEngine) -> bool,
@@ -66,7 +69,7 @@ impl Log {
     }
     /// Until every file is listed and nothing runs or waits.
     #[track_caller]
-    fn rest(&mut self, e: &mut WorktreeEngine) {
+    pub(super) fn rest(&mut self, e: &mut WorktreeEngine) {
         self.until(e, |_, e| {
             let s = e.status();
             s.ready && !s.running && s.files.iter().all(|f| f.phase != Some(Phase::Queued))
@@ -75,7 +78,7 @@ impl Log {
     fn ran(&self) -> BTreeSet<&str> {
         self.runs.iter().flatten().map(String::as_str).collect()
     }
-    fn first_parts(&self) -> Vec<&[String]> {
+    pub(super) fn first_parts(&self) -> Vec<&[String]> {
         let parts = self.lists.iter().filter(|l| l.0);
         let mut parts: Vec<_> = parts.map(|l| l.1.as_slice()).collect();
         parts.dedup();
@@ -91,14 +94,14 @@ fn names(files: &BTreeSet<String>) -> BTreeSet<&str> {
 }
 
 /// Each source has the name of its test.
-fn stopped(name: &str, moved: usize) -> (Scratch, Seed) {
+pub(super) fn stopped(name: &str, moved: usize) -> (Scratch, Seed) {
     let (t, seed) = stopped_with(name, moved, "t");
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
     (t, seed)
 }
 
 /// A runner with more than three test files is a long listing here.
-fn restart(t: &Scratch, seed: Seed) -> WorktreeEngine {
+pub(super) fn restart(t: &Scratch, seed: Seed) -> WorktreeEngine {
     let mut reg = t.reg();
     reg.incarnation = "restart".into();
     reg.whole_listing = 3;
@@ -106,12 +109,12 @@ fn restart(t: &Scratch, seed: Seed) -> WorktreeEngine {
 }
 
 /// This test runs until `release`.
-fn blocked(t: &Scratch, n: usize) {
+pub(super) fn blocked(t: &Scratch, n: usize) {
     let text =
         format!("import './t{n:02}.mjs';{BLOCK}").replace("import n from './n.mjs';", "const n=1;");
     t.write(&test(n), &text);
 }
-fn release(t: &Scratch) {
+pub(super) fn release(t: &Scratch) {
     fs::write(t.0.join("tmp/done"), "").unwrap();
 }
 
@@ -278,6 +281,40 @@ fn an_edit_while_the_first_part_runs_gets_its_own() {
     assert_eq!(log.ran(), names(&set([5, 6])));
     assert_eq!(e.status().files.len(), 14);
     e.shutdown().unwrap();
+}
+
+/// Two folders have a test of the source's name, and none of them is near it.
+/// Only what really loads the source is its own test.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn every_test_with_the_sources_name_that_loads_it_is_a_first_part() {
+    for (name, readers) in [("one-of-two", 1), ("two", 2)] {
+        let (t, seed) = stopped(name, 0);
+        fs::remove_file(t.0.join("repo").join(test(5))).unwrap();
+        let own: Vec<_> = ["y", "z"].map(|d| format!("{d}/{}", test(5))).into();
+        for (n, file) in own.iter().enumerate() {
+            fs::create_dir_all(t.0.join("repo").join(file).parent().unwrap()).unwrap();
+            let from = if n < readers {
+                "../t05.mjs"
+            } else {
+                "../t06.mjs"
+            };
+            let text = format!("import test from 'node:test';import '{from}';test('x',()=>{{}});");
+            t.write(file, &text);
+        }
+        let mut e = restart(&t, seed);
+        begun(&mut e);
+        edit(&t, &mut e, "t05.mjs");
+        let mut log = Log::default();
+        log.until(&mut e, |log, _| !log.runs.is_empty());
+        assert_eq!(log.first_parts(), [&own[..readers]], "{name}");
+        assert_eq!(e.status().files.len(), readers, "{name}");
+        log.rest(&mut e);
+        assert_eq!(e.status().files.len(), 15, "{name}");
+        // Both are new to this store, so both run.
+        assert!(own.iter().all(|f| log.ran().contains(f.as_str())), "{name}");
+        e.shutdown().unwrap();
+    }
 }
 
 /// Not only its result: the row itself must go with the whole listing.

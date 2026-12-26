@@ -87,6 +87,21 @@ kept: `named` for a snapshot, `wait` for a wait.
   `pauseOnlyIds`, 019 D6). The TS wait names it with its group's run; this
   one only reports it not current. A folder promotes nothing. Plain
   snapshots (no `--wait`) do not page.
+- Between two full looks (032-642, `still.rs`): a full look reads every test
+  file's row and results and builds the whole report, so its price grows
+  with the repository, and most came while nothing could end the wait. When
+  every selected file is current, queued or running, the wait asks the
+  daemon each 200 ms whether one of up to 32 of the held files is still
+  queued or running at its key (`Explicit::Holding`), and reads the two
+  stored hold rows. While that is so, no verdict is possible and there is no
+  full look, once the wait has asked all it will ask at this revision. After
+  a run the daemon looks at the tree and is not ready to prove a verdict: the
+  wait asks again each 50 ms, for one ordinary pause at most. Any other
+  answer leads to a full look: this question decides nothing. When such an
+  early look does not end the wait, the next one comes when it did without
+  the question, so no verdict waits for a pause that the early look began.
+  The last two seconds before the deadline stay with `pace.rs`. A pathless
+  wait makes full looks only.
 - Pacing (beta.5 R5 W1/W2, R6 032-348, beta.7 032-489): `pace.rs` is the one pacing
   owner. A wait the agent asked for polls once a second (011 C6, row
   011-42), or 60 ms a phase page (the base interval) when that is longer.

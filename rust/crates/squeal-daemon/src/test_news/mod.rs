@@ -65,6 +65,9 @@ pub struct Read {
     rest: Rest,
     /// It left out first passes, which the mark tells (032-685).
     passes: bool,
+    /// The states as an answer of the engine makes them: current are those of
+    /// the files that it names, and no other (032-715).
+    confirmed: Option<Vec<news::State>>,
     at: i64,
     pub installed: Option<bool>,
 }
@@ -275,16 +278,41 @@ impl Read {
     pub fn snapshot<'a>(&'a self, roots: &'a news::TempRoots) -> news::Snapshot<'a> {
         news::Snapshot {
             roots,
-            fresh: self.rows.fresh,
+            fresh: self.rows.fresh || self.confirmed.is_some(),
             changes: self.rows.changes.as_ref(),
             revision: self.rows.revision,
             at: self.at,
             view: &self.rows.view,
-            states: &self.rows.states,
+            states: self.confirmed.as_ref().unwrap_or(&self.rows.states),
             mark: self.rows.mark,
             high_mark: self.prior.high(),
             passes: self.passes,
         }
+    }
+
+    /// After `Told::confirmed_by`, and for a message about these files alone.
+    pub(crate) fn confirm(&mut self, answer: &Evidence) {
+        let mut states = self.rows.states.clone();
+        for file in answer.files.iter().filter(|f| f.current) {
+            let of_file = |s: &&mut news::State| match &s.check {
+                CheckId::Test {
+                    project, test_path, ..
+                }
+                | CheckId::File { project, test_path } => {
+                    *project == *file.project && *test_path == *file.path
+                }
+                CheckId::Setup { .. } => false,
+            };
+            for state in states.iter_mut().filter(of_file) {
+                state.validity = news::Validity::Current;
+                state.evidence.current_key = file.verified_key().map(str::to_owned);
+                let run = file.known.as_ref().map(|k| k.run.run_id.as_str());
+                if state.evidence.current_run.as_deref() != run {
+                    state.evidence.current_run = None;
+                }
+            }
+        }
+        self.confirmed = Some(states);
     }
 
     /// Files with a result that is not told, from before another worktree's run

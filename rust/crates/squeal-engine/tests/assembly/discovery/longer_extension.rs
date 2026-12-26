@@ -91,7 +91,7 @@ fn unmarked(t: &Scratch) -> PathBuf {
     );
     let cli = t.0.join("squeal.mjs");
     let body = r#"const write=process.stdout.write.bind(process.stdout);
-process.stdout.write=(text,...rest)=>write(String(text).replace(/\\"(longerExtensions|leadsImports)\\":true,/g,''),...rest);
+process.stdout.write=(text,...rest)=>write(String(text).replace(/\\"(longerExtensions|leadsImports|repeatsSetup)\\":true,/g,''),...rest);
 process.argv[1]='REAL';await import('REAL');"#;
     fs::write(&cli, body.replace("REAL", real)).unwrap();
     cli
@@ -100,7 +100,7 @@ process.argv[1]='REAL';await import('REAL');"#;
 /// The same tree under such a release, this one, that one again and this one
 /// again, each with what the one before it stored: how often the test had run
 /// by then, and its key.
-fn updated(name: &str, resolve: &str) -> [(usize, String); 4] {
+fn updated(name: &str, resolve: &str, test: &str) -> [(usize, String); 4] {
     let t = Scratch::new(name);
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
     install(&t);
@@ -111,9 +111,10 @@ fn updated(name: &str, resolve: &str) -> [(usize, String); 4] {
     t.write(
         "vitest.config.mjs",
         &format!(
-            "export default {{{resolve}test:{{cache:false,include:['*.test.mjs'],maxWorkers:2}}}};"
+            "export default {{{resolve}test:{{{test}cache:false,include:['*.test.mjs'],maxWorkers:2}}}};"
         ),
     );
+    t.write("setup.mjs", "");
     t.write(
         "foo.test.mjs",
         "import {it} from 'vitest';import {appendFileSync} from 'node:fs';
@@ -139,7 +140,7 @@ it('x',()=>appendFileSync('../seen','x'));",
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_pass_from_before_the_mark_is_not_current_with_a_longer_extension() {
     let resolve = "resolve:{extensions:['.web.mjs','.mjs']},";
-    let [old, new, back, again] = updated("marked", resolve);
+    let [old, new, back, again] = updated("marked", resolve, "");
     assert_ne!(old.1, new.1);
     assert_eq!((&back.1, &again.1), (&old.1, &new.1));
     // The engine starts with the last result alone, so each start runs it. A
@@ -151,7 +152,19 @@ fn a_pass_from_before_the_mark_is_not_current_with_a_longer_extension() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_pass_from_before_the_mark_is_not_current_where_settings_lead_imports() {
-    let [old, new, back, again] = updated("led", "resolve:{tsconfigPaths:true},");
+    let [old, new, back, again] = updated("led", "resolve:{tsconfigPaths:true},", "");
+    assert_ne!(old.1, new.1);
+    assert_eq!((&back.1, &again.1), (&old.1, &new.1));
+    assert_eq!([old.0, new.0, back.0, again.0], [1, 2, 3, 4]);
+}
+
+/// Row 032-788, alike: a setup file that ran for the first test file of a worker
+/// only, so another one can have passed without its hooks.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_pass_from_before_the_mark_is_not_current_where_workers_repeat_a_setup_file() {
+    let test = "isolate:false,setupFiles:['./setup.mjs'],";
+    let [old, new, back, again] = updated("repeats", "", test);
     assert_ne!(old.1, new.1);
     assert_eq!((&back.1, &again.1), (&old.1, &new.1));
     assert_eq!([old.0, new.0, back.0, again.0], [1, 2, 3, 4]);
@@ -161,12 +174,15 @@ fn a_pass_from_before_the_mark_is_not_current_where_settings_lead_imports() {
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn a_pass_stays_current_without_a_mark() {
-    for (name, resolve) in [
-        ("none", ""),
-        ("usual", "resolve:{extensions:['.mjs','.ts']},"),
-        ("folder", "resolve:{alias:{'@':'/x/src'}},"),
+    for (name, resolve, test) in [
+        ("none", "", ""),
+        ("usual", "resolve:{extensions:['.mjs','.ts']},", ""),
+        ("folder", "resolve:{alias:{'@':'/x/src'}},", ""),
+        ("isolated", "", "setupFiles:['./setup.mjs'],"),
+        ("shared", "", "isolate:false,"),
+        ("vm", "", "pool:'vmThreads',setupFiles:['./setup.mjs'],"),
     ] {
-        let starts = updated(name, resolve);
+        let starts = updated(name, resolve, test);
         assert!(starts.iter().all(|s| *s == starts[0]), "{name}: {starts:?}");
         assert_eq!(starts[0].0, 1);
     }

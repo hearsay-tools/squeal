@@ -110,9 +110,10 @@ describe.skipIf(unavailable !== undefined)("Squeal's silence and the primer with
       expect(run.stderr).not.toMatch(/Extension error/);
       expect(run.events.some((e) => e.type === "extension_error")).toBe(false);
       expect(run.requests).toHaveLength(2);
-      // The CLI stood in for a daemon that never answers; ensure gave up within its budget.
-      expect(world.spawnedDaemon()).toBe(true);
       expect(ms).toBeLessThan(PROMPT_EXIT_MS);
+      // The CLI stood in for a daemon that never answers; ensure gave up within its budget.
+      // It runs detached, so Pi can exit before it made its mark.
+      await expect.poll(world.spawnedDaemon, { timeout: 20_000 }).toBe(true);
     },
   );
 

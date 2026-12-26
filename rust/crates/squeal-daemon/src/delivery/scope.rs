@@ -35,6 +35,9 @@ pub(super) enum Scope {
     /// be older than the last edit, so only failures are told (032-545), and
     /// the passes of files that the hook itself has proven (032-607).
     Failures(HashSet<TestFileRef>),
+    /// The same read, after the engine named each of these files as current:
+    /// its failures and its passes (032-715).
+    Confirmed(HashSet<TestFileRef>),
     Waiter(stop::Idle, Vec<(J, Option<J>)>),
     /// All but the files that moved since the read. They stay news (032-584).
     Without(HashSet<TestFileRef>),
@@ -119,6 +122,10 @@ impl Scope {
                     })
                 }),
             ),
+            Self::Confirmed(files) => news::plan(
+                snapshot,
+                Some(&|e| told(e) && file(e.check).is_ok_and(|f| files.contains(&f))),
+            ),
             Self::Without(moved) => news::plan(
                 snapshot,
                 Some(&|e| file(e.check).is_ok_and(|f| !moved.contains(&f))),
@@ -155,6 +162,12 @@ impl Scope {
             }
         }
     }
+}
+
+/// What a read beside a busy engine tells: a failure or a pass.
+pub(super) fn told(e: &news::Entry<'_>) -> bool {
+    let outcome = e.state.map(|s| s.seen.outcome);
+    matches!(outcome, Some(news::Outcome::Fail | news::Outcome::Pass))
 }
 
 pub(super) fn guard_told(

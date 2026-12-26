@@ -12,7 +12,7 @@ fn sql(l: &Live, text: &str) {
     write(l, text, false)
 }
 
-fn write(l: &Live, text: &str, prove: bool) {
+pub(super) fn write(l: &Live, text: &str, prove: bool) {
     let root = l.f.settings.root.to_str().unwrap();
     let id = squeal_store::layout::worktree_id_of_real_path(root);
     let text = text.replace("@wt", &id);

@@ -8,6 +8,8 @@ pub(super) struct Inventory {
     pub index: Option<Index>,
     /// Only an edit's own tests, ahead of the rest (`first.rs`).
     pub partial: bool,
+    /// Of a first part: what its lanes said of it.
+    pub lanes: Option<std::sync::Arc<first::Lanes>>,
     pub cuts: HashMap<usize, edit::Cut>,
     pub admissions: HashMap<String, std::sync::Arc<host::Admission>>,
     pub install_roots: Vec<(String, Option<PathId>)>,
@@ -37,6 +39,7 @@ impl Inventory {
         let mut next = Self {
             index: Some(index),
             partial: false,
+            lanes: None,
             cuts: HashMap::new(),
             admissions: scan.admissions.clone(),
             install_roots: vec![],
@@ -249,10 +252,11 @@ impl WorktreeEngine {
         }
         for (id, file) in self.inventory.files(&self.ledger).collect::<Vec<_>>() {
             if !next.entries.contains_key(&id) {
-                self.scheduler.forget(id);
                 if held.covers(&file.project) {
+                    self.scheduler.unlist(id);
                     kept.push((file.project, self.ledger.intern(file.path.as_bytes())?));
                 } else {
+                    self.scheduler.forget(id);
                     self.outcomes.forget(&self.ledger, &file)?;
                 }
             }
@@ -267,9 +271,8 @@ impl WorktreeEngine {
         let mut edits = Vec::new();
         for (id, file) in next.files(&self.ledger) {
             // Nothing of a runner's first listing is news, also when it failed at start.
-            let baseline = baseline
-                || (back.contains(&next.entries[&id].part)
-                    && self.outcomes.known(&self.ledger, &file).is_none());
+            let back = back.contains(&next.entries[&id].part);
+            let baseline = baseline || (back && self.outcomes.known(&self.ledger, &file).is_none());
             let key = next
                 .index
                 .as_ref()
@@ -300,10 +303,10 @@ impl WorktreeEngine {
                     || moved
                     || changed_selection
                     || owed
-                    || self.reschedule.contains(&id))
+                    || self.reschedule.contains_key(&id))
             {
                 // The scheduler otherwise coalesces a miss at a settled key.
-                if changed_selection
+                if (changed_selection || self.reschedule.contains_key(&id))
                     && matches!(self.scheduler.state(id), Some((_, Phase::Settled)))
                 {
                     self.scheduler.forget(id);
@@ -318,13 +321,33 @@ impl WorktreeEngine {
                 // The first part queued it for an edit that is told by now, and
                 // its own run moved the key. The entry must not keep the old one.
                 let follows = self.inventory.partial && moved && self.scheduler.state(id).is_some();
-                if baseline && !warm && !edited && !owed && !follows {
+                // Its runner failed, or the settings changed, before its result.
+                let waited = self.scheduler.waits_unlisted(id);
+                if baseline && !warm && !edited && !owed && !follows && !waited {
                     continue;
                 }
                 if owed {
                     owed::consume(&mut self.owed, &mut self.scheduler, id, &file, &key.key);
                 }
-                if !baseline && moved && !self.changed.is_empty() && work.group.is_none() {
+                let alone = work.group.is_none();
+                // As in the stable: a runner's settings and the installed
+                // packages name no test, so all of them run in the background.
+                let old = (self.inventory.index.as_ref()).and_then(|i| i.get(&self.ledger, &file));
+                if alone
+                    && self
+                        .keying
+                        .by_settings(&self.ledger, &file, index, old, &self.changed)
+                {
+                    self.scheduler.enqueue(self.now, work, Origin::Backlog);
+                    continue;
+                }
+                if baseline && edited && alone {
+                    work.older = self.is_older(&key.inputs);
+                    let late = late && work.older;
+                    edits.push((file, work, late));
+                    continue;
+                }
+                if !baseline && moved && !self.changed.is_empty() && alone {
                     let late = moved_late.as_ref().is_some_and(|late| {
                         let of = key.inputs.iter().filter(|p| self.changed.contains(p));
                         self.moves
@@ -333,10 +356,15 @@ impl WorktreeEngine {
                     edits.push((file, work, late));
                     continue;
                 }
-                let origin = if baseline && !edited && !follows {
+                // Without any change, the key moved by what a run read or wrote:
+                // nobody waits for that (032-760). An edit made while its runner
+                // had failed is seen only now that the file is listed again.
+                let origin = if baseline && edited {
+                    Origin::Edit
+                } else if let Some(&before) = self.reschedule.get(&id) {
+                    before
+                } else if (baseline && !follows) || (self.changed.is_empty() && !owed && !back) {
                     Origin::Backlog
-                } else if baseline && edited {
-                    self.first_edit_of(&key.inputs, late, &mut work)
                 } else {
                     Origin::Edit
                 };

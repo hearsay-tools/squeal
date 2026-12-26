@@ -40,6 +40,7 @@ mod records;
 mod report;
 mod selection;
 mod snapshot;
+mod still;
 mod unseen;
 mod wake;
 mod walks;
@@ -142,6 +143,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         Some(wait) if named_wait => pace::Pace::named(wait),
         _ => pace::Pace::new(opts.wait.is_some()),
     };
+    let mut pauses = still::Rest::default();
     if named_wait && let Some(l) = &live {
         match wake::dormant(&store, end) {
             Some(true) if wake::relevant(&root, &store, end) => {
@@ -387,7 +389,17 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         // can wake later than planned, so check the time actually left.
         let rest = match next {
             pace::Next::Pass(pause) => {
-                std::thread::sleep(pause);
+                // A hold ends the wait as soon as a look proves it.
+                let mut still = still::Still::of(&selected).filter(|_| {
+                    named_wait
+                        && refreshed
+                        && !yes(&obs["held"])
+                        && list(&status["holds"]).is_empty()
+                });
+                if let Some(s) = &mut still {
+                    s.asked = asks.done(s.revision);
+                }
+                pauses.take(pause, still, live.as_ref(), &store, end);
                 let left = end.saturating_duration_since(Instant::now());
                 (!pace::may_start(left)).then_some(left)
             }

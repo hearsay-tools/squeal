@@ -2,7 +2,7 @@ use super::{count, fixture::*, text};
 use crate::engine::Repo;
 use squeal_store::layout::worktree_id_of_real_path;
 
-fn legacy() -> (Repo, String) {
+pub(super) fn legacy() -> (Repo, String) {
     let repo = Repo::new();
     let wt = worktree_id_of_real_path(repo.root.to_str().unwrap());
     let mut db = repo.fault_db();

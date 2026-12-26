@@ -1,0 +1,124 @@
+//! 032-760. The key of a file can move although nobody edited anything: its
+//! run read a file that no key held yet, or another run wrote into a folder
+//! that it lists. The caller queues such a file as backlog.
+use squeal_scheduler::*;
+
+fn work(path: u32, version: u64) -> Work {
+    let id = FileId { project: 0, path };
+    Work::new(id, format!("k{path}-{version}"), version, Lane(0))
+}
+fn start(s: &mut Scheduler, now: u64) -> Tier {
+    let Step::Start(t) = s.step(now, |ask| Some(Grant::local(ask.want))) else {
+        panic!("expected a tier")
+    };
+    t
+}
+fn cut(s: &mut Scheduler, now: u64) -> Option<Cancel> {
+    match s.step(now, |_| None) {
+        Step::Cancel(_, cause) => Some(cause),
+        _ => None,
+    }
+}
+/// A run of three files that nobody waits for.
+fn running(origin: Origin) -> (Scheduler, Tier) {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    for n in 0..3 {
+        s.enqueue(0, work(n, 1), origin);
+    }
+    let t = start(&mut s, 0);
+    assert_eq!((t.kind, t.files.len()), (Kind::Backlog, 3));
+    (s, t)
+}
+
+#[test]
+fn a_key_that_moved_without_an_edit_cuts_no_run() {
+    for origin in [Origin::Backlog, Origin::CatchUp] {
+        for moved in 1..=3 {
+            let what = format!("{origin:?}, {moved} moved");
+            let (mut s, t) = running(origin);
+            for version in [2, 3] {
+                for n in 0..moved {
+                    s.enqueue(1, work(n, version), Origin::Backlog);
+                }
+                for now in [1, 30_000, 200_000] {
+                    assert_eq!(cut(&mut s, now), None, "{what}, at {now}");
+                }
+            }
+            // Its files are not lost: the next run has them, and no wait holds it.
+            let rest = (moved..3).map(|n| (work(n, 1).id, Report::Accepted));
+            assert!(s.finish(t.id, End::Completed, rest));
+            let next = start(&mut s, 200_001);
+            let ids: Vec<_> = (0..moved).map(|n| work(n, 1).id).collect();
+            assert_eq!((next.kind, next.files), (Kind::Backlog, ids), "{what}");
+            assert_eq!(s.running().count(), 1);
+        }
+    }
+}
+
+#[test]
+fn an_edit_of_a_file_that_runs_cuts_it_also_after_such_a_move() {
+    for origin in [Origin::Edit, Origin::EditCatchUp, Origin::CatchUp] {
+        for own in [false, true] {
+            let (mut s, _) = running(Origin::Backlog);
+            if own {
+                s.enqueue(1, work(0, 2), Origin::Backlog);
+                assert_eq!(cut(&mut s, 1), None);
+            }
+            s.enqueue(2, work(0, 3), origin);
+            // What moved again meanwhile is still the work of that edit.
+            s.enqueue(2, work(0, 4), Origin::Backlog);
+            assert_eq!(cut(&mut s, 2), Some(Cancel::Backlog), "{origin:?} {own}");
+        }
+    }
+}
+
+#[test]
+fn a_file_that_is_gone_or_an_edit_elsewhere_cuts_as_before() {
+    let (mut s, _) = running(Origin::Backlog);
+    s.forget(work(0, 1).id);
+    assert_eq!(cut(&mut s, 1), Some(Cancel::Backlog));
+
+    let (mut s, _) = running(Origin::Backlog);
+    for n in 0..3 {
+        s.enqueue(1, work(n, 2), Origin::Backlog);
+    }
+    s.enqueue(1, work(9, 2), Origin::Edit);
+    assert_eq!(cut(&mut s, 1), Some(Cancel::Backlog));
+}
+
+/// The run of an edit is overtaken by what it read: somebody waits for that.
+#[test]
+fn an_edit_stays_an_edit_when_its_key_moves() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    for n in 0..5 {
+        s.enqueue(0, work(n + 10, 1), Origin::Backlog);
+    }
+    s.enqueue(0, work(0, 1), Origin::Edit);
+    let t = start(&mut s, 0);
+    s.enqueue(1, work(0, 2), Origin::Backlog);
+    assert!(s.finish(t.id, End::Completed, []));
+    let next = start(&mut s, 2);
+    assert_eq!((next.kind, next.files), (Kind::Edit, vec![work(0, 1).id]));
+}
+
+/// A wait for quiet is about edits. A test that writes into a folder that
+/// another one lists would extend it again and again.
+#[test]
+fn such_a_move_makes_no_wait_longer() {
+    let mut s = Scheduler::new(Policy::new(1, 10, None));
+    s.enqueue(0, work(0, 1), Origin::EditCatchUp);
+    for (now, version) in [(60_000, 2), (119_000, 3)] {
+        s.enqueue(now, work(0, version), Origin::Backlog);
+        assert!(matches!(s.step(now, |_| None), Step::Idle(Some(120_000))));
+    }
+    assert_eq!(start(&mut s, 120_000).files, [work(0, 1).id]);
+
+    let (mut s, t) = running(Origin::Backlog);
+    s.enqueue(1, work(9, 1), Origin::Edit);
+    assert_eq!(cut(&mut s, 1), Some(Cancel::Backlog));
+    assert!(s.finish(t.id, End::Cancelled, []));
+    let edit = start(&mut s, 2);
+    assert!(s.finish(edit.id, End::Completed, [(work(9, 1).id, Report::Accepted)]));
+    s.enqueue(15_000, work(0, 2), Origin::Backlog);
+    assert_eq!(start(&mut s, 20_001).kind, Kind::Backlog);
+}

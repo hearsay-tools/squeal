@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { isMissing } from "../../core/fs/errors.js";
+import { lstatOrNull } from "../../core/fs/git-layout.js";
 import { RACY_WINDOW_MS } from "../../core/hash/stat-cache.js";
 import type { AbsolutePath, EpochMs } from "../../core/types/common.js";
 import type { FileStat } from "../../core/types/watcher.js";
@@ -46,4 +48,19 @@ export async function statOrNull(file: AbsolutePath): Promise<FileStat | null> {
     if (isMissing(error)) return null;
     throw error;
   }
+}
+
+/**
+ * Row 032-772: true when `file`, which is missing now, was missing at `at`
+ * too. Whatever makes, moves or removes it writes the nearest folder there
+ * is, so that folder has not changed since. A link may lead elsewhere by now.
+ */
+export function missingSince(file: AbsolutePath, at: EpochMs): boolean {
+  let dir = dirname(file);
+  let stat = lstatOrNull(dir);
+  while (stat === null && dir !== dirname(dir)) {
+    dir = dirname(dir);
+    stat = lstatOrNull(dir);
+  }
+  return stat?.isDirectory() === true && changedBefore({ ...stat, inode: stat.ino }, at);
 }

@@ -80,11 +80,7 @@ fn reason(error: &str) -> String {
 
 impl Spec {
     pub(super) fn runner(&self) -> &str {
-        match self {
-            Self::Js(kind, _) | Self::Container(kind, _) => kind.as_str(),
-            Self::Pytest(_) => squeal_wire::HostRunner::Pytest.as_str(),
-            Self::Process(_) => "process",
-        }
+        self.at().runner.map_or("process", squeal_policy::Kind::id)
     }
 }
 
@@ -205,16 +201,23 @@ impl WorktreeEngine {
     /// Discovery starts a part again unless only that runner is failed: then
     /// its retry runs beside the others, which never wait for it.
     pub(super) fn starts_failed(&self, part: usize) -> bool {
+        let starts_with_machine = || {
+            let place = self.config.hosts[part].at().place;
+            self.remote.handle.is_some()
+                && place
+                    .with_machine(self.remote.python)
+                    .facts()
+                    .starts_with_machine
+        };
         self.barred.contains(&part)
             || self.gaps.contains_key(&part)
                 && self.gaps.len() < self.config.hosts.len()
-                && !(self.remote.handle.is_some()
-                    && matches!(self.config.hosts[part], Spec::Js(..)))
+                && !starts_with_machine()
     }
 
     /// Record why this part has no listing. True when the others can go on
     /// without it. A run still tied to its session needs the ordinary loss
-    /// fences, and a routed listing keeps the remote lane's own recovery.
+    /// fences. Routed JS has no separate listing attempt yet.
     pub(super) fn fail_part(&mut self, part: usize, error: &str) -> bool {
         self.record_gap(part, error);
         let busy = self.flights.iter().any(|f| {
@@ -223,7 +226,7 @@ impl WorktreeEngine {
         });
         if busy
             || self.config.hosts.len() < 2
-            || matches!(self.hosts.get(part), Some(Host::Routed(_)))
+            || matches!(self.hosts.get(part), Some(Host::Routed(host)) if host.native.is_none())
         {
             return false;
         }
@@ -299,10 +302,8 @@ impl WorktreeEngine {
     pub(super) fn record_bad_nodes(&mut self, bad: Vec<(String, io::Error)>) -> io::Result<()> {
         self.barred.clear();
         for (name, e) in bad {
-            let part = self.config.hosts.iter().position(|spec| {
-                matches!(spec, Spec::Js(squeal_wire::HostRunner::NodeTest, _))
-                    && spec.required_project() == Some(&name)
-            });
+            let own = |s: &Spec| s.at().own_node() && s.required_project() == Some(&name);
+            let part = self.config.hosts.iter().position(own);
             let Some(part) = part else { return Err(e) };
             self.barred.insert(part);
             let why = reason(&e.to_string());
@@ -380,7 +381,7 @@ impl WorktreeEngine {
             let attempt = match gap.attempt.take() {
                 Some(attempt) => attempt,
                 None if gap.due > self.now => continue,
-                None => match self.config.attempt(&self.reg, part) {
+                None => match self.config.attempt(&self.reg, part, &self.remote) {
                     Ok(attempt) => attempt,
                     Err(e) => {
                         self.record_gap(part, &e.to_string());

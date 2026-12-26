@@ -163,7 +163,7 @@ fn steps(declared: bool, linked: bool, lock: bool) -> io::Result<()> {
     for _ in 0..4 {
         let pass = listing.stage(&mut ledger, &mut watch, &batch, 100, 1000)?;
         listing.accept(&mut ledger, pass)?;
-        index = keying.refresh_for(&mut ledger, &mut listing, &read, &mut [])?;
+        index = keying.refresh_for(&mut ledger, &mut listing, &read, &mut [], true)?;
         if index.is_some() {
             break;
         }

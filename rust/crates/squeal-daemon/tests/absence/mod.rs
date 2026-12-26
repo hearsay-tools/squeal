@@ -117,7 +117,7 @@ fn same_ms_expiry_keeps_latest_replacement_but_kept_opens_do_not_advance_it() {
         let kept = consumers::open(tx, &peer, &Origin::InTurn { primed: true }, &f)?;
         assert!(kept.kept && first == kept.consumer && before.current(tx, key)?);
         let second = consumers::open(tx, &peer, &start, &f)?.consumer;
-        assert!(!before.current(tx, key)?);
+        assert!(before.current(tx, key)?);
         let prior = key.absence(tx)?.unwrap();
         let gone = Cleanup {
             gone: f.process.clone(),
@@ -223,4 +223,76 @@ fn malformed_fence_neither_matches_nor_gets_repaired_by_registration() {
         })
         .unwrap();
     }
+}
+
+/// 032-895: `session` opens, and ends when asked to.
+fn opens(tx: &Transaction<'_>, wt: &str, session: &str, ends: bool) -> Result<()> {
+    let key = Key::new(wt, session, "main")?;
+    let pin = consumers::open_at_stop(tx, &key, &facts())?.unwrap();
+    assert!(!ends || pin.end(tx, 1)?);
+    Ok(())
+}
+
+#[test]
+fn openings_of_others_leave_an_absence_standing_and_an_own_one_among_them_does_not() {
+    let dir = fixture();
+    let owner = Owner::open(dir.path());
+    owner.write(|tx, key| {
+        let wt = key.identity().worktree_id.as_str();
+        // From the first state of the store, then from a later one.
+        for _ in 0..2 {
+            let prior = key.absence(tx)?.unwrap();
+            opens(tx, wt, "a", true)?;
+            opens(tx, wt, "b", true)?;
+            assert!(prior.current(tx, key)?);
+            opens(tx, wt, "session", true)?;
+            assert!(!prior.current(tx, key)?);
+            opens(tx, wt, "a", true)?;
+            assert!(!prior.current(tx, key)?);
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn a_chain_longer_than_the_store_keeps_or_with_a_gap_proves_nothing() {
+    let dir = fixture();
+    let owner = Owner::open(dir.path());
+    owner.write(|tx, key| {
+        let wt = key.identity().worktree_id.as_str();
+        let prior = key.absence(tx)?.unwrap();
+        for _ in 0..32 {
+            opens(tx, wt, "a", true)?;
+        }
+        assert!(prior.current(tx, key)?);
+        opens(tx, wt, "a", true)?;
+        assert!(!prior.current(tx, key)?);
+
+        // An older build writes only the latest replacement.
+        let older = |id: char| {
+            tx.execute(
+                "UPDATE meta SET value=?2 WHERE key='dev.consumer-replacement:'||?1",
+                [wt, &format!("\"g{}\"", id.to_string().repeat(32))],
+            )
+        };
+        let prior = key.absence(tx)?.unwrap();
+        older('1')?;
+        assert!(!prior.current(tx, key)?);
+        opens(tx, wt, "a", true)?;
+        assert!(!prior.current(tx, key)?);
+        // Its last one before the observation is a start like any other.
+        older('2')?;
+        let prior = key.absence(tx)?.unwrap();
+        opens(tx, wt, "a", true)?;
+        assert!(prior.current(tx, key)?);
+
+        tx.execute(
+            "UPDATE meta SET value='{' WHERE key='dev.consumer-replacements:'||?",
+            [wt],
+        )?;
+        assert!(!prior.current(tx, key)?);
+        opens(tx, wt, "a", true)?;
+        assert!(!prior.current(tx, key)?);
+        Ok(())
+    });
 }

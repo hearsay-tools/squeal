@@ -1,16 +1,20 @@
 //! Clone-wide authority for hook lifecycle operations, independent of engine readiness.
+mod beside;
 mod client;
 mod departure;
 mod open;
 mod prior;
 mod sides;
 
+#[cfg(test)]
+pub(crate) use beside::Watch;
 pub(crate) use client::checked;
 #[cfg(feature = "daemon-allocator")]
 pub(crate) use client::open_inactive;
 pub use client::{call, open_offline_checked, open_seeded};
 pub use open::{Open, Registered, Seed};
 pub use prior::{OpenPrior, OpenTarget};
+pub(crate) use sides::lines_key;
 pub use sides::{Lines, Sides, forget_lines, lines};
 
 use crate::{
@@ -45,6 +49,7 @@ pub struct Owner {
     busy: AtomicBool,
     closed: AtomicBool,
     forget: Forget,
+    beside: beside::Beside,
     /// Holds the next registration inside its transaction, then commits or not.
     #[cfg(test)]
     pub(crate) hold: std::sync::Mutex<Option<std::sync::mpsc::Receiver<bool>>>,
@@ -66,6 +71,7 @@ impl Owner {
             busy: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             forget,
+            beside: Default::default(),
             #[cfg(test)]
             hold: Default::default(),
         }
@@ -82,6 +88,15 @@ impl Owner {
     /// hook has read nothing yet. A Busy from work still wins.
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn live_requester<T>(
+        &self,
+        deadline: Instant,
+        work: impl FnOnce() -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
+        crate::took::part(crate::took::Part::Turn, || self.in_line(deadline, work))
+    }
+
+    #[cfg(feature = "daemon-allocator")]
+    fn in_line<T>(
         &self,
         deadline: Instant,
         work: impl FnOnce() -> Result<T, Refusal>,
@@ -245,6 +260,9 @@ impl Owner {
                 }
                 Some(Completion::RolledBack { error, .. }) => {
                     // A session without its registration hears nothing more.
+                    // rusqlite's own text for it speaks of a read-only query.
+                    let refused = rusqlite::Error::InvalidQuery.to_string();
+                    let error = (error.to_string()).replace(&refused, "a check in it refused");
                     let text = format!("a session's record was not written: {error}");
                     self.scratch.log_later(&worktree, text);
                     return Err(Refusal::Failed);

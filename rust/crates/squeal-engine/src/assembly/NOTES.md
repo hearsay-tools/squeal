@@ -319,6 +319,34 @@ are walked, keyed, published and run. Then everything is listed. No first part:
 without an edit, when more than `tierSize` tests are named, for a runner with at
 most `whole_listing` test files, and with a kit or an analysis of a commit.
 
+Often several tests have the source's name and none is near it, so by its name
+none is surely its own (in Squeal's repository 259 of 1,644 sources). All of
+them are walked, if no more than `tierSize`, and `covers` keeps those that load
+the source (032-761).
+
+## Which tests of an edit run first (032-761)
+
+`cut` chooses an edit's work as TypeScript does (`edit-cut.ts`), also in the
+first list after a start and in one that a runner made anew (`ask_late`): the
+edited tests, the sources' namesakes, for a source without one every direct
+importer, and the `tierSize` shortest others. The rest runs in the background.
+The order in it is our own: TypeScript puts a source's own tests among all its
+direct importers, by duration alone. Here every test that has the source's name
+and loads it (`Cut::named`) goes first, with the edited tests. That adds no
+file to an edit's work: a test that loads its source through others takes one
+of the `tierSize` places.
+
+A test that lists a folder is a reader of each file that comes into the folder
+or leaves it, though no input names the file. So is a test whose last run found
+out that it reads the changed path. A file whose key moved beside the
+edit, or that a setting brings back, is `Backlog`: no edit reaches it, and it
+must not wait for the quiet moment that an edit's rest waits for.
+
+Another squeal.config.json makes a new scheduler. What waited or ran keeps its
+origin there (`reschedule`), so the background stays the background. A file
+that somebody waits for by name comes back as an edit, since the new scheduler
+does not know that wait.
+
 - `Inventory::partial` marks its publication. `published()` is true for it, so
   the engine runs and judges its tests. `control().ready` is false and the
   view refines: a reader sees a listing that still goes on.
@@ -331,8 +359,20 @@ most `whole_listing` test files, and with a kit or an analysis of a commit.
   tests out has a list from before to put aside; a later scan of the same first
   part would put aside the short one, and the listing of the rest would take it
   for the whole. A commit or a refresh meanwhile asks for such a scan (032-677).
+- Its keys name the inputs of its own tests. The exact inputs known from
+  before stay registered beside them until the whole listing replaces the set.
+  Else each ignored file that another test reads leaves the ledger and comes
+  back with the next look, both count as an edit, and each gives a new first
+  part without end (032-775).
 - It ends when its tests have run or cannot, at a lost runner and at a new
   configuration. An edit meanwhile gets a first part of its own.
+- A hook that names its files may ask about them (`poll_confirm_named`,
+  `first_standing`, 032-715): after the comparison of any hook the engine says
+  whether their results are current. It has listed them, and an edit, a hold, a
+  restart or a problem ends that answer as it ends any. So does a lane that
+  now lists the rest and names another environment, or no longer has such a
+  file (`first::Lanes`). `standing()` stays `No`: a caller that asks about the
+  worktree gets no part for the whole.
 - The next publication enqueues a file of the first part only if its key moved,
   and the edits of the first part are no new edits to it. So a file that rests
   (032-585) keeps its rest and its count of refused runs.
@@ -393,6 +433,11 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   and the look is repeated with its hints after 50 ms to 1 s. The ninth in a
   row takes the way of every other error, as a path can be unreadable for ever.
   The look that judges a run has the same rule and a count of its own (032-579).
+  A folder that moves while it is read ends that count earlier (032-762): the
+  fourth look does without the proof that no folder moved. One that nobody can
+  read whole in it is `unlisted`, so only the tests that list it have no usable
+  key and no result. For the next second no hint is taken, or somebody who
+  writes all the time would hold up the listing and the edits of others.
 - **Loss.** A lost host (`lose_part`) settles the runs of its own part. The
   engine starts again only when it cannot tell whose fault it was. A lane
   that is away (`NotPlanned`) loses the runs that had ended there; open runs

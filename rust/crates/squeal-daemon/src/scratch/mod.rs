@@ -6,11 +6,13 @@ mod again;
 mod git;
 mod live;
 mod log;
+mod slow;
 pub(crate) use again::private_again;
 use live::Namespace;
 pub(crate) use live::Place;
 #[cfg(test)]
 pub(crate) use log::BLOCKED;
+pub(crate) use slow::{Held, Start};
 mod socket;
 
 use rustix::process::geteuid;

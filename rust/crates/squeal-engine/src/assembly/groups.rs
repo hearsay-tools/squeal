@@ -61,6 +61,38 @@ impl WorktreeEngine {
         Ok(moved)
     }
 
+    /// Whether one of these files, at the key its reader saw, is still queued
+    /// or running at `revision` (032-642). A result leaves neither before it
+    /// is stored. A group's file that waits for its moment holds no one, and
+    /// a sleeping remote runs nothing: a full look has to see it and wake it.
+    /// `None` while the inventory is not ready, as during the look after a
+    /// run: nobody can prove a verdict yet, but soon.
+    pub fn holding(&self, revision: i64, files: &[(TestFileRef, String)]) -> Option<bool> {
+        let control = self.status_view().control();
+        if self.remote().is_some_and(|r| r.dormant()) {
+            return Some(false);
+        }
+        if !control.ready {
+            return None;
+        }
+        let held = !control.quiet
+            && !control.conflict
+            && control.hold_until.is_none()
+            && control.revision == revision
+            && files.iter().any(|(file, key)| {
+                let Some(id) = self.inventory.id(&self.ledger, file) else {
+                    return false;
+                };
+                self.inventory.key(&self.ledger, file) == key.as_str()
+                    && match self.scheduler.state(id) {
+                        Some((_, Phase::Queued)) => !self.scheduler.awaits_moment(id),
+                        Some((_, Phase::Running(_))) => true,
+                        _ => false,
+                    }
+            });
+        Some(held)
+    }
+
     /// Request a fresh dispatch even for settled keys. For isolated local
     /// kit plays only: never replace an active flight or wake a remote.
     /// `until` is the promotion deadline, not a bypass of holds or claims.

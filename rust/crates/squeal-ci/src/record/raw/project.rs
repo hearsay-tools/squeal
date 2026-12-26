@@ -23,8 +23,8 @@ fn config(root: &Path, project: &Value) -> Value {
     let mut stable = keep(config, &["disableColors", "isAgent", "maxWorkers"]);
     stable.insert("sequence", keep(&config["sequence"], &["seed"]));
     stable.insert("globalSetup", project["globalSetup"].clone());
-    // As the runner marks its environment (rows 032-700 and 032-718).
-    for mark in ["longerExtensions", "leadsImports"] {
+    // As the runner marks its environment (rows 032-700, 032-718 and 032-788).
+    for mark in ["longerExtensions", "leadsImports", "repeatsSetup"] {
         if project[mark].as_bool() == Some(true) {
             stable.insert(mark, true);
         }

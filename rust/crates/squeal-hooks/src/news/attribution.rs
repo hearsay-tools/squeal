@@ -8,7 +8,7 @@ pub use squeal_text::{
 };
 use std::collections::HashSet;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub enum Origin {
     #[default]
     Own,
@@ -25,6 +25,7 @@ pub enum Origin {
 }
 
 /// The exact registered key's result, or the registration commit when there was none.
+#[derive(Clone)]
 pub enum BeforeEdits {
     Passed,
     Failed {
@@ -45,30 +46,35 @@ pub struct Changes {
     pub sees_every_change: bool,
 }
 
+#[derive(Clone)]
 pub struct Closure {
     pub paths: Vec<JsString>,
     /// None for this worktree. A peer's closure requires matching, non-null live keys.
     pub peer_key: Option<Option<String>>,
 }
 
+#[derive(Clone)]
 pub struct Flaky {
     pub key: String,
     pub recovered: bool,
     pub no_earlier_pass: bool,
 }
 
+#[derive(Clone)]
 pub struct PassedRetry {
     pub key: String,
     pub run: String,
     pub reason: RetryReason,
 }
 
+#[derive(Clone)]
 pub struct Frame {
     /// First error of this check's failure at its recorded failure key.
     pub thrown: SourceLocation,
     pub caller: TestFileFrame,
 }
 
+#[derive(Clone)]
 pub struct RecentResult {
     pub worktree: JsString,
     pub failed: bool,
@@ -76,7 +82,7 @@ pub struct RecentResult {
     pub load: Option<f64>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Evidence {
     pub origin: Origin,
     pub location: Option<SourceLocation>,

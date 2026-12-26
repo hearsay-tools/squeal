@@ -122,10 +122,13 @@ impl Scheduler {
             return None;
         }
         let left = tier.files.iter().filter(|id| !f.ended.contains(id));
+        // A key can move without an edit: by what the file's own run read, or
+        // by what another run wrote. Nobody waits for that, so a run in the
+        // background goes on for the other files (032-760).
+        let background = matches!(tier.kind, Kind::Backlog | Kind::Turn);
         let replaced = |id: &FileId| {
-            self.files
-                .get(id)
-                .is_none_or(|e| e.phase != Phase::Running(tier.id))
+            (self.files.get(id))
+                .is_none_or(|e| e.phase != Phase::Running(tier.id) && (e.by_edit || !background))
         };
         // A named batch runs on: its edited member runs beside it.
         if tier.kind != Kind::Batch && left.clone().all(replaced) {

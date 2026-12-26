@@ -114,7 +114,7 @@ impl Host {
             private_home,
         })
     }
-    fn endpoint(&self, kind: Kind, path: &Path) -> PathBuf {
+    pub(super) fn endpoint(&self, kind: Kind, path: &Path) -> PathBuf {
         let id = layout::worktree_id_of_real_path(&path.to_string_lossy());
         let prefix = match kind {
             Kind::Ts => "",
@@ -204,11 +204,16 @@ impl Host {
     }
 
     pub fn discover(&self) -> Result<Vec<Active>> {
+        Ok(self.census()?.0)
+    }
+    /// The daemons, and the worktree of each TS daemon by its command line
+    /// alone: one that has no lock yet is in the second list only.
+    pub(super) fn census(&self) -> Result<(Vec<Active>, Vec<PathBuf>)> {
         let table = self.ps.process_table(None, None)?;
         if !table.contains(f64::from(std::process::id())) {
             return Err("cannot inspect host processes".into());
         }
-        let mut list = Vec::new();
+        let (mut list, mut named) = (Vec::new(), Vec::new());
         for row in table.iter().filter(|r| r.uid == Some(f64::from(uid()))) {
             let Some(args) = self.ps.cmdline(row.pid) else {
                 continue;
@@ -250,7 +255,13 @@ impl Host {
                 kind = Kind::Ts;
             }
             let endpoint = self.endpoint(kind, &path);
-            if !self.in_scope(&path, &endpoint) || !self.writer(row.pid, kind, &path, &endpoint) {
+            if !self.in_scope(&path, &endpoint) {
+                continue;
+            }
+            if kind == Kind::Ts {
+                named.push(path.clone());
+            }
+            if !self.writer(row.pid, kind, &path, &endpoint) {
                 continue;
             }
             let common = if kind == Kind::Ts {
@@ -262,7 +273,7 @@ impl Host {
             list.push(Active::new(row, kind, path, common, endpoint));
         }
         list.sort_by_key(|p| (p.kind, p.pid));
-        Ok(list)
+        Ok((list, named))
     }
 }
 
@@ -443,12 +454,12 @@ impl Active {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::os::unix::{fs::symlink, net::UnixListener};
 
     // A fake process table with one row. No fd directory gives Darwin's None.
-    fn host(home: &Path, comm: &str, args: &[&str], lock: Option<&Path>) -> Host {
+    pub fn host(home: &Path, comm: &str, args: &[&str], lock: Option<&Path>) -> Host {
         let pid = std::process::id();
         let dir = home.join(format!("proc/{pid}"));
         fs::create_dir_all(&dir).unwrap();
@@ -469,7 +480,7 @@ mod tests {
         }
     }
 
-    fn repo() -> tempfile::TempDir {
+    pub fn repo() -> tempfile::TempDir {
         let tmp = tempfile::tempdir_in(fs::canonicalize("/tmp").unwrap()).unwrap();
         fs::create_dir_all(tmp.path().join("work tree/.git")).unwrap();
         fs::create_dir(tmp.path().join("run")).unwrap();

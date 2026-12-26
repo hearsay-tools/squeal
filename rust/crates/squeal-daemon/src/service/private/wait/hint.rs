@@ -24,7 +24,9 @@ impl Packet<'_> {
             .min(Instant::now() + Duration::from_secs(2));
         let at = now()?;
         let root = &self.settings.root;
-        let presence = History::slow_hint(self.scratch, root, at, end).map_err(unavailable)?;
+        let Some(presence) = unless_busy(History::slow_hint(self.scratch, root, at, end))? else {
+            return Ok(None);
+        };
         // No child or files. The validated private socket parent only supplies
         // a normalization root for this disposable projection.
         let socket = self.scratch.socket().map_err(unavailable)?;
@@ -43,40 +45,50 @@ impl Packet<'_> {
             at,
             end,
         };
-        let wake = req
-            .observe(
-                self.scratch,
-                Mode::RecordedStop(&env),
-                presence,
-                Plan::Facts,
-                |step| {
-                    let (machine, head) = state.hint_inputs(&step)?;
-                    let facts = step.facts.as_ref().ok_or(io::ErrorKind::InvalidData)?;
-                    let mut probe = machine
-                        .clone()
-                        .rebind_unbound(req.turn, false)
-                        .ok_or(io::ErrorKind::InvalidData)?;
-                    let sampled = Instant::now();
-                    let now = clock.now();
-                    let SlowAction::Pending(next) =
-                        probe.poll(now, &facts.view(head), &facts.required())
-                    else {
-                        return Ok(None);
-                    };
-                    if !unchanged(machine, probe)? {
-                        return Ok(None);
-                    }
-                    Ok(Some(sampled + Duration::from_millis(next.retry_ms.into())))
-                },
-            )
-            .map_err(unavailable)?;
-        if !writer::snapshot(self.scratch, StoreKind::Main, |tx| turn.current(tx))
-            .map_err(unavailable)?
-        {
+        let wake = unless_busy(req.observe(
+            self.scratch,
+            Mode::RecordedStop(&env),
+            presence,
+            Plan::Facts,
+            |step| {
+                let (machine, head) = state.hint_inputs(&step)?;
+                let facts = step.facts.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+                let mut probe = machine
+                    .clone()
+                    .rebind_unbound(req.turn, false)
+                    .ok_or(io::ErrorKind::InvalidData)?;
+                let sampled = Instant::now();
+                let now = clock.now();
+                let SlowAction::Pending(next) =
+                    probe.poll(now, &facts.view(head), &facts.required())
+                else {
+                    return Ok(None);
+                };
+                if !unchanged(machine, probe)? {
+                    return Ok(None);
+                }
+                Ok(Some(sampled + Duration::from_millis(next.retry_ms.into())))
+            },
+        ))?;
+        let Some(wake) = wake else { return Ok(None) };
+        let current = writer::snapshot(self.scratch, StoreKind::Main, |tx| turn.current(tx));
+        let Some(current) = unless_busy(current)? else {
+            return Ok(None);
+        };
+        if !current {
             return Err(Refusal::Conflict);
         }
         registry::check(end)?;
         Ok(wake)
+    }
+}
+
+/// Another process opens or closes the store. That is no answer: reacquire.
+fn unless_busy<T>(r: io::Result<T>) -> Result<Option<T>> {
+    match r {
+        Ok(v) => Ok(Some(v)),
+        Err(e) if writer::busy(&e) => Ok(None),
+        Err(e) => Err(unavailable(e)),
     }
 }
 

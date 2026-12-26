@@ -111,7 +111,9 @@ fn a_named_snapshot_has_queued_files_under_pending() {
     assert_eq!(own["state"], "stale", "{own}");
 
     let text = r.run(&["status", "lib.mjs"], 3);
-    assert!(text.contains(" queued: d"), "{text}");
+    // `edit` ends while a run can still start or run.
+    let line = text.lines().find(|l| l.contains(" queued")).unwrap_or("");
+    assert!(line.contains(": d"), "{text}");
     assert!(!text.contains("retry d"), "{text}");
 }
 

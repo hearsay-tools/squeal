@@ -136,3 +136,45 @@ fn vote_with_a_stale_mark_or_slot_makes_no_partial_change() {
     });
     writers.close().unwrap();
 }
+
+/// 032-906: the hook began at 10 and this write comes later. A failure is told
+/// as of its own last step. Any other outcome is not named: its steps stay news.
+#[test]
+fn a_failure_is_told_as_of_its_own_last_step() {
+    let (_tmp, scratch, _guard) = fixture();
+    let writers = Writers::open(&scratch).unwrap();
+    write(&writers, |tx| {
+        let steps: [(&str, &[i64]); 5] = [
+            ("fail", &[4, 30, 20]),
+            ("fail", &[4]),
+            ("fail", &[]),
+            ("unknown", &[4, 40]),
+            ("skip", &[40]),
+        ];
+        for (id, (outcome, steps)) in steps.iter().enumerate() {
+            state(tx, id as i64, outcome)?;
+            for at in *steps {
+                tx.execute(
+                    "INSERT INTO transitions(worktree_id,check_id,kind,to_outcome,revision,at)
+                     VALUES('root',?,'pass-to-fail','fail',1,?)",
+                    [id as i64, *at],
+                )?;
+            }
+        }
+        // Another worktree fails later.
+        tx.execute(
+            "INSERT INTO transitions(worktree_id,check_id,kind,to_outcome,revision,at)
+             VALUES('other',1,'pass-to-fail','fail',1,50)",
+            [],
+        )?;
+        let start = open(tx, &main_key(), &start("startup"), &facts(10))?.consumer;
+        let stop = open_at_stop(tx, &peer(), &facts(10))?.unwrap();
+        for pin in [start, stop] {
+            let view = pin.view(tx)?;
+            let told: Vec<_> = view.stored().values().map(|e| e.told_at).collect();
+            assert_eq!(told, [20, 10, 10, 10, 10]);
+        }
+        Ok(())
+    });
+    writers.close().unwrap();
+}

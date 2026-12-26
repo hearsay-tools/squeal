@@ -137,6 +137,8 @@ type Pass = Mutex<(Duration, usize)>;
 #[derive(Default)]
 struct Log {
     calls: Mutex<Vec<Call>>,
+    /// The daemon behind it does not know the question for held files.
+    older: AtomicBool,
     error: OnceLock<String>,
 }
 
@@ -196,6 +198,13 @@ pub(super) struct Relay {
 impl Relay {
     pub fn new(r: &Repo, rule: impl Fn(&Seen) -> bool + Send + Sync + 'static) -> Self {
         Self::telling(r, rule, |_| {})
+    }
+
+    /// In front of a daemon from before 032-642, as during an upgrade.
+    pub fn older(r: &Repo) -> Self {
+        let relay = Self::new(r, |_| false);
+        relay.log.older.store(true, Ordering::Release);
+        relay
     }
 
     pub fn telling(

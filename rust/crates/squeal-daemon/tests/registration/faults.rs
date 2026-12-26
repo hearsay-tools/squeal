@@ -6,6 +6,9 @@ use crate::writer::{Job, Priority};
 mod first_part;
 #[path = "../common/engine/mod.rs"]
 pub(super) mod fixture;
+#[cfg(feature = "daemon-allocator")]
+#[path = "moves.rs"]
+mod moves;
 #[path = "publication.rs"]
 mod publication;
 #[path = "remote_fixture.rs"]
@@ -133,7 +136,7 @@ fn panic_after_local_submission_holds_temp_but_no_capacity_until_fifo_fence() {
 
 #[test]
 #[ignore = "requires paired Node executables"]
-fn retirement_drops_certain_rollback_before_retry() {
+fn retirement_saves_a_result_that_was_rolled_back() {
     let repo = Repo::live(BLOCK, true);
     let (mut pool, capacity) = single_slot(&repo);
     let (before, submit) = gate();
@@ -184,49 +187,37 @@ fn retirement_drops_certain_rollback_before_retry() {
     a.stop();
     stop.send(()).unwrap();
     assert!(!a.retire(end()).unwrap().failed);
-    // 032-394: the rolled-back flight is handed over before the fence (a
-    // Ledger job, journal::owed). No retired retry, no publication.
+    // 032-739: the stop still writes the result of the run that had ended, once.
     let retired = repo.writer.stats();
     assert_eq!(
         (retired.submitted, retired.fences, retired.commits),
         (stats.submitted + 2, stats.fences + 1, stats.commits + 1),
-        "only the handover and the fence"
+        "only the retry and the fence"
     );
     assert_eq!(
         (retired.failures, retired.ambiguous, retired.busy_attempts),
         (stats.failures, stats.ambiguous, stats.busy_attempts)
     );
-    assert_eq!(runs(&repo), 0);
-    assert_eq!(row(&repo, &id), (key.clone(), Some("queued".into())));
-    assert_eq!(capacity.usage(), Default::default());
-    let b = pool.start(settings(&repo.root)).unwrap();
-    wait(|| b.temp().join("starts").exists());
-    assert!(
-        b.status(true, end()).unwrap().detail.unwrap().files[0]
-            .known
-            .is_none()
-    );
-    fs::write(b.temp().join("go"), "").unwrap();
-    wait(|| b.last().unwrap().notifications == 1);
-    // Settled with nothing queued: the owed debt and the baseline miss ran once.
-    let run = format!("{}-1", b.incarnation());
-    wait(|| {
-        let file = b
-            .status(true, end())
-            .unwrap()
-            .detail
-            .unwrap()
-            .files
-            .remove(0);
-        !b.last().unwrap().running
-            && matches!(file.phase, None | Some(squeal_scheduler::Phase::Settled))
-            && file.known.is_some_and(|k| k.run.run_id == run)
-    });
-    assert_eq!(fs::read_to_string(b.temp().join("starts")).unwrap(), "x");
     assert_eq!(runs(&repo), 1);
-    // Even without live claims, this accepted run settles the inherited debt.
     assert_eq!(row(&repo, &id), (key, None));
-    b.retire(end()).unwrap();
+    assert_eq!(capacity.usage(), Default::default());
+    // The next owner has it, and runs nothing.
+    let b = pool.start(settings(&repo.root)).unwrap();
+    wait(|| b.last().is_ok_and(|o| o.ready));
+    let file = b
+        .status(true, end())
+        .unwrap()
+        .detail
+        .unwrap()
+        .files
+        .remove(0);
+    assert_eq!(
+        file.known.unwrap().run.run_id,
+        format!("{}-1", a.incarnation())
+    );
+    assert!(file.current && !b.temp().join("starts").exists());
+    b.stop();
+    assert!(!b.retire(end()).unwrap().failed);
 }
 
 // 032-546: stable, or a large write of another worktree, can hold the store

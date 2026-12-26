@@ -7,6 +7,7 @@ pub(super) use attempt::{Attempt, Polled};
 mod container;
 mod events;
 pub use events::LocalCoverage;
+pub(super) mod facts;
 mod graph;
 mod python;
 mod report;

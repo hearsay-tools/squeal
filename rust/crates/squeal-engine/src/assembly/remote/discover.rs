@@ -113,6 +113,8 @@ impl Discovery {
         changes: &[InvalidatedPath],
         known: Option<scan::Part>,
         pick: Option<first::Pick>,
+        // The part, and what the first part had of it.
+        first: Option<(usize, Arc<first::Lanes>)>,
         remote: &Remote,
         budget: Duration,
     ) -> Result<Self, ClientError> {
@@ -197,6 +199,9 @@ impl Discovery {
                 .plan(Method::TestFiles, vec![])
                 .map_err(io::Error::other)?;
             let mut files = runner::files(&list).map_err(io::Error::other)?;
+            if let Some((part, lanes)) = &first {
+                lanes.listed(*part, &files);
+            }
             let pick = pick.as_ref().filter(|p| p.leaves_out(files.len()));
             if let Some(pick) = pick {
                 files = pick.of(&files);
@@ -247,6 +252,9 @@ impl Discovery {
                     local.clone()
                 };
                 projects.push((env, producer));
+            }
+            if let Some((part, lanes)) = &first {
+                lanes.named(*part, projects.iter().map(|(e, i)| (e, i)));
             }
             // The lane just named its files, environment and machine again.
             let asked: Vec<_> = {

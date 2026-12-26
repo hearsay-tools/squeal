@@ -5,10 +5,11 @@ use super::{
     handle::{Command, Response},
 };
 use squeal_engine::{
-    assembly::StatusView,
+    assembly::{FileDetailView, StatusView},
     outcomes::{Check, Known, Outcome, Provenance},
 };
 use squeal_scheduler::{Kind, Phase};
+use squeal_store::repos::TestFileRef;
 use std::{
     io,
     time::{Duration, Instant},
@@ -254,6 +255,13 @@ impl Handle {
     pub fn hook_status(&self, deadline: Instant) -> io::Result<Evidence> {
         self.read_evidence(Command::Inspect, deadline)
     }
+    /// Are the results of these files current? The answer has those that the
+    /// engine lists, after its comparison with the disk, and says nothing of
+    /// any other file (032-715).
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn named(&self, files: Vec<TestFileRef>, deadline: Instant) -> io::Result<Evidence> {
+        self.read_evidence(Command::Named(files), deadline)
+    }
     fn read_evidence(&self, command: Command, deadline: Instant) -> io::Result<Evidence> {
         let Response::Evidence(result) = self.send(command, deadline, false)? else {
             unreachable!()
@@ -319,6 +327,22 @@ impl From<&Known> for Run {
 }
 
 pub(super) fn capture(view: &StatusView<'_>, refresh: bool) -> io::Result<Evidence> {
+    select(view, refresh, |_| true)
+}
+
+/// Of these files alone.
+pub(super) fn capture_named(view: &StatusView<'_>, files: &[TestFileRef]) -> io::Result<Evidence> {
+    select(view, true, |row| {
+        let mut files = files.iter();
+        files.any(|f| f.project == row.file.project && f.path == row.file.path)
+    })
+}
+
+fn select(
+    view: &StatusView<'_>,
+    refresh: bool,
+    keep: impl Fn(&FileDetailView<'_>) -> bool,
+) -> io::Result<Evidence> {
     let c = view.control();
     let mut budget = budget::Budget::new(c.files, c.hosts, view.incarnation())?;
     let omitted = view.omitted();
@@ -326,7 +350,7 @@ pub(super) fn capture(view: &StatusView<'_>, refresh: bool) -> io::Result<Eviden
     let fresh = refresh && c.ready && !c.quiet && !refining && omitted.is_some();
     // No owned strings until the entire selection fits. No diagnostic copies.
     let mut rows = Vec::with_capacity(c.files);
-    for row in view.file_details() {
+    for row in view.file_details().filter(keep) {
         budget.admit(&row)?;
         rows.push(row);
     }

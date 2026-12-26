@@ -81,3 +81,103 @@ fn pytest_native_fallback() {
     assert!(!e.status().files[0].current);
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn routed_pytest_listing_retry_stays_on_the_machine() {
+    let t = Scratch::new("pyretry");
+    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"pytest":[{"name":"py","python":".venv/bin/forbidden","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    t.write("test_sample.py", "def test_case(): assert False\n");
+    // A local retry must reach the interpreter, not stop at the install check.
+    let venv = t.0.join("repo/.venv");
+    let pytest = venv.join("lib/python3.12/site-packages/pytest");
+    fs::create_dir_all(&pytest).unwrap();
+    fs::write(pytest.join("__init__.py"), "").unwrap();
+    fs::create_dir_all(venv.join("bin")).unwrap();
+    // The interpreter probe gets an empty environment, including no HOME.
+    script(&venv.join("bin/forbidden"), r#": > "$0.started";exit 1"#);
+    let local = venv.join("bin/forbidden.started");
+    let start = || {
+        let e = setup(
+            &t,
+            lane("box", "not-run"),
+            object! {"files"=>array!["a.test.mjs","test_sample.py"],"mixedPython"=>true},
+        );
+        e.wake_remote(true).unwrap();
+        e
+    };
+    let mut e = start();
+    until(|| {
+        pump(&mut e, 0);
+        let files = e.status().files;
+        files.len() == 2 && files.iter().all(|f| f.current)
+    });
+    let denied = t.0.join("fail-py-list");
+    fs::write(&denied, "").unwrap();
+    t.write("test_sample.py", "def test_case(): assert True\n");
+    e.reconcile();
+    let mut now = 1000;
+    until(|| {
+        pump(&mut e, now);
+        !e.failed_runners().is_empty()
+    });
+    t.write("a.test.mjs", "// edit while pytest is denied\n");
+    e.reconcile();
+    for restart in [false, true] {
+        if restart {
+            e.shutdown().unwrap();
+            e = start();
+            now = 0;
+        }
+        let attempts = || {
+            fs::read_to_string(t.0.join("calls"))
+                .unwrap()
+                .matches("failed pytest listing")
+                .count()
+        };
+        let before = attempts();
+        let mut published = false;
+        until(|| {
+            now += 25;
+            if let Some(b) = pump(&mut e, now) {
+                assert_eq!(b.files[0].file.project, "app");
+                assert_eq!(b.files[0].remote.as_deref(), Some("box"));
+                assert_eq!(b.files[0].decision, Decision::Accepted);
+                published = true;
+            }
+            assert!(!local.exists());
+            let files = e.status().files;
+            published
+                && attempts() >= before + 2
+                && files.iter().any(|f| f.file.project == "app" && f.current)
+        });
+        assert!(e.withheld().covers("py"));
+        assert!(
+            !e.status()
+                .files
+                .iter()
+                .any(|f| f.file.project == "py" && f.current)
+        );
+        let failed = e.failed_runners();
+        assert_eq!(failed.len(), 1);
+        assert!(
+            failed[0].reason.contains("pytest listing denied"),
+            "{failed:?}"
+        );
+    }
+    // Only the lane's retry can notice this repair. No request or edit.
+    fs::remove_file(denied).unwrap();
+    until(|| {
+        now += 25;
+        let Some(b) = pump(&mut e, now) else {
+            return false;
+        };
+        assert_eq!(b.files[0].decision, Decision::Accepted);
+        assert_eq!(b.files[0].file.project, "py");
+        assert_eq!(b.files[0].remote.as_deref(), Some("box"));
+        true
+    });
+    assert!(e.failed_runners().is_empty());
+    assert!(!local.exists());
+    e.shutdown().unwrap();
+}

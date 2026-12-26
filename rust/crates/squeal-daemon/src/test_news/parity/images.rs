@@ -1,12 +1,20 @@
 //! Random commits of two worktrees, with reads between them and across them:
 //! an image must read as the store does, and fetch only what was touched.
 use super::*;
-use crate::{random::Random, results, writer::Effect};
+use crate::{
+    random::Random,
+    results,
+    service::removal::{Removal, Worktree},
+    writer::Effect,
+};
 use squeal_engine::outcomes::{Check, Known, State};
+use squeal_hooks::news::Origin;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod concerned;
 
+const THIRD: &str =
+    "INSERT INTO worktrees(id,root,common_dir,is_main,registered_at) VALUES ('third',?,'/git',0,1)";
 const ROOTS: [&str; 2] = ["w", "peer"];
 const FILES: [&str; 6] = ["a.js", "b.js", "c.js", "d.js", "new.js", "x.js"];
 
@@ -26,6 +34,10 @@ struct Bed {
     /// The same of files counted.
     counted: (usize, usize),
     kept: usize,
+    /// Read inherited results of an ended worktree.
+    ended: usize,
+    /// Of a third worktree, whose results the two inherited.
+    removal: Removal,
     _tmp: tempfile::TempDir,
 }
 
@@ -61,6 +73,11 @@ impl Bed {
             "INSERT INTO runs VALUES ('run','third',1,'[]',NULL,'logs',1,2,'completed');",
         )
         .unwrap();
+        let third = Worktree {
+            id: "third".into(),
+            root: tmp.path().join("third").to_str().unwrap().into(),
+        };
+        tx.execute(THIRD, [&third.root]).unwrap();
         for (root, file) in ROOTS.iter().flat_map(|r| FILES.map(|f| (r, f))) {
             tx.execute(
                 "INSERT OR IGNORE INTO test_file_keys VALUES (?,'p',?,'A',1,NULL)",
@@ -89,6 +106,8 @@ impl Bed {
             fetched: (0, 0),
             counted: (0, 0),
             kept: 0,
+            ended: 0,
+            removal: Removal::new(third),
             _tmp: tmp,
         }
     }
@@ -122,7 +141,7 @@ impl Bed {
             dirty: dirty.iter().map(|f| TestFileRef::new("p", *f)).collect(),
             inventory,
         };
-        match r.below(14) {
+        match r.below(18) {
             // A result, also of a renamed or grown test file.
             0..4 => {
                 let key = r.of(&["A", "B"]);
@@ -215,6 +234,47 @@ impl Bed {
                     Ok(Effect::Settlement)
                 });
             }
+            // Some steps of the end of a worktree. After it, it is there again.
+            13 | 14 => {
+                for step in 0..1 + r.below(40) {
+                    let Some((kind, job)) = self.removal.next(&self.s, || false).unwrap() else {
+                        if step == 0 {
+                            let worktree = self.removal.worktree.clone();
+                            self.db.execute(THIRD, [&worktree.root]).unwrap();
+                            self.removal = Removal::new(worktree);
+                            self.forget();
+                        }
+                        break;
+                    };
+                    let ticket = self.writers.writer(kind).submit(job).unwrap();
+                    let done = ticket.wait_until(Instant::now() + Duration::from_secs(5));
+                    let Completion::Committed(done) = done else {
+                        panic!("{done:?}")
+                    };
+                    assert!(self.removal.wrote(done));
+                }
+            }
+            // A peer's result of a check that fails here too, and its end by age.
+            15 | 16 => {
+                let (id, key, at) = (1 + r.below(4) as i64, r.of(&["old", "older"]), r.below(9));
+                self.submit("third", move |tx| {
+                    let errors = format!(r#"[{{"loadAverage":{at}}}]"#);
+                    let text = "INSERT OR REPLACE INTO failure_texts VALUES (?,NULL,?)";
+                    tx.execute(text, [key, &errors])?;
+                    let result = "INSERT OR REPLACE INTO results VALUES
+                        (?1,?2,'fail',1,NULL,NULL,NULL,NULL,?2,'third',1,NULL,0,'run',?3,1)";
+                    tx.execute(result, rusqlite::params![id, key, at as i64])?;
+                    Ok(files(&[], None))
+                });
+            }
+            17 => {
+                let key = r.of(&["old", "older"]);
+                self.submit("cleaner", move |tx| {
+                    tx.execute("DELETE FROM results WHERE key=?", [key])?;
+                    tx.execute("DELETE FROM failure_texts WHERE id=?", [key])?;
+                    Ok(Effect::no_result())
+                });
+            }
             // Not declared, not committed, or not by this writer.
             11 => {
                 self.submit("peer", move |tx| {
@@ -304,6 +364,8 @@ impl Bed {
             assert_eq!(proof::digest(tx, &pin, None, false)?, cold.guard.digest);
             self.facts(tx, root);
             same(&warm.rows, &cold);
+            let mut origins = cold.states.iter().filter_map(|s| from(&s.evidence.origin));
+            self.ended += usize::from(origins.any(|(_, root)| root.is_none()));
             for guard in self.guards.iter().filter(|g| g.pin == pin) {
                 assert_eq!(
                     guard.clone().revalidate(tx)?,
@@ -333,6 +395,16 @@ fn r_of(pin: &Pin) -> &'static str {
     ROOTS.into_iter().find(|r| r == root).unwrap()
 }
 
+fn from(origin: &Origin) -> Option<(String, Option<String>)> {
+    match origin {
+        Origin::Inherited { worktree, root, .. } => Some((
+            format!("{worktree:?}"),
+            root.as_ref().map(|r| format!("{r:?}")),
+        )),
+        _ => None,
+    }
+}
+
 fn same(warm: &Collected, cold: &Collected) {
     assert_eq!(warm.guard.digest, cold.guard.digest);
     assert_eq!(warm.view, cold.view);
@@ -353,12 +425,14 @@ fn same(warm: &Collected, cold: &Collected) {
         );
         let (e, f) = (&a.evidence, &b.evidence);
         assert_eq!((e.unproved, &e.result_key), (f.unproved, &f.result_key));
+        // It names the folder of another worktree, which can end.
+        assert_eq!(from(&e.origin), from(&f.origin));
     }
 }
 
 #[test]
 fn an_image_reads_as_the_store_after_any_commits() {
-    let (mut total, mut counted, mut kept) = ((0, 0), (0, 0), 0);
+    let (mut total, mut counted, mut kept, mut ended) = ((0, 0), (0, 0), 0, 0);
     for seed in 1..=30u64 {
         let mut r = Random::seeded(seed);
         let mut bed = Bed::new();
@@ -378,12 +452,14 @@ fn an_image_reads_as_the_store_after_any_commits() {
         counted.0 += bed.counted.0;
         counted.1 += bed.counted.1;
         kept += bed.kept;
+        ended += bed.ended;
     }
     // Every other file or so: many of these commits withdraw a whole worktree.
     assert!(total.0 * 3 < total.1 * 2, "{total:?}");
     // Two of its six files are more than a quarter, and so a whole count.
     assert!(counted.0 * 4 < counted.1 * 3, "{counted:?}");
     assert!(kept > 100, "{kept}");
+    assert!(ended > 20, "{ended}");
 }
 
 /// Of a whole read. Its digest is not known yet.

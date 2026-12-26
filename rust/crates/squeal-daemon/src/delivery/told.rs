@@ -86,6 +86,32 @@ impl Draft<'_> {
         any.then(|| self.read.told(&plan)).transpose()
     }
 
+    /// All that a read beside a busy engine has to tell, with what it holds
+    /// back. None: nothing of tests.
+    pub(crate) fn news(&self) -> Result<Option<test_news::Told>> {
+        if !matches!(self.scope, Scope::Failures(_)) {
+            return Ok(None);
+        }
+        let snapshot = self.read.snapshot(self.request.roots);
+        let plan = news::plan(&snapshot, Some(&scope::told));
+        let any = !plan.entries.is_empty();
+        any.then(|| self.read.told(&plan)).transpose()
+    }
+
+    /// Tells all of `news` as current. The engine says so of each file, and
+    /// `tx` still has what it said.
+    pub(crate) fn confirm(
+        &mut self,
+        tx: &Transaction<'_>,
+        ext: &External,
+        answer: &Evidence,
+    ) -> Result<()> {
+        self.read.confirm(answer);
+        let files = answer.files.iter();
+        let files = files.map(|f| TestFileRef::new(&f.project, &f.path));
+        self.tell(tx, ext, Scope::Confirmed(files.collect()))
+    }
+
     /// Tells those of `passes` that are proven now, with the failures.
     pub(crate) fn add_passes(
         &mut self,
@@ -93,10 +119,14 @@ impl Draft<'_> {
         ext: &External,
         proven: HashSet<TestFileRef>,
     ) -> Result<()> {
+        self.tell(tx, ext, Scope::Failures(proven))
+    }
+
+    fn tell(&mut self, tx: &Transaction<'_>, ext: &External, scope: Scope) -> Result<()> {
         if !self.request.pin.current(tx)? {
             return Err(Error::InvalidQuery);
         }
-        self.scope = Scope::Failures(proven);
+        self.scope = scope;
         self.alone(tx, ext, None)?;
         // The read alone may have had nothing to tell.
         self.entries = true;

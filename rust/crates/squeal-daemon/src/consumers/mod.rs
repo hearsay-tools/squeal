@@ -106,6 +106,10 @@ impl Key {
     }
 }
 
+pub(crate) fn unfinished_stop(generation: &str) -> String {
+    format!("dev.unfinished-stop:{generation}")
+}
+
 /// Distinct from a server or engine registration. The submission gate checks those.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Pin {
@@ -115,7 +119,7 @@ pub struct Pin {
 }
 impl Pin {
     pub(crate) fn unfinished_stop(&self) -> String {
-        format!("dev.unfinished-stop:{}", self.generation.0)
+        unfinished_stop(&self.generation.0)
     }
 
     pub fn key(&self) -> &Key {

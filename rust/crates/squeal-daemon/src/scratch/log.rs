@@ -37,7 +37,7 @@ impl Scratch {
     }
 
     /// The clone's own worktree, for a daemon that serves none yet.
-    fn own_log(&self) -> Option<String> {
+    pub(super) fn own_log(&self) -> Option<String> {
         layout::worktree_id_for(self.common.parent()?).ok()
     }
 

@@ -6,6 +6,7 @@ mod host_wait;
 #[cfg(test)]
 #[path = "../../tests/registration/idle.rs"]
 mod idle;
+mod last;
 #[cfg(test)]
 #[path = "../../tests/registration/order.rs"]
 mod order;
@@ -66,7 +67,11 @@ struct Refresh {
 
 impl Refresh {
     fn compares(&self) -> bool {
-        self.flight_withdrawals.is_some() || matches!(self.call.command, Command::Confirm { .. })
+        self.flight_withdrawals.is_some()
+            || matches!(
+                self.call.command,
+                Command::Confirm { .. } | Command::Named(_)
+            )
     }
 }
 
@@ -198,6 +203,7 @@ impl Owner {
             }
             delay = driver.delay(self.pool.now(), wake);
         }
+        driver.save_finished(self, j);
         if let Some(host) = driver.host.take() {
             host.stop(self);
         }
@@ -317,11 +323,18 @@ impl Driver {
             {
                 Err(io::ErrorKind::WouldBlock.into())
             }
+            Command::Named(_)
+                if !(e.control().ready || e.control().named() != Standing::No)
+                    || e.control().quiet =>
+            {
+                Err(io::ErrorKind::WouldBlock.into())
+            }
             Command::Checkpoint(_)
             | Command::Refresh(_)
             | Command::Evidence
             | Command::Fresh { .. }
             | Command::Confirm { .. }
+            | Command::Named(_)
                 if self.refresh.is_some() =>
             {
                 Err(io::ErrorKind::WouldBlock.into())
@@ -330,7 +343,8 @@ impl Driver {
             | Command::Refresh(_)
             | Command::Evidence
             | Command::Fresh { .. }
-            | Command::Confirm { .. } => {
+            | Command::Confirm { .. }
+            | Command::Named(_) => {
                 let view = e.status_view();
                 let c = view.control();
                 // A hook must not restart a remote walk or wait for a dormant
@@ -438,8 +452,13 @@ impl Driver {
                     }))
                 }
             }
+            Command::Explicit(Explicit::Holding { revision, files }) => Ok(Response::Checkpoint(
+                squeal_json::object! {"holding"=>e.holding(*revision, files)},
+            )),
             Command::Explicit(action) => match action {
-                Explicit::Page { .. } | Explicit::Checkpoint { .. } => unreachable!(),
+                Explicit::Page { .. } | Explicit::Checkpoint { .. } | Explicit::Holding { .. } => {
+                    unreachable!()
+                }
                 // Admission only: the walk's outcome reaches the client's own
                 // bounded poll, never by holding this owner (032-431).
                 Explicit::Wake if e.remote().is_some_and(|r| r.dormant()) => e
@@ -485,6 +504,9 @@ impl Driver {
 
     fn snapshot(&self, e: &WorktreeEngine, pool: &Pool, call: &Call) -> Response {
         let files = matches!(call.command, Command::Status | Command::Refresh(true));
+        if let Command::Named(files) = &call.command {
+            return Response::Evidence(evidence::capture_named(&e.named_view(), files));
+        }
         let view = if call.command.hook() {
             e.hook_view()
         } else {

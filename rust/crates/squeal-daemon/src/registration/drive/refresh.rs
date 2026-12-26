@@ -47,8 +47,13 @@ impl Driver {
         // A terminal report goes through discovery and inventory ack before
         // result ack. Even a ready inventory here is intermediate. A hook
         // still has the publication from before that report to compare.
+        let named = matches!(call.command, Command::Named(_));
+        let standing = |c: &squeal_engine::assembly::Control<'_>| match named {
+            true => c.named(),
+            false => c.standing,
+        };
         let mut stands = false;
-        match c.standing {
+        match standing(&c) {
             Standing::Yes if call.command.hook() => stands = true,
             Standing::Soon if call.command.hook() => return Ok(false),
             _ if c.settling && refresh.flight_withdrawals.is_some() => {
@@ -56,7 +61,7 @@ impl Driver {
             }
             // The save of a run that ended takes milliseconds, and beside
             // many short runs one is nearly always under way (032-602).
-            _ if matches!(call.command, Command::Confirm { .. })
+            _ if (named || matches!(call.command, Command::Confirm { .. }))
                 && matches!(j.engine().pending(), Some((_, Write::Results(_)))) =>
             {
                 return Ok(false);
@@ -93,7 +98,12 @@ impl Driver {
             && !c.quiet;
         if (refresh.compares() || refresh.try_confirm) && !as_published {
             let began = Instant::now();
-            let result = j.engine_mut().poll_confirm_inputs(epoch()?, call.deadline);
+            let (e, at) = (j.engine_mut(), epoch()?);
+            let result = if named {
+                e.poll_confirm_named(at, call.deadline)
+            } else {
+                e.poll_confirm_inputs(at, call.deadline)
+            };
             match &result {
                 Ok(None) => (),
                 Ok(Some(_)) => mail.compared(began.elapsed(), true),
@@ -160,7 +170,10 @@ impl Driver {
             return Ok(true);
         }
         let mut snapshot = self.snapshot(j.engine(), pool, call);
-        if let Response::Evidence(Ok(proof)) = &mut snapshot {
+        // An answer by name is no mark of the store: its caller compares the rows.
+        if let Response::Evidence(Ok(proof)) = &mut snapshot
+            && !named
+        {
             // Never stamp *after* refresh_shared: that could certify a peer write
             // we have not processed. The final forced check covers this sample.
             let worktree = j.engine().worktree();
@@ -185,7 +198,7 @@ impl Driver {
                 unreachable!("not a refresh")
             }
         };
-        if (c.ready || c.standing == Standing::Yes) && !c.quiet && ready {
+        if (c.ready || standing(&c) == Standing::Yes) && !c.quiet && ready {
             // A caller can read last() as soon as the reply arrives. Publish
             // the fenced control now; idle may still change it later this turn.
             mail.publish(self.counters.observe(c, pool.now()));

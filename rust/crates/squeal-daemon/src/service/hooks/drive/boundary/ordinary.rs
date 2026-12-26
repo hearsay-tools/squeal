@@ -6,6 +6,7 @@ use crate::{
     hook_read::Compare,
     hook_registration::{self, Inputs},
     lifecycle::Open,
+    took::{self, Part},
 };
 use squeal_hooks::{Lifecycle, Origin};
 
@@ -33,12 +34,14 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
         ),
         _ => return Err(Refusal::Invalid),
     };
+    let began = Instant::now();
     if edited
         && ctx.history.is_none()
         && let Ok(engine) = ctx.engine()
     {
-        engine.sync_on_head_move(ctx.deadline);
+        took::part(Part::Head, || engine.sync_on_head_move(ctx.deadline));
     }
+    let head = began.elapsed();
     if let Some(history) = &ctx.history {
         // Existing prompts never ensure. Tools and missing interactive prompts
         // only reach history after a suppressed launch. A newly eligible root
@@ -102,7 +105,7 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     if saved {
         return step.collect(ctx, None, true);
     }
-    news(ctx, step, event, edited)
+    news(ctx, step, event, edited, head)
 }
 
 /// How old a saved registration may be when a later hook tells it.
@@ -154,8 +157,14 @@ fn open(ctx: &mut Live<'_>, step: &Step<'_>, op: Open<'_>) -> Result<()> {
 
 pub(super) type News = (delivery::Delta, hook_read::Guard);
 
-fn news(ctx: &mut Live<'_>, step: Step<'_>, event: context::Event, edited: bool) -> Result<Reply> {
-    let mut path = trace::Path::new();
+fn news(
+    ctx: &mut Live<'_>,
+    step: Step<'_>,
+    event: context::Event,
+    edited: bool,
+    head: Duration,
+) -> Result<Reply> {
+    let mut path = trace::Path::new(head);
     let reply = tell(ctx, step, event, edited, &mut path);
     path.log(ctx, &reply);
     reply
@@ -175,7 +184,7 @@ fn tell(
             Asked::Quiet(quiet) if quiet.waits_for_a_proof(ctx)? => {
                 return short::unknown(ctx, step, edited, lease, quiet, path);
             }
-            Asked::Quiet(quiet) if !quiet.commit() => return quiet.settle(ctx, &step, lease),
+            Asked::Quiet(quiet) if !quiet.asks(ctx)? => return quiet.settle(ctx, &step, lease),
             Asked::Quiet(quiet) => short = Some(quiet),
             Asked::Fixes(before) => {
                 path.doubt = Some("news of tests");
@@ -188,6 +197,7 @@ fn tell(
         if let Some(quiet) = short {
             // Without an answer there is only a commit, which waits (032-690).
             path.reads += 1;
+            let began = Instant::now();
             return match read(ctx, &step, (event, edited), Compare::Soon, path) {
                 Ok(news) => {
                     path.doubt = Some("the report of a commit");
@@ -196,6 +206,7 @@ fn tell(
                 Err(_) => {
                     let answered = path.engine.is_some_and(|e| e.1);
                     path.doubt = answered.then_some("the report of a commit");
+                    quiet.waited(ctx, began.elapsed())?;
                     quiet.settle(ctx, &step, lease)
                 }
             };
@@ -212,6 +223,9 @@ fn tell(
         Compare::After
     };
     let news = reads(ctx, &step, (event, edited), compare, path)?;
+    if path.doubt == Some(hook_read::UNREAD) && path.engine.is_none_or(|(_, answered)| !answered) {
+        short::owe(ctx)?;
+    }
     settle(ctx, step, lease, news, path)
 }
 
@@ -235,6 +249,7 @@ pub(super) fn reads(
     let end = ctx.deadline;
     let cut = ctx.history.is_none() && compare != Compare::Once;
     let by = end.checked_sub(AFTER_CUT).filter(|_| cut).unwrap_or(end);
+    path.end = Some(end);
     loop {
         path.reads += 1;
         let began = Instant::now();
@@ -347,7 +362,7 @@ fn passes(
 
 /// One read of the news. It offers and marks nothing, so it can be made again.
 pub(super) fn read(
-    ctx: &Live<'_>,
+    ctx: &mut Live<'_>,
     step: &Step<'_>,
     (event, edited): (context::Event, bool),
     compare: Compare,
@@ -368,15 +383,18 @@ pub(super) fn read(
     } else if ctx.history.is_none() {
         let mut live = ctx.bind_owner(unavailable)?;
         let began = Instant::now();
+        // Neither a file without tests nor the report of a commit is news to
+        // wait for (032-716).
+        let waits = path.doubt != Some(hook_read::UNREAD) && compare != Compare::Soon;
         let answers = if compare == Compare::Soon {
-            live.answers(began + short::soon(ctx)?, Duration::ZERO, compare)
+            live.answers(began + short::soon(ctx)?, Duration::ZERO, compare, waits)
         } else {
             // `reads` has taken `AFTER_CUT` off already.
             let rest = match compare {
                 Compare::Once => RECORDED,
                 _ => RECORDED - AFTER_CUT,
             };
-            live.answers(ctx.deadline, rest, compare)
+            live.answers(ctx.deadline, rest, compare, waits)
         };
         let answers = answers.map_err(Miss::news)?;
         path.engine = Some((began.elapsed(), answers));
@@ -400,6 +418,14 @@ pub(super) fn read(
         at_revision: None,
         handed: step.entry().handed.then_some(c.generation()),
     });
+    let mut question = None;
+    if matches!(mode, hook_read::Mode::Unanswered(_)) {
+        // No comparison is left to cut, so the whole time is for what follows.
+        ctx.deadline = path.end.unwrap_or(ctx.deadline);
+        if event == context::Event::Tool && path.named.is_none() {
+            question = short::question(ctx)?;
+        }
+    }
     let began = Instant::now();
     let read = ctx.project_or(
         step.entry().harness,
@@ -408,10 +434,11 @@ pub(super) fn read(
         plan,
         Miss::news,
         |view, started| {
-            let (delta, guard) = view.settle()?;
+            let (delta, guard) = view.settle(question.as_mut())?;
             Ok((delta, guard, started))
         },
     );
+    path.asked(question);
     path.recorded = owner.as_ref().is_some_and(|owner| owner.unproven());
     if let (true, Some((took, answered))) = (path.recorded, &mut path.engine) {
         (*took, *answered) = (began.elapsed(), false);

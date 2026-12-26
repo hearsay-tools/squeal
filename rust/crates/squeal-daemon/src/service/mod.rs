@@ -1,4 +1,7 @@
 //! Clone service for an explicitly selected layout.
+mod cleaner;
+#[cfg(test)]
+pub(crate) use cleaner::removal;
 pub(crate) mod hooks;
 pub use hooks::{History, HistoryAccess, HistoryRequest};
 mod inputs;
@@ -16,7 +19,7 @@ use crate::{
     allocator,
     launch::ServerGuard,
     registration::{Handle, Owners},
-    scratch::{Place, Scratch},
+    scratch::{Place, Scratch, Start},
     socket::{Handler, Lifecycle, Refusal, Reply, Request, Server, native::Operation},
     writer::{Writer, Writers},
 };
@@ -30,7 +33,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicI64, Ordering::Relaxed},
+        atomic::{AtomicI64, AtomicUsize, Ordering::Relaxed},
     },
     thread,
     time::{Duration, Instant},
@@ -58,6 +61,8 @@ struct Service {
     controls: allocator::Controls,
     purges: AtomicI64,
     purge_failures: AtomicI64,
+    /// Requests under way.
+    calls: AtomicUsize,
 }
 impl Service {
     fn new(
@@ -84,7 +89,8 @@ impl Service {
             registry: Mutex::default(),
             observations: unbound::Table::default(),
             owners,
-            lifecycle: crate::lifecycle::Owner::new(scratch, writers, crate::context::forget),
+            lifecycle: crate::lifecycle::Owner::new(scratch, writers, crate::context::forget)
+                .reading_beside(),
             shared,
             writers: [
                 main,
@@ -94,6 +100,7 @@ impl Service {
             controls,
             purges: AtomicI64::new(0),
             purge_failures: AtomicI64::new(0),
+            calls: AtomicUsize::new(0),
         })
     }
 
@@ -146,6 +153,12 @@ impl Service {
         reply
     }
     fn dispatch(&self, req: Request, end: Instant) -> Reply {
+        match crate::took::hook::Hook::of(&req) {
+            Some(hook) => hook.run(&self.scratch, || self.answer(req, end)),
+            None => self.answer(req, end),
+        }
+    }
+    fn answer(&self, req: Request, end: Instant) -> Reply {
         self.registry.lock().unwrap().accepting(end)?;
         match req {
             Request::Shutdown => {
@@ -351,13 +364,29 @@ fn unavailable(e: io::Error) -> Refusal {
     }
 }
 
+struct Call<'a>(&'a AtomicUsize);
+impl<'a> Call<'a> {
+    fn new(calls: &'a AtomicUsize) -> Self {
+        calls.fetch_add(1, Relaxed);
+        Self(calls)
+    }
+}
+impl Drop for Call<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Relaxed);
+    }
+}
+
 #[derive(Default)]
 struct Desk(OnceLock<Service>, OnceLock<bool>);
 impl Handler for Desk {
     fn handle(&self, req: Request, end: Instant) -> Reply {
         let service = self.0.get().ok_or(Refusal::Unavailable)?;
         let shutdown = matches!(req, Request::Shutdown);
-        let reply = service.dispatch(req, end)?;
+        let reply = {
+            let _call = Call::new(&service.calls);
+            service.dispatch(req, end)?
+        };
         if !shutdown {
             return Ok(reply);
         }
@@ -432,6 +461,7 @@ fn serve_layout(
     initial: Option<crate::socket::Settings>,
     after_bind: &dyn Fn(),
 ) -> io::Result<()> {
+    let mut start = Start::new(&scratch, None);
     let guard = if inherited {
         ServerGuard::inherit(&scratch)?
     } else {
@@ -445,6 +475,7 @@ fn serve_layout(
     let server = Server::bind(&scratch, guard.lifetime_file(), desk.clone())?;
     after_bind();
     let temp = temp::prepare(&scratch, anchor)?;
+    start.done("its lock, socket and folders");
     let end = Instant::now() + STORE_WAIT;
     let starting = || server.lifecycle() == Lifecycle::Starting && !server.finished();
     let writers = match Writers::open_while(&scratch, || starting() && Instant::now() < end) {
@@ -455,6 +486,7 @@ fn serve_layout(
         }
         opened => opened?,
     };
+    start.done("opening the stores");
     let service = Service::new(
         &scratch,
         server.incarnation(),
@@ -463,6 +495,7 @@ fn serve_layout(
         controls,
         quiet_after,
     )?;
+    start.done("the shared host pool");
     let service = desk.0.get_or_init(|| service);
     if let Some(settings) = initial {
         service
@@ -472,6 +505,10 @@ fn serve_layout(
     // Ready is never delayed: intents taken at the flip start afterwards.
     // Taken and published as stop evidence under one registry lock (032-369).
     let intents = intake::spawn(&desk, service.take_intents(|| server.ready_taking()))?;
+    start.whole("until it answered, in all");
+    let cleaner = cleaner::spawn(&desk)
+        .inspect_err(|e| eprintln!("cleaner: {e}"))
+        .ok();
     let mut last = [0; 3];
     let mut expiry = Instant::now() + CONSUMER_EXPIRY;
     let mut away = false;
@@ -480,7 +517,7 @@ fn serve_layout(
             service.registry.lock().unwrap().stop()
         }
         service.tick(Instant::now());
-        if service.registry.lock().unwrap().stopping {
+        if service.gives_way() {
             break;
         }
         if Instant::now() >= expiry {
@@ -497,10 +534,15 @@ fn serve_layout(
         thread::sleep(TICK);
     }
     server.stopping();
+    let began = service.registry.lock().unwrap().stopped_at;
+    let began = began.unwrap_or_else(Instant::now);
+    let mut stop = Start::stopping(&scratch, None, began);
+    stop.done("until it saw the request");
     while !service.registry.lock().unwrap().drained() {
         thread::sleep(TICK);
         service.tick(Instant::now());
     }
+    stop.done("ending its worktrees");
     // Stopping refuses its Register; join before the writers close.
     if let Some(intents) = intents {
         let _ = intents.join();
@@ -509,8 +551,16 @@ fn serve_layout(
             service.tick(Instant::now());
         }
     }
+    stop.done("ending the starts under way");
+    if let Some(cleaner) = cleaner {
+        let _ = cleaner.join();
+    }
+    stop.done("ending the clean-up of old records");
     let pool = service.shared.close();
+    stop.done("giving back its test slots");
     let closed = writers.close();
+    stop.done("closing its stores");
+    stop.whole("in all, until it answered");
     let _ = desk
         .1
         .set(closed.is_ok() && !service.registry.lock().unwrap().failed);

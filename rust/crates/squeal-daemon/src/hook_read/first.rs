@@ -46,6 +46,10 @@ impl FirstRequest<'_> {
         owner: &'a Owner<'a>,
         sample: impl FnOnce() -> io::Result<Presence>,
     ) -> io::Result<FirstPlan<'a>> {
+        #[cfg(test)]
+        if let Some(run) = super::BEFORE_FRESH.take() {
+            run();
+        }
         let cut = owner.fresh(self.end)?;
         let presence = sample()?;
         let started = live_start(&presence)?;
@@ -111,7 +115,10 @@ fn live_start(p: &Presence) -> io::Result<i64> {
                 && p.header.stopping().is_none()
                 && p.edit_down.is_none()
         })
-        .ok_or_else(|| io::ErrorKind::InvalidData.into())
+        .ok_or_else(|| match p.looking() {
+            true => io::Error::other(Moved("the engine looks at an edit")),
+            false => io::ErrorKind::InvalidData.into(),
+        })
 }
 
 impl FirstPlan<'_> {
@@ -147,6 +154,10 @@ impl FirstPlan<'_> {
                 Proof::Recorded(history.main_guard()?)
             }
         };
+        #[cfg(test)]
+        if let Some(run) = super::BEFORE_OPENING.take() {
+            run();
+        }
         if Instant::now() >= self.inputs.end {
             return Err(io::ErrorKind::TimedOut.into());
         }

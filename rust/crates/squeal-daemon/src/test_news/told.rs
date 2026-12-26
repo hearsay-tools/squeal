@@ -4,6 +4,7 @@ use super::*;
 use crate::hook_read::Moved;
 use crate::registration::evidence::File;
 use rusqlite::OptionalExtension;
+use squeal_engine::outcomes::Check;
 use squeal_hooks::news::{Observation, Validity};
 use squeal_scheduler::Phase;
 
@@ -14,6 +15,8 @@ pub(crate) struct Told {
 
 struct Claim {
     id: i64,
+    /// None for one that no run reports, as a failure of the setup.
+    check: Option<Check>,
     /// None for a failure whose check is gone.
     seen: Option<Observation>,
     current: bool,
@@ -48,6 +51,11 @@ impl Read {
                 .or_default()
                 .push(Claim {
                     id: member.id,
+                    check: match e.check {
+                        CheckId::Test { full_name, .. } => Some(Check::Test(full_name.clone())),
+                        CheckId::File { .. } => Some(Check::File),
+                        CheckId::Setup { .. } => None,
+                    },
                     seen: e.state.map(|s| s.seen.clone()),
                     current: e.state.is_some_and(|s| s.validity == Validity::Current),
                     key: e.state.and_then(key),
@@ -99,6 +107,39 @@ impl Told {
             let all = claims.iter().all(|c| c.key.as_deref() == Some(key));
             all.then_some((name, key))
         })
+    }
+
+    /// Whether an answer of the engine names each file as current, at the key
+    /// and with the results that the read had. Then they are told as such.
+    pub(crate) fn confirmed_by(&mut self, answer: &Evidence) -> bool {
+        let keys = self.keyed().collect::<HashMap<_, _>>();
+        let all = self.files.iter().all(|(name, claims)| {
+            let Some((file, key)) = find(answer, name).zip(keys.get(name)) else {
+                return false;
+            };
+            let Some(run) = &file.known else { return false };
+            let same = |claim: &Claim| {
+                let rows = run.checks.iter();
+                let mut rows = rows.filter(|r| Some(&r.check) == claim.check.as_ref());
+                rows.any(|r| {
+                    claim.seen.as_ref().is_some_and(|seen| {
+                        proof::outcome(r.outcome) == seen.outcome
+                            && r.fingerprint == seen.fingerprint
+                    })
+                })
+            };
+            file.current
+                && !file.grown
+                && file.verified_key() == Some(*key)
+                && run.key.as_deref() == Some(*key)
+                && claims.iter().all(same)
+        });
+        if all {
+            for claim in self.files.values_mut().flatten() {
+                claim.current = true;
+            }
+        }
+        all
     }
 
     /// Its files that the store no longer has as the read had them. Each lookup

@@ -209,6 +209,7 @@ mod tests {
             at_ms: 10,
             revision: 5,
             ready: true,
+            first: false,
             stands: false,
             quiet: true,
             running: false,

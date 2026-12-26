@@ -22,10 +22,14 @@ pub(super) struct Held {
     raw: String,
 }
 
+/// The live mark can be the stable's, which has the mode that its umask left:
+/// 0664 under 002, 0640 under 027 (032-770). As for the store beside it, only
+/// one that everybody may write is refused.
 fn private(m: &Metadata, owner: u32, live: bool) -> io::Result<()> {
+    let umasked = if live { 0o064 } else { 0 };
     if !m.is_file()
         || m.uid() != owner
-        || !(m.mode() & 0o7777 == 0o600 || (live && m.mode() & 0o7777 == 0o644))
+        || m.mode() & 0o7777 & !umasked != 0o600
         || m.nlink() != 1
         || m.len() > 4096
     {

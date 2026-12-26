@@ -41,14 +41,9 @@ fn shortest_other_direct_importer_beats_path_order() {
     );
     r.put("x.cjs", "module.exports=()=>1");
     for name in ["x", "a", "z"] {
-        let sleep = if name == "a" {
-            "await new Promise(r=>setTimeout(r,500));"
-        } else {
-            ""
-        };
         r.put(
             &format!("{name}.test.cjs"),
-            &format!("require('node:test')('ok',async()=>{{{sleep} require('./x.cjs')()}})"),
+            "require('node:test')('ok',()=>{require('./x.cjs')()})",
         );
     }
     r.commit();
@@ -62,6 +57,20 @@ fn shortest_other_direct_importer_beats_path_order() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
+    // The recorded times decide the order. How long these files took on a
+    // loaded machine says nothing.
+    let store = rusqlite::Connection::open(r.root().join(".git/squeal/store.sqlite")).unwrap();
+    for (name, ms) in [("x", 700), ("a", 900), ("z", 800)] {
+        let changed = store
+            .execute(
+                "UPDATE results SET duration_ms=?1 WHERE check_id IN
+                 (SELECT id FROM checks WHERE test_path=?2)",
+                (ms, format!("{name}.test.cjs")),
+            )
+            .unwrap();
+        assert!(changed > 0, "no result of {name}");
+    }
+    drop(store);
     r.put("x.cjs", "module.exports=()=>3");
     let v = r.json(ARGS, 0);
     assert_eq!(v["runs"][0]["selected"][0], "x.test.cjs");

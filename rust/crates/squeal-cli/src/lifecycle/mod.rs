@@ -9,6 +9,8 @@ mod start;
 mod stop;
 pub(crate) use stop::{DeadRetire, checkout_reads, retire_dead};
 pub(crate) mod store;
+mod takeover;
+pub(crate) use takeover::take_over;
 
 use crate::Io;
 use squeal_store::layout;

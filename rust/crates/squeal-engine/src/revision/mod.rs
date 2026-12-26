@@ -125,6 +125,11 @@ impl Ledger {
             .iter()
             .filter_map(|(&id, e)| e.record.as_ref().map(|_| id))
     }
+    /// What a restart restored, present or absent, that no pass has looked at.
+    pub(crate) fn unverified(&self) -> impl Iterator<Item = PathId> + '_ {
+        let entries = self.entries.iter();
+        entries.filter(|(_, e)| !e.verified).map(|(&id, _)| id)
+    }
     /// Last stored stat, including on restart. Use `hash` for current evidence.
     pub fn record(&self, path: PathId) -> Option<&Record> {
         self.entries.get(&path)?.record.as_ref()

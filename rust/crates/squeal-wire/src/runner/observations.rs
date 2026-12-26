@@ -5,7 +5,7 @@ use squeal_keys::environment::RunnerEnvironment;
 use squeal_keys::packages::{PackageImport, RunnerPackages};
 use squeal_store::repos::TestFileRef;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Environment {
     pub runner: RunnerEnvironment,
     pub root: Option<String>,
@@ -24,7 +24,7 @@ pub struct Closure {
     pub globs: Option<Vec<ModuleGlobs>>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct FileImports {
     pub path: String,
     pub sha1: String,

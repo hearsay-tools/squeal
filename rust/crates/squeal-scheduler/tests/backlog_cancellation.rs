@@ -101,7 +101,7 @@ fn a_replaced_file_supersedes_and_another_lane_does_not_count() {
                 revision: 2,
                 ..work(n)
             },
-            Origin::Backlog,
+            Origin::EditCatchUp,
         );
     }
     assert_eq!(cut(&mut s, 2), Some(Cancel::Superseded));

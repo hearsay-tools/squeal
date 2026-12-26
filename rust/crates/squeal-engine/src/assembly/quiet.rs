@@ -128,6 +128,9 @@ impl WorktreeEngine {
         at: i64,
         sample: impl FnOnce() -> Option<f64>,
     ) -> io::Result<u64> {
+        if self.stopping {
+            return Ok(wake);
+        }
         if self.state == State::Quiet {
             if self.runnable() {
                 self.reconcile();
@@ -163,7 +166,7 @@ impl WorktreeEngine {
         sample: impl FnOnce() -> Option<f64>,
     ) -> io::Result<bool> {
         let slot = self.flights.first().map(|f| f.tier.id);
-        if !slot.is_some_and(|id| self.scheduler.in_slot(id)) {
+        if self.stopping || !slot.is_some_and(|id| self.scheduler.in_slot(id)) {
             return Ok(false);
         }
         match self.plan_beside(grant) {

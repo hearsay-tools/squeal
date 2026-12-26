@@ -255,12 +255,7 @@ fn each_failure_and_each_fix_is_told_once_beside_first_passes() {
             }
             if step == 40 {
                 s.bed.start("late", true);
-                // The rig starts every session at 5.
-                let at = s.bed.at;
-                s.bed.r.write(move |tx| {
-                    let sql = "UPDATE consumer_views SET told_at=? WHERE session_id='late'";
-                    tx.execute(sql, [at])
-                });
+                // The rig starts every session at 5, before all results (032-906).
                 s.model.told.push(s.model.failing());
             }
         }

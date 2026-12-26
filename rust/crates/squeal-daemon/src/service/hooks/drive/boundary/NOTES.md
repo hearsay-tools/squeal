@@ -32,9 +32,12 @@ fallback to history here. Registration text itself is always historical.
 - A start that has less than twice the time its own registration took tells
   that record, as history, and does not read a second time (032-604). A hook
   that ends inside that read tells nothing.
-- Known limit: the code store's write follows the registration. On a disk that
-  is saturated it alone can take 0.6 s; the start is then silent and the next
-  hook tells the record.
+- Known limit: the code store's write follows the registration, and its read is
+  one place on the disk for each source file. The first registration of a
+  worktree in a daemon therefore has these rows read beside it
+  (`lifecycle::beside`, 032-714). On a disk that gives 2,500 reads in a second
+  that is not enough; the start is then silent and the next hook tells the
+  record.
 
 ## A read whose evidence moved (032-521)
 
@@ -85,14 +88,27 @@ The engine goes on publishing beside it, so its answer does not compare the
 evidence again. The marks hold the state that was shown, so a later change is
 still news. A silent settlement that finds a publication marks nothing and
 stays silent, also beside an engine that answered (032-551). The 110, 122 and 127 bounds and filesystem races still apply.
+- A hook that owes only the report of a commit asks a ready engine, never one
+  that settles a run. After one wait in vain (0.1 s or more) the hooks of this
+  agent do not ask for it for 30 s. The report stays owed: other news, a prompt
+  and a Stop do not look at this pause (032-716).
 - `drive/trace.rs` writes one line to the daemon's log
   (`logs/daemon-<worktree>.log`) when such a hook was refused or held news back:
   its time, its reads, how long it asked the engine and whether that answered,
-  the file and the reason. No line for a hook that told all of it. One with
+  the file and the reason. No line for a hook that told all of it, unless it
+  asked for 0.1 s about its files without a yes (032-715) or waited as long
+  for the engine to see a moved HEAD, which is before its own time. One with
   nothing to tell has a line only when the store alone could not end it, with
   what the full read was for (`context::Doubt`, 032-690). The agent never sees it. A thread of its own writes the line
   (`Scratch::log_later`), so no answer waits for the disk. With 64 lines
   waiting, further ones are dropped (032-577).
+- `src/took.rs` writes a second kind of line for every request of a hook that
+  took more than 0.15 s, from the start of the hook's process: "slow hook" with
+  the time before the daemon, the wait for a moved HEAD, for the turn to look
+  the session up, the reads, the engine, the store's writes and the rest. A vote
+  is a request of its own, so it has its own line. Each moment counts for one
+  part. A wait for the engine inside a read is the engine's, one inside the wait
+  for HEAD is HEAD's (032-715).
 
 `tests/service/boundary*` uses disposable writers and `Service::event`.
 Run `--lib service::faults::hooks_test::driver::boundary -- --include-ignored

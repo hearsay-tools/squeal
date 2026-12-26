@@ -30,8 +30,12 @@ with a report id **still requires a verdict**. There is no new wire field.
   own and meets a Stop in normal use. Without the second read that Stop was
   silent. A first Stop's opening ends inside its transition: `unopened` lets
   go of it and stands on the epoch that it made itself, and refuses if
-  anything else moved it. Never after a submitted opening, offer or write.
+  anything else moved it. Never after an offer or a committed opening.
   `tests/service/fast/moved.rs` starts a run just before the comparison.
+- The job that writes the registration compares once more. When it meets the
+  store of a run that started since, it rolls back to its savepoint and sets
+  `StopSides.moved`, so the Stop reads again (032-894). Only that branch and
+  `prepare` set it: a Conflict after Main committed is never read again.
 - Speaking deltas nest main hold count or child Leaving clear. A departing
   child retains the mark guard through acceptance, even for suppressed Codex
   output. Fork cleanup and departures without a delta are immediate. For a
@@ -80,8 +84,11 @@ with a report id **still requires a verdict**. There is no new wire field.
   server and engine, harness, session and agent, and only the latest WaitId.
   `Engine.absent` holds at most 32 waits, one per consumer key, scavenged on
   admission. Each retains the original bounded entry and Fast state until the
-  2 s deadline. No evidence or receipt. Any lifecycle epoch change on this
-  engine invalidates the wait, even a different consumer or an open then end.
+  2 s deadline. No evidence or receipt. Any lifecycle epoch change of this
+  session on this engine invalidates the wait, even a different agent or an
+  open then end. Another session's opening is no change of this one: `Epochs`
+  counts per session, and `first_stop` waits while another one opens or starts
+  (032-895), then compares its evidence with the disk as always.
 - Poll checks out once. Cancellation can still win until token rotation or
   removal immediately before first admission. The lifecycle fence rechecks absence
   under exclusion. Only this call's own committed registration can seed speech.

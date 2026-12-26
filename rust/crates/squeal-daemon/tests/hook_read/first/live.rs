@@ -22,7 +22,10 @@ fn with_owner(check: impl FnOnce(&Repo, &Owner<'_>, &daemon::registration::Handl
     check(&repo, &owner, &h, &guard);
 }
 
-fn refuse(check: impl Fn(&Transaction<'_>, &Key, &FirstStop) -> Sql<()> + Send + 'static) {
+fn refuse(
+    why: &str,
+    check: impl Fn(&Transaction<'_>, &Key, &FirstStop) -> Sql<()> + Send + 'static,
+) {
     with_owner(|repo, owner, h, _| {
         let command = "sq".into();
         let k = key(repo, "fresh");
@@ -33,7 +36,7 @@ fn refuse(check: impl Fn(&Transaction<'_>, &Key, &FirstStop) -> Sql<()> + Send +
             .unwrap()
             .recheck(201, || Ok(live()))
             .unwrap();
-        rejected(repo, &k, move |tx, key| check(tx, key, &stop));
+        rejected_as(why, repo, &k, move |tx, key| check(tx, key, &stop));
         assert!(repo.read(|tx| absence.current(tx, &k)));
         h.retire(end()).unwrap();
     });
@@ -42,7 +45,7 @@ fn refuse(check: impl Fn(&Transaction<'_>, &Key, &FirstStop) -> Sql<()> + Send +
 #[test]
 #[ignore = "requires paired Node executables"]
 fn changed_revision_refuses_even_with_identical_keys() {
-    refuse(move |tx, key, stop| {
+    refuse("results changed", move |tx, key, stop| {
         tx.execute(
             "INSERT INTO revisions SELECT ?1,coalesce(max(number),0)+1,201,NULL,0,'watch','[]'
              FROM revisions WHERE worktree_id=?1",
@@ -56,7 +59,7 @@ fn changed_revision_refuses_even_with_identical_keys() {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn unacknowledged_publication_refuses_at_the_same_revision() {
-    refuse(move |tx, key, stop| {
+    refuse("inventory changed", move |tx, key, stop| {
         assert_eq!(
             tx.execute(
                 "UPDATE meta SET value=lower(hex(randomblob(16)))||substr(value,33)
@@ -79,7 +82,7 @@ fn final_refusal_rolls_back_the_real_pin_and_view() {
     };
     let called = Arc::new(AtomicBool::new(false));
     let seen = called.clone();
-    refuse(move |tx, key, stop| {
+    refuse(&Error::InvalidQuery.to_string(), move |tx, key, stop| {
         let (opened, data) = open(tx, key, stop)?;
         stop.decide(tx, &opened, &data, |d| {
             assert_eq!(d.confirmed.unwrap().known.len(), 1);

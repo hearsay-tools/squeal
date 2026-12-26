@@ -8,6 +8,8 @@ pub struct Control<'a> {
     pub ready: bool,
     /// A hook can still compare the publication a finished run settles beside.
     pub standing: Standing,
+    /// The same of a first part, for a hook that names its files.
+    pub first: Standing,
     pub problem: Option<&'a str>,
     pub last_loss: Option<&'a str>,
     pub running: bool,
@@ -27,6 +29,16 @@ pub struct Control<'a> {
     pub failed_runners: usize,
     /// One of them is being tried again now.
     pub retrying: bool,
+}
+impl Control<'_> {
+    /// For a hook that names its files. At most one of the two is not `No`.
+    pub fn named(&self) -> Standing {
+        if self.standing == Standing::No {
+            self.first
+        } else {
+            self.standing
+        }
+    }
 }
 #[derive(Debug)]
 pub struct Status {
@@ -141,6 +153,7 @@ impl WorktreeEngine {
             revision: self.ledger.number(),
             ready: self.published() && !self.inventory.partial,
             standing: self.standing(),
+            first: self.first_standing(),
             problem: self.problem.as_deref(),
             last_loss: self.last_loss.as_deref(),
             running: !self.flights.is_empty(),
@@ -205,7 +218,7 @@ impl WorktreeEngine {
 pub struct StatusView<'a> {
     engine: &'a WorktreeEngine,
     control: Control<'a>,
-    /// Shows the publication a finished run settles beside (`standing`).
+    /// Shows a publication that stands while the engine lists (`standing`).
     stands: bool,
 }
 

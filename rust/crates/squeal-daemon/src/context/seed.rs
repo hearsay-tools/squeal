@@ -110,7 +110,11 @@ impl External {
 
 fn name(key: &Key) -> String {
     let c = key.identity();
-    let digest = Sha256::digest(format!("{}\0{}", c.worktree_id, repos::slot(c)));
+    seed_key(&c.worktree_id, &repos::slot(c))
+}
+/// Of one session's saved read, by its slot.
+pub(crate) fn seed_key(worktree: &str, slot: &str) -> String {
+    let digest = Sha256::digest(format!("{worktree}\0{slot}"));
     format!("dev.hook-seed:{}", squeal_keys::digest::hex(&digest))
 }
 

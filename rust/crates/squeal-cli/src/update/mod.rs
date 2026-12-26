@@ -6,6 +6,7 @@ mod install;
 mod loaded;
 mod release;
 mod stop;
+mod waiting;
 
 use crate::Io;
 use std::{
@@ -118,7 +119,11 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
     };
     let release = release::Source::new(&options, io)?;
     let host = active::Host::new(io, &paths)?;
-    let list = host.discover()?;
+    let list = if options.rollback && !options.check {
+        host.settled(waiting::LIMIT, io)?
+    } else {
+        host.discover()?
+    };
     // A decline never needs network access. A read-only check can still
     // report the installation and active worktrees while offline.
     let desc = if options.check && !options.rollback && release.version.is_none() {

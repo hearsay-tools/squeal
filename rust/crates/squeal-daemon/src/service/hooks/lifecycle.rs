@@ -43,6 +43,9 @@ impl Engine {
             rest: Rest::None,
             started: Some(self.started),
             version: Some(crate::VERSION.into()),
+            #[cfg(test)]
+            scanned: (obs.ready || obs.stands) && !crate::hook_read::LOOKING.take(),
+            #[cfg(not(test))]
             scanned: obs.ready || obs.stands,
         })
     }

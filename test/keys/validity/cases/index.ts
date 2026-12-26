@@ -27,7 +27,10 @@ import { VITEST_LEFT_OUT } from "./adapter/vitest-left-out.js";
 import { VITEST_LINKED_MODULES } from "./adapter/vitest-linked-modules.js";
 import { VITEST_RECLOSURE } from "./adapter/vitest-reclosure.js";
 import { VITEST_RELATED } from "./adapter/vitest-related.js";
+import { VITEST_REQUIRED_FOLDER } from "./adapter/vitest-required-folder.js";
 import { VITEST_RESOLUTION } from "./adapter/vitest-resolution.js";
+import { VITEST_SETUP } from "./adapter/vitest-setup.js";
+import { VITEST_VIRTUAL_READS } from "./adapter/vitest-virtual-reads.js";
 import { CHECK_GROUPS } from "./assemble/check-groups.js";
 import { DECLARED } from "./assemble/declared.js";
 import { DEFERRED_IMPORT } from "./assemble/deferred-import.js";
@@ -124,6 +127,7 @@ export const CASES: readonly Case[] = [
   ...RUNTIME_STORES,
   ...VITEST_RUNS,
   ...VITEST_FAILED_IMPORTS,
+  ...VITEST_VIRTUAL_READS,
   ...VITEST_ENVIRONMENT,
   ...PYTEST_RUNS,
   ...PYTEST_NAMED,
@@ -149,6 +153,7 @@ export const CASES: readonly Case[] = [
   ...WALKED,
   ...GLOB_LISTINGS,
   ...VITEST_GLOBS,
+  ...VITEST_REQUIRED_FOLDER,
   ...VITEST_RESOLUTION,
   ...VITEST_RECLOSURE,
   ...VITEST_INCLUDE_SOURCE,
@@ -157,4 +162,5 @@ export const CASES: readonly Case[] = [
   ...VITEST_LINKED_MODULES,
   ...VITEST_EXTENSIONS,
   ...VITEST_LEADS,
+  ...VITEST_SETUP,
 ];

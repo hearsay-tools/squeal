@@ -58,6 +58,22 @@ impl Registry {
             activity.held = held;
         }
     }
+
+    pub(in crate::service) fn knows(&self, root: &std::ffi::OsStr) -> bool {
+        self.roots.contains_key(root) || self.intents.contains(root)
+    }
+
+    /// No worktree starts, ends, has an edit to look at or runs a test.
+    pub(in crate::service) fn rests(&self) -> bool {
+        let still = |o: Observation| !(o.pending || o.running || o.executing);
+        !self.changing
+            && self.roots.values().all(|slot| match slot {
+                Slot::History { .. } => true,
+                Slot::Active { engine, .. } => engine.handle.last().is_ok_and(still),
+                _ => false,
+            })
+    }
+
     fn candidates(&mut self, now: Instant) -> Vec<(OsString, Arc<Engine>)> {
         if self.changing {
             return vec![];
@@ -80,6 +96,15 @@ impl Registry {
     }
 }
 impl Service {
+    /// Tell a read of the cleaner what waits. Whether the daemon stops.
+    pub(in crate::service) fn gives_way(&self) -> bool {
+        let registry = self.registry.lock().unwrap();
+        if self.calls.load(Relaxed) > 0 || !registry.rests() {
+            registry.way.edit.store(true, Relaxed);
+        }
+        registry.stopping
+    }
+
     /// Sole supervisor. Never join, poll a join handle or wait under the map lock.
     pub(in crate::service) fn tick(&self, now: Instant) {
         self.shared.tick();

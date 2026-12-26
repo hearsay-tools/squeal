@@ -78,19 +78,30 @@ function handle({ id, m, a }) {
     return closure(a[0], (r) => (fs.existsSync("fail-walk") ? fail(id) : reply(r)));
   if (m === "invalidate") return reply({ recreatedProjects: [], relist: config.relist });
   if (m === "affected") return reply(affected(a[0]));
-  if (m === "testFiles") return reply(listed().map((path) => ({ project, path })));
+  if (m === "testFiles") return testFiles(id, reply, log);
   if (m === "cancel") return cancel(a, reply, log);
   if (m === "run") return run(a, reply, log, id);
   reply(null);
 }
+function testFiles(id, reply, log) {
+  if (runner === "pytest" && fs.existsSync("fail-py-list")) {
+    log("failed pytest listing");
+    return fail(id, "pytest listing denied");
+  }
+  return reply(listed().map((path) => ({ project, path })));
+}
 // 032-551: with `split`, Vitest has the spec files and another runner the rest.
 function listed() {
-  if (!config.split) return config.files;
+  if (config.mixedPython)
+    return config.files.filter((p) => p.endsWith(".py") === (runner === "pytest"));
+  // 032-715: `unlisted` names test files that this lane does not have.
+  const gone = steer("unlisted", "").split("\n");
+  if (!config.split) return config.files.filter((path) => !gone.includes(path));
   return config.files.filter((path) => path.includes(".spec.") === (runner === "vitest"));
 }
 // 003-52: the walk ends in an error, while its readers already wait for it.
-function fail(id) {
-  const e = { message: "forced walk error" };
+function fail(id, message = "forced walk error") {
+  const e = { message };
   process.stdout.write(`${marker}${JSON.stringify({ id, e })}\n`);
 }
 // 032-525: a static walk names its imports. `slowMs` holds each walk.

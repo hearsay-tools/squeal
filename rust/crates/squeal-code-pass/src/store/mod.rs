@@ -1,12 +1,10 @@
 //! Scratch-only v1 code store. No discovery, migration or writes to existing files.
 mod coverage;
 pub(crate) mod parts;
-mod prune;
 mod recount;
 pub use coverage::{COVERAGE_RECORD_VERSION, CoverageRecord, CoverageSource};
-pub use parts::CoverageParts;
+pub use parts::{CoverageParts, REFRESH as PART_REFRESH, ids as part_ids};
 pub(crate) use parts::{Parts, Record};
-pub use prune::{Prune, Removed};
 pub(crate) use recount::Recount;
 mod counts;
 pub(crate) use counts::CountRow;

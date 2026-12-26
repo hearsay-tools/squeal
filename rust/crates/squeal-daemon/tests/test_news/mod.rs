@@ -101,6 +101,7 @@ fn accepted_silent_pass_advances_only_the_captured_mark() {
 }
 
 mod results;
+mod shared;
 
 #[test]
 fn inherited_baseline_reads_registration_key_closure_frame_and_history() {

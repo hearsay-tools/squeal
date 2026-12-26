@@ -2,6 +2,8 @@
 #[cfg(test)]
 mod cap;
 mod checkpoint;
+#[cfg(test)]
+mod paced;
 use super::*;
 use squeal_daemon::{
     launch,
@@ -26,6 +28,11 @@ const SOCKET: Duration = Duration::from_secs(30);
 /// A request carries its deadline in whole milliseconds, so the daemon can hang up
 /// this much before the caller's own deadline.
 const EARLY: Duration = Duration::from_millis(5);
+const SOON: Duration = Duration::from_millis(35);
+/// 032-638: a wait that is older than `PATIENT` asks less often. Each question costs
+/// processor time that the tests need. The end of a run is still shown within 250 ms.
+const LATER: Duration = Duration::from_millis(200);
+const PATIENT: Duration = Duration::from_secs(1);
 /// A revision or a re-key landed between two pages of one inventory.
 pub(crate) fn moved(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::Interrupted
@@ -107,11 +114,22 @@ impl Live {
         })
     }
     pub fn pause(&self) -> io::Result<()> {
+        self.sleep(SOON)
+    }
+    /// The pause between two looks of a wait that began at `since`.
+    pub fn rest(&self, since: Instant) -> io::Result<()> {
+        self.sleep(if since.elapsed() < PATIENT {
+            SOON
+        } else {
+            LATER
+        })
+    }
+    fn sleep(&self, pause: Duration) -> io::Result<()> {
         let remaining = self
             .end
             .checked_duration_since(Instant::now())
             .ok_or(io::ErrorKind::TimedOut)?;
-        thread::sleep(remaining.min(Duration::from_millis(35)));
+        thread::sleep(remaining.min(pause));
         Ok(())
     }
     fn send(&self, make: impl FnOnce(PathBuf, String) -> Request) -> io::Result<Value> {

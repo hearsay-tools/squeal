@@ -15,7 +15,10 @@ use std::{
     ffi::OsString,
     io,
     path::Path,
-    sync::{Arc, Condvar},
+    sync::{
+        Arc, Condvar,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
     time::{Duration, Instant},
 };
 use supervise::Activity;
@@ -105,12 +108,22 @@ impl Cleanup {
     }
 }
 
+/// What a long read of the cleaner gives way to, where it cannot take the lock.
+#[derive(Default)]
+pub(super) struct Way {
+    pub stop: AtomicBool,
+    pub edit: AtomicBool,
+}
+
 #[derive(Default)]
 pub(super) struct Registry {
     // Compare literal bytes. Path equality folds noncanonical spellings.
     roots: BTreeMap<OsString, Slot>,
     empty_since: Option<Instant>,
     pub stopping: bool,
+    /// Since when. The first request counts.
+    pub stopped_at: Option<Instant>,
+    pub way: Arc<Way>,
     pub changing: bool,
     // Present only during a supervisor change. A new reservation gets its
     // own notification so an unregister cannot queue behind the next one.
@@ -238,6 +251,8 @@ impl Registry {
     }
     pub fn stop(&mut self) {
         self.stopping = true;
+        self.stopped_at.get_or_insert_with(Instant::now);
+        self.way.stop.store(true, Relaxed);
         if let Some(done) = &self.expiry {
             done.notify_all();
         }

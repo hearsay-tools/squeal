@@ -57,6 +57,8 @@ pub struct Listing {
     named: BTreeSet<views::Directory>,
     views: views::Views,
     trees: trees::Trees,
+    /// See `Root::moving`.
+    moving: bool,
     /// From the last pass, accepted or not. None after a failed one.
     names: Option<Arc<scratch::Names>>,
 }
@@ -85,6 +87,11 @@ impl Pass {
 impl Listing {
     pub(crate) fn set_deadline(&mut self, deadline: Option<std::time::Instant>) {
         self.repo.deadline = deadline;
+    }
+    /// The next looks do without a proof that no folder moved meanwhile. One
+    /// that nobody can read whole is then not listed, instead of an error.
+    pub(crate) fn set_moving(&mut self, moving: bool) {
+        self.moving = moving;
     }
     pub(crate) fn root(&self) -> &Path {
         &self.repo.root
@@ -118,6 +125,7 @@ impl Listing {
             named: BTreeSet::new(),
             views: views::Views::new(),
             trees: trees::Trees::default(),
+            moving: false,
             names: None,
         })
     }
@@ -180,7 +188,8 @@ impl Listing {
         let mut rules = self.rules.clone();
         rules.standing.retain(|id| self.exact(*id));
         let mut candidates = Vec::with_capacity(selection.len());
-        let root = Root::open(&self.repo.root)?;
+        let mut root = Root::open(&self.repo.root)?;
+        root.moving = self.moving;
         let mut walk = inspect::Walk::default();
         let preflight = selection
             .iter()

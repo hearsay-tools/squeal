@@ -131,8 +131,9 @@ impl WorktreeEngine {
         self.check_project_nodes();
         let soon = now.saturating_add(5);
         // Continue servicing the native feed during a slow write, but do not
-        // observe another pass against the same uncommitted ledger.
-        if self.deferred.is_none() {
+        // observe another pass against the same uncommitted ledger. Whoever writes
+        // all the time gives a hint for each step, and only a look for each.
+        if self.deferred.is_none() && now >= self.looks.calm {
             self.deferred = self.watch.drain(now);
             if self.deferred.as_ref().is_some_and(|b| b.reconcile) {
                 self.reconciling = false;
@@ -177,7 +178,7 @@ impl WorktreeEngine {
             return Ok(soon);
         }
         let batch = self.deferred.take();
-        let wake = self.watch.next_wake();
+        let wake = self.watch.next_wake().max(self.looks.calm);
         if let Some(mut batch) = batch {
             // A narrow hint cannot replace the full discovery fence.
             batch.reconcile |= self.state == State::Fence;
@@ -295,6 +296,7 @@ impl WorktreeEngine {
                 } else {
                     let budget = self.call_budget(self.scan.part());
                     self.scan.withdrawals = self.withdrawals;
+                    self.scan.first = self.inventory.lanes.clone();
                     let polled = match self.scan.poll(
                         &mut self.hosts,
                         &self.invalidations,
@@ -442,12 +444,10 @@ impl WorktreeEngine {
                 remote.begin_exit();
                 remote.release().map_err(io::Error::other)?;
             }
-            self.reschedule
-                .extend(self.scheduler.queued().map(|w| w.id));
-            self.reschedule
-                .extend(self.scheduler.resting().map(|w| w.id));
-            for f in self.flights.iter() {
-                self.reschedule.extend(&f.tier.files);
+            let waits = self.scheduler.queued().chain(self.scheduler.resting());
+            let runs = self.flights.iter().flat_map(|f| &f.tier.files);
+            for id in waits.map(|w| w.id).chain(runs.copied()) {
+                self.reschedule.insert(id, self.scheduler.origin(id));
             }
             let mut scheduler = next.scheduler().map_err(|e| self.no_runner(e))?;
             scheduler.number_after(&self.scheduler);

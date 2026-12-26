@@ -1,12 +1,21 @@
 //! D1 / 011 C9. A ping proves one socket inode, never a pathname. Even
 //! between connect and write a successor may have taken the name.
 use super::{Repo, Result, absent, stat, store::Record};
+use crate::remote::{TIMEOUT, ask_checked};
 use squeal_json::{Value, object};
+use squeal_policy::status::is_newer_version;
 use std::{
     fs, io,
     os::unix::fs::{FileTypeExt, MetadataExt},
     path::{Path, PathBuf},
+    time::Instant,
 };
+
+/// This Squeal's version for the stable's daemon. That one knows only plain
+/// versions, so a beta of 0.2.0 counts as 0.2.0 (032-769).
+fn own() -> &'static str {
+    crate::VERSION.split('-').next().unwrap()
+}
 
 pub(super) fn path(id: &str) -> PathBuf {
     let name = format!("squeal-{id}.sock");
@@ -28,7 +37,7 @@ fn endpoint(p: &Path) -> io::Result<Endpoint> {
     }
     Ok(Endpoint(m.dev(), m.ino(), m.ctime(), m.ctime_nsec()))
 }
-fn exchange(p: &Path, pin: &Endpoint, body: &Value) -> Result<Value> {
+fn exchange(p: &Path, pin: &Endpoint, body: &Value, by: Option<Instant>) -> Result<Value> {
     let verify = || {
         if endpoint(p)? != *pin {
             return Err(io::Error::other("daemon socket changed"));
@@ -36,7 +45,9 @@ fn exchange(p: &Path, pin: &Endpoint, body: &Value) -> Result<Value> {
         Ok(())
     };
     verify()?;
-    crate::remote::ask_checked(p, body, 65536, verify)?.ok_or_else(|| {
+    let most = Instant::now() + TIMEOUT;
+    let by = by.map_or(most, |by| by.min(most));
+    ask_checked(p, body, 65536, by, verify)?.ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::ConnectionRefused,
             format!(
@@ -51,6 +62,8 @@ fn exchange(p: &Path, pin: &Endpoint, body: &Value) -> Result<Value> {
 pub(super) struct Ping {
     path: PathBuf,
     pin: Endpoint,
+    /// Until when it may answer, when a hook asks.
+    by: Option<Instant>,
     pub pid: i64,
     pub at: i64,
     pub version: String,
@@ -60,16 +73,20 @@ impl Ping {
     pub fn matches(&self, r: &Record) -> bool {
         self.at == r.at && self.version == r.version
     }
+    /// Older than this Squeal, so it leaves for this one.
+    pub fn older(&self) -> bool {
+        is_newer_version(own(), &self.version)
+    }
     pub fn current(&self) -> bool {
         endpoint(&self.path).is_ok_and(|e| e == self.pin)
     }
     pub fn ask(&self, kind: &str) -> Result<Value> {
         let body = if kind == "step-down" {
-            object! {"type"=>kind,"version"=>crate::VERSION}
+            object! {"type"=>kind,"version"=>own()}
         } else {
             object! {"type"=>kind}
         };
-        let reply = exchange(&self.path, &self.pin, &body)?;
+        let reply = exchange(&self.path, &self.pin, &body, self.by)?;
         if reply["ok"].as_bool() != Some(true) {
             return Err(format!(
                 "the daemon refused to {kind}: {}",
@@ -86,28 +103,36 @@ pub(super) fn store_stop(repo: &Repo) {
         squeal_store::layout::clone_id_of(&repo.common().to_string_lossy())
     ));
     if let Ok(pin) = endpoint(&p) {
-        let _ = exchange(&p, &pin, &object! {"type"=>"stop"});
+        let _ = exchange(&p, &pin, &object! {"type"=>"stop"}, None);
     }
 }
 pub(super) fn ping(repo: &Repo, record: Option<&Record>, now: i64) -> Result<Option<Ping>> {
+    ping_by(repo, record, now, None)
+}
+pub(super) fn ping_by(
+    repo: &Repo,
+    record: Option<&Record>,
+    now: i64,
+    by: Option<Instant>,
+) -> Result<Option<Ping>> {
     let computed = path(&repo.id);
     if let Some(r) = record
         && r.path != computed
         && r.fresh(now)
         && r.path.is_absolute()
         && r.path.file_name() == computed.file_name()
-        && let Some(p) = probe(repo, &r.path)?
+        && let Some(p) = probe(repo, &r.path, by)?
     {
         return Ok(Some(p));
     }
-    probe(repo, &computed)
+    probe(repo, &computed, by)
 }
-fn probe(repo: &Repo, path: &Path) -> Result<Option<Ping>> {
+fn probe(repo: &Repo, path: &Path, by: Option<Instant>) -> Result<Option<Ping>> {
     if stat(path)?.is_none() {
         return Ok(None);
     }
     let pin = endpoint(path)?;
-    let v = match exchange(path, &pin, &object! {"type"=>"ping"}) {
+    let v = match exchange(path, &pin, &object! {"type"=>"ping"}, by) {
         Err(e) if e.downcast_ref::<io::Error>().is_some_and(absent) => return Ok(None),
         other => other?,
     };
@@ -126,6 +151,7 @@ fn probe(repo: &Repo, path: &Path) -> Result<Option<Ping>> {
     Ok(Some(Ping {
         path: path.into(),
         pin,
+        by,
         pid: v["pid"].as_i64().ok_or("missing daemon pid")?,
         at: v["startedAt"].as_i64().ok_or("missing daemon start")?,
         version: v["squealVersion"]

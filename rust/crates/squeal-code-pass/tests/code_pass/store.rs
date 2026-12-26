@@ -153,7 +153,7 @@ fn read_back_with_slice_one() {
 }
 
 #[test]
-fn shared_parts_monotonic_time_prune_and_missing_sources() {
+fn shared_parts_monotonic_time_and_missing_sources() {
     let dir = tempfile::tempdir().unwrap();
     let db = Store::create_scratch(dir.path()).unwrap();
     let mut record = CoverageRecord {
@@ -174,36 +174,11 @@ fn shared_parts_monotonic_time_prune_and_missing_sources() {
     assert_eq!(db.stored_at("b", 4).unwrap(), Some(9));
     let get = || CoverageRecord::decode(&db.coverage("b", 4).unwrap().unwrap()).unwrap();
     assert_eq!(get(), record);
-    db.put_coverage("old", 3, &record.encode(), 100).unwrap();
-    let prune = |keys: &[&str]| {
-        db.prune(Prune {
-            worktrees: &["w"],
-            consumers: &[],
-            result_keys: Some(keys),
-            cutoff: 100,
-        })
-        .unwrap()
-    };
-    assert_eq!(
-        prune(&["old", "b"]),
-        Removed {
-            coverage: 2,
-            ..Default::default()
-        }
-    );
     db.connection()
         .execute("DELETE FROM coverage_parts WHERE id=1", [])
         .unwrap();
     record.unread.push(record.sources.remove(0).path);
     assert_eq!(get(), record);
-    assert_eq!(
-        prune(&[]),
-        Removed {
-            coverage: 1,
-            parts: 1,
-            ..Default::default()
-        }
-    );
 }
 
 // Include every column (even ids, sequence counters and encoded blobs).

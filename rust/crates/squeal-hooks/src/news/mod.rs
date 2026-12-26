@@ -54,6 +54,7 @@ pub struct View {
     pub told_at: i64,
 }
 
+#[derive(Clone)]
 pub struct History {
     pub from: Option<Outcome>,
     pub to: Observation,
@@ -61,6 +62,7 @@ pub struct History {
     pub at: i64,
 }
 
+#[derive(Clone)]
 pub struct State {
     pub check: CheckId,
     pub seen: Observation,

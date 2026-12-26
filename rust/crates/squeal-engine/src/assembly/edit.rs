@@ -12,18 +12,86 @@ pub(super) struct Cut {
     direct: HashSet<TestFileRef>,
     readers: HashSet<TestFileRef>,
     keep: HashSet<TestFileRef>,
+    /// The tests that have the name of a source and load it. They go first.
+    named: HashSet<TestFileRef>,
+    /// The settings say that these need a changed path.
+    declared: HashSet<TestFileRef>,
 }
 
-/// The second question, about the sources without a namesake alone.
+/// A question of its own to a runner: about the sources without a namesake
+/// alone, or after a list that came without an answer.
 pub(super) enum Bare {
     Local(Pending<Affected>),
     Routed(host::Reply<Affected>),
 }
 
+impl Bare {
+    /// Outer None: no reply yet. Inner None: the runner has no answer.
+    fn try_take(&mut self) -> Option<Result<Option<Affected>, ClientError>> {
+        match self {
+            Bare::Local(call) => Some(match call.try_take()? {
+                Ok(own) => Ok(Some(own)),
+                Err(ClientError::Rejected(_)) => Ok(None),
+                Err(e) => Err(e),
+            }),
+            // The next call finds out that a lane is lost.
+            Bare::Routed(call) => Some(Ok(call.try_take()?.ok())),
+        }
+    }
+}
+
 impl WorktreeEngine {
+    /// The first list after a start, and one that a runner made anew, says
+    /// nothing about what the edits before it reach (032-761).
+    fn ask_late(&mut self) -> Result<bool, (usize, ClientError)> {
+        if self.scan.late.is_none() {
+            if !self.scan.left_out {
+                // What came before a first part is asked about too.
+                self.restore_first();
+            }
+            let changed = self.changed.iter();
+            let names =
+                changed.filter_map(|&p| str::from_utf8(self.ledger.paths().resolve(p)?).ok());
+            let mut paths: Vec<_> = names.map(str::to_owned).collect();
+            paths.sort_unstable();
+            let mut calls = vec![];
+            let asks = !paths.is_empty() && !self.scan.left_out && self.kit.is_none();
+            for part in (0..self.hosts.len()).filter(|_| asks) {
+                if self.scan.affected.contains_key(&part) {
+                    continue;
+                }
+                let budget = self.call_budget(part);
+                let call = match &mut self.hosts[part] {
+                    Host::Js(host) => host.affected(&paths, budget).map(Bare::Local),
+                    Host::Routed(lane) if lane.native.is_none() => {
+                        lane.affected(paths.clone(), budget).map(Bare::Routed)
+                    }
+                    _ => continue,
+                };
+                calls.push((part, call.map_err(|e| (part, e))?));
+            }
+            self.scan.late = Some(calls);
+        }
+        let late = self.scan.late.as_mut().unwrap();
+        while let Some((part, call)) = late.last_mut() {
+            match call.try_take() {
+                None => return Ok(false),
+                Some(Ok(Some(reply))) => _ = self.scan.affected.insert(*part, reply),
+                // Without an answer every file that they reach is an edit's work.
+                Some(Ok(None)) => (),
+                Some(Err(e)) => return Err((*part, e)),
+            }
+            late.pop();
+        }
+        Ok(true)
+    }
+
     // Poll after collecting all walks, before fencing discovery. Only mixed
     // edits need another runner call: affected answers for its paths together.
     pub(super) fn edit_cuts(&mut self) -> Result<bool, (usize, ClientError)> {
+        if !self.ask_late()? {
+            return Ok(false);
+        }
         for (part, reply) in take(&mut self.scan.affected) {
             let (cut, bare) = self.cut(part, reply);
             self.scan.cuts.insert(part, cut);
@@ -38,18 +106,9 @@ impl WorktreeEngine {
             }
         }
         while let Some((part, call)) = self.scan.bare.last_mut() {
-            let answer = match call {
-                Bare::Local(call) => match call.try_take() {
-                    None => return Ok(false),
-                    Some(Ok(own)) => Some(own),
-                    Some(Err(ClientError::Rejected(_))) => None,
-                    Some(Err(e)) => return Err((*part, e)),
-                },
-                // The next call finds out that a lane is lost.
-                Bare::Routed(call) => match call.try_take() {
-                    None => return Ok(false),
-                    Some(answer) => answer.ok(),
-                },
+            let answer = match call.try_take() {
+                None => return Ok(false),
+                Some(answer) => answer.map_err(|e| (*part, e))?,
             };
             let cut = self.scan.cuts.get_mut(part).unwrap();
             // The aggregate direct set stands in for a missing bare-only answer.
@@ -67,10 +126,13 @@ impl WorktreeEngine {
             direct: reply.direct.into_iter().collect(),
             readers: reply.transitive.into_iter().collect(),
             keep: HashSet::new(),
+            named: HashSet::new(),
+            declared: HashSet::new(),
         };
         let mut held = HashSet::new();
         let mut tests = HashSet::new();
         let mut reached = HashMap::<&str, Vec<&TestFileRef>>::new();
+        let folders = crate::keying::changes::folders(&self.ledger, &self.changed);
         for c in &self.scan.closures {
             let f = &c.test_file;
             if self.scan.parts[&f.project] as usize != part {
@@ -86,17 +148,24 @@ impl WorktreeEngine {
             // A declared input alone reaches a file but does not spend a slot.
             let mut reads = false;
             let mut declared = false;
+            // It lists a folder that a file came into or left. If its key moved,
+            // the edit reaches it, but it does not load that file.
+            let mut lists = false;
             if let Some(key) = old {
+                lists = key.listings.iter().any(|(dir, _)| folders.contains(dir));
                 for path in key.inputs.iter().filter(|p| self.changed.contains(p)) {
                     held.insert(*path);
-                    if !key.declared.contains(path)
-                        || self.keying.observed_path(&self.ledger, f, *path)
-                    {
+                    if self.reads(key, f, *path) {
                         reads = true;
                     } else {
                         declared = true;
                     }
                 }
+            } else {
+                // No key yet. What a run before this start read is known.
+                let read = self.keying.observed_of(&self.ledger, f, &self.changed);
+                reads |= !read.is_empty();
+                held.extend(read);
             }
             for path in &c.paths {
                 if let Some(id) = self.ledger.paths().lookup(path.as_bytes())
@@ -107,8 +176,11 @@ impl WorktreeEngine {
                 }
             }
             let runner = cut.direct.contains(f) || cut.readers.contains(f);
-            if reads && !runner {
+            if (reads || lists) && !runner {
                 cut.readers.insert(f.clone());
+            }
+            if declared {
+                cut.declared.insert(f.clone());
             }
             if runner || reads || declared {
                 reached.entry(&f.path).or_default().push(f);
@@ -116,26 +188,25 @@ impl WorktreeEngine {
         }
         let names = namesakes(&tests);
         let mut bare = vec![];
-        for change in &self.invalidations {
-            let path = change.path.as_str();
-            if tests.contains(path)
-                || !self
-                    .ledger
-                    .paths()
-                    .lookup(path.as_bytes())
-                    .is_some_and(|id| held.contains(&id))
-            {
-                continue;
-            }
-            let own = names(path);
-            if own.iter().any(|name| reached.contains_key(name)) {
-                for name in own {
-                    if let Some(files) = reached.get(name) {
-                        cut.keep.extend(files.iter().copied().cloned());
-                    }
-                }
-            } else {
+        let sources = held
+            .iter()
+            .filter_map(|&p| str::from_utf8(self.ledger.paths().resolve(p)?).ok());
+        let mut sources: Vec<_> = sources.filter(|p| !tests.contains(p)).collect();
+        sources.sort_unstable();
+        for path in sources {
+            let (own, all) = names(path);
+            let loads = |names: &[&str]| -> Vec<TestFileRef> {
+                let files = names.iter().filter_map(|name| reached.get(name));
+                files.flatten().copied().cloned().collect()
+            };
+            let own = loads(&own);
+            if own.is_empty() {
+                // None is surely its own, so every direct importer stays.
                 bare.push(path.to_owned());
+                cut.named.extend(loads(&all));
+            } else {
+                cut.named.extend(own.iter().cloned());
+                cut.keep.extend(own);
             }
         }
         if cut.keep.is_empty() && !bare.is_empty() {
@@ -145,8 +216,13 @@ impl WorktreeEngine {
         (cut, bare)
     }
 
-    // Cut only new edit misses, never a baseline, promotion or group. The flag
-    // marks what only a checkout or a pull reached (`Moves`).
+    /// Not only because the settings say that this file needs it.
+    fn reads(&self, key: &crate::keying::FileKey, file: &TestFileRef, path: PathId) -> bool {
+        !key.declared.contains(&path) || self.keying.observed_path(&self.ledger, file, path)
+    }
+
+    // Cut only edit misses, never a promotion or group. The flag marks what
+    // only a checkout or a pull reached (`Moves`, `Earlier`).
     pub(super) fn enqueue_edits(
         &mut self,
         next: &mut Inventory,
@@ -165,7 +241,9 @@ impl WorktreeEngine {
                 continue;
             };
             let direct = cut.direct.contains(&file);
-            let distance = if direct {
+            let distance = if cut.named.contains(&file) {
+                Priority::Edited
+            } else if direct {
                 Priority::Direct
             } else {
                 Priority::Transitive
@@ -175,29 +253,50 @@ impl WorktreeEngine {
                 self.scheduler.enqueue(self.now, work, Origin::CatchUp);
                 continue;
             }
+            // Nobody edits now what changed before the start, so its rest waits
+            // for no quiet moment (TS `baseline`).
+            let rest = if work.older {
+                Origin::CatchUp
+            } else {
+                Origin::EditCatchUp
+            };
             let path = self.ledger.paths().lookup(file.path.as_bytes()).unwrap();
             if self.changed.contains(&path) || cut.keep.contains(&file) {
                 self.scheduler.enqueue(self.now, work, Origin::Edit);
-            } else if direct || cut.readers.contains(&file) {
-                others.push((distance, file, work));
-            } else {
-                self.scheduler.enqueue(self.now, work, Origin::EditCatchUp);
+                continue;
+            }
+            // Whether it reads a changed path, or only settings name one for it.
+            // Its last run can have found out that it reads the path.
+            let mut reached = cut.declared.contains(&file).then_some(false);
+            if direct || cut.readers.contains(&file) {
+                reached = Some(true);
+            } else if let Some(key) = next.index.as_ref().unwrap().get(&self.ledger, &file) {
+                for &path in key.inputs.iter().filter(|p| self.changed.contains(p)) {
+                    reached = reached.max(Some(self.reads(key, &file, path)));
+                }
+            }
+            match reached {
+                Some(true) => others.push((distance, file, work, rest)),
+                Some(false) => self.scheduler.enqueue(self.now, work, rest),
+                // Its key moved beside the edit, or a setting brought the file
+                // back. Nobody waits for that (032-760), and it for no quiet.
+                None => self.scheduler.enqueue(self.now, work, Origin::Backlog),
             }
         }
-        others.sort_by(|(a, f, x), (b, g, y)| {
+        others.sort_by(|(a, f, x, _), (b, g, y, _)| {
             (x.part, a, x.duration_ms.unwrap_or(u64::MAX))
                 .cmp(&(y.part, b, y.duration_ms.unwrap_or(u64::MAX)))
                 .then_with(|| compare_utf16(&f.project, &g.project))
                 .then_with(|| compare_utf16(&f.path, &g.path))
         });
         let mut remaining = vec![size; self.config.hosts.len()];
-        for (_, _, work) in others {
+        for (_, _, work, rest) in others {
             let budget = &mut remaining[work.part as usize];
             let origin = if *budget > 0 {
                 *budget -= 1;
                 Origin::Edit
             } else {
-                Origin::EditCatchUp
+                rest
             };
             self.scheduler.enqueue(self.now, work, origin);
         }
@@ -205,8 +304,11 @@ impl WorktreeEngine {
 }
 
 // As in namesakes.ts, prefer siblings, __tests__ and mirrored src trees.
-// Only a unique name can match outside those directories.
-pub(super) fn namesakes<'a>(tests: &HashSet<&'a str>) -> impl Fn(&str) -> Vec<&'a str> {
+// Only a unique name can match outside those directories. Beside these: all
+// tests of that name, wherever they are.
+pub(super) fn namesakes<'a>(
+    tests: &HashSet<&'a str>,
+) -> impl Fn(&str) -> (Vec<&'a str>, Vec<&'a str>) {
     fn split(path: &str) -> Option<(&str, bool)> {
         let (stem, ext) = path.rsplit('/').next()?.rsplit_once('.')?;
         match ext {
@@ -237,7 +339,7 @@ pub(super) fn namesakes<'a>(tests: &HashSet<&'a str>) -> impl Fn(&str) -> Vec<&'
             .filter(|k| k.0 != "index")
             .and_then(|k| by_name.get(&k))
         else {
-            return vec![];
+            return Default::default();
         };
         let dir = Path::new(source).parent().unwrap();
         let mut dirs = vec![dir.to_owned(), dir.join("__tests__")];
@@ -249,12 +351,9 @@ pub(super) fn namesakes<'a>(tests: &HashSet<&'a str>) -> impl Fn(&str) -> Vec<&'
                 );
             }
         }
-        matches
-            .iter()
-            .copied()
-            .filter(|test| {
-                matches.len() == 1 || dirs.iter().any(|d| Path::new(test).parent() == Some(d))
-            })
-            .collect()
+        let near = |test: &&str| dirs.iter().any(|d| Path::new(test).parent() == Some(d));
+        let own = matches.iter().copied();
+        let own = own.filter(|test| matches.len() == 1 || near(test));
+        (own.collect(), matches.clone())
     }
 }

@@ -201,27 +201,44 @@ fn declared_runtime_reader_does_not_wait_for_catch_up() {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn relist_without_runner_reach_keeps_all_edit_work() {
+fn a_new_path_beside_an_edit_leaves_its_cut_as_it_is() {
     let t = Scratch::new("relist");
-    for name in ["n", "b", "c", "d", "e", "f", "g", "h"] {
+    for name in ["n", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"] {
         t.write(&format!("{name}.test.mjs"), "import {it} from 'vitest'; import n from './n.mjs'; it('n',()=>{if(!n)throw Error()});");
     }
     let mut e = start(&t);
     ready(&mut e);
-    // Adding a path discards incremental reach. No wait asks for backlog.
+    // Adding a path lists everything again, and the runner is asked after it.
     t.write("new.mjs", "export default 0;");
     t.write("n.mjs", "export default 2;");
     assert!(!e.confirm_inputs(1000).unwrap());
     ready(&mut e);
-    let mut files = std::collections::HashSet::new();
-    while files.len() < 9 {
-        let batch = result(&mut e, 0);
-        assert!(!batch.files.is_empty());
-        for r in batch.files {
-            assert_eq!(r.decision, Decision::Accepted);
-            assert!(files.insert(r.file.path));
+    let run = |e: &mut WorktreeEngine, kind, count| {
+        let mut files = vec![];
+        while files.len() < count {
+            until(|| {
+                pump(e, 0);
+                e.active_tier().is_some()
+            });
+            assert_eq!(e.active_tier().unwrap().kind, kind);
+            for r in result(e, 0).files {
+                assert_eq!(r.decision, Decision::Accepted);
+                files.push(r.file.path);
+            }
         }
-    }
+        files.sort();
+        files.concat().replace(".test.mjs", " ")
+    };
+    // Its namesake and four others, and three more in the places that the second
+    // run has left. The rest waits for quiet or a request.
+    assert_eq!(run(&mut e, Kind::Edit, 8), "a b c d e f g n ");
+    ready(&mut e);
+    let files = e.status().files.into_iter();
+    let rest = files.filter(|f| f.phase == Some(Phase::Queued));
+    let rest: Vec<_> = rest.map(|f| f.file).collect();
+    assert_eq!(rest.len(), 4);
+    e.request_backlog(&rest).unwrap();
+    assert_eq!(run(&mut e, Kind::Backlog, 4), "h i j k ");
     e.shutdown().unwrap();
 }
 

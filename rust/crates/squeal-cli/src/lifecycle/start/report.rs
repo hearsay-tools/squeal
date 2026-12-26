@@ -91,7 +91,7 @@ pub(super) fn served(
         };
         let mut older = String::new();
         if let Some(p) = ping
-            && squeal_policy::status::is_newer_version(VERSION, &p.version)
+            && p.older()
             && let Some(age) = daemon["heartbeatLate"]["ageMs"].as_i64()
             && let Ok(late) = squeal_text::daemon::late_heartbeat_detail(
                 age as f64,

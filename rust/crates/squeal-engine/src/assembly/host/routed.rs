@@ -7,7 +7,7 @@ use squeal_remote::{
     connect::{Error, Result},
     daemon_lane::{LaneSpec, Runner},
     lane::{Adapter, RunRequest, TierSizer},
-    settings::{REMOTE_RUNNERS, RemoteTier},
+    settings::RemoteTier,
 };
 use squeal_wire::{Client, Event, HostValues, Launch, Method, Notice};
 use std::sync::{Mutex, atomic::AtomicI64, mpsc};
@@ -81,12 +81,8 @@ impl Routed {
             left_out: AtomicI64::default(),
             widths: widths.clone(),
         });
-        let runner = *REMOTE_RUNNERS
-            .iter()
-            .find(|r| r.id() == kind.as_str())
-            .unwrap();
         let mut spec = LaneSpec::new(
-            runner,
+            facts::kind(kind),
             local.clone(),
             options,
             Arc::new(move || policy.clone()),

@@ -34,6 +34,9 @@ pub(crate) enum Asked {
     Doubt(Doubt),
 }
 
+/// Only a hook of an edit says it, so it stays owed to that edit (032-716).
+pub(crate) const UNREAD: Doubt = "a changed file that no test reads";
+
 /// The last revision, if it is older than the last hook of this agent. A newer
 /// one can have this edit: then the engine answers at once and can confirm.
 fn before_this_hook(tx: &rusqlite::Transaction<'_>, pin: &Pin) -> rusqlite::Result<Option<i64>> {
@@ -108,7 +111,7 @@ impl Request<'_> {
             Err(doubt) => return Ok(fixes.map_or(Asked::Doubt(doubt), Asked::Fixes)),
         };
         if quiet.uncovered.iter().any(|p| env.root().join(p).exists()) {
-            return Ok(Asked::Doubt("a changed file that no test reads"));
+            return Ok(Asked::Doubt(UNREAD));
         }
         let target = surfaces::Target {
             consumer: pin.key().identity().clone(),

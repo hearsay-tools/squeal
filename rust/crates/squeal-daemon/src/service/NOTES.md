@@ -429,3 +429,73 @@ clone, so a Preflight that another worktree reads at that moment ends in
   daemon that still beats, and nothing is registered for it.
 - The retry holds the worktree's lifecycle reservation for as long as the hook
   lives. An end that comes meanwhile waits (above) and wins.
+
+## The end of a removed worktree (032-666)
+
+- `cleaner.rs` is one thread of the daemon. A minute after the start and then
+  every 5 minutes it looks at the folders of all rows in `worktrees`. One is
+  removed when its `.git` is missing, the folder around it can be read and git
+  has no worktree there (`<common>/worktrees/*/gitdir`), at two looks in a row.
+  So a disk that is not mounted and a folder that is moved away and back cost
+  nothing. The price: a worktree that was deleted without `git worktree remove`
+  stays until git prunes it. The stable asks once and only for `.git`.
+- After `git worktree move` the old path is a removed worktree, for git and here.
+  An id is the hash of a root, so nothing reads the old rows again: the worktree
+  registers at its new path and takes the results, which stay.
+- `removal.rs` lists what goes, in this order: rows and `meta` of the code and
+  the lint store, the ledger's proof with the sessions, the tables of the main
+  store, its `meta`, the row in `worktrees`. Results, runs and checkpoints stay
+  for their own age. A key of `meta` belongs to the worktree when it holds the
+  id, 16 digits of a hash. A table with a `worktree_id` that nobody added to
+  `TABLES` fails `a_removed_worktree_leaves_the_stores_in_small_writes...`.
+- Each step is one write of `Priority::Prune`: 256 rows, or as many parts of 32
+  as begin within 50 ms. A pause as long as the step follows. It asks for `.git`
+  again under the lock: a new worktree at that root writes only after its `.git`
+  is there. A worktree in the registry is left alone, whatever its folder is.
+- A stop between two steps needs no repair. The row in `worktrees` is left, so
+  the next daemon finds the worktree again. A worktree that comes back at the
+  same root has no proof of its ledger any more: it reads its files again, and a
+  result whose rows are cut does not fit its witness (032-655).
+- A step waits until no request is under way, no writer has work, and no
+  worktree starts, ends, runs a test or has an edit to look at. After an hour
+  without such a moment it goes beside the runs, at most one step a second, but
+  never beside a request or another write.
+- `prune:last-at` is the clone's hour, as the stable takes it: whoever finds it
+  older than an hour takes it. A cleaner keeps its own hour from worktree to
+  worktree. So a stable and this daemon on one store do not clean together.
+  Every step is right without it, too.
+- The writes say that they touch the removed worktree only (`Effect::Worktree`),
+  so the hooks of the others keep what they read. An inherited check names the
+  folder of its origin, which goes with the last step. That folder is read for
+  each hook and never kept (`test_news/parity/images.rs`).
+
+## What is too old (032-666 b)
+
+- Once an hour, after the removed worktrees and in the same free moments, the
+  cleaner takes what nothing uses and what is older than `store.retentionDays`,
+  the longest of all registered worktrees. `cleaner/aging/rules.rs` has one rule
+  for each table: how a key is found, when it is due, what is deleted. A rule
+  has the terms of the stable's (`src/core/store/prune-rules.ts` and its
+  neighbours). `store.maxSizeMb` and giving pages back are not done.
+- A walk reads 512 keys of a table, asks for each whether it is due, and takes
+  those in writes of 256 rows or 50 ms. A write that took longer with its commit
+  halves the rows of the next, down to 64. The write asks again under the lock. It
+  reads a large table by searches only (`no_rule_reads_a_whole_table...`).
+- Results go by whole set, all rows of one key in one write: a set that is cut
+  reads as a pass of the rest. So one set may exceed the 256 rows. One row that
+  is kept keeps its set. A run goes after its results only. Another worktree
+  takes a pass over from exactly these rows (032-657).
+- We keep more than the stable: the run that a worktree's proof of a result
+  names (`dev.results.*`), as the proof covers the row of the run; the newest
+  row of `runs` and the highest id of each `checks`, as SQLite gives a number at
+  the end out again; a check that is younger than the cutoff; an old coverage
+  record without a result, until it is too old itself.
+- Two sides of a rule can lie in two stores (coverage and its results). The
+  other side is read before the write. A result that comes back at an old key
+  writes a new record.
+- `runs/` keeps the folder of each run in the store. Any other folder there goes
+  when it is older than the cutoff and a day: the log of a run that is gone, and
+  the logs of `squeal code` gates, which have no row.
+- The writes say that they touch no worktree's own results and keys, as the
+  write of a peer does. What a failure says about other results of its test is
+  read for each hook and never kept (`test_news/parity/images.rs`).

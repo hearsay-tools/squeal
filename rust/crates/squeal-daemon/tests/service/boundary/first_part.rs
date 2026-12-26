@@ -7,6 +7,8 @@ use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 
 #[path = "first_part/before.rs"]
 mod before;
+#[path = "first_part/confirmed.rs"]
+mod confirmed;
 #[path = "first_part/passes.rs"]
 mod passes;
 
@@ -42,7 +44,11 @@ impl Repo {
         let node = root.parent().unwrap().join("node");
         let real = std::mem::replace(&mut f.settings.node, node.clone());
         fs::write(&node, format!("{NODE}exec {} \"$@\"\n", real.display())).unwrap();
-        fs::set_permissions(&node, fs::Permissions::from_mode(0o700)).unwrap();
+        f.settings.git = node.with_file_name("git");
+        fs::write(&f.settings.git, super::reread::GIT).unwrap();
+        for script in [&node, &f.settings.git] {
+            fs::set_permissions(script, fs::Permissions::from_mode(0o700)).unwrap();
+        }
         let peer = std::env::var("SQUEAL_PEER_NODE").unwrap();
         let config = format!(
             r#"{{"nodeTest":[
@@ -205,10 +211,13 @@ impl Repo {
 
     /// With the time that a tool hook has.
     fn try_hook(&self) -> Result<Reply, Refusal> {
+        self.try_this(tool())
+    }
+    fn try_this(&self, hook: Hook) -> Result<Reply, Refusal> {
         let request = Request::Hook {
             registration: self.id.clone(),
             root: self.f.settings.root.clone(),
-            hook: tool(),
+            hook,
         };
         let by = Instant::now() + Duration::from_millis(1800);
         let reply = self.f.service.dispatch(request, by)?;

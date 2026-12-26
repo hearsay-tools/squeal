@@ -13,7 +13,7 @@ use crate::{
 };
 use rusqlite::{Connection, Result};
 use squeal_store::repos::{Consumer, Registration};
-use std::time::Instant;
+use std::{cell::Cell, rc::Rc, time::Instant};
 
 /// The owner keeps lifecycle exclusion from preparation through binding.
 /// No transaction, writer ticket or borrowed database cell escapes a read.
@@ -26,6 +26,8 @@ pub struct StopSides<'a> {
     pub(crate) code: Option<Guarded>,
     pub(crate) lint: Option<Guarded>,
     pub(crate) lines: String,
+    /// The evidence moved and nothing is written. Never set once Main committed.
+    pub(crate) moved: Rc<Cell<bool>>,
 }
 
 /// Ordinary registrations calculate and apply this in one writer job.
@@ -191,13 +193,18 @@ pub struct StopEvidence {
 
 impl StopSides<'_> {
     /// Call last before submission. The returned data matches both original
-    /// seeds, including their producer reads. Never refresh a moved plan.
+    /// seeds, including their producer reads. Never refresh a moved plan: it
+    /// is a Conflict, and the caller can start over from a new one.
     pub fn decision_evidence(
         &self,
         scratch: &Scratch,
         command: &str,
     ) -> std::result::Result<StopEvidence, Refusal> {
         self.render(command)?;
+        #[cfg(test)]
+        if let Some(run) = crate::hook_read::BEFORE_SIDES.take() {
+            run();
+        }
         let check = |plan: &Option<Guarded>| {
             if Instant::now() >= self.end {
                 return Err(Refusal::Unavailable);

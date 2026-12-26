@@ -71,6 +71,10 @@ impl Driver<'_> {
         let reply = self.reply(ctx, speech, None)?;
         checked(&reply)?;
         if report.count_hold {
+            #[cfg(test)]
+            if let Some(run) = hook_read::BEFORE_HOLD.take() {
+                run();
+            }
             lease
                 .immediate(ctx, Write::CountHold { holds }, move |tx| {
                     d.guard.revalidate(tx)

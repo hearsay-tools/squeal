@@ -187,12 +187,15 @@ impl Owner<'_> {
     /// here, where a miss costs only the passes. A hook whose last comparison
     /// does not end tells what is recorded (032-702), and so does the next one,
     /// without a wait.
+    ///
+    /// `waits`: also for an engine that settles a run (032-716).
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn answers(
         &mut self,
         end: Instant,
         rest: Duration,
         compare: Compare,
+        waits: bool,
     ) -> io::Result<bool> {
         const KNOWN: std::ops::Range<Duration> = Duration::from_millis(1)..SLOW.end;
         const UNREADY: Duration = Duration::from_millis(50);
@@ -203,7 +206,11 @@ impl Owner<'_> {
         self.answers = compare != Compare::Once;
         // A listing answers at its end, and a wait for that is lost. While a
         // finished run settles, its last publication still answers (032-669).
-        let last = self.handle.last().ok().filter(|o| o.ready || o.stands);
+        let last = self
+            .handle
+            .last()
+            .ok()
+            .filter(|o| o.ready || o.stands && waits);
         if self.answers && (self.handle.late(false) || last.is_none()) {
             self.handle.live()?;
             return Ok(false);

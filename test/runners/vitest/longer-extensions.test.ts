@@ -99,3 +99,37 @@ describe("vitest adapter: the mark of settings that lead imports", SLOW, () => {
     expect(await led(own)).toEqual(["a"]);
   });
 });
+
+/*
+ * Row 032-788: alike for a project whose workers evaluate a setup file again for
+ * their next test file, and only there: until that row its hooks were missing.
+ */
+describe("vitest adapter: the mark of a setup file that is evaluated again", SLOW, () => {
+  const SETUP = 'setupFiles: ["./test/setup.ts"]';
+  const test = (options: string) => `test: { include, ${options} }`;
+  const repeats = async (config: string) => (await marked(config, "repeatsSetup"))[0];
+
+  it.each([
+    ["with isolation", test(SETUP)],
+    ["without a setup file", test("isolate: false")],
+    ["in a vm pool", test(`isolate: false, pool: "vmThreads", ${SETUP}`)],
+    ["the setup file of a package", test('isolate: false, setupFiles: ["vite"]')],
+  ])("is not there: %s", async (_, config) => {
+    expect(await repeats(config)).toEqual([]);
+  });
+
+  it.each([
+    ["in processes", test(`isolate: false, ${SETUP}`)],
+    ["in threads", test(`isolate: false, pool: "threads", ${SETUP}`)],
+    ["beside one of a package", test('isolate: false, setupFiles: ["vite", "./test/setup.ts"]')],
+  ])("is there: %s", async (_, config) => {
+    expect(await repeats(config)).toEqual([""]);
+  });
+
+  it("is on the project that has them alone", async () => {
+    const own = [`isolate: false, ${SETUP}`, SETUP].map(
+      (options, n) => `{ test: { name: "p${n}", include, ${options} } }`,
+    );
+    expect(await repeats(`test: { projects: [${own}] }`)).toEqual(["p0"]);
+  });
+});

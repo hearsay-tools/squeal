@@ -34,6 +34,11 @@ impl Presence {
             scanned: false,
         }
     }
+    /// An engine that is alive and has not keyed the last edit yet, so its
+    /// last publication is not of now.
+    pub(crate) fn looking(&self) -> bool {
+        self.started.is_some() && !self.scanned && self.header.stopping().is_none()
+    }
 }
 
 pub struct External {

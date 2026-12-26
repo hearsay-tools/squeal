@@ -48,7 +48,7 @@ use run::Flight;
 use scan::Scan;
 use squeal_json::{Value, object};
 use squeal_keys::volatile::TempRoots;
-use squeal_scheduler::{FileId, Phase, Placement, Scheduler};
+use squeal_scheduler::{FileId, Origin, Phase, Placement, Scheduler};
 use squeal_store::repos::TestFileRef;
 use squeal_watch::Watch;
 pub use squeal_wire::runner::CancelCause;
@@ -156,6 +156,8 @@ enum State {
 
 pub struct WorktreeEngine {
     claim_before_send: bool,
+    /// No run starts any more (`stop_runs`).
+    stopping: bool,
     kit: Option<Box<kit::KitTrace>>,
     remote: remote::Remote,
     reg: Registration,
@@ -212,7 +214,8 @@ pub struct WorktreeEngine {
     /// Files whose inputs another worktree extended since that publication.
     grown: HashSet<FileId>,
     sequence: u64,
-    reschedule: HashSet<FileId>,
+    /// What waited or ran when the settings changed, and how.
+    reschedule: HashMap<FileId, Origin>,
     now: u64,
     idle_since: Option<u64>,
     unused_since: Option<u64>,
@@ -290,6 +293,7 @@ impl WorktreeEngine {
         let scheduler = config.scheduler().map_err(NoRunner::wrap)?;
         Ok(Self {
             claim_before_send: false,
+            stopping: false,
             kit: None,
             remote: remote::Remote::default(),
             reg,
@@ -335,7 +339,7 @@ impl WorktreeEngine {
             stands: None,
             grown: HashSet::new(),
             sequence: 0,
-            reschedule: HashSet::new(),
+            reschedule: HashMap::new(),
             now,
             idle_since: None,
             unused_since: None,

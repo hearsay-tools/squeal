@@ -48,6 +48,16 @@ store, socket or host wait inside a transaction.
    with the original primer bit, or `None` if stale or paid. For a missing
    nonquiet main at Stop only, `open_at_stop(tx, &key, &facts)?` registers in
    turn with no text debt. It does not decide which failures to say.
+6. A Stop that opens a registration first proves an `Absence`: this key had no
+   row when it read, and has none now. A row that came and went between leaves
+   a mark in `dev.consumer-replacement:<worktree>`, the latest replacement of
+   any key. `dev.consumer-replacements:<worktree>` beside it (032-895) is a
+   JSON array of the last 32, each `[id, id before it, sha256 of its slot]`.
+   The absence stands if the marks from the latest back to the observed one
+   form an unbroken chain without this key. A gap, more than 32, or a row that
+   does not decode ends it. An older build writes the first row alone, which
+   is such a gap. The limit bounds the row, not a rule: 32 openings within one
+   Stop only cost it its answer.
 
 The durable debt is a primer choice, not rendered text or a receipt. A
 lifecycle-only owner cannot transfer a prepared vote. Assembly must reconcile

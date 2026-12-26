@@ -38,6 +38,7 @@ use squeal_store::StoreKind;
 use squeal_worktree::WorktreeEnv;
 use std::sync::Arc;
 use std::{
+    hash::{DefaultHasher, Hash, Hasher},
     path::Path,
     sync::atomic::{AtomicU64, Ordering},
     time::{Instant, SystemTime, UNIX_EPOCH},
@@ -79,7 +80,24 @@ pub(super) struct Binding {
     pub settings: Settings,
     pub book: Book,
     route: Route,
-    pub(in crate::service) changes: AtomicU64,
+    pub(in crate::service) changes: Epochs,
+}
+
+/// Counts the transitions of each session, so that one session's opening is no
+/// change of another (032-895). Two that share a counter only refuse too much.
+pub(in crate::service) struct Epochs([AtomicU64; 256]);
+impl Epochs {
+    fn of(&self, session: &str) -> &AtomicU64 {
+        let mut hash = DefaultHasher::new();
+        session.hash(&mut hash);
+        &self.0[hash.finish() as usize % self.0.len()]
+    }
+    pub fn now(&self, key: &Key) -> u64 {
+        self.of(&key.identity().session_id).load(Ordering::Acquire)
+    }
+    pub fn advance(&self, session: &str) {
+        self.of(session).fetch_add(1, Ordering::Release);
+    }
 }
 impl std::ops::Deref for Engine {
     type Target = Binding;
@@ -141,7 +159,7 @@ impl Binding {
             settings,
             route,
             book,
-            changes: AtomicU64::new(0),
+            changes: Epochs([const { AtomicU64::new(0) }; 256]),
         }
     }
     // Only under Owner exclusion, for a verified current consumer and harness.

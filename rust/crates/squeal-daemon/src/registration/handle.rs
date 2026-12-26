@@ -14,6 +14,7 @@ use squeal_store::repos::TestFileRef;
 use std::{
     path::Path,
     sync::{
+        OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, SyncSender, TrySendError},
     },
@@ -56,6 +57,9 @@ pub(super) enum Command {
     Confirm {
         pin_idle: bool,
     },
+    /// Are the results of these files current? As `Confirm`, but a first part
+    /// answers too, for what it lists (032-715).
+    Named(Vec<TestFileRef>),
     Refresh(bool),
     Run(Vec<TestFileRef>, u32),
     Explicit(crate::socket::Explicit),
@@ -63,7 +67,10 @@ pub(super) enum Command {
 impl Command {
     /// A hook's bounded read, and its comparison before the answer leaves.
     pub fn hook(&self) -> bool {
-        matches!(self, Self::Fresh { .. } | Self::Confirm { .. })
+        matches!(
+            self,
+            Self::Fresh { .. } | Self::Confirm { .. } | Self::Named(_)
+        )
     }
 }
 pub(super) struct Call {
@@ -92,7 +99,8 @@ pub(crate) const SLOW: std::ops::Range<Duration> =
 struct Shared {
     bell: Arc<Bell>,
     seen: Arc<Published>,
-    stopped: AtomicBool,
+    /// Since when.
+    stopped: OnceLock<Instant>,
     last: Mutex<Option<Observation>>,
     /// How long a comparison with the disk takes, in ms: `mailbox::counted`.
     compared: AtomicU64,
@@ -113,7 +121,7 @@ struct Shared {
 }
 impl Shared {
     fn stop(&self) {
-        self.stopped.store(true, Ordering::Release);
+        self.stopped.get_or_init(Instant::now);
         self.bell.ring();
     }
 }
@@ -186,7 +194,7 @@ impl Handle {
     }
     /// Compare the actual registration, including the literal root and session environment.
     pub(crate) fn matches(&self, settings: &Settings) -> bool {
-        !self.0.shared.stopped.load(Ordering::Acquire) && self.0.settings == *settings
+        self.0.shared.stopped.get().is_none() && self.0.settings == *settings
     }
     pub fn telemetry(&self) -> (squeal_json::Value, Vec<i64>) {
         self.0.trace.fields()
@@ -198,7 +206,7 @@ impl Handle {
         &self.0.temp
     }
     pub(crate) fn live(&self) -> io::Result<()> {
-        if self.0.shared.stopped.load(Ordering::Acquire) {
+        if self.0.shared.stopped.get().is_some() {
             Err(io::ErrorKind::BrokenPipe.into())
         } else {
             Ok(())
@@ -206,6 +214,11 @@ impl Handle {
     }
     pub(crate) fn comparison(&self) -> Duration {
         Duration::from_millis(self.0.shared.compared.load(Ordering::Relaxed))
+    }
+    /// As if the last comparison had taken so long.
+    #[cfg(all(test, feature = "daemon-allocator"))]
+    pub(crate) fn compared_in(&self, ms: u64) {
+        self.0.shared.compared.store(ms, Ordering::Relaxed);
     }
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn late(&self, late: bool) -> bool {
@@ -304,7 +317,20 @@ impl Handle {
         let moved = |seen: &Option<Option<String>>| {
             seen.as_ref().is_some_and(|s| s.as_ref() != Some(&head))
         };
-        if !moved(&published.head.lock().unwrap()) || self.refresh(false, end).is_err() {
+        let known = published.head.lock().unwrap().clone();
+        if !moved(&known) {
+            return;
+        }
+        // 032-742: a switch changes files, so its report comes after a new
+        // listing and with a later hook. Only a commit is worth the wait.
+        let root = &self.0.settings.root;
+        if let Some(Some(known)) = &known
+            && squeal_presence::only_switched(root, known, &head)
+        {
+            let _ = self.ask(Command::Refresh(false), deadline, false);
+            return;
+        }
+        if self.refresh(false, end).is_err() {
             return;
         }
         // Refresh owns the inventory fence only. Wait on publication outside
@@ -384,24 +410,16 @@ impl Handle {
         };
         Ok(snapshot)
     }
-    pub(super) fn send(
+    /// The owner does what is asked also when nobody waits for the reply.
+    fn ask(
         &self,
         command: Command,
         deadline: Instant,
         project: bool,
-    ) -> io::Result<Response> {
+    ) -> io::Result<Receiver<io::Result<Response>>> {
         self.live()?;
-        let deadline = deadline.min(Instant::now() + Duration::from_secs(120));
         remaining(deadline)?;
         let (reply, rx) = mpsc::sync_channel(1);
-        #[cfg(test)]
-        let fresh = matches!(command, Command::Fresh { .. } | Command::Confirm { .. });
-        #[cfg(test)]
-        let groups = matches!(command, Command::Groups(_));
-        #[cfg(test)]
-        if groups && let Some(before) = BEFORE_GROUPS.take() {
-            before();
-        }
         self.0
             .tx
             .try_send(Mail::Call(Call {
@@ -415,6 +433,29 @@ impl Handle {
                 TrySendError::Disconnected(_) => io::ErrorKind::BrokenPipe,
             })?;
         self.0.shared.bell.knock();
+        Ok(rx)
+    }
+    pub(super) fn send(
+        &self,
+        command: Command,
+        deadline: Instant,
+        project: bool,
+    ) -> io::Result<Response> {
+        crate::took::part(crate::took::Part::Engine, || {
+            self.exchange(command, deadline, project)
+        })
+    }
+    fn exchange(&self, command: Command, deadline: Instant, project: bool) -> io::Result<Response> {
+        #[cfg(test)]
+        let fresh = matches!(command, Command::Fresh { .. } | Command::Confirm { .. });
+        #[cfg(test)]
+        let groups = matches!(command, Command::Groups(_));
+        #[cfg(test)]
+        if groups && let Some(before) = BEFORE_GROUPS.take() {
+            before();
+        }
+        let deadline = deadline.min(Instant::now() + Duration::from_secs(120));
+        let rx = self.ask(command, deadline, project)?;
         #[cfg(test)]
         if groups && let Some(after) = AFTER_GROUPS_SENT.take() {
             after();

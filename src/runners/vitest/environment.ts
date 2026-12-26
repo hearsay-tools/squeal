@@ -6,7 +6,13 @@ import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import type { FileImports, RunnerEnvironment } from "../../core/types/runner.js";
 import { fileImports, importClosure } from "./graph.js";
-import { globalSetupFiles, leadsImports, longerExtensions, type ProjectInputs } from "./project.js";
+import {
+  globalSetupFiles,
+  leadsImports,
+  longerExtensions,
+  type ProjectInputs,
+  repeatsSetup,
+} from "./project.js";
 
 export interface EnvironmentContext {
   readonly paths: WorktreePaths;
@@ -53,6 +59,7 @@ export function projectEnvironment(
         config: project.config,
         longerExtensions: longerExtensions(project),
         leadsImports: leadsImports(project),
+        repeatsSetup: repeatsSetup(project),
       },
       paths,
       context.injected,
@@ -91,6 +98,8 @@ export interface ConfiguredProject {
   readonly longerExtensions: boolean;
   /** `leadsImports` of `project.ts`. */
   readonly leadsImports: boolean;
+  /** `repeatsSetup` of `project.ts`. */
+  readonly repeatsSetup: boolean;
 }
 
 /**
@@ -111,8 +120,8 @@ export interface ConfiguredProject {
  * directory of each instance, and a record is current exactly when its
  * result is (row 015-11). With `children` the marker says so (020 D12): its
  * tests can see `NODE_V8_COVERAGE`. Only a project with `longerExtensions`
- * has that field (row 032-700), and `leadsImports` alike (row 032-718); every
- * other keeps its keys.
+ * has that field (row 032-700), and `leadsImports` and
+ * `repeatsSetup` alike (rows 032-718 and 032-788); every other keeps its keys.
  */
 export function canonicalConfig(
   project: ConfiguredProject,
@@ -144,6 +153,7 @@ export function canonicalConfig(
         globalSetup: globalSetupFiles(project),
         ...(project.longerExtensions ? { longerExtensions: true } : {}),
         ...(project.leadsImports ? { leadsImports: true } : {}),
+        ...(project.repeatsSetup ? { repeatsSetup: true } : {}),
       },
       paths,
     ),

@@ -4,7 +4,7 @@ mod history;
 mod inventory;
 mod legacy;
 mod metadata;
-mod remote;
+pub(crate) mod remote;
 mod unresolved;
 mod write;
 
@@ -12,7 +12,7 @@ pub use history::load;
 pub(crate) use history::{load_selected, load_with};
 pub use inventory::reclassify;
 pub(crate) use inventory::{Invalidation, invalidate, invalidate_files, reclassify_files};
-pub(crate) use legacy::adopt_legacy;
+pub(crate) use legacy::{copy_legacy, owe_legacy};
 use rusqlite::{Result, Transaction, params};
 use squeal_engine::{
     assembly::{PendingRun, Unresolved, WorktreeEngine, Write},

@@ -10,6 +10,7 @@ use crate::{
     surfaces::StopEvidence,
 };
 use rusqlite::{Error, Result as Sql, Transaction};
+use std::{cell::Cell, rc::Rc};
 
 pub(super) fn register(
     ctx: &mut Live<'_>,
@@ -119,7 +120,7 @@ pub(super) struct Opening<'a> {
 impl Opening<'_> {
     /// Call only after winning absence. Adopt on success. Only Fresh calls
     /// sample again or can request a nudge after adoption. A miss that moved
-    /// ended before the opening was submitted.
+    /// ended before the opening was submitted, or its job wrote nothing.
     pub(super) fn open(
         self,
         owner: &Owner,
@@ -138,7 +139,7 @@ impl Opening<'_> {
         let command = request.command.as_str().ok_or(Refusal::Invalid)?;
         let policy = hook_registration::sides(plan.external().policy())?;
         let harness = request.harness;
-        let mut evidence_moved = false;
+        let mut moved = Rc::<Cell<bool>>::default();
         let opened = owner.first_stop(
             root,
             request.key,
@@ -149,14 +150,19 @@ impl Opening<'_> {
             fence,
             request.end,
             |sides| {
-                let evidence = sides.decision_evidence(scratch, command)?;
+                // The job that writes the registration also sets it (032-894).
+                moved = sides.moved.clone();
+                // An analysis recorded a result since the plan (032-878).
+                let evidence = sides
+                    .decision_evidence(scratch, command)
+                    .inspect_err(|r| moved.set(*r == Refusal::Conflict))?;
                 let seed = plan
                     .recheck(now()?, || {
                         sample().map_err(|_| io::ErrorKind::NotConnected.into())
                     })
                     .map_err(|e| {
                         let miss = miss(e);
-                        evidence_moved = miss.moved;
+                        moved.set(miss.moved);
                         miss.refusal
                     })?;
                 let first = First {
@@ -183,7 +189,7 @@ impl Opening<'_> {
         );
         opened.map_err(|refusal| Miss {
             refusal,
-            moved: evidence_moved,
+            moved: moved.get(),
         })
     }
 }

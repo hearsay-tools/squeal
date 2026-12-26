@@ -319,6 +319,8 @@ fn pi_reload_keeps_a_lost_registration_for_the_next_run() {
     assert_eq!(owed(&f, "main"), None);
 }
 
+#[path = "boundary/beside.rs"]
+mod beside;
 #[path = "boundary/drained.rs"]
 mod drained;
 #[path = "boundary/held.rs"]

@@ -3,9 +3,9 @@
 use super::*;
 use std::sync::mpsc;
 
-const HOOK: Duration = Duration::from_millis(1800);
+pub(super) const HOOK: Duration = Duration::from_millis(1800);
 
-fn session_start(f: &Fixture, by: Duration) -> Result<Value, Refusal> {
+pub(super) fn session_start(f: &Fixture, by: Duration) -> Result<Value, Refusal> {
     let hook = Hook {
         harness: Harness::ClaudeCode,
         session: "s".into(),
@@ -72,7 +72,7 @@ fn tells(f: &Fixture, id: &str, hook: &Hook) -> (Generation, ReportId) {
 }
 
 /// The next hook of the session tells the start message, once.
-fn told_once(f: &Fixture, id: &str) -> Generation {
+pub(super) fn told_once(f: &Fixture, id: &str) -> Generation {
     let hook = prompt();
     let (g, report) = tells(f, id, &hook);
     vote(f, id, &hook, report, true);
