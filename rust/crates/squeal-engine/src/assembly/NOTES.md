@@ -143,6 +143,9 @@ There is no store connection, socket, shared capacity manager or runtime here.
   immediately. For new names or an explicit refresh call `reconcile()` and
   drive until `control().ready && !control().quiet` or report unavailable.
   `reconcile()` immediately fences requests, even before the next step.
+  It drops a listing under way. For a question about pytest or a container,
+  while `answers_in_turn()`, wait for `listed_since(asked)`, and call it only
+  once `offered()`: else questions that keep coming hold every run back.
   On wake, normal preparation, handshake, full discovery, observation and
   inventory ack precede dispatch. Re-key or delisting can supersede a request.
 * Held, delayed and manual work can stay queued without hosts. A real

@@ -23,6 +23,21 @@ impl Driver {
             self.refresh = None;
             return Ok(!j.engine().control().ready);
         }
+        if let Some(since) = refresh.since {
+            let e = j.engine();
+            if !e.answers_in_turn() {
+                self.refresh.as_mut().unwrap().since = None;
+                j.engine_mut().reconcile();
+                return Ok(true);
+            }
+            if e.control().ready && !e.listed_since(since) {
+                let turn = e.offered();
+                if turn {
+                    j.engine_mut().reconcile();
+                }
+                return Ok(turn);
+            }
+        }
         let view = j.engine().status_view();
         let c = view.control();
         // Until the listing is published there is no verdict to withdraw. The

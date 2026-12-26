@@ -21,6 +21,10 @@ use crate::journal::Progress;
 use crate::socket::Explicit;
 use handle::{Call, Command, Counters, Response};
 use squeal_engine::assembly::{Standing, WorktreeEngine, Write};
+use std::collections::VecDeque;
+
+/// More are refused, and the client asks again.
+const ASKERS: usize = 16;
 
 #[derive(Default)]
 struct Driver {
@@ -32,6 +36,9 @@ struct Driver {
     host: Option<host_wait::Desk>,
     counters: Counters,
     refresh: Option<Refresh>,
+    /// Questions that wait for that one. A listing that begins after them
+    /// answers them all.
+    askers: VecDeque<Call>,
     settled: Option<Settled>,
     burst: u8,
     burst_at: u64,
@@ -63,6 +70,8 @@ struct Refresh {
     joined: bool,
     // Listing failures of every runner that answer this call (003-52).
     failures_due: u64,
+    // Only a listing that began after this moment answers.
+    since: Option<Instant>,
 }
 
 impl Refresh {
@@ -109,6 +118,7 @@ impl Owner {
                 Some((inputs, at_most)) => self.mail.rest(&inputs, at_most),
                 None => self.mail.next(delay),
             };
+            let input = driver.next_asker(input);
             if self.mail.stopped() {
                 break;
             }
@@ -212,6 +222,14 @@ impl Owner {
 }
 
 impl Driver {
+    /// The next question that waited, when nothing else came in.
+    fn next_asker(&mut self, input: Option<Call>) -> Option<Call> {
+        if input.is_some() || self.refresh.is_some() {
+            return input;
+        }
+        self.askers.pop_front()
+    }
+
     fn throttle(&mut self, now: u64) -> bool {
         if self.burst_at != now {
             self.burst_at = now;
@@ -222,6 +240,9 @@ impl Driver {
     }
 
     fn delay(&self, now: u64, wake: u64) -> Duration {
+        if self.refresh.is_none() && !self.askers.is_empty() {
+            return Duration::ZERO;
+        }
         let ms = wake.saturating_sub(now).min(25);
         let delay = Duration::from_millis(ms);
         self.refresh.as_ref().map_or(delay, |r| {
@@ -332,6 +353,13 @@ impl Driver {
             {
                 Err(io::ErrorKind::WouldBlock.into())
             }
+            Command::Refresh(_)
+                if self.refresh.as_ref().is_some_and(|r| r.since.is_some())
+                    && self.askers.len() < ASKERS =>
+            {
+                self.askers.push_back(call);
+                return;
+            }
             Command::Checkpoint(_)
             | Command::Refresh(_)
             | Command::Evidence
@@ -390,7 +418,8 @@ impl Driver {
                         && (matches!(call.command, Command::Fresh { .. } | Command::Refresh(_))
                             || matches!(&call.command, Command::Checkpoint(q) if q.refresh));
                 let failures_due = e.listing_failure_due();
-                let refresh = Refresh {
+                let mut refresh = Refresh {
+                    since: None,
                     failures_due,
                     try_confirm,
                     joined,
@@ -403,7 +432,11 @@ impl Driver {
                     if !try_confirm
                         && !matches!(&refresh.call.command,Command::Checkpoint(q) if !q.refresh && !e.control().quiet)
                     {
-                        e.reconcile();
+                        if e.answers_in_turn() {
+                            refresh.since = Some(refresh.call.asked);
+                        } else {
+                            e.reconcile();
+                        }
                     }
                     self.active(e);
                 }
@@ -421,6 +454,7 @@ impl Driver {
                         try_confirm: false,
                         joined: false,
                         failures_due: u64::MAX,
+                        since: None,
                     });
                     return;
                 }

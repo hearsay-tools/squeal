@@ -1,4 +1,5 @@
 //! Drive one worktree on its own loop. No transaction or shared dispatcher here.
+mod asked;
 mod complete;
 mod config;
 mod confirm;
@@ -193,6 +194,7 @@ pub struct WorktreeEngine {
     watch: Watch,
     deferred: Option<squeal_watch::Batch>,
     reconciling: bool,
+    listed: asked::Listed,
     /// The next scan follows only new runtime inputs, not doubt about the graph.
     regrown: bool,
     /// The revision at which a file last changed while it was being keyed.
@@ -336,6 +338,7 @@ impl WorktreeEngine {
             watch,
             deferred: None,
             reconciling: true,
+            listed: Default::default(),
             regrown: false,
             raced: None,
             listing,
