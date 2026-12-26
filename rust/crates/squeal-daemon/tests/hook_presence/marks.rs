@@ -255,6 +255,8 @@ fn wrong_clone_alias_or_untrusted_file_is_not_absence() {
 
 #[path = "legacy.rs"]
 mod legacy;
+#[path = "umask.rs"]
+mod umask;
 
 #[test]
 #[ignore = "requires explicit Node executable"]
