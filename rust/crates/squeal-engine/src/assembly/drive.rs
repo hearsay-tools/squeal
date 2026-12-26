@@ -316,7 +316,7 @@ impl WorktreeEngine {
                             &self.reg,
                             part,
                             Some(&self.remote),
-                            self.scan.retry.as_ref().map(std::sync::Arc::downgrade).unwrap_or_default(),
+                            self.scan.retry.as_ref(),
                         ),
                     };
                     match host {
