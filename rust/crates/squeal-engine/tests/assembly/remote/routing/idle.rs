@@ -1,0 +1,98 @@
+use super::*;
+use std::sync::atomic::{AtomicI64, Ordering::SeqCst};
+
+// Move the machine's clock independently of the engine's listing backoff.
+fn idle(t: &Scratch, clock: Arc<AtomicI64>) -> WorktreeEngine {
+    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    t.write("test_sample.py", "def test_case(): assert False\n");
+    fs::write(t.0.join("fail-py-list"), "").unwrap();
+    let provider = t.0.join("provider");
+    script(
+        &provider,
+        r#"echo "$1" >> "$HOME/operations"
+if [ "$1" = acquire ]; then echo '{"v":1,"id":"one","destination":"box","sleepOnIdle":true}'; fi"#,
+    );
+    let hook = |op: &str| array![provider.to_str().unwrap(), op];
+    let pool = object! {
+        "provider"=>"command", "providerConfig"=>object! {
+            "acquire"=>hook("acquire"), "wake"=>hook("wake"), "release"=>hook("release"), "sleep"=>hook("sleep")
+        },
+        "idleSleepMinutes"=>0.01, "runners"=>"all", "lanes"=>"all", "planning"=>"remote",
+        "whenLost"=>"not-run", "environmentMode"=>"remote-key", "diskCheck"=>object!{"enabled"=>false}
+    };
+    let config = t.0.join(".config/squeal");
+    fs::create_dir_all(&config).unwrap();
+    let settings = object! {
+        "repositories"=>object!{t.0.join("repo").to_str().unwrap()=>object!{"stack"=>array!["guests"]}},
+        "pools"=>object!{"guests"=>pool}
+    };
+    fs::write(config.join("pools.json"), to_string(&settings)).unwrap();
+    let mut e = with_peer(
+        t,
+        object! {"files"=>array!["a.test.mjs","test_sample.py"],"mixedPython"=>true},
+        None,
+        t.reg(),
+        |o| {
+            o.now = Arc::new(move || clock.load(SeqCst));
+        },
+    );
+    e.remote().unwrap().wake();
+    until(|| pump(&mut e, 0).is_some());
+    until(|| {
+        pump(&mut e, 0);
+        e.control().ready && !e.failed_runners().is_empty()
+    });
+    e
+}
+
+fn operations(t: &Scratch) -> String {
+    fs::read_to_string(t.0.join("operations")).unwrap()
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn listing_retry_does_not_postpone_idle_sleep() {
+    let t = Scratch::new("idle-retry");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = idle(&t, clock.clone());
+    let attempts = || {
+        fs::read_to_string(t.0.join("calls"))
+            .unwrap()
+            .matches("failed pytest listing")
+            .count()
+    };
+    let before = attempts();
+    clock.store(500, SeqCst);
+    until(|| {
+        pump(&mut e, 2000);
+        attempts() > before
+    });
+    until(|| e.step(2000, 3000).unwrap() > 2010);
+    clock.store(601, SeqCst);
+    until_in(4, || operations(&t).contains("sleep"));
+    assert_eq!(operations(&t), "acquire\nsleep\n");
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn sleeping_machine_waits_for_a_request_before_retrying() {
+    let t = Scratch::new("asleep-retry");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = idle(&t, clock.clone());
+    clock.store(601, SeqCst);
+    until_in(4, || operations(&t).contains("sleep"));
+    fs::remove_file(t.0.join("fail-py-list")).unwrap();
+    let now = 180_000;
+    until(|| {
+        assert!(pump(&mut e, now).is_none());
+        assert_eq!(operations(&t), "acquire\nsleep\n");
+        e.step(now, 1000 + now as i64).unwrap() > now + 10
+    });
+    e.retry_failed();
+    let b = result(&mut e, now);
+    assert_eq!(b.files[0].file.project, "py");
+    assert_eq!(b.files[0].remote.as_deref(), Some("cmd:one"));
+    assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
+    e.shutdown().unwrap();
+}
