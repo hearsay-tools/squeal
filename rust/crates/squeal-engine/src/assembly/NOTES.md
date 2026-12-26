@@ -319,6 +319,23 @@ are walked, keyed, published and run. Then everything is listed. No first part:
 without an edit, when more than `tierSize` tests are named, for a runner with at
 most `whole_listing` test files, and with a kit or an analysis of a commit.
 
+Often several tests have the source's name and none is near it, so by its name
+none is surely its own (in Squeal's repository 259 of 1,644 sources). All of
+them are walked, if no more than `tierSize`, and `covers` keeps those that load
+the source (032-761).
+
+## Which tests of an edit run first (032-761)
+
+`cut` chooses an edit's work as TypeScript does (`edit-cut.ts`), also in the
+first list after a start and in one that a runner made anew (`ask_late`): the
+edited tests, the sources' namesakes, for a source without one every direct
+importer, and the `tierSize` shortest others. The rest runs in the background.
+The order in it is our own: TypeScript puts a source's own tests among all its
+direct importers, by duration alone. Here every test that has the source's name
+and loads it (`Cut::named`) goes first, with the edited tests. That adds no
+file to an edit's work: a test that loads its source through others takes one
+of the `tierSize` places.
+
 - `Inventory::partial` marks its publication. `published()` is true for it, so
   the engine runs and judges its tests. `control().ready` is false and the
   view refines: a reader sees a listing that still goes on.
