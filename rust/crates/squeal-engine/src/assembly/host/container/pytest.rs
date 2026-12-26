@@ -5,6 +5,7 @@ use squeal_hosts::pytest::{
     Project,
     run::{BatchReport, RunReport, read_batch},
 };
+use squeal_wire::leftovers::Mark;
 use std::{io::Read, sync::OnceLock, time::Instant};
 
 pub(super) fn runtime(dir: &Path) -> io::Result<()> {
@@ -150,6 +151,7 @@ pub(super) fn run(
             .map(|f| squeal_hosts::pytest::batches::pytest_path(tree.root(), &cwd, f)),
     );
     batch.slots.insert("SQUEAL_SLOT".into(), "1".into());
+    batch.mark = Some(Mark::of_run(tree.root(), "pytest", &job.run_id));
     let events = fs::OpenOptions::new()
         .read(true)
         .write(true)
