@@ -100,7 +100,7 @@ impl Drop for Activity<'_> {
         }
         drop(s);
         self.0.changed.notify_all();
-        self.0.touch()
+        self.0.touch(self.1)
     }
 }
 impl Lane {
@@ -112,7 +112,7 @@ impl Lane {
             s.plans += 1
         }
         drop(s);
-        self.touch();
+        self.touch(run);
         Activity(self, run)
     }
 }

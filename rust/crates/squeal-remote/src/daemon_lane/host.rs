@@ -76,7 +76,7 @@ impl Pool {
             let result = share.serial_work(Some(cancel), || {
                 let gone = || cancel.load(Ordering::Acquire) || share.ending();
                 for attempt in 0..=1 {
-                    let retry = spec.retry.upgrade();
+                    let retry = spec.retry.current();
                     let machine = share.connect_machine(retry.is_some())?;
                     if gone() {
                         return Err("its lane closed".into());

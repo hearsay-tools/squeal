@@ -173,6 +173,7 @@ impl Scan {
             if let Host::Routed(h) = host {
                 match &self.call {
                     Call::Begin => {
+                        h.retry.set(self.retry.as_ref());
                         remote.listing = None;
                         let known = self.cache.remove(&self.part);
                         let pick = self.pick.clone().filter(|_| h.native.is_none());

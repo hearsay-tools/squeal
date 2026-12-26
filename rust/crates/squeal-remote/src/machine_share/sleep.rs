@@ -36,6 +36,19 @@ pub(super) struct Joined(Arc<dyn SharedLane>);
 pub struct LaneRegistration {
     _lane: Arc<Joined>,
 }
+/// The lane and its connector see the same permit. A reconnect keeps its
+/// lane across scans, so the weak reference must follow the current scan.
+#[derive(Clone, Default)]
+pub struct ListingScope(Arc<Mutex<Weak<ListingRetry>>>);
+impl ListingScope {
+    pub fn set(&self, retry: Option<&Arc<ListingRetry>>) {
+        *self.0.lock().unwrap() = retry.map(Arc::downgrade).unwrap_or_default();
+    }
+    pub(crate) fn current(&self) -> Option<Arc<ListingRetry>> {
+        self.0.lock().unwrap().upgrade()
+    }
+}
+
 /// A timed listing retry may use an awake machine, not extend its idle time.
 /// The permit covers lane creation too, before a planning call counts as busy.
 pub struct ListingRetry(Option<Arc<SharedMachine>>);

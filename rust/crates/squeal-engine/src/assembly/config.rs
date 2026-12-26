@@ -5,7 +5,7 @@ use squeal_policy::{Kind, LoadedPolicy, facts::PolicyFacts};
 use squeal_remote::machine_share::ListingRetry;
 use squeal_scheduler::{Group, Moment, Policy};
 use squeal_wire::{HostRunner, Launch};
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 pub(super) struct Config {
     pub loaded: Arc<LoadedPolicy>,
@@ -135,7 +135,7 @@ impl Config {
         id: usize,
         remote: Option<&remote::Remote>,
     ) -> io::Result<Host> {
-        self.start_with(reg, id, remote, Weak::new())
+        self.start_with(reg, id, remote, None)
     }
 
     pub(super) fn start_with(
@@ -143,7 +143,7 @@ impl Config {
         reg: &Registration,
         id: usize,
         remote: Option<&remote::Remote>,
-        retry: Weak<ListingRetry>,
+        retry: Option<&Arc<ListingRetry>>,
     ) -> io::Result<Host> {
         if let Spec::Pytest(project) = &self.hosts[id]
             && let Some(remote) =
@@ -242,7 +242,7 @@ impl Config {
             reg,
             id,
             Some(remote),
-            retry.as_ref().map(Arc::downgrade).unwrap_or_default(),
+            retry.as_ref(),
         )? {
             Host::Routed(host) => host::Attempt::routed(host, remote, reg.call_timeout, retry),
             host => host::Attempt::native(host, reg.call_timeout),

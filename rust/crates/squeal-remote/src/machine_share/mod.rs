@@ -30,7 +30,7 @@ use crate::{
 pub use git::GitLease;
 pub use options::*;
 use owner::Owner;
-pub use sleep::{LaneRegistration, ListingRetry, SharedLane, SleepOutcome, exec_busy_text};
+pub use sleep::{LaneRegistration, ListingRetry, ListingScope, SharedLane, SleepOutcome, exec_busy_text};
 use squeal_json::JsString;
 use squeal_worktree::WorktreeEnv;
 use std::{

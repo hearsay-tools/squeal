@@ -7,6 +7,7 @@ use squeal_remote::{
     connect::{Error, Result},
     daemon_lane::{LaneSpec, Runner},
     lane::{Adapter, RunRequest, TierSizer},
+    machine_share::{ListingRetry, ListingScope},
     settings::RemoteTier,
 };
 use squeal_wire::{Client, Event, HostValues, Launch, Method, Notice};
@@ -31,6 +32,7 @@ pub(super) enum Task {
 }
 pub(in crate::assembly) struct Routed {
     pub runner: Arc<Runner>,
+    pub retry: ListingScope,
     // Close the channel before Worker::drop joins, including on an unwind.
     pub(super) tx: mpsc::Sender<Task>,
     pub worker: Worker,
@@ -58,7 +60,7 @@ impl Routed {
         options: Value,
         policy: Value,
         remote: &Remote,
-        retry: std::sync::Weak<squeal_remote::machine_share::ListingRetry>,
+        retry: Option<&Arc<ListingRetry>>,
     ) -> io::Result<Host> {
         let pid = Arc::new(AtomicI64::new(std::process::id().into()));
         let (send, events) = mpsc::channel();
@@ -88,7 +90,7 @@ impl Routed {
             options,
             Arc::new(move || policy.clone()),
         );
-        spec.retry = retry;
+        spec.retry.set(retry);
         spec.event = Arc::new(move |event| {
             let _ = send.send(event.clone());
         });
@@ -97,7 +99,8 @@ impl Routed {
             there.store(local::left_out(values), Ordering::Release);
         });
         let pass = if kind == HostRunner::Vitest {
-            let template = spec.clone();
+            let mut template = spec.clone();
+            template.retry = ListingScope::default();
             spec = spec.vitest(None);
             // Register once for discovery, first connect and placement, even
             // when the pool covers only pass tiers. Only instance() opens
@@ -147,6 +150,7 @@ impl Routed {
     ) -> io::Result<Self> {
         let identity = remote.identity.clone().unwrap();
         let owned = spec.per_pass;
+        let retry = spec.retry.clone();
         let runner = Arc::new(remote.handle.as_ref().unwrap().wrap(spec));
         let (tx, rx) = mpsc::channel::<Task>();
         let lane = runner.clone();
@@ -176,6 +180,7 @@ impl Routed {
         })?;
         Ok(Self {
             runner,
+            retry,
             worker,
             native: None,
             evidence,

@@ -240,7 +240,7 @@ pub struct LaneOptions {
     pub policy: PolicyReader,
     pub host_policy: Option<Arc<dyn Fn() -> Value + Send + Sync>>,
     pub share: Option<Arc<SharedMachine>>,
-    pub(crate) retry: std::sync::Weak<crate::machine_share::ListingRetry>,
+    pub(crate) retry: crate::machine_share::ListingScope,
     pub slot: Option<Arc<RouterSlot>>,
     pub hooks: Hooks,
     pub verified: Arc<dyn Fn(&MachineCore) + Send + Sync>,
