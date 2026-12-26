@@ -214,44 +214,59 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
   const disk = ["--bind", "/", "/", "--dev", "/dev"];
 
   // A session's sandbox, or a service with a /tmp of its own.
-  for (const sandbox of [["unshare", "-Um"], ["bwrap", ...disk]] as [string, ...string[]][])
-    it.skipIf(!can(...sandbox))(`stops a daemon that ${sandbox[0]} started on this disk`, {
-      timeout: 60_000,
-    }, async () => {
-      const f = fixture();
-      await start(f, project(f), sandbox);
-      const done = install(f);
-      expect(done.status, done.stderr).toBe(0);
-      expect(done.stderr.match(/TS daemon/g)).toHaveLength(1);
-      expect(done.signals.length).toBeGreaterThan(0);
-    });
+  for (const sandbox of [
+    ["unshare", "-Um"],
+    ["bwrap", ...disk],
+  ] as [string, ...string[]][])
+    it.skipIf(!can(...sandbox))(
+      `stops a daemon that ${sandbox[0]} started on this disk`,
+      {
+        timeout: 60_000,
+      },
+      async () => {
+        const f = fixture();
+        await start(f, project(f), sandbox);
+        const done = install(f);
+        expect(done.status, done.stderr).toBe(0);
+        expect(done.stderr.match(/TS daemon/g)).toHaveLength(1);
+        expect(done.signals.length).toBeGreaterThan(0);
+      },
+    );
 
   // The root is that of this machine, the files at the daemon's paths are not.
-  it.skipIf(!can("bwrap", ...disk))("signals no daemon of a sandbox with files of its own", {
-    timeout: 60_000,
-  }, async () => {
-    const f = fixture();
-    const [files, root] = [copied(f), project(f)];
-    const other = join(f.home, "other");
-    cpSync(root, other, { recursive: true });
-    const own = [...disk, "--bind", files, f.plugin, "--bind", other, root];
-    const entry = join(f.plugin, "dist/cli/squeal.mjs");
-    const id = createHash("sha256").update(root).digest("hex").slice(0, 16);
-    const locks = join(root, ".git/squeal/locks");
-    const daemon = `mkdir -p '${locks}' && exec node '${entry}' daemon '${root}' 3>>'${locks}/${id}.sqlite'`;
-    const [loaded, go] = [join(f.marks, "box.loaded"), join(f.marks, "box.go")];
-    const env = { ...f.env, LOADED: loaded, GO: go };
-    const child = spawn("bwrap", [...own, "sh", "-c", daemon], { cwd: root, env, stdio: "ignore" });
-    onTestFinished(() => void child.kill("SIGKILL"));
-    await until("loaded", () => existsSync(loaded));
-    const refused = install(f);
-    expect(refused.status, refused.stderr).toBe(1);
-    expect(refused.stderr).toContain("in another container or sandbox");
-    expect([refused.signals, child.exitCode]).toEqual([[], null]);
-    writeFileSync(go, "");
-    await until("ended", () => child.exitCode !== null);
-    expect(install(f).status).toBe(0);
-  });
+  it.skipIf(!can("bwrap", ...disk))(
+    "signals no daemon of a sandbox with files of its own",
+    {
+      timeout: 60_000,
+    },
+    async () => {
+      const f = fixture();
+      const [files, root] = [copied(f), project(f)];
+      const other = join(f.home, "other");
+      cpSync(root, other, { recursive: true });
+      const own = [...disk, "--bind", files, f.plugin, "--bind", other, root];
+      const entry = join(f.plugin, "dist/cli/squeal.mjs");
+      const id = createHash("sha256").update(root).digest("hex").slice(0, 16);
+      const locks = join(root, ".git/squeal/locks");
+      const daemon = `mkdir -p '${locks}' && exec node '${entry}' daemon '${root}' 3>>'${locks}/${id}.sqlite'`;
+      const [loaded, go] = [join(f.marks, "box.loaded"), join(f.marks, "box.go")];
+      const env = { ...f.env, LOADED: loaded, GO: go };
+      const child = spawn("bwrap", [...own, "sh", "-c", daemon], {
+        cwd: root,
+        env,
+        stdio: "ignore",
+      });
+      onTestFinished(() => void child.kill("SIGKILL"));
+      await until("loaded", () => existsSync(loaded));
+      const refused = install(f);
+      expect(refused.status, refused.stderr).toBe(1);
+      expect(refused.stderr).toContain("in another container or sandbox");
+      expect([refused.signals, child.exitCode]).toEqual([[], null]);
+      writeFileSync(go, "");
+      await until("ended", () => child.exitCode !== null);
+      expect(install(f).status).toBe(0);
+    },
+  );
 
   it("ends a running daemon together with its container", { timeout: 120_000 }, async () => {
     const f = fixture();
