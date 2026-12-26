@@ -113,6 +113,14 @@ impl HistoryAccess<'_> {
         let service = self.0;
         service.validate(settings)?;
         let step = matches!(request, HistoryRequest::StopStep);
+        // The message is out. Without its vote it would be told again, so a
+        // vote waits here too, as long as it may wait for the store.
+        let vote = matches!(hook.action, Action::Verdict { .. });
+        let end = if vote {
+            end.max(Instant::now() + drive::VOTE_STORED)
+        } else {
+            end
+        };
         let (epoch, stamp) = match (&hook.action, request) {
             (Action::Prepare(_), HistoryRequest::StopStep) => (required_epoch, None),
             (
@@ -131,26 +139,35 @@ impl HistoryAccess<'_> {
         } else {
             String::new()
         };
-        let history = service.registry.lock().unwrap().history(
-            settings,
-            epoch,
-            || Binding::new(service, settings.clone(), nonce),
-            end,
-        )?;
-        let source = Active::History(history.clone());
         // Claude Code and Codex start both halves together. Take turns for one history
-        // step, not across a delay, a Git probe or the wait for Fast's End.
-        // Otherwise either bind, comparison or RecordWait can lose to Busy.
-        let paired = step
-            && matches!(hook.harness, Harness::Codex | Harness::ClaudeCode)
-            && matches!(
-                &hook.action, Action::Prepare(p) if matches!(p.event,
-                    Event::Stop { guarded: false, .. } | Event::StopSlow { guarded: false })
-            );
+        // step or vote, not across a delay, a Git probe or the wait for Fast's End.
+        // Otherwise either bind, comparison or RecordWait can lose to Busy. Nor may
+        // either half or a vote lose to another session that starts or ends.
+        let paired = matches!(hook.harness, Harness::Codex | Harness::ClaudeCode)
+            && match &hook.action {
+                Action::Prepare(p) if step => matches!(
+                    p.event,
+                    Event::Stop { guarded: false, .. } | Event::StopSlow { guarded: false }
+                ),
+                Action::Verdict { .. } => hook.agent == "main",
+                _ => false,
+            };
+        let found = || {
+            service.registry.lock().unwrap().history(
+                settings,
+                epoch,
+                || Binding::new(service, settings.clone(), nonce.clone()),
+                end,
+            )
+        };
+        let history = if paired || vote {
+            crate::service::in_turn(end, found)
+        } else {
+            found()
+        }?;
+        let source = Active::History(history.clone());
         let _step = paired
-            .then(|| {
-                crate::service::in_turn(end, || history.stop.try_lock().map_err(|_| Refusal::Busy))
-            })
+            .then(|| native::stop_turn(&history.stop, end))
             .transpose()?;
         let bind_once = || {
             let pins = bind(
@@ -164,7 +181,7 @@ impl HistoryAccess<'_> {
             )?;
             Ok((pins, history.changes.now(&key)))
         };
-        let (pins, changes) = if paired {
+        let (pins, changes) = if paired || vote {
             service.lifecycle.live_requester(end, bind_once)
         } else {
             service.lifecycle.exclusive(end, bind_once)

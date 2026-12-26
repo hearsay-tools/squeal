@@ -157,7 +157,8 @@ pub(in crate::service) fn run(
     if let Some(probe) = crate::lifecycle::PIN_ENTER.take() {
         probe();
     }
-    let leave = ctx.owner.exclusive(ctx.deadline, || {
+    // Beside another requester, wait. A refusal would lose this Stop's report.
+    let leave = ctx.owner.live_requester(ctx.deadline, || {
         ctx.recheck()?;
         let c = consumer(ctx)?;
         let leave = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
