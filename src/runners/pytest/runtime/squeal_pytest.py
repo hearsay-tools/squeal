@@ -364,6 +364,8 @@ def pytest_runtest_logreport(report):
             "pid": _getpid(),
             "nodeid": report.nodeid,
             "when": report.when,
+            # pytest 9 and pytest-subtests respectively. Both also log the enclosing call.
+            **({"subtest": True} if type(report).__name__ in ("SubtestReport", "SubTestReport") else {}),
             "outcome": report.outcome,
             "duration": report.duration,
             "location": {"path": path, "line": line, "domain": domain},
