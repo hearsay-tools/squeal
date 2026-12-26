@@ -91,6 +91,47 @@ fn a_name_that_comes_before_the_result_is_saved_runs_the_test_again() {
     }
 }
 
+/// Node skips a link that it cannot follow and loads the folder. Its name and
+/// those that it asks for next are inputs all the same.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_link_that_cannot_be_followed_hides_no_name() {
+    let new = [("lib/box.js", "module.exports=2"), ("lib/box.json", "2")];
+    // A link to itself, and one to a file in a folder that is shut.
+    for (shut, (name, text)) in [false, true]
+        .into_iter()
+        .flat_map(|shut| new.map(|n| (shut, n)))
+    {
+        println!("{shut} {name}");
+        let t = Scratch::new("missed-link");
+        repo(&t, &loads("lib/box"));
+        let folder = t.0.join("shut");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("x.js"), "module.exports=1").unwrap();
+        let mode = |mode| {
+            let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+            fs::set_permissions(&folder, mode).unwrap();
+        };
+        mode(0);
+        let to = match shut {
+            true => folder.join("x.js"),
+            false => "box.js".into(),
+        };
+        std::os::unix::fs::symlink(to, t.0.join("repo/lib/box.js")).unwrap();
+        t.write("lib/package.json", r#"{"type":"commonjs"}"#);
+        git(&t, &["add", "-A"]);
+        let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+        super::scratch::saves(&mut e);
+        let key = e.status().files[0].key.clone();
+        let _ = fs::remove_file(t.0.join("repo").join(name));
+        put(&t, name, text);
+        e.reconcile();
+        finds(&mut e, &key);
+        e.shutdown().unwrap();
+        mode(0o700);
+    }
+}
+
 /// The daemon stops, and another one starts on the same store: here, or in a
 /// worktree beside it. Without the name the pass is handed on by its key.
 #[test]
