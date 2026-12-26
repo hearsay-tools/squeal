@@ -97,6 +97,19 @@ fn a_start_waits_for_another_process_to_finish_its_write() {
         Writing::to(&r, store).a_moment(|| {
             r.run(&["start"], 0);
         });
+        // 032-714: a slow start had left no trace.
+        told(&r, &format!("slow start: opening {store} "));
+        told(&r, "slow start: until it answered, in all ");
+    }
+}
+
+/// Waits for `text` in the log of the clone's own worktree.
+fn told(r: &Repo, text: &str) {
+    let log = r.dir.join(format!("logs/daemon-{}.log", r.id));
+    let end = Instant::now() + Duration::from_secs(10);
+    while !fs::read_to_string(&log).is_ok_and(|t| t.contains(text)) {
+        assert!(Instant::now() < end, "no line: {text}");
+        thread::sleep(Duration::from_millis(20));
     }
 }
 

@@ -1,4 +1,5 @@
 use super::{Completion, Effect, Job, database::Database, queue::Queue};
+use crate::scratch::Held;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -138,6 +139,7 @@ impl Worker<'_> {
             .map_err(io::Error::other)
         });
         let epoch = epoch.filter(|_| schema(&tx) == trusted);
+        let before_commit = Instant::now();
         // Keep the handle on COMMIT failure. A successful explicit ROLLBACK
         // is proof. Autocommit alone cannot distinguish commit from abort.
         let error = match result {
@@ -152,8 +154,18 @@ impl Worker<'_> {
                     if let Some(stamp) = &job.result {
                         let _ = stamp.set(committed);
                     }
-                    self.queue
-                        .record(&job, committed - start, db.total_changes() - before, false);
+                    let (whole, rows) = (committed - start, db.total_changes() - before);
+                    self.queue.record(&job, whole, rows, false);
+                    if matches!(job.behavior, TransactionBehavior::Immediate) {
+                        let held = Held {
+                            store: self.store.kind,
+                            kind: job.kind,
+                            whole,
+                            commit: committed - before_commit,
+                            rows,
+                        };
+                        self.store.scratch.log_held(&job.root, &held);
+                    }
                     return Completion::Committed(value);
                 }
                 Err(error) => io::Error::other(error),
@@ -180,7 +192,11 @@ impl Worker<'_> {
         #[cfg(test)]
         rest::tests::at(rest::tests::Step::CleanUp);
         crate::inventory::witness::clear();
+        let start = Instant::now();
         let checkpoint = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0));
+        self.store
+            .scratch
+            .log_merged(self.store.kind, start.elapsed());
         db.execute_batch("PRAGMA shrink_memory")?;
         let checkpoint = checkpoint.map(Some)?;
         #[cfg(test)]

@@ -96,7 +96,7 @@ fn fingerprint(db: &Connection, kind: StoreKind, live: bool) -> rusqlite::Result
 }
 
 pub(super) struct Database {
-    scratch: Scratch,
+    pub scratch: Scratch,
     pub kind: StoreKind,
     expected: [u8; 32],
 }

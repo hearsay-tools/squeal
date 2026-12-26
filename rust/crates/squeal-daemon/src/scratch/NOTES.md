@@ -92,3 +92,11 @@ The same one recheck applies to the published socket name. A private 0600
 socket with zero links is an owner's just-removed endpoint and counts as gone.
 A replacement needs the full check. Type, owner, mode and a second link stay
 fatal.
+
+## What took long (032-714)
+
+`slow.rs` writes a line for each part of a daemon's start, each write and each
+clean-up of a write-ahead log that took over 300 ms, as the stable release does
+for long writes. A detached daemon says nothing else about its start. Times,
+store names and counts only: no path, no test name and no text of a failure.
+Nobody waits for the line.

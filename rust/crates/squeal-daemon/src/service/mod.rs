@@ -16,7 +16,7 @@ use crate::{
     allocator,
     launch::ServerGuard,
     registration::{Handle, Owners},
-    scratch::{Place, Scratch},
+    scratch::{Place, Scratch, Start},
     socket::{Handler, Lifecycle, Refusal, Reply, Request, Server, native::Operation},
     writer::{Writer, Writers},
 };
@@ -439,6 +439,7 @@ fn serve_layout(
     initial: Option<crate::socket::Settings>,
     after_bind: &dyn Fn(),
 ) -> io::Result<()> {
+    let mut start = Start::new(&scratch, None);
     let guard = if inherited {
         ServerGuard::inherit(&scratch)?
     } else {
@@ -452,6 +453,7 @@ fn serve_layout(
     let server = Server::bind(&scratch, guard.lifetime_file(), desk.clone())?;
     after_bind();
     let temp = temp::prepare(&scratch, anchor)?;
+    start.done("its lock, socket and folders");
     let end = Instant::now() + STORE_WAIT;
     let starting = || server.lifecycle() == Lifecycle::Starting && !server.finished();
     let writers = match Writers::open_while(&scratch, || starting() && Instant::now() < end) {
@@ -462,6 +464,7 @@ fn serve_layout(
         }
         opened => opened?,
     };
+    start.done("opening the stores");
     let service = Service::new(
         &scratch,
         server.incarnation(),
@@ -470,6 +473,7 @@ fn serve_layout(
         controls,
         quiet_after,
     )?;
+    start.done("the shared host pool");
     let service = desk.0.get_or_init(|| service);
     if let Some(settings) = initial {
         service
@@ -479,6 +483,7 @@ fn serve_layout(
     // Ready is never delayed: intents taken at the flip start afterwards.
     // Taken and published as stop evidence under one registry lock (032-369).
     let intents = intake::spawn(&desk, service.take_intents(|| server.ready_taking()))?;
+    start.whole("until it answered, in all");
     let mut last = [0; 3];
     let mut expiry = Instant::now() + CONSUMER_EXPIRY;
     let mut away = false;

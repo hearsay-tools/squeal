@@ -10,7 +10,7 @@ pub use queue::fence;
 use crate::{
     inventory::{self, sweep::Sweep},
     ledger, results,
-    scratch::Scratch,
+    scratch::{Scratch, Start},
     writer::{self, Job, Priority, Writer},
 };
 use batch::Pending;
@@ -88,7 +88,10 @@ impl Journal {
             .ok_or_else(|| io::Error::other("non-UTF8 journal root"))?
             .to_owned();
         let id = layout::worktree_id_of_real_path(&root);
+        let wt = id.clone();
+        let mut start = Start::new(scratch, Some(&wt));
         fence(writer, &id)?;
+        start.done("waiting for earlier writes of the worktree");
         let expected = scratch.database(StoreKind::Main)?;
         let register = Job::new(id, Priority::Ledger, move |tx| {
             // Validate the injected writer too, before even registering a root.
@@ -103,8 +106,10 @@ impl Journal {
             Ok((id, owed))
         });
         let (id, owed) = Request::new(register).wait(writer)?;
+        start.done("recording the worktree");
         if owed {
             results::copy_legacy(writer, &id)?;
+            start.done("copying the results of the stable release");
         }
         let (mut seed, unproved, cursor, stamp, owed) = main_snapshot(scratch, |tx| {
             let ledger = ledger::load(tx, &id)?;
@@ -126,6 +131,7 @@ impl Journal {
                 owed::load(tx, &id)?,
             ))
         })?;
+        start.done("reading what is recorded");
         if let Some(f) = unproved.first() {
             let (n, f) = (unproved.len(), f.id());
             let text = "stored results without a matching proof; unverified until their next run";
@@ -164,6 +170,7 @@ impl Journal {
             failed: false,
         };
         journal.sync_shared()?;
+        start.done("the engine");
         Ok(journal)
     }
 

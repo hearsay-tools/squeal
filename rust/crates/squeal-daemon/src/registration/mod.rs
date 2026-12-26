@@ -18,7 +18,7 @@ mod trace;
 
 use crate::{
     journal::{self, Journal},
-    scratch::Scratch,
+    scratch::{Scratch, Start},
     socket::Settings,
     writer::Writer,
 };
@@ -248,6 +248,7 @@ impl Owner {
                     }
                 }
             }
+            let mut start = Start::new(&self.pool.scratch, Some(&self.id));
             if live {
                 let common = self.pool.scratch.common_dir();
                 let stopped = || self.mail.stopped();
@@ -260,9 +261,11 @@ impl Owner {
                     Err(e) => return Err(e),
                 }
             }
+            start.done("the lock of the worktree");
             let bundle = settings.bundle.clone();
             let commit = self.pool.scratch.is_live()
                 && checkout::verified(self.pool.scratch.common_dir(), &settings.root);
+            start.done("looking at the checkout");
             let mut j = self.start(settings, commit)?;
             j.first_result = self.mail.trace.result.clone();
             j.mapper.pid = self.mail.trace.mapper.clone();
@@ -273,6 +276,7 @@ impl Owner {
                 bundle,
                 seat.admission.as_ref().unwrap().analysis(),
             )?;
+            start.whole("the registration of the worktree, in all");
             let ended = self.drive(&mut j, seat.admission.as_mut().unwrap(), analysis, commit);
             self.mail.stop();
             j.retire()?;

@@ -10,7 +10,7 @@ pub(crate) use transaction::epoch;
 pub use transaction::snapshot;
 
 use crate::{
-    scratch::Scratch,
+    scratch::{Scratch, Start},
     took::{Part, part},
 };
 use database::Database;
@@ -420,6 +420,7 @@ impl Writers {
     /// clone.
     pub(crate) fn open_while(scratch: &Scratch, wait: impl Fn() -> bool) -> io::Result<Self> {
         let mut owners = Self(Vec::new());
+        let mut start = Start::new(scratch, None);
         for kind in StoreKind::ALL {
             let store = Database::new(scratch, kind)?;
             let open = || {
@@ -437,6 +438,7 @@ impl Writers {
             .map_err(|e: io::Error| {
                 io::Error::new(e.kind(), format!("{}: {e}", kind.file_name()))
             })?;
+            start.done(&format!("opening {}", kind.file_name()));
             let writer = Writer(Arc::default(), None);
             let queue = writer.0.clone();
             let thread = thread::Builder::new()
