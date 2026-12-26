@@ -16,6 +16,8 @@ pub struct ContainerOptions {
     pub runner: String,
     pub project: String,
     pub common_dir: PathBuf,
+    /// Git's own folder of this worktree.
+    pub git_dir: PathBuf,
     pub bundle: PathBuf,
     pub cache: PathBuf,
     pub log_root: PathBuf,

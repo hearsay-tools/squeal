@@ -2,6 +2,7 @@
 use super::{
     MANAGED_LABEL, Refusal, State,
     docker::{Session, nonce},
+    leftover::GIT_LABEL,
 };
 use rustix::process::{Pid, getgid, getuid, test_kill_process};
 use squeal_json::{object, to_string};
@@ -14,7 +15,7 @@ const PS: &str = concat!(
     "{{.Label \"org.squeal.image\"}}\t{{.Label \"org.squeal.pid\"}}\t{{.Label \"org.squeal.config\"}}"
 );
 
-fn alive(label: &str) -> bool {
+pub(super) fn alive(label: &str) -> bool {
     label
         .parse::<i32>()
         .ok()
@@ -188,12 +189,16 @@ impl Session<'_, '_> {
         ] {
             launch.options.push(format!("--label={key}={value}"));
         }
+        if let Some(git) = o.git_dir.to_str() {
+            launch.options.push(format!("--label={GIT_LABEL}={git}"));
+        }
         let options: Vec<_> = launch.options.iter().map(String::as_str).collect();
         match self.probe("run", &options, &[image, "infinity"]) {
             Ok(text)
                 if !text.trim().is_empty()
                     && text.trim().chars().all(|c| c.is_ascii_hexdigit()) =>
             {
+                self.remove_leftovers();
                 Ok((text.trim().to_owned(), launch.stamp))
             }
             result => {
