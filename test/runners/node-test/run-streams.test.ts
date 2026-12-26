@@ -29,6 +29,24 @@ const outcomes = (version: number) =>
 const summary = (report: FileReport) =>
   report.results.map((r) => [r.check.fullName, r.outcome] as const);
 
+it("names the signal that ended a file's process, before what it wrote to stderr", () => {
+  const error = { failureType: "testCodeFailure", cause: "test failed", signal: "SIGKILL" };
+  const events = [
+    { type: "test:stderr", data: { file: "a.test.mjs", message: "a warning\n" } },
+    {
+      type: "test:complete",
+      data: { name: "a.test.mjs", nesting: 0, details: { passed: false, error } },
+    },
+    { type: "test:summary", data: { file: null } },
+  ];
+  const testFile = { project: "p", path: "a.test.mjs" };
+  const report = readFileStream({ testFile, arg: "a.test.mjs", events }, paths);
+  expect(report.fileError?.errors.map((e) => [e.message, e.code])).toEqual([
+    ["the test process was ended by SIGKILL", "SIGKILL"],
+    ["a warning", undefined],
+  ]);
+});
+
 describe.each([22, 24])("recorded streams of Node %i", (version) => {
   it("names checks from nesting, suites as prefixes only, skip and todo as skip", () => {
     const report = outcomes(version);

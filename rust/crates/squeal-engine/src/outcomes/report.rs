@@ -162,6 +162,13 @@ impl<'a> Report<'a> {
         self.placement(v)
     }
 
+    /// The runner says that SIGKILL ended the process of this file, which no
+    /// test of it failed before.
+    pub fn killed(&self, file: &TestFileRef) -> bool {
+        let row = self.files.get(file);
+        row.is_some_and(|row| row.errors.iter().any(|e| e["code"] == "SIGKILL"))
+    }
+
     fn row(&mut self, r: &Value) -> Option<&mut Evidence<'a>> {
         self.files.get_mut(&TestFileRef::from_json(&r["testFile"])?)
     }

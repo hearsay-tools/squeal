@@ -166,3 +166,60 @@ fn a_test_process_that_is_ended_runs_again_and_names_the_memory() {
     assert_eq!(outcome(&e), Outcome::Pass);
     e.shutdown().unwrap();
 }
+
+/// `node --test` calls such a file failed. It is one without a result while the
+/// kernel ends processes, and a failure when the file ended itself.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_node_test_file_that_is_ended_runs_again_unless_it_ended_itself() {
+    let (t, reg) = node_test("node-killed", "process.kill(process.pid,'SIGKILL');");
+    fs::write(t.0.join("kill"), "").unwrap();
+    fs::write(t.0.join("full"), "").unwrap();
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    let start = Instant::now();
+    let said = fast(&mut e, start, |e| !why(e).is_empty());
+    assert_eq!(said, [Decision::Unstable; 3]);
+    let told = "3 runs in a row ended as the system ran out of memory; next run not before ";
+    assert!(why(&e).starts_with(told), "{}", why(&e));
+
+    fs::remove_file(t.0.join("full")).unwrap();
+    assert_eq!(fast(&mut e, start, current), [Decision::Accepted]);
+    assert_eq!(outcome(&e), Outcome::Fail);
+    let known = e.status().files[0].known.clone().unwrap();
+    let text = known.states[0].summary.clone().unwrap();
+    let text = text.to_string_lossy();
+    assert!(text.contains("ended by SIGKILL"), "{text}");
+    e.shutdown().unwrap();
+}
+
+/// A test that failed keeps its failure, at the second run as before.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_node_test_file_with_a_failed_test_is_failed() {
+    let (t, reg) = node_test("node-failed", "throw Error('real');");
+    fs::write(t.0.join("kill"), "").unwrap();
+    fs::write(t.0.join("full"), "").unwrap();
+    let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+    let said = fast(&mut e, Instant::now(), current);
+    assert_eq!(said, [Decision::Unstable, Decision::Accepted]);
+    assert_eq!(outcome(&e), Outcome::Fail);
+    e.shutdown().unwrap();
+}
+
+/// A file does `end` while `../kill` is there, and the kernel's count rises
+/// with it while `../full` is.
+fn node_test(name: &str, end: &str) -> (Scratch, Registration) {
+    let t = Scratch::new(name);
+    let count = "const n=+fs.readFileSync('../vmstat','utf8').split(' ').at(-1);fs.writeFileSync('../vmstat','oom_kill '+(n+1));";
+    t.write(
+        "a.test.mjs",
+        &format!(
+            "import test from 'node:test';import fs from 'node:fs';test('works',()=>{{if(fs.existsSync('../full')){{{count}}}if(fs.existsSync('../kill')){{{end}}}}});"
+        ),
+    );
+    t.write("squeal.config.json", r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+    fs::write(t.0.join("vmstat"), "oom_kill 41").unwrap();
+    let mut reg = t.reg();
+    reg.vmstat = t.0.join("vmstat");
+    (t, reg)
+}

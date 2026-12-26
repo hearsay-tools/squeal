@@ -34,6 +34,8 @@ export interface SerializedTestError {
   readonly stack?: string | null;
   readonly code?: string;
   readonly failureType?: string;
+  /** On a file's own failure: the signal that ended its process. */
+  readonly signal?: unknown;
   /** The thrown value: an error's own properties, or a primitive. */
   readonly cause?: unknown;
 }

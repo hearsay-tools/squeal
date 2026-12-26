@@ -397,7 +397,8 @@ impl Outcomes {
                 }
                 let mut words = flight.words.clone();
                 words.starved &= s.remote.is_none();
-                words.starved = doubted(&mut self.doubted, &id, &out, words.starved);
+                let killed = reply.killed(&s.file);
+                words.starved = doubted(&mut self.doubted, &id, &out, words.starved, killed);
                 if words.starved {
                     out = FileOutcome::new(&s, id.1);
                     out.decision = Decision::Unstable;
@@ -449,13 +450,20 @@ impl Outcomes {
 }
 
 /// Is this what the loss of a process can look like, and not told before?
-fn doubted(failed: &mut HashMap<Id, String>, id: &Id, out: &FileOutcome, starved: bool) -> bool {
+fn doubted(
+    failed: &mut HashMap<Id, String>,
+    id: &Id,
+    out: &FileOutcome,
+    starved: bool,
+    killed: bool,
+) -> bool {
     use Decision::*;
     match out.decision {
         Accepted => {
             let before = failed.remove(id);
             let fails = out.states.iter().any(|s| s.outcome == Outcome::Fail);
-            let doubt = starved && fails && before.as_ref() != Some(&out.key);
+            // That its own process was killed is no word of a test, however often.
+            let doubt = starved && fails && (killed || before.as_ref() != Some(&out.key));
             if doubt {
                 failed.insert(id.clone(), out.key.clone());
             }
