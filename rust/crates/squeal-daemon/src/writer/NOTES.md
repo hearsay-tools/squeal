@@ -26,7 +26,13 @@ file, or one cut off after its first page: no version, no table and at most
 4096 bytes (032-703, `squeal_store::unmade`, which `squeal start` asks too).
 Before that, a kill during nearly all of the creation left
 a store that every later start refused. Anything more in the file is somebody's
-data and never made again, however damaged. Use the complete corresponding section of `test/contracts/store/schema.sql`,
+data and never made again, however damaged. The creation has two syncs per
+store, both for that first page; on a slow disk more of them took longer than a
+hook waits. The page is WAL from its first write. Tables and version follow as
+one commit in the log with `synchronous=OFF`: a loss of power keeps all of it or
+none, by the log's checksums, and a checkpoint syncs before it writes the store.
+`OFF` ends with the creation and is for nothing else. Use the complete
+corresponding section of `test/contracts/store/schema.sql`,
 including lazy objects. Set incremental auto-vacuum before the first page,
 WAL, foreign keys, NORMAL synchronous and 64 MiB journal limit. Compare file
 pragmas, user version and the SHA-256 of sorted schema objects against D5 at

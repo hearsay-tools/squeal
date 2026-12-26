@@ -189,6 +189,36 @@ impl Database {
         squeal_store::unmade(db, &self.scratch.database(self.kind)?)
     }
 
+    /// Two syncs in place of eight real ones (032-703): on a slow disk three
+    /// stores took longer than a hook waits. False: another process was first.
+    fn make(&self, db: &mut Connection) -> io::Result<bool> {
+        // One safe write of the first page: no version, no table, WAL. That is
+        // the mark of an unmade store. The file format must be set before it,
+        // and the rollback keeps `auto_vacuum` from writing a page of its own.
+        db.execute_batch(
+            "PRAGMA synchronous=NORMAL; BEGIN; PRAGMA auto_vacuum=INCREMENTAL; ROLLBACK;
+             PRAGMA journal_mode=WAL; PRAGMA synchronous=OFF;",
+        )
+        .map_err(io::Error::other)?;
+        // Tables and version are one commit in the write-ahead log. Its checksums
+        // take it whole or not at all, so it needs no sync: a loss of power
+        // leaves the mark. The file gets more only from a checkpoint, which syncs.
+        let tx = db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(io::Error::other)?;
+        let new = self.unmade(&tx)?;
+        if new {
+            tx.execute_batch(section(self.kind))
+                .map_err(io::Error::other)?;
+            self.validate(&tx)?;
+        }
+        tx.commit().map_err(io::Error::other)?;
+        // Nothing of an existing store may be written without it.
+        db.execute_batch("PRAGMA synchronous=NORMAL")
+            .map_err(io::Error::other)?;
+        Ok(new)
+    }
+
     pub fn writer(&self, initialize: bool) -> io::Result<Connection> {
         let mut db = self.connect(OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         if db
@@ -197,30 +227,20 @@ impl Database {
         {
             return Err(io::Error::other("read-only scratch writer"));
         }
-        let new = initialize && self.unmade(&db)?;
-        if new {
-            // File format must be set before the first page, outside BEGIN.
-            db.execute_batch("PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=WAL;")
-                .map_err(io::Error::other)?;
-        }
-        if new || initialize && self.scratch.is_live() {
+        if initialize && self.unmade(&db)? && self.make(&mut db)? {
+            // Validated with the tables.
+        } else if initialize && self.scratch.is_live() {
             let tx = db
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(io::Error::other)?;
-            // The stable release can have made it before this lock.
-            let new = self.unmade(&tx)?;
-            if new {
-                tx.execute_batch(section(self.kind))
-                    .map_err(io::Error::other)?;
-            } else if fingerprint(&tx, self.kind, true).map_err(io::Error::other)? != self.expected
-            {
-                // V1 TypeScript creates these on demand. Only execute embedded
-                // contract DDL, never pragmas or SQL obtained from the file. The
-                // complete fingerprint must match before any change commits.
+            // V1 TypeScript creates these on demand. Only execute embedded
+            // contract DDL, never pragmas or SQL obtained from the file. The
+            // complete fingerprint must match before any change commits.
+            if fingerprint(&tx, self.kind, true).map_err(io::Error::other)? != self.expected {
                 complete_lazy(&tx, self.kind).map_err(io::Error::other)?;
             }
             self.validate(&tx)?;
-            if !new && self.kind == StoreKind::Main {
+            if self.kind == StoreKind::Main {
                 crate::consumers::retire_legacy_consumers(&tx).map_err(io::Error::other)?;
             }
             tx.commit().map_err(io::Error::other)?;
