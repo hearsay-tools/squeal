@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.plan.outputs.ref }}
+          ref: ${{ matrix.part.ref || needs.plan.outputs.ref }}
           persist-credentials: false
       - working-directory: rust
         run: rustup toolchain install && rustc --version
