@@ -59,7 +59,7 @@ function wrapMkdtemp(target, name, evidence, promises) {
     name,
     (fn) =>
       function (...args) {
-        if (typeof args[0] === "string") evidence.entering(path.dirname(path.resolve(args[0])));
+        if (typeof args[0] === "string") evidence.entering(args[0]);
         if (target === promises) return afterCall(fn, this, args, evidence.made);
         if (name === "mkdtempSync") {
           const dir = fn.apply(this, args);

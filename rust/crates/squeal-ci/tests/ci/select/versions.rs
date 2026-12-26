@@ -72,7 +72,13 @@ fn an_export_under_an_earlier_adapter_version_runs_its_project_in_full() {
         assert_eq!(project(&plan, "node"), (false, array![], node(), 0));
         assert!(!err.contains("adapter version"), "{err}");
     }
-    for vitest in ["3", "3+observe.7", "4+observe.7", "4+observe.8", "4+observe.9"] {
+    for vitest in [
+        "3",
+        "3+observe.7",
+        "4+observe.7",
+        "4+observe.8",
+        "4+observe.9",
+    ] {
         r.export(&two(&r, vitest, NODE_TEST));
         let (plan, err) = select(&r, &[]);
         assert_eq!(project(&plan, "unit"), (true, mismatch(), array![], 2));

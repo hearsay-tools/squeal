@@ -1,7 +1,7 @@
 //! Bounded endpoint hashing child process (`endpoints-child`, `032-25`).
 mod hash;
 use crate::withheld::strings;
-pub use hash::{committed_inputs, here, object_format};
+pub use hash::{committed_inputs, here, kept_tops, object_format};
 use squeal_hosts::process::group::{Signal, spawn_stdio};
 use squeal_json::{Value, object, parse, to_string};
 use std::{

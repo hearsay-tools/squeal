@@ -71,6 +71,35 @@ pub fn git(root: &Path, args: &[&str]) -> Result<String, String> {
 pub fn root(cwd: &Path) -> Result<std::path::PathBuf, String> {
     git(cwd, &["rev-parse", "--show-toplevel"]).map(Into::into)
 }
+/// 032-910. Of the names of entries in the checkout itself, those that git
+/// ignores. A folder that holds a tracked file is not among them. An entry
+/// that is gone has no kind, so it is asked for as a folder too.
+pub fn ignored_tops(root: &Path, names: &[String]) -> Result<HashSet<String>, String> {
+    let mut input = vec![];
+    for name in names.iter().filter(|n| *n != ".git") {
+        for end in [&b"\0"[..], b"/\0"] {
+            input.extend_from_slice(b"./");
+            input.extend_from_slice(name.as_bytes());
+            input.extend_from_slice(end);
+            if root.join(name).symlink_metadata().is_ok() {
+                break;
+            }
+        }
+    }
+    if input.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let args = ["check-ignore", "-z", "--stdin"];
+    let answer = crate::select::transport::call(root, &args, 60, false, Some(&input), &[])?;
+    if answer.error.as_deref() == Some("git exited 1") {
+        return Ok(HashSet::new());
+    }
+    let answer = answer.success()?;
+    let found = byte_names(&answer).into_iter().filter_map(text_name);
+    Ok(found
+        .map(|s| s.trim_start_matches("./").trim_end_matches('/').to_owned())
+        .collect())
+}
 fn ls(root: &Path, opts: &[&str], asked: &[String]) -> Result<Vec<u8>, String> {
     let mut args = vec!["--literal-pathspecs", "ls-files", "-z"];
     args.extend(opts);

@@ -1,5 +1,9 @@
+use crate::git_names::ignored_tops;
 use squeal_json::{Object, Value, object, parse};
-use squeal_keys::js::{sort_utf16, sorted_unique};
+use squeal_keys::{
+    files::names_hash,
+    js::{sort_utf16, sorted_unique},
+};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -77,6 +81,42 @@ pub fn read_recorded(dir: &Path) -> Result<Value, String> {
     Ok(read_evidence(dir)?.recorded(|_, _| None))
 }
 impl Evidence {
+    /// 032-910. The hooks give the checkout's own listing as names, and what
+    /// came or went in it as `./<name>`. Leave out what git ignores: tools and
+    /// tests make and remove such entries there all the time.
+    pub fn settle_tops(&mut self, root: &Path) -> Result<(), String> {
+        let listed = |v: &Value| Some(strings(&parse(v.as_str()?.strip_prefix("n:")?).ok()?));
+        let entered = |p: &str| Some(p.strip_prefix("./").filter(|n| !n.is_empty())?.to_owned());
+        let names = sorted_unique(self.lines.iter().flat_map(|l| {
+            let seen = listed(&l["e"]["./"]).unwrap_or_default();
+            let moved = strings(&l["w"]).into_iter().filter_map(|p| entered(&p));
+            seen.into_iter().chain(moved).collect::<Vec<_>>()
+        }));
+        let ignored = ignored_tops(root, &names)?;
+        for line in &mut self.lines {
+            let names = listed(&line["e"]["./"]);
+            let Value::Object(line) = line else { continue };
+            if let Some(mut names) = names
+                && let Some(Value::Object(e)) = line.get("e")
+            {
+                names.retain(|n| n != ".git" && !ignored.contains(n));
+                let mut e = e.clone();
+                e.insert("./", names_hash(&names));
+                line.insert("e", e);
+            }
+            let Some(written) = line.get("w").map(strings) else {
+                continue;
+            };
+            let kept = written.into_iter().filter_map(|p| {
+                let Some(name) = entered(&p) else {
+                    return Some(p);
+                };
+                (!ignored.contains(&name)).then(|| "./".to_owned())
+            });
+            line.insert("w", kept.collect::<Vec<_>>());
+        }
+        Ok(())
+    }
     pub fn signed_paths(&self) -> Vec<String> {
         sorted_unique(
             self.lines
