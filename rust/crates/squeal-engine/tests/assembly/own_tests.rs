@@ -181,3 +181,35 @@ test('x',()=>{fs.readdirSync('data')});",
         b.stop();
     }
 }
+
+/// It has the source's name and lists the source's folder, but does not load
+/// it. So the source has no test of its own, and its direct readers stay.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_test_that_only_lists_the_sources_folder_is_not_its_own() {
+    let t = repo("lister", true);
+    fs::create_dir(t.0.join("repo/lib")).unwrap();
+    fs::create_dir(t.0.join("repo/x")).unwrap();
+    let lister = "lib/part.test.mjs";
+    t.write(
+        lister,
+        "import {test} from 'vitest';import fs from 'node:fs';import '../core.mjs';
+test('x',()=>{fs.readdirSync('lib')});",
+    );
+    t.write("lib/part.mjs", "export default 1;");
+    let direct: BTreeSet<_> = (0..DIRECT).map(|n| format!("e{n}.test.mjs")).collect();
+    for file in &direct {
+        t.write(file, &format!("import './lib/part.mjs';{}", body(true)));
+    }
+    let (b, _) = edited(&t, When::Up, || t.write("core.mjs", "export default 2;"));
+    assert!(b.ran().contains(lister));
+    let (b, _) = b.edited(&t, When::Up, direct.clone(), || {
+        t.write("lib/part.mjs", "export default 2;");
+        // With a new path everything is listed again, the lister too.
+        t.write("x/new.mjs", "export default 1;");
+    });
+    let (edits, _) = b.kinds();
+    assert_eq!(edits, direct.iter().map(String::as_str).collect());
+    assert_eq!(b.ran(), edits);
+    b.stop();
+}
