@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub(crate) struct Stamp([i64; 6]);
 
 impl Stamp {
-    fn of(fd: &OwnedFd) -> io::Result<Self> {
+    pub fn of(fd: &OwnedFd) -> io::Result<Self> {
         let s = fs::fstat(fd)?;
         Ok(Self([
             s.st_dev as i64,

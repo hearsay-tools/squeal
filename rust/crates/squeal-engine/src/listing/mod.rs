@@ -2,6 +2,7 @@
 mod git;
 mod inspect;
 mod scratch;
+mod still;
 mod subscription;
 mod trees;
 mod views;
