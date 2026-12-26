@@ -177,21 +177,27 @@ impl Discovery {
                     if reply.relist == Some(true) || !reply.recreated_projects.is_empty() {
                         *known = None;
                     }
-                    known.is_some()
+                    known.as_ref().map(scan::Part::is_walked)
                 };
-                if kept {
-                    // Without an answer every walk is asked for again.
+                if let Some(walked) = kept {
+                    // Before the lane has read every file it is asked at the
+                    // end, as a runner here is (`Part::reached`).
                     reached = if paths.is_empty() {
                         Some(Affected::default())
-                    } else {
+                    } else if walked {
                         advance(Some(Method::Affected))?;
                         affected(r, &paths).ok()
+                    } else {
+                        None
                     };
                     let found = found()?;
                     let known = &mut found.lock().unwrap().walks.known;
-                    match (&reached, known.as_mut()) {
-                        (Some(reached), Some(walks)) => walks.invalidate(&edits, reached),
-                        _ => *known = None,
+                    if walked && reached.is_none() {
+                        // Without an answer every walk is asked for again.
+                        *known = None;
+                    } else if let Some(walks) = known {
+                        let none = Affected::default();
+                        walks.invalidate(&edits, reached.as_ref().unwrap_or(&none));
                     }
                 }
                 advance(Some(Method::TestFiles))?;

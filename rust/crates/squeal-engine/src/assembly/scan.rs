@@ -280,31 +280,17 @@ impl Scan {
                     if let Some(edit) = edit.as_deref_mut().filter(|e| !e.external()) {
                         edit.invalidated.entry(self.part).or_insert(reply);
                         Call::Affected(host.affected(std::slice::from_ref(&edit.path), budget)?)
-                    } else if self.cache.contains_key(&self.part) {
-                        let cache = self.cache.get_mut(&self.part).unwrap();
-                        if let Some(reply) = cache.affected(changes) {
-                            cache.invalidate(changes, &reply);
-                            self.affected.insert(self.part, reply);
-                            Call::Environment(host.environment(budget)?)
-                        } else {
-                            Call::Affected(host.affected(&edited(changes), budget)?)
-                        }
+                    } else if let Some(cache) = self.cache.get_mut(&self.part) {
+                        let known = cache.reached(changes);
+                        self.affected.extend(known.map(|reply| (self.part, reply)));
+                        Call::Environment(host.environment(budget)?)
                     } else {
                         Call::List(host.test_files(budget)?)
                     }
                 }
+                // Only the kit asks before the walks.
                 Call::Affected(p) => {
-                    let reply = match p.try_take() {
-                        None => return Ok(progress),
-                        Some(Ok(reply)) => reply,
-                        // No runner answer: refetch all walks and keep the edit uncut.
-                        Some(Err(ClientError::Rejected(_))) if edit.is_none() => {
-                            self.cache.remove(&self.part);
-                            self.call = Call::List(host.test_files(budget)?);
-                            return Ok(Poll::Progressed);
-                        }
-                        Some(Err(e)) => return Err(e),
-                    };
+                    let reply = take!(p);
                     if let Some(cache) = self.cache.get_mut(&self.part) {
                         cache.invalidate(changes, &reply);
                     }

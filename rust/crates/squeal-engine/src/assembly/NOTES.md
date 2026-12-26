@@ -362,6 +362,12 @@ and loads it (`Cut::named`) goes first, with the edited tests. That adds no
 file to an edit's work: a test that loads its source through others takes one
 of the `tierSize` places.
 
+What the edits reach is asked when every file is walked, once for all of them.
+Before that a runner reads every file for the answer, in one call that nothing
+ends, and the next edit waits behind it (032-959). The walks kept from before
+an edit say themselves whether it takes them back. Until the answer nothing of
+the listing is published, but for a first part.
+
 A test that lists a folder is a reader of each file that comes into the folder
 or leaves it, though no input names the file. So is a test whose last run found
 out that it reads the changed path. A file whose key moved beside the

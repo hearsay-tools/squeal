@@ -314,11 +314,27 @@ impl Part {
         }
     }
 
+    /// Its listing was done: every file has a walk.
+    pub(in crate::assembly) fn is_walked(&self) -> bool {
+        !self.files.is_empty() && self.files.iter().all(|f| self.closures.contains_key(f))
+    }
+
+    /// Drops the walks that the edits can have changed. Some says what these
+    /// reach. A part whose listing was not done cannot say that, and is not a
+    /// reason to ask the runner now: that would read every file in one call,
+    /// and the next edit waits behind it. `ask_late` asks when all are walked
+    /// (032-959).
+    pub(in crate::assembly) fn reached(&mut self, changes: &[InvalidatedPath]) -> Option<Affected> {
+        let known = self.affected(changes);
+        self.invalidate(changes, known.as_ref().unwrap_or(&Affected::default()));
+        known
+    }
+
     /// What the runner would answer for these edits, from its own walks. Only
     /// if every file has one: a runner that has just started would have to
     /// read the whole repository to say the same.
-    pub(in crate::assembly) fn affected(&self, changes: &[InvalidatedPath]) -> Option<Affected> {
-        if self.files.is_empty() || !self.files.iter().all(|f| self.closures.contains_key(f)) {
+    fn affected(&self, changes: &[InvalidatedPath]) -> Option<Affected> {
+        if !self.is_walked() {
             return None;
         }
         let edits = edited(changes);
