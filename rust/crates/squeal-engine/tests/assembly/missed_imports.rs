@@ -145,6 +145,9 @@ fn a_file_that_takes_an_import_over_during_the_run_leaves_no_pass() {
         ("./lib/box", "lib/box/package.json"),
         ("./lib/x", "lib/x.mjs"),
         ("./lib/x", "lib/x"),
+        // `lnk` stands for `lib`.
+        ("./lnk/box", "lib/box.ts"),
+        ("./lnk/x", "lib/x.mjs"),
     ] {
         for look in ["load", "(await import('./lib/look.mjs')).load"] {
             println!("{name} {look}");
@@ -158,8 +161,9 @@ fn a_file_that_takes_an_import_over_during_the_run_leaves_no_pass() {
             put(
                 &t,
                 "lib/look.mjs",
-                "export const load=p=>import(/* @vite-ignore */ p.replace('./lib','.')).then(m=>m.default,()=>0);",
+                "export const load=p=>import(/* @vite-ignore */ '.'+p).then(m=>m.default,()=>0);",
             );
+            std::os::unix::fs::symlink("lib", t.0.join("repo/lnk")).unwrap();
             put(&t, "../text", text);
             // A program puts it there, once, after the first test has asked.
             let first = format!(
@@ -184,5 +188,48 @@ if(await {look}('{import}')!==1)throw Error('found');"
             assert_eq!(states[0].outcome, Outcome::Fail, "{name} {look}");
             e.shutdown().unwrap();
         }
+    }
+}
+
+/// Vite names the served file by its real path, and nothing below a link can be
+/// an input. So a file that is there counts where its folder really is.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_import_through_a_link_gets_a_result() {
+    // The link, what it stands for, and what the test imports through it.
+    for (link, to, import) in [
+        ("lnk", "b2", "./lnk/box"),
+        ("b3/box", "../b2/box", "./b3/box"),
+        ("lnk", "b2", "./lnk/one"),
+        ("lnk", "b2", "./lnk/one.ts"),
+        ("lnk", "b2", "./lnk/both"),
+        ("lnk", "b2", "./lnk/main"),
+        ("b3/two.ts", "../b2/one.ts", "./b3/two"),
+        ("b3/two.ts", "../b2/one.ts", "./b3/two.ts"),
+        ("b3/two.ts", "../../out.ts", "./b3/two"),
+        ("b3/two.ts", "../../out.ts", "./b3/two.ts"),
+    ] {
+        println!("{link} {import}");
+        let t = Scratch::new("missed-imports-link");
+        for name in ["box/index.mjs", "one.ts", "both.mjs", "main/m.mjs"] {
+            put(&t, &format!("b2/{name}"), "export default 1;");
+        }
+        put(&t, "b2/both.ts", "export default 2;");
+        put(&t, "b2/main/package.json", r#"{"main":"m.mjs"}"#);
+        put(&t, "b3/keep", "");
+        put(&t, "../out.ts", "export default 1;");
+        std::os::unix::fs::symlink(to, t.0.join("repo").join(link)).unwrap();
+        let body = format!("if(await load('{import}')!==1)throw Error('found');");
+        let mut e = start(&t, &body);
+        for n in 0..2 {
+            while result(&mut e, 0).files[0].decision != Decision::Accepted {}
+            let status = e.status();
+            let states = &status.files[0].known.as_ref().unwrap().states;
+            assert_eq!(states[0].outcome, Outcome::Pass, "{link} {import} {n}");
+            let text = fs::read_to_string(t.0.join("repo/a.test.mjs")).unwrap();
+            t.write("a.test.mjs", &format!("{text}//{n}\n"));
+            e.reconcile();
+        }
+        e.shutdown().unwrap();
     }
 }
