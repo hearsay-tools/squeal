@@ -194,7 +194,8 @@ impl Owner {
             }
             driver.counters.coverage = j.coverage_stats();
             if !commit {
-                driver.counters.analysis = analysis.publish(j.engine())?;
+                driver.counters.analysis =
+                    analysis.publish(j.engine(), driver.counters.coverage.pending)?;
                 analysis.report(&self.pool, j.engine_mut(), false)?;
             }
             self.mail.trace.observe(j.engine(), changed);

@@ -7,13 +7,32 @@ use squeal_engine::{
     keying::{ClosureList, FileKey},
     revision::Ledger,
 };
+use std::collections::BTreeSet;
 
 /// Ids are never recycled within a ledger, so equal lists name equal paths.
 #[derive(Clone, PartialEq, Eq)]
-pub(super) struct List(ClosureList);
+pub(super) struct List {
+    own: ClosureList,
+    /// What the environment loads in the test's process, if `own` lacks it.
+    before: Box<[usize]>,
+}
+impl List {
+    fn new(own: ClosureList, before: Option<&ClosureList>) -> Self {
+        let mut more: BTreeSet<_> = before.into_iter().flat_map(|l| l.slots()).collect();
+        if !more.is_empty() {
+            own.slots().for_each(|slot| {
+                more.remove(&slot);
+            });
+        }
+        Self {
+            own,
+            before: more.into_iter().collect(),
+        }
+    }
+}
 impl Walk for List {
     fn slots(&self) -> Box<dyn Iterator<Item = usize> + '_> {
-        Box::new(self.0.slots())
+        Box::new(self.own.slots().chain(self.before.iter().copied()))
     }
 }
 type Lists = HashMap<TestFileRef, (String, Arc<List>)>;
@@ -28,17 +47,22 @@ pub(super) struct Walks {
 }
 impl Walks {
     /// Before the inventory's acknowledgement. True if a key or list moved.
+    /// `before` has the environments that run in the process of each test.
     pub fn stage<'a>(
         &mut self,
         ledger: &Ledger,
         files: impl Iterator<Item = (TestFileRef, &'a FileKey)>,
+        before: &HashMap<&str, ClosureList>,
     ) -> io::Result<bool> {
+        for list in before.values() {
+            self.name(ledger, list)?;
+        }
         let mut lists = Lists::new();
         for (file, key) in files {
             // Take this copy, also of an equal list: the engine drops the last.
-            let list = List(key.closure()?);
+            let list = List::new(key.closure()?, before.get(file.project.as_str()));
             if self.lists.get(&file).is_none_or(|(_, old)| **old != list) {
-                self.name(ledger, &list.0)?;
+                self.name(ledger, &list.own)?;
             }
             lists.insert(file, (key.key.clone(), Arc::new(list)));
         }
@@ -72,7 +96,7 @@ impl Walks {
     }
     pub fn paths(&self, file: &TestFileRef, key: &str) -> Option<impl Iterator<Item = &str>> {
         let (made, list) = self.lists.get(file)?;
-        let names = list.0.slots().filter_map(|slot| self.names.get(slot));
+        let names = list.own.slots().filter_map(|slot| self.names.get(slot));
         (made == key).then_some(names)
     }
 }

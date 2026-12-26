@@ -6,7 +6,6 @@ use crate::{
     model::{Id, Model, Paths},
     record::{Records, VERSION},
 };
-use squeal_policy::Kind;
 use squeal_store::{Snapshot, StoreError, StoreKind, repos::TestFileKey};
 use std::{collections::HashMap, path::Path};
 
@@ -51,7 +50,7 @@ impl Requests {
                 .entry(t.path)
                 .and_modify(|p| *p = None)
                 .or_insert(Some(i));
-            let records = t.runner != Kind::Pytest;
+            let records = t.runner.records_coverage();
             if records {
                 exact.insert((rows[i].test_file.project.as_str(), t.path), i);
             }
@@ -81,7 +80,7 @@ impl Requests {
             };
             let owner = exact.get(&(get(0)?.as_str(), p)).copied();
             if let Some(i) = owner.or_else(|| unique.get(&p).copied().flatten())
-                && m.tests[i].runner != Kind::Pytest
+                && m.tests[i].runner.records_coverage()
             {
                 requests
                     .owners

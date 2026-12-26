@@ -139,6 +139,7 @@ impl Repo {
                 test_path: &test.path,
                 condition: (test.key.as_deref())
                     .map_or(Condition::Pending(Pending::Run), Condition::Ready),
+                until: None,
                 runner: Some("vitest"),
                 walk: test.walk.clone(),
             })

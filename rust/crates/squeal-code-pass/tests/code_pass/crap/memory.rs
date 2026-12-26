@@ -183,6 +183,42 @@ fn a_project_with_another_runner_moves_its_files() {
     }
 }
 
+/// 032-726. `at` of a step is its clock.
+#[test]
+fn a_missing_record_is_waited_for_until_its_time() {
+    let mut r = Repo::new();
+    TESTS[1..].iter().for_each(|(_, key)| r.put(key, 0, 10));
+    let summary = |r: &Repo| r.db.meta("coverage:w").unwrap().unwrap();
+    for (test, until) in r.step.tests.iter_mut().zip([500, 300, 700, 900]) {
+        test.runner = Some("Vitest");
+        test.until = Some(until);
+    }
+    // Only the time of the missing one counts.
+    r.step.at = 499;
+    assert_eq!(r.step.run(&r.db).unwrap().wait, Some(500));
+    r.judge();
+    assert!(
+        summary(&r).contains(r#""reason":"record""#),
+        "{}",
+        summary(&r)
+    );
+    r.step.at = 500;
+    assert_eq!(r.step.run(&r.db).unwrap().wait, None);
+    assert_eq!(r.judge().0, work(0, 2, 0));
+    let late = summary(&r);
+    assert!(late.contains(r#""cause":"no-record""#), "{late}");
+    assert!(!late.contains("runners"), "{late}");
+    assert_eq!(r.judge(), (work(0, 0, 0), 0));
+    // It comes after all.
+    r.put("k1", 0, 600);
+    r.step.at = 601;
+    assert_eq!(r.judge().0.signatures, 2);
+    assert_eq!(r.outcome(), Outcome::Fail);
+    // Later steps learn nothing new, also past the time of the others.
+    r.step.at = 1000;
+    assert_eq!(r.judge(), (work(0, 0, 0), 0));
+}
+
 /// The switch takes the evidence of the old measure, and the new one leaves
 /// the same text.
 #[test]

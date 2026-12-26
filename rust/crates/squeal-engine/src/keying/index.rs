@@ -151,6 +151,12 @@ impl ProjectKey {
             .ok_or_else(|| invalid("inventory already acknowledged"))?;
         resolve(ledger, files)
     }
+    /// The same files, for a reader that names them later.
+    pub fn walk_list(&self) -> io::Result<ClosureList> {
+        let files = self.walk_files.as_deref();
+        let files = files.ok_or_else(|| invalid("inventory already acknowledged"))?;
+        Ok(ClosureList(files.into()))
+    }
 }
 
 fn resolve(ledger: &Ledger, paths: &[ClosurePath]) -> io::Result<Vec<String>> {

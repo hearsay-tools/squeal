@@ -40,6 +40,7 @@ struct Test {
     current: bool,
     skipped: bool,
     keyed: bool,
+    recorded_at: Option<i64>,
     imports: Option<Arc<walks::List>>,
 }
 #[derive(Clone)]
@@ -169,7 +170,11 @@ impl Analysis {
             Write::Inventory(index) => {
                 let files = (e.inventory_files())
                     .filter_map(|f| index.get(e.ledger(), &f).map(|key| (f, key)));
-                if self.walks.stage(e.ledger(), files)? {
+                let before = (index.projects.iter())
+                    .filter(|(name, _)| e.analysis_runner(name).environment_in_process())
+                    .map(|(name, key)| Ok((name.as_str(), key.walk_list()?)))
+                    .collect::<io::Result<HashMap<_, _>>>()?;
+                if self.walks.stage(e.ledger(), files, &before)? {
                     self.code.replace(None);
                     self.rejudge = true;
                 }
@@ -235,9 +240,11 @@ impl Analysis {
         self.lint.replace(Some(input));
         Ok(())
     }
-    pub fn publish(&mut self, e: &WorktreeEngine) -> io::Result<[Progress; 2]> {
+    /// `mapping`: records of earlier runs are still being made.
+    pub fn publish(&mut self, e: &WorktreeEngine, mapping: bool) -> io::Result<[Progress; 2]> {
         let view = e.status_view();
         self.lint.busy(view.control().running);
+        self.code.busy(mapping);
         self.code.quiet(view.control().quiet);
         if !self.held
             && view.control().ready
@@ -270,6 +277,7 @@ impl Analysis {
                             runner: e.analysis_runner(row.project),
                             current: row.current,
                             keyed: f.keyed,
+                            recorded_at: row.known.map(|k| k.recorded_at),
                             skipped: row.known.is_some_and(|k| {
                                 k.states.iter().any(|s| s.outcome == Outcome::Skip)
                             }),
