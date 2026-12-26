@@ -97,6 +97,9 @@ fn an_edit_during_a_listing_on_a_lane_goes_on_from_its_walks() {
     assert_eq!(walks(&t), FILES + 2);
     let calls = fs::read_to_string(t.0.join("calls")).unwrap();
     assert_eq!(calls.lines().filter(|l| l.contains(" start ")).count(), 1);
+    // The lane has not read every file when the edit comes (032-959).
+    let at = |m: &str| calls.rfind(m);
+    assert!(at("there affected") > at("there closure"), "{calls}");
     e.shutdown().unwrap();
 }
 

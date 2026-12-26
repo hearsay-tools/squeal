@@ -3,10 +3,16 @@ use super::*;
 // 032-548: an edit during a listing neither starts the runner again nor asks
 // for walks it cannot have changed.
 
-/// Holds back the walk of the file that `../hold` names.
+/// Holds back the walk of the file that `../hold` names. Notes each question.
 const HOLD: &str = r#"
 import {appendFileSync,existsSync,readFileSync} from 'node:fs';
 appendFileSync('../starts', 'S');
+const parse = JSON.parse;
+JSON.parse = (...a) => {
+    const v = parse(...a);
+    if (v?.m && 'id' in v) appendFileSync('../questions', v.m + '\n');
+    return v;
+};
 const write = process.stdout.write.bind(process.stdout);
 process.stdout.write = (chunk, ...rest) => {
     const line = String(chunk);
@@ -118,6 +124,8 @@ fn an_edit_during_the_first_listing_goes_on_from_the_walks_it_has() {
         std::time::Instant::now() >= read
     });
     let first = fs::read_to_string(t.0.join("calls")).unwrap();
+    let questions = || fs::read_to_string(t.0.join("questions")).unwrap();
+    let before = questions().len();
     edit(&t, &mut e, "m.mjs");
     fs::write(t.0.join("hold"), "").unwrap();
     busy::ready(&mut e);
@@ -127,6 +135,11 @@ fn an_edit_during_the_first_listing_goes_on_from_the_walks_it_has() {
     assert!(again.contains(&"c.test.mjs".into()), "{again:?}");
     assert!(!again.contains(&"a.test.mjs".into()), "{again:?}");
     assert!(all.len() < 50, "{again:?}");
+    // What the edit reaches is asked last. Before that the runner would read
+    // every file for it in one call, and the next edit waits behind it (032-959).
+    let questions = questions()[before..].to_owned();
+    let (first, last) = (questions.find("affected"), questions.rfind("closure"));
+    assert!(first.is_some() && first > last, "{questions}");
     assert_true(&t, e);
 }
 

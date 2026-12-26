@@ -288,6 +288,8 @@ mod edit_cut;
 mod first_part;
 #[path = "routing/lanes.rs"]
 mod lanes;
+#[path = "routing/listing_edits.rs"]
+mod listing_edits;
 #[path = "routing/listings.rs"]
 mod listings;
 #[path = "routing/proof.rs"]

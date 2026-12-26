@@ -310,6 +310,8 @@ mod left_out;
 mod linked_modules;
 #[path = "assembly/linked_python.rs"]
 mod linked_python;
+#[path = "assembly/listing_edits.rs"]
+mod listing_edits;
 #[path = "assembly/listings.rs"]
 mod listings;
 #[path = "assembly/look_again.rs"]
