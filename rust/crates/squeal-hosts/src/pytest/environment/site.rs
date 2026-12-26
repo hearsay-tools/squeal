@@ -72,6 +72,19 @@ fn site_packages(env: &Path, cfg: &Option<String>) -> io::Result<Option<PathBuf>
     Ok(if sites.next().is_none() { first } else { None })
 }
 impl Files {
+    #[cfg(test)]
+    pub(super) fn for_hash_test(entry: &str, cfg: Option<&str>) -> Self {
+        Self {
+            cfg: cfg.map(str::to_owned),
+            site: None,
+            entries: vec![entry.into()],
+            pth: vec![],
+            urls: vec![],
+            entry_points: vec![],
+            interpreter: Value::Null,
+        }
+    }
+
     pub fn read(d: &Discovery) -> io::Result<Self> {
         let cfg = optional(&d.env.join("pyvenv.cfg"))?;
         let site = site_packages(&d.env, &cfg)?;

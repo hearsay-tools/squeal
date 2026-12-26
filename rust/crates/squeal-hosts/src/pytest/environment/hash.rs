@@ -91,7 +91,7 @@ pub(super) fn hash(
         .filter_map(|&k| Some((k, vars.get(OsStr::new(k))?.to_string_lossy().into_owned())))
         .collect::<Vec<_>>();
     allowed.sort();
-    let encoded = array![
+    let mut encoded = array![
         portable(&text(&python.real_path)),
         &python.version,
         &python.implementation,
@@ -108,7 +108,178 @@ pub(super) fn hash(
         project_env,
         allowed
     ];
+    if suspect_attempts(files)
+        && let squeal_json::Value::Array(items) = &mut encoded
+    {
+        items.push("pytest-attempts/1".into());
+    }
     sha256_text(&to_string(&encoded))
+}
+
+fn suspect_attempts(files: &Files) -> bool {
+    let inherits_plugins = files.cfg.as_deref().is_some_and(|cfg| {
+        cfg.lines().any(|line| {
+            let line = line
+                .trim_end_matches(['\r', '\n'])
+                .trim_matches([' ', '\t']);
+            let Some((name, value)) = line.split_once('=') else {
+                return false;
+            };
+            name.trim()
+                .eq_ignore_ascii_case("include-system-site-packages")
+                && value.trim().eq_ignore_ascii_case("true")
+        })
+    });
+    inherits_plugins
+        || files
+            .entries
+            .iter()
+            .any(|entry| retry_plugin(entry) || pytest_nine_or_later(entry))
+}
+
+fn distribution_suffix(suffix: &str) -> bool {
+    suffix.eq_ignore_ascii_case("dist-info")
+        || suffix.eq_ignore_ascii_case("egg-info")
+        || suffix.eq_ignore_ascii_case("egg")
+}
+
+fn retry_plugin(entry: &str) -> bool {
+    let Some((stem, suffix)) = entry.rsplit_once('.') else {
+        return false;
+    };
+    if !distribution_suffix(suffix) {
+        return false;
+    }
+    let lower = stem.to_ascii_lowercase();
+    if lower == "flaky"
+        || lower
+            .strip_prefix("flaky-")
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+    {
+        return true;
+    }
+    let Some(rest) = lower.strip_prefix("pytest") else {
+        return false;
+    };
+    let rest = rest.trim_start_matches(['-', '_', '.']);
+    ["rerunfailures", "retry", "subtests"].iter().any(|name| {
+        rest == *name
+            || rest
+                .strip_prefix(&format!("{name}-"))
+                .is_some_and(|version| version.starts_with(|c: char| c.is_ascii_digit()))
+    })
+}
+
+fn pytest_nine_or_later(entry: &str) -> bool {
+    let Some((stem, suffix)) = entry.rsplit_once('.') else {
+        return false;
+    };
+    if !distribution_suffix(suffix) {
+        return false;
+    }
+    let Some(version) = stem
+        .to_ascii_lowercase()
+        .strip_prefix("pytest-")
+        .map(str::to_owned)
+    else {
+        return false;
+    };
+    let major = version
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>();
+    !major.is_empty() && major.parse::<u32>().is_ok_and(|major| major >= 9)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture(entry: &str, cfg: Option<&str>) -> (String, String) {
+        let mut python = Interpreter::default();
+        python.real_path = "python".into();
+        python.version = "3.13".into();
+        python.implementation = "cpython".into();
+        python.cache_tag = "cp313".into();
+        let project = Project {
+            name: "py".into(),
+            ..Default::default()
+        };
+        let files = Files::for_hash_test(entry, cfg);
+        let vars = Vars::new();
+        let current = hash(
+            Path::new("/repo"),
+            &project,
+            &files,
+            &[],
+            &python,
+            None,
+            &vars,
+        );
+        let previous = sha256_text(&to_string(&array![
+            "python",
+            "3.13",
+            "cpython",
+            "cp313",
+            cfg,
+            vec![entry],
+            Vec::<(String, String)>::new(),
+            Vec::<(String, String)>::new(),
+            Vec::<(String, String)>::new(),
+            Option::<String>::None,
+            Option::<String>::None,
+            Option::<String>::None,
+            Vec::<String>::new(),
+            Vec::<(String, String)>::new(),
+            Vec::<(&str, String)>::new()
+        ]));
+        (current, previous)
+    }
+
+    #[test]
+    fn pytest_attempts_fixtures_match_typescript_key_rule() {
+        for entry in [
+            "pytest-8.4.2.dist-info",
+            "pytest_asyncio-10.dist-info",
+            "pytest_retry_extra-1.dist-info",
+            "flaky_helper-4.egg-info",
+            "pytest-8.4.2-py3.12.egg-info",
+            "pytest_repeat-1.0.dist-info",
+            "pytest_replay-1.0.dist-info",
+            "pytest_subtests_extra-1.dist-info",
+            "pytest_rerunfailures_extra-1.dist-info",
+        ] {
+            let (current, previous) = fixture(entry, None);
+            assert_eq!(current, previous, "{entry}");
+        }
+        for entry in [
+            "pytest_rerunfailures-16.7.dist-info",
+            "pytest_subtests-0.15.0.dist-info",
+            "pytest-9.0.0rc1.dist-info",
+            "pytest-10.0.0.dist-info",
+            "flaky-3.8.1.dist-info",
+            "pytest_retry-1.7.0.dist-info",
+            "flaky-3.8.1-py3.13.egg-info",
+            "pytest-retry-1.7.0.egg-info",
+            "pytest_rerunfailures.egg-info",
+            "pytest_rerunfailures-14.0-py3.13.egg-info",
+            "pytest_subtests-0.15.0.egg",
+            "pytest-9.2.0-py3.13.egg-info",
+        ] {
+            let (current, previous) = fixture(entry, None);
+            assert_ne!(current, previous, "{entry}");
+        }
+        let (plain, old) = fixture(
+            "pytest-8.3.dist-info",
+            Some("include-system-site-packages = false\n"),
+        );
+        assert_eq!(plain, old);
+        let (shared, old) = fixture(
+            "pytest-8.3.dist-info",
+            Some("home = python\r\nInclude-System-Site-Packages=TRUE\r\nversion = 3.13"),
+        );
+        assert_ne!(shared, old);
+    }
 }
 fn portable_path(s: &str, root: &str) -> String {
     let mut out = String::new();
