@@ -31,6 +31,24 @@ fn a_passing_teardown_subtest_does_not_clear_a_body_skip() {
     assert_eq!(report.completed[1].results[0].outcome, Outcome::Skip);
 }
 
+/// pytest-retry sends the body of its last attempt with the mark of a subtest.
+#[test]
+fn a_retried_call_is_not_the_verdict_beside_a_skip() {
+    for stream in [
+        "setup:passed call:skipped call:retried sub:call:skipped teardown:passed",
+        "setup:passed call:retried sub:call:skipped teardown:passed",
+    ] {
+        let report = retried(stream);
+        assert!(!report.unmatched_failure, "{stream}");
+        assert_eq!(report.completed.len(), 2, "{stream}");
+        assert_eq!(
+            report.completed[1].results[0].outcome,
+            Outcome::Skip,
+            "{stream}"
+        );
+    }
+}
+
 #[test]
 fn subtests_can_precede_the_buffered_setup_of_the_last_attempt() {
     for (calls, expected) in [

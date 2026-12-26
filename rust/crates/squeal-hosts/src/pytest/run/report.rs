@@ -94,11 +94,17 @@ impl Context<'_> {
         let full_name = id.slice(start, id.len_utf16());
         let attempt = final_attempt(phases, mirrored)?;
         let setup = attempt.iter().copied().find(|e| e["when"] == "setup");
-        let call = attempt
+        // The body's own call is the verdict, not a subtest after it. But
+        // pytest-retry marks the body of its last attempt as a subtest: if the
+        // last own call is retried, the last call of all decides.
+        let mut calls = attempt
             .iter()
             .rev()
             .copied()
-            .find(|e| e["when"] == "call" && e["subtest"].as_bool() != Some(true));
+            .filter(|e| e["when"] == "call");
+        let last = calls.clone().next();
+        let own = calls.find(|e| e["subtest"].as_bool() != Some(true));
+        let call = own.filter(|e| e["outcome"] != "retried").or(last);
         let teardown = attempt.iter().copied().find(|e| e["when"] == "teardown")?;
         let first = setup.or(call).unwrap_or(teardown);
         // The last call reports the enclosing test. Earlier calls can add
