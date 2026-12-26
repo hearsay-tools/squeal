@@ -136,6 +136,11 @@ impl Listing {
             .map_or(ViewRead::Unknown, |r| r.view.clone())
     }
 
+    /// How often `below` went over all files. Diagnostic only.
+    pub fn searches(&self) -> u64 {
+        self.searches.get()
+    }
+
     /// Recursive glob: self plus every directory holding a ledger file.
     /// The argument is the bare directory, "" for the worktree root. A read
     /// at run time also reaches the others (`reached`).
@@ -149,6 +154,7 @@ impl Listing {
         if !dir.is_empty() {
             validate(dir.as_bytes())?;
         }
+        self.searches.set(self.searches.get() + 1);
         let mut dirs = BTreeSet::from([dir]);
         for id in ledger.present() {
             // Restored ignored rows may still be awaiting exact membership.

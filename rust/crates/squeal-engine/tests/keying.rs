@@ -275,5 +275,7 @@ fn refreshed_keys_match_cold_after_invalidation_and_input_moves() {
         }
     }
 }
+#[path = "keying/same_trees.rs"]
+mod same_trees;
 #[path = "keying/trees.rs"]
 mod trees;

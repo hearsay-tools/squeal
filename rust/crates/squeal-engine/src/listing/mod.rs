@@ -59,6 +59,8 @@ pub struct Listing {
     trees: trees::Trees,
     /// See `Root::moving`.
     moving: bool,
+    /// How often `below` went over all files. Diagnostic only.
+    searches: std::cell::Cell<u64>,
     /// From the last pass, accepted or not. None after a failed one.
     names: Option<Arc<scratch::Names>>,
 }
@@ -126,6 +128,7 @@ impl Listing {
             views: views::Views::new(),
             trees: trees::Trees::default(),
             moving: false,
+            searches: Default::default(),
             names: None,
         })
     }
