@@ -14,6 +14,8 @@ pub(super) struct Cut {
     keep: HashSet<TestFileRef>,
     /// The tests that have the name of a source and load it. They go first.
     named: HashSet<TestFileRef>,
+    /// The settings say that these need a changed path.
+    declared: HashSet<TestFileRef>,
 }
 
 /// A question of its own to a runner: about the sources without a namesake
@@ -125,10 +127,12 @@ impl WorktreeEngine {
             readers: reply.transitive.into_iter().collect(),
             keep: HashSet::new(),
             named: HashSet::new(),
+            declared: HashSet::new(),
         };
         let mut held = HashSet::new();
         let mut tests = HashSet::new();
         let mut reached = HashMap::<&str, Vec<&TestFileRef>>::new();
+        let folders = crate::keying::changes::folders(&self.ledger, &self.changed);
         for c in &self.scan.closures {
             let f = &c.test_file;
             if self.scan.parts[&f.project] as usize != part {
@@ -145,6 +149,9 @@ impl WorktreeEngine {
             let mut reads = false;
             let mut declared = false;
             if let Some(key) = old {
+                // It lists a folder that a file came into or left. Only the
+                // folder tells that the edit reaches it.
+                reads |= key.listings.iter().any(|(dir, _)| folders.contains(dir));
                 for path in key.inputs.iter().filter(|p| self.changed.contains(p)) {
                     held.insert(*path);
                     if !key.declared.contains(path)
@@ -172,6 +179,9 @@ impl WorktreeEngine {
             let runner = cut.direct.contains(f) || cut.readers.contains(f);
             if reads && !runner {
                 cut.readers.insert(f.clone());
+            }
+            if declared {
+                cut.declared.insert(f.clone());
             }
             if runner || reads || declared {
                 reached.entry(&f.path).or_default().push(f);
@@ -252,7 +262,14 @@ impl WorktreeEngine {
             } else if direct || cut.readers.contains(&file) {
                 others.push((distance, file, work, rest));
             } else {
-                self.scheduler.enqueue(self.now, work, rest);
+                let key = next.index.as_ref().unwrap().get(&self.ledger, &file);
+                let named =
+                    |k: &crate::keying::FileKey| k.inputs.iter().any(|p| self.changed.contains(p));
+                let reached = cut.declared.contains(&file) || key.is_some_and(named);
+                // Its key moved beside the edit, or a setting brought the file
+                // back. Nobody waits for that (032-760), and it for no quiet.
+                let origin = if reached { rest } else { Origin::Backlog };
+                self.scheduler.enqueue(self.now, work, origin);
             }
         }
         others.sort_by(|(a, f, x, _), (b, g, y, _)| {

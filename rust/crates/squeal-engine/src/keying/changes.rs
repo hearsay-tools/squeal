@@ -2,6 +2,19 @@
 use super::*;
 use std::collections::HashSet;
 
+/// Every folder that a changed path is in, as a listing names it.
+pub(crate) fn folders(ledger: &Ledger, changed: &HashSet<PathId>) -> HashSet<Option<PathId>> {
+    let mut all = HashSet::from([None]);
+    for &path in changed {
+        let mut name = ledger.paths().resolve(path).unwrap_or_default();
+        while let Some(end) = name.iter().rposition(|&b| b == b'/') {
+            name = &name[..end];
+            all.extend(ledger.paths().lookup(name).map(Some));
+        }
+    }
+    all
+}
+
 impl Keying {
     /// Which of the changed paths a run of this file has read.
     pub(crate) fn observed_of(
