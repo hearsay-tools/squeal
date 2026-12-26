@@ -308,6 +308,8 @@ mod later_names;
 mod left_out;
 #[path = "assembly/leftovers.rs"]
 mod leftovers;
+#[path = "assembly/linked_beside.rs"]
+mod linked_beside;
 #[path = "assembly/linked_folders.rs"]
 mod linked_folders;
 #[path = "assembly/linked_loads.rs"]
