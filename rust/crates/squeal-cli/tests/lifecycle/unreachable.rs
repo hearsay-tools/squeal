@@ -7,12 +7,18 @@ use std::{os::unix::fs::PermissionsExt, thread};
 /// Stable 0.1.812 has a daemon again after 13 s.
 const BACK: Duration = Duration::from_secs(13);
 
-struct Bed {
-    r: Repo,
-    runtime: PathBuf,
+pub(super) struct Bed {
+    pub(super) r: Repo,
+    pub(super) runtime: PathBuf,
+    /// Or the folder is below `/tmp`, as without `XDG_RUNTIME_DIR`.
+    xdg: bool,
+    umask: &'static str,
 }
 impl Bed {
     fn new(test: &str) -> Self {
+        Self::of(test, true, "022")
+    }
+    pub(super) fn of(test: &str, xdg: bool, umask: &'static str) -> Self {
         let r = Repo::new();
         let config = r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"coverage":{"enabled":false}}"#;
         fs::write(r.root.join("squeal.config.json"), config).unwrap();
@@ -20,6 +26,8 @@ impl Bed {
         let bed = Self {
             runtime: r.temp.path().canonicalize().unwrap().join("run"),
             r,
+            xdg,
+            umask,
         };
         bed.login();
         bed.starts();
@@ -30,32 +38,74 @@ impl Bed {
         fs::create_dir(&self.runtime).unwrap();
         mode(&self.runtime, 0o700);
     }
-    fn cli(&self) -> Command {
-        let mut cmd = self.r.cli();
-        cmd.env("XDG_RUNTIME_DIR", &self.runtime);
+    /// The folder of all daemons.
+    pub(super) fn folder(&self) -> PathBuf {
+        match self.xdg {
+            true => self.runtime.join("squeal"),
+            false => PathBuf::from(format!("/tmp/squeal-{}", squeal_presence::host::uid())),
+        }
+    }
+    /// A build for tests refuses to run without `XDG_RUNTIME_DIR`. No socket
+    /// fits in this one, so it has the same effect.
+    fn too_long(&self) -> PathBuf {
+        let dir = self.runtime.with_file_name("x".repeat(100));
+        fs::create_dir_all(&dir).unwrap();
+        mode(&dir, 0o700);
+        dir
+    }
+    pub(super) fn cli(&self) -> Command {
+        let mut cmd = self.r.cmd("/bin/sh");
+        cmd.args(["-c", &format!("umask {}; exec \"$0\" \"$@\"", self.umask)])
+            .arg(env!("CARGO_BIN_EXE_squeal"))
+            .env("XDG_RUNTIME_DIR", &self.runtime);
+        if !self.xdg {
+            cmd.env("XDG_RUNTIME_DIR", self.too_long());
+        }
         cmd
     }
-    fn starts(&self) {
+    pub(super) fn starts(&self) {
         let began = Instant::now();
         let out = self.cli().arg("start").output().unwrap();
         assert!(out.status.success(), "{out:?}\n{}", self.log());
         assert!(began.elapsed() < BACK, "{:?}", began.elapsed());
     }
-    fn daemon(&self) -> String {
-        let s = Scratch::open_live_in(&self.r.root, Some(self.runtime.clone())).unwrap();
+    pub(super) fn daemon(&self) -> String {
+        let s =
+            Scratch::open_live_in(&self.r.root, self.xdg.then(|| self.runtime.clone())).unwrap();
         let end = Instant::now() + Duration::from_secs(5);
         socket::ping(&s, end).unwrap().incarnation
     }
-    fn passes(&self) {
+    pub(super) fn passes(&self) {
         let args = ["status", "--wait", "40000", "x.test.mjs"];
         let out = self.cli().args(args).output().unwrap();
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(text.contains("each with a current result"), "{out:?}");
     }
-    fn runs(&self) -> usize {
+    pub(super) fn runs(&self) -> usize {
         fs::read_to_string(self.r.temp.path().join("runs")).map_or(0, |s| s.len())
     }
-    fn log(&self) -> String {
+    pub(super) fn clone_id(&self) -> String {
+        let common = self.r.root.join(".git");
+        squeal_store::layout::clone_id_of(common.to_str().unwrap())
+    }
+    /// What the next hook says.
+    pub(super) fn tool_call(&self) -> String {
+        let mut cmd = self.cli();
+        cmd.args(["hook", "claude-code", "post-tool-batch"]);
+        let mut hook = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let event =
+            r#"{"cwd":".","session_id":"s","hook_event_name":"PostToolBatch","tool_calls":[]}"#;
+        let mut input = hook.stdin.take().unwrap();
+        input.write_all(event.as_bytes()).unwrap();
+        drop(input);
+        let out = hook.wait_with_output().unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    }
+    pub(super) fn log(&self) -> String {
         let logs = fs::read_dir(self.r.dir.join("logs"));
         logs.into_iter()
             .flatten()
@@ -69,11 +119,11 @@ impl Drop for Bed {
     }
 }
 
-fn mode(path: &std::path::Path, bits: u32) {
+pub(super) fn mode(path: &std::path::Path, bits: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(bits)).unwrap();
 }
 #[track_caller]
-fn until(mut ready: impl FnMut() -> bool) {
+pub(super) fn until(mut ready: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(20);
     while !ready() {
         assert!(Instant::now() < end, "still waiting");
@@ -81,7 +131,7 @@ fn until(mut ready: impl FnMut() -> bool) {
     }
 }
 /// Each run leaves one byte, and lasts `ms`.
-fn test(ms: u32) -> String {
+pub(super) fn test(ms: u32) -> String {
     format!(
         "import t from 'node:test';import {{appendFileSync as a,writeFileSync as w}} from 'node:fs';import {{tmpdir}} from 'node:os';
          t('x',async()=>{{a(process.env.HOME+'/runs','x');await new Promise(r=>setTimeout(r,{ms}));w(tmpdir()+'/file','')}});"

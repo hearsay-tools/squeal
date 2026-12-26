@@ -4,7 +4,7 @@
 use super::fixture::{Home, slots, within};
 use std::{
     fs,
-    os::unix::fs::symlink,
+    os::unix::fs::{PermissionsExt, symlink},
     process::{Command, Stdio},
     time::Duration,
 };
@@ -68,4 +68,22 @@ fn special_settings_start_nothing_and_leave_no_mark_or_lock() {
         assert!(home.pool().exists(), "{kind}: exec took a permit");
         home.assert_released();
     }
+}
+
+/// 032-713: a runner made the deleted folder again with the mode of its umask.
+#[test]
+fn a_pool_folder_that_only_we_could_write_is_made_private_and_used() {
+    let home = Home::new();
+    home.write(r#"{"capacity":{"hostSlots":2.0}}"#);
+    let pool = home.pool();
+    fs::create_dir_all(&pool).unwrap();
+    let mode = |bits| fs::set_permissions(&pool, fs::Permissions::from_mode(bits)).unwrap();
+    for (bits, code) in [(0o755, 0), (0o775, 0), (0o777, 125)] {
+        mode(bits);
+        let out = home.rust().args(["exec", "--", "true"]).output().unwrap();
+        assert_eq!(out.status.code(), Some(code), "{bits:o}: {out:?}");
+        let now = pool.metadata().unwrap().permissions().mode() & 0o777;
+        assert_eq!(now, if code == 0 { 0o700 } else { bits });
+    }
+    mode(0o700);
 }
