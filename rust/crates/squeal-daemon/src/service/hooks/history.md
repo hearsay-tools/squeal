@@ -34,10 +34,12 @@ HistoryAccess(service).admit(settings, hook, request, deadline, |ctx| {
   lost reply or transfer a token to the engine. A recheck failure can follow
   a committed prefix. No cross-store atomicity.
 - The two halves of a Claude Code or Codex Stop and the vote of a main session
-  take turns (`Binding::stop`), taken before the bind, which already refuses a
-  writer in flight. All three wait for another requester or a lifecycle change
-  until their deadline, a vote at least `VOTE_STORED` (032-942). Other requests
-  still get Busy at once.
+  take turns (`Binding::stop_turn`), taken before the bind, which already refuses
+  a writer in flight. The turn is of one session: a vote that waits for the store
+  must not hold up the Stop of another (032-995). All three, and the hook before
+  a tool (032-997), wait for another requester or a lifecycle change until their
+  deadline, a vote at least `VOTE_STORED` (032-942). Other requests still get
+  Busy at once.
 - `History<'_>` shares `Live`'s scratch, settings, owner, book, fence, key,
   pins, deadline, `advance`, `adopt` and `end_child`. No engine handle or
   presence proof. `env` is childless and valid only in the callback. Use

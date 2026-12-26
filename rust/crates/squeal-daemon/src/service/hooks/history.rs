@@ -141,8 +141,8 @@ impl HistoryAccess<'_> {
         };
         // Claude Code and Codex start both halves together. Take turns for one history
         // step or vote, not across a delay, a Git probe or the wait for Fast's End.
-        // Otherwise either bind, comparison or RecordWait can lose to Busy. Nor may
-        // either half or a vote lose to another session that starts or ends.
+        // Otherwise either bind, comparison or RecordWait can lose to Busy. Only within
+        // one session: a vote can wait long for the store.
         let paired = matches!(hook.harness, Harness::Codex | Harness::ClaudeCode)
             && match &hook.action {
                 Action::Prepare(p) if step => matches!(
@@ -152,8 +152,14 @@ impl HistoryAccess<'_> {
                 Action::Verdict { .. } => hook.agent == "main",
                 _ => false,
             };
+        // Nor may one of these lose to another session. Refused, the hook before an
+        // edit lets the edit through (032-997).
+        let waits = paired
+            || vote
+            || matches!(&hook.action, Action::Prepare(p) | Action::PrepareHanded(p) | Action::PrepareKept(p)
+                if matches!(p.event, Event::Before { .. }));
         let found = || service.join_history(settings, epoch, &nonce, end);
-        let history = if paired || vote {
+        let history = if waits {
             crate::service::in_turn(end, found)
         } else {
             found()
@@ -161,7 +167,7 @@ impl HistoryAccess<'_> {
         let settings = &history.settings;
         let source = Active::History(history.clone());
         let _step = paired
-            .then(|| native::stop_turn(&history.stop, end))
+            .then(|| native::stop_turn(history.stop_turn(&key), end))
             .transpose()?;
         let bind_once = || {
             let pins = bind(
@@ -175,7 +181,7 @@ impl HistoryAccess<'_> {
             )?;
             Ok((pins, history.changes.now(&key)))
         };
-        let (pins, changes) = if paired || vote {
+        let (pins, changes) = if waits {
             service.lifecycle.live_requester(end, bind_once)
         } else {
             service.lifecycle.exclusive(end, bind_once)

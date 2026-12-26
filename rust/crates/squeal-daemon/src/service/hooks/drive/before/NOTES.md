@@ -54,6 +54,8 @@ that route in `admit_native`.
   substitute history on a failed live projection. Missing trusted presence
   (including a fresh retained heartbeat without a live view) can refuse a
   peek. No synthesized outage warning or housekeeping on Before.
+- The edit waits for its turn and reads again as beside an engine. Refused, it
+  went through in the moment in which another session ended its turn (032-997).
 - Immediate resume and silent payment use 182's mutation fence. A report
   holds the exact view and turn effects. Use `HistoryRequest::Bound` with
   the issuing peer epoch for Verdict. Privately suspend the same book with

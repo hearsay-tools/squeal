@@ -36,7 +36,7 @@ use fence::{EventFence, LiveFence};
 use squeal_hooks::{Action, Event, Harness, Hook};
 use squeal_store::StoreKind;
 use squeal_worktree::WorktreeEnv;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
     path::Path,
@@ -77,7 +77,7 @@ pub(super) struct Engine {
 
 /// The session authority is common, but history never has an engine handle.
 pub(super) struct Binding {
-    stop: std::sync::Mutex<()>,
+    stops: [Mutex<()>; SESSIONS],
     pub settings: Settings,
     pub book: Book,
     route: Route,
@@ -86,12 +86,16 @@ pub(super) struct Binding {
 
 /// Counts the transitions of each session, so that one session's opening is no
 /// change of another (032-895). Two that share a counter only refuse too much.
-pub(in crate::service) struct Epochs([AtomicU64; 256]);
+pub(in crate::service) struct Epochs([AtomicU64; SESSIONS]);
+const SESSIONS: usize = 256;
+fn place(session: &str) -> usize {
+    let mut hash = DefaultHasher::new();
+    session.hash(&mut hash);
+    hash.finish() as usize % SESSIONS
+}
 impl Epochs {
     fn of(&self, session: &str) -> &AtomicU64 {
-        let mut hash = DefaultHasher::new();
-        session.hash(&mut hash);
-        &self.0[hash.finish() as usize % self.0.len()]
+        &self.0[place(session)]
     }
     pub fn now(&self, key: &Key) -> u64 {
         self.of(&key.identity().session_id).load(Ordering::Acquire)
@@ -160,9 +164,14 @@ impl Binding {
             settings,
             route,
             book,
-            stop: Default::default(),
-            changes: Epochs([const { AtomicU64::new(0) }; 256]),
+            stops: [const { Mutex::new(()) }; SESSIONS],
+            changes: Epochs([const { AtomicU64::new(0) }; SESSIONS]),
         }
+    }
+    /// For the Stop halves and votes of one session while no engine runs. Two
+    /// sessions that share a place only wait for each other.
+    fn stop_turn(&self, key: &Key) -> &Mutex<()> {
+        &self.stops[place(&key.identity().session_id)]
     }
     // Only under Owner exclusion, for a verified current consumer and harness.
     fn bind(&self, pin: &consumers::Pin, harness: Harness) -> Result<receipts::Pin> {

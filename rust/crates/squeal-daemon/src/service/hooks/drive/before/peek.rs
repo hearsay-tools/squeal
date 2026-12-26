@@ -56,8 +56,7 @@ pub(super) fn edit<'a>(
         let began = Instant::now();
         match read(ctx, step, &policy) {
             Ok(read) => break read,
-            Err(mut miss) => {
-                miss.moved &= ctx.history.is_none();
+            Err(miss) => {
                 // The edit waits. So a new read has to end before this hook
                 // gives up on an engine that does not answer.
                 let end = ctx.deadline;

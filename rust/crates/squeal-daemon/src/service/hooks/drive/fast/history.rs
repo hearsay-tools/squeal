@@ -214,12 +214,24 @@ pub(in crate::service) fn run(
         return Err(Refusal::Unavailable);
     }
     let mut driver = Driver::new(step, state, stamp.turn);
+    let mut reads = 0;
     let request = loop {
         // Precheck has no lease. Every other phase starts by reserving.
         if driver.phase != Phase::Precheck && !win() {
             return Err(Refusal::Conflict);
         }
-        match driver.observe(ctx, observe::Source::Recorded(policy))? {
+        reads += 1;
+        let began = Instant::now();
+        let next = match driver.observe(ctx, observe::Source::Recorded(policy)) {
+            Ok(next) => next,
+            Err(miss) => {
+                // Another session wrote to the store. The same phase again.
+                reread::again(ctx, miss, reads, began)?;
+                continue;
+            }
+        };
+        reads = 0;
+        match next {
             Next::Again(phase) => driver.phase = phase,
             Next::Done(reply) => return Ok(Break(reply)),
             Next::Pending(ms) => break Request::Delay(ms),

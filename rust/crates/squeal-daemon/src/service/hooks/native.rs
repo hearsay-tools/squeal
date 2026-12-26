@@ -244,13 +244,9 @@ impl Call<'_> {
             self.recheck()?;
             Ok(comparison)
         };
-        // A live prior is another requester read, not a lifecycle mutation.
+        // A prior is another requester read, not a lifecycle mutation.
         // Bind has released its slot; release this one before driving too.
-        if self.history.is_none() {
-            self.owner.live_requester(self.deadline, compare)
-        } else {
-            self.owner.exclusive(self.deadline, compare)
-        }
+        self.owner.live_requester(self.deadline, compare)
     }
 
     /// One validated Admit, also inside Private::with_call. The outer owner

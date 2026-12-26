@@ -32,6 +32,8 @@ with a report id **still requires a verdict**. There is no new wire field.
   go of it and stands on the epoch that it made itself, and refuses if
   anything else moved it. Never after an offer or a committed opening.
   `tests/service/fast/moved.rs` starts a run just before the comparison.
+  Without an engine another session's vote or start moves the store in the same
+  way, so `history::run` reads again too (032-995).
 - The job that writes the registration compares once more. When it meets the
   store of a run that started since, it rolls back to its savepoint and sets
   `StopSides.moved`, so the Stop reads again (032-894). Only that branch and
