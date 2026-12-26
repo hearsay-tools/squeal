@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
-import { basename, dirname, extname, isAbsolute, join, posix, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import type { DevEnvironment } from "vite";
 import type { TestProject } from "vitest/node";
 import { compare } from "../../core/fs/compare.js";
@@ -99,7 +99,7 @@ export async function importClosure(
     virtual.add(id);
     const code = await transformOf(project, id);
     if (code === null) return;
-    const files = (code.deps ?? []).flatMap((dep) => depToPath(dep, id, project.config.root) ?? []);
+    const files = (code.deps ?? []).flatMap((dep) => depPaths(dep, id, project));
     await Promise.all([...files.map(visit), ...virtualDeps(code).map(through)]);
   };
   const visit = async (file: AbsolutePath): Promise<void> => {
@@ -193,12 +193,10 @@ async function importTargets(project: TestProject, file: AbsolutePath): Promise<
     ...(transformed.dynamicDeps ?? []).map((dep) => [dep, edges.dynamic] as const),
   ];
   for (const [dep, kind] of deps) {
-    const target = depToPath(dep, file, project.config.root);
-    if (target === null) add(dep);
-    else {
-      targets.push(target);
-      kind.push(target);
-    }
+    const paths = depPaths(dep, file, project);
+    if (paths.length === 0) add(dep);
+    targets.push(...paths);
+    kind.push(...paths);
   }
   const fromDeps = targets.length;
   // Review wave-11b B2: a `require` Vite does not see. One no specifier
@@ -399,6 +397,20 @@ export function depToPath(dep: string, importer: string, root: AbsolutePath): Ab
   if (!isAbsolute(importer)) return null;
   if (path.startsWith("./") || path.startsWith("../")) return resolve(dirname(importer), path);
   return null;
+}
+
+/**
+ * Row 032-883: the paths a transform dependency can stand for. Vite leaves the
+ * URL of a file in the public folder as it is, so one that names nothing in the
+ * root names that file too, there or not.
+ */
+function depPaths(dep: string, importer: string, project: TestProject): AbsolutePath[] {
+  const { root } = project.config;
+  const path = depToPath(dep, importer, root);
+  if (path === null) return [];
+  const { publicDir } = project.vite.config;
+  const served = publicDir && /^\/(?!@)/.test(dep) && !existsSync(path);
+  return served ? [path, join(publicDir, relative(root, path))] : [path];
 }
 
 /** The IDs of the virtual modules that `code` imports statically, as Vite's `unwrapId` reads them. */

@@ -3,6 +3,7 @@ import type { TestSpecification, Vitest } from "vitest/node";
 import type { AbsolutePath } from "../../core/types/common.js";
 import { directImports, importClosure, isMissingTarget } from "./graph.js";
 import { isProjectInput, projectInputs, resolveExtensions, snapshotPath } from "./project.js";
+import { isPublic } from "./public-files.js";
 import { relatedSpecifications } from "./related.js";
 
 /** Affected test specifications, split as `AffectedTestFiles` (D5 step 4). */
@@ -66,12 +67,10 @@ export async function affectedTestFiles(
     for (const spec of projectSpecs) {
       if (snapshots.includes(snapshotPath(project, spec.moduleId))) add(spec, "snapshot");
     }
-    if (gone.length === 0) continue;
-    const extensions = resolveExtensions(project);
-    for (const spec of projectSpecs) {
-      const closure = await importClosure(project, [spec.moduleId]);
-      if (gone.some((p) => isMissingTarget(closure, p, extensions))) add(spec, "graph");
-    }
+    // Row 032-883: nor does Vitest's walk know the URL of a public file.
+    const unseen = [...gone, ...changed.filter((p) => isPublic(project.vite, p))];
+    if (unseen.length === 0) continue;
+    for (const spec of await walkRelated(projectSpecs, unseen)) add(spec, "graph");
   }
 
   for (const id of imported) {
