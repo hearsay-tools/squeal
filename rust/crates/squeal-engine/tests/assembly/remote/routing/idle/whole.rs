@@ -188,23 +188,23 @@ done"#,
     });
     assert_eq!(e.control().hosts, 1);
     fs::remove_file(t.0.join("lose")).unwrap();
+    // Hold off sleep until this retry has admission. Then only the scan
+    // itself may keep the clock from expiring during the reconnect.
     let guard = e.remote().unwrap().listing_retry().unwrap();
     clock.store(30_000, SeqCst);
+    let discovering = |e: &WorktreeEngine| e.listing_failure_due() == e.listing_failures() + 2;
     until(|| {
-        e.step(1000, 2000).unwrap();
-        match e.pending() {
-            Some((_, Write::Inventory(_))) => return true,
-            Some((token, Write::Revision(_))) => e.ack(token).unwrap(),
-            Some(_) => panic!("a lookup-only discovery ran tests"),
-            None => (),
-        }
-        false
+        assert!(pump(&mut e, 1000).is_none());
+        discovering(&e)
     });
     drop(guard);
+    until(|| {
+        assert!(pump(&mut e, 1000).is_none());
+        !discovering(&e)
+    });
     // The guest was lost, not asleep. Its reconnect deadline elapsed,
-    // and so did its idle deadline. It can sleep before the writer replies.
+    // and so did its idle deadline. Sleep before keying the inventory.
     until_in(4, || operations(&t).contains("sleep"));
-    e.ack(e.pending().unwrap().0).unwrap();
     assert_eq!(operations(&t), "acquire\nwake\nsleep\n");
     e.shutdown().unwrap();
 }
