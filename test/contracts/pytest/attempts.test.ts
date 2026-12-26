@@ -26,8 +26,10 @@ it("keeps every failed call of the last attempt and all attempts' time", () => {
   );
   expect(report.files[0]?.durationMs).toBe(24);
   expect(report.files[1]?.results).toEqual([]);
-  expect(report.files[2]?.results).toMatchObject([{
-    outcome: "fail",
-    errors: [{ message: "sub" }, { message: "own" }],
-  }]);
+  expect(report.files[2]?.results).toMatchObject([
+    {
+      outcome: "fail",
+      errors: [{ message: "sub" }, { message: "own" }],
+    },
+  ]);
 });
