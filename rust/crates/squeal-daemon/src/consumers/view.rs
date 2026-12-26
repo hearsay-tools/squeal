@@ -29,14 +29,20 @@ fn high(tx: &Transaction<'_>) -> Result<Option<i64>> {
 
 /// The writer has already reserved this transaction. No result can land
 /// between this seed and reading the registration header in this same job.
+/// But one can have landed after `at`, when the hook began. The first text
+/// tells each failure of this seed, so it is told as of its own last step, as
+/// `news::plan` does it (032-906). A later time would hide a step that a slower
+/// result brings, and what this text does not tell keeps `at`.
 pub(super) fn seed(tx: &Transaction<'_>, key: &Key, at: i64) -> Result<()> {
     let mark = high(tx)?;
     let [w, s, a] = key.args();
     tx.execute(
         "INSERT INTO consumer_views
          (worktree_id,session_id,agent_id,check_id,outcome,fingerprint,told_at)
-         SELECT worktree_id,?2,?3,check_id,outcome,fingerprint,?4 FROM known_states
-         WHERE worktree_id=?1 AND (?5 OR outcome!='pass')",
+         SELECT worktree_id,?2,?3,check_id,outcome,fingerprint,
+             max(?4,CASE outcome WHEN 'fail' THEN coalesce((SELECT t.at FROM transitions t
+                 WHERE t.worktree_id=?1 AND t.check_id=s.check_id ORDER BY t.id DESC LIMIT 1),0) ELSE 0 END)
+         FROM known_states s WHERE worktree_id=?1 AND (?5 OR outcome!='pass')",
         params![w, s, a, at, mark.is_none()],
     )?;
     slots::write(tx, key, MARK, mark.map(|m| object! {"mark"=>m,"at"=>at}))
