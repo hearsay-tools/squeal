@@ -97,6 +97,7 @@ impl WorktreeEngine {
         self.outcomes.rests(f.sequence, rests.collect());
         let words = Words {
             runner: self.config.hosts[f.part].runner().into(),
+            loss: f.loss.clone(),
             limit: self.config.timeout,
             splits: !(self.scheduler).leaves_unknown(f.tier.id, Finish::TimedOut, None),
         };

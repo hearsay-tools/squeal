@@ -236,7 +236,7 @@ impl WorktreeEngine {
             machines: HashMap::new(),
             others: Default::default(),
             report: None,
-            lost: false,
+            loss: None,
             learned: None,
             launch: None,
             barred: HashSet::new(),
