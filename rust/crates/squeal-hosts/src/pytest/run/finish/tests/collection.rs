@@ -66,6 +66,11 @@ fn collection_copies_need_all_and_only_the_workers_in_their_lifetimes() {
         reports(ERROR, &third().replace("\"pid\":3", "\"pid\":4"), true),
         reports(ERROR, &format!("{}\n{}", third(), third()), true),
         reports(
+            &format!("{ERROR}\n{ERROR}"),
+            &format!("{}\n{}", third(), third()),
+            true,
+        ),
+        reports(
             ERROR,
             &format!("{}\n{}", third(), third().replace("\"pid\":3", "\"pid\":1")),
             true,
@@ -94,6 +99,19 @@ fn a_shared_directory_error_keeps_its_reason_without_certifying_a_pass() {
         .replace("missing", "broken conftest");
     let run = container(1, &["tests/a.py", "tests/b.py"], &events);
     assert!(run.completed.is_empty());
+    let reason = run.failure.unwrap();
+    assert!(reason.contains("broken conftest"), "{reason}");
+
+    // Even a full set of file results (one failure and one pass) cannot
+    // account for an additional failure shared by both files.
+    let directory = ERROR
+        .replace("/repo/b.py", "/repo")
+        .replace("b.py", ".")
+        .replace("missing", "broken conftest");
+    let first = format!("{ERROR}\n{directory}");
+    let other = first.replace("\"pid\":2", "\"pid\":3");
+    let events = reports(&first, &other, true);
+    let run = container(1, &["a.py", "b.py"], &events);
     let reason = run.failure.unwrap();
     assert!(reason.contains("broken conftest"), "{reason}");
 }
