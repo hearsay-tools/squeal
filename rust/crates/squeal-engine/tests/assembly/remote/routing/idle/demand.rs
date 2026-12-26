@@ -113,8 +113,12 @@ fn demand_during_a_hanging_wake_waits_for_the_answer() {
     let during = operations(&t);
     fs::remove_file(hold).unwrap();
     assert_eq!(during, "acquire\nsleep\nwake\n");
+    // The engine asks again a moment after the refusal, so time has to pass.
     clock.store(9000, SeqCst);
-    until(|| pump(&mut e, 9000).is_some_and(|b| b.files[0].remote.as_deref() == Some("cmd:one")));
+    until(|| {
+        let now = clock.fetch_add(1, SeqCst) as u64;
+        pump(&mut e, now).is_some_and(|b| b.files[0].remote.as_deref() == Some("cmd:one"))
+    });
     assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\n");
     e.shutdown().unwrap();
 }
