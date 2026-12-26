@@ -365,3 +365,5 @@ fn lost_wake_expires_without_contact_or_telling_and_the_retry_tells_once() {
 
 #[path = "admission.rs"]
 mod admission;
+#[path = "moved_revision.rs"]
+mod moved_revision;

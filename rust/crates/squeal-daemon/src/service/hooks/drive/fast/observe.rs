@@ -148,6 +148,10 @@ pub(super) fn grace(
         return Ok(None);
     }
     let engine = owner.inspect(ctx.deadline).map_err(unavailable)?;
+    #[cfg(test)]
+    if let Some(run) = hook_read::BEFORE_STORE.take() {
+        run();
+    }
     let ext = owner
         .external(
             now()?,

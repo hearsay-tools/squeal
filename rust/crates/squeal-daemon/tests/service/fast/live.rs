@@ -254,6 +254,8 @@ mod moved;
 
 #[path = "moved_opening.rs"]
 mod moved_opening;
+#[path = "moved_revision.rs"]
+mod moved_revision;
 #[path = "moved_sides.rs"]
 mod moved_sides;
 #[path = "races.rs"]

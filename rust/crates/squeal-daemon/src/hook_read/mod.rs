@@ -161,6 +161,8 @@ thread_local! {
     /// How often a tool or prompt hook asked the engine.
     pub(crate) static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     pub(crate) static BEFORE_FRESH: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Between the engine's answer and the read of the store beside it.
+    pub(crate) static BEFORE_STORE: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// Between the last look at the disk and the last snapshot.
     pub(crate) static AFTER_LOOK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// Between the read of a hook with nothing to tell and its write.
@@ -341,6 +343,10 @@ impl Request<'_> {
             None => {
                 if let Mode::Pending(owner) = mode {
                     pending = Some(owner.inspect(self.end)?);
+                    #[cfg(test)]
+                    if let Some(run) = BEFORE_STORE.take() {
+                        run();
+                    }
                 }
                 let mut ext = External::acquire(
                     scratch,
