@@ -144,3 +144,26 @@ fn a_file_that_went_first_for_the_edit_before_still_does() {
     let first = start(&mut s, 2, 8);
     assert!(first.files.iter().any(|id| id.path == 500), "{first:?}");
 }
+
+#[test]
+fn a_file_without_a_known_time_shares_no_wide_run() {
+    let mut s = scheduler();
+    // Six known quick ones, then files that no run has timed yet.
+    for path in 0..40 {
+        let mut w = work(path, 1);
+        w.many = true;
+        w.duration_ms = (path < 6).then_some(EACH_MS);
+        s.enqueue(0, w, Origin::Edit);
+    }
+    let known = start(&mut s, 0, 8);
+    assert!(known.files.iter().all(|id| id.path < 6), "{known:?}");
+    assert_eq!(known.files.len(), 6);
+    complete(&mut s, &known);
+    // Any of them may be slow, and would hold back a failure of the others.
+    while s.queued().next().is_some() {
+        let tier = start(&mut s, 0, 8);
+        assert_eq!(tier.kind, Kind::Edit);
+        assert!(tier.files.len() <= 4, "{tier:?}");
+        complete(&mut s, &tier);
+    }
+}
