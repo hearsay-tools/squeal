@@ -157,6 +157,31 @@ fn during(call: &str) {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
+fn an_edit_during_a_returning_listing_is_kept_for_that_inventory() {
+    let t = Scratch::new("edit-returning-gap");
+    let clock = Arc::new(AtomicI64::new(0));
+    // Without the edit this start runs nothing.
+    t.write("squeal.config.json",r#"{"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-only"}}"#);
+    t.write("test_sample.py", "def test_case(): assert False\n");
+    fs::write(t.0.join("fail-py-list"), "").unwrap();
+    let mut e = machine(&t, clock);
+    failed_at(&mut e, 0);
+    let hold = hold_retry(&t, &mut e, "testFiles");
+    fs::remove_file(t.0.join("fail-py-list")).unwrap();
+    let before = e.control().revision;
+    t.write("test_sample.py", "def test_case(): assert True\n");
+    e.reconcile();
+    until(|| {
+        assert!(pump(&mut e, 2000).is_none());
+        e.control().revision > before
+    });
+    fs::remove_file(hold).unwrap();
+    recovered(&mut e, 2000);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
 fn request_while_discovery_connects_counts_as_activity() {
     during("start");
 }
