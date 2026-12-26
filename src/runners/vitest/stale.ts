@@ -5,6 +5,7 @@ import type { TestProject, Vitest } from "vitest/node";
 import { isRecord } from "../../core/fs/json.js";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { InvalidatedPath } from "../../core/types/runner.js";
+import type { AskedImports } from "./asked-imports.js";
 import { expandsFromDisk } from "./dynamic.js";
 import { depToPath, resolutionBases, resolutionCandidates } from "./graph.js";
 import { mayBeTestFile, relistFor } from "./unlisted.js";
@@ -53,13 +54,18 @@ const IGNORED_FIELDS: ReadonlySet<string> = new Set([
 export async function invalidateStructural(
   vitest: Vitest,
   paths: readonly { readonly kind: InvalidatedPath["kind"]; readonly abs: AbsolutePath }[],
+  asked: AskedImports,
   note: (text: string) => void,
 ): Promise<boolean> {
+  asked.forget(
+    paths.map((p) => p.abs),
+    vitest,
+  );
   const manifests = paths.filter((p) => isPackageJson(p.abs));
   // Spec 001 D4: Vite caches each manifest it read; a re-transform must not see the old one.
   for (const p of manifests) await dropPackageData(vitest, p.abs, p.kind);
-  const moved = new Set(manifests.filter((p) => resolutionMoved(vitest, p)));
-  const structural = paths.filter((p) => p.kind !== "change" || moved.has(p));
+  const reread = new Set(manifests.filter((p) => resolutionMoved(vitest, p)));
+  const structural = paths.filter((p) => p.kind !== "change" || reread.has(p));
   if (structural.length > 0) {
     // Spec 001 D4: an add or delete re-transforms only the importers whose
     // resolution it can change, never the whole graph (lessons, defect 11).
@@ -67,7 +73,13 @@ export async function invalidateStructural(
     const deleted = structural.filter((p) => p.kind === "delete").map((p) => p.abs);
     const edited = structural.filter((p) => p.kind === "change").map((p) => p.abs);
     const stale = staleTransforms(vitest, added, deleted, edited);
-    for (const file of stale ?? cachedFiles(vitest)) vitest.invalidateFile(file);
+    const again = stale ?? cachedFiles(vitest);
+    asked.forget(again, vitest);
+    for (const file of again) vitest.invalidateFile(file);
+    // Row 032-718: a setting or a plugin can lead an import elsewhere under any name.
+    const moved = await asked.moved(vitest);
+    asked.forget(moved, vitest);
+    for (const file of moved) vitest.invalidateFile(file);
     if (stale === null && !fellBack.has(vitest)) {
       fellBack.add(vitest);
       note(FALLBACK_NOTE);
@@ -78,7 +90,7 @@ export async function invalidateStructural(
     if (testGlob) vitest.clearSpecificationsCache();
     for (const project of vitest.projects) forgetTypecheckFiles(project);
   }
-  const edited = paths.filter((p) => p.kind === "change" && !moved.has(p)).map((p) => p.abs);
+  const edited = paths.filter((p) => p.kind === "change" && !reread.has(p)).map((p) => p.abs);
   return relistFor(vitest, edited).length > 0;
 }
 

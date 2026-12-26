@@ -83,7 +83,7 @@ import v from './foo';it('x',()=>writeFileSync('../seen',v));",
     e.shutdown().unwrap();
 }
 
-/// A runner of a release before the mark: this one, its environments without it.
+/// A runner of a release before the marks: this one, its environments without them.
 fn unmarked(t: &Scratch) -> PathBuf {
     let real = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -91,7 +91,7 @@ fn unmarked(t: &Scratch) -> PathBuf {
     );
     let cli = t.0.join("squeal.mjs");
     let body = r#"const write=process.stdout.write.bind(process.stdout);
-process.stdout.write=(text,...rest)=>write(String(text).replace(/\\"longerExtensions\\":true,/g,''),...rest);
+process.stdout.write=(text,...rest)=>write(String(text).replace(/\\"(longerExtensions|leadsImports)\\":true,/g,''),...rest);
 process.argv[1]='REAL';await import('REAL');"#;
     fs::write(&cli, body.replace("REAL", real)).unwrap();
     cli
@@ -147,13 +147,24 @@ fn a_pass_from_before_the_mark_is_not_current_with_a_longer_extension() {
     assert_eq!([old.0, new.0, back.0, again.0], [1, 2, 3, 4]);
 }
 
-/// Nobody else pays for it.
+/// Row 032-718, alike: settings that can lead an import to any file.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn a_pass_stays_current_without_a_longer_extension() {
+fn a_pass_from_before_the_mark_is_not_current_where_settings_lead_imports() {
+    let [old, new, back, again] = updated("led", "resolve:{tsconfigPaths:true},");
+    assert_ne!(old.1, new.1);
+    assert_eq!((&back.1, &again.1), (&old.1, &new.1));
+    assert_eq!([old.0, new.0, back.0, again.0], [1, 2, 3, 4]);
+}
+
+/// Nobody else pays for them.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_pass_stays_current_without_a_mark() {
     for (name, resolve) in [
         ("none", ""),
         ("usual", "resolve:{extensions:['.mjs','.ts']},"),
+        ("folder", "resolve:{alias:{'@':'/x/src'}},"),
     ] {
         let starts = updated(name, resolve);
         assert!(starts.iter().all(|s| *s == starts[0]), "{name}: {starts:?}");

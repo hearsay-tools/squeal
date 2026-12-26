@@ -268,15 +268,18 @@ pub(crate) fn facts(s: &Snapshot<'_>, id: &str) -> Result<Inventory> {
         repos::test_file_keys(s, id).map_err(store)?,
     ))
 }
-pub(super) fn inventory(tx: &Transaction<'_>, s: &Snapshot<'_>, id: &str) -> Result<Inventory> {
-    let epoch = crate::writer::epoch(tx).filter(|e| e.admitted(id));
-    if let Some((root, rows)) = epoch.as_ref().and_then(|e| e.context.get())
+pub(crate) fn inventory(tx: &Transaction<'_>, s: &Snapshot<'_>, id: &str) -> Result<Inventory> {
+    let Some(e) = crate::writer::epoch(tx) else {
+        return facts(s, id);
+    };
+    let admitted = e.admitted(id);
+    if let Some((root, rows)) = e.context.get().filter(|_| admitted)
         && root == id
     {
         return Ok((**rows).clone());
     }
-    let rows = facts(s, id)?;
-    if let Some(e) = epoch {
+    let rows = e.facts(s, id)?;
+    if admitted {
         let _ = e
             .context
             .set((id.into(), std::sync::Arc::new(rows.clone())));

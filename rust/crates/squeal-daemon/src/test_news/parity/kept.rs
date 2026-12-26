@@ -196,6 +196,66 @@ fn every_other_write_ends_the_finished_read() {
     assert_eq!(built(&s, &peer).0, 1);
 }
 
+/// Files whose states are counted for a hook that names the worktree `w`.
+fn counted(s: &Scratch) -> usize {
+    cache::COUNTED.take();
+    writer::snapshot(s, Main, |tx| {
+        let store = squeal_store::Snapshot::borrowed(tx, Main);
+        crate::context::inventory(tx, &store, "w").map(drop)
+    })
+    .unwrap();
+    cache::COUNTED.take()
+}
+
+/// Every hook that tells something also says how many test files are current.
+#[test]
+fn a_saved_result_has_its_own_file_counted_again_and_no_other() {
+    let (_tmp, s, writers, db, _, _) = fixture();
+    for id in 2..=8 {
+        let sql = format!(
+            "INSERT INTO checks(id,kind,project,test_path,full_name,templated,first_seen_at)
+                VALUES ({id},'test','p','{id}.js','case',0,1);
+             INSERT INTO known_states(worktree_id,check_id,outcome,validity)
+                VALUES ('w',{id},'pass','stale');"
+        );
+        db.execute_batch(&sql).unwrap();
+    }
+    assert_eq!((counted(&s), counted(&s)), (8, 0));
+    let result = || Effect::Files {
+        dirty: vec![TestFileRef::new("p", "x.js")],
+        inventory: None,
+    };
+    for sql in [
+        "UPDATE known_states SET outcome='fail' WHERE check_id=1",
+        "UPDATE known_states SET outcome='pass' WHERE check_id=1",
+    ] {
+        write(&writers, "w", sql, result);
+        assert_eq!(counted(&s), 1, "{sql}");
+    }
+    write(
+        &writers,
+        "peer",
+        "UPDATE known_states SET outcome='pass' WHERE worktree_id='peer'",
+        result,
+    );
+    assert_eq!(counted(&s), 0);
+    // An edit of anything may have touched every file.
+    write(
+        &writers,
+        "w",
+        "UPDATE known_states SET validity='unknown'",
+        || Effect::Worktree,
+    );
+    assert_eq!(counted(&s), 8);
+    // Another process, and a new daemon.
+    db.execute_batch("UPDATE known_states SET validity='stale'")
+        .unwrap();
+    assert_eq!(counted(&s), 8);
+    drop(writers);
+    let _writers = Writers::open(&s).unwrap();
+    assert_eq!(counted(&s), 8);
+}
+
 /// The engine can publish without a write to this store.
 #[test]
 fn other_engine_evidence_ends_the_finished_read() {

@@ -230,16 +230,18 @@ impl Tree {
         self.accept(f, &hook, report);
     }
 
+    /// With the shipping budget of one hook.
     pub fn hook(&self, f: &Fixture, hook: &Hook) -> Result<Reply, Refusal> {
+        self.hook_in(f, hook, Duration::from_millis(1800))
+    }
+
+    fn hook_in(&self, f: &Fixture, hook: &Hook, time: Duration) -> Result<Reply, Refusal> {
         let request = Request::Hook {
             registration: self.id.clone(),
             root: self.root.clone(),
             hook: Hook::decode(&hook.encode().unwrap()).unwrap(),
         };
-        // The shipping budget of one hook.
-        let v = f
-            .service
-            .dispatch(request, Instant::now() + Duration::from_millis(1800))?;
+        let v = f.service.dispatch(request, Instant::now() + time)?;
         Ok(Reply::decode(&v).unwrap())
     }
 
@@ -256,10 +258,20 @@ impl Tree {
 
     /// What one batch told, and the agent took. None for a silent or a cut one.
     pub fn batch(&self, f: &Fixture) -> Result<Option<String>, Refusal> {
+        self.batch_in(f, Duration::from_millis(1800))
+    }
+
+    /// The same for a hook that a test holds while a whole run ends beside it.
+    /// That time is the test's, so it does not come from the shipping budget.
+    pub fn held_batch(&self, f: &Fixture) -> Result<Option<String>, Refusal> {
+        self.batch_in(f, Duration::from_secs(8))
+    }
+
+    fn batch_in(&self, f: &Fixture, time: Duration) -> Result<Option<String>, Refusal> {
         let tool = Event::PostToolBatch { edited: false };
         let mut hook = event(Harness::ClaudeCode, "main", None, tool);
         hook.session = self.session.as_str().into();
-        let Reply::Answer { answer, report, .. } = self.hook(f, &hook)? else {
+        let Reply::Answer { answer, report, .. } = self.hook_in(f, &hook, time)? else {
             panic!("expected an answer")
         };
         if let Some(report) = report {

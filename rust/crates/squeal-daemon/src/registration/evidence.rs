@@ -287,10 +287,6 @@ impl Handle {
         if !before.fresh || before.registration != self.incarnation() {
             return Ok(None);
         }
-        #[cfg(test)]
-        if let Some(run) = super::BEFORE_CONFIRM.take() {
-            run();
-        }
         self.read_evidence(Command::Confirm { pin_idle }, deadline)
             .map(Some)
     }

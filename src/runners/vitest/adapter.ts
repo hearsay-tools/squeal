@@ -27,6 +27,7 @@ import { focusedTexts } from "../focus.js";
 import { readsOfEvery } from "../observe/inputs.js";
 import { withRecorderSignatures } from "../observe/signature.js";
 import { affectedTestFiles } from "./affected.js";
+import { AskedImports } from "./asked-imports.js";
 import {
   closeBroken,
   closeCrashed,
@@ -119,6 +120,8 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   #vitest: Vitest | null = null;
   /** Where the current instance copies transformed modules (`instanceTempDirs`). */
   #tempDirs: AbsolutePath[] = [];
+  /** The imports the current instance resolved, and where each led (row 032-718). */
+  #asked: AskedImports;
   /** What the current instance read of each project file (task 001-146). */
   #sources: SourceStamps;
   /** Spec 015 D11: each walked file's last `FileImports`, shared by the closures that name it. */
@@ -231,6 +234,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     this.#node = vitest;
     this.#optimizer = optimizer;
     this.#sources = new SourceStamps(paths);
+    this.#asked = new AskedImports(paths);
     this.#childEnv = childEnv;
     this.#hints = hints;
     this.#note = note;
@@ -279,6 +283,9 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     });
     // Review wave-13 B2: every project server's, not only the root's, before any load.
     sources.attach(vitest);
+    const asked = new AskedImports(this.paths);
+    asked.attach(vitest);
+    this.#asked = asked;
     this.#hearTeardowns(vitest);
     this.#sources = sources;
     try {
@@ -522,7 +529,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
         await this.#sources.stale(vitest);
       }
       for (const p of abs) vitest.invalidateFile(p.abs);
-      const edited = await invalidateStructural(vitest, abs, this.#note);
+      const edited = await invalidateStructural(vitest, abs, this.#asked, this.#note);
       // Task 001-146: a file read between a revert and its restore is named by no revision.
       await this.#invalidateStale(vitest);
       // Row 011-493: an edited or touched test file the listing lacks lists again.

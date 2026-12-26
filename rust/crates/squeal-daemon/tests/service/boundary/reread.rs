@@ -10,6 +10,8 @@ use std::{os::unix::fs::PermissionsExt, path::PathBuf, sync::mpsc};
 mod before;
 #[path = "reread/lost.rs"]
 mod lost;
+#[path = "reread/once.rs"]
+mod once;
 #[path = "reread/quiet.rs"]
 mod quiet;
 #[path = "reread/stop.rs"]
@@ -22,6 +24,7 @@ umask 077
 while [ -e "$0.stuck" ]; do /bin/sleep 0.01; done
 if [ -e "$0.slow" ]; then /bin/sleep 0.15; fi
 if [ -e "$0.crawl" ]; then /bin/sleep 0.9; fi
+if [ -e "$0.slower" ]; then /bin/sleep 0.35; fi
 if [ -e "$0.armed" ]; then
     echo call >> "$0.calls"
     n=$(($(/usr/bin/wc -l < "$0.calls")))
@@ -152,6 +155,16 @@ impl Pair {
         &self,
         hook: &Hook,
         held: &[usize],
+        during: impl FnMut(usize),
+    ) -> (Result<Reply, Refusal>, Duration) {
+        self.run_in(BUDGET, hook, held, during)
+    }
+
+    fn run_in(
+        &self,
+        budget: Duration,
+        hook: &Hook,
+        held: &[usize],
         mut during: impl FnMut(usize),
     ) -> (Result<Reply, Refusal>, Duration) {
         for n in held {
@@ -166,7 +179,7 @@ impl Pair {
         let result = thread::scope(|scope| {
             let began = Instant::now();
             let start = scope.spawn(move || {
-                let reply = self.f.service.dispatch(request, began + BUDGET);
+                let reply = self.f.service.dispatch(request, began + budget);
                 (reply.map(|v| Reply::decode(&v).unwrap()), began.elapsed())
             });
             for n in held {
@@ -181,6 +194,26 @@ impl Pair {
         });
         fs::remove_file(self.file(".armed")).unwrap();
         result
+    }
+
+    fn undelivered(&self, hook: &Hook, reply: &Reply) {
+        if let Reply::Answer {
+            report: Some(r), ..
+        } = reply
+        {
+            vote(&self.f, &self.id, hook, r.clone(), false);
+        }
+    }
+
+    /// `run` on this thread, whose seams the hook then meets.
+    fn here(&self, hook: &Hook) -> Result<Reply, Refusal> {
+        let request = Request::Hook {
+            registration: self.id.clone(),
+            root: self.f.settings.root.clone(),
+            hook: hook.clone(),
+        };
+        let reply = self.f.service.dispatch(request, Instant::now() + BUDGET);
+        reply.map(|v| Reply::decode(&v).unwrap())
     }
 
     fn batch(&self) -> Reply {
@@ -254,7 +287,8 @@ impl Pair {
 }
 
 const BUDGET: Duration = Duration::from_millis(1800);
-/// Git calls of one read: its publication's comparison, then its recheck.
+/// Git calls of one read: its publication's comparison, then its recheck. A
+/// tool or prompt hook without an edit makes the second only (032-691).
 const READ: usize = 4;
 const CONFIRMED: &str = "all 1 test file is current (run on the files as they are now).";
 const RECORDED: &str = "Recorded at revision 0; workspace not confirmed.";
@@ -418,10 +452,11 @@ fn another_turn_ends_the_start_even_when_the_evidence_moved() {
 
 /// A comparison takes 0.5 s in a repository of 12,000 files, and the read of
 /// its 46,000 checks as long or longer. With a comparison before the read and
-/// one after it no hook could tell a fix before its deadline (032-549).
+/// one after it no hook could tell a fix before its deadline (032-549). Slower
+/// than 0.8 s it might not end after the read, and is asked before it.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_tool_hook_compares_once_where_a_comparison_is_slow() {
+fn a_tool_hook_compares_once_unless_that_takes_long() {
     compares_once(FAIL, "PASS -> FAIL", READ);
     // Of a fix alone the hook of an edit asks no engine at all (032-640).
     compares_once(PASS, "FAIL -> PASS", 0);
@@ -457,19 +492,23 @@ fn compares_once(test: &str, owed: &str, edited: usize) {
         assert!(told.contains(owed), "{told}");
         calls
     };
-    // Two of 20 ms each are no matter. Two of 0.3 s show the cost.
     fs::write(p.file(".slow"), "").unwrap();
-    assert_eq!(count(false), READ);
-    // The duration is known now.
-    assert_eq!(count(false), READ / 2);
+    for _ in 0..2 {
+        assert_eq!(count(false), READ / 2);
+    }
     // An edit is found before the read, not after it.
     assert_eq!(count(true), edited);
-    fs::remove_file(p.file(".slow")).unwrap();
-    assert_eq!(count(true), edited);
-    // Only a hook that asked knows that one is quick now.
-    if edited == READ {
-        assert_eq!(count(false), READ);
+    // A hook that told a fix alone leaves its edit to the next ones.
+    if edited != READ {
+        return;
     }
+    // Two calls of 0.45 s are one comparison of more than 0.8 s.
+    fs::write(p.file(".slower"), "").unwrap();
+    p.compared();
+    fs::remove_file(p.file(".slower")).unwrap();
+    fs::remove_file(p.file(".slow")).unwrap();
+    assert_eq!(count(false), READ);
+    assert_eq!(count(false), READ / 2);
 }
 
 /// What the read did not see, the one comparison after it does.
@@ -516,32 +555,90 @@ fn a_change_before_the_one_comparison_withholds_the_fix() {
     }
 }
 
-/// The one comparison does not end. That hook is silent, the next one tells
-/// the failure as recorded.
+/// The one comparison does not end. The hook tells the failure as recorded, in
+/// its own time, and so does the next one (032-702).
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_comparison_that_ends_late_costs_one_hook_not_the_failure() {
-    let p = Pair::new();
-    let hook = p.start();
-    let (report, _) = told(call(&p.f, &p.id, hook.clone()).unwrap());
-    vote(&p.f, &p.id, &hook, report, true);
+fn a_comparison_that_does_not_end_costs_no_failure() {
+    for edited in [false, true] {
+        let p = Pair::new();
+        let hook = p.start();
+        let (report, _) = told(call(&p.f, &p.id, hook.clone()).unwrap());
+        vote(&p.f, &p.id, &hook, report, true);
+        run(&p.f, &p.id, FAIL);
+        let (first, took) = cut(&p, edited, !edited);
+        assert!(took < BUDGET, "{took:?}");
+        let first = first.expect("an answer");
+        // Not delivered, so the next hook owes it again. That one does not wait.
+        let hook = after_a_tool(edited);
+        let (second, next) = p.run(&hook, &[], |_| ());
+        assert!(next < Duration::from_millis(900), "{next:?}");
+        let second = second.unwrap();
+        p.undelivered(&hook, &second);
+        for reply in [first, second] {
+            let text = news(reply).expect("the recorded failure");
+            assert!(
+                text.contains("PASS -> FAIL") && text.contains("Recorded at revision"),
+                "{text}"
+            );
+        }
+        // With the proof, once.
+        assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
+        p.silent();
+    }
+}
+
+/// A fix is never told as current then. With time left the hook proves the
+/// inputs of that file itself (032-607), without it the next one tells the fix.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_comparison_that_does_not_end_calls_no_fix_current() {
+    for slow in [false, true] {
+        let p = Pair::new();
+        fixed(&p);
+        let (reply, took) = cut(&p, false, slow);
+        assert!(took < BUDGET, "{took:?}");
+        // On a slow host there may be no time for its own proof, or for a vote.
+        if let Some(text) = reply.ok().and_then(news) {
+            assert!(!slow, "{text}");
+            let label = "Recorded at revision 2; workspace not confirmed.";
+            assert!(text.contains(label) && text.contains("stale"), "{text}");
+        }
+        assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+        p.silent();
+    }
+}
+
+/// A hook whose last comparison hangs, after a slow one, so it makes only that.
+/// With an edit it makes one before that ends. After a slow read there is no
+/// time for another one, and the comparison has all that is left (032-691).
+/// What is recorded takes a while to read, as in a large store.
+fn cut(p: &Pair, edited: bool, slow: bool) -> (Result<Reply, Refusal>, Duration) {
     fs::write(p.file(".slow"), "").unwrap();
     p.compared();
     fs::remove_file(p.file(".slow")).unwrap();
-    run(&p.f, &p.id, FAIL);
-    fs::write(p.file(".slow"), "").unwrap();
-    p.compared();
-    fs::write(p.file(".stuck"), "").unwrap();
-    let (first, _) = p.run(&after_a_tool(false), &[], |_| ());
-    assert_eq!(first.ok().and_then(news), None);
-    let (second, took) = p.run(&after_a_tool(false), &[], |_| ());
-    fs::remove_file(p.file(".stuck")).unwrap();
-    let text = news(second.unwrap()).expect("the recorded failure");
-    assert!(
-        text.contains("PASS -> FAIL") && text.contains("Recorded at revision"),
-        "{text}"
-    );
-    assert!(took < BUDGET, "{took:?}");
+    let stuck = p.file(".stuck");
+    BEFORE_CONFIRM.set(Some(Box::new({
+        let stuck = stuck.clone();
+        move || fs::write(stuck, "").unwrap()
+    })));
+    if slow {
+        BEFORE_FRESH.set(Some(Box::new(|| {
+            thread::sleep(Duration::from_millis(900));
+        })));
+    }
+    crate::hook_read::AFTER_UNANSWERED.set(Some(Box::new(|| {
+        thread::sleep(Duration::from_millis(200));
+    })));
+    let hook = after_a_tool(edited);
+    let began = Instant::now();
+    let reply = p.here(&hook);
+    let took = began.elapsed();
+    fs::remove_file(stuck).unwrap();
+    if let Ok(reply) = &reply {
+        p.undelivered(&hook, reply);
+    }
+    (reply, took)
 }
 
 fn after_a_tool(edited: bool) -> Hook {

@@ -28,7 +28,7 @@ pub(super) fn confirm(
     end: Instant,
     allow_edit_launch: bool,
 ) -> io::Result<()> {
-    if !look(owner, handle, evidence, end, |h| {
+    if !look(owner, handle, evidence, end, |h, end| {
         h.compare(evidence, end, allow_edit_launch)
     })? {
         return Err(io::Error::other(Moved("engine changed")));
@@ -42,7 +42,7 @@ pub(super) fn look<T>(
     handle: &Handle,
     evidence: &Evidence,
     end: Instant,
-    compare: impl FnOnce(&Handle) -> io::Result<T>,
+    compare: impl FnOnce(&Handle, Instant) -> io::Result<T>,
 ) -> io::Result<T> {
     if Instant::now() >= end {
         return Err(io::ErrorKind::TimedOut.into());
@@ -51,10 +51,21 @@ pub(super) fn look<T>(
     let root = owner.env.root();
     owner.scratch.validate_root(root)?;
     check_policy(root, evidence.loaded())?;
-    let seen = compare(owner.handle);
+    #[cfg(test)]
+    if let Some(run) = crate::registration::BEFORE_CONFIRM.take() {
+        run();
+    }
+    let by = owner.look_until(end);
+    let seen = compare(owner.handle, by);
     #[cfg(feature = "daemon-allocator")]
-    if owner.answers && matches!(&seen, Err(e) if e.kind() == io::ErrorKind::TimedOut) {
-        owner.handle.late(true);
+    match seen.as_ref().err().map(|e| e.kind()) {
+        Some(io::ErrorKind::TimedOut) if owner.answers && by == end => {
+            owner.handle.late(true);
+        }
+        Some(io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {
+            owner.found_a_change();
+        }
+        _ => (),
     }
     seen
 }
