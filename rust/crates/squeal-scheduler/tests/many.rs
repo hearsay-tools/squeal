@@ -145,25 +145,54 @@ fn a_file_that_went_first_for_the_edit_before_still_does() {
     assert!(first.files.iter().any(|id| id.path == 500), "{first:?}");
 }
 
-#[test]
-fn a_file_without_a_known_time_shares_no_wide_run() {
-    let mut s = scheduler();
-    // Six known quick ones, then files that no run has timed yet.
-    for path in 0..40 {
-        let mut w = work(path, 1);
-        w.many = true;
-        w.duration_ms = (path < 6).then_some(EACH_MS);
+/// Files that no run has timed yet, and how long each run of them takes.
+fn untimed(
+    s: &mut Scheduler,
+    files: u32,
+    revision: u64,
+    took: impl Fn(usize) -> u64,
+) -> Vec<usize> {
+    for path in 0..files {
+        let mut w = work(path, revision);
+        (w.many, w.duration_ms) = (true, None);
         s.enqueue(0, w, Origin::Edit);
     }
-    let known = start(&mut s, 0, 8);
-    assert!(known.files.iter().all(|id| id.path < 6), "{known:?}");
-    assert_eq!(known.files.len(), 6);
-    complete(&mut s, &known);
-    // Any of them may be slow, and would hold back a failure of the others.
+    let mut runs = vec![];
     while s.queued().next().is_some() {
-        let tier = start(&mut s, 0, 8);
-        assert_eq!(tier.kind, Kind::Edit);
-        assert!(tier.files.len() <= 4, "{tier:?}");
-        complete(&mut s, &tier);
+        let tier = start(s, 0, 8);
+        s.took(tier.id, took(runs.len()));
+        complete(s, &tier);
+        runs.push(tier.files.len());
     }
+    runs
+}
+
+#[test]
+fn files_without_a_known_time_count_as_the_slowest_of_the_runs_before() {
+    let mut s = scheduler();
+    // Before the first four have ended, any of them may be slow.
+    assert_eq!(untimed(&mut s, 100, 1, |_| EACH_MS), [4, 8, 16, 32, 40]);
+    // The next edit knows nothing of its files again.
+    assert_eq!(untimed(&mut s, 30, 2, |_| 300), [4, 8, 16, 2]);
+    // One slow file, and the others would wait for the next one like it.
+    let slow = |run| if run == 1 { 4_500 } else { EACH_MS };
+    assert_eq!(untimed(&mut s, 32, 3, slow), [4, 8, 4, 4, 4, 4, 4]);
+}
+
+#[test]
+fn what_another_lane_shows_says_nothing_of_them() {
+    let mut s = scheduler();
+    let mut other = work(900, 1);
+    (other.lane, other.priority) = (Lane(1), Priority::Edited);
+    s.enqueue(0, other, Origin::Edit);
+    for path in 0..40 {
+        let mut w = work(path, 1);
+        (w.many, w.duration_ms) = (true, None);
+        s.enqueue(0, w, Origin::Edit);
+    }
+    let quick = start(&mut s, 0, 8);
+    assert_eq!(quick.lane, Lane(1));
+    s.took(quick.id, EACH_MS);
+    complete(&mut s, &quick);
+    assert_eq!(start(&mut s, 0, 8).files.len(), 4);
 }

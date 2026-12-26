@@ -318,6 +318,8 @@ pub struct Scheduler {
     files: BTreeMap<FileId, Entry>,
     flights: BTreeMap<RunId, Flight>,
     turns: Turns,
+    /// The longest file of the runs since very many wait for an edit.
+    shown: BTreeMap<Lane, u64>,
     before_start: Option<(RunId, Turns)>,
     waits: BTreeMap<FileId, (u64, u64)>,
     /// Files without an entry whose edit still has no result.
@@ -339,6 +341,7 @@ impl Scheduler {
             files: BTreeMap::new(),
             flights: BTreeMap::new(),
             turns: Turns::default(),
+            shown: BTreeMap::new(),
             before_start: None,
             waits: BTreeMap::new(),
             unlisted: BTreeMap::new(),

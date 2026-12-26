@@ -15,10 +15,11 @@ pub(super) fn estimate_ms(files: &[&Entry], workers: usize) -> f64 {
 
 /// One round of the workers always fits. A tier holds files of one part, so
 /// its wall is one list-scheduling bound, at the narrowest worker width.
-fn fit(files: &[&Entry], workers: usize, budget: f64) -> usize {
+/// A file without a last time counts as `unknown`.
+fn fit(files: &[&Entry], workers: usize, budget: f64, unknown: u64) -> usize {
     let (mut sum, mut longest, mut narrow) = (0.0, 0.0_f64, usize::MAX);
     for (i, entry) in files.iter().enumerate() {
-        let time = entry.work.duration_ms.unwrap_or(0) as f64;
+        let time = entry.work.duration_ms.unwrap_or(unknown) as f64;
         sum += time;
         longest = longest.max(time);
         narrow = narrow.min(entry.work.width(workers));
@@ -71,7 +72,7 @@ fn batch(
             return None;
         }
         let prefix = &files[..(local + 1).min(files.len())];
-        let keep = fit(prefix, remote.unwrap_or(1), budget);
+        let keep = fit(prefix, remote.unwrap_or(1), budget, 0);
         if keep <= local {
             files.truncate(keep);
             return Some(Allocation::Remote(remote));
@@ -86,7 +87,7 @@ fn batch(
     }
     let workers = offered.map_or(0, |g| g.workers.min(ask.want));
     let least = offered.and_then(|g| g.least).unwrap_or(ask.least);
-    let keep = fit(files, workers, budget);
+    let keep = fit(files, workers, budget, 0);
     if keep <= local
         && let Placement::Remote(remote) = route
     {
@@ -110,20 +111,26 @@ const MANY_MS: f64 = 1_000.0;
 /// A run for an edit that very many tests import (032-907), as wide as a
 /// background run. A result is told when its run ends, and a failure among them
 /// must not come later than from runs of four. So a run has at most twice the
-/// files of the one before, `last`, and fits `MANY_MS`: the last times alone say
-/// too little, a file also costs its start. A file without a last time may be
-/// slow and joins none. Where that is no more than an edit's tier, it is one,
-/// and needs no permit. None: the pool has not answered.
+/// files of the one before, `last`, and fits `MANY_MS`: the last times alone
+/// say too little, a file also costs its start. A file without a last time
+/// counts as the longest that the runs before have `shown`; before the first of
+/// them has ended, or when that alone is too long, it joins none. Where that is
+/// no more than an edit's tier, it is one, and needs no permit. None: the pool
+/// has not answered.
 pub(super) fn one_of_many(
     queue: &[&Entry],
     policy: Policy,
     last: usize,
+    shown: &BTreeMap<Lane, u64>,
     grant: &mut impl FnMut(Ask) -> Option<Grant>,
 ) -> Option<Candidate> {
     let size = 2 * last.max(policy.tier_size);
     // As in an edit's tier, a quick file waits for no slow one.
     let mut files = plan::pick(queue, Kind::Turn, size.min(policy.backlog_size));
-    files.retain(|e| e.work.many && e.work.duration_ms.is_some());
+    let shown = shown.get(&queue[0].work.lane).copied();
+    let shown = shown.unwrap_or(u64::MAX);
+    let quick = shown as f64 <= MANY_MS;
+    files.retain(|e| e.work.many && (quick || e.work.duration_ms.is_some()));
     if let Some(first) = files.first().map(|e| &e.work)
         && first.placement == Placement::Local
         && first.slot.is_none()
@@ -141,7 +148,7 @@ pub(super) fn one_of_many(
         }
         let workers = offer.map_or(0, |g| g.workers.min(ask.want));
         let least = offer.and_then(|g| g.least).unwrap_or(ask.least);
-        let keep = fit(&files, workers, MANY_MS);
+        let keep = fit(&files, workers, MANY_MS, shown);
         if workers >= least && keep > policy.tier_size {
             files.truncate(keep);
             let allocation = Allocation::Local(workers.min(keep));
@@ -185,7 +192,8 @@ pub(super) fn allocate(
             return None;
         }
         if kind == Kind::Backlog && !slot {
-            files.truncate(fit(files, remote.unwrap_or(policy.backlog_size), budget));
+            let workers = remote.unwrap_or(policy.backlog_size);
+            files.truncate(fit(files, workers, budget, 0));
         }
         return Some(Allocation::Remote(remote));
     }
@@ -215,7 +223,7 @@ pub(super) fn allocate(
         let share = g
             .full_width
             .map_or(1.0, |full| (workers as f64 / full.max(1) as f64).min(1.0));
-        files.truncate(fit(files, workers, budget * share));
+        files.truncate(fit(files, workers, budget * share, 0));
     }
     Some(Allocation::Local(workers.min(files.len())))
 }

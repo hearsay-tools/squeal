@@ -208,6 +208,10 @@ impl WorktreeEngine {
             .zip(f.tier.files)
             .filter_map(|(file, id)| Some((id, self.heard(id, file.decision)?)))
             .collect::<Vec<_>>();
+        let ran = batch.files.iter();
+        if let Some(ms) = ran.filter_map(|f| plan::took(&f.states)).max() {
+            self.scheduler.took(f.tier.id, ms);
+        }
         self.scheduler.finish(f.tier.id, end, reports);
         for work in grown {
             self.scheduler.cached(work);

@@ -175,8 +175,8 @@ impl Inventory {
     }
 }
 
-pub(super) use evidence::duration;
 pub(in crate::assembly) use evidence::{Installs, Settled};
+pub(super) use evidence::{duration, took};
 impl WorktreeEngine {
     pub(super) fn work(&self, inventory: &Inventory, id: FileId, f: &TestFileRef) -> Work {
         let part = inventory.entries[&id].part;

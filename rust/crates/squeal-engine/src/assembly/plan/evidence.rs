@@ -7,7 +7,7 @@
 //! worktrees they are a limit, as in the TypeScript daemon. So they are for a
 //! result that a restart brings back (032-741). A scan attaches nothing else.
 use super::*;
-use crate::outcomes::Decision;
+use crate::outcomes::{self, Decision};
 use squeal_scheduler::Kind;
 use std::sync::Arc;
 
@@ -162,12 +162,16 @@ impl WorktreeEngine {
     }
 }
 
-// Like durationOf in scheduler/files.ts: older file checks held only overhead.
 pub(in crate::assembly) fn duration(known: &Known) -> Option<u64> {
+    took(&known.states)
+}
+
+// Like durationOf in scheduler/files.ts: older file checks held only overhead.
+pub(in crate::assembly) fn took(states: &[outcomes::State]) -> Option<u64> {
     let mut file = 0_f64;
     let mut cases = 0_f64;
     let mut measured = false;
-    for state in &known.states {
+    for state in states {
         if let Some(ms) = state.duration_ms {
             measured = true;
             match state.check {

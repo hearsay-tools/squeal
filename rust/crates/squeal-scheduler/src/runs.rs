@@ -190,6 +190,20 @@ impl Scheduler {
         }
     }
 
+    /// How long the longest file of a run took, said before `finish`. Files that
+    /// wait beside very many others and have no time of their own count as this.
+    pub fn took(&mut self, run: RunId, ms: u64) {
+        let many = |e: &Entry| e.work.many.then_some(e.work.lane);
+        let waiting: BTreeSet<_> = self.pending().filter_map(many).collect();
+        self.shown.retain(|lane, _| waiting.contains(lane));
+        if let Some(f) = self.flights.get(&run)
+            && waiting.contains(&f.tier.lane)
+        {
+            let longest = self.shown.entry(f.tier.lane).or_default();
+            *longest = ms.max(*longest);
+        }
+    }
+
     /// Close a run once. Missing or contradictory evidence never marks a file settled.
     /// The caller checks key and input stability before passing `Accepted` (032-53).
     pub fn finish(

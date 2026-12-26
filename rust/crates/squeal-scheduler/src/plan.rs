@@ -341,7 +341,7 @@ impl Scheduler {
             };
             while let Some(&head) = eligible.first() {
                 let next = if kind == Kind::Edit && head.work.many {
-                    one_of_many(&eligible, self.policy, self.turns.many, grant)
+                    one_of_many(&eligible, self.policy, self.turns.many, &self.shown, grant)
                 } else {
                     let mut selected = pick(&eligible, kind, size);
                     allocate(&mut selected, kind, self.policy, grant)
