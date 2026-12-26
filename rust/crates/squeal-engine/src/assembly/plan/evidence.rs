@@ -4,8 +4,8 @@
 //! the packages, entry points and `.pth` files that the listing read. It does
 //! not name the bytes of the interpreter or of a module that a `.pth` file
 //! imports. `Installs` refuses where this engine saw those differ. Between two
-//! worktrees they are a limit, as in the TypeScript daemon. A scan attaches
-//! nothing: a result that a restart brings back runs again.
+//! worktrees they are a limit, as in the TypeScript daemon. So they are for a
+//! result that a restart brings back (032-741). A scan attaches nothing else.
 use super::*;
 use crate::outcomes::Decision;
 use squeal_scheduler::Kind;
@@ -90,6 +90,36 @@ impl Inventory {
 }
 
 impl WorktreeEngine {
+    /// A result that the start brought back stands at the key of this list, as
+    /// one of another worktree does. Never where the daemon before still owed
+    /// a run: it may have seen the install change at this key.
+    /// A run here that has replaced it since is as good: `Installs` refuses it
+    /// where the install moved at its key.
+    pub(in crate::assembly) fn keep_restored(&mut self, next: &mut Inventory) {
+        for file in self.owed.keys() {
+            if let Some(path) = self.ledger.paths().lookup(file.path.as_bytes()) {
+                self.restored.remove(&(file.project.clone(), path));
+            }
+        }
+        // Without a local selection there is nothing to attach. A first part and
+        // a dormant list never hold such a file, and a failed runner holds none.
+        (self.restored).retain(|f| next.listed(f).is_none() || next.selection(&f.0).is_some());
+        let index = next.index.as_ref().unwrap();
+        let stands = |f: &(String, PathId)| {
+            let id = next.listed(f)?;
+            let file = next.file(&self.ledger, id);
+            let key = index.get(&self.ledger, &file)?;
+            let known = self.outcomes.known(&self.ledger, &file)?;
+            (known.key.as_ref() == Some(&key.key)
+                && self.stands_at(index, next.part(id), &f.0, key))
+            .then_some(file)
+        };
+        let kept: Vec<_> = self.restored.iter().filter_map(stands).collect();
+        for file in kept {
+            next.record_taken(&self.ledger, &file);
+        }
+    }
+
     /// Its result is accepted, but the selection of its project moved while it
     /// ran. The publication left it to that run, which proves nothing for the
     /// new one (032-694).

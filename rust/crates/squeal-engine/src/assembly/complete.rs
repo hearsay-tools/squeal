@@ -1,4 +1,5 @@
 use super::*;
+use crate::keying::FileKey;
 use squeal_wire::HostRunner;
 /// Results from the store that stand here.
 type Peers = HashMap<TestFileRef, Known>;
@@ -80,13 +81,10 @@ impl WorktreeEngine {
             }
             if !self.tentative_inventory() {
                 let part = self.scan.parts[&f.project] as usize;
-                let environment = &index.projects[&f.project].environment;
                 // node:test omits imports for an incomplete static closure.
                 // Its observed dynamic loads can differ between worktrees even
                 // at the same key. Jest, by contrast, never supplies imports.
-                if !self.hosts[part].takes_stored_results()
-                    || !index.is_current(&self.ledger, key)
-                    || !self.installs.one(&environment.hash)
+                if !self.stands_at(index, part, &f.project, key)
                     || (matches!(
                         self.config.hosts[part],
                         Spec::Js(HostRunner::NodeTest, _)
@@ -134,6 +132,18 @@ impl WorktreeEngine {
         }
         Ok((inherited, held))
     }
+    /// Whether a stored result at this key may stand for a run on this part.
+    pub(super) fn stands_at(
+        &self,
+        index: &Index,
+        part: usize,
+        project: &str,
+        key: &FileKey,
+    ) -> bool {
+        self.hosts[part].takes_stored_results()
+            && index.is_current(&self.ledger, key)
+            && (self.installs).one(&index.projects[project].environment.hash)
+    }
     fn forced(&self, file: &TestFileRef) -> bool {
         let id = self.inventory.id(&self.ledger, file);
         id.and_then(|id| self.scheduler.state(id))
@@ -166,6 +176,7 @@ impl WorktreeEngine {
             next.lanes = next
                 .partial
                 .then(|| std::sync::Arc::new(first::Lanes::of(&self.scan)));
+            self.keep_restored(&mut next);
             self.publishing = Some(next);
             // It proves the runs that ended before it, and only those.
             if !self.flights.iter().any(|f| f.covered) {
