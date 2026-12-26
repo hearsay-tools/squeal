@@ -1,0 +1,12 @@
+PASS 808d4d5b7b6f1496abd572c119142349fd573a4d
+
+- No blocker introduced by the join. Checked the five conflict resolutions with `git range-diff` against `9a24a25c38`, `e37bb09e1d` and `2145669597`; `Selection::grown` checks `same_top` for root readers and `grow` preserves the launch stamp.
+- Linux, Node 26.13.0, Vitest 5.0.3 and Jest 30.2.0. `pnpm install --frozen-lockfile`, `pnpm run build` and `cargo build --locked -p squeal-cli` passed; live daemon SHA-256 prefixes matched head `7a8e390dfdf6` and beta.136 `61342946c944`.
+- Tested rebuilt runners: head regenerated 31 tracked files (checked-in recorder 8, rebuilt 10); beta.136 regenerated none. Restored generated files and verified clean sources.
+- 910 B1/B2: moved a tracked file away and back or briefly created a regular file matching `tmp-*/` by name only around `readdirSync('.')`. Both runners passed only while disturbed; fixture `squeal run --all` refused three attempts (exit 3), then failed after a quiet restart (1), matching plain runs.
+- Fresh linked worktrees: listed the root, created a child below an existing folder, checked for a missing file and removed the child. Both runners settled in one execution under an ignored parent and two under a tracked parent; the next checkpoint reused the pass. Adding a root file triggered a failure automatically.
+- Beta.136 (`9fc09e2756`) checked `bad` in two folders it created and removed. Added `tmp/two/bad` while stopped. Beta.136 reused the wrong pass; head reran and failed both runners automatically with `lookup-then-run-missing`, or marked stale and failed on request with `lookup-only`.
+- Before the first scan, `start` printed the old pass as current on both beta.136 and head; this predates the join.
+- With `max_user_watches=512`, both daemons reported ENOSPC and held 444 watches across a fixture with 1,040 subfolders. B2 again returned 3 then 1, also with zero watches. Restored the limit.
+- `pnpm run lint`, `pnpm run typecheck`, `cargo fmt --check` and CLI clippy passed. `pnpm exec vitest run test/runners/observe/recorder.test.ts`: 10 passed each on Node 22.19.0 and 26.13.0. `cargo test --locked`: versions 3, scheduler names 4, watch limits 6, recorder 9→10 upgrade 1, first folders 8, root names 5 passed.
+- Unverified: `gh run list --commit` returned no runs; `squeal status --wait 60000` for this file timed out (remote dormant). No full suite, benchmark, release packaging or separate 784-c review.
