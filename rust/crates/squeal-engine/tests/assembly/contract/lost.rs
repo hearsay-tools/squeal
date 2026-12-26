@@ -131,3 +131,26 @@ fn pytest_unassigned_failure_or_refusal_invalidates_even_finished_files() {
         bed.shutdown(&[]);
     }
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn container_rejects_an_ambiguous_stream_or_runner_error() {
+    for (event, code) in [
+        ("{'type':'start','pid':999}", 17), // another reporter, e.g. xdist
+        (
+            "{'type':'collect','outcome':'failed','path':'/elsewhere'}",
+            17,
+        ),
+        ("{'type':'refused','flags':['--lf']}", 17),
+        ("{}", 3),
+        ("{}", 4),
+    ] {
+        let (t, reg) = Bed::project(Container, r#"{"timeoutMs":null}"#, 5);
+        t.write("test_b.py", &format!("import os, squeal_pytest\ndef test_b():\n    squeal_pytest._write({event})\n    os._exit({code})\n"));
+        let mut bed = Bed::start(Container, (t, reg), Seed::default());
+        let run = bed.ended("test_b.py");
+        assert_eq!(run.committed.end, End::Crashed, "{:?}", run.committed);
+        assert_eq!(said(&run, "test_a.py"), nothing(Decision::Unknown));
+        bed.shutdown(&[]);
+    }
+}

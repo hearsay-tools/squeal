@@ -75,14 +75,58 @@ fn process_stop_in_the_middle_of_a_file_is_no_pass() {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
-fn container_deadline_keeps_only_the_finished_file() {
-    let project = Bed::project(Container, r#"{"timeoutMs":3000}"#, 5);
-    let mut bed = Bed::start(Container, project, Seed::default());
+fn pytest_deadline_keeps_only_the_finished_file() {
+    for place in [Pytest, Container] {
+        let project = Bed::project(place, r#"{"timeoutMs":3000}"#, 5);
+        let mut bed = Bed::start(place, project, Seed::default());
+        let pid = bed.running("b");
+        let run = bed.ended("test_b.py");
+        assert_eq!(run.committed.end, End::TimedOut, "{:?}", run.committed);
+        assert_eq!(said(&run, "test_a.py"), passed(place, 1));
+        assert!(bed.current("test_a.py"));
+        assert!(!bed.current("test_b.py"));
+        bed.shutdown(&[pid]);
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn container_stop_ignores_a_teardown_written_after_the_cut() {
+    let (t, reg) = Bed::project(Container, r#"{"timeoutMs":null}"#, 5);
+    // The stand-in Docker client and its payload both receive TERM. Let the
+    // payload finish during the grace period, after the client was stopped.
+    let docker = t.0.join("bin/docker");
+    let wrapper = fs::read_to_string(&docker)
+        .unwrap()
+        .replace("set -eu", "set -eu\ntrap '' TERM");
+    fs::write(docker, wrapper).unwrap();
+    let script = python_file(&t, "b");
+    t.write(
+        "test_b.py",
+        &format!(
+            r#"{script}
+import signal
+signal.signal(signal.SIGTERM, lambda *_: (AT / 'hold-b').unlink())
+"#
+        ),
+    );
+    t.write(
+        "conftest.py",
+        &format!(
+            r#"from pathlib import Path
+
+def pytest_sessionfinish(session, exitstatus):
+    Path({}).touch()
+"#,
+            squeal_json::Value::from(t.0.join("late").to_str().unwrap())
+        ),
+    );
+    let mut bed = Bed::start(Container, (t, reg), Seed::default());
     let pid = bed.running("b");
+    assert!(bed.e.cancel_with(Stop).unwrap());
     let run = bed.ended("test_b.py");
-    assert_eq!(run.committed.end, End::TimedOut, "{:?}", run.committed);
+    assert!(bed.t.0.join("late").exists());
+    assert_eq!(said(&run, "test_b.py"), nothing(Decision::Cancelled));
     assert_eq!(said(&run, "test_a.py"), passed(Container, 1));
-    assert!(bed.current("test_a.py"));
-    assert!(!bed.current("test_b.py"));
     bed.shutdown(&[pid]);
 }
