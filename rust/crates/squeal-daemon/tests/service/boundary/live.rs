@@ -280,6 +280,8 @@ mod settling;
 mod counts;
 #[path = "first_pass.rs"]
 mod first_pass;
+#[path = "nested.rs"]
+mod nested;
 #[path = "late.rs"]
 mod late;
 #[path = "part.rs"]
