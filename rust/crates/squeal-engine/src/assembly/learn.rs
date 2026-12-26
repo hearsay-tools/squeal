@@ -270,13 +270,21 @@ impl WorktreeEngine {
                 matches!(&**runner, "node-test" | "pytest")
             })
         };
-        let scratch = match (&f.launch, v["observed"].as_array()) {
-            (Some(launch), Some(rows)) => self
-                .listing
-                .scratch(&self.ledger, launch, rows, loads)
-                .unwrap_or_default(),
-            _ => Scratch::default(),
-        };
+        let rows = v["observed"].as_array().map_or(&[][..], Vec::as_slice);
+        let launch = f.launch.as_ref();
+        let mut scratch = launch
+            .and_then(|l| self.listing.scratch(&self.ledger, l, rows, loads).ok())
+            .unwrap_or_default();
+        let root = &scratch.root;
+        for row in rows {
+            if let Some(file) = TestFileRef::from_json(&row["testFile"])
+                && let Some(own) = scratch.files.get_mut(&file)
+            {
+                let gone = |p: &str| crate::listing::gone(root, Path::new(p));
+                self.keying
+                    .return_names(&self.ledger, &file, row, own, gone);
+            }
+        }
         let others = before.iter_mut().chain(after);
         for launch in others.filter_map(|f| f.launch.as_mut()) {
             launch.share(&scratch);
