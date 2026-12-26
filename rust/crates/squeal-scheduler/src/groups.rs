@@ -268,7 +268,6 @@ impl Scheduler {
             let held = if explicit { here } else { asked };
             queue.retain(|e| !held || e.work.remote());
             if explicit {
-                queue.retain(|e| !self.occupied(&e.work));
                 let next = self.next_asked(id, &queue);
                 if next.is_empty() && !queue.is_empty() {
                     wake.at(now.saturating_add(RECHECK));
@@ -286,9 +285,6 @@ impl Scheduler {
             let Some(first) = queue.first() else {
                 continue;
             };
-            if self.occupied(&first.work) {
-                continue;
-            }
             let lane = first.work.lane;
             let part = first.work.part;
             let left = group

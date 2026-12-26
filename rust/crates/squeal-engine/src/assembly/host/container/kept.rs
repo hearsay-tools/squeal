@@ -5,6 +5,7 @@
 //! In doubt the whole listing is read again (032-888).
 use super::*;
 use crate::install::DiskInstall;
+use squeal_hosts::pytest::Slot;
 use squeal_keys::packages::Fingerprints;
 use squeal_wire::HostStarted;
 
@@ -143,7 +144,7 @@ impl Target {
         let result = (|| {
             fs::write(
                 &overlay,
-                squeal_json::to_string(&graph::overlay(&producer.env, &p)),
+                squeal_json::to_string(&graph::overlay(&p, &Slot::new(&producer.env, 1))),
             )?;
             let mut batch = Batch::new(
                 pytest::command(tree, &p)?,

@@ -270,22 +270,6 @@ fn slots_that_come_back_ask_for_a_place_here() {
 }
 
 #[test]
-fn a_host_that_runs_alone_holds_back_its_part_only() {
-    let mut s = scheduler();
-    let alone = |n, part| {
-        let mut w = slot(n, part);
-        w.alone = true;
-        w
-    };
-    s.enqueue(0, alone(0, 0), Origin::Backlog);
-    assert_eq!(start(&mut s, 0).files, [work(0).id]);
-    s.enqueue(1, alone(1, 0), Origin::Edit);
-    idle(&mut s, 1);
-    s.enqueue(1, alone(2, 1), Origin::Edit);
-    assert_eq!(start(&mut s, 1).files, [work(2).id]);
-}
-
-#[test]
 fn a_group_tier_does_not_hold_its_runners_fast_lane() {
     let mut s = scheduler();
     s.configure_group(0, Group::slow(Moment::Edit { quiet_ms: 0 }, 1));

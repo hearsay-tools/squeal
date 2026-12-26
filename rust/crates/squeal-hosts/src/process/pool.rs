@@ -59,7 +59,13 @@ pub struct ProcessPoolResult {
     pub units: Vec<UnitExit>,
 }
 
-struct Permit<'a>(&'a dyn ProcessPoolSlots, usize);
+/// A slot that is taken, until this drops.
+pub struct Permit<'a>(&'a dyn ProcessPoolSlots, pub usize);
+impl<'a> Permit<'a> {
+    pub fn take(slots: &'a dyn ProcessPoolSlots) -> Option<Self> {
+        slots.try_acquire().map(|id| Self(slots, id))
+    }
+}
 impl Drop for Permit<'_> {
     fn drop(&mut self) {
         self.0.release(self.1);
@@ -183,9 +189,7 @@ pub fn run_process_pool<U>(
                 next = units.len();
                 continue;
             }
-            let permit = options
-                .slots
-                .and_then(|slots| slots.try_acquire().map(|id| Permit(slots, id)));
+            let permit = options.slots.and_then(Permit::take);
             if options.slots.is_none() || permit.is_some() {
                 if deadline.cancelled() || deadline.expired() {
                     continue;

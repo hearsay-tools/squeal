@@ -2,6 +2,7 @@
 # Keep user arguments out of the bootstrap and apply the project overlay only
 # inside the admitted image. Isolate bytecode even across same-second edits.
 import glob
+import time
 
 
 def own(directory, root):
@@ -76,27 +77,26 @@ def usable(kept, folders, since):
 
 
 def bytecode(prefix, kept, root):
-    # All of it goes when one package changed, and the next run keeps again.
+    # None of it is used when one package changed. A new folder begins then: a
+    # run beside this one may still read and write the old one.
     known = kept + '/known.json'
     try:
         with open(known) as f:
-            since, folders = json.load(f)
+            since, folders, name = json.load(f)
+        kept += '/' + name
         ok = usable(kept, folders, since)
     except (OSError, ValueError):
         ok = False
     if not ok:
-        import shutil
-        shutil.rmtree(kept, ignore_errors=True)
-        if os.path.lexists(kept):
-            return
+        name = '%d-%d' % (os.getpid(), time.time_ns())
+        kept = os.path.dirname(known) + '/' + name
         os.makedirs(kept)
         # Before any source is read: a later change is not older than this.
-        with open(kept + '/since', 'w'):
-            pass
-        since = os.stat(kept + '/since').st_ctime_ns
+        since = os.stat(kept).st_ctime_ns
         folders = {d: identity(d) for d in packages(root)}
-        with open(known, 'w') as f:
-            json.dump([since, folders], f)
+        with open(kept + '/known.json', 'x') as f:
+            json.dump([since, folders, name], f)
+        os.replace(kept + '/known.json', known)
     for folder in folders:
         os.makedirs(kept + folder, exist_ok=True)
         os.makedirs(os.path.dirname(prefix + folder), exist_ok=True)

@@ -149,6 +149,7 @@ There is no store connection, socket, shared capacity manager or runtime here.
   Python trusts a source's size and time, which `pip` can leave as they were,
   so all of it goes once the kernel's change time says that a source, a link or
   a folder on the way to it is newer than the kept bytecode.
+  The next run then keeps in a new folder, as one beside it may use the old.
   A changed image or Python install requires selection under the new key.
   A comparison of published Python inputs with the disk starts Python only
   if the environment's link or the program behind it changed, or if nothing
@@ -570,8 +571,17 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   Vitest: a tier beside a batch or a hung tier runs on a session of its own,
   and a listing beside a batch or backlog tier gets a new one while the tier
   keeps its old one (`owned`, `detached`).
-- **Containers.** A container host takes one run at a time, and a listing
-  waits for that run (`Work.alone`). This is a named limit.
+- **Containers.** Runs go on beside each other in the one container of a
+  project, and beside its listings (`container/place.rs`, 032-982). One thread
+  checks, starts and closes the container, and it alone asks the open JS host.
+  Commands of pytest and of a JS host of its own wait on threads of theirs. A
+  pytest run splits into batches of `batchSize` with the workers of its tier,
+  in the slots of the project. A project whose Python or pytest environment
+  names the slot has only slot 1: that is the one that was listed.
+  What ends a container (a cut pytest command, a changed image, a lost host)
+  ends it for all runs in it. Those are re-keyed and run again; nothing that
+  they said counts. A run that was lost with the host of another starts again
+  in a host of its own.
 - **A disturbed look.** A file that is written while the engine reads it fails
   the look with `WouldBlock`, before anything changed. That is no loss
   (`look.rs`, 032-573): `ready` is false, runs and hosts stay, no run starts,

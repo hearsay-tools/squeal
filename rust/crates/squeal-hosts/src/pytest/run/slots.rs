@@ -1,6 +1,8 @@
 //! Like slotPool(root, project) in the TS host. A caller can instead supply
 //! its own capped ProcessPoolSlots. Both return one-based permit numbers.
+use super::super::{Project, real};
 use crate::process::pool::ProcessPoolSlots;
+use squeal_worktree::WorktreeEnv;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
@@ -8,9 +10,25 @@ use std::{
 };
 
 type Key = (PathBuf, String);
-pub(super) struct ProjectSlots {
-    pub key: Key,
-    pub max: Option<usize>,
+pub struct ProjectSlots {
+    key: Key,
+    max: Option<usize>,
+}
+impl ProjectSlots {
+    /// Of all runs of this project in this process, here or in a container.
+    pub fn of(tree: &WorktreeEnv, project: &Project) -> Self {
+        Self {
+            key: (real(tree.root()), project.name.clone()),
+            max: project.slot_max,
+        }
+    }
+    pub fn at_most(self, max: usize) -> Self {
+        let max = self.max.map_or(max, |own| own.min(max));
+        Self {
+            max: Some(max),
+            ..self
+        }
+    }
 }
 
 static HELD: Mutex<BTreeMap<Key, BTreeSet<usize>>> = Mutex::new(BTreeMap::new());

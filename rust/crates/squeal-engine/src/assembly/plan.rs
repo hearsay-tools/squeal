@@ -192,7 +192,6 @@ impl WorktreeEngine {
         w.placement = self.reg.background;
         w.promoted_placement = self.reg.promoted;
         w.slot = slot;
-        w.alone = matches!(self.config.hosts[part as usize], Spec::Container(..));
         let group = inventory.owner(id);
         let g = &self.config.facts.groups()[group];
         if g.index.is_some() || g.name != "tests" {

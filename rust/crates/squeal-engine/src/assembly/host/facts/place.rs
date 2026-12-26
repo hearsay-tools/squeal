@@ -71,8 +71,6 @@ pub(in crate::assembly) struct PlaceFacts {
     pub keeps_walks: bool,
     /// It can list only the tests that an edit names.
     pub partial_listing: bool,
-    /// Nothing runs or lists beside its run.
-    pub exclusive: bool,
     /// The worktree's Node, and with it `node_modules`.
     pub needs_node: bool,
     /// Comparing the publication answers a refresh, without a new listing.
@@ -120,7 +118,6 @@ impl Place {
                 starts_with_machine: true,
                 keeps_walks: true,
                 partial_listing: true,
-                exclusive: false,
                 needs_node: true,
                 confirms_refresh: true,
                 compares_routed: false,
@@ -141,7 +138,6 @@ impl Place {
                 starts_with_machine: true,
                 keeps_walks: true,
                 partial_listing: true,
-                exclusive: false,
                 needs_node: true,
                 confirms_refresh: false,
                 compares_routed: true,
@@ -162,7 +158,6 @@ impl Place {
                 starts_with_machine: false,
                 keeps_walks: false,
                 partial_listing: false,
-                exclusive: false,
                 needs_node: false,
                 confirms_refresh: false,
                 compares_routed: false,
@@ -183,7 +178,6 @@ impl Place {
                 starts_with_machine: true,
                 keeps_walks: false,
                 partial_listing: false,
-                exclusive: false,
                 needs_node: false,
                 confirms_refresh: false,
                 compares_routed: false,
@@ -204,7 +198,6 @@ impl Place {
                 starts_with_machine: false,
                 keeps_walks: false,
                 partial_listing: false,
-                exclusive: true,
                 needs_node: false,
                 confirms_refresh: false,
                 compares_routed: false,
@@ -225,7 +218,6 @@ impl Place {
                 starts_with_machine: false,
                 keeps_walks: false,
                 partial_listing: false,
-                exclusive: false,
                 needs_node: false,
                 confirms_refresh: false,
                 compares_routed: false,

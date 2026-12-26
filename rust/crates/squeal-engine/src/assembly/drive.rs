@@ -251,8 +251,8 @@ impl WorktreeEngine {
             }
             // Discovery beside a run, on the session that runs it, as in the
             // stable: a listing call overlaps a run there. The next hosts
-            // cannot replace the session, and a container runs one thing.
-            if self.restart || matches!(self.config.hosts[f.part], Spec::Container(..)) {
+            // cannot replace the session.
+            if self.restart {
                 busy = true;
                 continue;
             }
