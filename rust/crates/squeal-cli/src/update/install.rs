@@ -86,7 +86,7 @@ impl Node {
     fn fingerprint(&self) -> String {
         digest(to_string(&self.encode()).as_bytes())
     }
-    fn replace(&self, path: &Path) -> Result<()> {
+    pub(super) fn replace(&self, path: &Path) -> Result<()> {
         if *self == Missing {
             fs::remove_file(path)?;
             return Ok(());

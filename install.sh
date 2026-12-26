@@ -2405,6 +2405,33 @@ function codexSelected(dir,data) {
     Object.keys(manifest.files).every(f=>stat(join(root,f))?.isFile());
   return whole ? root : undefined;
 }
+// A plugin whose hooks never ran has no runtime to put ours in. Publish its
+// seed, as its adapter does at the first hook (spec 002 D9). It stays after a
+// rollback: stable's first hook would have made the same.
+function codexSeed(dir,data) {
+  const from = join(dir,'seed');
+  const seed = parsed(join(from,'runtime.json'));
+  const chosen = join(data,'runtime/current.json');
+  if (!plainVersion(seed?.version) || stat(chosen)) return;
+  const files = [['runtime.json',{mode:0o644}],...Object.entries(seed.files ?? {})];
+  const whole = files.every(([name,f])=>{
+    const node = stat(join(from,name))?.isFile() && snapshot(join(from,name));
+    return node && (!f.sha256 || hash(Buffer.from(node.file,'base64'))===f.sha256);
+  });
+  if (!whole) return;
+  const root = join(data,'versions',seed.version);
+  checkDirectory(root);
+  if (!stat(root)) {
+    fs.mkdirSync(dirname(root),{recursive:true});
+    const stage = fs.mkdtempSync(join(dirname(root),'.squeal-'));
+    try {
+      for (const [name,{mode}] of files) write(join(stage,name),{...snapshot(join(from,name)),mode});
+      fs.chmodSync(stage,0o755);
+      fs.renameSync(stage,root);
+    } finally { fs.rmSync(stage,{recursive:true,force:true}); }
+  }
+  write(chosen,regular(JSON.stringify({schema:1,version:seed.version})+'\n'));
+}
 function codexRuntimes(data,selected) {
   let native = true;
   for (const root of children(join(data,'versions'))) {
@@ -2529,6 +2556,7 @@ function hooks(name,version) {
   const plugins = join(root,'plugins');
   const cache = children(join(plugins,'cache/hearsay/squeal'));
   const data = join(plugins,'data/squeal-hearsay');
+  if (!claude) for (const dir of cache) codexSeed(dir,data);
   const dirs = new Set([...cache,data,...children(join(data,'versions'))]);
   const registry = join(plugins,'installed_plugins.json');
   if (claude && stat(registry)) {
