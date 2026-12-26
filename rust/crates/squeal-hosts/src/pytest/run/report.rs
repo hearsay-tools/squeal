@@ -37,6 +37,8 @@ pub struct Focused {
 #[derive(Debug)]
 pub struct FileReport {
     pub path: String,
+    /// An empty result list alone also describes a deselected or interrupted file.
+    pub empty_collection: bool,
     pub results: Vec<CheckResult>,
     pub file_error: Option<CommandFailure>,
     pub skipped: Option<JsString>,
@@ -163,11 +165,16 @@ pub(super) fn read_files(
     let mut owners = Owners::new(root, rootdir, files);
     let mut failures = Failures::default();
     let mut collects = vec![];
+    let mut finished_collection = false;
+    let mut deselected = std::collections::BTreeSet::new();
     let mut items = None;
     let mut counts = &Value::Null;
     for event in &events {
         match event["type"].as_str() {
-            Some("session") => report.session_finished = true,
+            Some("session") => {
+                report.session_finished = true;
+                finished_collection = matches!(event["exitstatus"].as_i64(), Some(0 | 1 | 5));
+            }
             Some("refused") => report.refused.extend(
                 event["flags"]
                     .as_array()
@@ -180,6 +187,16 @@ pub(super) fn read_files(
                 failures.collector(event, &mut owners)
             }
             Some("collect") => collects.push(event),
+            Some("deselected") => {
+                for id in event["nodeids"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    deselected.insert(id.split("::").next().unwrap());
+                }
+            }
             Some("focused") => counts = &event["files"],
             Some("collected") if items.is_none() => items = event["items"].as_array(),
             Some("phase") => {
@@ -262,7 +279,17 @@ pub(super) fn read_files(
         let results: Vec<_> = results.into_iter().map(|(_, r)| r).collect();
         let observed = focused.is_none().then(|| graph.file(root, path));
         let duration_ms = results.iter().map(|r| r.duration_ms).sum::<f64>().round() as u64;
+        let empty_collection = empty
+            && finished_collection
+            && collects.iter().any(|e| {
+                e["outcome"] == "passed"
+                    && e["path"] == path.as_str()
+                    && e["nodeid"]
+                        .as_str()
+                        .is_some_and(|id| !id.contains("::") && !deselected.contains(id))
+            });
         report.completed.push(FileReport {
+            empty_collection,
             path: file.clone(),
             results,
             skipped,

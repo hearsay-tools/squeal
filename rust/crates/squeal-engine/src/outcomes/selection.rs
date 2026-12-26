@@ -74,6 +74,7 @@ fn facts(environment: &str, key: &FileKey) -> Facts {
 
 pub struct Selection {
     pub(super) file: TestFileRef,
+    pub(crate) allow_empty: bool,
     pub(super) key: String,
     pub(super) inputs: Vec<PathId>,
     facts: Facts,
@@ -119,6 +120,7 @@ impl Selection {
     pub fn new(file: TestFileRef, key: impl Into<String>, inputs: Vec<PathId>) -> Self {
         Self {
             file,
+            allow_empty: true,
             key: key.into(),
             inputs,
             facts: None,

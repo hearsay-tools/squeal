@@ -30,6 +30,7 @@ impl WorktreeEngine {
         let index = self.inventory.index.as_ref().unwrap();
         let remote = self.config.hosts[part].remote();
         let mut files = vec![];
+        let allow_empty = self.config.hosts[part].allows_empty(&self.config.effective);
         let mut selected = vec![];
         let mut stale = vec![];
         for &id in &tier.files {
@@ -44,9 +45,10 @@ impl WorktreeEngine {
                 stale.push((id, file));
                 continue;
             }
-            let selection = index
+            let mut selection = index
                 .selection(&self.ledger, &file)
                 .ok_or_else(|| io::Error::other("expired selection"))?;
+            selection.allow_empty = allow_empty;
             selected.push(match &remote {
                 Some(name) => selection.on_remote(name),
                 None => selection,

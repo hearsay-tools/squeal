@@ -96,6 +96,10 @@ fn a_deselected_file_and_an_unreported_file_are_not_empty_passes() {
     assert_eq!(report.completed.len(), 2);
     assert!(report.completed[0].empty_collection);
     assert!(!report.completed[1].empty_collection);
-    let cut = batch(r#"{"type":"collected","items":[]}"#);
+    let cut = batch(
+        r#"{"type":"collect","path":"/repo/a.py","nodeid":"a.py","outcome":"passed"}
+{"type":"collected","items":[]}
+{"type":"session","exitstatus":2}"#,
+    );
     assert!(!cut.completed[0].empty_collection);
 }

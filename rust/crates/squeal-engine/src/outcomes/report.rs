@@ -351,6 +351,9 @@ impl<'a> Report<'a> {
         if row.covered(ledger, s, now, self.epoch, environment) != Some(true) {
             return Decision::Unstable;
         }
+        if !s.allow_empty && row.results.is_empty() && row.errors.is_empty() && !row.skipped {
+            return Decision::Missing;
+        }
         if row.project(out, previous, roots).is_none() {
             out.states.clear();
             out.failures.clear();

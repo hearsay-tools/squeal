@@ -83,8 +83,9 @@ writes in engine order and expose transitions only after success.
 - Write nonempty `states`, `retired` checks and `transitions` together.
   Unknown states have **no result key**. An empty states vector means no
   replacement, not a deletion. A missing file with no known checks has only
-  a decision. A completed file without a test, an error or a skip loaded: a
-  file pass is its one result (032-915). A module skip without known or fallback tests records a file
+  a decision. A completed, unfiltered node:test file or a confirmed empty
+  pytest collection earns a file pass (032-915). A module skip without
+  known or fallback tests records a file
   skip, never a lone pass. No delivery, peer healing, shared-store lookup,
   timeout splitting or retry counters live here.
 - Remote execution is not provided here. Require independent input proof

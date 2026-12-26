@@ -110,7 +110,14 @@ impl Report {
         }
         for f in completed {
             let file = TestFileRef::new(project, &f.path);
-            self.completed(&file, f.duration_ms as f64);
+            if f.empty_collection
+                || !f.results.is_empty()
+                || f.file_error.is_some()
+                || f.skipped.is_some()
+                || f.focused.is_some()
+            {
+                self.completed(&file, f.duration_ms as f64);
+            }
             if let Some(o) = f.observed {
                 self.observed.push(object! {
                     "testFile"=>file.json(),"paths"=>o.paths,"direct"=>o.direct,

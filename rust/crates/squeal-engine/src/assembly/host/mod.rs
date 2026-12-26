@@ -57,6 +57,34 @@ pub(super) enum Spec {
     Process(ProcessProject),
 }
 impl Spec {
+    /// Node emits the same empty stream when a name filter hides all tests.
+    /// Pytest checks deselections in its own report, per file.
+    pub fn allows_empty(&self, env: &WorktreeEnv) -> bool {
+        let project = match self {
+            Self::Js(HostRunner::NodeTest, v) => &v["process"]["project"],
+            Self::Container(HostRunner::NodeTest, v) => v,
+            Self::Pytest(_) | Self::Container(HostRunner::Pytest, _) => return true,
+            _ => return false,
+        };
+        let filter = |arg: &str| {
+            matches!(
+                arg.replace('_', "-").split('=').next(),
+                Some("--test-name-pattern" | "--test-skip-pattern" | "--test-only")
+            )
+        };
+        let options = project["env"]["NODE_OPTIONS"].as_str().or_else(|| {
+            env.vars()
+                .get(std::ffi::OsStr::new("NODE_OPTIONS"))?
+                .to_str()
+        });
+        !project["argv"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .any(filter)
+            && !options.is_some_and(|s| s.replace('"', "").split_whitespace().any(filter))
+    }
     pub fn remote(&self) -> Option<String> {
         match self {
             Self::Container(_, v) => Some(format!("container {}", v["container"].as_str()?)),
