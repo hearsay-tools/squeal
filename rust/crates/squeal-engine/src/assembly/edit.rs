@@ -148,10 +148,11 @@ impl WorktreeEngine {
             // A declared input alone reaches a file but does not spend a slot.
             let mut reads = false;
             let mut declared = false;
+            // It lists a folder that a file came into or left. If its key moved,
+            // the edit reaches it, but it does not load that file.
+            let mut lists = false;
             if let Some(key) = old {
-                // It lists a folder that a file came into or left. Only the
-                // folder tells that the edit reaches it.
-                reads |= key.listings.iter().any(|(dir, _)| folders.contains(dir));
+                lists = key.listings.iter().any(|(dir, _)| folders.contains(dir));
                 for path in key.inputs.iter().filter(|p| self.changed.contains(p)) {
                     held.insert(*path);
                     if !key.declared.contains(path)
@@ -177,7 +178,7 @@ impl WorktreeEngine {
                 }
             }
             let runner = cut.direct.contains(f) || cut.readers.contains(f);
-            if reads && !runner {
+            if (reads || lists) && !runner {
                 cut.readers.insert(f.clone());
             }
             if declared {
