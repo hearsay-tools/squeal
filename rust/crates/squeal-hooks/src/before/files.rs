@@ -93,7 +93,9 @@ fn vitest(root: &str, listing: &Listing<'_>, filters: &[String]) -> Option<Vec<u
         let path = listing.files[i].path.as_str()?;
         paths.push((absolute(root, path), m.lower(path)?));
     }
+    let shared = shared_folders(&paths);
     let mut selected = HashSet::new();
+    let mut elsewhere = HashSet::new();
     for filter in filters {
         let rel = posix_relative(&root.into(), &absolute(root, filter).into());
         let mut rel = rel.as_str()?.to_owned();
@@ -102,8 +104,12 @@ fn vitest(root: &str, listing: &Listing<'_>, filters: &[String]) -> Option<Vec<u
         }
         let raw = m.lower(filter)?;
         let rel = m.lower(&rel)?;
+        let from_shared: Vec<_> = shared.iter().filter_map(|d| rel.strip_prefix(d)).collect();
         let mut hit = false;
         for (&i, (file, path)) in own.iter().zip(&paths) {
+            if from_shared.iter().any(|r| path.contains(r)) {
+                elsewhere.insert(i);
+            }
             if (filter.starts_with('/') && file.starts_with(filter))
                 || path.contains(&raw)
                 || path.contains(&rel)
@@ -116,8 +122,25 @@ fn vitest(root: &str, listing: &Listing<'_>, filters: &[String]) -> Option<Vec<u
             return None;
         }
     }
+    // Row 032-899: Vitest may run more than the answer would name.
+    if !elsewhere.is_subset(&selected) {
+        return None;
+    }
     own.retain(|i| selected.contains(i));
     Some(own)
+}
+
+/// The folders, each with its `/`, that hold every one of the lowercase `paths`. Vitest matches
+/// a filter from the project's `test.dir` or root, which can be any of them, not the worktree.
+fn shared_folders(paths: &[(String, String)]) -> Vec<&str> {
+    let Some((_, first)) = paths.first() else {
+        return Vec::new();
+    };
+    first
+        .match_indices('/')
+        .map(|(at, _)| &first[..=at])
+        .take_while(|dir| paths.iter().all(|(_, path)| path.starts_with(dir)))
+        .collect()
 }
 
 /// Indices into this exact inventory. Unknown omissions only prevent a Vitest selection.
