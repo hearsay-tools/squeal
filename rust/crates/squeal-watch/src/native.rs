@@ -227,6 +227,16 @@ impl Watch {
         (batch.reconcile || !batch.paths.is_empty()).then_some(batch)
     }
 
+    /// The paths of the hints so far that no batch has delivered yet.
+    pub fn waiting(&mut self) -> impl Iterator<Item = &Path> {
+        if let Some(native) = &mut self.native
+            && let Err(e) = native.pump(&mut self.feed)
+        {
+            self.feed.report_loss(Loss::Watch(e));
+        }
+        self.feed.pending.iter().map(|p| p.as_path())
+    }
+
     pub fn request_reconcile(&mut self) {
         self.feed.request_reconcile();
     }

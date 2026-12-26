@@ -278,7 +278,8 @@ do not refuse the run that read them:
   name the next run usually settles it: the file then stood before the run.
 - A temporary file in a directory the test lists. The listing moves and
   moves back, which looks the same as another process doing it. The stable
-  saves this case. The refusal of a reverted listing wins here.
+  saves this case. The refusal of a reverted listing wins here. It is saved
+  in the worktree itself under a name that git ignores (next section).
 - A scratch file that already stood at launch, for example a fixed name that
   every run rewrites, or a new file in an existing subdirectory of an ignored
   directory. The stable saves these. Whether the run read the old bytes first
@@ -316,3 +317,39 @@ that of a missing file, and `Folders::stood` asks for more:
 - The stamp is compared after its names are read again.
 
 A recursive read names every folder below it, each judged on its own.
+
+## The worktree itself, listed by a test (032-910, `top.rs`)
+
+A key has the names in the worktree itself as it has those of any folder, but
+without `.git` and without the names that git ignores: tools and tests make and
+remove such entries there all the time. Those that come or go start no run,
+refuse none and do not move the key. For all other names the rules are those of
+any folder. `Listing::top()` has the names of the last look and `moved`, which
+counts the looks that found them, or the kind of one, changed. A run whose
+`Selection` and `Current` have the same `Stamp` had them still throughout, also
+if it is the first run that reported the listing.
+
+- A name counts as ignored if `git status` says so and it is no tracked or
+  untracked member, nor a folder above one. Of names that git has no word for
+  (an empty folder, a pipe, a name that is gone) `git check-ignore` is asked, a
+  name that is gone also as a folder.
+- A name that came and went between two looks is in no listing. The times of the
+  folder show that there was one, and the watcher's paths say which.
+- A glob of a module, the runner's settings and a walk list the root with all
+  names, as before: a glob loads ignored files too. If a file has both, its key
+  has the full list alone.
+- `ci record` gives the names to the reader (`squeal-ci/src/withheld/evidence.rs`),
+  which leaves the same ones out. `ci select` compares commits, so a tracked name
+  that a rule ignores counts there, as it does here.
+
+**Not noticed**, and accepted, as in the stable:
+
+- An ignored name that comes or goes in the worktree itself, also if the test
+  looks for it in the listing. Below it, folders are as before: 'out/' that a
+  test lists is an input with every name in it.
+- `readdirSync(root, { recursive: true })` names no input for the root's own
+  entries: `.git` is below it, and a tree with that in it gets no result (032-530).
+- node:test in CI (`ci record`) reports no listing at all.
+
+After three runs refused only for such names the file rests, and another name
+wakes it at most once per rest (the scheduler's notes, "032-910").

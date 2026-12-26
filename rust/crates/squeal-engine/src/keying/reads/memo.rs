@@ -121,7 +121,7 @@ impl Inputs<'_> {
             .paths
             .iter()
             .filter(|&&p| self.names.listing(p))
-            .map(|&p| self.view(self.names.text(p)))
+            .map(|&p| self.view_of(p))
             .collect::<Vec<_>>();
         let runtime = file
             .runtime

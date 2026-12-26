@@ -247,6 +247,7 @@ fn a_refusal_before_a_rest_names_the_file_why_and_until_when() {
     let last = |t: &mut Tree, seq: u64, report: &Value, key: Option<&str>| {
         t.start(seq);
         let rest = Rest {
+            names: false,
             runs: seq as u32,
             next: Next::At(86_400_000 + 45_296_789),
             listings: vec![],
@@ -299,6 +300,7 @@ fn a_refusal_before_a_rest_names_the_file_why_and_until_when() {
             commit,
         };
         let rest = Rest {
+            names: false,
             runs: 3,
             next,
             listings: vec![],

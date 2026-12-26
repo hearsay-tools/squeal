@@ -45,8 +45,21 @@ pub(super) struct Observed {
     pub views: Views,
     pub trees: Trees,
     pub moved: Vec<String>,
+    /// The worktree itself is in `moved` as a folder that a glob lists.
+    pub whole_top: bool,
     /// None of `moved` had been observed before.
     pub first: bool,
+}
+
+impl Observed {
+    /// The names of the worktree itself moved, for the tests that list it.
+    pub fn name_top(&mut self, moved: bool) {
+        if moved && self.moved.iter().all(|name| name != "./") {
+            self.moved.push("./".into());
+            sort_utf16(&mut self.moved);
+        }
+        self.first &= !moved;
+    }
 }
 
 struct Looks<'a> {
@@ -139,6 +152,11 @@ impl Pass {
     pub fn moved(&self) -> &[String] {
         &self.observed.moved
     }
+    /// Whether `./` in `moved` stands for the tests that list the worktree
+    /// itself, and whether for the globs and settings that do.
+    pub(crate) fn tops(&self) -> (bool, bool) {
+        (self.top_moved, self.observed.whole_top)
+    }
     /// Nothing that an earlier pass observed is in `moved`.
     pub fn first_seen(&self) -> bool {
         self.observed.first
@@ -226,6 +244,7 @@ impl Listing {
             .collect::<io::Result<_>>()?;
         sort_utf16(&mut moved);
         Ok(Observed {
+            whole_top: moved.iter().any(|name| name == "./"),
             views,
             trees,
             moved,

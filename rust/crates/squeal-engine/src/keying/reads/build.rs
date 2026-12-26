@@ -36,7 +36,9 @@ pub(in crate::keying) fn build(
             if p == ".git" {
                 continue;
             }
-            let known = if p.ends_with('/') {
+            let known = if names.is_top(name) {
+                listing.top().names.is_some()
+            } else if p.ends_with('/') {
                 inputs.unlisted(p) || listing.hash(ledger, p).is_some()
             } else {
                 let id = inputs.id(p)?;
@@ -179,7 +181,10 @@ pub(in crate::keying) fn build(
                 let segments = entry
                     .closure_paths(ledger)?
                     .iter()
-                    .map(|p| Ok(encode_segment(p, inputs.segment(p)?.as_deref())))
+                    .map(|p| match &entry.top {
+                        Some(top) if p == "./" => Ok(encode_segment(p, Some(top))),
+                        _ => Ok(encode_segment(p, inputs.segment(p)?.as_deref())),
+                    })
                     .chain(unproven.clone().map(Ok))
                     .collect::<io::Result<Vec<_>>>()?;
                 other.key = Some(key_from_segments(
