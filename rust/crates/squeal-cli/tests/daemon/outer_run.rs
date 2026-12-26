@@ -47,3 +47,54 @@ fn a_daemon_that_a_test_started_does_not_belong_to_its_run() {
     );
     assert_eq!(seen, Vec::<String>::new());
 }
+
+/// The hosts that a daemon keeps for this repository.
+fn hosts(repo: &Repo) -> Vec<String> {
+    let mut found = vec![];
+    for entry in fs::read_dir("/proc").unwrap().flatten() {
+        let line = fs::read(entry.path().join("cmdline")).unwrap_or_default();
+        let args: Vec<_> = line.split(|b| *b == 0).collect();
+        if args.contains(&&b"runner-host"[..])
+            && args.contains(&repo.root.as_os_str().as_encoded_bytes())
+        {
+            found.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    found
+}
+
+/// 032-1010: that run's recorders write into its folder, which goes away with it.
+#[test]
+fn a_daemon_that_a_test_started_outlives_the_recorders_of_its_run() {
+    let (outer, repo) = (Repo::new(), Repo::new());
+    seed(&outer.root, &outer.runtime);
+    seed(&repo.root, &repo.runtime);
+    let home = repo.runtime.to_str().unwrap();
+    let body = format!(
+        "import test from 'node:test'; import {{ execFileSync }} from 'node:child_process';
+        const env = {{ ...process.env, HOME: {home:?}, TMPDIR: {home:?}, XDG_RUNTIME_DIR: {home:?} }};
+        test('starts', () => {{ execFileSync({:?}, ['start'], {{ cwd: {:?}, env }}); }});",
+        env!("CARGO_BIN_EXE_squeal"),
+        repo.root.to_str().unwrap(),
+    );
+    fs::write(outer.root.join("x.test.mjs"), body).unwrap();
+    let status = |repo: &Repo| {
+        let args = ["status", "--wait", "20000", "x.test.mjs"];
+        let out = repo.cli().args(args).output().unwrap();
+        (out.status.code(), String::from_utf8(out.stdout).unwrap())
+    };
+    assert!(outer.cli().arg("start").status().unwrap().success());
+    let run = status(&outer);
+    assert_eq!(run.0, Some(0), "{}", run.1);
+    let first = status(&repo);
+    assert_eq!(first.0, Some(0), "{}", first.1);
+    outer.shutdown();
+    fs::remove_dir_all(outer.root.join(".git/squeal")).unwrap();
+    for pid in hosts(&repo) {
+        assert!(Command::new("kill").arg(&pid).status().unwrap().success());
+    }
+    let fails = "import test from 'node:test'; test('fails', () => { throw new Error('later'); });";
+    fs::write(repo.root.join("x.test.mjs"), fails).unwrap();
+    let later = status(&repo);
+    assert!(later.1.contains("x.test.mjs > fails"), "{later:?}");
+}
