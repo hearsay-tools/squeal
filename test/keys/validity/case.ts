@@ -338,6 +338,8 @@ export interface VitestInput {
   readonly files: Readonly<Record<string, string>>;
   /** Policy `vitest.exclude`: test-file globs Squeal does not list (row 011-95). */
   readonly exclude?: readonly string[];
+  /** Policy `vitest.excludeProjects`: the projects the instance never creates (row 032-898). */
+  readonly excludeProjects?: readonly string[];
   /**
    * In turn on one adapter: the files run, the paths touched once one of
    * them started, the reason the run is then cancelled with, if any (row

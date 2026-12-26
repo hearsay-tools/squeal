@@ -325,7 +325,7 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
     undefined,
     undefined,
     undefined,
-    undefined,
+    () => input.excludeProjects ?? [],
     () => exclude,
     coverageOf(input, scratch),
     undefined,
