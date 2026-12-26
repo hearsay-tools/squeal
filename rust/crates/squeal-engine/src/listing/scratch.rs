@@ -36,6 +36,9 @@ pub(crate) struct Own {
     /// nothing says that this run made it (032-784): the folder that it would
     /// be in, which nothing has now either, or else the name itself.
     pub input: Option<String>,
+    /// A load looked for it and it was not there (032-886), so it says nothing
+    /// about who writes here.
+    pub missed: bool,
 }
 
 /// Why a reported path may be the run's own.
@@ -47,6 +50,8 @@ enum Kind {
     /// `again`: the part of it that a later run can ask for, for all that the
     /// report says.
     Below { again: Option<PathBuf> },
+    /// A load looked for it, and it was not there (032-886). `again` as above.
+    Missed { again: Option<PathBuf> },
 }
 
 /// `name` up to its first random part.
@@ -78,8 +83,9 @@ impl Listing {
     /// The reported paths that did not exist at launch and that the stable
     /// leaves out: (B) one the run both read and wrote (`rewritten`), or
     /// (A) one git ignores below a directory the run wrote (`written`). A name
-    /// two files of this report claim is no file's own. `loads`: this file's
-    /// runner reports only what it has loaded.
+    /// two files of this report claim is no file's own. Also those that no load
+    /// of the run found (`absent`). `loads`: this file's runner reports only what
+    /// it has loaded.
     pub(crate) fn scratch(
         &self,
         ledger: &Ledger,
@@ -93,7 +99,8 @@ impl Listing {
             let Some(file) = TestFileRef::from_json(&row["testFile"]) else {
                 continue;
             };
-            asked.extend(unseen(ledger, row).into_iter().map(|p| (file.clone(), p)));
+            let new = unseen(ledger, row);
+            asked.extend(new.iter().map(|&p| (file.clone(), p)));
             let mut seen = HashSet::new();
             // The report names no listing of a folder that the run also wrote.
             let unlisted: HashSet<_> = strings(row, "unlisted").collect();
@@ -109,6 +116,13 @@ impl Listing {
             // No later run asks for a name that holds a random part of this one,
             // and nobody else can have made it.
             let random: HashSet<_> = strings(row, "temporary").map(Path::new).collect();
+            let absent: HashSet<_> = strings(row, "absent").collect();
+            for p in new.into_iter().filter(|p| absent.contains(p)) {
+                if seen.insert(p) {
+                    let again = fixed(p, &random).map(Path::to_owned);
+                    claims.push((file.clone(), p, Kind::Missed { again }));
+                }
+            }
             if written.is_empty() && random.is_empty() {
                 continue;
             }
@@ -130,8 +144,10 @@ impl Listing {
             return Ok(Scratch::default());
         }
         let mut writers = HashMap::new();
-        for (_, p, ..) in &claims {
-            *writers.entry(fold(Path::new(p))).or_insert(0) += 1;
+        for (_, p, kind) in &claims {
+            if !matches!(kind, Kind::Missed { .. }) {
+                *writers.entry(fold(Path::new(p))).or_insert(0) += 1;
+            }
         }
         let stood = Stood::new(ledger, launch)?;
         let root = Root::open(&self.repo.root)?;
@@ -153,7 +169,8 @@ impl Listing {
                 }
                 continue;
             }
-            if writers[&fold(rel)] > 1 || matches!(root.inspect(rel)?, Entry::Outside) {
+            let writers = writers.get(&fold(rel)).copied().unwrap_or(0);
+            if writers > 1 || matches!(root.inspect(rel)?, Entry::Outside) {
                 continue;
             }
             let Some(top) = stood.missing(rel) else {
@@ -186,9 +203,11 @@ impl Listing {
             .collect();
         let mut files = HashMap::<_, HashMap<_, _>>::new();
         for ((file, p, kind), top) in own {
+            let missed = matches!(kind, Kind::Missed { .. });
             let (ask, again) = match kind {
                 Kind::Rewritten { .. } => (false, None),
                 Kind::Below { again } => (true, again),
+                Kind::Missed { again } => (false, again),
             };
             if !ask || ignored.contains(p.as_bytes()) {
                 let input = again.filter(|part| part.starts_with(&top));
@@ -198,7 +217,7 @@ impl Listing {
                 });
                 let input = input.map(|part| part.to_string_lossy().into_owned());
                 let of = files.entry(file).or_default();
-                of.insert(p.to_owned(), Own { top, input });
+                of.insert(p.to_owned(), Own { top, input, missed });
             }
         }
         for (file, p, lacks) in absent {

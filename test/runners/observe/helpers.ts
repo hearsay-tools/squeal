@@ -88,12 +88,12 @@ export function observe(
     .reduce((sum, n) => sum + n, 0);
   const all = takeRecorded(out);
   const recorded = all.get(test);
-  const rel = (set: Set<string> | undefined) =>
-    [...(set ?? [])].map((p) => p.slice(root.length + 1)).sort();
+  const rel = (...sets: (Set<string> | undefined)[]) =>
+    [...new Set(sets.flatMap((set) => [...(set ?? [])]))].map((p) => p.slice(root.length + 1)).sort();
   return {
     stdout,
     appends,
-    paths: rel(recorded?.paths),
+    paths: rel(recorded?.paths, recorded?.missed),
     listed: rel(recorded?.listed),
     recursive: rel(recorded?.recursive),
     written: rel(recorded?.written),

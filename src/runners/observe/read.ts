@@ -19,6 +19,11 @@ export interface RecordedFile {
   readonly used: Set<AbsolutePath>;
   /** Of `written`, what `mkdtemp` made: no later run finds these names (032-784). */
   readonly temporary: Set<AbsolutePath>;
+  /**
+   * Not there when a load of a folder looked for it (032-886). In `paths` only
+   * if another read asked for it too, and nobody knows what that one found.
+   */
+  readonly missed: Set<AbsolutePath>;
 }
 
 /**
@@ -64,6 +69,7 @@ export function recordedFile(
       modules: new Set(),
       used: new Set(),
       temporary: new Set(),
+      missed: new Set(),
     };
     recorded.set(file, entry);
   }
@@ -82,6 +88,7 @@ function addLine(recorded: Map<AbsolutePath, RecordedFile>, line: string): void 
     m?: unknown;
     g?: unknown;
     n?: unknown;
+    a?: unknown;
   };
   try {
     value = JSON.parse(line);
@@ -98,6 +105,7 @@ function addLine(recorded: Map<AbsolutePath, RecordedFile>, line: string): void 
   addAll(entry.modules, value.m);
   addAll(entry.used, value.g);
   addAll(entry.temporary, value.n);
+  addAll(entry.missed, value.a);
 }
 
 function addAll(into: Set<string>, values: unknown): void {

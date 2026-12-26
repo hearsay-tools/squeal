@@ -525,6 +525,11 @@ export interface ObservedInputs {
    */
   readonly temporary?: readonly RelativePath[];
   /**
+   * Of `paths`, the names that were not there at the moment the run asked for
+   * them, each time it did (032-886). Absent: none, or the runner cannot tell.
+   */
+  readonly absent?: readonly RelativePath[];
+  /**
    * Row 023-47: files the run read and also wrote, created or removed, left
    * out of `paths`. The core keys those git tracks as reads (`inputsOfReads`),
    * so a run that rewrote a tracked input it read is not kept at a key

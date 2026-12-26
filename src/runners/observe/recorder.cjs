@@ -40,7 +40,8 @@
 // worktree's `.git` when more than its presence or kind was asked for: its key says
 // no more (032-787). A name below `.git` counts, and so does a link to it. `n` holds
 // what `mkdtemp` made (each also in `w`), and each path up to a part that holds what
-// this process got from `randomUUID` (032-784). Not only at
+// this process got from `randomUUID` (032-784). `a` holds a name that was not there when
+// Node looked for it, and is in `f` only if another read asked for it too. Not only at
 // exit: Vitest stops a fork with SIGTERM and a thread with `terminate()`, and
 // neither runs an exit hook. Also at once before a process or thread sends a
 // message it can be stopped at (`process.send`, a thread's
@@ -65,7 +66,7 @@ const VARIABLE = "SQUEAL_OBSERVE";
 // from (`ci-runtime/children.cjs`), read only when the thread's env holds none; no daemon sets it.
 const SHARED = "squeal.observe.settings";
 const SELF = __filename;
-const KINDS = ["f", "l", "r", "w", "d", "m", "g", "n"];
+const KINDS = ["f", "l", "r", "w", "d", "m", "g", "n", "a"];
 /**
  * Spec 028 D3.2: the test file a runner's in-process sandbox works for now, set by that runner's
  * own code around each file (one process runs several files in turn), and read before any other.
@@ -207,6 +208,7 @@ function install(settings) {
         m: new Set(),
         g: new Set(),
         n: new Set(),
+        a: new Set(),
       };
       seen.set(file, known);
     }
@@ -214,7 +216,7 @@ function install(settings) {
     known[kind].add(abs);
     let sets = pending.get(file);
     if (sets === undefined) {
-      sets = { f: [], l: [], r: [], w: [], d: [], m: [], g: [], n: [] };
+      sets = { f: [], l: [], r: [], w: [], d: [], m: [], g: [], n: [], a: [] };
       pending.set(file, sets);
     }
     sets[kind].push(abs);
@@ -318,7 +320,8 @@ function install(settings) {
   /**
    * Row 032-886: for a folder that `specifier` names, its `package.json` says which file is
    * loaded, and `box.js` beside `box/` would be loaded in its place. Node asks for them without
-   * an `fs` call. There or not, they are reads. `loaded` is a URL's path.
+   * an `fs` call. There or not, they are reads. `loaded` is a URL's path. One that is not there
+   * is an `a`, and beside a folder that `mkdtemp` named its name is as random (`n`).
    */
   const folder = (specifier, parentURL, loaded) => {
     if (typeof specifier !== "string" || !/^(\.{0,2}\/|\.\.?$|file:)/.test(specifier)) return;
@@ -332,8 +335,13 @@ function install(settings) {
     if (loaded.startsWith(asks) && /^(\.(js|json|node))?$/.test(loaded.slice(asks.length))) return;
     const asked = path.resolve(target instanceof URL ? fileURLToPath(target) : target);
     if (statSync(asked, { throwIfNoEntry: false })?.isDirectory() !== true) return;
-    record("f", path.join(asked, "package.json"));
-    if (last !== "" && !dots) for (const e of [".js", ".json", ".node"]) record("f", asked + e);
+    const beside = last !== "" && !dots ? [".js", ".json", ".node"].map((e) => asked + e) : [];
+    const file = current();
+    const random = seen.get(file)?.n.has(asked) === true;
+    for (const name of [path.join(asked, "package.json"), ...beside]) {
+      record(statSync(name, { throwIfNoEntry: false }) === undefined ? "a" : "f", name);
+      if (random) add(file, "n", name);
+    }
   };
 
   if (typeof module_.registerHooks === "function") {
