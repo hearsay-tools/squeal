@@ -89,10 +89,7 @@ impl WorktreeEngine {
             f.part == part
                 && f.tier.kind != Kind::Slow
                 && tier.kind != Kind::Slow
-                && matches!(
-                    self.config.hosts[part],
-                    Spec::Js(squeal_wire::HostRunner::Vitest, _)
-                )
+                && self.config.hosts[part].at().separate_pass()
         });
         let paired_batch = !routed && pair.is_some();
         let lane = if beside {
@@ -112,10 +109,8 @@ impl WorktreeEngine {
             None
         };
         let owned = if (lane.is_some() || (routed && tier.kind == Kind::Batch))
-            && matches!(
-                self.config.hosts[part],
-                Spec::Js(squeal_wire::HostRunner::Vitest, _)
-            ) {
+            && self.config.hosts[part].at().separate_pass()
+        {
             Some(match &self.hosts[part] {
                 Host::Routed(h) => h.instance(&self.remote, lane.as_deref().unwrap_or("batch"))?,
                 Host::Js(_)

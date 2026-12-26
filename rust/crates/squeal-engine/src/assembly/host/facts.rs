@@ -141,6 +141,9 @@ impl At {
         let own = || (self.runner).map_or(StartupReads::Never, |kind| runner(kind).startup_reads);
         self.place.facts().startup_reads.unwrap_or_else(own)
     }
+    pub fn separate_pass(self) -> bool {
+        self.asks(|r| r.separate_pass)
+    }
     /// A container has its own Node, whatever the project names.
     pub fn own_node(self) -> bool {
         self.place.facts().needs_node && self.asks(|r| r.own_node)
