@@ -27,11 +27,10 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
             rest => rest,
         },
     };
-    if phases.iter().any(|p| {
-        !matches!(
-            p["outcome"].as_str(),
-            Some("passed" | "skipped" | "failed" | "rerun")
-        ) && !(p["when"] == "call" && p["outcome"] == "retried")
+    if !phases.iter().all(|p| match p["outcome"].as_str() {
+        Some("passed" | "skipped" | "failed" | "rerun") => true,
+        Some("retried") => p["when"] == "call",
+        _ => false,
     }) {
         return None;
     }
@@ -57,8 +56,8 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
         return None;
     }
     // Older single-reporter streams can omit setup, never the call.
-    if !mirrored && phases.len() == 2 && body[0]["when"] == "call" {
-        return (body[0]["outcome"] != "retried").then_some(attempt);
+    if !mirrored && let [call, _] = phases && call["when"] == "call" {
+        return (call["outcome"] != "retried").then_some(attempt);
     }
     // Subtests emit calls immediately. With pytest-rerunfailures, setup
     // is buffered until just before the outer call, otherwise it comes first.
