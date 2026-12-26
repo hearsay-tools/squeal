@@ -117,7 +117,7 @@ impl Drain {
             }
             let run = f.known.map(|k| k.run.run_id.clone());
             if let Some(previous) = self.active.get(&key) {
-                if matches!(f.phase, Some(Phase::Queued | Phase::Running(_))) {
+                if f.looks_again || matches!(f.phase, Some(Phase::Queued | Phase::Running(_))) {
                     continue;
                 }
                 let mut end = object! {"outcome"=>"unknown","at"=>at,"worktreeId"=>&owner.id};

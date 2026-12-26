@@ -46,6 +46,23 @@ pub(super) const PASS: &str = "import test from 'node:test';test('works',()=>{})
 pub(super) const FAIL: &str =
     "import test from 'node:test';test('works',()=>{throw Error('failed')});";
 
+/// Asks for a run as the CLI does: again while the daemon compares the watcher's
+/// own batch for this edit, or saves a run.
+pub(super) fn ask(f: &Fixture, id: &str, file: &str) {
+    wait(|| {
+        let request = Request::Run {
+            root: f.settings.root.clone(),
+            registration: id.into(),
+            files: vec![TestFileRef::new("app", file)],
+            promote_ms: 5000,
+        };
+        match f.service.dispatch(request, end()) {
+            Err(Refusal::Busy) => false,
+            reply => reply.is_ok() || panic!("{:?}", reply.err()),
+        }
+    });
+}
+
 pub(super) fn run(f: &Fixture, id: &str, test: &str) {
     let root = &f.settings.root;
     if fs::read_to_string(root.join("x.test.mjs")).unwrap() != test {
@@ -61,19 +78,19 @@ pub(super) fn run(f: &Fixture, id: &str, test: &str) {
             end(),
         )
         .unwrap();
-    // Busy while the watcher's own batch for this edit is compared.
-    wait(|| {
-        let request = Request::Run {
-            root: root.clone(),
-            registration: id.into(),
-            files: vec![TestFileRef::new("app", "x.test.mjs")],
-            promote_ms: 5000,
-        };
-        match f.service.dispatch(request, end()) {
-            Err(Refusal::Busy) => false,
-            reply => reply.is_ok() || panic!("{:?}", reply.err()),
-        }
-    });
+    ask(f, id, "x.test.mjs");
+    landed(f, id, "x.test.mjs", test);
+}
+
+/// Each new failure of this status has run once more (032-904).
+pub(super) fn looked_again(status: &Value) -> bool {
+    let mut files = status["files"].as_array().unwrap().iter();
+    files.all(|f| f["looksAgain"].as_bool().is_none())
+}
+
+/// The result of this text, and of its second look where it fails anew.
+pub(super) fn landed(f: &Fixture, id: &str, file: &str, test: &str) {
+    let root = &f.settings.root;
     wait(|| {
         let v = f
             .service
@@ -86,9 +103,12 @@ pub(super) fn run(f: &Fixture, id: &str, test: &str) {
                 end(),
             )
             .unwrap();
-        let known = &v["files"][0]["known"];
+        let files = v["files"].as_array().unwrap();
+        let file = files.iter().find(|v| v["path"] == file).unwrap();
+        let known = &file["known"];
         if test.starts_with(FAIL) {
-            known["fail"] == 1
+            // A new failure runs once more.
+            known["fail"] == 1 && file["looksAgain"].as_bool().is_none()
         } else {
             known["pass"] == 2
         }

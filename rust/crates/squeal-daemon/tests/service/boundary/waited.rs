@@ -39,6 +39,7 @@ fn known(f: &Fixture, t: &Tree, name: &str, failures: i64) {
         let rows = v["files"].as_array().unwrap();
         let row = rows.iter().find(|r| r["path"] == name).unwrap();
         v["observation"]["running"].as_bool() == Some(false)
+            && looked_again(&v)
             && row["known"]["fail"].as_i64() == Some(failures)
     });
 }

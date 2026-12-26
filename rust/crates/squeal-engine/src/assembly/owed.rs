@@ -200,6 +200,10 @@ impl WorktreeEngine {
                 let Some(work) = self.scheduler.selected(f.tier.id, id) else {
                     continue;
                 };
+                // The store remembers a second look itself (032-904).
+                if work.second {
+                    continue;
+                }
                 if f.unsent.is_some() {
                     out.queued.push((file.clone(), work.key.clone()));
                 } else {
@@ -213,13 +217,18 @@ impl WorktreeEngine {
         }
         // A resting file can still owe an edit its run (032-585).
         for w in self.scheduler.queued().chain(self.scheduler.resting()) {
-            if self.inventory.contains(w.id) {
+            if self.inventory.contains(w.id) && !w.second {
                 out.queued
                     .push((self.inventory.file(&self.ledger, w.id), w.key.clone()));
             }
         }
         if let Some(before) = &self.first.before {
-            for w in self.first.queue.owed().filter(|w| before.contains(w.id)) {
+            for w in self
+                .first
+                .queue
+                .owed()
+                .filter(|w| before.contains(w.id) && !w.second)
+            {
                 out.queued
                     .push((before.file(&self.ledger, w.id), w.key.clone()));
             }

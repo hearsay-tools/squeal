@@ -1,4 +1,5 @@
 //! Scratch result persistence, 032-64. The caller owns commit and acknowledgement.
+pub(crate) mod again;
 pub(crate) mod dormant;
 mod history;
 mod imported;
@@ -19,7 +20,7 @@ pub(crate) use inventory::{Invalidation, invalidate, invalidate_files, reclassif
 pub(crate) use legacy::{copy_legacy, owe_legacy};
 use rusqlite::{Result, Transaction, params};
 use squeal_engine::{
-    assembly::{PendingRun, Unresolved, WorktreeEngine, Write},
+    assembly::{Asked, PendingRun, Unresolved, WorktreeEngine, Write},
     outcomes::{Check, Decision, End, Failure, Outcome, Provenance, State, Transition},
 };
 use squeal_json::{Value, object, to_string};
@@ -44,6 +45,9 @@ pub struct Captured {
     end: End,
     selection: String,
     changes: Vec<Change>,
+    /// One for each change. None in a batch made without an engine, whose new
+    /// failures nobody looks at again.
+    asked: Vec<Asked>,
     not_run: Option<Value>,
     unresolved: Vec<Unresolved>,
 }
@@ -91,6 +95,16 @@ pub fn capture(engine: &WorktreeEngine) -> io::Result<Captured> {
         captured.tier_load = engine.pending_tier_load();
         captured.not_run = engine.pending_not_run().cloned();
         captured.unresolved = engine.pending_unresolved();
+        // A file without a change has no result, so it has no entry either.
+        let run = engine
+            .pending_run()
+            .into_iter()
+            .flat_map(|r| &r.batch.files);
+        captured.asked = run
+            .zip(engine.pending_asks())
+            .filter(|(f, _)| f.decision == Decision::Accepted || !f.states.is_empty())
+            .map(|(_, asked)| asked)
+            .collect();
         return Ok(captured);
     }
     Err(io::Error::other("no pending result run"))
@@ -146,6 +160,7 @@ impl TryFrom<PendingRun<'_>> for Captured {
             end: b.end,
             selection: to_string(&Value::Array(selection)),
             changes,
+            asked: vec![],
             not_run: None,
             unresolved: vec![],
         })
@@ -155,6 +170,15 @@ impl TryFrom<PendingRun<'_>> for Captured {
 /// Apply once, or retry unchanged only on a proven rollback. A conflicting
 /// run id fails even when the new run happens to select identical inputs.
 pub fn apply(tx: &Transaction<'_>, batch: &Captured) -> Result<Vec<Notification>> {
+    Ok(apply_with_looks(tx, batch)?.0)
+}
+
+/// With the files whose new failure is to be looked at again, at their keys.
+type Looks = Vec<(TestFileRef, String)>;
+pub(crate) fn apply_with_looks(
+    tx: &Transaction<'_>,
+    batch: &Captured,
+) -> Result<(Vec<Notification>, Looks)> {
     let run = &batch.run;
     let end = match batch.end {
         End::Completed | End::Cancelled => "completed",
@@ -170,6 +194,7 @@ pub fn apply(tx: &Transaction<'_>, batch: &Captured) -> Result<Vec<Notification>
     let mut notes = vec![];
     let mut writer = write::Writer::new(tx)?;
     metadata::flips(tx, batch)?;
+    let due = again::due(tx, batch)?;
     let mut failures = metadata::Failures::read(tx, &run.worktree)?;
     for change in &batch.changes {
         if let Some(key) = &change.key {
@@ -181,7 +206,8 @@ pub fn apply(tx: &Transaction<'_>, batch: &Captured) -> Result<Vec<Notification>
     metadata::failed_load(tx, batch)?;
     remote::record(tx, batch)?;
     unresolved::record(tx, batch)?;
-    Ok(notes)
+    let looks = again::remember(tx, batch, due)?;
+    Ok((notes, looks))
 }
 
 /// `derive.ts::classify`. A peer's results row is never the local result key.

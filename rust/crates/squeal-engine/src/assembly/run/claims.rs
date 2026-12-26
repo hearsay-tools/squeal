@@ -26,7 +26,8 @@ impl WorktreeEngine {
                 return None;
             }
             let work = self.scheduler.selected(f.tier.id, id)?;
-            Some((file, work.key.as_str()))
+            // The result it has stands while a second look runs (032-904).
+            (!work.second).then_some((file, work.key.as_str()))
         })
     }
 

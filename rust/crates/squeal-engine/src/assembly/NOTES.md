@@ -520,6 +520,17 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   backlog slot only to the end of its run
   (`squeal-scheduler/src/capacity/NOTES.md`). An edit tier is unleased.
 
+## A second look (032-904)
+
+`second.rs` queues a file again whose new failure the store has just saved, or
+saved before a restart (`results/NOTES.md`). It waits for a whole listing with
+the key it failed at, and is `Backlog` with the file's usual priority. Its
+failure stands meanwhile: the file is settled and current in every view, no
+claim marks it `running`, no wait or group moment holds for it, and
+`handover` leaves it out, as the store remembers it. `FileView.looks_again`
+tells the two places that must know: a forced checkpoint and a retry that ask
+for a run of their own at that moment.
+
 ## Scope and evidence
 
 Discovery asks each host for inventory, environments and closures. A local JS

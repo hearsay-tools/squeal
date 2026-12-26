@@ -9,7 +9,7 @@ use crate::{
     writer::{self, Job, Priority, Writer},
 };
 use rusqlite::{OptionalExtension, Transaction};
-use squeal_json::{Value, parse, to_string};
+use squeal_json::{Object, Value, parse, to_string};
 use squeal_store::StoreKind;
 use std::io;
 
@@ -50,7 +50,7 @@ pub(super) fn add(
     revision: Option<i64>,
     reason: Option<Value>,
 ) -> io::Result<Job<()>> {
-    let mut note = squeal_json::Object::new();
+    let mut note = Object::new();
     note.insert("at", epoch()?);
     if let Some(topic) = topic {
         note.insert("topic", topic);
@@ -65,33 +65,44 @@ pub(super) fn add(
     if let Some(reason) = reason {
         note.insert("notRun", reason);
     }
-    let (id, key, named) = (id.to_owned(), key(id), topic.is_some());
+    let id = id.to_owned();
     Ok(Job::new(id.clone(), Priority::Ledger, move |tx| {
-        let mut rows = list(read(tx, &key)?);
-        let mut note = note.clone();
-        // Asynchronous lane callbacks have no owner borrow. Snapshot the latest
-        // committed revision in the same writer turn as the note.
-        let revision = match revision {
-            Some(n) => n,
-            None => tx.query_row(
-                "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?",
-                [&id],
-                |r| r.get(0),
-            )?,
-        };
-        note.insert("revision", revision);
-        let note = Value::Object(note);
-        let same = |v: &Value| named && v["topic"] == note["topic"];
-        let mut drop = (rows.iter().filter(|v| same(v)).count()).saturating_sub(2);
-        rows.retain(|v| {
-            let old = drop > 0 && same(v);
-            drop -= usize::from(old);
-            !old
-        });
-        rows.push(note);
-        rows.drain(..rows.len().saturating_sub(20));
-        set(tx, &key, &to_string(&Value::Array(rows)))
+        insert(tx, &id, note.clone(), revision)
     }))
+}
+
+/// `note` has its time and text, and may have a topic.
+pub(crate) fn insert(
+    tx: &Transaction<'_>,
+    id: &str,
+    mut note: Object,
+    revision: Option<i64>,
+) -> rusqlite::Result<()> {
+    let key = key(id);
+    let mut rows = list(read(tx, &key)?);
+    // Asynchronous lane callbacks have no owner borrow. Snapshot the latest
+    // committed revision in the same writer turn as the note.
+    let revision = match revision {
+        Some(n) => n,
+        None => tx.query_row(
+            "SELECT coalesce(max(number),0) FROM revisions WHERE worktree_id=?",
+            [&id],
+            |r| r.get(0),
+        )?,
+    };
+    note.insert("revision", revision);
+    let named = note.get("topic").is_some();
+    let note = Value::Object(note);
+    let same = |v: &Value| named && v["topic"] == note["topic"];
+    let mut drop = (rows.iter().filter(|v| same(v)).count()).saturating_sub(2);
+    rows.retain(|v| {
+        let old = drop > 0 && same(v);
+        drop -= usize::from(old);
+        !old
+    });
+    rows.push(note);
+    rows.drain(..rows.len().saturating_sub(20));
+    set(tx, &key, &to_string(&Value::Array(rows)))
 }
 
 /// Drops every note of `topic`: what it said is over.

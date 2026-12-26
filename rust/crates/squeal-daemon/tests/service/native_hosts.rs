@@ -85,7 +85,8 @@ fn settled(d: &Daemon, id: &str, failures: i64) -> String {
         assert_eq!(o["problem"].as_bool(), Some(false), "{v:?}");
         assert_eq!(o["lastLoss"].as_bool(), Some(false), "{v:?}");
         let f = &v["files"][0];
-        if f["current"].as_bool() != Some(true) || f["known"]["fail"] != failures {
+        let again = f["looksAgain"].as_bool() == Some(true);
+        if again || f["current"].as_bool() != Some(true) || f["known"]["fail"] != failures {
             return false;
         }
         assert_eq!(o["fileCount"], 1);

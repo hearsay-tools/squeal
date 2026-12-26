@@ -116,7 +116,7 @@ impl Journal {
             results::copy_legacy(writer, &id)?;
             start.done("copying the results of the stable release");
         }
-        let (mut seed, unproved, cursor, stamp, owed) = main_snapshot(scratch, |tx| {
+        let (mut seed, unproved, cursor, stamp, owed, looks) = main_snapshot(scratch, |tx| {
             let ledger = ledger::load(tx, &id)?;
             let shared = inventory::load(tx)?;
             let (known, unproved) = results::load_with(tx, &id)?;
@@ -134,6 +134,7 @@ impl Journal {
                 ledger.cursor,
                 shared.stamp,
                 owed::load(tx, &id)?,
+                results::again::owed(tx, &id)?,
             ))
         })?;
         start.done("reading what is recorded");
@@ -153,6 +154,7 @@ impl Journal {
         let mut engine = WorktreeEngine::start(reg, seed, now)?;
         engine.restore_inherited(inherited)?;
         engine.owe(owed);
+        engine.owe_second_looks(looks);
         let mut journal = Self {
             scratch: scratch.clone(),
             writer: writer.clone(),
@@ -279,6 +281,7 @@ impl Journal {
     }
     fn committed(&mut self, token: u64, commit: batch::Commit) -> io::Result<Progress> {
         self.engine.ack_with_retained(token, commit.retained)?;
+        self.engine.owe_second_looks(commit.looks);
         self.runs = None;
         if let Some(cursor) = commit.cursor {
             self.cursor = cursor;

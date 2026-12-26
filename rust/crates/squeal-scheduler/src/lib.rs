@@ -69,6 +69,9 @@ pub struct Work {
     pub group: Option<u32>,
     pub priority: Priority,
     pub forced: bool,
+    /// Forced to look again at a new failure, at this key only (032-904). The
+    /// result it has stands meanwhile, so nothing waits for this run.
+    pub second: bool,
     /// Its code or configuration changed: somebody edited it, whatever else
     /// moved the key. Its refused runs are counted from zero.
     pub edited: bool,
@@ -109,6 +112,7 @@ impl Work {
             group: None,
             priority: Priority::NeverRun,
             forced: false,
+            second: false,
             edited: false,
             duration_ms: None,
             placement: Placement::Local,
@@ -398,6 +402,13 @@ impl Scheduler {
     pub fn origin(&self, id: FileId) -> Origin {
         let waits = self.files.get(&id).filter(|e| !e.first());
         waits.map_or(Origin::Edit, |e| e.origin)
+    }
+
+    /// The run of this file that is queued or open is only a second look.
+    pub fn looks_again(&self, id: FileId) -> bool {
+        self.files
+            .get(&id)
+            .is_some_and(|e| e.work.second && matches!(e.phase, Phase::Queued | Phase::Running(_)))
     }
 
     pub fn state(&self, id: FileId) -> Option<(&Work, Phase)> {

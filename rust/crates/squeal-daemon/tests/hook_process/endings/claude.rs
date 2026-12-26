@@ -121,7 +121,7 @@ fn waiter_rejects_then_wakes_at_the_saved_key() {
         for _ in 0..2 {
             assert_eq!(stdout(prompt(pair, ClaudeCode)), "");
         }
-        gate.once();
+        gate.twice();
         assert_eq!(
             stdout(pair.native(
                 0,
@@ -144,7 +144,7 @@ fn private_waiter_rejects_then_wakes_without_restarting_the_clone() {
         let (gate, d, pin, stop, before) = pending_stop(pair);
         gate.release();
         pair.produced(&d, 0, 1, 1);
-        gate.once();
+        gate.twice();
         pair.shutdown(d);
         let launches = pair.launcher.launches();
         assert!(state(pair, &pin) == before);
@@ -170,7 +170,7 @@ fn private_waiter_trims_a_rekey_then_reselects_for_timeout_seen() {
         let (gate, d, pin, stop, before) = pending_stop(pair);
         gate.release();
         pair.produced(&d, 0, 1, 1);
-        gate.once();
+        gate.twice();
         pair.roots[0].edit("good", "new key");
         pair.produced(&d, 0, 2, 0);
         // With the daemon gone, the reads below and the waiter would each be the store's last

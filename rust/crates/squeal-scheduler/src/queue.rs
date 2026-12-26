@@ -240,7 +240,11 @@ impl Scheduler {
             if old.phase == Phase::Queued {
                 entry.seq = old.seq;
                 was_catch_up = old.origin == Origin::CatchUp;
-                entry.work.forced |= old.work.forced;
+                // A second look ends with its key, and a stronger ask is none.
+                if !entry.work.forced && (same || !old.work.second) {
+                    entry.work.forced = old.work.forced;
+                    entry.work.second = old.work.second;
+                }
                 if same {
                     entry.cap = old.cap;
                     entry.refused = old.refused;

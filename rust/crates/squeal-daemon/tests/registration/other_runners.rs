@@ -173,7 +173,10 @@ fn current(h: &Handle, from: Option<&Known>) -> Known {
         let mut d = h.status(true, end()).unwrap().detail.unwrap();
         let Some(f) = d.files.pop() else { return false };
         known = f.known.filter(|k| {
-            f.current && k.key.as_ref() == Some(&f.key) && from.is_none_or(|o| o.key != k.key)
+            f.current
+                && !f.looks_again
+                && k.key.as_ref() == Some(&f.key)
+                && from.is_none_or(|o| o.key != k.key)
         });
         known.is_some()
     });
@@ -253,7 +256,8 @@ fn an_earlier_state_of_this_worktree_is_taken_over() {
             (&before.key, &before.run),
             "{runner:?}"
         );
-        assert_eq!(two.runs(&root), 2, "{runner:?}");
+        // The new failure ran once more.
+        assert_eq!(two.runs(&root), 3, "{runner:?}");
         end_all([h]);
     }
 }

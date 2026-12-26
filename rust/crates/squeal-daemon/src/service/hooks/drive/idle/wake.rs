@@ -24,7 +24,16 @@ pub(super) fn claim(ctx: &mut Live<'_>, mut step: Step<'_>, owner: &Owner<'_>) -
     let Some(State::Idle(machine)) = step.state_mut() else {
         return Err(Refusal::Invalid);
     };
-    let mode = if busy(owner, ctx.deadline).map_err(unavailable)? {
+    let status = owner.inspect(ctx.deadline).map_err(unavailable)?;
+    let unproven = status.refining || !status.ready;
+    // With nothing else to run, the end of a second look (032-904) alone is in
+    // the way of a whole proof, and only for a moment. The failure stands.
+    let looks = status.looks_again && !runs(&status);
+    if looks && unproven {
+        lease.abandon();
+        return step.defer(ctx, LOOK_MS);
+    }
+    let mode = if unproven || runs(&status) {
         Mode::History(owner.environment())
     } else {
         Mode::Fresh(owner)

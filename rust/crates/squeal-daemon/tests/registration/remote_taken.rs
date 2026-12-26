@@ -95,7 +95,10 @@ fn current(h: &Handle, from: Option<&Known>) -> Known {
         let mut d = h.refresh(true, end()).unwrap().detail.unwrap();
         let Some(f) = d.files.pop() else { return false };
         known = f.known.filter(|k| {
-            f.current && k.key.as_ref() == Some(&f.key) && from.is_none_or(|o| o.key != k.key)
+            f.current
+                && !f.looks_again
+                && k.key.as_ref() == Some(&f.key)
+                && from.is_none_or(|o| o.key != k.key)
         });
         known.is_some()
     });
@@ -200,7 +203,10 @@ fn an_own_earlier_remote_result_stands_again() {
     two.edit(root, 2);
     let fail = current(&h, Some(&pass));
     assert!(fail.states.iter().any(|s| s.outcome == Outcome::Fail));
+    // The guest ran the new failure once more (032-904).
+    assert_eq!(fail.remote.as_deref(), Some("fake"));
     let ran = runs(&two.repo, root);
+    assert_eq!(ran, 3);
     for (n, was, old) in [(1, &fail, &pass), (2, &pass, &fail)] {
         two.edit(root, n);
         let again = current(&h, Some(was));
@@ -214,6 +220,7 @@ fn an_own_earlier_remote_result_stands_again() {
     let before = runs(&two.repo, &two.peer);
     two.edit(&two.peer, 2);
     current(&second, Some(&clean));
+    // Its run confirms the failure: two runs failed, so there is no third.
     assert_eq!(runs(&two.repo, &two.peer), before + 1);
     retire(second);
     retire(h);

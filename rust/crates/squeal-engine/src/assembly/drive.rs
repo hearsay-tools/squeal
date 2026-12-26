@@ -284,6 +284,7 @@ impl WorktreeEngine {
         }
         self.resume_remote()?;
         self.poll_gaps();
+        self.look_again_at_failures();
         match self.state {
             State::Dirty => {
                 self.learn()?;
@@ -495,6 +496,7 @@ impl WorktreeEngine {
             }
             self.scheduler
                 .take_back(std::mem::take(&mut self.first.queue));
+            self.keep_second_looks();
             let waits = self.scheduler.queued().chain(self.scheduler.resting());
             let runs = self.flights.iter().flat_map(|f| &f.tier.files);
             for id in waits.map(|w| w.id).chain(runs.copied()) {

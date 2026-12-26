@@ -199,7 +199,9 @@ impl Active {
                     }
                     self.asks.push(file.clone());
                     owed = true;
-                } else if matches!(f.phase, Some(Phase::Queued | Phase::Running(_))) {
+                } else if f.looks_again
+                    || matches!(f.phase, Some(Phase::Queued | Phase::Running(_)))
+                {
                     owed = true;
                 } else {
                     unproved = true;
@@ -330,7 +332,8 @@ impl Tracker {
                             || (input.requested
                                 && input.run.is_none()
                                 && (!force || input.strict)
-                                && matches!(f.phase, Some(Phase::Queued | Phase::Running(_)))))
+                                && (f.looks_again
+                                    || matches!(f.phase, Some(Phase::Queued | Phase::Running(_))))))
                 });
                 if !covered {
                     return Err(io::ErrorKind::WouldBlock.into());

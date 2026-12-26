@@ -70,7 +70,7 @@ fn compare(change_key: bool) {
     });
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
-    wait(|| h.last().is_ok_and(|o| o.notifications > 0));
+    failed(&h);
     let cut = owner.fresh(end()).unwrap();
     let ext = owner.external(100, None, live(100), end()).unwrap();
     let pin = write(&repo, move |tx| {

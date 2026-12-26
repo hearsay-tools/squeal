@@ -26,7 +26,7 @@ fn fresh_failure_and_withdrawal() {
     let pin = consumer(&repo);
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
-    wait(|| h.last().is_ok_and(|o| o.notifications > 0));
+    failed(&h);
     let command = "squeal".into();
     let req = request(&pin, &command);
     let facts = req

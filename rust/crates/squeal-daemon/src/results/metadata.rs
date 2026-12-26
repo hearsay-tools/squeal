@@ -5,7 +5,7 @@ use squeal_json::{JsString, Object, object};
 
 const KEPT: usize = 1024;
 
-struct Recent {
+pub(super) struct Recent {
     name: String,
     entries: HashMap<JsString, (usize, Value)>,
     next: usize,
@@ -13,7 +13,7 @@ struct Recent {
 }
 
 impl Recent {
-    fn read(tx: &Transaction<'_>, name: String, valid: fn(&Value) -> bool) -> Result<Self> {
+    pub fn read(tx: &Transaction<'_>, name: String, valid: fn(&Value) -> bool) -> Result<Self> {
         let mut entries = HashMap::new();
         if let Some(Value::Object(map)) = remote::read(tx, &name)? {
             for (id, value) in map.iter().filter(|(_, v)| valid(v)) {
@@ -32,7 +32,7 @@ impl Recent {
         self.entries.get(id).map(|(_, v)| v)
     }
 
-    fn set(&mut self, id: JsString, value: Option<Value>) {
+    pub fn set(&mut self, id: JsString, value: Option<Value>) {
         if self.get(&id) == value.as_ref() {
             return;
         }
@@ -45,7 +45,7 @@ impl Recent {
         }
     }
 
-    fn save(self, tx: &Transaction<'_>) -> Result<()> {
+    pub fn save(self, tx: &Transaction<'_>) -> Result<()> {
         if self.changed {
             let mut rows: Vec<_> = self.entries.into_iter().collect();
             rows.sort_unstable_by_key(|(_, (position, _))| *position);
@@ -61,11 +61,11 @@ impl Recent {
     }
 }
 
-fn number(v: &Value) -> bool {
+pub(super) fn number(v: &Value) -> bool {
     matches!(v, Value::Real(_) | Value::Int(_))
 }
 
-fn identity(file: &TestFileRef, check: &Check) -> JsString {
+pub(super) fn identity(file: &TestFileRef, check: &Check) -> JsString {
     let kind = if *check == Check::File {
         "file"
     } else {

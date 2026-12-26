@@ -128,7 +128,7 @@ fn settled(h: &Handle, red: &[usize]) -> BTreeMap<String, Known> {
         all.clear();
         for f in files {
             let known = f.known.filter(|k| k.key.as_ref() == Some(&f.key));
-            let (true, Some(mut known)) = (f.current, known) else {
+            let (true, Some(mut known)) = (f.current && !f.looks_again, known) else {
                 return false;
             };
             // A report and the rows can differ in their order.
@@ -186,7 +186,8 @@ fn a_result_saved_without_a_listing_is_right_in_the_other_worktree() {
         settled(&second, &[1, 3]);
         write(&peer, 3, 1);
         settled(&second, &[1]);
-        let ran = BTreeMap::from([(test(1), 1), (test(3), 2)]);
+        // The new failure of the first ran once more.
+        let ran = BTreeMap::from([(test(1), 2), (test(3), 2)]);
         assert_eq!(runs(&repo, &peer), ran, "{runner:?}");
         drop(first);
         retire(second);
@@ -265,7 +266,8 @@ fn checkout(runner: Runner, ahead: bool) {
     git(&peer, &["switch", "-q", "next"]);
     write(&peer, 5, -1);
     settled(&second, &[5, RED]);
-    *ran.get_mut(&test(5)).unwrap() += 1;
+    // Its failure is new, so it ran once more.
+    *ran.get_mut(&test(5)).unwrap() += 2;
     assert_eq!(runs(&repo, &peer), ran);
     retire(second);
     retire(first);

@@ -169,7 +169,8 @@ fn damaged(runner: Runner, own: bool) {
         assert_eq!(here.run.worktree, id(root), "{case}");
         assert_ne!(here.run.run_id, there[n].run.run_id, "{case}");
         assert_eq!(failed(&here), *red, "{case}");
-        ran += 1;
+        // A new failure runs once more, but never twice at the same key.
+        ran += 1 + i64::from(*red && !own);
         assert_eq!(two.runs(root), ran, "{case}");
         last = Some(here);
     }
@@ -264,7 +265,8 @@ fn a_set_that_lost_its_failure_is_no_pass_in_the_second_worktree() {
         assert_eq!(here.key, old.key, "{runner:?}");
         assert!(failed(&here), "{runner:?}");
         assert_eq!(here.run.worktree, id(peer), "{runner:?}");
-        assert_eq!(two.runs(peer), ran + 1, "{runner:?}");
+        // Its new failure ran once more.
+        assert_eq!(two.runs(peer), ran + 2, "{runner:?}");
         end_all([second, first]);
     }
 }

@@ -86,6 +86,10 @@ poll for jumps of the calendar. No sleep is needed in a test.
    replaced run cannot settle a new selection. Read `queued`, `running` and
    `state` for status. Run ids are local, not persisted globally unique ids.
 
+`Work.second` marks a forced run that only looks again at a new failure
+(032-904). A new key ends it, a listing at the same key and a cancelled run
+leave it, and a run that somebody asks for replaces it.
+
 ## 032-585: rests
 
 Nothing tells a test's own change of its inputs from an edit made during the

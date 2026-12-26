@@ -25,6 +25,7 @@ fn recorded(f: &Fixture, id: &str, fails: usize) {
         let v = f.service.dispatch(request, end()).unwrap();
         let file = &v["files"][0];
         v["observation"]["running"].as_bool() == Some(false)
+            && looked_again(&v)
             && v["observation"]["ready"].as_bool() == Some(true)
             && file["current"].as_bool() == Some(true)
             && file["known"]["fail"].as_i64() == Some(fails as i64)

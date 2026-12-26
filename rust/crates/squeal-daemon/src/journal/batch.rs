@@ -32,6 +32,8 @@ pub(super) struct Commit {
     pub cursor: Option<ledger::Cursor>,
     pub growth: Option<inventory::Growth>,
     pub notifications: Vec<results::Notification>,
+    /// New failures to look at again, by the key they failed at.
+    pub looks: Vec<(TestFileRef, String)>,
 }
 
 impl Journal {
@@ -252,7 +254,7 @@ impl Journal {
                             dirty.extend(cleared);
                         }
                     }
-                    let notifications = results::apply(tx, &results)?;
+                    let (notifications, looks) = results::apply_with_looks(tx, &results)?;
                     // After `apply`, which classifies a result accepted at the
                     // row's own key `current` with or without the mark. The
                     // mark stays `queued` up to this run's own commit.
@@ -282,6 +284,7 @@ impl Journal {
                     Ok((
                         Commit {
                             notifications,
+                            looks,
                             growth: Some(growth),
                             ..Default::default()
                         },

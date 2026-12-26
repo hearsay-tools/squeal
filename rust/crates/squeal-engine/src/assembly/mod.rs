@@ -29,6 +29,8 @@ pub use rest::Rest;
 mod run;
 pub use remote::heals;
 mod scan;
+mod second;
+pub use second::Asked;
 mod standing;
 mod status;
 mod times;
@@ -209,6 +211,9 @@ pub struct WorktreeEngine {
     restored: HashSet<(String, PathId)>,
     /// Unfinished work owed across a restart (032-394, `owed.rs`).
     owed: HashMap<TestFileRef, owed::Debt>,
+    /// New failures whose file runs once more, by the key they failed at
+    /// (`second.rs`).
+    second: Vec<(TestFileRef, String)>,
     /// To look up in the store with the next keys, moved or not (`learn.rs`).
     look: HashSet<TestFileRef>,
     scheduler: Scheduler,
@@ -349,6 +354,7 @@ impl WorktreeEngine {
             restored: seeded.iter().cloned().collect(),
             seeded,
             owed: HashMap::new(),
+            second: vec![],
             look: HashSet::new(),
             scheduler,
             planner_wake: None,

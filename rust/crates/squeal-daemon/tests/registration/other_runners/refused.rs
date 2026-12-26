@@ -56,7 +56,8 @@ fn a_result_of_another_install_or_source_is_not_taken_over() {
             assert_ne!(here.key, there.key, "{runner:?} {name}");
             assert_eq!(here.run.worktree, id(&two.peer), "{runner:?} {name}");
             assert_eq!(failed(&here), red, "{runner:?} {name}");
-            assert_eq!(two.runs(&two.peer), 1, "{runner:?} {name}");
+            // A new failure runs once more.
+            assert_eq!(two.runs(&two.peer), 1 + i64::from(red), "{runner:?} {name}");
             end_all([second, first]);
         }
     }
@@ -88,7 +89,8 @@ fn runs_there(red: bool, both: fn(&Scratch), change: fn(&Scratch)) {
         assert_eq!(here.run.worktree, id(&two.peer), "{runner:?}");
         assert_ne!(here.key, there.key, "{runner:?}");
         assert_eq!(failed(&here), red, "{runner:?}");
-        assert_eq!(two.runs(&two.peer), 1, "{runner:?}");
+        // A new failure runs once more.
+        assert_eq!(two.runs(&two.peer), 1 + i64::from(red), "{runner:?}");
         end_all([second, first]);
     }
 }

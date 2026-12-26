@@ -36,6 +36,9 @@ pub struct Evidence {
     pub filters_from: Vec<(String, String)>,
     pub hold_until: Option<u64>,
     pub conflict: bool,
+    /// A file with a new failure runs once more (032-904). Its start changes
+    /// nothing here, its end does. Not compared.
+    pub(crate) looks_again: bool,
     pub files: Vec<File>,
 }
 
@@ -70,6 +73,7 @@ impl Evidence {
             filters_from: vec![],
             hold_until: None,
             conflict: false,
+            looks_again: false,
             files: vec![],
         }
     }
@@ -140,6 +144,7 @@ impl Evidence {
                 l.running = false;
             }
         }
+        after.looks_again = self.looks_again;
         after == *self
     }
     /// For a look that did not pin an idle ledger. A store read after it must
@@ -369,6 +374,7 @@ fn select(
     }
     // Match test_file_keys ORDER BY project, path. FileId order belongs to status only.
     rows.sort_unstable_by_key(|r| (r.file.project, r.file.path));
+    let looks_again = rows.iter().any(|r| r.file.looks_again);
     let files = rows
         .into_iter()
         .map(|row| {
@@ -404,6 +410,7 @@ fn select(
         filters_from: view.filters_from(),
         hold_until: c.hold_until,
         conflict: c.conflict,
+        looks_again,
         files,
         ..Evidence::new(
             view.worktree(),

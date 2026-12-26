@@ -212,7 +212,7 @@ fn pending(pair: &mut Pair<'_>) -> (Live, Pin, Paid) {
     let home = layout::home(&pair.roots[0]);
     fs::write(home.join("go"), "").unwrap();
     pair.produced(&d, 0, 1, 1);
-    assert_eq!(fs::read(home.join("entered")).unwrap(), b"x");
+    assert_eq!(fs::read(home.join("entered")).unwrap(), b"xx");
     (d, pin, before)
 }
 
@@ -334,7 +334,11 @@ fn relaunch(order: Order, broken: bool) {
             pair.roots[0].until(&d.server, |v| file(v, X)["current"].as_bool() == Some(true));
         assert_eq!(file(&status, X)["known"]["fail"], 1);
         assert_keys(&status, idle);
-        assert_eq!(fs::read(home.join("entered")).unwrap(), b"xx");
+        // Once, and maybe already once more for the new failure (032-904).
+        assert!(matches!(
+            &fs::read(home.join("entered")).unwrap()[..],
+            b"xx" | b"xxx"
+        ));
         if order == Order::Alone {
             pair.produced(&d, 0, 1, 1);
         }

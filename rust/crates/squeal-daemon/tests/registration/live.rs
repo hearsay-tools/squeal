@@ -171,8 +171,10 @@ fn ambiguous_write_can_only_recover_through_new_seed_and_incarnation() {
     release(&b);
     wait(|| b.last().unwrap().notifications == 1);
     assert!(b.last().unwrap().latest.is_some());
+    // The new failure runs once more.
+    wait(|| !file(&b).looks_again);
     let known = file(&b).known.unwrap();
-    assert_eq!(known.run.run_id, format!("{}-1", b.incarnation()));
+    assert_eq!(known.run.run_id, format!("{}-2", b.incarnation()));
     b.retire(end()).unwrap();
     // Reconstruct the clone pool too. The next local sequence starts at one again.
     drop(pool);
@@ -202,7 +204,7 @@ fn ambiguous_write_can_only_recover_through_new_seed_and_incarnation() {
         format!("{}-1", c.incarnation())
     );
     let n: i64 = repo.read(|tx| tx.query_row("SELECT count(*) FROM runs", [], |r| r.get(0)));
-    assert_eq!(n, 2);
+    assert_eq!(n, 3);
     c.retire(end()).unwrap();
 }
 

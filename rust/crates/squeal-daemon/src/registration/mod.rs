@@ -9,7 +9,7 @@ pub mod evidence;
 mod groups;
 mod handle;
 pub mod hosted;
-mod notes;
+pub(crate) mod notes;
 pub mod projection;
 mod remote;
 mod root_lock;

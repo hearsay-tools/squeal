@@ -7,6 +7,7 @@ use crate::{
     context, delivery,
     hook_read::Owner,
     hook_read::{self, Mode, News, Plan},
+    registration::evidence::Evidence,
     service::unavailable,
     stop_facts::Facts,
     writer,
@@ -42,12 +43,12 @@ pub(super) fn run<'a>(ctx: &mut Live<'a>, step: Step<'a>) -> Result<Reply> {
 // reading, not as a fallback for a torn or failed fresh attempt.
 fn busy(owner: &Owner<'_>, by: Instant) -> io::Result<bool> {
     let status = owner.inspect(by)?;
-    Ok(status.refining
-        || !status.ready
-        || status
-            .files
-            .iter()
-            .any(|f| matches!(f.phase, Some(Phase::Queued | Phase::Running(_)))))
+    Ok(runs(&status) || status.refining || !status.ready)
+}
+
+fn runs(status: &Evidence) -> bool {
+    let mut files = status.files.iter();
+    files.any(|f| matches!(f.phase, Some(Phase::Queued | Phase::Running(_))))
 }
 
 fn end_turn(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {

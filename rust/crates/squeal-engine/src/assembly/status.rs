@@ -64,6 +64,8 @@ pub struct FileStatus {
     pub current: bool,
     pub known: Option<Known>,
     pub phase: Option<Phase>,
+    /// As in `FileView`.
+    pub looks_again: bool,
 }
 
 impl WorktreeEngine {
@@ -201,6 +203,7 @@ impl WorktreeEngine {
     pub fn unfinished(&self) -> impl Iterator<Item = (&str, Phase)> {
         self.scheduler
             .unfinished()
+            .filter(|(w, _)| !self.scheduler.looks_again(w.id))
             .map(|(w, phase)| (w.key.as_str(), phase))
     }
     /// Sample readiness once. Inspect counts before asking for ordered row views.
@@ -218,6 +221,7 @@ impl WorktreeEngine {
                 current: row.current,
                 known: row.known.cloned(),
                 phase: row.phase,
+                looks_again: row.looks_again,
             })
             .collect();
         Status {
@@ -257,6 +261,9 @@ pub struct FileView<'a> {
     /// Its runs were refused again and again, so it waits for its next one
     /// (032-585). `known` says why.
     pub rests: bool,
+    /// Its new failure stands, and the file runs or waits to run once more to
+    /// confirm it (032-904). `phase` does not say so.
+    pub looks_again: bool,
 }
 
 /// Borrowed scheduling and key details. Ownership is unavailable during reload.
@@ -385,7 +392,14 @@ impl<'a> StatusView<'a> {
         let (control, stands) = (self.control, self.stands);
         e.inventory.rows().map(move |(id, name, key)| {
             let known = e.outcomes.known_by_id(name);
-            let phase = e.scheduler.state(id).map(|(_, phase)| phase);
+            let path = str::from_utf8(e.ledger.paths().resolve(name.1).unwrap()).unwrap();
+            // A second look leaves the result as it is, up to its own (032-904).
+            let looking = e.scheduler.looks_again(id);
+            let looks_again = looking || e.owes_second_look(&name.0, path, &key.key);
+            let phase = e.scheduler.state(id).map(|(_, phase)| match looking {
+                true => Phase::Settled,
+                false => phase,
+            });
             let keyed = control.ready
                 && e.inventory.incomplete(id).is_none()
                 && !control.quiet
@@ -405,13 +419,14 @@ impl<'a> StatusView<'a> {
                 keyed,
                 FileView {
                     project: &name.0,
-                    path: str::from_utf8(e.ledger.paths().resolve(name.1).unwrap()).unwrap(),
+                    path,
                     key: &key.key,
                     current,
                     known,
                     phase,
                     awaits_moment: e.scheduler.awaits_moment(id),
                     rests: e.scheduler.rests(id),
+                    looks_again,
                 },
             )
         })

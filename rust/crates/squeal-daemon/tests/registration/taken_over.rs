@@ -31,7 +31,7 @@ fn moved(h: &Handle, from: Option<&str>) -> String {
         let files = h.status(true, end()).unwrap().detail.unwrap().files;
         key = files
             .into_iter()
-            .find(|f| f.current && Some(f.key.as_str()) != from)
+            .find(|f| f.current && !f.looks_again && Some(f.key.as_str()) != from)
             .map(|f| f.key);
         key.is_some()
     });
@@ -74,7 +74,9 @@ impl Two {
             second,
             before,
         };
-        assert_eq!(two.runs(), 1, "a result of its own");
+        // A new failure ran once more.
+        let ran = 1 + i64::from(old == FAIL);
+        assert_eq!(two.runs(), ran, "a result of its own");
         two
     }
 
@@ -120,7 +122,7 @@ impl Two {
 fn same_change(old: &str, new: &str, merge: bool) -> (i64, &'static str, Vec<String>) {
     let two = Two::new(old);
     let (root, peer) = (&two.repo.root, &two.peer);
-    let news = two.news().len();
+    let (news, before) = (two.news().len(), two.runs());
     Two::write(root, new);
     let after = moved(&two.first, Some(&two.before));
     if merge {
@@ -142,7 +144,7 @@ fn same_change(old: &str, new: &str, merge: bool) -> (i64, &'static str, Vec<Str
         "first"
     };
     let told = two.news().split_off(news);
-    let ran = two.runs() - 1;
+    let ran = two.runs() - before;
     two.end();
     (ran, from, told)
 }
@@ -333,6 +335,6 @@ fn a_cut_set_of_another_worktree_does_not_hide_its_failure() {
     assert_eq!(moved(&two.second, Some(&two.before)), after);
     let known = two.known();
     assert!(known.states.iter().any(|s| s.outcome == Outcome::Fail));
-    assert_eq!((known.run.worktree, two.runs()), (id(&two.peer), 2));
+    assert_eq!((known.run.worktree, two.runs()), (id(&two.peer), 3));
     two.end();
 }

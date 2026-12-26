@@ -310,6 +310,7 @@ fn late(path: &str) -> Captured {
         log_dir: "/tmp/log".into(),
         end: End::Completed,
         selection: to_string(&Value::Array(vec![file.json()])),
+        asked: vec![],
         changes: vec![Change {
             file,
             key: Some(K.into()),

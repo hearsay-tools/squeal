@@ -271,13 +271,8 @@ fn a_part_beside_a_busy_engine_counts_the_failures_and_no_fix() {
     let both = |text: &str| {
         fs::write(f.settings.root.join("y.test.mjs"), text).unwrap();
         run(&f, &id, text);
-        let request = Request::Run {
-            root: f.settings.root.clone(),
-            registration: id.clone(),
-            files: vec![TestFileRef::new("app", "y.test.mjs")],
-            promote_ms: 5000,
-        };
-        f.service.dispatch(request, end()).unwrap();
+        ask(&f, &id, "y.test.mjs");
+        landed(&f, &id, "y.test.mjs", text);
         fs::write(&busy, "").unwrap();
     };
     let start = Origin::Start {

@@ -195,6 +195,7 @@ fn the_same_path_in_another_project_is_another_file() {
             let v = t.status(&f);
             let rows = v["files"].as_array().unwrap();
             v["observation"]["running"].as_bool() == Some(false)
+                && looked_again(&v)
                 && v["observation"]["ready"].as_bool() == Some(true)
                 && (rows.iter())
                     .filter(|r| r["path"] == A && r["project"] == project)

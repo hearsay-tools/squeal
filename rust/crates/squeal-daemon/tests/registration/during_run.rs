@@ -57,12 +57,14 @@ impl Running {
         fs::write(h.temp().join("go"), "").unwrap();
         wait(|| {
             let files = files(&h);
-            files.len() == 2 && files.iter().all(|f| f.current) && !h.last().unwrap().running
+            files.len() == 2
+                && files.iter().all(|f| f.current && !f.looks_again)
+                && !h.last().unwrap().running
         });
         assert_eq!(outcome(&files(&h), "y.test.mjs"), Some(Outcome::Pass));
         fs::remove_file(h.temp().join("go")).unwrap();
         write("x.test.mjs", &format!("{BLOCK}\n// edit"));
-        wait(|| fs::read(h.temp().join("starts")).unwrap() == b"xx");
+        wait(|| fs::read(h.temp().join("starts")).unwrap() == b"xxx");
         wait(|| h.last().unwrap().executing);
         Self {
             before: files(&h),
@@ -138,7 +140,7 @@ fn questions_at_once_are_answered_beside_a_run_that_then_saves() {
     assert!(r.h.last().unwrap().executing);
     r.go();
     wait(|| outcome(&files(&r.h), "x.test.mjs") == Some(Outcome::Fail));
-    assert_eq!(r.starts(), 2);
+    assert_eq!(r.starts(), 3);
     r.ends("y.test.mjs", &Outcome::Pass);
 }
 

@@ -103,7 +103,8 @@ impl Driver {
             j.engine_mut().reconcile();
             return Ok(true);
         }
-        let running = c.running;
+        // The start of a second look moves nothing that a hook tells (032-904).
+        let running = j.engine().runs_first_looks();
         let pin_idle = refresh.flight_withdrawals.is_some()
             || matches!(call.command, Command::Confirm { pin_idle: true });
         // The caller confirms after its read. Anything but a settled

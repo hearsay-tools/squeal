@@ -100,7 +100,7 @@ fn current_failure_is_the_same_run_across_both_proofs_and_loses_the_guard_on_wit
     let s = settings(&repo.root);
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
-    wait(|| h.last().is_ok_and(|o| o.notifications > 0));
+    failed(&h);
     let pin = consumer(&repo);
     let cut = owner.fresh(end()).unwrap();
     let stamp = || {
@@ -132,7 +132,7 @@ fn current_failure_is_the_same_run_across_both_proofs_and_loses_the_guard_on_wit
             assert_eq!(input.evidence.omitted, Some(0));
             assert_eq!(input.evidence.policy(), &input.external.policy().policy);
             assert!(run.checks.iter().any(|c| c.fingerprint.is_some()));
-            assert_eq!(run.run.run_id, format!("{}-1", h.incarnation()));
+            assert_eq!(run.run.run_id, format!("{}-2", h.incarnation()));
             assert_eq!(run.run.worktree, input.external.worktree());
             assert_eq!(run.key.as_deref(), file.verified_key());
             assert!(
@@ -189,7 +189,7 @@ fn historical_failure_and_the_told_check_retired_by_a_delisting() {
     let pin = consumer(&repo);
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
-    wait(|| h.last().is_ok_and(|o| o.notifications > 0));
+    failed(&h);
     let roots = news::TempRoots::new(&[owner.environment().temp().to_str().unwrap()]);
     let cut = owner.fresh(end()).unwrap();
     let external = owner.external(200, None, live(), end()).unwrap();
@@ -245,7 +245,7 @@ fn changed_sql_outcome_cannot_stand_in_for_the_engine_run_at_the_same_key() {
     let s = settings(&repo.root);
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
-    wait(|| h.last().is_ok_and(|o| o.notifications > 0));
+    failed(&h);
     let pin = consumer(&repo);
     let cut = owner.fresh(end()).unwrap();
     let (_, guard) = cut.project(&pin, 200, None, live(), |_, _| Ok(())).unwrap();

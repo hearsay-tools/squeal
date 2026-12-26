@@ -80,10 +80,7 @@ fn idle_failure_is_confirmed_but_republication_at_equal_revision_refuses() {
     let s = settings(&repo.root);
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
-    wait(|| {
-        h.last()
-            .is_ok_and(|o| o.ready && !o.running && o.notifications > 0)
-    });
+    failed(&h);
     let pin = consumer(&repo);
     let submitted = repo.writer.stats().submitted;
     let cut = owner.published(end()).unwrap().unwrap();
@@ -134,6 +131,7 @@ fn mixed_cut_does_not_wait_for_node_or_confirm_the_running_file() {
     };
     request("red.test.mjs");
     wait(|| owner.inspect(end()).unwrap().files[0].phase == Some(Phase::Settled));
+    failed(&h);
     request("x.test.mjs");
     wait(|| h.temp().join("starts").exists());
     let pin = consumer(&repo);

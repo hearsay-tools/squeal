@@ -58,9 +58,11 @@ impl Live {
     fn settled(&self) {
         wait(|| {
             self.handle.hook_status(end()).is_ok_and(|e| {
-                e.files
-                    .first()
-                    .is_some_and(|f| f.phase == Some(squeal_scheduler::Phase::Settled))
+                // A new failure has run once more (032-904).
+                !e.looks_again
+                    && e.files
+                        .first()
+                        .is_some_and(|f| f.phase == Some(squeal_scheduler::Phase::Settled))
             })
         });
     }

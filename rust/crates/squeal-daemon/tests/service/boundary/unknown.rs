@@ -67,6 +67,7 @@ fn outcome(f: &Fixture, t: &Tree, name: &str, outcome: &str) {
         let rows = v["files"].as_array().unwrap();
         let row = rows.iter().find(|r| r["path"] == name).unwrap();
         v["observation"]["running"].as_bool() == Some(false)
+            && looked_again(&v)
             && row["known"][outcome].as_i64() >= Some(1)
     });
 }

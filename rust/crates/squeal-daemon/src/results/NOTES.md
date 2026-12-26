@@ -130,6 +130,29 @@ and `crashed` (including loss, invalid and not started). Only per-file
 acceptance is evidence. D14 fingerprints, original failure ids and ordered
 errors come from the engine before any lossy SQLite TEXT conversion.
 
+## A second look at a new failure (032-904)
+
+Spec 001 D6 (001-171): a failure is told at once, and its file runs once more
+by itself. A pass replaces it (`fail-to-pass`, flaky note), another failure
+confirms it and is no news. `again.rs` judges before the rows are replaced:
+new is a check that was no failure here, and had none at this key. So a
+failure of another worktree that this one confirms is not new (001-170).
+
+Not again: a run that somebody asked for, the second look itself, a key that
+had one, a file of a named group (unless only the file failed, after all its
+tests passed; `rerun-first-failures` keeps that error for `why`), and none of
+more than 8 of one run, which leaves a note. As in TS the 8 count one run, and
+an edit's runs hold `runner.tierSize` files, 4 by default. So a break of many
+files by an edit is looked at again all over, there and here. Only a backlog
+run is large enough for the limit.
+
+`reruns:<worktree>` is TS's row: one entry a file, the key and whether the
+look is still to come. It is written with the result, so no crash loses it,
+and the next start owes the pending ones, also with a lookup-only baseline.
+Any later result of the file ends it. TS also ends it when the key moves; here
+the engine only drops it, so after a restart a file that is back at the key
+gets its look after all.
+
 ## Proof
 
 From `rust/`, with `SQUEAL_NODE` and `SQUEAL_PEER_NODE` set to absolute

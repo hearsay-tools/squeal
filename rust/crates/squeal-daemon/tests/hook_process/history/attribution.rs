@@ -92,7 +92,8 @@ fn evidence(pair: &Pair<'_>, owner: usize) -> Known {
             [],
             |r| r.get(0),
         )?;
-        assert_eq!(loaded, (owner + 1) as i64, "no loads for initial passes");
+        // The new failure ran once more, the peer's confirmed it (001-170).
+        assert_eq!(loaded, (owner + 2) as i64, "no loads for initial passes");
         let replacement = (owner == 1).then(|| witness(1)).transpose()?;
         let current = replacement.as_ref().unwrap_or(&a);
         assert_eq!(a.key, current.key);
@@ -182,6 +183,8 @@ fn linked_replacement() {
             let status = b.until(&server, |v| {
                 v["observation"]["revision"] == rev
                     && v["files"][0]["current"].as_bool() == Some(true)
+                    // The peer's run is the one that keeps the failure.
+                    && v["files"][0]["looksAgain"].as_bool().is_none()
             });
             let known = &status["files"][0]["known"];
             assert_eq!(known["fail"], failures);

@@ -60,6 +60,8 @@ fn current(
     let mut v = r.until(d, |v| {
         let file = &v["files"][0];
         v["observation"]["revision"] == revision
+            // A new failure stands at once, and the file runs once more.
+            && file["looksAgain"].as_bool().is_none()
             && (file["current"].as_bool() == Some(true)
                 || (v["observation"]["quiet"].as_bool() == Some(true)
                     && file["known"]["revision"] == revision))

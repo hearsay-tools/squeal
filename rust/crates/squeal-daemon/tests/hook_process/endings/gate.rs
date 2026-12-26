@@ -44,7 +44,12 @@ impl Gate {
     pub fn release(&self) {
         fs::write(self.0.join("go"), "").unwrap();
     }
+    /// The failure of a named check stands.
     pub fn once(&self) {
         assert_eq!(fs::read(self.0.join("entered")).unwrap(), b"x");
+    }
+    /// For the failure itself, and once more to see whether it stands.
+    pub fn twice(&self) {
+        assert_eq!(fs::read(self.0.join("entered")).unwrap(), b"xx");
     }
 }

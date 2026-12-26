@@ -96,6 +96,7 @@ impl Pair {
             v["observation"]["ready"].as_bool() == Some(true)
                 && v["observation"]["running"].as_bool() == Some(false)
                 && v["files"][0]["current"].as_bool() == Some(true)
+                && looked_again(&v)
         });
     }
 

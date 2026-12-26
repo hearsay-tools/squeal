@@ -28,7 +28,8 @@ fn fresh_evidence_carries_actual_results_and_expires_with_its_owner() {
     assert_eq!(f.project, "app");
     let run = f.known.as_ref().unwrap();
     assert_eq!(run.key.as_ref(), Some(&f.key));
-    assert_eq!(run.run.run_id, format!("{}-1", h.incarnation()));
+    // The new failure has run once more by now.
+    assert_eq!(run.run.run_id, format!("{}-2", h.incarnation()));
     assert!(
         run.checks
             .iter()

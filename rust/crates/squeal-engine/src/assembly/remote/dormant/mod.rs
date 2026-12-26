@@ -214,7 +214,9 @@ impl WorktreeEngine {
         let (mut candidates, unconfirmed) = self.peer_results(&index)?;
         let mut inherited = HashMap::new();
         let mut miss = false;
-        let mut held = false;
+        // A failure of before the restart runs once more (032-904).
+        let looks = &self.second;
+        let mut held = (looks.iter()).any(|(f, key)| self.second_look_due(&index, f, key));
         for c in &self.scan.closures {
             let f = &c.test_file;
             let key = index

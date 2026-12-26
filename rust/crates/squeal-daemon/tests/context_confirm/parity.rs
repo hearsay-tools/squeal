@@ -13,7 +13,7 @@ fn repeated_live_and_history_views_match_an_independent_main_snapshot() {
     let s = settings(&repo.root);
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
-    wait(|| h.last().is_ok_and(|o| o.notifications > 0));
+    failed(&h);
     let pin = crate::read::consumer(&repo);
     let cut = owner.fresh(end()).unwrap();
     let mut db = repo.fault_db();

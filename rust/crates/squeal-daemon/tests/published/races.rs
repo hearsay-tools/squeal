@@ -8,10 +8,7 @@ fn unobserved_edit_during_acquisition_is_not_a_proof() {
     let s = gated(&repo);
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
-    wait(|| {
-        h.last()
-            .is_ok_and(|o| o.ready && !o.running && o.notifications > 0)
-    });
+    failed(&h);
     let before = owner.published(end()).unwrap().unwrap();
     let gate = s.home.join("git.block");
     fs::write(&gate, "").unwrap();
@@ -57,10 +54,7 @@ fn ignored_listing_changed_after_projection_refuses_before_return() {
     let s = gated(&repo);
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
-    wait(|| {
-        h.last()
-            .is_ok_and(|o| o.ready && !o.running && o.notifications > 0)
-    });
+    failed(&h);
     let pin = consumer(&repo);
     let cut = owner.published(end()).unwrap().unwrap();
     let gate = s.home.join("git.block");
@@ -156,10 +150,7 @@ fn first_stop_rechecks_an_unobserved_edit_before_submitting_main() {
     let s = gated(&repo);
     let h = pool.start(s.clone()).unwrap();
     let owner = Owner::bind(&repo.scratch, &h, &s, h.incarnation()).unwrap();
-    wait(|| {
-        h.last()
-            .is_ok_and(|o| o.ready && !o.running && o.notifications > 0)
-    });
+    failed(&h);
     let id = squeal_keys::files::worktree_id(repo.root.to_str().unwrap());
     let key = consumers::Key::new(&id, "first", "main").unwrap();
     let command = "sq".into();

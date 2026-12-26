@@ -84,6 +84,7 @@ impl WorktreeEngine {
                     return false;
                 };
                 self.inventory.key(&self.ledger, file) == key.as_str()
+                    && !self.scheduler.looks_again(id)
                     && match self.scheduler.state(id) {
                         Some((_, Phase::Queued)) => !self.scheduler.awaits_moment(id),
                         Some((_, Phase::Running(_))) => true,

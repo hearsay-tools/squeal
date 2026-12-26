@@ -259,6 +259,8 @@ impl Pair<'_> {
         let v = r.until(&d.server, |v| {
             v["observation"]["revision"] == revision
                 && v["files"][0]["current"].as_bool() == Some(true)
+                // A new failure stands at once, and the file runs once more.
+                && v["files"][0]["looksAgain"].as_bool().is_none()
         });
         assert_eq!(v["files"].as_array().unwrap().len(), 1);
         assert_eq!(v["files"][0]["path"], "x.test.mjs");

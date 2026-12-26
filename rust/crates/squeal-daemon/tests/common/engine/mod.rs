@@ -1,7 +1,10 @@
 // The library fault probes use registration but not the journal drivers.
 #[allow(dead_code)]
 pub mod journal;
-use super::daemon::{registration::Owners, socket::Settings};
+use super::daemon::{
+    registration::{Handle, Owners},
+    socket::Settings,
+};
 pub use journal::Repo;
 use squeal_scheduler::capacity::Capacity;
 use std::{
@@ -51,6 +54,17 @@ pub fn temp(repo: &Repo) -> PathBuf {
 #[track_caller]
 pub fn wait(done: impl FnMut() -> bool) {
     crate::poll::until(end(), 5, done);
+}
+/// The first failure is told, and the file has run once more. Not for the
+/// library fault probes.
+#[allow(dead_code)]
+#[track_caller]
+pub fn failed(h: &Handle) {
+    wait(|| h.last().is_ok_and(|o| o.notifications > 0));
+    wait(|| {
+        let files = h.status(true, end()).unwrap().detail.unwrap().files;
+        files.iter().all(|f| !f.looks_again) && !h.last().unwrap().running
+    });
 }
 
 pub fn single_slot(repo: &Repo) -> (Owners, Capacity) {

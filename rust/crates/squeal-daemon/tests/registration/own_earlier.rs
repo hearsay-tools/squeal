@@ -36,7 +36,10 @@ fn current(h: &Handle, from: Option<&Known>) -> Known {
         let mut d = h.refresh(true, end()).unwrap().detail.unwrap();
         let Some(f) = d.files.pop() else { return false };
         known = f.known.filter(|k| {
-            f.current && k.key.as_ref() == Some(&f.key) && from.is_none_or(|o| o.key != k.key)
+            f.current
+                && !f.looks_again
+                && k.key.as_ref() == Some(&f.key)
+                && from.is_none_or(|o| o.key != k.key)
         });
         known.is_some()
     });
