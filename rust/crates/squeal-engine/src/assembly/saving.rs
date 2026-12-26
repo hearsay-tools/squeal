@@ -2,7 +2,7 @@
 //! asks here and matches every answer: "not yet" and "never" both leave a file
 //! without a result, but only the first one is worth waiting for.
 use super::{host::Gap, plan::Inventory, *};
-use crate::keying::FileKey;
+use crate::{keying::FileKey, outcomes::Known};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Saving<'a> {
@@ -18,8 +18,7 @@ pub enum Saving<'a> {
 }
 
 impl<'a> Saving<'a> {
-    /// The store saves no other key, and a hook takes nothing from a store
-    /// that disagrees with the engine.
+    /// Without a look at the result that the file has: `Inventory::keyed`.
     pub fn keeps_key(self) -> bool {
         match self {
             Self::Yes => true,
@@ -51,6 +50,17 @@ impl Inventory {
         }
     }
 
+    /// Whether the store has a key for this file. A hook takes nothing from a
+    /// store that disagrees with the engine, so both take this answer.
+    pub fn keyed(&self, id: FileId, key: &FileKey, tentative: bool, known: Option<&Known>) -> bool {
+        match self.saving(id, key, tentative) {
+            Saving::Yes => true,
+            Saving::Elsewhere => {
+                known.is_some_and(|k| k.remote.is_some() && self.trusted(id, k, &key.key))
+            }
+            Saving::NotYet(_) | Saving::Never(_) => false,
+        }
+    }
     /// By its own key. None for a file that left the list during its run.
     pub fn saves(&self, ledger: &Ledger, id: FileId, tentative: bool) -> Option<Saving<'_>> {
         let file = self.contains(id).then(|| self.file(ledger, id))?;
@@ -67,5 +77,12 @@ impl WorktreeEngine {
             Some(id) => next.saving(id, key, self.tentative_inventory()),
             None => Saving::NotYet("it is not listed"),
         }
+    }
+    /// By the same inventory.
+    pub fn keyed(&self, file: &TestFileRef, key: &FileKey) -> bool {
+        let next = self.publishing.as_ref().unwrap_or(&self.inventory);
+        let known = self.outcomes.known(&self.ledger, file);
+        next.id(&self.ledger, file)
+            .is_some_and(|id| next.keyed(id, key, self.tentative_inventory(), known))
     }
 }

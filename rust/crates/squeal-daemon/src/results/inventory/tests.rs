@@ -322,6 +322,7 @@ fn late(path: &str) -> Captured {
         }],
         not_run: None,
         unresolved: vec![],
+        keys: (0, vec![]),
     }
 }
 

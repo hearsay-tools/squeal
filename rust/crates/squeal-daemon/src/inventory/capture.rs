@@ -103,9 +103,10 @@ impl Inventory {
                 )));
             }
             // An unmade createdByRun input can have the same digest as the present file.
-            // Keep membership, but never let that digest hit a previous result.
+            // Keep membership, but never let that digest hit a previous result,
+            // except one of a machine where the run has made it.
             let saving = engine.saving(&file, key);
-            let usable = saving.keeps_key();
+            let usable = engine.keyed(&file, key);
             let never = match saving {
                 Saving::Never(_) => saving.refusal(),
                 Saving::Yes | Saving::Elsewhere | Saving::NotYet(_) => None,
