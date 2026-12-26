@@ -2,13 +2,17 @@
 use super::*;
 use crate::listing::Scratch;
 
-/// The row as evidence of inputs: without the paths that are the run's own.
+/// The row as evidence of inputs: without the paths that are the run's own,
+/// but with those that the next run asks for again.
 fn without(row: &Value, scratch: &Scratch) -> Value {
     let own = TestFileRef::from_json(&row["testFile"]).and_then(|f| scratch.files.get(&f));
     let (Some(own), Some(fields)) = (own, row.as_object()) else {
         return row.clone();
     };
-    let kept = |v: &&Value| v.as_str().is_none_or(|p| !own.contains_key(p));
+    let kept = |v: &&Value| {
+        let own = v.as_str().and_then(|p| own.get(p));
+        own.is_none_or(|own| own.again)
+    };
     let fields = fields.iter().map(|(name, v)| {
         let v = match v.as_array() {
             Some(paths) => Value::from(paths.iter().filter(kept).cloned().collect::<Vec<_>>()),
@@ -258,10 +262,18 @@ impl WorktreeEngine {
         // Not learned as an input, and no question to the key if it is gone when
         // the run is judged. A git or disk error proves nothing, so every path
         // stays an input and refuses the run.
+        let index = self.inventory.index.as_ref();
+        let loads = |file: &TestFileRef| {
+            let project = index.and_then(|i| i.projects.get(&file.project));
+            project.is_some_and(|p| {
+                let runner = &p.environment.descriptor.runner_name;
+                matches!(&**runner, "node-test" | "pytest")
+            })
+        };
         let scratch = match (&f.launch, v["observed"].as_array()) {
             (Some(launch), Some(rows)) => self
                 .listing
-                .scratch(&self.ledger, launch, rows)
+                .scratch(&self.ledger, launch, rows, loads)
                 .unwrap_or_default(),
             _ => Scratch::default(),
         };

@@ -65,4 +65,31 @@ export const OBSERVED_WRITTEN: readonly Case[] = [
       temporary: true,
     },
   },
+  {
+    kind: "observe",
+    name: "a directory that mkdtemp gives a callback, and questions for .git",
+    why: "032-784 and 032-787: the recorder also tells which directories mkdtemp named and whether .git was asked for more than its kind; the paths, listings and directories written are kept as before",
+    input: {
+      files: {
+        ".git/HEAD": "ref: refs/heads/main\n",
+        "scratch/.keep": "",
+        "src/value.txt": "3\n",
+        "test/written.test.js": "// the test file the script works for\n",
+      },
+      testFile: "test/written.test.js",
+      script: [
+        'const fs = require("node:fs");',
+        'const { execFileSync } = require("node:child_process");',
+        'fs.accessSync(".git");',
+        'fs.readFileSync(".git/HEAD");',
+        'fs.mkdtemp("scratch/t-", (error, temp) => {',
+        "  if (error) throw error;",
+        '  execFileSync("cp", ["src/value.txt", temp + "/value.txt"]);',
+        '  fs.readFileSync(temp + "/value.txt");',
+        '  process.stdout.write(temp + "\\n");',
+        "});",
+      ].join("\n"),
+      temporary: true,
+    },
+  },
 ];

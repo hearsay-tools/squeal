@@ -49,6 +49,21 @@ impl Root {
         })
     }
 
+    /// Is this name `.git`, and a folder there? The names in such a folder stay
+    /// outside. That it stands there is something for a test that looked for a
+    /// repository and found none (032-787). A link above it counts as keying
+    /// follows it: `Index::stands` compares the two.
+    pub fn repository(&self, path: &Path) -> io::Result<bool> {
+        if path.file_name() != Some(OsStr::new(".git")) {
+            return Ok(false);
+        }
+        match fs::statat(&self.fd, path, NOFOLLOW) {
+            Ok(s) => Ok(FileType::from_raw_mode(s.st_mode) == FileType::Directory),
+            Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP) => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     // Directory views deliberately re-resolve descendants for the second read.
     pub fn inspect(&self, path: &Path) -> io::Result<Entry> {
         self.resolve(path, leaf)

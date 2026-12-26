@@ -137,7 +137,10 @@ export class VitestObserver {
     const recorded = takeRecorded(this.#out);
     for (const [file, { paths, modules }] of imported) {
       const entry = recordedFile(recorded, file);
-      for (const path of paths) entry.paths.add(path);
+      for (const path of paths) {
+        entry.paths.add(path);
+        entry.used.add(path);
+      }
       for (const path of modules) entry.modules.add(path);
     }
     return observedInputs(recorded, completed, this.paths);

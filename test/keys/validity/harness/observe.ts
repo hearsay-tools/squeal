@@ -18,7 +18,9 @@ import { scratchStore, writeTree } from "./shared.js";
  * directory the script printed stands as `<temporary N>`, so a random name
  * is the same at both trees. What a process the file started loaded
  * (`direct`, 016 D4, row 016-22) orders an edit's work and keys nothing, so
- * it is wording.
+ * it is wording. So are `temporary`, `unlisted` and `gitKind` (032-784, 032-787): the
+ * engine reads them only when it judges a run that just ended, and no stored
+ * row is read by them.
  */
 export function observe(input: ObserveInput, scratch: string, runtime: string): CaseOutput {
   const root = writeTree(join(scratch, "worktree"), input.files);
@@ -45,9 +47,16 @@ export function observe(input: ObserveInput, scratch: string, runtime: string): 
       const listed = [...o.directories, ...(o.recursive ?? [])].map(listingPath);
       sets.add(o.testFile, [...o.paths, ...listed]);
     }
-    const keyed = observed.map(({ direct: _, ...rest }) => rest);
+    const keyed = observed.map(
+      ({ direct: _, temporary: _t, gitKind: _g, unlisted: _u, ...rest }) => rest,
+    );
     const outputs = { observed: keyed, kept: store.meta.get(observedMetaKey(testFile.project)) };
-    const wording = { direct: observed.map((o) => o.direct ?? []) };
+    const wording = {
+      direct: observed.map((o) => o.direct ?? []),
+      temporary: observed.map((o) => o.temporary ?? []),
+      gitKind: observed.map((o) => o.gitKind ?? false),
+      unlisted: observed.map((o) => o.unlisted ?? []),
+    };
     return input.temporary === true
       ? { outputs: named(outputs, child.stdout), wording: named(wording, child.stdout) }
       : { outputs, wording };

@@ -15,6 +15,10 @@ export interface RecordedFile {
   /** Of `paths`, what a process the test file started loaded: its entry point and its modules (016 D4). */
   readonly direct: Set<AbsolutePath>;
   readonly modules: Set<AbsolutePath>;
+  /** The worktree's `.git`, when more than its presence or kind was asked for (032-787). */
+  readonly used: Set<AbsolutePath>;
+  /** Of `written`, what `mkdtemp` made: no later run finds these names (032-784). */
+  readonly temporary: Set<AbsolutePath>;
 }
 
 /**
@@ -58,6 +62,8 @@ export function recordedFile(
       written: new Set(),
       direct: new Set(),
       modules: new Set(),
+      used: new Set(),
+      temporary: new Set(),
     };
     recorded.set(file, entry);
   }
@@ -74,6 +80,8 @@ function addLine(recorded: Map<AbsolutePath, RecordedFile>, line: string): void 
     w?: unknown;
     d?: unknown;
     m?: unknown;
+    g?: unknown;
+    n?: unknown;
   };
   try {
     value = JSON.parse(line);
@@ -88,6 +96,8 @@ function addLine(recorded: Map<AbsolutePath, RecordedFile>, line: string): void 
   addAll(entry.written, value.w);
   addAll(entry.direct, value.d);
   addAll(entry.modules, value.m);
+  addAll(entry.used, value.g);
+  addAll(entry.temporary, value.n);
 }
 
 function addAll(into: Set<string>, values: unknown): void {

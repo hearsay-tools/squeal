@@ -156,8 +156,10 @@ function wrapChildren(api) {
       for (const arg of [command, ...(Array.isArray(args) ? args : [])]) {
         if (typeof arg !== "string" || arg.startsWith("-") || !/[/\\.]/.test(arg)) continue;
         const abs = api.scoped(path.resolve(base, arg));
-        if (abs !== null && statSync(abs, { throwIfNoEntry: false })?.isFile())
-          api.record("f", abs);
+        if (abs === null) continue;
+        if (statSync(abs, { throwIfNoEntry: false })?.isFile()) api.record("f", abs);
+        // No read of this process, but a program that gets the `.git` folder looks into it.
+        else api.record("g", abs);
       }
     } catch {
       // never the test's failure
