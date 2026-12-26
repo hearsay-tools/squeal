@@ -210,6 +210,8 @@ async function importTargets(project: TestProject, file: AbsolutePath): Promise<
       const target = requireTarget(file, specifier);
       if (target === null) builtins.push("module");
       else targets.push(target);
+      const manifest = folderManifest(file, specifier, target);
+      if (manifest !== null) targets.push(manifest);
     } else if (builtinOf(specifier) !== null || packageName(specifier) !== null) add(specifier);
     // An absolute path or a `#` import, not resolved here: it can load anything.
     else builtins.push("module");
@@ -354,6 +356,19 @@ function requireTarget(importer: AbsolutePath, specifier: string): AbsolutePath 
     if (kind(index)?.isFile()) return index;
   }
   return null;
+}
+
+/**
+ * Row 032-882: the `package.json` of the folder a relative `require` names, there
+ * or not: it says which file is loaded. `null` when `target` is a path of that name.
+ */
+function folderManifest(
+  importer: AbsolutePath,
+  specifier: string,
+  target: AbsolutePath | null,
+): AbsolutePath | null {
+  const path = resolve(dirname(importer), specifier);
+  return target === null || dirname(target) === path ? join(path, "package.json") : null;
 }
 
 /** The builtin a specifier names (`node:fs/promises`, `fs`), without `node:` or a subpath. */
