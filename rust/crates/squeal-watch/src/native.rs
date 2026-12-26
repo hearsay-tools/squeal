@@ -147,8 +147,10 @@ impl Watch {
             self.again = self.feed.now.saturating_add(self.pause);
             self.pause = (2 * self.pause).min(RETRY);
         }
+        let mut gap = false;
         match next {
             Ok(native) => {
+                gap = self.native.is_none();
                 // The old one may still hold what no batch tells.
                 self.pump();
                 self.native = Some(native);
@@ -159,6 +161,7 @@ impl Watch {
         self.limit = limit;
         if limit.is_none() {
             self.pause = RECONCILE;
+            self.feed.entries.lost |= gap;
         }
         Ok(())
     }
@@ -247,10 +250,15 @@ impl Watch {
         self.feed.entries.lost = true;
     }
 
-    /// Since the last call, up to now, whether or not a batch has them.
+    /// Since the last call, up to now, whether or not a batch has them. At a
+    /// limit of the system no name is told, since there may be others.
     pub fn entries(&mut self) -> Entries {
         self.pump();
-        std::mem::take(&mut self.feed.entries)
+        let mut entries = std::mem::take(&mut self.feed.entries);
+        if self.limit.is_some() {
+            entries.names.clear();
+        }
+        entries
     }
 
     /// What `entries` gave has been of no use.
