@@ -66,3 +66,14 @@ fn a_pytest_file_without_a_test_runs_once() {
     ];
     check(&t, registration(&t), &expected);
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_name_filter_can_hide_every_node_test() {
+    let t = Scratch::new("filtered-node");
+    t.write("squeal.config.json", r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"],"argv":["--test-name-pattern=nothing"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    let mut w = Watched::new(WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap());
+    w.until("filtered result", |w| !w.batches.is_empty());
+    assert_eq!(w.said("a.test.mjs")[0].0, Decision::Missing);
+    w.e.shutdown().unwrap();
+}

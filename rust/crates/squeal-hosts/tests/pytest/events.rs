@@ -83,3 +83,19 @@ fn observations_follow_context_conftests_children_and_session_roots() {
         ["b.py", "conftest.py", "helper.py"]
     );
 }
+
+#[test]
+fn a_deselected_file_and_an_unreported_file_are_not_empty_passes() {
+    let report = batch(
+        r#"{"type":"collect","path":"/repo/a.py","nodeid":"a.py","outcome":"passed"}
+{"type":"collect","path":"/repo/b.py","nodeid":"b.py","outcome":"passed"}
+{"type":"deselected","nodeids":["b.py::test_one"]}
+{"type":"collected","items":[]}
+{"type":"session","exitstatus":5}"#,
+    );
+    assert_eq!(report.completed.len(), 2);
+    assert!(report.completed[0].empty_collection);
+    assert!(!report.completed[1].empty_collection);
+    let cut = batch(r#"{"type":"collected","items":[]}"#);
+    assert!(!cut.completed[0].empty_collection);
+}
