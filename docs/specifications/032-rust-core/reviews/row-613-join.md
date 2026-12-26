@@ -145,3 +145,27 @@ join (explicit target because its stamp is beta.81). The join caught an npm
 linked edit before startup, then its repair. `update --yes --rollback` selected
 0.1.812, which passed and then failed on a test edit. Same database inode,
 `PRAGMA quick_check` returned `ok` at each step. No remote or container claim.
+
+## Second look
+
+**FAIL `1a38fa06ee0e95dddf095b17f71a4ec7a69a1cbe` + `fe1e1aa78e`, `5db79f7edb`, `e306e3af91a2f6355df9fe7e282ad4d5b1e7325f`.**
+
+On boat.dev, release-built `e306e3af91` with Node 26.13.0 retained a current
+pass after a real nested Git checkout's `package.json` changed from `index.js`
+to `two.js`; the plain `node --test` failed with `BAD 2`. The same wrong pass
+held after daemon restart. The four node:test forms (main file, valid subfolder,
+valid other folder, and adding a previously absent manifest) all reproduced this;
+Node 22.19.0 reproduced the main-file case. This is a proven B3 blocker: the
+nested package's manifest/targets are still not all inputs. Published beta.152,
+beta.165 and beta.175 had no saved nested result (status 3 before/after/restart),
+so this is new to the candidate rather than an inherited wrong pass. Jest/Vitest
+runs were unverified because their temporary runner configurations failed to
+list; that does not affect the node:test blocker.
+
+The requested computed-import control was also run: on `e306e3af91`, adding the
+initially absent file made plain Node fail and Squeal status fail, including after
+restart; beta.136 and beta.152 had no result (status 3), so it is not an
+additional blocker. A 300-file ordinary project showed one initial run and no
+extra run after an unrelated edit (candidate only; base timing comparison is
+unverified). A nested symlink cycle edit failed plainly and Squeal reported the
+failure both live and after restart.
