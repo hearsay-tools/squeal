@@ -336,7 +336,9 @@ if it is the first run that reported the listing.
 - An entry that came and went between two looks, or that was moved away and is
   back, is in no listing. The watch tells each such entry with its kind
   (`Watch::entries`), ignored or not. If the times of the folder moved and it
-  tells none, or it may have lost one, the names count as moved.
+  tells none, or it may have lost one, the names count as moved. On macOS it
+  never tells one, since the system names a change later: there ignored entries
+  refuse a run too.
 - A glob of a module, the runner's settings and a walk list the root with all
   names, as before: a glob loads ignored files too. If a file has both, its key
   has the full list alone.

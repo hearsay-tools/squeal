@@ -163,14 +163,19 @@ impl Native {
         Ok(())
     }
 
-    pub fn pump(&mut self, feed: &mut Feed) -> io::Result<()> {
+    /// One read. True: there may be more.
+    pub fn pump(&mut self, feed: &mut Feed) -> io::Result<bool> {
         let mut buf = [MaybeUninit::uninit(); 16384];
         let mut read = inotify::Reader::new(&self.fd, &mut buf);
         let mut changed = BTreeSet::new();
+        let mut more = true;
         loop {
             let event = match read.next() {
                 Ok(event) => event,
-                Err(Errno::AGAIN) => break,
+                Err(Errno::AGAIN) => {
+                    more = false;
+                    break;
+                }
                 Err(e) => return Err(e.into()),
             };
             let flags = event.events();
@@ -191,7 +196,7 @@ impl Native {
                             let entry =
                                 Event::CREATE | Event::DELETE | Event::MOVED_FROM | Event::MOVED_TO;
                             if dir.as_os_str().is_empty() && flags.intersects(entry) {
-                                feed.entered(&path, Some(flags.contains(Event::ISDIR)));
+                                feed.entered(&path, flags.contains(Event::ISDIR));
                             }
                             if name.to_bytes() == b".git" && !dir.as_os_str().is_empty() {
                                 changed.insert(dir.clone());
@@ -217,7 +222,7 @@ impl Native {
         if !changed.is_empty() {
             self.refresh(changed, feed)?;
         }
-        Ok(())
+        Ok(more)
     }
 
     fn refresh(&mut self, changed: BTreeSet<PathBuf>, feed: &mut Feed) -> io::Result<()> {
