@@ -1,22 +1,41 @@
 //! 032-613: packages that are a link to a folder outside the worktree (npm
 //! `file:` and `npm link`, pnpm `link:`). The lockfile names the folder, not
 //! what is in it, and no source of this worktree covers it.
-use super::{Copied, Install, InstallSource, find, read_install};
+use super::{Copied, Found, Install, InstallSource, ancestors, lockfile_in, read_install};
 use crate::digest::sha256_text;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::rc::Rc;
 
-/// What one folder adds: its files and its own install. Then the folders that
-/// the install there links to.
-type Piece = (String, Rc<Vec<String>>);
+/// What one read of an install finds outside, each folder and each install
+/// there once: the packages of a workspace share theirs, and link to each other.
+#[derive(Default)]
+struct Outside {
+    folders: RefCell<HashMap<String, Folder>>,
+    /// By the folder that the search for a lockfile began or passed.
+    lockfiles: RefCell<HashMap<String, Option<Rc<Found>>>>,
+    /// By the lockfile, none for a folder without packages.
+    installs: RefCell<HashMap<Option<Place>, Rc<Other>>>,
+}
 
-/// The pieces of one read of an install, by folder. Many packages can link to
-/// the same folders.
+/// The folder and the name of a lockfile.
+type Place = (String, &'static str);
+
+/// The digest of the files, and the install that the folder uses.
+type Folder = (Rc<str>, Rc<Other>);
+
+struct Other {
+    fingerprint: String,
+    /// The folders that packages in it are links to.
+    links: Vec<String>,
+    /// The digest of all that these lead to.
+    reached: OnceCell<String>,
+}
+
 #[derive(Default, Clone)]
 pub(super) struct Linked {
-    pieces: Rc<RefCell<HashMap<String, Piece>>>,
+    outside: Rc<Outside>,
     /// Set while the install of a linked folder is read: its own links are
     /// folders of the same set, not part of its fingerprint.
     next: Option<Rc<RefCell<Vec<String>>>>,
@@ -26,57 +45,124 @@ impl Install<'_> {
     /// `path` is where a package is installed, and `id` the lockfile's name
     /// for it. Any package that does not lead out of the worktree adds nothing.
     pub(super) fn link(&self, copied: &mut Copied, id: &str, path: &str) -> io::Result<()> {
-        let own = self.path("node_modules/");
         self.source.linked(&self.path(path), &mut |dir, outside| {
-            if let Some(next) = &self.linked.next {
-                // pnpm's own links stay in its store.
-                if !dir.starts_with(&own) {
-                    next.borrow_mut().push(dir.to_owned());
-                }
+            if stored(dir) || self.holds(dir)? {
                 return Ok(());
             }
-            copied.set(id, self.linked.digest(outside, dir)?);
+            if let Some(next) = &self.linked.next {
+                next.borrow_mut().push(dir.to_owned());
+                return Ok(());
+            }
+            copied.set(id, self.linked.outside.digest(outside, dir)?);
             Ok(())
         })
     }
+
+    /// Whether the folder is in this install's own `node_modules`, which can be
+    /// a link itself (032-603). Then each of its packages is outside.
+    fn holds(&self, dir: &str) -> io::Result<bool> {
+        if self.modules.get().is_none() {
+            let mut real = None;
+            let modules = self.path("node_modules");
+            self.source.linked(&modules, &mut |dir, _| {
+                real = Some(format!("{dir}/"));
+                Ok(())
+            })?;
+            let _ = self.modules.set(real);
+        }
+        let modules = self.modules.get().and_then(Option::as_ref);
+        Ok(modules.is_some_and(|modules| dir.starts_with(modules)))
+    }
 }
 
-impl Linked {
+/// Whether the folder is a package in some store of pnpm's. Its path there names
+/// what is in it, except for one that came from a folder.
+fn stored(dir: &str) -> bool {
+    (dir.rsplit_once("/node_modules/.pnpm/"))
+        .is_some_and(|(_, package)| !package.contains("@file+"))
+}
+
+impl Outside {
     /// The folder and all that its install links to, each folder once. The
     /// place of a folder is in no digest.
-    fn digest(&self, outside: &dyn InstallSource, dir: &str) -> io::Result<String> {
-        let mut seen = BTreeSet::new();
-        let mut pieces = vec![];
-        let mut stack = vec![dir.to_owned()];
-        while let Some(dir) = stack.pop() {
-            if !seen.insert(dir.clone()) {
-                continue;
-            }
-            let known = self.pieces.borrow().get(&dir).cloned();
-            let (piece, next) = match known {
-                Some(known) => known,
-                None => {
-                    let read = Self::piece(outside, &dir)?;
-                    self.pieces.borrow_mut().insert(dir, read.clone());
-                    read
-                }
-            };
-            pieces.push(piece);
-            stack.extend(next.iter().cloned());
-        }
-        pieces[1..].sort();
-        Ok(sha256_text(&pieces.join("\0")))
+    fn digest(&self, source: &dyn InstallSource, dir: &str) -> io::Result<String> {
+        let (files, install) = self.folder(source, dir)?;
+        let reached = self.reached(source, &install)?;
+        let fingerprint = &install.fingerprint;
+        Ok(sha256_text(&format!("{files}\0{fingerprint}\0{reached}")))
     }
 
-    fn piece(outside: &dyn InstallSource, dir: &str) -> io::Result<Piece> {
+    fn reached(&self, source: &dyn InstallSource, from: &Rc<Other>) -> io::Result<String> {
+        if let Some(known) = from.reached.get() {
+            return Ok(known.clone());
+        }
+        let (mut seen, mut pieces) = (BTreeSet::new(), vec![]);
+        let mut installs = vec![Rc::clone(from)];
+        let mut at = 0;
+        while let Some(install) = installs.get(at).cloned() {
+            at += 1;
+            for dir in &install.links {
+                if !seen.insert(dir.clone()) {
+                    continue;
+                }
+                let (files, uses) = self.folder(source, dir)?;
+                pieces.push(format!("{files}\0{}", uses.fingerprint));
+                if !installs.iter().any(|known| Rc::ptr_eq(known, &uses)) {
+                    installs.push(uses);
+                }
+            }
+        }
+        pieces.sort();
+        let digest = sha256_text(&pieces.join("\0"));
+        Ok(from.reached.get_or_init(|| digest).clone())
+    }
+
+    fn folder(&self, source: &dyn InstallSource, dir: &str) -> io::Result<Folder> {
+        if let Some(known) = self.folders.borrow().get(dir) {
+            return Ok(known.clone());
+        }
+        let files = source.folder(dir)?.into();
+        let found = self.lockfile(source, dir)?;
+        let folder = (files, self.install(source, found.as_deref())?);
+        (self.folders.borrow_mut()).insert(dir.to_owned(), folder.clone());
+        Ok(folder)
+    }
+
+    fn lockfile(&self, source: &dyn InstallSource, dir: &str) -> io::Result<Option<Rc<Found>>> {
+        let (mut passed, mut found) = (vec![], None);
+        for dir in ancestors(dir) {
+            if let Some(known) = self.lockfiles.borrow().get(dir) {
+                found = known.clone();
+                break;
+            }
+            passed.push(dir.to_owned());
+            found = lockfile_in(source, dir)?.map(Rc::new);
+            if found.is_some() {
+                break;
+            }
+        }
+        let all = passed.into_iter().map(|dir| (dir, found.clone()));
+        self.lockfiles.borrow_mut().extend(all);
+        Ok(found)
+    }
+
+    fn install(&self, source: &dyn InstallSource, found: Option<&Found>) -> io::Result<Rc<Other>> {
+        let place = found.map(|f| (f.base.clone(), f.path));
+        if let Some(known) = self.installs.borrow().get(&place) {
+            return Ok(Rc::clone(known));
+        }
         let next = Rc::default();
-        let linked = Self {
+        let linked = Linked {
             next: Some(Rc::clone(&next)),
-            ..Self::default()
+            ..Linked::default()
         };
-        let files = outside.folder(dir)?;
-        let install = read_install(outside, find(outside, dir)?.as_ref(), linked)?;
-        let next = Rc::new(next.take());
-        Ok((format!("{files}\0{}", install.fingerprint), next))
+        let fingerprint = read_install(source, found, linked)?.fingerprint;
+        let install = Rc::new(Other {
+            fingerprint,
+            links: next.take(),
+            reached: OnceCell::new(),
+        });
+        (self.installs.borrow_mut()).insert(place, Rc::clone(&install));
+        Ok(install)
     }
 }

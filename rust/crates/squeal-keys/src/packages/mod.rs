@@ -18,7 +18,7 @@ use segments::Graph;
 pub use segments::{DependencyKeys, PackageImport, RunnerPackages};
 use sha2::{Digest, Sha256};
 use squeal_json::JsString;
-use std::io;
+use std::{cell::OnceCell, io};
 
 const NPM: &str = "node_modules/.package-lock.json";
 const PNPM: &str = "node_modules/.pnpm/lock.yaml";
@@ -92,6 +92,8 @@ struct Install<'a> {
     source: &'a dyn InstallSource,
     base: String,
     linked: Linked,
+    /// Where `node_modules` is, if that is outside the worktree.
+    modules: OnceCell<Option<String>>,
 }
 
 impl Install<'_> {
@@ -153,15 +155,22 @@ struct Found {
 
 fn find(source: &dyn InstallSource, project: &str) -> io::Result<Option<Found>> {
     for base in ancestors(project) {
-        for &(path, patches) in LOCKFILES {
-            if let Some(content) = source.read(&under(base, path))? {
-                return Ok(Some(Found {
-                    base: base.to_owned(),
-                    path,
-                    patches,
-                    content,
-                }));
-            }
+        if let Some(found) = lockfile_in(source, base)? {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}
+
+fn lockfile_in(source: &dyn InstallSource, base: &str) -> io::Result<Option<Found>> {
+    for &(path, patches) in LOCKFILES {
+        if let Some(content) = source.read(&under(base, path))? {
+            return Ok(Some(Found {
+                base: base.to_owned(),
+                path,
+                patches,
+                content,
+            }));
         }
     }
     Ok(None)
@@ -226,6 +235,7 @@ fn read_install<'a>(
         source,
         base: base.to_owned(),
         linked,
+        modules: OnceCell::new(),
     };
     let (reading, copied) = match *path {
         NPM => npm::read(&install, &String::from_utf8_lossy(content))?,

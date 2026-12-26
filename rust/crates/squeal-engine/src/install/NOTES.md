@@ -92,6 +92,17 @@ in a stream, as nothing limits their size. The remembered stats of `folder.rs`
 serve here too. No watch covers such a folder: a change is found at the next
 look at the install, at the latest after 30 seconds, or with the next edit.
 
+With a `node_modules` that is a link itself, each package is outside the
+worktree. Such a package is no linked folder, and its files are not read: it is
+in the install's own `node_modules`, or in some store of pnpm's, where the path
+names the content. A store folder with `@file+` in its name came from a folder
+and is read, except in this install's own store (`packages/linked.rs`).
+
+One read of an install reads each outside folder, and each install that these
+folders use, once. A workspace with 1,000 packages outside needs about 2 s more
+for its first result. `MAX_KNOWN` in `folder.rs` must stay above that number of
+folders: with less, each look reads all their files again.
+
 A link to a folder that holds the worktree, or to the user's home folder, is not
 read at all. The keys are as if it were no link, and status names it.
 

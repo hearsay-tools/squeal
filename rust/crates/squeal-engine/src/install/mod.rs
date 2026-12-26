@@ -25,6 +25,7 @@ use std::{
     os::{fd::OwnedFd, unix::fs::MetadataExt},
     path::{Path, PathBuf},
     rc::Rc,
+    sync::LazyLock,
 };
 pub(crate) use written::{Before, Open, held, is_watched, watch};
 
@@ -50,6 +51,10 @@ impl PatchPaths {
         }
     }
 }
+
+/// Once, as it reads the user database where the variable is not set, and each
+/// link asks for it.
+static HOME: LazyLock<Option<PathBuf>> = LazyLock::new(std::env::home_dir);
 
 /// Construct once per observation. Check [`Self::finish`] after the last
 /// dependency segment: compatibility readers can turn I/O errors into bytes.
@@ -342,7 +347,7 @@ impl InstallSource for DiskInstall {
         }
         let dir = real.to_str().ok_or(io::ErrorKind::InvalidData)?;
         // Nobody means all of it as one package (032-613).
-        if worktree.starts_with(&real) || std::env::home_dir().as_ref() == Some(&real) {
+        if worktree.starts_with(&real) || HOME.as_ref() == Some(&real) {
             let mut folders = self.folders.borrow_mut();
             folders.refused.insert(dir.to_owned(), path.to_owned());
             return Ok(());

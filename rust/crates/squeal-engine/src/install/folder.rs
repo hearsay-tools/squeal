@@ -24,7 +24,9 @@ const RACY_SECONDS: i64 = 2;
 /// Digests of folders, by the stats of every file in them. The stats name the
 /// inodes, so one table serves every worktree of the process.
 static KNOWN: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
-const MAX_KNOWN: usize = 1_024;
+/// More than the packages of a large workspace, which can all be linked folders:
+/// every look asks for each. About 200 bytes for one.
+const MAX_KNOWN: usize = 16_384;
 
 /// What one look finds.
 #[derive(Default)]
