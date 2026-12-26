@@ -88,12 +88,13 @@ impl WorktreeEngine {
         self.stands = None;
         self.scan = Scan::default();
         // A failed wake has not answered the request. Keep it through backoff.
-        self.remote.retry_discovery = self.remote().is_some_and(|r| !r.wake_failed());
+        let failed_wake = self.remote().is_some_and(|r| r.wake_failed());
+        self.remote.retry_discovery = self.remote().is_some() && !failed_wake;
         self.state = State::Dirty;
         self.watch.request_reconcile();
         // A new request after a failed wake already has a machine-wide
         // limit. Do not make it wait for the discovery floor as well.
-        self.retry_from = if self.remote().is_some_and(|r| r.wake_failed()) {
+        self.retry_from = if failed_wake {
             self.now
         } else {
             self.now.saturating_add(1_000)

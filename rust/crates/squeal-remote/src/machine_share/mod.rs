@@ -64,7 +64,7 @@ struct Shared {
     last: AtomicI64,
     // None from sleep until a real request reaches the machine again.
     retries: Mutex<Option<usize>>,
-    wake: Mutex<Option<wake::Wake>>,
+    wake: Mutex<wake::Wake>,
     exit: Arc<AtomicBool>,
     removing: AtomicBool,
     tokens: Mutex<Vec<JsString>>,
@@ -148,12 +148,7 @@ impl SharedMachine {
         self.shared.current.lock().unwrap().clone()
     }
     pub(crate) fn wake_failed(&self) -> bool {
-        self.shared
-            .wake
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|w| w.failed)
+        self.shared.wake.lock().unwrap().failed
     }
     /// A lost lease also closes the lanes and clears `awake`. Only the
     /// provider's successful sleep preserves a listed machine's evidence.

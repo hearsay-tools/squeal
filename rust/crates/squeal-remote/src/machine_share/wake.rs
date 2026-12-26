@@ -18,29 +18,33 @@ impl Wake {
         self.asked = false;
         self.running = true;
     }
-    pub(super) fn denied(&mut self) {
-        self.running = false;
-        self.failed = true;
+    pub(super) fn end(&mut self, reached: bool) {
+        if reached {
+            *self = Self::default();
+        } else {
+            self.running = false;
+            self.failed = true;
+        }
     }
 }
 impl SharedMachine {
     pub(crate) fn request_wake_retry(&self) {
-        if let Some(w) = self.shared.wake.lock().unwrap().as_mut() {
+        let mut w = self.shared.wake.lock().unwrap();
+        if w.failed || w.running {
             w.asked = true;
         }
     }
     pub(crate) fn wake_retry_in(&self) -> Option<u64> {
-        let wake = self.shared.wake.lock().unwrap();
-        let w = wake.as_ref()?;
+        let w = self.shared.wake.lock().unwrap();
         (w.asked && !w.running).then(|| w.next.saturating_sub((self.now)()).max(1) as u64)
     }
     /// A missing runner can get a brand new lane on every gap retry. It
     /// shares the same budget as lanes that remember their last refusal.
     pub(crate) fn allow_wake_retry(&self, fresh: bool, force: bool) -> bool {
-        let mut wake = self.shared.wake.lock().unwrap();
-        let Some(w) = wake.as_mut() else {
+        let mut w = self.shared.wake.lock().unwrap();
+        if !w.failed {
             return fresh || force;
-        };
+        }
         let now = (self.now)();
         if w.running || now < w.next {
             return false;
