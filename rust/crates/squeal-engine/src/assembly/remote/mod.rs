@@ -2,6 +2,8 @@
 mod coverage;
 mod discover;
 mod dormant;
+#[cfg(test)]
+pub(super) use discover::Discovered;
 pub(super) use discover::Discovery;
 mod proof;
 mod wake;

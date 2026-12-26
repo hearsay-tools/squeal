@@ -2,9 +2,13 @@
 use super::bed::*;
 use crate::assembly::{
     host::{Host, facts::*},
+    remote::Discovered,
     *,
 };
+use crate::keying::Identity;
+use squeal_keys::environment::RunnerEnvironment;
 use squeal_policy::Kind;
+use squeal_wire::runner::Environment;
 use std::fs;
 
 /// `runners`: what the machine takes. It sleeps until it is woken.
@@ -117,6 +121,51 @@ fn wake_globs() {
         // A container that is not there may give an error of its own.
         let _ = e.shutdown();
     });
+}
+
+/// A lane's listing counts only under the name of the project's own runner. No
+/// lane lists for a container or a command.
+#[test]
+fn a_lane_lists_for_its_own_runner() {
+    for at in everywhere() {
+        let own = match (at.runner, configured(at)) {
+            (_, Place::Container) | (None, _) => None,
+            (Some(Kind::Vitest), _) => Some("vitest"),
+            (Some(Kind::NodeTest), _) => Some("node-test"),
+            (Some(Kind::Pytest), _) => Some("pytest"),
+            (Some(Kind::Jest), _) => Some("jest"),
+        };
+        let home = Home::new();
+        home.configure(at, "");
+        let config = Config::read(&home.registration(at, true)).unwrap();
+        for said in ["vitest", "node-test", "pytest", "jest", "process"] {
+            let accept = || {
+                let runner = listed_by(said);
+                let mut scan = scan::Scan::default();
+                Discovered::of(runner, Identity::native()).accept(&mut scan, &config, 0)
+            };
+            let seen = std::panic::catch_unwind(std::panic::AssertUnwindSafe(accept));
+            let seen = seen.ok().map(|accepted| accepted.is_ok());
+            assert_eq!(seen, own.map(|own| own == said), "{at:?}, {said}");
+        }
+    }
+}
+fn listed_by(runner: &str) -> Environment {
+    Environment {
+        runner: RunnerEnvironment {
+            project: "p".into(),
+            runner_name: runner.into(),
+            runner_version: "1".into(),
+            adapter_version: "1".into(),
+            resolved_config: "{}".into(),
+            files: vec![],
+        },
+        root: None,
+        observed_loads: true,
+        packages: None,
+        imports: None,
+        roots: None,
+    }
 }
 
 /// A machine that takes one runner has a lane for that runner alone.

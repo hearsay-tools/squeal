@@ -1,5 +1,6 @@
 use super::*;
 use crate::keying::{Identity, Producer};
+use host::facts::Routable;
 use squeal_remote::{daemon_lane::Runner, lane::PlanError};
 use squeal_wire::{
     ClientError, Method,
@@ -377,18 +378,27 @@ impl Discovery {
     }
 }
 impl Discovered {
+    /// What a lane says of one project, before any walk.
+    #[cfg(test)]
+    pub(in crate::assembly) fn of(project: Environment, identity: Identity) -> Self {
+        Self {
+            projects: vec![(project, identity)],
+            native: None,
+            peer: None,
+            closures: vec![],
+            reached: None,
+            left_out: false,
+        }
+    }
     pub(in crate::assembly) fn accept(
         self,
         scan: &mut Scan,
         config: &Config,
         part: usize,
     ) -> Result<(), ClientError> {
-        let kind = match config.hosts[part] {
-            Spec::Js(k, _) => k,
-            Spec::Pytest(_) => squeal_wire::HostRunner::Pytest,
-            _ => unreachable!(),
-        };
-        let expected = config.hosts[part].required_project();
+        let spec = &config.hosts[part];
+        assert_ne!(spec.at().place.facts().routable, Routable::No);
+        let expected = spec.required_project();
         let invalid = || ClientError::Invalid("inconsistent routed inventory".into());
         let id = slot(part)?;
         if self.projects.is_empty() {
@@ -396,7 +406,7 @@ impl Discovered {
         }
         for (env, identity) in self.projects {
             let name = &env.runner.project;
-            if env.runner.runner_name != kind.as_str()
+            if env.runner.runner_name != spec.runner()
                 || env.runner.runner_version == "unavailable"
                 || expected.is_some_and(|p| p != name)
                 || scan.parts.insert(name.clone(), id).is_some()
