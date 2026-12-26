@@ -1,0 +1,164 @@
+//! 032-764: the clean-up of a stable daemon takes the runs behind a worktree's
+//! results, after another worktree has run the same state. Its hooks still
+//! tell each failure and each fix once, without a restart. Real daemon, hooks,
+//! runners and clean-up.
+use super::*;
+use rusqlite::Connection;
+use std::{os::unix::fs::symlink, path::Path};
+
+pub(super) fn crates() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+}
+
+impl Repo {
+    pub(super) fn git(&self, args: &[&str]) {
+        let who = ["-c", "user.name=T", "-c", "user.email=t@example.org"];
+        let out = self.cmd("git").args(who).args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?} {out:?}");
+    }
+    /// Vitest, as an install puts it here.
+    pub(super) fn modules(&self) {
+        let modules = self.root.join("node_modules");
+        fs::create_dir_all(&modules).unwrap();
+        let vitest = crates().join("node_modules/vitest").canonicalize().unwrap();
+        symlink(vitest, modules.join("vitest")).unwrap();
+    }
+    pub(super) fn store(&self) -> Connection {
+        let db = Connection::open(self.root.join(".git/squeal/store.sqlite")).unwrap();
+        db.busy_timeout(Duration::from_secs(5)).unwrap();
+        db
+    }
+    pub(super) fn count(&self, sql: &str) -> i64 {
+        self.store().query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    /// Another worktree of the clone, on the same daemon.
+    fn peer(&self) -> Self {
+        let root = self.home.join("peer");
+        self.git(&["worktree", "add", "-q", "--detach", root.to_str().unwrap()]);
+        let modules = self.root.join("node_modules").canonicalize().unwrap();
+        symlink(modules, root.join("node_modules")).unwrap();
+        Self {
+            _dir: tempfile::tempdir_in("/tmp").unwrap(),
+            home: self.home.clone(),
+            root,
+        }
+    }
+
+    fn hook(&self, session: &str, name: &str, event: &str) -> String {
+        let payload = squeal_json::object! {
+            "cwd" => self.root.to_str().unwrap(), "session_id" => session,
+            "hook_event_name" => event, "source" => "startup", "prompt" => "go on",
+            "tool_calls" => squeal_json::array![], "stop_hook_active" => false
+        };
+        let input = self.home.join(format!("{session}.json"));
+        fs::write(&input, squeal_json::to_string(&payload)).unwrap();
+        let mut cmd = self.cmd(env!("CARGO_BIN_EXE_squeal"));
+        let out = cmd
+            .env("CLAUDE_CODE_SESSION_ATTENDED", "1")
+            .args(["hook", "claude-code", name])
+            .stdin(fs::File::open(input).unwrap())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    fn begin(&self, session: &str) {
+        self.hook(session, "session-start", "SessionStart");
+        self.hook(session, "user-prompt-submit", "UserPromptSubmit");
+    }
+
+    fn after_tools(&self, session: &str) -> String {
+        self.hook(session, "post-tool-batch", "PostToolBatch")
+    }
+
+    fn at_end(&self, session: &str) -> String {
+        let text = self.hook(session, "stop", "Stop");
+        self.hook(session, "user-prompt-submit", "UserPromptSubmit") + &text
+    }
+
+    /// Asks with nothing but hooks, `first` of the two until it tells `change`.
+    /// It comes once.
+    fn told_once(&self, session: &str, first: fn(&Self, &str) -> String, change: &str) {
+        let end = Instant::now() + Duration::from_secs(20);
+        let mut text = String::new();
+        while !text.contains(change) {
+            assert!(Instant::now() < end, "{session}: no {change} in {text:?}");
+            std::thread::sleep(Duration::from_millis(100));
+            text += &first(self, session);
+        }
+        text += &self.after_tools(session);
+        text += &self.at_end(session);
+        assert_eq!(text.matches(change).count(), 1, "{session}: {text}");
+    }
+}
+
+fn told_after_the_clean_up(runner: &str) {
+    let main = Repo::new();
+    let lane = match runner {
+        "vitest" => "",
+        _ => r#""nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"#,
+    };
+    let rest = r#""coverage":{"enabled":false},"complexity":{"enabled":false}"#;
+    let put = |root: &Path, name: &str, text: &str| fs::write(root.join(name), text).unwrap();
+    put(
+        &main.root,
+        "squeal.config.json",
+        &format!("{{{lane}{rest}}}"),
+    );
+    if runner == "vitest" {
+        let config = "export default {test:{include:['*.test.mjs']}};";
+        put(&main.root, "vitest.config.mjs", config);
+        main.modules();
+    }
+    put(&main.root, "lib.mjs", "export const good=true;");
+    let uses = format!(
+        "import {{test}} from '{runner}';import {{good}} from './lib.mjs';
+         test('uses',()=>{{if(!good)throw Error('red')}});"
+    );
+    put(&main.root, "x.test.mjs", &uses);
+    // The edits below leave this one current, with a result that lost its run.
+    let alone = format!("import {{test}} from '{runner}';test('alone',()=>{{}});");
+    put(&main.root, "z.test.mjs", &alone);
+    put(&main.root, ".gitignore", "node_modules\n");
+    main.git(&["add", "-A"]);
+    main.git(&["commit", "-qm", "tests"]);
+    let peer = main.peer();
+
+    let mut child = main.start();
+    peer.run(&["run", "--all", "--force", "--wait"], 0);
+    peer.begin("old");
+    peer.after_tools("old");
+    let id = squeal_store::layout::worktree_id_for(&peer.root).unwrap();
+    let runs = format!("SELECT count(*) FROM runs WHERE worktree_id='{id}'");
+    assert!(main.count(&runs) > 0);
+    main.run(&["run", "--all", "--force", "--wait"], 0);
+    let prune = crates().join("rust/crates/squeal-daemon/tests/registration/crossings/prune.mjs");
+    let store = main.root.join(".git/squeal/store.sqlite");
+    let args = [prune.to_str().unwrap(), store.to_str().unwrap(), "8"];
+    let out = main.cmd("node").args(args).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(main.count(&runs), 0);
+
+    peer.begin("new");
+    peer.begin("at the end");
+    for (good, change) in [("false", "PASS -> FAIL"), ("true", "FAIL -> PASS")] {
+        put(&peer.root, "lib.mjs", &format!("export const good={good};"));
+        peer.told_once("old", Repo::after_tools, change);
+        peer.told_once("new", Repo::after_tools, change);
+        peer.told_once("at the end", Repo::at_end, change);
+    }
+    main.stop();
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn hooks_tell_node_tests_after_the_clean_up_took_the_runs() {
+    told_after_the_clean_up("node:test");
+}
+
+#[test]
+fn hooks_tell_vitest_after_the_clean_up_took_the_runs() {
+    told_after_the_clean_up("vitest");
+}
