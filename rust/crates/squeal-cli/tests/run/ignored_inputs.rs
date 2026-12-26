@@ -37,7 +37,10 @@ fn hook(r: &Repo, name: &str, event: &str) -> String {
         .stdin(Stdio::piped());
     let mut hook = hook.stdout(Stdio::piped()).spawn().unwrap();
     let payload = squeal_json::object! {
-        "cwd"=>".","session_id"=>"s","hook_event_name"=>event,"source"=>"startup"
+        "cwd"=>".",
+        "session_id"=>"s",
+        "hook_event_name"=>event,
+        "source"=>"startup"
     };
     let mut stdin = hook.stdin.take().unwrap();
     stdin
