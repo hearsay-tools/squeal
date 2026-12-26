@@ -201,3 +201,49 @@ def test_b(): {ending}
         bed.shutdown(&[]);
     }
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn pytest_empty_files_either_side_of_a_kill_need_a_session() {
+    for place in [Pytest, Container] {
+        let (t, reg) = Bed::project(place, r#"{"timeoutMs":null}"#, 5);
+        // Both empty files are collected, but neither has a final session record.
+        t.write("test_aa.py", "");
+        t.write("test_c.py", "");
+        let mut bed = Bed::start(place, (t, reg), Seed::default());
+        let pid = bed.running("b");
+        assert!(signal(pid, "-KILL"));
+        let run = bed.ended("test_b.py");
+        assert_eq!(said(&run, "test_a.py"), passed(place, 1));
+        let reason = run.committed.failure.as_ref().unwrap().to_string_lossy();
+        for path in ["test_aa.py", "test_b.py", "test_c.py"] {
+            assert_eq!(said(&run, path), nothing(Decision::Missing), "{path}");
+            assert!(!bed.current(path));
+            assert!(reason.contains(path), "{reason}");
+        }
+        bed.shutdown(&[pid]);
+    }
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn pytest_empty_files_in_a_finished_session_pass() {
+    for place in [Pytest, Container] {
+        for all_empty in [false, true] {
+            let (t, reg) = Bed::project(place, r#"{"timeoutMs":null}"#, 5);
+            t.write("test_b.py", "");
+            if all_empty {
+                t.write("test_a.py", "");
+            }
+            let mut bed = Bed::start(place, (t, reg), Seed::default());
+            let run = bed.ended("test_b.py");
+            assert_eq!(
+                said(&run, "test_b.py"),
+                passed(place, 0),
+                "{place:?}, {all_empty}"
+            );
+            assert!(bed.current("test_b.py"));
+            bed.shutdown(&[]);
+        }
+    }
+}

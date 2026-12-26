@@ -86,8 +86,9 @@ fn wait_for_timeout(pid: i64) {
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
 fn pytest_deadline_keeps_only_the_finished_file() {
     for place in [Pytest, Container] {
-        let project = Bed::project(place, r#"{"timeoutMs":3000}"#, 5);
-        let mut bed = Bed::start(place, project, Seed::default());
+        let (t, reg) = Bed::project(place, r#"{"timeoutMs":3000}"#, 5);
+        t.write("test_c.py", "");
+        let mut bed = Bed::start(place, (t, reg), Seed::default());
         let pid = bed.running("b");
         wait_for_timeout(pid);
         let run = bed.ended("test_b.py");
@@ -95,6 +96,10 @@ fn pytest_deadline_keeps_only_the_finished_file() {
         assert_eq!(said(&run, "test_a.py"), passed(place, 1));
         assert!(bed.current("test_a.py"));
         assert!(!bed.current("test_b.py"));
+        assert_eq!(said(&run, "test_c.py"), nothing(Decision::TimedOut));
+        assert!(!bed.current("test_c.py"));
+        let reason = run.committed.failure.as_ref().unwrap().to_string_lossy();
+        assert!(reason.contains("2 of 3 test files unfinished"), "{reason}");
         bed.shutdown(&[pid]);
     }
 }
