@@ -1,4 +1,4 @@
-import { lstatSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SITECUSTOMIZE, SQUEAL_PYTEST } from "../../runners/pytest/embedded.js";
@@ -215,6 +215,7 @@ export function reapStalePytestRuntime(parent: string): void {
 function materializePytestRuntime(tempDir: AbsolutePath | undefined): AbsolutePath | undefined {
   if (SQUEAL_PYTEST === undefined || SITECUSTOMIZE === undefined) return undefined;
   const parent = tempDir ?? tmpdir();
+  mkdirSync(parent, { recursive: true });
   reapStalePytestRuntime(parent);
   const dir = mkdtempSync(join(parent, `${PYTEST_RUNTIME_PREFIX}${process.pid}-`)) as AbsolutePath;
   writeFileSync(join(dir, "squeal_pytest.py"), SQUEAL_PYTEST);
