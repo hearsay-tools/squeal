@@ -243,6 +243,54 @@ fn a_file_the_run_only_read_needs_git_to_ignore_it_below_a_written_directory() {
     assert_eq!(t.own(&launch, &[a(&["src"])]), ["a src/child.log"]);
 }
 
+/// 032-886. What a load looked for in vain. Whoever writes there, the run saw no file.
+#[test]
+fn a_name_that_a_load_missed_needs_no_ignore_rule() {
+    let t = Tree::new("missed", "", &["a", "b", "src/f"]);
+    let mut launch = t.launch();
+    let missed = |file: &str, names: &[&str], random: &[&str]| {
+        let row = row(file, names, &["gen"], &[]);
+        let list = |names: &[&str]| names.iter().map(|&p| Value::from(p)).collect::<Vec<_>>();
+        let mut fields = row.as_object().unwrap().clone();
+        fields.insert("absent", list(names));
+        fields.insert("temporary", list(random));
+        Value::Object(fields)
+    };
+    let names = ["gen/x.js", "gen.js", "src/x.js", "src/f", "tmp-1.js"];
+    let a = missed("a", &names, &["tmp-1.js"]);
+    // Two tests can look for one name, and a third can have written it.
+    let b = missed("b", &["src/x.js"], &[]);
+    let scratch = t.scratch(&launch, &[a, b]);
+    let of = |file| &scratch.files[&TestFileRef::new("", file)];
+    let mut inputs: Vec<_> = of("a")
+        .iter()
+        .map(|(p, own)| (&**p, own.input.as_deref()))
+        .collect();
+    inputs.sort();
+    let want = [
+        ("gen.js", Some("gen.js")),
+        ("gen/x.js", Some("gen")),
+        ("src/x.js", Some("src/x.js")),
+        ("tmp-1.js", None),
+    ];
+    assert_eq!(inputs, want);
+    assert_eq!(of("b").len(), 1);
+    // It says nothing to another run, which may write there.
+    launch.share(&scratch);
+    assert_eq!(
+        t.own(&launch, &[row("b", &[], &[], &["gen.js"])]),
+        ["b gen.js"]
+    );
+    let other = t.scratch(&launch, &[row("b", &[], &[], &["gen.js"])]);
+    launch.share(&other);
+    assert!(t.own(&launch, &[missed("a", &["gen.js"], &[])]).is_empty());
+    // Without the word of the recorder it is a read like any other.
+    assert!(
+        t.own(&t.launch(), &[row("a", &names, &["gen"], &[])])
+            .is_empty()
+    );
+}
+
 #[test]
 fn a_failed_pass_leaves_no_knowledge() {
     let mut t = Tree::new("failed", "", &["a"]);

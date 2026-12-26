@@ -56,6 +56,12 @@ pub(super) fn read_all(dir: &Path) -> HashMap<String, Reads> {
                         .map(str::to_owned),
                 );
             }
+            // 032-886: names that a load found missing are reads like `f`.
+            entry.files.extend(
+                strings(&line["a"])
+                    .filter(|p| !p.contains('\0'))
+                    .map(str::to_owned),
+            );
         }
     }
     out

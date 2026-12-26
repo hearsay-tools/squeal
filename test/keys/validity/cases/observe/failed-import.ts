@@ -45,4 +45,25 @@ export const FAILED_IMPORTS: readonly Case[] = [
       script: 'for (const name of ["box", "full", "file"]) require("./src/" + name);',
     },
   },
+  {
+    kind: "observe",
+    name: "a required folder that mkdtemp made",
+    why: "032-886: the recorder also tells which names of a load were missing and which are random; the paths, listings and directories written are kept as before",
+    input: {
+      files: {
+        "scratch/.keep": "",
+        "src/value.js": "module.exports = 1;\n",
+        "test/folder.test.js": "// the test file the script works for\n",
+      },
+      testFile: "test/folder.test.js",
+      script: [
+        'const { execFileSync } = require("node:child_process");',
+        'const temp = require("node:fs").mkdtempSync("scratch/t-");',
+        'execFileSync("cp", ["src/value.js", temp + "/index.js"]);',
+        'require("./" + temp);',
+        'process.stdout.write(temp + "\\n");',
+      ].join("\n"),
+      temporary: true,
+    },
+  },
 ];
