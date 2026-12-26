@@ -2348,7 +2348,7 @@ function hooks(name,version) {
       const timeout = ['stop-slow','waiter'].includes(action) ? 3600 :
         agy && event==='PreToolUse' ? 5 : !claude && ['Interrupt','SessionEnd'].includes(event) ? 3 : 2;
       const warn = event==='SessionStart' && action==='session-start' ? `printf '%s\\n' ${quote(missingHook(agy))}; ` : '';
-      const guard = `if [ ! -x ${quote(wrapper)} ]; then ${warn}exit 0; fi; `;
+      const guard = claude || agy ? `if [ ! -x ${quote(wrapper)} ]; then ${warn}exit 0; fi; ` : '';
       const handler = {command:guard+quote(wrapper)+' '+action,timeout};
       if (agy) {
         if (event!=='PreToolUse') return handler;
