@@ -56,8 +56,10 @@ impl Lane {
     pub(super) fn ending(&self) -> bool {
         self.closed.load(Acquire) || self.o.share.as_ref().is_some_and(|s| s.ending())
     }
-    pub(super) fn touch(&self) {
-        if let Some(s) = &self.o.share {
+    pub(super) fn touch(&self, run: bool) {
+        if (run || self.o.retry.current().is_none())
+            && let Some(s) = &self.o.share
+        {
             s.activity()
         }
     }
@@ -105,7 +107,7 @@ impl Lane {
         s.connecting = true;
         s.pending.clear();
         drop(s);
-        self.touch();
+        self.touch(false);
         let lane = self.clone();
         thread::spawn(move || {
             lane.connect();

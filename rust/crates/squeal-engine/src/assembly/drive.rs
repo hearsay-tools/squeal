@@ -87,6 +87,8 @@ impl WorktreeEngine {
         self.keying.invalidate();
         self.stands = None;
         self.scan = Scan::default();
+        // A failed wake has not answered the request. Keep it through backoff.
+        self.remote.retry_discovery = self.remote().is_some_and(|r| !r.wake_failed());
         self.state = State::Dirty;
         self.watch.request_reconcile();
         self.retry_from = self.now.saturating_add(1_000);
@@ -287,8 +289,15 @@ impl WorktreeEngine {
         self.look_again_at_failures();
         match self.state {
             State::Dirty => {
+                let Ok(retry) = self.remote.discovery_permit() else {
+                    return Ok(wake.min(now.saturating_add(1_000)));
+                };
                 self.learn()?;
                 self.prepare()?;
+                if self.state == State::Discover {
+                    self.remote.retry_discovery = false;
+                    self.scan.retry = retry;
+                }
             }
             State::Discover => {
                 if self.hosts.len() < self.config.hosts.len() {
@@ -302,7 +311,12 @@ impl WorktreeEngine {
                     }
                     let host = match self.remote.prepared.remove(&part) {
                         Some(host) => Ok(host),
-                        None => self.config.start(&self.reg, part, Some(&self.remote)),
+                        None => self.config.start_with(
+                            &self.reg,
+                            part,
+                            Some(&self.remote),
+                            self.scan.retry.as_ref(),
+                        ),
                     };
                     match host {
                         Ok(host) => self.hosts.push(host),
@@ -391,6 +405,7 @@ impl WorktreeEngine {
                                     return Err(io::Error::other(e));
                                 }
                             }
+                            self.scan.retry = None;
                             self.remote.listing = None;
                             if !self.scanned_first() {
                                 return Ok(now);

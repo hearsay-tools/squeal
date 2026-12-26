@@ -246,7 +246,7 @@ impl WorktreeEngine {
         // A failed runner's files keep their history until it lists again.
         // A first part says nothing of any other file.
         let (back, held) = if next.partial {
-            (HashSet::new(), Withheld::all())
+            (HashMap::new(), Withheld::all())
         } else {
             (self.close_gaps(), self.withheld())
         };
@@ -300,7 +300,10 @@ impl WorktreeEngine {
         self.read_times(&next);
         for (id, file) in next.files(&self.ledger) {
             // Nothing of a runner's first listing is news, also when it failed at start.
-            let back = back.contains(&next.entries[&id].part);
+            let entry = &next.entries[&id];
+            let returning = back.get(&entry.part);
+            let back = returning.is_some();
+            let changed = returning.unwrap_or(&self.changed);
             let baseline = baseline || (back && self.outcomes.known(&self.ledger, &file).is_none());
             let key = next
                 .index
@@ -336,7 +339,7 @@ impl WorktreeEngine {
                 {
                     self.scheduler.forget(id);
                 }
-                let mut edits_of = key.inputs.iter().filter(|p| self.changed.contains(p));
+                let mut edits_of = key.inputs.iter().filter(|p| changed.contains(p));
                 let edited = edits_of.clone().next().is_some();
                 let index = next.index.as_ref().unwrap();
                 let is_code = |&p: &PathId| {
@@ -351,6 +354,9 @@ impl WorktreeEngine {
                 if baseline && !warm && !edited && !owed && !follows && !waited {
                     continue;
                 }
+                if back && changed.contains(&entry.path) {
+                    work.priority = work.priority.min(Priority::Edited);
+                }
                 if owed {
                     owed::consume(&mut self.owed, &mut self.scheduler, id, &file, &key.key);
                 }
@@ -360,13 +366,13 @@ impl WorktreeEngine {
                 if alone
                     && self
                         .keying
-                        .by_settings(&self.ledger, &file, index, last, &self.changed)
+                        .by_settings(&self.ledger, &file, index, last, changed)
                 {
                     self.scheduler.enqueue(self.now, work, Origin::Backlog);
                     continue;
                 }
                 if baseline && edited && alone {
-                    work.older = self.is_older(&key.inputs);
+                    work.older = !back && self.is_older(&key.inputs);
                     let late = late && work.older;
                     edits.push((file, work, late));
                     continue;

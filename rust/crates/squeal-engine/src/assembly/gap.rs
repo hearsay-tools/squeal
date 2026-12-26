@@ -15,11 +15,15 @@ pub(super) struct Gap {
     pub(super) unplanned: bool,
     delay: u64,
     due: u64,
+    asked: bool,
     pub(super) attempt: Option<Attempt>,
     /// The session that failed, until it has ended.
     pub(super) old: Option<Worker>,
     /// The retry listed, and the next discovery scans it with the others.
     pub(super) recovering: bool,
+    /// A sibling published these edits without this part. Only its eventual
+    /// listing can say which tests depend on them.
+    edits: HashSet<PathId>,
 }
 
 pub use squeal_store::failed_runners::FailedRunner;
@@ -188,9 +192,25 @@ impl WorktreeEngine {
 
     /// Try the failed runners again now, not at their next backoff.
     pub fn retry_failed(&mut self) {
+        // A request can arrive either during the backoff or in the scan
+        // itself. In both cases the next lane call is ordinary activity.
+        if let Some(retry) = self.scan.retry.take() {
+            retry.activity();
+        } else if std::mem::take(&mut self.remote.retry_discovery)
+            && let Some(retry) = self.remote().and_then(|r| r.listing_retry())
+        {
+            retry.activity();
+        }
         let now = self.now;
-        for gap in self.gaps.values_mut().filter(|g| g.attempt.is_none()) {
-            gap.due = gap.due.min(now);
+        for gap in self.gaps.values_mut() {
+            match &gap.attempt {
+                Some(Attempt::Routed(_, _, Some(retry))) => retry.activity(),
+                Some(_) => (),
+                None => {
+                    gap.asked = true;
+                    gap.due = gap.due.min(now);
+                }
+            }
         }
         self.retry_at = self.retry_at.min(self.retry_from);
     }
@@ -294,10 +314,14 @@ impl WorktreeEngine {
                 unplanned: false,
                 delay: RETRY_MS,
                 due: 0,
+                asked: false,
                 attempt: None,
                 old: None,
                 recovering: false,
+                edits: HashSet::new(),
             });
+        // A request owns the wake, not every later listing retry.
+        gap.asked = gap.asked && self.remote.handle.as_ref().is_some_and(|r| r.wake_failed());
         gap.reason = reason(why.as_deref().unwrap_or(error));
         gap.recovering = false;
         gap.due = now.saturating_add(gap.delay);
@@ -339,13 +363,17 @@ impl WorktreeEngine {
     }
 
     /// A part whose listing this inventory publishes has no gap any more.
-    /// Returns the parts that came back.
-    pub(super) fn close_gaps(&mut self) -> HashSet<u32> {
-        let mut back = HashSet::new();
+    /// Returns the parts that came back with the edits they missed.
+    pub(super) fn close_gaps(&mut self) -> HashMap<u32, HashSet<PathId>> {
+        let mut back = HashMap::new();
         for part in self.gaps.keys().copied().collect::<Vec<_>>() {
-            if !self.is_failed(part) {
-                self.gaps.remove(&part);
-                back.extend(u32::try_from(part));
+            if self.is_failed(part) {
+                let edits = &mut self.gaps.get_mut(&part).unwrap().edits;
+                edits.extend(self.changed.iter().filter(|p| !self.earlier.contains(p)));
+            } else {
+                let mut gap = self.gaps.remove(&part).unwrap();
+                gap.edits.extend(&self.changed);
+                back.insert(part as u32, gap.edits);
             }
         }
         back
@@ -392,8 +420,15 @@ impl WorktreeEngine {
             let attempt = match gap.attempt.take() {
                 Some(attempt) => attempt,
                 None if gap.due > self.now => continue,
-                None => match self.config.attempt(&self.reg, part, &self.remote) {
-                    Ok(attempt) => attempt,
+                None => match self
+                    .config
+                    .attempt(&self.reg, part, &self.remote, gap.asked)
+                {
+                    Ok(None) => {
+                        gap.due = self.now.saturating_add(RETRY_MS);
+                        continue;
+                    }
+                    Ok(Some(attempt)) => attempt,
                     Err(e) => {
                         self.record_gap(part, &e.to_string());
                         continue;
@@ -403,6 +438,7 @@ impl WorktreeEngine {
             match attempt.poll() {
                 Polled::Pending(attempt) => gap.attempt = Some(attempt),
                 Polled::Listed(host) => {
+                    gap.asked = false;
                     gap.recovering = true;
                     self.hosts[part] = host;
                     listed = true;

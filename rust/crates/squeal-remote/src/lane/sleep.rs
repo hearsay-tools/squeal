@@ -89,22 +89,35 @@ impl SharedLane for Lane {
         outcome
     }
 }
-pub(super) struct Activity<'a>(&'a Lane, bool);
+pub(super) struct Activity<'a> {
+    lane: &'a Lane,
+    run: bool,
+    touch: bool,
+}
 impl Drop for Activity<'_> {
     fn drop(&mut self) {
-        let mut s = self.0.state.lock().unwrap();
-        if self.1 {
+        let mut s = self.lane.state.lock().unwrap();
+        if self.run {
             s.runs -= 1
         } else {
             s.plans -= 1
         }
         drop(s);
-        self.0.changed.notify_all();
-        self.0.touch()
+        self.lane.changed.notify_all();
+        if self.touch {
+            self.lane.touch(self.run)
+        }
     }
 }
 impl Lane {
     pub(super) fn begin(&self, run: bool) -> Activity<'_> {
+        self.activity(run, None)
+    }
+    pub(super) fn activity(
+        &self,
+        run: bool,
+        retry: Option<&crate::machine_share::ListingRetry>,
+    ) -> Activity<'_> {
         let mut s = self.state.lock().unwrap();
         if run {
             s.runs += 1
@@ -112,7 +125,14 @@ impl Lane {
             s.plans += 1
         }
         drop(s);
-        self.touch();
-        Activity(self, run)
+        let touch = retry.is_none();
+        if touch {
+            self.touch(run);
+        }
+        Activity {
+            lane: self,
+            run,
+            touch,
+        }
     }
 }

@@ -2,6 +2,7 @@
 use super::*;
 use squeal_hosts::process::runner_nice;
 use squeal_policy::{Kind, LoadedPolicy, facts::PolicyFacts};
+use squeal_remote::machine_share::ListingRetry;
 use squeal_scheduler::{Group, Moment, Policy};
 use squeal_wire::{HostRunner, Launch};
 use std::sync::Arc;
@@ -134,6 +135,16 @@ impl Config {
         id: usize,
         remote: Option<&remote::Remote>,
     ) -> io::Result<Host> {
+        self.start_with(reg, id, remote, None)
+    }
+
+    pub(super) fn start_with(
+        &self,
+        reg: &Registration,
+        id: usize,
+        remote: Option<&remote::Remote>,
+        retry: Option<&Arc<ListingRetry>>,
+    ) -> io::Result<Host> {
         if let Spec::Pytest(project) = &self.hosts[id]
             && let Some(remote) =
                 remote.filter(|r| r.python && r.handle.is_some() && r.identity.is_some())
@@ -144,6 +155,7 @@ impl Config {
                 self.policy.clone(),
                 remote,
                 runner_nice(&self.loaded),
+                retry,
             );
         }
         let Spec::Js(kind, options) = &self.hosts[id] else {
@@ -165,6 +177,7 @@ impl Config {
                 options.clone(),
                 self.policy.clone(),
                 remote,
+                retry,
             );
         }
         Session::start(
@@ -195,7 +208,8 @@ impl Config {
         reg: &Registration,
         id: usize,
         remote: &remote::Remote,
-    ) -> io::Result<host::Attempt> {
+        asked: bool,
+    ) -> io::Result<Option<host::Attempt>> {
         let spec = &self.hosts[id];
         if let Spec::Js(kind, options) = spec {
             if spec.at().own_node() {
@@ -207,14 +221,28 @@ impl Config {
                 options.clone(),
                 self.policy.clone(),
                 reg.call_timeout,
-            );
+            )
+            .map(Some);
         }
+        let retry = if !asked
+            && remote.python
+            && matches!(spec, Spec::Pytest(_))
+            && let Some(machine) = &remote.handle
+        {
+            let Some(permit) = machine.listing_retry() else {
+                return Ok(None);
+            };
+            Some(permit)
+        } else {
+            None
+        };
         // A missing session and a failed listing both retry through the
         // same lane as first discovery. Its policy alone can choose local.
-        match self.start(reg, id, Some(remote))? {
-            Host::Routed(host) => host::Attempt::routed(host, remote, reg.call_timeout),
+        match self.start_with(reg, id, Some(remote), retry.as_ref())? {
+            Host::Routed(host) => host::Attempt::routed(host, remote, reg.call_timeout, retry),
             host => host::Attempt::native(host, reg.call_timeout),
         }
+        .map(Some)
     }
 
     pub fn limits(&self, id: usize) -> &Value {

@@ -104,7 +104,18 @@ impl Owner<'_> {
         }
         Ok(claim)
     }
-    pub fn reach(&mut self) -> Result<Machine> {
+    pub fn reach(&mut self, retry: bool) -> Result<Machine> {
+        let answer = self.try_reach(retry);
+        if !retry {
+            // Record the outcome here, not when discovery polls the reply:
+            // the machine can have gone back to sleep by then. A failure
+            // claiming the lease before wake also leaves the request open.
+            let failed = answer.is_err() && self.shared.retries.lock().unwrap().is_none();
+            self.shared.wake_failed.store(failed, Ordering::Release);
+        }
+        answer
+    }
+    fn try_reach(&mut self, retry: bool) -> Result<Machine> {
         *self.shared.slept.lock().unwrap() = None;
         if self.ended() {
             return Err(ENDING.into());
@@ -157,7 +168,10 @@ impl Owner<'_> {
         if self.ended() {
             return Err(ENDING.into());
         }
-        self.shared.last.store((self.o.now)(), Ordering::Release);
+        if !retry {
+            self.shared.retries.lock().unwrap().get_or_insert_default();
+            self.shared.last.store((self.o.now)(), Ordering::Release);
+        }
         Ok(self.publish(true).expect("reached machine"))
     }
     fn register_fresh(

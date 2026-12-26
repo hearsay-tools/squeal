@@ -36,6 +36,49 @@ pub(super) struct Joined(Arc<dyn SharedLane>);
 pub struct LaneRegistration {
     _lane: Arc<Joined>,
 }
+/// The lane and its connector see the same permit. A reconnect keeps its
+/// lane across scans, so the weak reference must follow the current scan.
+#[derive(Clone, Default)]
+pub struct ListingScope(Arc<Mutex<Weak<ListingRetry>>>);
+impl ListingScope {
+    pub fn set(&self, retry: Option<&Arc<ListingRetry>>) {
+        *self.0.lock().unwrap() = retry.map(Arc::downgrade).unwrap_or_default();
+    }
+    pub(crate) fn current(&self) -> Option<Arc<ListingRetry>> {
+        self.0.lock().unwrap().upgrade()
+    }
+}
+
+/// A timed listing retry may use an awake machine, not extend its idle time.
+/// The permit covers lane creation too, before a planning call counts as busy.
+pub struct ListingRetry(Option<Arc<SharedMachine>>);
+impl Drop for ListingRetry {
+    fn drop(&mut self) {
+        let Some(machine) = &self.0 else { return };
+        let mut retries = machine.shared.retries.lock().unwrap();
+        let count = retries.as_mut().expect("an active retry prevents sleep");
+        *count -= 1;
+        if *count == 0 {
+            // Recheck the original idle deadline, even if it passed during the call.
+            let _ = machine.send.send(Message::Run(Box::new(|o| o.idle())));
+        }
+    }
+}
+impl ListingRetry {
+    /// A real request joined this retry while it was connecting or listing.
+    pub fn activity(&self) {
+        if let Some(machine) = &self.0 {
+            machine.activity();
+        }
+    }
+    pub(crate) fn begin(machine: Option<Arc<SharedMachine>>) -> Option<Arc<Self>> {
+        // Never block the engine on a sleep hook. A local pool has no such barrier.
+        if let Some(m) = &machine {
+            *m.shared.retries.try_lock().ok()?.as_mut()? += 1;
+        }
+        Some(Arc::new(Self(machine)))
+    }
+}
 impl SharedMachine {
     pub fn join(&self, lane: Arc<dyn SharedLane>) -> LaneRegistration {
         let lane = Arc::new(Joined(lane));
@@ -154,8 +197,17 @@ impl Owner<'_> {
         })
     }
     pub fn idle_after(&self) -> Option<Duration> {
+        self.idle_wait(*self.shared.retries.lock().unwrap())
+    }
+    fn idle_wait(&self, retries: Option<usize>) -> Option<Duration> {
         let idle = self.idle_ms();
-        if idle <= 0 || !self.awake() || self.ended() {
+        if retries != Some(0) || idle <= 0 || self.ended() {
+            return None;
+        }
+        // A dropped connection leaves the machine running. Only sleep
+        // (retries == None) or losing ownership ends its idle timer.
+        let m = self.machine.as_ref()?;
+        if self.provider.traits().shareable(m.capabilities()) && !self.lease.holds(&m.id().into()) {
             return None;
         }
         let due = self
@@ -168,14 +220,17 @@ impl Owner<'_> {
         ))
     }
     pub fn idle(&mut self) {
-        if self.idle_after() != Some(Duration::ZERO) {
+        let state = self.shared.clone();
+        let mut retries = state.retries.lock().unwrap();
+        if self.idle_wait(*retries) != Some(Duration::ZERO) {
             return;
         }
         let m = self.machine.as_ref().unwrap();
         let id = m.id().to_owned();
         let shared = self.provider.traits().shareable(m.capabilities());
         let minutes = self.idle_ms() as f64 / 60_000.;
-        match self.sleep_all() {
+        let awake = self.awake();
+        match self.sleep_lanes(&mut retries) {
             Ok(None) => {
                 self.log(format!("remote machine {id}: idle {minutes} min; asleep"));
                 if shared {
@@ -185,7 +240,7 @@ impl Owner<'_> {
             other => {
                 if let Err(e) = other {
                     self.log(format!("remote machine {id} did not sleep when idle: {e}"));
-                    self.publish(true);
+                    self.publish(awake);
                 }
                 self.shared.last.store((self.o.now)(), Ordering::Release);
             }
@@ -193,7 +248,14 @@ impl Owner<'_> {
     }
     pub(super) fn sleep_all(&mut self) -> Result<Option<String>> {
         let shared = self.shared.clone();
-        shared.close_lanes(
+        let mut retries = shared.retries.lock().unwrap();
+        if retries.is_some_and(|n| n > 0) {
+            return Ok(Some("a listing retry is running".into()));
+        }
+        self.sleep_lanes(&mut retries)
+    }
+    fn sleep_lanes(&mut self, retries: &mut Option<usize>) -> Result<Option<String>> {
+        self.shared.clone().close_lanes(
             || true,
             || {
                 self.lost();
@@ -202,6 +264,7 @@ impl Owner<'_> {
                 let caps = m.capabilities();
                 if !self.provider.traits().shareable(caps) || self.lease.holds(&id) {
                     m.sleep().map_err(|e| e.to_string())?;
+                    *retries = None;
                     if self.provider.traits().shareable(caps) {
                         self.detach(&id, Release::Sleeping)
                     } else if caps.sleep_on_idle {

@@ -92,6 +92,9 @@ fn heartbeat_loss_closes_every_channel_at_first_free_activity_without_sleeping()
     let d = dir.path();
     let mut o = managed(d, "a");
     o.heartbeat = Duration::from_millis(10);
+    o.lane.idle_sleep_minutes = Some(0.002);
+    let (tx, rx) = std::sync::mpsc::channel();
+    o.idle_released = Arc::new(move |m| tx.send(m).unwrap());
     let s = start(o);
     let lane = Arc::new(Lane::default());
     let _join = s.join(lane.clone());
@@ -107,6 +110,10 @@ fn heartbeat_loss_closes_every_channel_at_first_free_activity_without_sleeping()
     lane.busy.store(false, Ordering::Release);
     s.activity();
     until(|| lane.closed.load(Ordering::Acquire) == 1);
+    // Losing the lease is not a transport loss. No idle close or release
+    // notification is ours to issue for this machine any more.
+    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
+    assert_eq!(lane.closed.load(Ordering::Acquire), 1);
     assert_ne!(s.reach().unwrap().machine_id, id);
     s.release().unwrap();
     assert!(!calls(d).contains("sleep"));

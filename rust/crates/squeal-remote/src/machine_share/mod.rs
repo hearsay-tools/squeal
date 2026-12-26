@@ -30,7 +30,9 @@ use crate::{
 pub use git::GitLease;
 pub use options::*;
 use owner::Owner;
-pub use sleep::{LaneRegistration, SharedLane, SleepOutcome, exec_busy_text};
+pub use sleep::{
+    LaneRegistration, ListingRetry, ListingScope, SharedLane, SleepOutcome, exec_busy_text,
+};
 use squeal_json::JsString;
 use squeal_worktree::WorktreeEnv;
 use std::{
@@ -59,6 +61,9 @@ struct Shared {
     current: Mutex<Option<Machine>>,
     slept: Mutex<Option<u64>>,
     last: AtomicI64,
+    // None from sleep until a real request reaches the machine again.
+    retries: Mutex<Option<usize>>,
+    wake_failed: AtomicBool,
     exit: Arc<AtomicBool>,
     removing: AtomicBool,
     tokens: Mutex<Vec<JsString>>,
@@ -102,6 +107,8 @@ impl SharedMachine {
             current: Mutex::default(),
             slept: Mutex::default(),
             last: AtomicI64::new(now()),
+            retries: Mutex::new(Some(0)),
+            wake_failed: AtomicBool::new(false),
             exit: Arc::default(),
             removing: AtomicBool::new(false),
             tokens: Mutex::default(),
@@ -138,6 +145,9 @@ impl SharedMachine {
     }
     pub fn current(&self) -> Option<Machine> {
         self.shared.current.lock().unwrap().clone()
+    }
+    pub(crate) fn wake_failed(&self) -> bool {
+        self.shared.wake_failed.load(Ordering::Acquire)
     }
     /// A lost lease also closes the lanes and clears `awake`. Only the
     /// provider's successful sleep preserves a listed machine's evidence.
@@ -199,6 +209,9 @@ impl SharedMachine {
     }
     /// Concurrent callers observe the same failed attempt too, not a series of acquires.
     pub fn reach_machine(&self) -> Result<Machine> {
+        self.connect_machine(false)
+    }
+    pub(crate) fn connect_machine(&self, retry: bool) -> Result<Machine> {
         if self.ending() {
             return Err(ENDING.into());
         }
@@ -213,7 +226,7 @@ impl SharedMachine {
                     f
                 })
         };
-        let result = flight.get_or_init(|| self.call(|o| o.reach()));
+        let result = flight.get_or_init(|| self.call(move |o| o.reach(retry)));
         if self.ending() {
             return Err(ENDING.into());
         }

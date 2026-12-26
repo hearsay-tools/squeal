@@ -303,6 +303,8 @@ mod abort;
 mod capacity;
 #[path = "routing/hosted.rs"]
 mod hosted;
+#[path = "routing/idle.rs"]
+mod idle;
 #[path = "routing/passes.rs"]
 mod passes;
 #[path = "routing/provisional.rs"]
