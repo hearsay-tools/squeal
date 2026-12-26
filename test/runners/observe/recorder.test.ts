@@ -178,9 +178,8 @@ describe("observe recorder (task 001-132)", { timeout: 60_000 }, () => {
     ]) {
       expect([code, listing(code)]).toEqual([code, [root]]);
     }
-    expect(listing('fs.readdirSync(".", { recursive: true });')).toEqual([
-      { ...root, recursive: [""] },
-    ]);
+    // `.git` is below it, and a tree with that in it would get no result: its own names alone
+    expect(listing('fs.readdirSync(".", { recursive: true });')).toEqual([root]);
     // through a link inside the worktree: the link's own listing and its target's
     expect(listing('fs.readdirSync("up");', { links: { up: "." } })).toEqual([
       { ...root, directories: ["", "up"] },
