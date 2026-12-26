@@ -22,9 +22,9 @@ mod native_lock;
 mod other_version;
 mod overlap;
 mod ready_meanwhile;
-mod stable_alive;
 #[cfg(target_os = "linux")]
 mod remade;
+mod stable_alive;
 #[cfg(target_os = "linux")]
 mod unreachable;
 
