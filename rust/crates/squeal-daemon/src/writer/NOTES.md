@@ -1,5 +1,12 @@
 # Scratch writers (032-61)
 
+## Read ahead (032-714)
+
+`Ahead` reads the rows of one worktree on eight read-only connections, so that
+a job or a hook that needs them soon finds them in memory. Give it the ends of
+the parts and the read of one part. It returns nothing but a count: the job
+still reads for itself. Do not wait for it on a hook's way.
+
 ## Lifetime (69)
 
 Under the clone lifetime guard, call `Writers::open(&scratch)?` **once**.

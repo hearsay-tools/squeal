@@ -1,9 +1,7 @@
 //! Spec 015 D6-D7. Seed by count, compare judged states, and keep Stop's
 //! policy decision separate from admission of the delivery itself.
-mod beside;
 mod coverage;
 mod delta;
-pub(crate) use beside::read_code;
 pub(super) use delta::{Crossing, reason};
 mod files;
 mod render;
