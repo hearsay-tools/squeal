@@ -103,14 +103,7 @@ fn idle_deadline_passes_during_a_retry() {
     let t = Scratch::new("busy-retry");
     let clock = Arc::new(AtomicI64::new(0));
     let mut e = idle(&t, clock.clone());
-    let hold = t.0.join("hold-testFiles");
-    fs::write(&hold, "").unwrap();
-    until(|| {
-        pump(&mut e, 2000);
-        fs::read_to_string(t.0.join("calls"))
-            .unwrap()
-            .contains("held testFiles")
-    });
+    let hold = hold_retry(&t, &mut e, "testFiles");
     clock.store(601, SeqCst);
     // The timer cannot close a lane halfway through the listing. It must
     // sleep once that call finishes, without waiting another idle period.
@@ -126,4 +119,49 @@ fn idle_deadline_passes_during_a_retry() {
     });
     assert_eq!(operations(&t), "acquire\nsleep\n");
     e.shutdown().unwrap();
+}
+
+fn hold_retry(t: &Scratch, e: &mut WorktreeEngine, call: &str) -> std::path::PathBuf {
+    let hold = t.0.join(format!("hold-{call}"));
+    fs::write(&hold, "").unwrap();
+    until(|| {
+        pump(e, 2000);
+        fs::read_to_string(t.0.join("calls"))
+            .unwrap()
+            .contains(&format!("held {call}"))
+    });
+    hold
+}
+
+fn request_during(call: &str) {
+    let t = Scratch::new("asked-retry");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = idle(&t, clock.clone());
+    let hold = hold_retry(&t, &mut e, call);
+    clock.store(500, SeqCst);
+    // Both an edit and an explicit run ask for this retry. Neither starts
+    // a second attempt, but the request still buys another idle period.
+    e.retry_failed();
+    clock.store(601, SeqCst);
+    fs::remove_file(hold).unwrap();
+    until(|| e.step(2000, 3000).unwrap() > 2010);
+    fs::remove_file(t.0.join("fail-py-list")).unwrap();
+    until_in(4, || {
+        let answer = pump(&mut e, 40_000);
+        assert_eq!(operations(&t), "acquire\n");
+        answer.is_some_and(|b| b.files[0].file.project == "py")
+    });
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn request_while_connecting_counts_as_activity() {
+    request_during("start");
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn request_while_listing_counts_as_activity() {
+    request_during("testFiles");
 }
