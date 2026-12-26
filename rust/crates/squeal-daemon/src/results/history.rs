@@ -236,6 +236,7 @@ pub(super) fn witness(
 }
 
 mod decode;
+pub(super) use decode::outcome;
 use decode::{decode, ordered};
 
 pub(super) fn read(

@@ -151,3 +151,34 @@ fn colliding_names_revoke_a_local_hit_without_overwriting_shared_history() {
     assert_eq!(text(&db, "SELECT DISTINCT run_id FROM results"), "old");
     assert_eq!(count(&db, "SELECT count(*) FROM checks"), 2);
 }
+
+/// A start leaves out what it cannot prove, so the engine takes the next result
+/// as the first one. The store still knows what it was (032-962).
+#[test]
+fn a_step_after_a_lost_witness_is_from_the_stored_state() {
+    use Kind::*;
+    for (before, after, step) in [
+        ("fail", "oops", None),
+        ("fail", "other", Some((FailChanged, Outcome::Fail))),
+        ("pass", "oops", Some((PassToFail, Outcome::Pass))),
+        ("skip", "oops", Some((FirstSeenFail, Outcome::Skip))),
+    ] {
+        let mut db = store();
+        inventory(&mut db, "w", Some("A"));
+        run(&mut db, "w", "A", "before", &[("x", before)]);
+        db.execute("DELETE FROM meta WHERE key LIKE 'dev.results.%'", [])
+            .unwrap();
+        assert!(history(&mut db, "w").is_empty());
+        let failure = to_string(&report(&[("x", "fail"), ("new", "fail")])).replace("oops", after);
+        let failure = parse(&failure).unwrap();
+        let b = batch(&mut db, "w", "A", "after", Completion::Report(&failure));
+        let steps: Vec<_> = (apply(&mut db, &b).into_iter())
+            .map(|n| (n.transition.check, n.transition.kind, n.transition.from))
+            .collect();
+        let of = |name: &str| Check::Test(name.into());
+        let known = step.map(|(kind, from)| (of("x"), kind, Some(from)));
+        let new = Some((of("new"), FirstSeenFail, None));
+        let expected: Vec<_> = known.into_iter().chain(new).collect();
+        assert_eq!(steps, expected, "{before} {after}");
+    }
+}
