@@ -49,6 +49,20 @@ fn capture(mut f: File) -> String {
     s
 }
 
+/// What a hook said on stderr. A development layout has no log file, so what a
+/// slow disk writes to the log comes out there too (`src/scratch/slow.rs`).
+fn said(f: File) -> String {
+    let slow = |line: &str| {
+        line.strip_prefix("squeal daemon: ").is_some_and(|l| {
+            ["long write: ", "long clean-up: ", "slow start: "]
+                .iter()
+                .any(|p| l.starts_with(p))
+        })
+    };
+    let all = capture(f);
+    all.split_inclusive('\n').filter(|l| !slow(l)).collect()
+}
+
 impl Call {
     pub fn spawn(cmd: &mut Command, input: &str, sink: Sink, home: Option<&Path>) -> Self {
         let mut stdin = tempfile::tempfile_in("/tmp").unwrap();
@@ -119,7 +133,7 @@ impl Call {
                 return Output {
                     code: exit.code().expect("command signaled"),
                     out: self.out.map(capture),
-                    err: capture(self.err),
+                    err: said(self.err),
                 };
             }
             if Instant::now() >= self.deadline {
