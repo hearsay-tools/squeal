@@ -1293,8 +1293,19 @@ async function probe(pid, args) {
   const [,role,rawRoot] = node || rust.slice(1);
   const kind = node ? 'TS '+role : 'Rust clone daemon';
   let variables = null;
-  if (linux) try { variables = text(proc+'/environ').split('\0'); }
-  catch (e) { throw denied(e) ? Object.assign(e,{hidden:{pid,kind,roots:[rawRoot],common:rawRoot,args}}) : e; }
+  if (linux) {
+    // exit_mm can deny this open before stat says zombie. Retry here so
+    // both discovery and the last probe before stopping get a second look.
+    const read = () => text(proc+'/environ').split('\0');
+    try {
+      try { variables = read(); }
+      catch (e) {
+        if (!denied(e)) throw e;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,25);
+        variables = read();
+      }
+    } catch (e) { throw denied(e) ? Object.assign(e,{hidden:{pid,kind,roots:[rawRoot],common:rawRoot,args}}) : e; }
+  }
   const line = linux ? '' : darwinProbe(pid,'ps','eww','-p',String(pid),'-o','command=')+' ';
   const has = (key,value) => variables ? variables.includes(key+'='+value) : line.includes(' '+key+'='+value+' ');
   const detached = !has('HOME',HOME);
