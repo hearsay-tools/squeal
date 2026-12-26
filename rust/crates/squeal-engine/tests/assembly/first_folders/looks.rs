@@ -74,9 +74,6 @@ fn busy(b: &Bed) {
 fn bed(name: &str, looks: &[&str], known: bool) -> Bed {
     Bed::knowing(name, &looker(looks), knows(known), ground)
 }
-fn off(looks: &[&str]) -> String {
-    vec!["false"; looks.len()].join(",")
-}
 
 #[cfg(target_os = "linux")]
 #[test]
@@ -102,7 +99,7 @@ fn a_name_that_never_came_runs_no_test_again() {
         b.t.write(NAME, "");
         b.e.reconcile();
         b.until(|b| b.decisions().len() == 2);
-        let all = off(&LOOKS);
+        let all = ["false"; LOOKS.len()].join(",");
         assert_eq!(b.seen(), [all.clone(), all.replace("false", "true")]);
         b.e.shutdown().unwrap();
     }
