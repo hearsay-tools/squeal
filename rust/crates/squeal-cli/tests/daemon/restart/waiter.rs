@@ -154,8 +154,11 @@ fn gated(repo: &Repo, key: &Key) -> (UnixListener, UnixStream, String) {
     let path = repo.runtime.join("gate");
     let gate = UnixListener::bind(&path).unwrap();
     gate.set_nonblocking(true).unwrap();
+    // In one step: an empty file between the two texts is an edit of its own,
+    // and its pass comes in between.
+    let next = repo.runtime.join("next");
     fs::write(
-        repo.root.join("x.test.mjs"),
+        &next,
         format!(
             r#"import test from 'node:test';
 import net from 'node:net';
@@ -167,6 +170,7 @@ test('gated edit', async () => {{
         ),
     )
     .unwrap();
+    fs::rename(&next, repo.root.join("x.test.mjs")).unwrap();
     let mut release = None;
     until("running edit", repo, || {
         release = gate.accept().ok();
