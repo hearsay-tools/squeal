@@ -139,3 +139,33 @@ fn request_while_discovery_connects_counts_as_activity() {
 fn request_while_discovery_lists_counts_as_activity() {
     during("testFiles");
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn reconnect_of_a_retained_lane_does_not_buy_another_idle_period() {
+    let t = Scratch::new("solo-retained");
+    let clock = Arc::new(AtomicI64::new(0));
+    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"baseline":{"onStart":"lookup-only"}}"#);
+    script(&t.0.join("delay"), r#"while IFS= read -r line; do
+  case "$line" in *'"testFiles"'*) if [ -f lose ]; then exit 255; fi;; esac
+  printf '%s\n' "$line"
+done"#);
+    let mut e = machine(&t, clock.clone());
+    fs::write(t.0.join("lose"), "").unwrap();
+    until(|| {
+        assert!(pump(&mut e, 0).is_none());
+        e.listing_failure().is_some() && e.control().problem.is_some()
+    });
+    assert_eq!(e.control().hosts, 1);
+    fs::remove_file(t.0.join("lose")).unwrap();
+    clock.store(30_000, SeqCst);
+    until(|| {
+        assert!(pump(&mut e, 1000).is_none());
+        e.control().ready
+    });
+    // The guest was lost, not asleep. Its reconnect deadline elapsed,
+    // and so did its idle deadline. The retry owes it sleep now.
+    until_in(4, || operations(&t).contains("sleep"));
+    assert_eq!(operations(&t), "acquire\nwake\nsleep\n");
+    e.shutdown().unwrap();
+}
