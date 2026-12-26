@@ -179,14 +179,19 @@ impl Keying {
         listing: &mut Listing,
         read: &Observation<'_>,
     ) -> io::Result<Option<Index>> {
-        self.refresh_for(ledger, listing, read, &mut [])
+        self.refresh_for(ledger, listing, read, &mut [], true)
     }
+    /// Not `whole`: `read` has the closures of a first part alone. What the
+    /// other tests read stays an input until the whole listing says otherwise,
+    /// or each ignored file of theirs would count as gone, and later as new
+    /// (032-775).
     pub(crate) fn refresh_for(
         &mut self,
         ledger: &mut Ledger,
         listing: &mut Listing,
         read: &Observation<'_>,
         others: &mut [&mut Others],
+        whole: bool,
     ) -> io::Result<Option<Index>> {
         self.invalidate();
         if ledger.head().is_none() || self.waiting == Some(ledger.epoch()) {
@@ -218,6 +223,10 @@ impl Keying {
         }
         for dir in plan.trees() {
             unobserved |= listing.follow(dir);
+        }
+        if !whole {
+            extras.extend(&self.extras);
+            extras.extend(ledger.unverified());
         }
         if extras != self.extras || declared != self.declared || unobserved {
             listing.set_extras(&extras.iter().copied().collect::<Vec<_>>());

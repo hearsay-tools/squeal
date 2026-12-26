@@ -20,6 +20,7 @@ impl WorktreeEngine {
             &mut self.listing,
             &observation,
             &mut others,
+            !self.scan.left_out,
         );
         match keyed {
             // A file was saved under these keys. The next pass takes the edit

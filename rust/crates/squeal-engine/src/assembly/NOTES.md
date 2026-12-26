@@ -331,6 +331,11 @@ most `whole_listing` test files, and with a kit or an analysis of a commit.
   tests out has a list from before to put aside; a later scan of the same first
   part would put aside the short one, and the listing of the rest would take it
   for the whole. A commit or a refresh meanwhile asks for such a scan (032-677).
+- Its keys name the inputs of its own tests. The exact inputs known from
+  before stay registered beside them until the whole listing replaces the set.
+  Else each ignored file that another test reads leaves the ledger and comes
+  back with the next look, both count as an edit, and each gives a new first
+  part without end (032-775).
 - It ends when its tests have run or cannot, at a lost runner and at a new
   configuration. An edit meanwhile gets a first part of its own.
 - The next publication enqueues a file of the first part only if its key moved,
