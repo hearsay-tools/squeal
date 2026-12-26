@@ -138,11 +138,11 @@ impl HistoryAccess<'_> {
             end,
         )?;
         let source = Active::History(history.clone());
-        // Codex starts both halves together. Take turns for one history
+        // Claude Code and Codex start both halves together. Take turns for one history
         // step, not across a delay, a Git probe or the wait for Fast's End.
         // Otherwise either bind, comparison or RecordWait can lose to Busy.
         let paired = step
-            && hook.harness == Harness::Codex
+            && matches!(hook.harness, Harness::Codex | Harness::ClaudeCode)
             && matches!(
                 &hook.action, Action::Prepare(p) if matches!(p.event,
                     Event::Stop { guarded: false, .. } | Event::StopSlow { guarded: false })
