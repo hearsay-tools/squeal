@@ -196,10 +196,12 @@ impl Desk {
         if waiting.is_empty() {
             return Ok(());
         }
-        let gone = |p: &Peer| sys::interest(&p.stream, 0);
-        let mut fds: Vec<_> = waiting.iter().map(gone).collect();
+        // macOS tells a hang-up only to who asks for something, and with
+        // POLLOUT not for a client that ended only its sending side.
+        let ask = |p: &Peer| sys::interest(&p.stream, libc::POLLOUT);
+        let mut fds: Vec<_> = waiting.iter().map(ask).collect();
         sys::poll(&mut fds, Some(Instant::now()))?;
-        let mut there = fds.iter().map(|fd| fd.revents == 0);
+        let mut there = fds.iter().map(|fd| fd.revents & !libc::POLLOUT == 0);
         waiting.retain(|_| there.next() == Some(true));
         while !waiting.is_empty() && free(jobs, HOOK, HOOKS) {
             self.start(waiting.pop_front().unwrap(), HOOK, jobs);
