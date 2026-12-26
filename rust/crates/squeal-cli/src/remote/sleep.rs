@@ -31,7 +31,7 @@ use std::{
 
 const ALWAYS_ON: &str = "always on; nothing to sleep";
 const SLEPT: &str = "asked to sleep";
-const TIMEOUT: Duration = Duration::from_secs(2);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(2);
 
 type Answer = Result<Option<Value>, String>;
 
@@ -158,21 +158,25 @@ fn poll(stream: &UnixStream, events: i16, remaining: Duration) -> io::Result<boo
 // A full Unix accept queue can block even connect(). Only the calling
 // thread may send a request: a late connection is dropped unwritten.
 pub(crate) fn ask(path: &Path, request: &Value) -> Answer {
-    ask_checked(path, request, 1024 * 1024, || Ok(()))
+    ask_checked(path, request, 1024 * 1024, Instant::now() + TIMEOUT, || {
+        Ok(())
+    })
 }
 
 /// The legacy lifecycle caller must revalidate its socket inode after
-/// connect and before sending even the first byte of a mutation.
+/// connect and before sending even the first byte of a mutation. `deadline` is
+/// at most `TIMEOUT` away.
 pub(crate) fn ask_checked(
     path: &Path,
     request: &Value,
     limit: usize,
+    deadline: Instant,
     check: impl FnOnce() -> io::Result<()>,
 ) -> Answer {
     let exchange = Exchange {
         path,
         operation: request["type"].as_str().unwrap_or("remote-sleep"),
-        deadline: Instant::now() + TIMEOUT,
+        deadline,
     };
     let (tx, rx) = mpsc::sync_channel(1);
     let target = path.to_owned();

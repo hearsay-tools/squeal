@@ -3,7 +3,7 @@ mod list;
 mod owner;
 mod prune;
 mod sleep;
-pub(crate) use sleep::{ask, ask_checked};
+pub(crate) use sleep::{TIMEOUT, ask, ask_checked};
 pub mod tunnel;
 
 use crate::Io;

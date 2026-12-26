@@ -80,11 +80,14 @@ pub(super) fn free(repo: &Repo) -> Result<bool> {
 }
 impl Repo {
     pub(super) fn db(&self) -> Result<Option<Connection>> {
+        self.db_within(Duration::from_secs(10))
+    }
+    fn db_within(&self, busy: Duration) -> Result<Option<Connection>> {
         let path = self.dir.join("store.sqlite");
         if stat(&path)?.is_none_or(|m| m.is_file() && m.len() == 0) {
             return Ok(None);
         }
-        let db = open(&path, false, Duration::from_secs(10))?;
+        let db = open(&path, false, busy)?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version != 1 {
             return Err(format!("unsupported store version {version}").into());
@@ -92,7 +95,10 @@ impl Repo {
         Ok(Some(db))
     }
     pub(super) fn read(&self) -> Result<State> {
-        let Some(mut db) = self.db()? else {
+        self.read_within(Duration::from_secs(10))
+    }
+    pub(super) fn read_within(&self, busy: Duration) -> Result<State> {
+        let Some(mut db) = self.db_within(busy)? else {
             return Ok(State::default());
         };
         let tx = db.transaction()?;
@@ -128,7 +134,6 @@ impl Repo {
             record,
             exit: meta(db, &self.key("daemon-exit"))?,
             claim: json(db, &self.key("daemon-handoff"))?,
-            short: json(db, &self.key("daemon-handoff-short"))?,
         })
     }
     pub(super) fn change<T>(&self, apply: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
@@ -189,7 +194,6 @@ pub(super) struct State {
     pub record: Option<Record>,
     pub claim: Value,
     pub exit: Option<String>,
-    pub short: Value,
 }
 impl Default for State {
     fn default() -> Self {
@@ -197,7 +201,6 @@ impl Default for State {
             record: None,
             claim: Value::Null,
             exit: None,
-            short: Value::Null,
         }
     }
 }

@@ -12,7 +12,6 @@ use squeal_daemon::{
     socket::{self, Lifecycle},
 };
 use squeal_json::object;
-use squeal_policy::status::is_newer_version;
 use std::thread;
 mod report;
 
@@ -53,8 +52,7 @@ pub(super) fn run(repo: &Repo, io: &mut Io<'_>) -> Result<u8> {
         && matches
         && let Some(p) = &ping
         && p.phase == "ready"
-        && is_newer_version(VERSION, &p.version)
-        && current.short["of"].as_str() == registered.as_deref()
+        && p.older()
         && p.ask("step-down")
             .is_ok_and(|v| v["steppingDown"].as_bool() == Some(true))
     {
@@ -245,7 +243,7 @@ impl Handoff {
         })
     }
     fn follows(&self, p: &legacy::Ping, state: &State) -> bool {
-        if p.phase != "ready" || is_newer_version(VERSION, &p.version) {
+        if p.phase != "ready" || p.older() {
             return false;
         }
         let Some(record) = &state.record else {

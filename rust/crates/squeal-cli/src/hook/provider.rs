@@ -2,7 +2,7 @@
 //! the stamped lifecycle and admission. No private child, rebind or replay.
 mod handoff;
 mod late_end;
-use crate::{daemon::settings, serving::when_free};
+use crate::{daemon::settings, lifecycle::take_over, serving::when_free};
 use squeal_daemon::{
     invocation::{
         Admission, Entry, Prepared, Provider,
@@ -41,6 +41,9 @@ pub(super) const CONNECT: Duration = Duration::from_secs(2);
 /// clone still Starting (032 D16). A healthy launch never reaches it. Also what
 /// a hook keeps for its answer when it waits to store its route (032-540).
 pub(super) const HANDOFF: Duration = Duration::from_millis(150);
+/// The longest a tool call looks for the stable's daemon to leave (032-769). A
+/// session start waits as long as it can.
+const LEAVE: Duration = Duration::from_millis(200);
 type Result<T> = std::result::Result<T, Fault>;
 
 pub(super) struct Client<'a> {
@@ -70,6 +73,13 @@ pub(super) fn bind(
     end: Instant,
 ) -> Result<(Pong, Bound)> {
     let session = Session::connect_at(scratch, root, end)?;
+    let leave = match phase {
+        BindPhase::Open => end - 2 * HANDOFF,
+        _ => end.min(Instant::now() + LEAVE),
+    };
+    if phase != BindPhase::End && session.kept_out(root, leave).is_some() {
+        return Err(MISS);
+    }
     if let Some(id) = session.engine {
         return Ok((session.owner, Bound::Engine(id)));
     }
@@ -180,6 +190,13 @@ impl Session {
             engine,
             refused: None,
         })
+    }
+    /// Why the stable's daemon still serves this worktree at `end`, if it does.
+    fn kept_out(&self, root: &str, end: Instant) -> Option<String> {
+        if self.engine.is_some() {
+            return None;
+        }
+        take_over(root, end)
     }
     fn client(&self, deadline: Instant) -> native::Client {
         native::Client {
@@ -354,9 +371,22 @@ impl Client<'_> {
                 let Some(session) = Session::start(layout, &request, &mut self.other)? else {
                     return Ok(None);
                 };
+                // The registration after it needs its time too.
+                let end = request.by() - 2 * HANDOFF;
+                self.other = session.kept_out(&call.at.root, end);
+                if self.other.is_some() {
+                    return Err(MISS);
+                }
                 return session.prepare(request);
             }
-            _ => return Session::connect(layout, &request)?.prepare(request),
+            _ => {
+                let session = Session::connect(layout, &request)?;
+                let end = request.by().min(Instant::now() + LEAVE);
+                if session.kept_out(&call.at.root, end).is_some() {
+                    return Err(MISS);
+                }
+                return session.prepare(request);
+            }
         };
         let until = request.by().min(Instant::now() + wait);
         let grace = until.min(Instant::now() + Duration::from_secs(10));

@@ -87,13 +87,15 @@ fn legacy(p: &Active) -> Result<()> {
     };
     let initial = pin()?;
     let ask = |kind: &str| -> Result<squeal_json::Value> {
-        let v = crate::remote::ask_checked(&p.endpoint, &object! {"type"=>kind}, 65536, || {
-            if pin()? != initial {
-                return Err(io::Error::other("TS socket changed"));
-            }
-            Ok(())
-        })?
-        .ok_or("TS socket unavailable")?;
+        let by = Instant::now() + crate::remote::TIMEOUT;
+        let v =
+            crate::remote::ask_checked(&p.endpoint, &object! {"type"=>kind}, 65536, by, || {
+                if pin()? != initial {
+                    return Err(io::Error::other("TS socket changed"));
+                }
+                Ok(())
+            })?
+            .ok_or("TS socket unavailable")?;
         if v["ok"].as_bool() != Some(true) || v["type"] != kind {
             return Err(format!("TS {kind} refused").into());
         }
