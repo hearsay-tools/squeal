@@ -225,7 +225,7 @@ impl WorktreeEngine {
                     && self.hold.is_none_or(|t| t <= now)
                     && f.tier.files.iter().all(|id| self.affected.contains(id)))
             {
-                f.cancel(&mut self.hosts, now, self.reg.cancel_timeout(), false)?;
+                f.cancel(&mut self.hosts, now, self.reg.cut_timeout(), false)?;
             }
             wake = wake
                 .min(soon)

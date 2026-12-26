@@ -454,6 +454,10 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
 - **Cancel, withdrawal, stop.** Each run has its own cancel and its own
   reason. `cancel()` cuts all of them. An edit cuts only the runs whose tier
   the planner supersedes.
+  A run cut for other work, or at its time limit, has 10 s to end: the
+  Vitest host needs up to 6.5 s to kill workers. A stop has 2 s, also when
+  the run was cut before. A run that takes longer costs its host and a
+  listing of every test file (032-776).
 - **Capacity.** Every tier has its own charge from start to ack, a clean
   backlog slot only to the end of its run
   (`squeal-scheduler/src/capacity/NOTES.md`). An edit tier is unleased.

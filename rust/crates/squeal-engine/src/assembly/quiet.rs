@@ -272,7 +272,7 @@ impl WorktreeEngine {
             // The run's own deadline stops it (`Flight::advance`).
             Cancel::Timeout => return Ok(()),
         };
-        let (now, budget) = (self.now, self.reg.cancel_timeout());
+        let (now, budget) = (self.now, self.reg.grace(cause));
         let Some(f) = self.flights.iter_mut().find(|f| f.tier.id == id) else {
             return Ok(());
         };
