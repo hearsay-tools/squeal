@@ -54,6 +54,16 @@ fn rejected(
     key: &Key,
     check: impl Fn(&Transaction<'_>, &Key) -> Sql<()> + Send + 'static,
 ) {
+    rejected_as(&Error::InvalidQuery.to_string(), repo, key, check);
+}
+
+/// `why` is the refusal's text: a first Stop reads again only when it moved.
+fn rejected_as(
+    why: &str,
+    repo: &Repo,
+    key: &Key,
+    check: impl Fn(&Transaction<'_>, &Key) -> Sql<()> + Send + 'static,
+) {
     let owned = key.clone();
     let mut ticket = repo
         .writer
@@ -66,13 +76,7 @@ fn rejected(
     wait(|| match ticket.poll() {
         None => false,
         Some(Completion::RolledBack { error, .. }) => {
-            assert!(
-                matches!(
-                    error.get_ref().and_then(|e| e.downcast_ref::<Error>()),
-                    Some(Error::InvalidQuery)
-                ),
-                "{error}"
-            );
+            assert_eq!(error.to_string(), why);
             true
         }
         _ => panic!("expected a known rollback"),

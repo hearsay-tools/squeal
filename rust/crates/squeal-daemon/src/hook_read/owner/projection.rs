@@ -167,14 +167,12 @@ impl Opening {
     ) -> Result<T> {
         let (value, guard) = self
             .projection
-            .read(tx, pin, at, external, Walks::Decode, project)
-            .map_err(|e| match e {
-                // One Main job, never read again: any mismatch is the same refusal.
-                Error::ToSqlConversionFailure(m) if m.is::<Moved>() => Error::InvalidQuery,
-                e => e,
-            })?;
-        if !self.mark.same(&guard.mark) || guard.handle.live().is_err() {
+            .read(tx, pin, at, external, Walks::Decode, project)?;
+        if guard.handle.live().is_err() {
             return Err(Error::InvalidQuery);
+        }
+        if !self.mark.same(&guard.mark) {
+            return Err(Moved::sql("inventory changed"));
         }
         Ok(value)
     }

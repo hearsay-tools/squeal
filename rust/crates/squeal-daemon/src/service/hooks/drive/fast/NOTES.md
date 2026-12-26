@@ -30,8 +30,12 @@ with a report id **still requires a verdict**. There is no new wire field.
   own and meets a Stop in normal use. Without the second read that Stop was
   silent. A first Stop's opening ends inside its transition: `unopened` lets
   go of it and stands on the epoch that it made itself, and refuses if
-  anything else moved it. Never after a submitted opening, offer or write.
+  anything else moved it. Never after an offer or a committed opening.
   `tests/service/fast/moved.rs` starts a run just before the comparison.
+- The job that writes the registration compares once more. When it meets the
+  store of a run that started since, it rolls back to its savepoint and sets
+  `StopSides.moved`, so the Stop reads again (032-894). Only that branch and
+  `prepare` set it: a Conflict after Main committed is never read again.
 - Speaking deltas nest main hold count or child Leaving clear. A departing
   child retains the mark guard through acceptance, even for suppressed Codex
   output. Fork cleanup and departures without a delta are immediate. For a

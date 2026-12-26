@@ -1,6 +1,7 @@
 use super::{Forget, Owner, Registered, timely};
 use crate::{
     consumers::{Key, Pin, Slot},
+    hook_read::Moved,
     socket::Refusal,
     surfaces::{self, Complexity, Guarded, RegistrationLine, Side, StopSides, Target},
     writer::{self, Job, Priority},
@@ -277,6 +278,7 @@ impl Owner {
             code,
             lint,
             lines,
+            moved: Default::default(),
         })
     }
 }
@@ -309,6 +311,7 @@ impl StopSides<'_> {
             code,
             lint,
             lines: raw,
+            moved,
         } = self;
         if !owner.busy.load(Ordering::Acquire) {
             return Err(Refusal::Invalid);
@@ -321,13 +324,16 @@ impl StopSides<'_> {
                     return Err(Error::QueryReturnedNoRows);
                 }
                 // A failed writer job discards the connection. Keep it open
-                // for normal envelope refusals so journal readers do not race
-                // WAL teardown. Rollback and release failures still fail the job.
+                // for normal envelope refusals and for evidence that moved, so
+                // journal readers do not race WAL teardown. Rollback and release
+                // failures still fail the job.
                 tx.execute_batch("SAVEPOINT first_stop")?;
                 let result = match admit(tx, &lines) {
-                    Err(Error::ToSqlConversionFailure(e)) if e.is::<RefusedAnswer>() => {
+                    Err(Error::ToSqlConversionFailure(e))
+                        if e.is::<RefusedAnswer>() || e.is::<Moved>() =>
+                    {
                         tx.execute_batch("ROLLBACK TO first_stop; RELEASE first_stop")?;
-                        return Ok(None);
+                        return Ok(Err(e.is::<Moved>()));
                     }
                     other => other?,
                 };
@@ -348,12 +354,13 @@ impl StopSides<'_> {
                     "INSERT INTO meta(key,value) VALUES (?,'1')",
                     [pin.unfinished_stop()],
                 )?;
-                Ok(Some(result))
+                Ok(Ok(result))
             },
         );
-        let result = owner
-            .submit(&owner.main, job, end)?
-            .ok_or(Refusal::Failed)?;
+        let result = owner.submit(&owner.main, job, end)?.map_err(|m| {
+            moved.set(m);
+            Refusal::Failed
+        })?;
         let pin = &result.opened.consumer;
         for (writer, plan) in [(&owner.code, code), (&owner.lint, lint)] {
             if let Some(plan) = plan

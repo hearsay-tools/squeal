@@ -260,6 +260,9 @@ impl Owner {
                 }
                 Some(Completion::RolledBack { error, .. }) => {
                     // A session without its registration hears nothing more.
+                    // rusqlite's own text for it speaks of a read-only query.
+                    let refused = rusqlite::Error::InvalidQuery.to_string();
+                    let error = (error.to_string()).replace(&refused, "a check in it refused");
                     let text = format!("a session's record was not written: {error}");
                     self.scratch.log_later(&worktree, text);
                     return Err(Refusal::Failed);
