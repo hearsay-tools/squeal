@@ -562,7 +562,9 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
 
 `second.rs` queues a file again whose new failure the store has just saved, or
 saved before a restart (`results/NOTES.md`). It waits for a whole listing with
-the key it failed at, and is `Backlog` with the file's usual priority. Its
+the key it failed at, and runs before all that no newer edit waits for
+(`squeal-scheduler/NOTES.md`). While its runner cannot list the file it stays
+owed, also when its run was open at that moment (032-985). Its
 failure stands meanwhile: the file is settled and current in every view, no
 claim marks it `running`, no wait or group moment holds for it, and
 `handover` leaves it out, as the store remembers it. `FileView.looks_again`

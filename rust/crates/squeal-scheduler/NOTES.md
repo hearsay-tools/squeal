@@ -88,7 +88,12 @@ poll for jumps of the calendar. No sleep is needed in a test.
 
 `Work.second` marks a forced run that only looks again at a new failure
 (032-904). A new key ends it, a listing at the same key and a cancelled run
-leave it, and a run that somebody asks for replaces it.
+leave it, and a run that somebody asks for replaces it. It starts behind the
+fast tests of newer edits and before everything else, also the catch-up of
+such an edit (032-985). Second looks run alone, as a `Backlog` tier that needs
+a permit: an edit made meanwhile cuts it, older edits do not, and they start
+where it is refused. Beside edits that never stop it has the fair turn. After
+a cut it waits the 20 s of the backlog.
 
 ## 032-585: rests
 

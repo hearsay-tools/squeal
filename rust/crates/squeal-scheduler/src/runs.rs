@@ -147,8 +147,11 @@ impl Scheduler {
         // Only work that could follow makes a run give way: what this lane's
         // fast tiers may start, or an asked group.
         let due = || self.due(now).filter(|e| e.work.lane == tier.lane);
-        // The other ones of its own edit are due as well.
-        let edits = || due().any(|e| e.origin == Origin::Edit && !(f.tier.many && e.work.many));
+        // The other ones of its own edit are due as well, and what a second
+        // look goes before.
+        let looks = f.selected[&tier.files[0]].second;
+        let after = |e: &Entry| (f.tier.many && e.work.many) || (looks && e.work.older);
+        let edits = || due().any(|e| e.origin == Origin::Edit && !after(e));
         if tier.kind == Kind::Backlog
             && (left.clone().any(replaced) || edits() || self.makes_room(f, now))
         {

@@ -55,9 +55,10 @@ impl WorktreeEngine {
         })
     }
 
-    /// Another scheduler takes over: it knows nothing of these runs.
-    pub(super) fn keep_second_looks(&mut self) {
-        let open = self.scheduler.unfinished();
+    /// Another scheduler takes over, or no runner lists these files now: the
+    /// scheduler forgets their runs.
+    pub(super) fn keep_second_looks(&mut self, gone: impl Fn(FileId) -> bool) {
+        let open = self.scheduler.unfinished().filter(|(w, _)| gone(w.id));
         let looks = open.filter(|(w, _)| w.second && self.inventory.contains(w.id));
         let kept: Vec<_> = looks
             .map(|(w, _)| (self.inventory.file(&self.ledger, w.id), w.key.clone()))
@@ -67,25 +68,32 @@ impl WorktreeEngine {
 
     /// Whether `file` failed at `key` and nothing has happened to it since.
     pub(super) fn second_look_due(&self, index: &Index, file: &TestFileRef, key: &str) -> bool {
-        index
-            .get(&self.ledger, file)
-            .is_some_and(|now| now.key == key)
-            && self.outcomes.known(&self.ledger, file).is_some_and(|k| {
-                k.key.as_deref() == Some(key) && k.states.iter().any(|s| s.outcome == Outcome::Fail)
-            })
+        let now = index.get(&self.ledger, file);
+        now.is_some_and(|now| now.key == key) && self.fails_at(file, key)
+    }
+    fn fails_at(&self, file: &TestFileRef, key: &str) -> bool {
+        self.outcomes.known(&self.ledger, file).is_some_and(|k| {
+            k.key.as_deref() == Some(key) && k.states.iter().any(|s| s.outcome == Outcome::Fail)
+        })
     }
 
     /// With a whole listing at hand. A file whose key moved meanwhile runs at
-    /// its new key like any other, and has no second look at the old one.
+    /// its new key like any other, and has no second look at the old one. One
+    /// whose runner cannot list it now stays owed (032-985).
     pub(super) fn look_again_at_failures(&mut self) {
-        if self.second.is_empty() || !self.published() || self.tentative_inventory() {
+        if self.second.is_empty()
+            || self.inventory.index.is_none()
+            || !self.published()
+            || self.tentative_inventory()
+        {
             return;
         }
         for (file, key) in std::mem::take(&mut self.second) {
-            let Some(index) = self.inventory.index.as_ref() else {
-                return;
-            };
+            let index = self.inventory.index.as_ref().unwrap();
             let Some(id) = self.inventory.id(&self.ledger, &file) else {
+                if self.fails_at(&file, &key) {
+                    self.second.push((file, key));
+                }
                 continue;
             };
             let settled = matches!(

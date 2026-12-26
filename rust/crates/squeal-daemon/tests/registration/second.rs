@@ -360,3 +360,102 @@ fn a_file_of_a_named_group_runs_again_only_for_a_failure_after_its_tests_passed(
         assert!(!h.retire(end()).unwrap().failed);
     }
 }
+
+/// 032-985: the runner of the file can be away for a while.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_second_run_comes_also_when_its_runner_was_away() {
+    for case in ["settings", "restart", "gone"] {
+        let repo = repo(1);
+        let node = std::env::var("SQUEAL_PEER_NODE").unwrap();
+        let link = repo.root.parent().unwrap().join("app-node");
+        let there = || std::os::unix::fs::symlink(&node, &link).unwrap();
+        there();
+        let policy = |app: &str| {
+            let text = format!(
+                r#"{{"baseline":{{"onStart":"lookup-then-run-missing"}},"nodeTest":[
+                {{"name":"app","node":"{app}","include":["x.test.mjs"]}},
+                {{"name":"other","node":"{node}","include":["settle.test.mjs","y.test.mjs"]}}],
+                "coverage":{{"enabled":false}}}}"#
+            );
+            fs::write(repo.root.join("squeal.config.json"), text).unwrap();
+        };
+        let app = link.to_str().unwrap();
+        policy(app);
+        flaky(&repo, "y.test.mjs", 0);
+        let second = hold(&repo, 2);
+        let (pool, mut h) = start(&repo);
+        wait(|| began(&repo, X) == 2);
+        match case {
+            "gone" => fs::remove_file(&link).unwrap(),
+            "settings" => policy("/nonexistent/node"),
+            _ => {
+                assert!(!h.retire(end()).unwrap().failed);
+                policy("/nonexistent/node");
+                h = pool.start(settings(&repo.root)).unwrap();
+            }
+        }
+        flaky(&repo, "y.test.mjs", 0);
+        wait(|| h.last().is_ok_and(|o| o.failed_runners == 1));
+        fs::remove_file(second).unwrap();
+        settle(&repo, &h);
+        match case {
+            "gone" => there(),
+            _ => policy(app),
+        }
+        wait(|| h.last().is_ok_and(|o| o.ready && o.failed_runners == 0));
+        wait(|| has(&h, X, Outcome::Pass));
+        settle(&repo, &h);
+        assert_eq!(began(&repo, X), 3, "{case}");
+        assert_eq!(looks(&repo), [(X.to_owned(), false)]);
+        assert!(!h.retire(end()).unwrap().failed);
+    }
+}
+
+/// 032-985: before what changed while no daemon ran, also when an edit comes
+/// meanwhile. That one goes first.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_second_run_does_not_wait_for_the_files_that_changed_before_the_start() {
+    for edited in [false, true] {
+        let repo = repo(0);
+        let dir = repo.root.parent().unwrap().to_str().unwrap().to_owned();
+        let shared = repo.root.join("shared.mjs");
+        fs::write(&shared, "export default 1;").unwrap();
+        for i in 0..60 {
+            let text = format!(
+                "import test from 'node:test';import './shared.mjs';
+import {{appendFileSync}} from 'node:fs';
+test('works',()=>{{appendFileSync('{dir}/old','x')}});"
+            );
+            fs::write(repo.root.join(format!("n{i:02}.test.mjs")), text).unwrap();
+        }
+        let old = || fs::read(format!("{dir}/old")).map_or(0, |b| b.len());
+        let (pool, h) = start(&repo);
+        wait(|| old() == 60 && has(&h, X, Outcome::Pass));
+        wait(|| !h.last().unwrap().running);
+        assert!(!h.retire(end()).unwrap().failed);
+        // It fails in its next run, and every other file runs again as well.
+        let at = repo.root.join(X);
+        let text = fs::read_to_string(&at).unwrap();
+        fs::write(&at, text.replace("n<=0", "n==2")).unwrap();
+        fs::write(&shared, "export default 2;").unwrap();
+        let first = hold(&repo, 2);
+        let h = pool.start(settings(&repo.root)).unwrap();
+        wait(|| began(&repo, X) == 2);
+        if edited {
+            flaky(&repo, "y.test.mjs", 0);
+        }
+        let before = old();
+        fs::remove_file(first).unwrap();
+        wait(|| began(&repo, X) == 3);
+        let during = old() - before;
+        // Its own run and the edit's have some places left for them.
+        assert!(during <= 12, "{during} older files ran before it");
+        if edited {
+            assert_eq!(began(&repo, "y.test.mjs"), 1);
+        }
+        wait(|| has(&h, X, Outcome::Pass) && old() == 120);
+        assert!(!h.retire(end()).unwrap().failed);
+    }
+}

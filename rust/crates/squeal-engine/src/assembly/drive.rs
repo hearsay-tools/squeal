@@ -526,7 +526,7 @@ impl WorktreeEngine {
             }
             self.scheduler
                 .take_back(std::mem::take(&mut self.first.queue));
-            self.keep_second_looks();
+            self.keep_second_looks(|_| true);
             let waits = self.scheduler.queued().chain(self.scheduler.resting());
             let runs = self.flights.iter().flat_map(|f| &f.tier.files);
             for id in waits.map(|w| w.id).chain(runs.copied()) {

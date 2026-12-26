@@ -275,6 +275,7 @@ impl WorktreeEngine {
                 }
             }
         }
+        self.keep_second_looks(|id| !ahead && !next.contains(id));
         let whole = self.first.before.as_ref();
         let known = whole.into_iter().chain([&self.inventory]);
         let known: BTreeMap<_, _> = known.flat_map(|i| i.files(&self.ledger)).collect();

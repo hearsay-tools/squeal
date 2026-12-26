@@ -1,6 +1,6 @@
 use super::*;
 use queue::Wake;
-use std::cmp::Reverse;
+use std::{cell::Cell, cmp::Reverse};
 use width::{allocate, estimate_ms, one_of_many, pool_of};
 
 impl Entry {
@@ -13,12 +13,17 @@ impl Entry {
         self.work.older && self.batch.is_none()
     }
 
+    /// Only looks again at a new failure, and no named wait moved it up.
+    fn looks(&self) -> bool {
+        self.work.second && self.batch.is_none()
+    }
+
     /// Runs only in a fair turn while files like `lead` keep coming.
     fn behind(&self, lead: &Entry) -> bool {
         !self.first() || (self.older() && !lead.older())
     }
 
-    pub(super) fn order(&self) -> (Origin, u64, bool, bool, bool, Priority, u64, u64) {
+    pub(super) fn order(&self) -> (Origin, u64, u8, bool, bool, Priority, u64, u64) {
         let catch_up = self.origin == Origin::CatchUp && !self.first();
         let edited = self.work.priority == Priority::Edited;
         let unknown = if edited && !catch_up { 0 } else { u64::MAX };
@@ -28,13 +33,17 @@ impl Entry {
             self.work.priority
         };
         (
-            if self.first() {
+            if self.first() || self.looks() {
                 Origin::Edit
             } else {
                 self.origin
             },
             self.batch.unwrap_or(u64::MAX),
-            self.older(),
+            // A second look is behind newer edits and before the older ones.
+            match self.looks() {
+                true => 1,
+                false => 2 * u8::from(self.older()),
+            },
             self.work.many,
             self.cut,
             priority,
@@ -326,13 +335,14 @@ impl Scheduler {
             .copied()
             .filter(|e| e.batch.is_some() && e.work.slot.is_none())
             .collect();
-        let lead = queue[0];
-        let first = lead.first();
-        // While edits keep coming, the catch-up of new ones and the older one
-        // take turns. Without an edit the new one just goes first.
-        if first && self.turns.older {
-            queue.sort_by_key(|e| (!e.first(), !e.first() && !e.work.older));
-        }
+        // The pool hears one refused ask of a turn. Where that was a second
+        // look's, no answer comes for the next one: refused as well.
+        let (refused, after_looks) = (Cell::new(false), Cell::new(false));
+        let mut grant = |ask| {
+            let offer = grant(ask).filter(|g| !(g.wait && after_looks.get()));
+            refused.set(refused.get() || offer.is_none());
+            offer
+        };
         let mut try_kind = |kind, files: Vec<&Entry>| {
             let mut eligible: Vec<_> = files
                 .into_iter()
@@ -344,10 +354,16 @@ impl Scheduler {
             };
             while let Some(&head) = eligible.first() {
                 let next = if kind == Kind::Edit && head.work.many {
-                    one_of_many(&eligible, self.policy, self.turns.many, &self.shown, grant)
+                    one_of_many(
+                        &eligible,
+                        self.policy,
+                        self.turns.many,
+                        &self.shown,
+                        &mut grant,
+                    )
                 } else {
                     let mut selected = pick(&eligible, kind, size);
-                    allocate(&mut selected, kind, self.policy, grant)
+                    allocate(&mut selected, kind, self.policy, &mut grant)
                         .map(|allocation| Candidate::new(&selected, kind, allocation))
                 };
                 if next.is_some() {
@@ -358,8 +374,34 @@ impl Scheduler {
             }
             None
         };
-        if self.turns.batch_turn || (self.turns.recent_tiers >= 4 && first && batches.is_empty()) {
-            let files: Vec<_> = queue.iter().copied().filter(|e| e.behind(lead)).collect();
+        let owed = self.turns.batch_turn || (self.turns.recent_tiers >= 4 && batches.is_empty());
+        // Second looks run alone: an edit cuts them at once, and nothing else
+        // waits where they are refused (032-985).
+        let edit = queue[0].first() && !queue[0].older();
+        if !edit || owed {
+            let looks: Vec<_> = queue.iter().copied().filter(|e| e.looks()).collect();
+            let kind = if edit { Kind::Turn } else { Kind::Backlog };
+            if let Some(next) = try_kind(kind, looks) {
+                return Some(next);
+            }
+            after_looks.set(refused.get());
+        }
+        if !edit {
+            queue.retain(|e| !e.looks());
+        }
+        let lead = *queue.first()?;
+        let first = lead.first();
+        // While edits keep coming, the catch-up of new ones and the older one
+        // take turns. Without an edit the new one just goes first.
+        if first && self.turns.older {
+            queue.sort_by_key(|e| (!e.first(), !e.first() && !e.work.older));
+        }
+        if self.turns.batch_turn || (owed && first) {
+            let files: Vec<_> = queue
+                .iter()
+                .copied()
+                .filter(|e| e.behind(lead) && !e.looks())
+                .collect();
             // An older edit is still an edit's work, so no permit can hold it.
             let edit = files.first().is_some_and(|e| e.first());
             let turn = try_kind(if edit { Kind::Edit } else { Kind::Turn }, files);
