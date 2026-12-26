@@ -285,13 +285,8 @@ impl WorktreeEngine {
         self.poll_gaps();
         match self.state {
             State::Dirty => {
-                let retry = if let Some(machine) = self.remote().filter(|_| self.remote.retry_discovery) {
-                    let Some(permit) = machine.listing_retry() else {
-                        return Ok(wake.min(now.saturating_add(1_000)));
-                    };
-                    Some(permit)
-                } else {
-                    None
+                let Ok(retry) = self.remote.discovery_permit() else {
+                    return Ok(wake.min(now.saturating_add(1_000)));
                 };
                 self.learn()?;
                 self.prepare()?;

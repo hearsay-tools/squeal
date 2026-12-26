@@ -10,6 +10,7 @@ use super::*;
 pub(super) use proof::{Inputs, provenance};
 use squeal_remote::{
     daemon_lane::{DaemonOptions, DaemonRemote, create_daemon_remote_deferred},
+    machine_share::ListingRetry,
     pool_router::WalkCut,
     remote_key::MachineCore,
     settings::{self, RemoteTier},
@@ -335,6 +336,12 @@ pub fn heals(reason: &Value) -> bool {
     }
 }
 impl Remote {
+    /// Only a timed retry needs permission. A sleeping machine denies it;
+    /// the owner still services the watcher so a real edit can wake it.
+    pub(super) fn discovery_permit(&self) -> Result<Option<Arc<ListingRetry>>, ()> {
+        self.handle.as_ref().filter(|_| self.retry_discovery)
+            .map(|r| r.listing_retry().ok_or(())).transpose()
+    }
     pub(super) fn remember(&mut self, report: Option<&Value>, batch: &ResultBatch) {
         let recover = report.and_then(|r| r.get("notRun")).is_some_and(heals);
         for file in &batch.files {
