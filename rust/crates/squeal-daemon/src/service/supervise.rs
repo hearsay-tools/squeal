@@ -96,6 +96,15 @@ impl Registry {
     }
 }
 impl Service {
+    /// Tell a read of the cleaner what waits. Whether the daemon stops.
+    pub(in crate::service) fn gives_way(&self) -> bool {
+        let registry = self.registry.lock().unwrap();
+        if self.calls.load(Relaxed) > 0 || !registry.rests() {
+            registry.way.edit.store(true, Relaxed);
+        }
+        registry.stopping
+    }
+
     /// Sole supervisor. Never join, poll a join handle or wait under the map lock.
     pub(in crate::service) fn tick(&self, now: Instant) {
         self.shared.tick();

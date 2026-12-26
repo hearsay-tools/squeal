@@ -4,7 +4,7 @@
 //!
 //! A clone's hour (`prune:last-at`) is shared with the stable's daemons, so
 //! that two processes never clean at the same time.
-use super::{Desk, Service, hooks};
+use super::{Desk, Service, hooks, registry::Way};
 use crate::writer::{Completion, Effect, Job, Priority, Rejected};
 use removal::{Removal, Worktree, registered};
 use rusqlite::OptionalExtension;
@@ -49,6 +49,9 @@ struct Cleaner<'a> {
     aged: Option<Instant>,
     /// Since when no moment was free.
     since: Instant,
+    way: Arc<Way>,
+    /// Keys of the next read. Less after one that gave way.
+    page: usize,
 }
 
 /// The daemon stops, or the hour is another's.
@@ -68,6 +71,8 @@ impl<'a> Cleaner<'a> {
             taken: None,
             aged: None,
             since: Instant::now(),
+            way: service.registry.lock().unwrap().way.clone(),
+            page: aging::PAGE,
         }
     }
 
@@ -103,7 +108,8 @@ impl<'a> Cleaner<'a> {
     /// back, and a folder can be moved away and back.
     fn look(&mut self) -> io::Result<Vec<Worktree>> {
         let mut now = registered(&self.service.scratch)?;
-        now.retain(|w| w.gone(self.service.scratch.common_dir()));
+        now.retain(|w| !self.halted() && w.gone(self.service.scratch.common_dir()));
+        self.going()?;
         let now: BTreeSet<_> = now.into_iter().collect();
         let twice = now.intersection(&self.gone).cloned().collect();
         self.gone = now;
@@ -133,7 +139,9 @@ impl<'a> Cleaner<'a> {
 
     /// One write. False: nothing is left, or the worktree is back.
     fn step(&self, removal: &mut Removal) -> io::Result<bool> {
-        let Some((kind, job)) = removal.next(&self.service.scratch)? else {
+        let way = self.way.clone();
+        let stop = move || way.stop.load(Relaxed);
+        let Some((kind, job)) = removal.next(&self.service.scratch, stop)? else {
             return Ok(false);
         };
         let done = self.write(kind, job)?;
@@ -203,17 +211,33 @@ impl<'a> Cleaner<'a> {
                 self.since = Instant::now();
                 return Ok(());
             }
-            if quiet && self.since.elapsed() >= HOUR {
+            if quiet && self.beside() {
                 return Ok(());
             }
             self.rest(TICK)?;
         }
     }
 
+    /// No moment was free for an hour.
+    fn beside(&self) -> bool {
+        self.since.elapsed() >= HOUR
+    }
+
     /// As long as the step since `start` was.
     fn pause(&self, start: Instant) -> Result<(), Stopped> {
-        let beside = self.since.elapsed() >= HOUR;
-        self.rest(if beside { BESIDE } else { start.elapsed() })
+        self.rest(if self.beside() {
+            BESIDE
+        } else {
+            start.elapsed()
+        })
+    }
+
+    fn halted(&self) -> bool {
+        self.way.stop.load(Relaxed)
+    }
+
+    fn going(&self) -> Result<(), Stopped> {
+        if self.halted() { Err(Stopped) } else { Ok(()) }
     }
 
     fn rest(&self, pause: Duration) -> Result<(), Stopped> {

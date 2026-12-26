@@ -9,7 +9,7 @@
 use crate::{
     consumers, context, lifecycle,
     scratch::Scratch,
-    writer::{Effect, Job, Priority, snapshot},
+    writer::{Effect, Job, Priority, snapshot, snapshot_unless},
 };
 use rusqlite::{OptionalExtension, Result, Transaction, params_from_iter, types::Value as Cell};
 use squeal_json::{Value, parse};
@@ -146,10 +146,12 @@ impl Removal {
     pub fn next(
         &mut self,
         scratch: &Scratch,
+        stop: impl Fn() -> bool + Clone + Send + 'static,
     ) -> io::Result<Option<(StoreKind, Job<Option<bool>>)>> {
         while let Some(Part::Find(kind)) = self.left.front() {
             let kind = *kind;
-            let keys = snapshot(scratch, kind, |tx| named(tx, &self.worktree))?;
+            let keys =
+                snapshot_unless(scratch, kind, stop.clone(), |tx| named(tx, &self.worktree))?;
             self.left.pop_front();
             for keys in keys.chunks(ROWS).rev() {
                 self.left.push_front(Part::Meta(kind, keys.to_vec()));

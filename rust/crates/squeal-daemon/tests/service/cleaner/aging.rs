@@ -130,7 +130,7 @@ fn a_set_that_somebody_uses_again_stays_and_one_goes_as_a_whole() {
     let large = "WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i+1 FROM n WHERE i<999)
         INSERT INTO results SELECT i,'large','pass',1,NULL,NULL,NULL,NULL,NULL,'w',1,NULL,0,'r',1,1 FROM n";
     tx.execute(large, []).unwrap();
-    let [_, due] = RESULTS.page(&tx, None, cutoff).unwrap();
+    let [_, due] = RESULTS.page(&tx, None, cutoff, PAGE).unwrap();
     let keys = |due: &[Key]| -> Vec<_> {
         due.iter()
             .map(|k| rusqlite::types::FromSql::column_result((&k[0]).into()).unwrap())
@@ -148,7 +148,7 @@ fn a_set_that_somebody_uses_again_stays_and_one_goes_as_a_whole() {
     tx.execute(used, []).unwrap();
     let more = RESULTS.take(&tx, &due[1..], cutoff, ROWS).unwrap();
     assert_eq!(more, 3);
-    let [_, left] = RESULTS.page(&tx, None, cutoff).unwrap();
+    let [_, left] = RESULTS.page(&tx, None, cutoff, PAGE).unwrap();
     assert_eq!(keys(&left), all[..1]);
     let sql = "SELECT count(*) FROM results WHERE key IN ('due: unused','large')";
     assert_eq!(tx.query_row(sql, [], |r| r.get(0)), Ok(1));
@@ -167,7 +167,7 @@ fn after_each_write_a_set_is_whole_or_gone_and_its_run_goes_later() {
         INSERT INTO results SELECT i,'set '||s.value,'pass',1,NULL,NULL,NULL,NULL,NULL,'w',1,NULL,0,'whole',1,1
             FROM json_each('[1,2,3]') s, n;";
     db.execute_batch(sets).unwrap();
-    let [_, due] = (RESULTS.page(&db.transaction().unwrap(), None, cutoff)).unwrap();
+    let [_, due] = (RESULTS.page(&db.transaction().unwrap(), None, cutoff, PAGE)).unwrap();
     let (mut from, mut left) = (0, Vec::<[i64; 3]>::new());
     while from < due.len() {
         let tx = db.transaction().unwrap();
@@ -195,7 +195,7 @@ fn a_step_ends_after_256_rows() {
         INSERT INTO failure_texts SELECT 'x'||i,'','[]' FROM n";
     tx.execute(texts, []).unwrap();
     // Two of the others have a result.
-    let [keys, due] = TEXTS.page(&tx, None, now).unwrap();
+    let [keys, due] = TEXTS.page(&tx, None, now, PAGE).unwrap();
     assert_eq!([keys.len(), due.len()], [404, 402]);
     // Unless its 50 ms end it before.
     assert!(TEXTS.take(&tx, &due, now, ROWS).unwrap() <= ROWS);

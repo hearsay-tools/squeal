@@ -343,6 +343,67 @@ fn the_thread_cleans_by_itself_and_ends_with_the_daemon() {
     });
 }
 
+/// On a slow disk one read of a large store took longer than the caller of a
+/// stop waits (beta.135).
+#[test]
+fn a_read_under_way_gives_way_to_a_stop() {
+    let bed = Bed::new();
+    let service = &bed.f.service;
+    let count = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<30000000)
+        SELECT count(*) FROM n";
+    let mut cleaner = bed.cleaner();
+    let mut whole = false;
+    let read = cleaner.read(Main, |tx, _| {
+        service.registry.lock().unwrap().stop();
+        let count = tx.query_row(count, [], |r| r.get::<_, i64>(0));
+        whole = count.is_ok();
+        count
+    });
+    assert!(!whole);
+    assert_eq!(read.unwrap_err().kind(), io::ErrorKind::Interrupted);
+    // The search for what `meta` has of a removed worktree is one more.
+    bed.delete();
+    let more = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<999)
+        INSERT INTO meta SELECT 'more '||i,'' FROM n";
+    open(&bed.f, Code).execute(more, []).unwrap();
+    let before = left(&bed.f, &bed.old);
+    let root = bed.around.join("old").to_str().unwrap().to_owned();
+    let id = bed.old.clone();
+    let step = cleaner.step(&mut Removal::new(Worktree { id, root }));
+    assert_eq!(step.unwrap_err().kind(), io::ErrorKind::Interrupted);
+    assert_eq!(left(&bed.f, &bed.old), before);
+}
+
+/// It comes back with less, until a read is through.
+#[test]
+fn a_page_of_old_rows_gives_way_to_an_edit() {
+    let bed = Bed::new();
+    let service = &bed.f.service;
+    let mut cleaner = bed.cleaner();
+    let mut pages = vec![];
+    // An edit waits (1), a hook is under way (2), then nothing does.
+    let read = |cleaner: &mut Cleaner<'_>, pages: &mut Vec<usize>| {
+        cleaner.read(Main, |tx, most| {
+            pages.push(most);
+            let call = (pages.len() == 2).then(|| super::super::Call::new(&service.calls));
+            service.registry.lock().unwrap().changing = pages.len() == 1;
+            service.gives_way();
+            service.registry.lock().unwrap().changing = false;
+            drop(call);
+            tx.query_row(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<9999)
+                    SELECT count(*) FROM n",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+        })
+    };
+    for _ in 0..3 {
+        assert_eq!(read(&mut cleaner, &mut pages).unwrap(), 9999);
+    }
+    assert_eq!(pages, [512, 256, 128, 256, 512]);
+}
+
 #[test]
 fn the_hour_belongs_to_one_process_of_the_clone() {
     let bed = Bed::new();

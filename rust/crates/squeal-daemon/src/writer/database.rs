@@ -264,7 +264,25 @@ pub fn snapshot<T>(
     kind: StoreKind,
     read: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
 ) -> io::Result<T> {
-    part(Part::Reads, || snapshot_with(scratch, kind, None, read))
+    part(Part::Reads, || {
+        snapshot_with(scratch, kind, None, None, read)
+    })
+}
+
+/// Like `snapshot`, but it ends with `Interrupted` soon after `halt` holds.
+pub fn snapshot_unless<T>(
+    scratch: &Scratch,
+    kind: StoreKind,
+    halt: impl Fn() -> bool + Send + 'static,
+    read: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
+) -> io::Result<T> {
+    let found = part(Part::Reads, || {
+        snapshot_with(scratch, kind, None, Some(Box::new(halt)), read)
+    });
+    found.map_err(|e| match sqlite(&e) {
+        Some(ffi::SQLITE_INTERRUPT) => io::ErrorKind::Interrupted.into(),
+        _ => e,
+    })
 }
 
 /// Like `snapshot`, but allow a fresh attempt during WAL-index recovery.
@@ -276,7 +294,7 @@ pub fn snapshot_until<T>(
     read: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
 ) -> io::Result<T> {
     part(Part::Reads, || {
-        snapshot_with(scratch, kind, Some(deadline), read)
+        snapshot_with(scratch, kind, Some(deadline), None, read)
     })
 }
 
@@ -286,6 +304,7 @@ fn snapshot_with<T>(
     scratch: &Scratch,
     kind: StoreKind,
     mut deadline: Option<Instant>,
+    mut halt: Option<Halt>,
     read: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
 ) -> io::Result<T> {
     let start = Instant::now();
@@ -309,7 +328,7 @@ fn snapshot_with<T>(
         // the callback or COMMIT cannot get back into the retry path.
         let (stage, error) = match store.connect(OpenFlags::SQLITE_OPEN_READ_ONLY) {
             Err(error) => ("connect", error),
-            Ok(mut db) => match store.pin(&mut db) {
+            Ok(mut db) => match halting(&mut db, halt.take()).and_then(|()| store.pin(&mut db)) {
                 Err(failure) => failure,
                 Ok(tx) => {
                     if let Some(end) = deadline
@@ -341,6 +360,19 @@ fn snapshot_with<T>(
     }
 }
 
+type Halt = Box<dyn Fn() -> bool + Send>;
+
+/// Between two looks at `halt`. Each of these steps can wait for the disk.
+const STEPS: i32 = 100;
+
+fn halting(db: &mut Connection, halt: Option<Halt>) -> Result<(), (&'static str, io::Error)> {
+    if let Some(halt) = halt {
+        db.progress_handler(STEPS, Some(halt))
+            .map_err(|e| ("connect", io::Error::other(e)))?;
+    }
+    Ok(())
+}
+
 impl Database {
     fn pin<'a>(
         &self,
@@ -358,11 +390,15 @@ impl Database {
 }
 
 fn busy_recovery(error: &io::Error) -> bool {
+    sqlite(error) == Some(ffi::SQLITE_BUSY_RECOVERY)
+}
+
+fn sqlite(error: &io::Error) -> Option<i32> {
     error
         .get_ref()
         .and_then(|e| e.downcast_ref::<rusqlite::Error>())
         .and_then(rusqlite::Error::sqlite_error)
-        .is_some_and(|e| e.extended_code.get() == ffi::SQLITE_BUSY_RECOVERY)
+        .map(|e| e.extended_code.get())
 }
 
 #[cfg(test)]

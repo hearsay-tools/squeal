@@ -6,7 +6,7 @@ use squeal_store::StoreKind::{self, Code, Lint, Main};
 use std::time::Instant;
 
 /// Keys of one read.
-pub(super) const PAGE: usize = 512;
+pub(in super::super) const PAGE: usize = 512;
 
 pub(super) type Key = Vec<Cell>;
 
@@ -198,11 +198,12 @@ impl Rule {
         tx: &Transaction<'_>,
         after: Option<&Key>,
         cutoff: i64,
+        most: usize,
     ) -> Result<[Vec<Key>; 2]> {
         let (key, table) = (self.key, self.table);
         let marks = vec!["?"; key.split(',').count()].join(",");
         let from = after.map_or(String::new(), |_| format!("WHERE ({key})>({marks})"));
-        let sql = format!("SELECT DISTINCT {key} FROM {table} {from} ORDER BY {key} LIMIT {PAGE}");
+        let sql = format!("SELECT DISTINCT {key} FROM {table} {from} ORDER BY {key} LIMIT {most}");
         let mut keys = tx.prepare(&sql)?;
         let width = keys.column_count();
         let keys: Vec<Key> = keys

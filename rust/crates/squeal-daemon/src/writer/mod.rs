@@ -5,7 +5,7 @@ pub(crate) mod reader;
 mod transaction;
 
 pub(crate) use database::busy;
-pub use database::snapshot_until;
+pub use database::{snapshot_unless, snapshot_until};
 pub use queue::{CAPACITY, Stats};
 pub(crate) use transaction::epoch;
 pub use transaction::snapshot;

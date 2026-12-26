@@ -237,7 +237,7 @@ impl Bed {
             // Some steps of the end of a worktree. After it, it is there again.
             13 | 14 => {
                 for step in 0..1 + r.below(40) {
-                    let Some((kind, job)) = self.removal.next(&self.s).unwrap() else {
+                    let Some((kind, job)) = self.removal.next(&self.s, || false).unwrap() else {
                         if step == 0 {
                             let worktree = self.removal.worktree.clone();
                             self.db.execute(THIRD, [&worktree.root]).unwrap();

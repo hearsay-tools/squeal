@@ -517,7 +517,7 @@ fn serve_layout(
             service.registry.lock().unwrap().stop()
         }
         service.tick(Instant::now());
-        if service.registry.lock().unwrap().stopping {
+        if service.gives_way() {
             break;
         }
         if Instant::now() >= expiry {

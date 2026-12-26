@@ -5,9 +5,8 @@
 use super::{Cleaner, HOUR, Stopped, removal};
 use crate::{
     results::remote,
-    scratch::Scratch,
     service::hooks,
-    writer::{Effect, Job, Priority, snapshot},
+    writer::{Effect, Job, Priority, snapshot_unless},
 };
 use removal::{HOLD, ROWS};
 use rules::*;
@@ -20,12 +19,15 @@ use std::{
     collections::HashSet,
     fs, io,
     path::Path,
-    sync::Arc,
+    sync::{Arc, atomic::Ordering::Relaxed},
     time::{Duration, Instant, UNIX_EPOCH},
 };
 
 mod rules;
+pub(super) use self::rules::PAGE;
 
+/// Keys of a read that gave way again and again.
+const LEAST: usize = 8;
 const DAY: i64 = 24 * HOUR.as_millis() as i64;
 
 /// For the next write. The rows of old results lie all over the file, so the
@@ -36,9 +38,10 @@ fn most(now: usize, took: Duration) -> usize {
 }
 
 /// The longest time of all registered worktrees whose settings can be read.
-fn retention(scratch: &Scratch) -> io::Result<Option<f64>> {
+fn retention(cleaner: &Cleaner<'_>) -> io::Result<Option<f64>> {
     let mut longest = None::<f64>;
-    for worktree in removal::registered(scratch)? {
+    for worktree in removal::registered(&cleaner.service.scratch)? {
+        cleaner.going()?;
         let Ok(loaded) = load_bounded_policy(Path::new(&worktree.root)) else {
             continue;
         };
@@ -59,15 +62,15 @@ impl Cleaner<'_> {
     pub(super) fn age(&mut self) -> io::Result<()> {
         let scratch = &self.service.scratch;
         let now = hooks::now().map_err(|_| io::Error::other("clock"))?;
-        let Some(days) = retention(scratch)? else {
+        let Some(days) = retention(self)? else {
             return Ok(());
         };
         let cutoff = now.saturating_sub((days * DAY as f64) as i64);
-        let all = |_: &mut Vec<Key>| Ok(());
+        let all = |_: &mut Self, _: &mut Vec<Key>| Ok(());
         self.walk(&RESULTS, cutoff, all)?;
         let named = self.named(cutoff)?;
         for rule in [&TEXTS, &RUNS] {
-            self.walk(rule, cutoff, |due| {
+            self.walk(rule, cutoff, |_, due| {
                 due.retain(|key| !matches!(&key[0], Cell::Text(id) if named.contains(id)));
                 Ok(())
             })?;
@@ -75,9 +78,9 @@ impl Cleaner<'_> {
         for rule in [&CHECKPOINTS, &CHECKS, &IMPORTS, &COUNTS] {
             self.walk(rule, cutoff, all)?;
         }
-        self.walk(&COVERAGE, cutoff, |due| {
+        self.walk(&COVERAGE, cutoff, |cleaner, due| {
             // Of an old record: a new result at its key writes a new record.
-            let used = snapshot(scratch, Main, |tx| {
+            let used = cleaner.read(Main, |tx, _| {
                 let mut find = tx.prepare("SELECT 1 FROM results WHERE key=? LIMIT 1")?;
                 due.iter()
                     .map(|key| find.exists([&key[0]]))
@@ -88,7 +91,7 @@ impl Cleaner<'_> {
             Ok(())
         })?;
         let parts = self.listed(cutoff)?;
-        self.walk(&PARTS, cutoff, |due| {
+        self.walk(&PARTS, cutoff, |_, due| {
             due.retain(|key| !matches!(key[0], Cell::Integer(id) if parts.contains(&id)));
             Ok(())
         })?;
@@ -103,16 +106,16 @@ impl Cleaner<'_> {
         &mut self,
         rule: &'static Rule,
         cutoff: i64,
-        mut spare: impl FnMut(&mut Vec<Key>) -> io::Result<()>,
+        mut spare: impl FnMut(&mut Self, &mut Vec<Key>) -> io::Result<()>,
     ) -> io::Result<()> {
         if !self.claim()? {
             return Err(Stopped.into());
         }
         let (mut last, mut rows) = (None, ROWS);
         loop {
-            let read = |tx: &Transaction<'_>| rule.page(tx, last.as_ref(), cutoff);
+            let read = |tx: &Transaction<'_>, most| rule.page(tx, last.as_ref(), cutoff, most);
             let [mut keys, mut due] = self.read(rule.kind, read)?;
-            spare(&mut due)?;
+            spare(self, &mut due)?;
             let (due, mut from) = (Arc::new(due), 0);
             while from < due.len() {
                 self.moment()?;
@@ -130,16 +133,32 @@ impl Cleaner<'_> {
         }
     }
 
-    fn read<T>(
+    /// Of so many keys. On a slow disk a page can take longer than the time
+    /// between two edits, so it comes back smaller after one that gave way.
+    pub(super) fn read<T>(
         &mut self,
         kind: StoreKind,
-        read: impl FnOnce(&Transaction<'_>) -> Result<T>,
+        mut read: impl FnMut(&Transaction<'_>, usize) -> Result<T>,
     ) -> io::Result<T> {
-        self.moment()?;
-        let start = Instant::now();
-        let found = snapshot(&self.service.scratch, kind, read)?;
-        self.pause(start)?;
-        Ok(found)
+        loop {
+            self.moment()?;
+            self.way.edit.store(false, Relaxed);
+            let start = Instant::now();
+            let (way, beside) = (self.way.clone(), self.beside());
+            let halt = move || way.stop.load(Relaxed) || !beside && way.edit.load(Relaxed);
+            let page = self.page;
+            let found = snapshot_unless(&self.service.scratch, kind, halt, |tx| read(tx, page));
+            self.pause(start)?;
+            match found {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    self.page = (page / 2).max(LEAST);
+                }
+                found => {
+                    self.page = (page * 2).min(PAGE);
+                    return found;
+                }
+            }
+        }
     }
 
     /// The runs and failure texts that something other than a result names. Of
@@ -151,10 +170,10 @@ impl Cleaner<'_> {
         // A worktree does not trust its own result without the row of its run.
         let mut last = "dev.results.".to_owned();
         loop {
-            let found = self.read(Main, |tx| {
+            let found = self.read(Main, |tx, most| {
                 tx.prepare(&format!(
                     "SELECT key,value FROM meta WHERE key>? AND key<'dev.results/'
-                    ORDER BY key LIMIT {PAGE}"
+                    ORDER BY key LIMIT {most}"
                 ))?
                 .query_map([&last], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?
                 .collect::<Result<Vec<_>>>()
@@ -176,12 +195,13 @@ impl Cleaner<'_> {
         let mut parts = HashSet::new();
         let mut last = (String::new(), 0i64);
         loop {
-            let found = self.read(Code, |tx| {
-                let mut query = tx.prepare(
+            let found = self.read(Code, |tx, most| {
+                let mut query = tx.prepare(&format!(
                     "SELECT result_key,provider_version,record FROM coverage
                     WHERE (result_key,provider_version)>(?,?) AND +recorded_at<?
-                    ORDER BY result_key,provider_version LIMIT 64",
-                )?;
+                    ORDER BY result_key,provider_version LIMIT {}",
+                    most.min(64)
+                ))?;
                 let bound = cutoff.saturating_add(PART_REFRESH);
                 let mut rows = query.query((&last.0, last.1, bound))?;
                 let mut end = None;
@@ -203,6 +223,7 @@ impl Cleaner<'_> {
     fn logs(&mut self, runs: &Path, before: i64) -> io::Result<()> {
         let mut old = vec![];
         for entry in fs::read_dir(runs).into_iter().flatten() {
+            self.going()?;
             let entry = entry?;
             let Ok(at) = entry.metadata().and_then(|m| m.modified()) else {
                 continue;
@@ -219,7 +240,7 @@ impl Cleaner<'_> {
         for entry in old {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if !self.read(Main, |tx| tx.prepare(run)?.exists([&name]))? {
+            if !self.read(Main, |tx, _| tx.prepare(run)?.exists([&name]))? {
                 fs::remove_dir_all(entry.path())?;
             }
         }
