@@ -409,7 +409,7 @@ pub(in crate::assembly) fn same_environment(a: &Environment, b: &Environment) ->
         && a.observed_loads == b.observed_loads
         && a.filters_from == b.filters_from
         && same_packages(a.packages.as_ref(), b.packages.as_ref())
-        && a.imports == b.imports
+        && same_imports(a.imports.as_deref(), b.imports.as_deref())
 }
 
 fn same_packages(a: Option<&RunnerPackages>, b: Option<&RunnerPackages>) -> bool {
@@ -426,4 +426,48 @@ fn same_packages(a: Option<&RunnerPackages>, b: Option<&RunnerPackages>) -> bool
         }
         _ => false,
     }
+}
+type Named<'a> = (&'a str, &'a str, &'a [Arc<str>], &'a [Arc<str>]);
+fn sorted(list: &[Arc<FileImports>]) -> Vec<Named<'_>> {
+    let mut list: Vec<_> = list
+        .iter()
+        .map(|i| (&*i.path, &*i.sha1, &*i.static_paths, &*i.dynamic))
+        .collect();
+    list.sort_unstable();
+    list
+}
+/// In any order: the runner walks the files side by side, so two listings of
+/// the same files can name them in two orders (032-926).
+fn same_imports(a: Option<&[Arc<FileImports>]>, b: Option<&[Arc<FileImports>]>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => sorted(a) == sorted(b),
+        _ => false,
+    }
+}
+
+#[test]
+fn imports_named_in_another_order_are_the_same() {
+    let file = |path: &str, sha1: &str, to: &[&str]| {
+        Arc::new(FileImports {
+            path: path.into(),
+            sha1: sha1.into(),
+            static_paths: to.iter().map(|p| (*p).into()).collect(),
+            dynamic: vec![],
+        })
+    };
+    let same = |a: &[Arc<FileImports>], b: &[Arc<FileImports>]| same_imports(Some(a), Some(b));
+    let (setup, lib) = (file("setup.ts", "1", &["lib.ts"]), file("lib.ts", "2", &[]));
+    let was = [setup.clone(), lib.clone()];
+    assert!(same(&was, &[lib.clone(), setup.clone()]));
+    for other in [
+        vec![lib.clone(), file("setup.ts", "3", &["lib.ts"])],
+        vec![lib.clone(), file("setup.ts", "1", &["other.ts"])],
+        vec![lib.clone(), lib.clone()],
+        vec![setup],
+        vec![],
+    ] {
+        assert!(!same(&was, &other), "{other:?}");
+    }
+    assert!(!same_imports(Some(&was), None));
 }
