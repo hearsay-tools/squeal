@@ -1,0 +1,77 @@
+//! 032-752: no other runner can publish. The entire discovery backs off.
+use super::*;
+
+fn failed(t: &Scratch, clock: Arc<AtomicI64>, js: bool) -> WorktreeEngine {
+    if js {
+        t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+        fs::write(t.0.join("fail-walk"), "").unwrap();
+    } else {
+        t.write("squeal.config.json",r#"{"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+        t.write("test_sample.py", "def test_case(): assert False\n");
+        fs::write(t.0.join("fail-py-list"), "").unwrap();
+    }
+    let mut e = machine(t, clock);
+    failed_at(&mut e, 0);
+    e
+}
+
+fn failed_at(e: &mut WorktreeEngine, now: u64) {
+    until(|| {
+        assert!(pump(e, now).is_none());
+        e.step(now, 1000 + now as i64).unwrap() >= now + 1000 && e.control().problem.is_some()
+    });
+}
+
+fn recovered(e: &mut WorktreeEngine, now: u64) {
+    until(|| {
+        let Some(b) = pump(e, now) else { return false };
+        assert_eq!(b.files[0].remote.as_deref(), Some("cmd:one"));
+        true
+    });
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn timed_discovery_does_not_postpone_idle_sleep() {
+    let t = Scratch::new("solo-idle");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = failed(&t, clock.clone(), false);
+    clock.store(500, SeqCst);
+    failed_at(&mut e, 2000);
+    assert_eq!(fs::read_to_string(t.0.join("calls")).unwrap().matches("failed pytest listing").count(), 2);
+    clock.store(601, SeqCst);
+    until_in(4, || operations(&t).contains("sleep"));
+    assert_eq!(operations(&t), "acquire\nsleep\n");
+    e.shutdown().unwrap();
+}
+
+fn sleeping(js: bool) {
+    let t = Scratch::new("solo-sleep");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = failed(&t, clock.clone(), js);
+    clock.store(601, SeqCst);
+    until_in(4, || operations(&t).contains("sleep"));
+    fs::remove_file(t.0.join(if js { "fail-walk" } else { "fail-py-list" })).unwrap();
+    let now = 180_000;
+    until(|| {
+        assert!(pump(&mut e, now).is_none());
+        assert_eq!(operations(&t), "acquire\nsleep\n");
+        e.step(now, 1000 + now as i64).unwrap() > now + 10
+    });
+    e.retry_failed();
+    recovered(&mut e, now);
+    assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn lone_pytest_waits_for_a_request() {
+    sleeping(false);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn lone_node_test_waits_for_a_request() {
+    sleeping(true);
+}

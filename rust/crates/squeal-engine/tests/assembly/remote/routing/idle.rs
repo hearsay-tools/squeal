@@ -6,6 +6,16 @@ fn idle(t: &Scratch, clock: Arc<AtomicI64>) -> WorktreeEngine {
     t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
     t.write("test_sample.py", "def test_case(): assert False\n");
     fs::write(t.0.join("fail-py-list"), "").unwrap();
+    let mut e = machine(t, clock);
+    until(|| pump(&mut e, 0).is_some());
+    until(|| {
+        pump(&mut e, 0);
+        e.control().ready && !e.failed_runners().is_empty()
+    });
+    e
+}
+
+fn machine(t: &Scratch, clock: Arc<AtomicI64>) -> WorktreeEngine {
     let provider = t.0.join("provider");
     script(
         &provider,
@@ -27,7 +37,7 @@ if [ "$1" = acquire ]; then echo '{"v":1,"id":"one","destination":"box","sleepOn
         "pools"=>object!{"guests"=>pool}
     };
     fs::write(config.join("pools.json"), to_string(&settings)).unwrap();
-    let mut e = with_peer(
+    let e = with_peer(
         t,
         object! {"files"=>array!["a.test.mjs","test_sample.py"],"mixedPython"=>true},
         None,
@@ -37,13 +47,11 @@ if [ "$1" = acquire ]; then echo '{"v":1,"id":"one","destination":"box","sleepOn
         },
     );
     e.remote().unwrap().wake();
-    until(|| pump(&mut e, 0).is_some());
-    until(|| {
-        pump(&mut e, 0);
-        e.control().ready && !e.failed_runners().is_empty()
-    });
     e
 }
+
+#[path = "idle/whole.rs"]
+mod whole;
 
 fn operations(t: &Scratch) -> String {
     fs::read_to_string(t.0.join("operations")).unwrap()
