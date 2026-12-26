@@ -195,7 +195,7 @@ if(await {look}('{import}')!==1)throw Error('found');"
 /// an input. So a file that is there counts where its folder really is.
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn an_import_through_a_link_gets_a_result() {
+fn an_import_through_a_link_gets_a_result_if_it_stays_in_the_project() {
     // The link, what it stands for, and what the test imports through it.
     for (link, to, import) in [
         ("lnk", "b2", "./lnk/box"),
@@ -222,7 +222,12 @@ fn an_import_through_a_link_gets_a_result() {
         let body = format!("if(await load('{import}')!==1)throw Error('found');");
         let mut e = start(&t, &body);
         for n in 0..2 {
-            while result(&mut e, 0).files[0].decision != Decision::Accepted {}
+            // Nothing tells of an edit outside the project, so no result there (032-880).
+            let end = match to.starts_with("../../") {
+                true => Decision::Seen,
+                false => Decision::Accepted,
+            };
+            while result(&mut e, 0).files[0].decision != end {}
             let status = e.status();
             let states = &status.files[0].known.as_ref().unwrap().states;
             assert_eq!(states[0].outcome, Outcome::Pass, "{link} {import} {n}");
