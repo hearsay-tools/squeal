@@ -146,31 +146,15 @@ fn pytest_unassigned_failure_or_refusal_invalidates_even_finished_files() {
 
 #[test]
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
-fn container_contradictory_exit_is_not_a_partial_pass() {
-    for (test, conftest) in [
-        // B is unfinished but the reporter claims the session finished.
-        (
-            "squeal_pytest._write({'type':'session','exitstatus':1}); os._exit(1)",
-            "",
-        ),
-        // All tests passed, yet pytest claims a test failure.
-        (
-            "pass",
-            "import os\ndef pytest_sessionfinish(session, exitstatus): os._exit(1)\n",
-        ),
-    ] {
-        let (t, reg) = Bed::project(Container, r#"{"timeoutMs":null}"#, 5);
-        t.write(
-            "test_b.py",
-            &format!("import os, squeal_pytest\ndef test_b(): {test}\n"),
-        );
-        t.write("conftest.py", conftest);
-        let mut bed = Bed::start(Container, (t, reg), Seed::default());
-        let run = bed.ended("test_b.py");
-        assert_eq!(run.committed.end, End::Lost, "{:?}", run.committed);
-        assert!(!bed.current("test_a.py"));
-        bed.shutdown(&[]);
-    }
+fn container_exit_one_with_no_failure_after_all_teardowns_is_a_crash() {
+    let (t, reg) = Bed::project(Container, r#"{"timeoutMs":null}"#, 5);
+    t.write("test_b.py", "def test_b(): pass\n");
+    t.write("conftest.py", "import os\ndef pytest_sessionfinish(session, exitstatus): os._exit(1)\n");
+    let mut bed = Bed::start(Container, (t, reg), Seed::default());
+    let run = bed.ended("test_b.py");
+    assert_eq!(run.committed.end, End::Crashed, "{:?}", run.committed);
+    assert!(!bed.current("test_a.py"));
+    bed.shutdown(&[]);
 }
 
 #[test]

@@ -229,16 +229,14 @@ fn docker_success_without_report_is_not_a_pass() {
     fs::write(t.0.join("empty"), "").unwrap();
     let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
     inventory(&mut e, |_| {});
-    until(|| {
-        if let Some(batch) = pump(&mut e, 0) {
-            assert_eq!(batch.end, End::Lost);
-            assert!(batch.files[0].states.is_empty());
-            return true;
-        }
-        false
-    });
-    assert!(e.control().problem.unwrap().contains("unattributed"));
+    let batch = result(&mut e, 0);
+    assert_eq!(batch.end, End::Crashed);
+    assert!(batch.failure.unwrap().to_string_lossy().contains("exit code 0"));
+    assert!(batch.files[0].states.is_empty());
     assert!(!e.status().files[0].current);
+    fs::remove_file(t.0.join("empty")).unwrap();
+    e.request(&[batch.files[0].file.clone()], 500).unwrap();
+    assert_eq!(result(&mut e, 1).files[0].decision, Decision::Accepted);
     e.shutdown().unwrap();
     assert!(!t.0.join("live").exists());
 }

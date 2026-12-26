@@ -251,3 +251,5 @@ mod lost;
 mod shutdown;
 #[path = "contract/slot.rs"]
 mod slot;
+#[path = "contract/exit.rs"]
+mod exit;
