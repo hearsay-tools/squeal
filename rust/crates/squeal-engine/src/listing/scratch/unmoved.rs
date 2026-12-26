@@ -24,13 +24,16 @@ impl Stamp {
     /// Taken at launch, before the entries are read. None if they changed just
     /// now: the disk counts time in steps, so the next change can look the same.
     pub fn settled(fd: &OwnedFd) -> Option<Self> {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+        Self::of(fd).ok()?.proof(now)
+    }
+
+    fn proof(self, now: Duration) -> Option<Self> {
         const STEP: Duration = Duration::from_millis(50);
-        let stamp = Self::of(fd).ok()?;
         let at =
             |s: i64, ns: i64| Some(Duration::new(s.try_into().ok()?, ns.try_into().ok()?) + STEP);
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
-        let [_, _, m, m_ns, c, c_ns] = stamp.0;
-        (at(m, m_ns)?.max(at(c, c_ns)?) < now).then_some(stamp)
+        let [_, _, m, m_ns, c, c_ns] = self.0;
+        (at(m, m_ns)?.max(at(c, c_ns)?) < now).then_some(self)
     }
 }
 
@@ -82,5 +85,32 @@ impl Launch {
         let dir = top.parent()?;
         let read = self.read.iter().find(|f| f.rel == dir)?;
         Some((read.rel.clone(), read.stamp?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_time_that_a_later_change_can_have_too_is_no_proof() {
+        let now = Duration::new(100, 500_000_000);
+        for (m, c, proves) in [
+            ((90, 7), (90, 7), true),
+            // Anybody can set the first one, as an unpacked archive does.
+            ((90, 0), (90, 7), true),
+            ((100, 449_000_000), (90, 7), true),
+            // Changed just now.
+            ((90, 7), (100, 451_000_000), false),
+            ((100, 451_000_000), (90, 7), false),
+            ((200, 7), (90, 7), false),
+            // The disk counts whole seconds, and a change can follow in this one.
+            ((100, 0), (100, 0), false),
+            ((90, 0), (90, 0), false),
+        ] {
+            let stamp = Stamp([1, 2, m.0, m.1, c.0, c.1]);
+            let proof = stamp.proof(now);
+            assert_eq!(proof, proves.then_some(stamp), "{m:?} {c:?}");
+        }
     }
 }
