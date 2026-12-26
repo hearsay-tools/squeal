@@ -50,6 +50,8 @@ pub struct Ready {
     pub image: ImageInfo,
     pub workdir: String,
     pub launch_stamp: String,
+    /// The file of a JS host's Node now. None if nobody can tell.
+    pub program: Option<String>,
 }
 
 // Check at preflight and again in the payload shell, where the command may have changed.

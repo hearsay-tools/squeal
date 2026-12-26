@@ -116,9 +116,14 @@ There is no store connection, socket, shared capacity manager or runtime here.
   A question without a change since the last listing gets that listing again
   (`container/kept.rs`), if the image, the target and the packages are the
   same. For pytest the probe in the image says so each time, as the host cannot
-  see all that it reads. For JS the install on the mount is compared here.
+  see all that it reads. For JS the install on the mount is compared here, and
+  the file of the container's Node. `docker exec` can install packages of the
+  system in a container that runs, so each key reads their list again.
   Pytest keeps bytecode only of the image's packages, per container. A folder
   that holds, or leads to, anything of the mount is never kept (`start.py`).
+  Python trusts a source's size and time, which `pip` can leave as they were,
+  so all of it goes once the kernel's change time says that a source, a link or
+  a folder on the way to it is newer than the kept bytecode.
   A changed image or Python install requires selection under the new key.
   A comparison of published Python inputs with the disk starts Python only
   if the environment's link or the program behind it changed, or if nothing

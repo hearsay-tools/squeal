@@ -1,7 +1,7 @@
 //! The last listing, for a question without a change since: each run asks again
 //! when it ends, and so do readers. The change count covers every file that the
 //! listing reads here, also one that a test wrote on the mount. What it does
-//! not cover is compared each time: image, target, consent, and the packages.
+//! not cover is compared each time: image, target, consent, the packages and Node.
 //! In doubt the whole listing is read again (032-888).
 use super::*;
 use crate::install::DiskInstall;
@@ -54,6 +54,7 @@ fn same(a: &Ready, b: &Ready) -> bool {
         && a.launch_stamp == b.launch_stamp
         && a.image.id == b.image.id
         && a.key.descriptor == b.key.descriptor
+        && a.program == b.program
 }
 
 impl Target {
@@ -89,7 +90,8 @@ impl Target {
                 let ready = runner
                     .preflight_cancellable("node", Some(&self.stop))
                     .map_err(refused)?;
-                if !same(&ready, &kept.ready)
+                if ready.program.is_none()
+                    || !same(&ready, &kept.ready)
                     || installed(tree, &install.0).as_ref() != Some(&install.1)
                 {
                     return Ok(None);

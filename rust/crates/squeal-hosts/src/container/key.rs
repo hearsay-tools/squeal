@@ -16,6 +16,20 @@ const PACKAGES: &str = concat!(
     "elif command -v apk >/dev/null 2>&1; then echo apk; apk info -vv 2>/dev/null; else echo none; fi"
 );
 
+/// The file that a command names, by what changes when it does. No answer for a
+/// script: what that starts is another file.
+const FILE: &str = concat!(
+    r#"p=$(command -v "$1") && [ "$(command -p dd if="$p" bs=2 count=1 2>/dev/null)" != '#!' ]"#,
+    r#" && stat -Lc '%d:%i:%s:%Y:%Z' "$p" 2>/dev/null || echo; "#,
+);
+
+/// What `docker exec` can change in a container that runs, whatever its image.
+#[derive(Default)]
+pub(super) struct Contents {
+    packages: Option<Value>,
+    pub program: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ContainerKey {
     pub descriptor: Value,
@@ -161,13 +175,28 @@ impl Session<'_, '_> {
         Ok(services)
     }
 
-    /// `known`: the packages of this container, which its image fixes.
-    pub fn key(
-        &self,
-        id: &str,
-        image: &ImageInfo,
-        known: Option<&Value>,
-    ) -> Result<ContainerKey, Refusal> {
+    /// Asked anew for each key: the packages where the key names them, and the
+    /// Node of a JS host, whose version it gets later.
+    pub fn contents(&self, id: &str, command: &str) -> Result<Contents, Refusal> {
+        let listed = self.target.config["keyMode"] != "image-id";
+        let script = match (command == "node", listed) {
+            (false, false) => return Ok(Contents::default()),
+            (true, false) => FILE.to_owned(),
+            (false, true) => PACKAGES.to_owned(),
+            (true, true) => format!("{FILE}{PACKAGES}"),
+        };
+        let said = self.inside(id, &["sh", "-c", &script, "squeal", command])?;
+        let (program, rest) = match command {
+            "node" => said.split_once('\n').unwrap_or((&said, "")),
+            _ => ("", said.as_str()),
+        };
+        Ok(Contents {
+            packages: listed.then(|| packages(rest)),
+            program: Some(program.trim().to_owned()).filter(|p| !p.is_empty()),
+        })
+    }
+
+    pub fn key(&self, image: &ImageInfo, contents: &Contents) -> Result<ContainerKey, Refusal> {
         let mut core = NativeIdentity::current().core_environment("container", vec![]);
         if image.os.is_empty() || image.architecture.is_empty() {
             return Err(self.refusal(
@@ -192,12 +221,8 @@ impl Session<'_, '_> {
                 "env" => keyed_env(&image.env,&self.target.env), "services" => self.services(true)?
             }
         } else {
-            let packages = match known {
-                Some(known) => known.clone(),
-                None => packages(&self.inside(id, &["sh", "-c", PACKAGES])?),
-            };
             object! {
-                "keyMode" => "build-content", "packages" => packages,
+                "keyMode" => "build-content", "packages" => contents.packages.clone(),
                 "dockerfileInputs" => self.hash_inputs()?, "env" => keyed_env(&[],&self.target.env),
                 "services" => self.services(false)?
             }

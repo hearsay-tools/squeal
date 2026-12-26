@@ -2,6 +2,7 @@
 //! command: is it the same start of the same container, does its target still
 //! name the same image, and does the host still have the worktree that it
 //! mounts? Anything else, and any doubt, is checked in full again (032-888).
+//! What can change inside while it runs is asked anew each time.
 use super::{
     ContainerRunner, Ready, Refusal, State, consent::Target, docker::Session, preflight::node,
 };
@@ -110,12 +111,13 @@ impl ContainerRunner<'_> {
             if started != v.started || image.id != v.ready.image.id {
                 return Ok(None);
             }
-            let packages = v.ready.key.descriptor.get("packages");
-            let key = session.key(&v.ready.id, &image, packages)?;
+            let contents = session.contents(&v.ready.id, command)?;
+            let key = session.key(&image, &contents)?;
             session.authorize()?;
             Ok(Some(Ready {
                 key,
                 image,
+                program: contents.program,
                 ..v.ready.clone()
             }))
         };

@@ -23,29 +23,81 @@ def own(directory, root):
     return True
 
 
-def packages(kept, root):
-    # The folders of the image's packages, looked through once per container.
-    # Python takes a .pyc by the second and the size of its source. The mount can
-    # change within both, so its bytecode is made anew in each run.
-    known = kept + '/folders.json'
-    try:
-        with open(known) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        prefixes = {sys.base_prefix, os.path.dirname(os.path.dirname(sys.executable))}
-        found = {d for p in prefixes for d in glob.glob(p + '/lib/python3*')}
-        found = sorted({*found, *site.getsitepackages()})
-        found = [d for d in found if os.path.isdir(d)
-                 and not any(d.startswith(o + '/') for o in found) and own(d, root)]
-        os.makedirs(kept, exist_ok=True)
-        with open(known + '.new', 'w') as f:
-            json.dump(found, f)
-        os.replace(known + '.new', known)
-        return found
+def packages(root):
+    # The folders of the image's packages. The mount can change within a second
+    # and in place, so its bytecode is made anew in each run.
+    prefixes = {sys.base_prefix, os.path.dirname(os.path.dirname(sys.executable))}
+    found = {d for p in prefixes for d in glob.glob(p + '/lib/python3*')}
+    found = sorted({*found, *site.getsitepackages()})
+    return [d for d in found if os.path.isdir(d)
+            and not any(d.startswith(o + '/') for o in found) and own(d, root)]
+
+
+def unmoved(path, since, seen):
+    # Nothing on the way to this file changed since: no folder, no link, not
+    # the file. Python compares the size and a time that any program can set.
+    # The kernel sets this one.
+    if path not in seen:
+        seen[path] = False
+        up = os.path.dirname(path)
+        try:
+            ok = os.lstat(path).st_ctime_ns < since and (
+                up == path or unmoved(up, since, seen))
+            if ok and os.path.islink(path):
+                to = os.path.join(os.path.realpath(up), os.readlink(path))
+                ok = unmoved(os.path.normpath(to), since, seen) and unmoved(
+                    os.path.realpath(path), since, seen)
+        except OSError:
+            ok = False
+        seen[path] = ok
+    return seen[path]
+
+
+def identity(path):
+    s = os.stat(path)
+    return [s.st_dev, s.st_ino]
+
+
+def usable(kept, folders, since):
+    # Whether each source is still the one that its bytecode was made from.
+    # What lies beside a folder of packages may change: it must be the same one.
+    seen, tag = {}, '.' + sys.implementation.cache_tag
+    for folder, was in folders.items():
+        if identity(folder) != was or os.stat(folder).st_ctime_ns >= since:
+            return False
+        seen[folder] = True
+        for parent, _, files in os.walk(kept + folder):
+            for name in files:
+                stem = os.path.join(parent[len(kept):], name.rpartition(tag)[0])
+                sources = [p for p in (stem + '.py', stem) if os.path.lexists(p)]
+                if not sources or not all(unmoved(p, since, seen) for p in sources):
+                    return False
+    return True
 
 
 def bytecode(prefix, kept, root):
-    for folder in packages(kept, root):
+    # All of it goes when one package changed, and the next run keeps again.
+    known = kept + '/known.json'
+    try:
+        with open(known) as f:
+            since, folders = json.load(f)
+        ok = usable(kept, folders, since)
+    except (OSError, ValueError):
+        ok = False
+    if not ok:
+        import shutil
+        shutil.rmtree(kept, ignore_errors=True)
+        if os.path.lexists(kept):
+            return
+        os.makedirs(kept)
+        # Before any source is read: a later change is not older than this.
+        with open(kept + '/since', 'w'):
+            pass
+        since = os.stat(kept + '/since').st_ctime_ns
+        folders = {d: identity(d) for d in packages(root)}
+        with open(known, 'w') as f:
+            json.dump([since, folders], f)
+    for folder in folders:
         os.makedirs(kept + folder, exist_ok=True)
         os.makedirs(os.path.dirname(prefix + folder), exist_ok=True)
         os.symlink(kept + folder, prefix + folder)

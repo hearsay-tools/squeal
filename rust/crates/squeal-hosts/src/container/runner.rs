@@ -157,13 +157,15 @@ impl<'a> ContainerRunner<'a> {
             cancel,
         };
         session.verify(&id, command)?;
-        let key = session.key(&id, &image, None)?;
+        let contents = session.contents(&id, command)?;
+        let key = session.key(&image, &contents)?;
         let ready = Ready {
             id,
             image,
             key,
             workdir: target.workdir.clone(),
             launch_stamp,
+            program: contents.program,
         };
         if let Some(look) = look {
             self.verified_as(look, command, &ready);
