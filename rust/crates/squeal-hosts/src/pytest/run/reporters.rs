@@ -45,17 +45,19 @@ pub(super) fn controller_reports(
 ) -> Option<()> {
     let mut controller = None;
     let mut starts = BTreeSet::new();
-    let mut ends = BTreeSet::new();
+    let mut active = BTreeSet::new();
     for event in events {
         match event["type"].as_str() {
             Some("start") => {
                 let pid = event["pid"].as_i64()?;
                 controller.get_or_insert(pid);
+                active.insert(pid);
                 if !starts.insert(pid) {
                     return None;
                 }
             }
-            Some("session") if !ends.insert(event["pid"].as_i64()?) => return None,
+            Some("phase") if !active.contains(&event["pid"].as_i64()?) => return None,
+            Some("session") if !active.remove(&event["pid"].as_i64()?) => return None,
             Some("collected") if event["items"].as_array().map(Vec::as_slice) != Some(items) => {
                 return None;
             }
@@ -63,7 +65,7 @@ pub(super) fn controller_reports(
         }
     }
     let controller = controller?;
-    if starts != ends || items.len() != phases.len() {
+    if !active.is_empty() || items.len() != phases.len() {
         return None;
     }
     let mut seen = BTreeSet::new();
@@ -72,14 +74,15 @@ pub(super) fn controller_reports(
         if !seen.insert(id) {
             return None;
         }
+    }
+    for id in seen {
         let reports = phases.get_mut(id)?;
         let (main, worker): (Vec<_>, Vec<_>) = reports
             .iter()
             .copied()
             .partition(|p| p["pid"] == controller);
         let pid = worker.first()?["pid"].as_i64()?;
-        if !starts.contains(&pid)
-            || worker.iter().any(|e| e["pid"] != pid)
+        if worker.iter().any(|e| e["pid"] != pid)
             || main.len() != worker.len()
             || main.iter().zip(worker).any(|(a, b)| !same_phase(a, b))
         {
