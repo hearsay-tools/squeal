@@ -110,3 +110,29 @@ fn a_vite_build_config_beside_node_test_counts_each_file_once() {
     assert_eq!(plan["warmup"]["testFiles"], 1);
     assert_eq!(plan["warmup"]["paths"], 1);
 }
+
+#[test]
+fn warmup_jest_skips_setup_run_before_dependencies_are_installed() {
+    let r = Repo::new();
+    r.put("jest.config.cjs", "module.exports = {};\n");
+    r.git(&["add", "."]);
+    let out = r.run(&["setup", "--yes"], 0);
+    assert!(r.read("squeal.config.json").contains("jest.config.cjs"));
+    assert!(out.contains(
+        "squeal setup: skipped warm-up: install the repository's dependencies first, then run squeal warmup"
+    ));
+    assert!(!out.contains("Squeal daemon spawned"));
+}
+
+#[test]
+fn warmup_jest_and_pytest_advises_both_commands_without_a_verdict() {
+    let r = Repo::new();
+    r.put(
+        "squeal.config.json",
+        r#"{"jest":[{"name":"web","config":"jest.config.cjs"}],"pytest":[{"name":"py","include":["test_*.py"]}]}"#,
+    );
+    // Prevent daemon startup without recording a failed runner.
+    r.put(".git/squeal", "");
+    let out = r.run(&["warmup"], 3);
+    assert!(out.contains("run squeal warmup again, or `pytest` and `npx jest`."), "{out}");
+}
