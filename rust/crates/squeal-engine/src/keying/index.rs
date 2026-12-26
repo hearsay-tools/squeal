@@ -356,7 +356,9 @@ impl Index {
         let changes = rev.changes().iter().map(|c| {
             (
                 c.path,
-                if c.old_hash.is_none() {
+                // Another file can be behind every name that goes there: the
+                // runner looks its imports up again only for a new name.
+                if c.old_hash.is_none() || (c.new_hash.is_some() && pass.relinked(c.path)) {
                     Change::Add
                 } else if c.new_hash.is_none() {
                     Change::Delete

@@ -129,6 +129,13 @@ impl Directories {
         }
         Ok(())
     }
+    /// False if it was there.
+    pub fn insert(&mut self, dir: Directory) -> bool {
+        self.named.insert(dir)
+    }
+    pub fn iter(&self) -> impl Iterator<Item = Directory> + '_ {
+        self.named.iter().copied()
+    }
     /// Those that `other` does not have.
     pub fn beyond<'a>(&'a self, other: &'a Self) -> impl Iterator<Item = &'a Directory> {
         self.named.difference(&other.named)

@@ -62,6 +62,22 @@ it('g',()=>writeFileSync('../seen{i}',JSON.stringify(found)));"
 
 type Walks = BTreeMap<String, Vec<String>>;
 
+/// Marks a link that ever led to a module of the test (032-1005).
+const LED: &str = "/link:";
+
+/// A test keeps such a link, also once it is gone. A new worktree never had it.
+fn without_gone_links(repo: &Path, mut walks: Walks) -> Walks {
+    for paths in walks.values_mut() {
+        let led = paths.iter().filter_map(|p| p.split_once(LED));
+        let gone: Vec<_> = led
+            .map(|(_, link)| link.trim_end_matches('/').to_owned())
+            .filter(|link| fs::symlink_metadata(repo.join(link)).is_err())
+            .collect();
+        paths.retain(|p| !p.contains(LED) && !gone.contains(p));
+    }
+    walks
+}
+
 /// The walks of the publication that waits for its writer.
 fn note(e: &WorktreeEngine, write: Write<'_>, walks: &mut Walks) {
     let Write::Inventory(index) = write else {
@@ -71,7 +87,7 @@ fn note(e: &WorktreeEngine, write: Write<'_>, walks: &mut Walks) {
     for file in e.inventory_files() {
         let key = index.get(e.ledger(), &file).unwrap();
         let mut paths = key.closure_paths(e.ledger()).unwrap();
-        paths.retain(|p| !p.ends_with('/'));
+        paths.retain(|p| !p.ends_with('/') || p.contains(LED));
         walks.insert(file.path, paths);
     }
 }
@@ -170,7 +186,7 @@ fn follow(name: &str, between: fn(&mut WorktreeEngine), changes: &[Change]) {
         settle(&mut e, &mut walks);
         let (now, found) = fresh(&t);
         assert_eq!(found != before, c.moves, "{}: {found:?}", c.what);
-        if walks != now {
+        if without_gone_links(&repo, walks.clone()) != without_gone_links(&repo, now) {
             wrong.push(format!("{}: walks {:?}", c.what, walks["g0.test.mjs"]));
         }
         if seen(&t) != found {

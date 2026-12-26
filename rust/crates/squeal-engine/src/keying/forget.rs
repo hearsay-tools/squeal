@@ -12,6 +12,7 @@
 //!   than at the last run here. The run that a mark starts makes no new mark.
 use super::{
     Keying,
+    led::names_link,
     observed::{Reads, strings},
 };
 use crate::{
@@ -48,7 +49,7 @@ impl Reads {
             let test = ledger.paths().resolve(test);
             name.zip(test).is_some_and(|(name, test)| {
                 name.strip_prefix(test)
-                    .is_some_and(|rest| rest.starts_with(b"/"))
+                    .is_some_and(|rest| rest.starts_with(b"/") && !names_link(rest))
             })
         };
         if incoming.directories.beyond(&self.directories).any(below) {

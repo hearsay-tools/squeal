@@ -200,8 +200,7 @@ impl<'a> Plan<'a> {
         }
         let leads = std::cell::OnceCell::new();
         let see = || listing.leads(ledger);
-        let nested = listing.has_nested();
-        let mut instead = Instead::new(nested.then(|| leads.get_or_init(see)));
+        let mut instead = Instead::new(leads.get_or_init(see));
         let mut linked = Linked::new(leads.get_or_init(see));
         observed.marked |= leads.get_or_init(see).any();
         for closure in read.closures {
@@ -313,7 +312,7 @@ impl<'a> Plan<'a> {
                     .expand(ledger, &mut folders, |id| added.push(id));
                 // Keep additions even if expanding a later root failed: they are already named.
                 if !added.is_empty() {
-                    observed.expansions.entry(reader).or_default().extend(added);
+                    (observed.expansions.entry(reader.clone()).or_default()).extend(added);
                 }
                 expanded?;
                 for marker in reads.directories.markers(ledger)? {
@@ -329,6 +328,19 @@ impl<'a> Plan<'a> {
                     for name in listing.reached(ledger, dir)? {
                         extra.push(table.add(&name)?);
                     }
+                }
+            }
+            let modules = names.iter().chain(&loaded);
+            let mut led: Vec<_> = modules.flat_map(|&m| instead.links(m)).copied().collect();
+            led.sort_unstable();
+            led.dedup();
+            if !led.is_empty() || observed.files.contains_key(&reader) {
+                let reads = observed.files.entry(reader.clone()).or_default();
+                let mut added = vec![];
+                let test = file.path.as_str();
+                reads.lead(ledger, table, test, &led, &mut extra, |id| added.push(id))?;
+                if !added.is_empty() {
+                    observed.expansions.entry(reader).or_default().extend(added);
                 }
             }
             names.extend(extra);

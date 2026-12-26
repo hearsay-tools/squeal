@@ -4,15 +4,17 @@
 //! are inputs there, held as absent.
 //! A folder is loaded by the `main` of its `package.json`. A runner names the
 //! file it got, but not the manifest, nor what `main` named in vain. So each
-//! manifest above the file counts too, whether it is there or not. So does a
-//! link of the project that leads there.
+//! manifest above the file counts too, whether it is there or not.
+//! A link of the project that leads to a file counts everywhere, not only in a
+//! nested repository (032-1005). It can lead to another file later, and the
+//! runner names only the one that it got.
 use super::names::{Name, Names, normal};
 use crate::{
     listing::{Inside, Leads, Listing},
     revision::Ledger,
 };
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     fs, io, iter,
     path::Path,
 };
@@ -72,18 +74,19 @@ struct Above {
 
 /// For one plan.
 pub(super) struct Instead<'a> {
-    /// None with no nested repository.
-    leads: Option<&'a Leads>,
+    leads: &'a Leads,
     files: BTreeMap<Name, Vec<Name>>,
+    links: BTreeMap<Name, Vec<Name>>,
     /// By the folder, with its `/`.
     above: BTreeMap<String, Above>,
 }
 
 impl<'a> Instead<'a> {
-    pub fn new(leads: Option<&'a Leads>) -> Self {
+    pub fn new(leads: &'a Leads) -> Self {
         Self {
             leads,
             files: BTreeMap::new(),
+            links: BTreeMap::new(),
             above: BTreeMap::new(),
         }
     }
@@ -94,41 +97,61 @@ impl<'a> Instead<'a> {
         table: &mut Names,
         module: Name,
     ) -> io::Result<&[Name]> {
-        let Some(leads) = self.leads else {
+        let leads = self.leads;
+        if leads.inside().is_empty() && !listing.has_nested() {
             return Ok(&[]);
-        };
+        }
         if let Entry::Vacant(entry) = self.files.entry(module) {
             let path = table.text(module).to_owned();
             let mut names = vec![];
+            let links = leading(leads.inside(), &path).into_iter();
+            let links: Vec<_> = links.map(|l| table.add(l)).collect::<io::Result<_>>()?;
+            if !links.is_empty() {
+                names.extend(&links);
+                self.links.insert(module, links);
+            }
             if listing.nested(ledger, &path) {
                 for name in instead(&path) {
                     names.push(table.add(&name)?);
                 }
-                let mut follow = |links: &[Inside], table: &mut Names| {
-                    let leads = links.iter().filter(|l| Path::new(&path).starts_with(&l.1));
-                    for (link, _) in leads {
-                        names.push(table.add(link)?);
-                    }
-                    Ok::<_, io::Error>(())
-                };
-                follow(leads.inside(), table)?;
                 let ends = path.match_indices('/').map(|(at, _)| at + 1);
-                let mut manifests: Vec<Name> = vec![];
                 for dir in iter::once(0).chain(ends).map(|end| &path[..end]) {
                     if !self.above.contains_key(dir) {
                         let above = Above::new(leads, listing, table, dir)?;
                         self.above.insert(dir.into(), above);
                     }
                     let above = &self.above[dir];
-                    manifests.extend(&above.manifest);
-                    follow(&above.links, table)?;
+                    names.extend(&above.manifest);
+                    for link in leading(&above.links, &path) {
+                        names.push(table.add(link)?);
+                    }
                 }
-                names.extend(manifests);
             }
             entry.insert(names);
         }
         Ok(&self.files[&module])
     }
+}
+
+impl Instead<'_> {
+    /// The links that git tells of among what `of` gave for this module.
+    pub fn links(&self, module: Name) -> &[Name] {
+        self.links.get(&module).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// The links that lead to this file, and those that lead to such a link.
+fn leading<'l>(links: &'l [Inside], path: &str) -> BTreeSet<&'l str> {
+    let mut found = BTreeSet::new();
+    let mut next = vec![path];
+    while let Some(path) = next.pop() {
+        for (link, _) in links.iter().filter(|l| Path::new(path).starts_with(&l.1)) {
+            if found.insert(link.as_str()) {
+                next.push(link);
+            }
+        }
+    }
+    found
 }
 
 impl Above {

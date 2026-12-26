@@ -124,6 +124,15 @@ observations or within unobserved ignored paths.
   `main` in one can stand for, and the links that lead there. No runner
   names those. In a nested repository, only a link in a folder above the module
   is found.
+- 032-1005. Outside a nested repository the links count too, and only they:
+  each link of the project that leads to a loaded module, also by way of
+  another link. The runner may not have come through it, so a new link to a
+  folder runs the tests that load modules there once. A test keeps such a link
+  for good, or a result from before could answer once it leads elsewhere
+  (`led.rs`). The runners hear of a link that changes, or that a file replaces,
+  as of an added path: only then they resolve the imports again. Not followed: a
+  setup file behind a link that moves while Vitest runs. A link in `node_modules`
+  is an install's, and one deeper in an ignored folder is not found.
 - 032-880. In a project with a link that leads outside, a test that loads a
   file outside keeps no result (`src/listing/leads.rs`). A package is the
   exception: one that the root has installed as a link, or one whose folder is

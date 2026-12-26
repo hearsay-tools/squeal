@@ -33,7 +33,9 @@ fn a_name_behind_a_link_in_the_project_is_the_link_and_the_file_there() {
     let key = index.get(&t.ledger, &file("a")).unwrap();
     assert!(key.outside.is_none() && key.view.is_some());
     let names = key.closure_paths(&t.ledger).unwrap();
-    assert_eq!(names, ["a", "far/x.js", "link", "one/on"]);
+    let led = ["a", "a/link:link/", "a/link:one/on/"];
+    assert_eq!(names[..3], led);
+    assert_eq!(names[3..], ["far/x.js", "link", "one/on"]);
     // A run reports the name that it asked for.
     assert!(key.inputs.contains(&t.id("link/on/x.js")));
     let mut keys = vec![t.key(&without, "a").to_owned(), key.key.clone()];

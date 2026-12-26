@@ -93,6 +93,8 @@ pub struct Pass {
     names: Arc<scratch::Names>,
     top: Option<top::Top>,
     top_moved: bool,
+    /// Changed names that are a link now, or were one.
+    relinked: BTreeSet<PathId>,
     /// Exact inputs recorded as absent for their place alone, not looked up.
     unseen: Vec<PathId>,
 }
@@ -100,6 +102,9 @@ pub struct Pass {
 impl Pass {
     pub fn revision(&self) -> &Staged {
         &self.revision
+    }
+    pub(crate) fn relinked(&self, id: PathId) -> bool {
+        self.relinked.contains(&id)
     }
     pub(crate) fn unseen(&self) -> &[PathId] {
         &self.unseen
@@ -389,6 +394,9 @@ impl Listing {
         if let Some(spec) = spec {
             watch.update(spec)?;
         }
+        let changed = revision.changes().iter().map(|c| c.path);
+        let link = |id: &PathId| self.rules.leading.contains(id) || rules.leading.contains(id);
+        let relinked = changed.filter(link).collect();
         Ok(Pass {
             registration: self.registration.clone(),
             membership: membership.cacheable().then_some(membership),
@@ -400,6 +408,7 @@ impl Listing {
             names,
             top: Some(top),
             top_moved,
+            relinked,
             unseen,
         })
     }
