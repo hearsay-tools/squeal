@@ -302,6 +302,8 @@ mod look_again;
 mod lost_root;
 #[path = "assembly/moved_keys.rs"]
 mod moved_keys;
+#[path = "assembly/moving_folder.rs"]
+mod moving_folder;
 #[path = "assembly/nice.rs"]
 mod nice;
 #[path = "assembly/open_modules.rs"]
