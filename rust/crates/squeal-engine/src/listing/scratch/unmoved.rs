@@ -17,9 +17,9 @@ impl Stamp {
         Self([
             s.st_dev as i64,
             s.st_ino as i64,
-            s.st_mtime as i64,
+            s.st_mtime,
             s.st_mtime_nsec as i64,
-            s.st_ctime as i64,
+            s.st_ctime,
             s.st_ctime_nsec as i64,
         ])
     }
