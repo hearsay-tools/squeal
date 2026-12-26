@@ -127,6 +127,8 @@ function install(settings) {
   const realpath = fs.realpathSync.native;
   const realSetImmediate = setImmediate;
   const root = settings.root.endsWith(path.sep) ? settings.root : settings.root + path.sep;
+  /** The worktree itself: a listing of it is an input, any other access to it is none. */
+  const top = root.slice(0, -1);
   let realRoot = root;
   try {
     realRoot = realpath(root) + path.sep;
@@ -163,10 +165,11 @@ function install(settings) {
   };
 
   const kept = (abs) =>
-    abs.startsWith(root) &&
-    !abs.startsWith(gitDir) &&
-    !abs.includes(nodeModules) &&
-    !skip.some((prefix) => abs.startsWith(prefix) || `${abs}${path.sep}` === prefix);
+    abs === top ||
+    (abs.startsWith(root) &&
+      !abs.startsWith(gitDir) &&
+      !abs.includes(nodeModules) &&
+      !skip.some((prefix) => abs.startsWith(prefix) || `${abs}${path.sep}` === prefix));
   const scoped = (p) => {
     const abs = toPath(p);
     if (abs?.startsWith(gitDir)) usesGit();
@@ -192,6 +195,7 @@ function install(settings) {
 
   /** Adds `abs` under `file`; false when it was already there. */
   const add = (file, kind, abs) => {
+    if (abs === top && kind !== "l" && kind !== "r") return false;
     let known = seen.get(file);
     if (known === undefined) {
       known = {
@@ -250,8 +254,8 @@ function install(settings) {
       addRandom(file, abs);
       let target = resolveOnce(realpath, abs)();
       if (target === null) return;
-      if (realRoot !== root && target.startsWith(realRoot)) {
-        target = root + target.slice(realRoot.length);
+      if (realRoot !== root && `${target}${path.sep}`.startsWith(realRoot)) {
+        target = path.join(top, target.slice(realRoot.length));
       }
       // Asked through a link too: a later read through it adds nothing new and would go unseen.
       if (target !== abs && `${target}${path.sep}`.startsWith(gitDir)) usesGit();

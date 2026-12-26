@@ -58,8 +58,13 @@ export function observedInputs(
     };
     // The worktree's `.git` keys by its kind, a directory too (task 001-262).
     const read = relative(entry.paths, (abs) => abs === git || !isDirectory(abs));
-    const listed = relative(entry.listed, () => true);
-    const recursive = relative(entry.recursive, () => true);
+    // Row 032-910: the worktree itself is a listing too, `""`, though it is no project file.
+    const folders = (set: ReadonlySet<AbsolutePath>) => [
+      ...(set.has(paths.root) ? [""] : []),
+      ...relative(set, () => true),
+    ];
+    const listed = folders(entry.listed);
+    const recursive = folders(entry.recursive);
     const rewritten = rewrittenOf(entry, paths);
     if (read.length > 0 || listed.length > 0 || rewritten.length > 0) {
       const written = writtenAbove([...read, ...listed], entry.written, paths);

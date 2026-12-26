@@ -38,6 +38,16 @@ export const OBSERVED_READS: readonly Case[] = [
   },
   {
     kind: "observe",
+    name: "a listing of the worktree itself",
+    why: "032-910: the worktree's root is a listing as any folder's is, so a file added there re-keys the test; before, nothing named it and the pass stayed",
+    input: {
+      files,
+      testFile: "test/reads.test.js",
+      script: 'require("node:fs").readdirSync(".");',
+    },
+  },
+  {
+    kind: "observe",
     name: "a read through a symlink",
     why: "011 C3, 025-04: reading a symlink inside the worktree keeps both the link path and its resolved target",
     input: {
