@@ -36,18 +36,22 @@ impl Group {
         hook.session = session.into();
         let (f, id) = (&self.c.f, &self.c.id);
         wait(|| {
-            let done = f.service.event(&f.settings.root, id, &hook, end(), |ctx, _| {
-                let (idle, at_revision) = (Default::default(), None);
-                let action = if begins {
-                    settlement::Action::Prompt
-                } else {
-                    settlement::Action::End { idle, at_revision }
-                };
-                let (consumer, pin) = ctx.pins.as_ref().unwrap();
-                let next = ctx.book.immediate(pin, consumer, action, end(), |_| Ok(true));
-                ctx.advance(next.unwrap())?;
-                Ok(Miss)
-            });
+            let done = f
+                .service
+                .event(&f.settings.root, id, &hook, end(), |ctx, _| {
+                    let (idle, at_revision) = (Default::default(), None);
+                    let action = if begins {
+                        settlement::Action::Prompt
+                    } else {
+                        settlement::Action::End { idle, at_revision }
+                    };
+                    let (consumer, pin) = ctx.pins.as_ref().unwrap();
+                    let next = ctx
+                        .book
+                        .immediate(pin, consumer, action, end(), |_| Ok(true));
+                    ctx.advance(next.unwrap())?;
+                    Ok(Miss)
+                });
             assert!(matches!(done, Ok(_) | Err(Refusal::Busy)));
             done.is_ok()
         });

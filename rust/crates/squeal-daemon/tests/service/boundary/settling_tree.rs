@@ -161,6 +161,11 @@ impl Tree {
         f.service.dispatch(request, end()).unwrap()
     }
 
+    fn for_the_stop(&self) -> bool {
+        let config = fs::read_to_string(self.root.join("squeal.config.json"));
+        config.unwrap().contains(r#""at":"stop""#)
+    }
+
     pub fn settled(&self, f: &Fixture, name: &str, outcome: &str) {
         wait(|| {
             let v = self.status(f);
@@ -168,11 +173,16 @@ impl Tree {
             let file = v["files"]
                 .as_array()
                 .and_then(|r| r.iter().find(|r| r["path"] == name));
-            o["ready"].as_bool() == Some(true)
-                && o["running"].as_bool() == Some(false)
+            let rests = o["ready"].as_bool() == Some(true) && o["running"].as_bool() == Some(false);
+            let current = file.is_some_and(|r| r["current"].as_bool() == Some(true));
+            // The agent is in its turn, so a check for the Stop waits (032-903).
+            if rests && !current && self.for_the_stop() {
+                self.request(f, name);
+            }
+            rests
+                && current
                 && file.is_some_and(|r| {
-                    r["current"].as_bool() == Some(true)
-                        && r["known"]["fail"].as_i64() == Some((outcome == "fail").into())
+                    r["known"]["fail"].as_i64() == Some((outcome == "fail").into())
                 })
         });
     }
