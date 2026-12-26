@@ -519,3 +519,6 @@ fn a_linked_folder_is_read_unless_it_holds_the_worktree() -> io::Result<()> {
     assert_ne!(digest("dep")?.as_ref(), Some(&first));
     Ok(())
 }
+
+#[path = "install/shared.rs"]
+mod shared;

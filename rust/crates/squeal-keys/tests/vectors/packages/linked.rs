@@ -124,6 +124,41 @@ fn a_change_behind_a_link_moves_the_keys_of_what_uses_it() {
     }
 }
 
+/// The packages of a workspace beside this worktree, which use one install and
+/// each other. Without this the cost of 1,000 is 1,000 times that install.
+#[test]
+fn folders_that_share_an_install_read_it_once() {
+    let mut disk = Tree::default();
+    disk.whole = true;
+    let mut tree = Tree::default();
+    let mut lock = vec![];
+    for i in 0..5 {
+        disk.file(&format!("w/packages/p{i}/index.js"), "1");
+        disk.link(
+            &format!("w/node_modules/p{i}"),
+            &format!("../packages/p{i}"),
+        );
+        tree.link(&format!("node_modules/p{i}"), &format!("/w/packages/p{i}"));
+        lock.push(format!(
+            r#""node_modules/p{i}":{{"resolved":"packages/p{i}","link":true}}"#
+        ));
+    }
+    let lock = format!(r#"{{"packages":{{{}}}}}"#, lock.join(","));
+    disk.file(&format!("w/{NPM}"), &lock);
+    tree.file(NPM, &lock);
+    tree.outside = Some(Box::new(disk));
+    let read = |tree: &Tree| {
+        let read = tree.outside.as_ref().unwrap().read.take();
+        read.iter().filter(|path| path.ends_with(NPM)).count()
+    };
+    installed_dependencies(&tree, "").unwrap();
+    // Also the places where there is none: each package, `packages`, `w`.
+    assert_eq!(read(&tree), 5 + 1 + 1);
+    // Every one of them uses every other one.
+    let all = ["p0", "p1", "p2", "p3", "p4"];
+    assert_eq!(moved(&mut tree, all, "packages/p3/index.js"), [true; 5]);
+}
+
 #[test]
 fn a_link_counts_without_a_graph() {
     let flat = pnpm(r#"{"nodeLinker":"hoisted","virtualStoreDir":".pnpm"}"#);

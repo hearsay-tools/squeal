@@ -1,7 +1,7 @@
 //! The validity harness's writeTree, in memory. All lockfiles in this
 //! corpus are written last, so no folder has a later mtime.
 use squeal_keys::packages::{EntryKind, InstallSource, ReadLinked};
-use std::{collections::BTreeMap, io};
+use std::{cell::RefCell, collections::BTreeMap, io};
 
 #[derive(Default)]
 pub struct Tree {
@@ -12,6 +12,8 @@ pub struct Tree {
     pub outside: Option<Box<Tree>>,
     /// This is that disk.
     pub whole: bool,
+    /// The files that were read, each time that they were.
+    pub read: RefCell<Vec<String>>,
 }
 
 impl Tree {
@@ -65,6 +67,7 @@ impl Tree {
 
 impl InstallSource for Tree {
     fn read(&self, path: &str) -> io::Result<Option<Vec<u8>>> {
+        self.read.borrow_mut().push(path.to_owned());
         Ok(self
             .entries
             .get(&self.follow(path)?)
