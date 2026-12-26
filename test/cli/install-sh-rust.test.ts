@@ -505,6 +505,7 @@ esac
         });
       const answer = (n: number, event = "session-start", session = "s1") =>
         `0.2.0-beta.${n} hook codex ${event} ${plugin} ${input(session)}\n`;
+      const uninstall = () => run("--uninstall", "--yes");
       // As every beta up to 0.2.0-beta.190: the files go into the plugin itself.
       const earlier = (n: number) => {
         const [seed, away] = [join(plugin, "seed"), join(home, "seed")];
@@ -553,6 +554,7 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
         update,
         earlier,
         rollback,
+        uninstall,
         crash,
         hook,
         hookEnv,
@@ -666,20 +668,23 @@ for (const name of ["renameSync", "unlinkSync", "rmSync", "rmdirSync"]) {
       expect(at).toBeGreaterThan(5);
     });
 
-    it("are whole again after an update or a rollback that was killed at any step", {
+    it("are whole again after an update, a rollback or an uninstall that was killed", {
       timeout: 300000,
     }, () => {
       const t = world();
       t.publish(released);
       const before = theirs(t);
       let steps = 0;
-      for (const act of [() => t.update(2), t.rollback]) {
+      const acts = { update: () => t.update(2), rollback: t.rollback, uninstall: t.uninstall };
+      for (const [name, act] of Object.entries(acts)) {
+        // The Rust program has no uninstall.
+        if (name === "uninstall" && way !== "install.sh") continue;
         for (let at = 0, killed = true; killed; at++, steps++) {
           t.update(1, at % 2 ? other : way);
           killed = t.crash(at, act);
           if (at % 2) t.update(3);
-          if (at % 2 || killed || act !== t.rollback) t.rollback();
-          expect(theirs(t), `${act === t.rollback ? "rollback" : "update"}, ${at}`).toEqual(before);
+          if (at % 2 || killed || name === "update") t.rollback();
+          expect(theirs(t), `${name}, ${at}`).toEqual(before);
           for (const dir of [t.env.SQUEAL_NATIVE_HOME, t.env.XDG_STATE_HOME])
             rmSync(dir, { recursive: true, force: true });
         }
