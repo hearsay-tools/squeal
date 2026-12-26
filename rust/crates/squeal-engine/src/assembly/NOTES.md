@@ -336,6 +336,11 @@ and loads it (`Cut::named`) goes first, with the edited tests. That adds no
 file to an edit's work: a test that loads its source through others takes one
 of the `tierSize` places.
 
+A test that lists a folder is a reader of each file that comes into the folder
+or leaves it, though no input names the file. A file whose key moved beside the
+edit, or that a setting brings back, is `Backlog`: no edit reaches it, and it
+must not wait for the quiet moment that an edit's rest waits for.
+
 Another squeal.config.json makes a new scheduler. What waited or ran keeps its
 origin there (`reschedule`), so the background stays the background. A file
 that somebody waits for by name comes back as an edit, since the new scheduler

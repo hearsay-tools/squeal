@@ -153,3 +153,31 @@ fn an_edit_goes_before_the_rest_of_the_edit_before_it() {
     );
     b.stop();
 }
+
+/// Nothing names the new file, neither an import nor a read. The folder that
+/// the test lists is what the edit changed.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_test_that_lists_a_folder_runs_at_once_when_a_file_comes_into_it() {
+    for path in ["data/two.txt", "data/more/two.txt"] {
+        let t = repo("lists", true);
+        let file = "lists.test.mjs";
+        fs::create_dir(t.0.join("repo/data")).unwrap();
+        t.write("data/one.txt", "1");
+        t.write(
+            file,
+            "import {test} from 'vitest';import fs from 'node:fs';import './core.mjs';
+test('x',()=>{fs.readdirSync('data')});",
+        );
+        let (b, _) = edited(&t, When::Up, || t.write("core.mjs", "export default 2;"));
+        assert!(b.ran().contains(file));
+        let due = BTreeSet::from([file.to_owned()]);
+        let (b, waited) = b.edited(&t, When::Up, due, || {
+            fs::create_dir_all(t.0.join("repo").join(path).parent().unwrap()).unwrap();
+            t.write(path, "2");
+        });
+        assert_eq!(b.tiers, [(Kind::Edit, vec![file.to_owned()])], "{path}");
+        assert_eq!(waited, 0, "{path}");
+        b.stop();
+    }
+}
