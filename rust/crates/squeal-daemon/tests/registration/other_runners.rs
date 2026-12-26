@@ -261,3 +261,48 @@ fn an_earlier_state_of_this_worktree_is_taken_over() {
         end_all([h]);
     }
 }
+
+fn with_coverage(root: &Path) {
+    let config = fs::read_to_string(root.join("squeal.config.json")).unwrap();
+    let on =
+        r#""coverage":{"enabled":true},"complexity":{"enabled":true,"include":["subject.js"]}"#;
+    let config = config.replace(r#""coverage":{"enabled":false}"#, on);
+    fs::write(root.join("squeal.config.json"), config).unwrap();
+}
+
+/// 032-726. Its runs measure nothing, also with coverage on.
+#[test]
+fn pytest_gives_no_record() {
+    let two = Two::new(Pytest, pass(Pytest));
+    with_coverage(&two.repo.root);
+    let h = two.start(&two.repo.root);
+    current(&h, None);
+    wait(|| h.last().unwrap().analysis[0].revision.is_some());
+    let stats = h.last().unwrap().coverage;
+    assert_eq!((stats.helpers, stats.commits, stats.drops), (0, 0, 0));
+    end_all([h]);
+}
+
+/// 032-726. A run in a container gives no record. Its source is unknown then,
+/// and does not wait for one without end.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_run_in_a_container_leaves_its_source_without_a_record() {
+    use super::coverage::every_runner::{aged, unknown};
+    let two = Two::new(
+        NodeInContainer,
+        "import test from 'node:test';import {f} from './subject.js';test('works',()=>{f()});",
+    );
+    let root = &two.repo.root;
+    fs::write(root.join("package.json"), r#"{"type":"module"}"#).unwrap();
+    fs::write(root.join("subject.js"), "export const f=()=>1;").unwrap();
+    with_coverage(root);
+    let h = two.start(root);
+    let known = current(&h, None);
+    end_all([h]);
+    aged(&two.repo, 60_000);
+    let h = two.start(root);
+    wait(|| unknown(&two.repo));
+    assert_eq!(current(&h, None).run, known.run);
+    end_all([h]);
+}
