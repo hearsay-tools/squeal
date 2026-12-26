@@ -247,3 +247,38 @@ fn pytest_empty_files_in_a_finished_session_pass() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn container_exit_five_needs_every_file_to_be_empty() {
+    for (a, hook, b) in [
+        // B is empty, but A's test was silently removed or explicitly deselected.
+        ("def test_a(): assert False", "items.clear()", ""),
+        (
+            "def test_a(): assert False",
+            "config.hook.pytest_deselected(items=items); items.clear()",
+            "",
+        ),
+        // Exit 5 without a finished session contradicts A's recorded result.
+        (
+            "def test_a(): pass",
+            "pass",
+            "import os\ndef test_b(): os._exit(5)",
+        ),
+    ] {
+        let (t, reg) = Bed::project(Container, r#"{"timeoutMs":null}"#, 5);
+        t.write("test_a.py", a);
+        t.write("test_b.py", b);
+        t.write(
+            "conftest.py",
+            &format!("def pytest_collection_modifyitems(config, items): {hook}\n"),
+        );
+        let mut bed = Bed::start(Container, (t, reg), Seed::default());
+        let run = bed.ended("test_b.py");
+        for path in ["test_a.py", "test_b.py"] {
+            assert!(said(&run, path).unwrap().1.is_empty(), "{hook}: {path}");
+            assert!(!bed.current(path));
+        }
+        bed.shutdown(&[]);
+    }
+}
