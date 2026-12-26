@@ -33,7 +33,7 @@ import {
 } from "../coverage.js";
 import { type JestInstall, tsNodeHygiene } from "../resolve.js";
 import { parseJestEvents, readEvents, sizeOf } from "./events.js";
-import { type BatchOutcome, ending, readJestBatch } from "./results.js";
+import { type BatchOutcome, ending, type JestFileReport, readJestBatch } from "./results.js";
 import type { JestWarmPool, WarmStart } from "./warm.js";
 import { writeWrapperConfig } from "./wrapper-config.js";
 
@@ -94,6 +94,8 @@ export interface JestRunOptions {
 
 export interface JestRun {
   readonly report: RunReport;
+  /** What each completed file loaded from outside the worktree (032-880). */
+  readonly outside: readonly Pick<JestFileReport, "testFile" | "outside">[];
   /** The payloads of the files the report completes; every other payload is deleted. */
   readonly coverage: readonly JestCoveragePayload[];
   /**
@@ -148,7 +150,7 @@ export async function runJest(options: JestRunOptions): Promise<JestRun> {
   const config = toAbsolute(root, project.config);
   const cwd = project.cwd === undefined ? dirname(config) : toAbsolute(root, project.cwd);
   const ours = markLogDir(options.logDir);
-  if (ours === null) return { report: logGoneReport(options.logDir), coverage: [] };
+  if (ours === null) return { report: logGoneReport(options.logDir), coverage: [], outside: [] };
   const cacheDir = options.cacheDir ?? defaultCacheDir(root, project);
   const runtimeDir = jestRuntimeDir();
   const wrapper = writeWrapperConfig({
@@ -291,7 +293,7 @@ export async function runJest(options: JestRunOptions): Promise<JestRun> {
   // Row 018-38: a log folder removed, or made again, while the batches ran took their records.
   if (!ours()) {
     dropUnkept(dirs, []);
-    return { report: logGoneReport(options.logDir), coverage: [] };
+    return { report: logGoneReport(options.logDir), coverage: [], outside: [] };
   }
   dropUnkept(dirs, covered);
   const log = batches.map((b) => ({
@@ -305,6 +307,7 @@ export async function runJest(options: JestRunOptions): Promise<JestRun> {
   return {
     report,
     coverage: covered,
+    outside: done,
     ...(hostObserved.length === 0 ? {} : { hostObserved }),
     ...(transformReads.length === 0 ? {} : { transformReads }),
   };

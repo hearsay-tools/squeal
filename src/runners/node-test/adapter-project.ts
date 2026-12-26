@@ -250,12 +250,13 @@ function observedOf(
   const preloads = [...new Set(own.flatMap((c) => c.preloadPaths))]
     .filter((path) => !known.has(path))
     .sort(compare);
-  const observed = own.map(({ testFile, paths, direct, written }) => ({
+  const observed = own.map(({ testFile, paths, direct, written, outside }) => ({
     testFile,
     paths,
     directories: [],
     ...(direct.length > 0 ? { direct } : {}),
     ...(written.length > 0 ? { written } : {}),
+    ...(outside.length > 0 ? { outside } : {}),
   }));
   return {
     ...(observed.length > 0 ? { observed } : {}),

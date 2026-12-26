@@ -12,6 +12,7 @@ import { HELD } from "./vitest-held.js";
 const linkedOutside = {
   "x.mjs": "export const x = 1;\n",
   "y.js": "exports.y = 2;\n",
+  "native.mjs": "export const n = 4;\n",
 };
 
 const SOURCES = {
@@ -76,7 +77,7 @@ export const LINKED_OUTSIDE: readonly Case[] = [
       files: {
         "package.json": '{ "name": "validity-outside", "private": true, "type": "module" }\n',
         "vitest.config.ts":
-          'export default { server: { fs: { strict: false } }, test: { include: ["*.test.ts"] } };\n',
+          'export default { server: { fs: { strict: false } }, test: { include: ["*.test.ts"], server: { deps: { external: [/native/] } } } };\n',
         ...SOURCES,
         "a.test.ts": [
           'import { expect, test } from "vitest";',
@@ -92,7 +93,9 @@ export const LINKED_OUTSIDE: readonly Case[] = [
           'import { expect, test } from "vitest";',
           'import { x } from "./sub/x.mjs";',
           'import { x as again } from "./link";',
-          'test("linked", () => expect(x + again).toBe(2));',
+          "// Node loads this one, not Vite.",
+          'import { n } from "./sub/native.mjs";',
+          'test("linked", () => expect(x + again + n).toBe(6));',
           "",
         ].join("\n"),
         "held.test.ts": HELD,
@@ -105,6 +108,36 @@ export const LINKED_OUTSIDE: readonly Case[] = [
         },
       ],
       closures: [{ project: "", path: "b.test.ts" }],
+    },
+  },
+  {
+    kind: "adapter:pytest",
+    name: "imports a module outside the project, itself and in a Python that it starts (row 032-880)",
+    why: "032-880: the candidate names the modules outside the project by their real paths; the runs store alike",
+    input: {
+      python: "3.13",
+      files: {
+        "tests/test_far.py": [
+          "import importlib",
+          "import subprocess",
+          "import sys",
+          "",
+          'sys.path.insert(0, "<outside>")',
+          'far = importlib.import_module("fa" + "r")',
+          "",
+          "def test_far():",
+          "    import far as again",
+          "    assert far.x == again.x == 1",
+          "",
+          "def test_child():",
+          "    code = \"import sys; sys.path.insert(0, '<outside>'); import far\"",
+          '    subprocess.run([sys.executable, "-c", code], check=True)',
+          "",
+        ].join("\n"),
+      },
+      outside: { "far.py": "x = 1\n" },
+      project: { include: ["tests/test_*.py"] },
+      runs: [{ files: ["tests/test_far.py"] }],
     },
   },
 ];

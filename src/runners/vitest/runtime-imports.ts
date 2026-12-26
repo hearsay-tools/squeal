@@ -7,6 +7,7 @@ import type { AbsolutePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import { ComputedImports } from "./computed-imports.js";
 import { resolutionCandidates } from "./graph.js";
+import type { OutsideImports } from "./outside-imports.js";
 import { resolveExtensions } from "./project.js";
 import { fileOfUrl } from "./urls.js";
 
@@ -59,7 +60,10 @@ export class RuntimeImports {
   readonly #computed = new ComputedImports();
   #looked: Looked[] = [];
 
-  constructor(private readonly paths: WorktreePaths) {}
+  constructor(
+    private readonly paths: WorktreePaths,
+    private readonly outside: OutsideImports,
+  ) {}
 
   /** Before each run: a project server can come later. A Vitest without this function is left alone. */
   attach(vitest: Vitest): void {
@@ -91,6 +95,7 @@ export class RuntimeImports {
         this.#look(paths, importer, environment);
         throw error;
       }
+      this.outside.served(url, served, importer, environment);
       // None for an external module, which Node loads where the recorder sees it, nor for one
       // that the worker holds: this run asked for it before.
       if (importer !== undefined && served.id !== undefined) {

@@ -1,6 +1,7 @@
 //! Observe git scope and reconcile one native batch. Publish only after ack.
 mod git;
 mod inspect;
+mod leads;
 mod scratch;
 mod still;
 mod subscription;
@@ -43,6 +44,8 @@ enum Scope {
 #[derive(Clone, Default)]
 struct Rules {
     links: BTreeMap<PathId, u64>,
+    /// Links and submodules that are listed. To Git both are entries.
+    leading: BTreeSet<PathId>,
     held: BTreeSet<PathId>,
     /// Exact inputs with no file, but with a directory in their place.
     standing: BTreeSet<PathId>,
@@ -266,6 +269,11 @@ impl Listing {
                 rules.held.remove(&id);
             }
             rules.links.remove(&id);
+            if scope == Scope::Listed && !nested && !matches!(entry, Entry::File(..)) {
+                rules.leading.insert(id);
+            } else {
+                rules.leading.remove(&id);
+            }
             // To a read that found nothing a directory is something. Its key
             // moves and what runs is not accepted, though no bytes changed.
             let stands = self.exact(id)
@@ -434,6 +442,7 @@ impl Listing {
         if pass.top_moved {
             self.topped = Some(self.top.stamp.moved);
         }
+        self.names = Some(pass.names);
         self.full = false;
         Ok(())
     }

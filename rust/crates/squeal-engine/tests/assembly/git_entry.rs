@@ -1,6 +1,6 @@
 //! 032-787. The key says of the worktree's `.git` that it is there and of what
 //! kind it is. A test that asked for no more has a result.
-use super::later_names::follows;
+use super::later_names::follows_to;
 use super::scratch::{gives_up, project, saves, start};
 use super::*;
 use std::path::Path;
@@ -105,7 +105,9 @@ if(!fs.existsSync(d+'/.git')||d!='.')throw Error('found '+d);";
             let repo = t.0.join("repo");
             println!("{ignore:?} {tracked:?} {n}");
             let gone = || fs::remove_dir_all(repo.join("a/b/.git")).unwrap();
-            follows(&mut e, true, || appear(&repo), gone);
+            // The first checkout that git tells of marks the keys (032-880).
+            let marks = n == 1 && ignore.is_empty() && tracked.is_empty();
+            follows_to(&mut e, true, !marks, || appear(&repo), gone);
             e.shutdown().unwrap();
         }
     }

@@ -55,6 +55,8 @@ struct Fact {
 }
 /// The TypeScript name of a key's refused observed reads.
 const REFUSED_OBSERVED: &str = "squeal-refused-observed/1";
+/// See `Keying::marked`.
+const MARK: &str = "squeal-outside-git/1";
 /// The hash of a directory where an input names a file. No key had it before:
 /// a test that found nothing there kept its pass when one appeared (032-609).
 const DIRECTORY: &str = "squeal-directory";
@@ -256,6 +258,9 @@ impl Inputs<'_> {
                 }
             }
             runtime = to_string(&array![REFUSED_OBSERVED, names, runtime]);
+        }
+        if file.marked {
+            runtime = to_string(&array![MARK, runtime]);
         }
         let env = &project.environment.hash;
         let keyed = |segments: &[String]| {

@@ -31,13 +31,15 @@ fn without(row: &Value, scratch: &Scratch) -> Value {
     Value::Object(fields.collect())
 }
 
-/// The files that the run of this one read, and nothing else: no directory.
+/// The files that the run of this one read, and nothing else: no directory, and
+/// no module from outside the worktree, which can cost it its result (032-880).
 fn files_read(row: &Value) -> Option<Vec<&str>> {
     let list = |field: &str| match row.get(field) {
         None => Some(&[][..]),
         Some(v) => v.as_array().map(Vec::as_slice),
     };
-    if !list("directories")?.is_empty() || !list("recursive")?.is_empty() {
+    let others = ["directories", "recursive", "outside"];
+    if !others.iter().all(|f| list(f).is_some_and(<[_]>::is_empty)) {
         return None;
     }
     let mut paths = vec![];

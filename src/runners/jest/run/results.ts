@@ -5,6 +5,7 @@ import type { CheckError, RunOutcome } from "../../../core/types/check.js";
 import type { AbsolutePath, RelativePath, SourceLocation } from "../../../core/types/common.js";
 import type { TestFileRef } from "../../../core/types/keys.js";
 import type { CheckRunResult, FileLevelError, RunEnd } from "../../../core/types/runner.js";
+import { outsideOf } from "../../observe/outside.js";
 import type { ProcessExit } from "../../process/group.js";
 import {
   type FileResultEvent,
@@ -22,6 +23,8 @@ export interface JestFileReport {
   readonly durationMs: number;
   /** Project modules `observe-runtime.cjs` saw the file load, the file among them; `[]` without it. */
   readonly loaded: readonly RelativePath[];
+  /** What it loaded from outside the worktree, by its real path (032-880). */
+  readonly outside: readonly AbsolutePath[];
   /** Row 028-08: what Jest's transform and resolver read with success for it; absolute. */
   readonly reads: readonly AbsolutePath[];
 }
@@ -104,6 +107,7 @@ function fileReport(
       loaded.length === 0 || loaded.includes(testFile.path)
         ? loaded
         : [testFile.path, ...loaded].sort(),
+    outside: outsideOf(event.loaded, paths),
     reads: (event.reads ?? []) as readonly AbsolutePath[],
   };
 }

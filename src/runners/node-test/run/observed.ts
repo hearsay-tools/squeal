@@ -6,6 +6,7 @@ import type { WorktreePaths } from "../../../core/fs/worktree-paths.js";
 import type { AbsolutePath, RelativePath } from "../../../core/types/common.js";
 import type { TestFileRef } from "../../../core/types/keys.js";
 import { writtenAbove } from "../../observe/inputs.js";
+import { outsideOf } from "../../observe/outside.js";
 
 /**
  * The project files one test file's run loaded, from the recorder's edges
@@ -26,6 +27,8 @@ export interface ObservedClosure {
   readonly direct: readonly RelativePath[];
   /** The directories the run's processes created or removed above a path of `paths` (016 D4). */
   readonly written: readonly RelativePath[];
+  /** What it and its preloads loaded from outside the worktree, by its real path (032-880). */
+  readonly outside: readonly AbsolutePath[];
 }
 
 interface Edge {
@@ -73,18 +76,22 @@ export function observedClosure(
   if (!processes.some(holdsEntry)) return null;
   const ofPreload = (e: Edge) => e.preload || (e.specifier !== null && preloads.has(e.specifier));
   const { fileRoots, preloadRoots, children } = rooted(edges, ofPreload, entry);
-  const loaded = projectPaths(reach(fileRoots, children), paths);
+  const own = reach(fileRoots, children);
+  const loaded = projectPaths(own, paths);
+  const before = reach(preloadRoots, children);
   const direct = new Set<RelativePath>();
   for (const other of processes.filter((p) => !holdsEntry(p))) {
-    const own = rooted(other.edges, ofPreload, null);
-    for (const path of projectPaths(reach(own.fileRoots, own.children), paths)) direct.add(path);
+    const started = rooted(other.edges, ofPreload, null);
+    const reached = reach(started.fileRoots, started.children);
+    for (const path of projectPaths(reached, paths)) direct.add(path);
   }
   return {
     testFile,
     paths: loaded,
-    preloadPaths: projectPaths(reach(preloadRoots, children), paths),
+    preloadPaths: projectPaths(before, paths),
     direct: loaded.filter((path) => direct.has(path)),
     written: writtenAbove(loaded, new Set(processes.flatMap((p) => p.written)), paths),
+    outside: outsideOf(filesOf([...own, ...before]), paths),
   };
 }
 
@@ -177,12 +184,16 @@ function reach(roots: readonly string[], children: ReadonlyMap<string, readonly 
   return seen;
 }
 
+function* filesOf(urls: Iterable<string>): Iterable<AbsolutePath> {
+  for (const url of urls) {
+    // a loader may add a query, as tsx does for some namespaces
+    if (url.startsWith("file:")) yield fileURLToPath(url.replace(/[?#].*$/, "")) as AbsolutePath;
+  }
+}
+
 function projectPaths(urls: Iterable<string>, paths: WorktreePaths): RelativePath[] {
   const out = new Set<RelativePath>();
-  for (const url of urls) {
-    if (!url.startsWith("file:")) continue;
-    // a loader may add a query, as tsx does for some namespaces
-    const file = fileURLToPath(url.replace(/[?#].*$/, ""));
+  for (const file of filesOf(urls)) {
     if (!paths.isProjectFile(file)) continue;
     const relative = paths.toRelative(file);
     if (relative !== null) out.add(relative);

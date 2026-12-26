@@ -23,6 +23,16 @@ pub(super) fn follows(
     appear: impl FnOnce(),
     leave: impl FnOnce(),
 ) {
+    follows_to(e, told, true, appear, leave);
+}
+/// Not `back`: the keys stay other ones, so it runs once more and passes.
+pub(super) fn follows_to(
+    e: &mut WorktreeEngine,
+    told: bool,
+    back: bool,
+    appear: impl FnOnce(),
+    leave: impl FnOnce(),
+) {
     let start = Instant::now();
     let key = e.status().files[0].key.clone();
     appear();
@@ -41,8 +51,11 @@ pub(super) fn follows(
     until(|| {
         pump(e, start.elapsed().as_millis() as u64);
         let file = &e.status().files[0];
-        let passes = |k: &squeal_engine::outcomes::Known| k.states[0].outcome == Outcome::Pass;
-        file.current && (file.key == key || !told && file.known.as_ref().is_some_and(passes))
+        let known = file.known.as_ref();
+        let passed = known.is_some_and(|k| k.states[0].outcome == Outcome::Pass);
+        let same = file.key == key;
+        let expected = if back { same || !told } else { !same };
+        file.current && expected && passed
     });
 }
 

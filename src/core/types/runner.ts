@@ -556,6 +556,13 @@ export interface ObservedInputs {
    * content may have been read, or the runner cannot tell.
    */
   readonly gitKind?: boolean;
+  /**
+   * Row 032-880: the modules the run loaded from outside the worktree, by
+   * their real paths, installed packages left out. No key holds them. The Rust
+   * core saves no result of a file that has one behind a link of the project.
+   * Absent: none.
+   */
+  readonly outside?: readonly AbsolutePath[];
 }
 
 /** Everything one `run` call produced. Only test files passed to `run` appear here. */

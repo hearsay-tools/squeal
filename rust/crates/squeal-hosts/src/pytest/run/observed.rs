@@ -13,6 +13,8 @@ pub struct Observed {
     pub direct: Vec<String>,
     /// Directories the run made or removed above a reached file.
     pub written: Vec<String>,
+    /// Modules from outside the worktree, by their real paths (032-880).
+    pub outside: Vec<String>,
 }
 
 type Edges<'a> = HashMap<&'a str, Vec<&'a str>>;
@@ -21,6 +23,9 @@ pub(super) struct Graph<'a> {
     children: Edges<'a>,
     spawned: Edges<'a>,
     written: Edges<'a>,
+    outside: HashSet<&'a str>,
+    /// Those that no test file or conftest loaded, so each file counts them.
+    shared: HashSet<&'a str>,
     conftests: HashSet<&'a str>,
     imported: HashSet<&'a str>,
     session: HashSet<&'a str>,
@@ -42,6 +47,16 @@ impl<'a> Graph<'a> {
                     self.spawned.entry(ctx).or_default().push(to);
                 }
             }
+            Some("outside") => {
+                if let Some(to) = to {
+                    self.outside.insert(to);
+                    if let Some(from) = record["from"].as_str().or(ctx) {
+                        self.children.entry(from).or_default().push(to);
+                    } else {
+                        self.shared.insert(to);
+                    }
+                }
+            }
             Some("import") => {
                 if let Some(to) = to {
                     self.imported.insert(to);
@@ -60,7 +75,7 @@ impl<'a> Graph<'a> {
             _ => {}
         }
     }
-    fn reach(&self, root: &Path, mut todo: Vec<&'a str>) -> Vec<String> {
+    fn reach(&self, mut todo: Vec<&'a str>) -> HashSet<&'a str> {
         let mut seen = HashSet::new();
         while let Some(node) = todo.pop() {
             if seen.insert(node)
@@ -69,7 +84,7 @@ impl<'a> Graph<'a> {
                 todo.extend(children);
             }
         }
-        relative(root, seen)
+        seen
     }
     pub fn file(&self, root: &Path, file: &'a str) -> Observed {
         let mut todo = vec![file];
@@ -81,7 +96,10 @@ impl<'a> Graph<'a> {
                 todo.push(conf);
             }
         }
-        let paths = self.reach(root, todo);
+        let seen = self.reach(todo);
+        let outside = self.outside.intersection(&seen).chain(&self.shared);
+        let outside = sorted_unique(outside.map(|s| s.to_string()));
+        let paths = relative(root, seen);
         let direct = relative(root, self.spawned.get(file).into_iter().flatten().copied());
         let made = relative(root, self.written.get(file).into_iter().flatten().copied());
         let written = made
@@ -96,6 +114,7 @@ impl<'a> Graph<'a> {
             paths,
             direct,
             written,
+            outside,
         }
     }
     pub fn session(&self, root: &Path, files: &[super::BatchFile]) -> Vec<String> {
@@ -110,7 +129,7 @@ impl<'a> Graph<'a> {
             .filter(|s| !self.conftests.contains(**s))
             .copied()
             .collect();
-        self.reach(root, todo)
+        relative(root, self.reach(todo))
     }
 }
 fn relative<'a>(root: &Path, paths: impl IntoIterator<Item = &'a str>) -> Vec<String> {

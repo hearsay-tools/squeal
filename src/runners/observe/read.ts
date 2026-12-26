@@ -24,6 +24,8 @@ export interface RecordedFile {
    * if another read asked for it too, and nobody knows what that one found.
    */
   readonly missed: Set<AbsolutePath>;
+  /** Modules from outside the worktree, by their real paths (032-880). */
+  readonly outside: Set<AbsolutePath>;
 }
 
 /**
@@ -70,6 +72,7 @@ export function recordedFile(
       used: new Set(),
       temporary: new Set(),
       missed: new Set(),
+      outside: new Set(),
     };
     recorded.set(file, entry);
   }
@@ -89,6 +92,7 @@ function addLine(recorded: Map<AbsolutePath, RecordedFile>, line: string): void 
     g?: unknown;
     n?: unknown;
     a?: unknown;
+    o?: unknown;
   };
   try {
     value = JSON.parse(line);
@@ -106,6 +110,7 @@ function addLine(recorded: Map<AbsolutePath, RecordedFile>, line: string): void 
   addAll(entry.used, value.g);
   addAll(entry.temporary, value.n);
   addAll(entry.missed, value.a);
+  addAll(entry.outside, value.o);
 }
 
 function addAll(into: Set<string>, values: unknown): void {

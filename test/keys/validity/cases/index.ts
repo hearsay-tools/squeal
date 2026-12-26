@@ -69,6 +69,7 @@ import { REWRITTEN_SCRATCH } from "./listing/rewritten.js";
 import { TOOL_ARTIFACTS } from "./listing/tool-artifacts.js";
 import { FAILED_IMPORTS } from "./observe/failed-import.js";
 import { NODE_TEST_FORGOTTEN, OBSERVED_FORGOTTEN, VITEST_FORGOTTEN } from "./observe/forgotten.js";
+import { OBSERVED_OUTSIDE } from "./observe/outside.js";
 import { OBSERVED_PROMISES } from "./observe/promises.js";
 import { OBSERVED_READS } from "./observe/reads.js";
 import { OBSERVED_RESET } from "./observe/reset.js";
@@ -96,6 +97,7 @@ export const CASES: readonly Case[] = [
   ...GOLDEN_ROWS,
   ...OBSERVED_READS,
   ...OBSERVED_WRITTEN,
+  ...OBSERVED_OUTSIDE,
   ...OBSERVED_PROMISES,
   ...OBSERVED_FORGOTTEN,
   ...OBSERVED_REWRITES,

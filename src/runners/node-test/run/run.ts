@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { withoutOwnCompileCache } from "../../../core/env/compile-cache.js";
 import { toAbsolute } from "../../../core/fs/paths.js";
@@ -237,10 +237,14 @@ export async function runNodeTest(options: NodeTestRunOptions): Promise<NodeTest
     ),
   };
   const report = signed(built, { reads, runtime, paths });
+  const reporter = realpathSync(runtime.reporter);
   const observed = completed.flatMap((r) => {
     const files = graphs(options.logDir, r.index);
     const closure = observedClosure(r.testFile, r.absolute, files, preloads, paths);
-    return closure === null ? [] : [closure];
+    if (closure === null) return [];
+    // Squeal's own reporter, in a plugin that can be anywhere.
+    const outside = closure.outside.filter((path) => path !== reporter);
+    return [{ ...closure, outside }];
   });
   writeRunLog(options.logDir, { node, cwd, runs, report });
   if (reads === null) return { report, observed };

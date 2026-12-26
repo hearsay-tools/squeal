@@ -73,8 +73,17 @@ class _Recorder:
             self.seen.add(real)
             if real.startswith(self.root) and not real.startswith(self.prefixes):
                 self.write({"type": "spawned", "to": real, "ctx": self.test_file, "pid": os.getpid()})
+            elif self.outside(real):
+                self.write({"type": "outside", "from": None, "to": real, "ctx": self.test_file})
         except Exception:
             pass
+
+    def outside(self, real):
+        """Neither the project's nor installed, nor Squeal's own (row 032-880)."""
+        own = os.path.join(os.path.dirname(os.path.realpath(__file__)), "")
+        if real.startswith((self.root, own) + self.prefixes):
+            return False
+        return "/site-packages/" not in real and "/dist-packages/" not in real and os.path.isfile(real)
 
     def write(self, record):
         import json

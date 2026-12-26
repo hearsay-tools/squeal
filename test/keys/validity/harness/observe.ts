@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { WorktreePaths } from "../../../../src/core/fs/worktree-paths.js";
 import { listingPath, ObservedSets, observedMetaKey } from "../../../../src/core/keys/observed.js";
 import { observedInputs } from "../../../../src/runners/observe/inputs.js";
@@ -18,10 +18,9 @@ import { scratchStore, writeTree } from "./shared.js";
  * directory the script printed stands as `<temporary N>`, so a random name
  * is the same at both trees. What a process the file started loaded
  * (`direct`, 016 D4, row 016-22) orders an edit's work and keys nothing, so
- * it is wording. So are `temporary`, `unlisted`, `gitKind` and `absent` (032-784, 032-787,
- * 032-886): the
- * engine reads them only when it judges a run that just ended, and no stored
- * row is read by them.
+ * it is wording. So are `temporary`, `unlisted`, `gitKind`, `absent` and
+ * `outside` (032-784, 032-787, 032-880, 032-886): the engine reads them only
+ * when it judges a run that just ended, and no stored row is read by them.
  */
 export function observe(input: ObserveInput, scratch: string, runtime: string): CaseOutput {
   const root = writeTree(join(scratch, "worktree"), input.files);
@@ -49,7 +48,8 @@ export function observe(input: ObserveInput, scratch: string, runtime: string): 
       sets.add(o.testFile, [...o.paths, ...listed]);
     }
     const keyed = observed.map(
-      ({ direct: _, temporary: _t, gitKind: _g, unlisted: _u, absent: _a, ...rest }) => rest,
+      ({ direct: _, temporary: _t, gitKind: _g, unlisted: _u, absent: _a, outside: _o, ...rest }) =>
+        rest,
     );
     const outputs = { observed: keyed, kept: store.meta.get(observedMetaKey(testFile.project)) };
     const wording = {
@@ -58,6 +58,7 @@ export function observe(input: ObserveInput, scratch: string, runtime: string): 
       gitKind: observed.map((o) => o.gitKind ?? false),
       unlisted: observed.map((o) => o.unlisted ?? []),
       absent: observed.map((o) => o.absent ?? []),
+      outside: observed.map((o) => (o.outside ?? []).map((path) => relative(root, path))),
     };
     return input.temporary === true
       ? { outputs: named(outputs, child.stdout), wording: named(wording, child.stdout) }

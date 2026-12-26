@@ -49,6 +49,7 @@ struct Saved {
     runtime: Vec<(PathId, bool, Option<String>)>,
     partial: bool,
     refused: Vec<(String, bool)>,
+    marked: bool,
     key: FileKey,
 }
 
@@ -140,6 +141,7 @@ impl Inputs<'_> {
             && saved.partial == file.partial
             && saved.key.outside == file.outside
             && saved.refused == file.refused
+            && saved.marked == file.marked
             && saved.key.declared.len() == file.declared.len()
             && saved
                 .key
@@ -166,7 +168,7 @@ impl Inputs<'_> {
             return Ok(key);
         }
         let (paths, partial) = (file.paths.clone(), file.partial);
-        let refused = file.refused.clone();
+        let (refused, marked) = (file.refused.clone(), file.marked);
         let key = self.file(source, file, project, shared, dependencies, imports)?;
         attempt.next.files.insert(
             test.clone(),
@@ -177,6 +179,7 @@ impl Inputs<'_> {
                 runtime,
                 partial,
                 refused,
+                marked,
                 key: key.clone(),
             },
         );

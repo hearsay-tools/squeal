@@ -110,7 +110,7 @@ impl Report {
             if let Some(o) = f.observed {
                 self.observed.push(object! {
                     "testFile"=>file.json(),"paths"=>o.paths,"direct"=>o.direct,
-                    "directories"=>Vec::<String>::new(),"written"=>o.written
+                    "directories"=>Vec::<String>::new(),"written"=>o.written,"outside"=>o.outside
                 });
             }
             if let Some(e) = f.file_error {

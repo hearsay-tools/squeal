@@ -6,6 +6,7 @@ import { testFileId } from "../../core/keys/reverse-index.js";
 import type { AbsolutePath, RelativePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import type { ObservedInputs } from "../../core/types/runner.js";
+import { outsideOf } from "./outside.js";
 import type { RecordedFile } from "./read.js";
 
 /**
@@ -26,6 +27,7 @@ import type { RecordedFile } from "./read.js";
  * the directories of them whose names the run did not ask for (032-784).
  * `absent` names the kept paths that were not there when a load looked for them, and that
  * nothing else asked for (032-886).
+ * `outside` names the modules loaded from outside the worktree (032-880).
  * `gitKind` says that `.git` was asked for its presence or kind alone (032-787).
  * Files of two projects at one path share their observations: the recorder
  * attributes by path.
@@ -71,7 +73,8 @@ export function observedInputs(
     const listed = [...top, ...relative(entry.listed, () => true)];
     const recursive = relative(entry.recursive, () => true);
     const rewritten = rewrittenOf(asked, entry.written, paths);
-    if (read.length > 0 || listed.length > 0 || rewritten.length > 0) {
+    const outside = outsideOf(entry.outside, paths);
+    if (read.length + listed.length + rewritten.length + outside.length > 0) {
       const written = writtenAbove([...read, ...listed], entry.written, paths);
       const temporary = [
         ...new Set([
@@ -100,6 +103,7 @@ export function observedInputs(
         ...(direct.length > 0 ? { direct } : {}),
         ...(modules.length > 0 ? { modules } : {}),
         ...(read.includes(".git") && !entry.used.has(git) ? { gitKind: true } : {}),
+        ...(outside.length > 0 ? { outside } : {}),
       });
     }
   }

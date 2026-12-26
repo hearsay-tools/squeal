@@ -73,6 +73,9 @@ describe.each(INSTALLS)("%s: a module from outside the project (032-880)", SLOW,
     const tests = ["later.test.ts", "plain.test.ts"];
     expect(await loaded("", true, tests)).toEqual([all, again]);
     expect(await loaded("", false, tests)).toEqual([all, again]);
+    // Node loads it, not Vite.
+    const native = "server: { deps: { external: [/x\\.mjs/] } },";
+    expect(await loaded(native, false, tests)).toEqual([all, again]);
     expect(await loaded("isolate: false, fileParallelism: false,", true, tests)).toEqual([
       all,
       again,

@@ -42,6 +42,8 @@ pub(super) struct Reads {
     /// Reported names that no path of a worktree can have, such as `../x`.
     pub unnamed: BTreeSet<String>,
     pub modules: BTreeSet<PathId>,
+    /// Modules from outside the worktree, by their real paths (032-880).
+    pub outside: BTreeSet<String>,
     pub directories: Directories,
     /// Of a run's report: what it no longer has to hold (`forget.rs`).
     pub forgotten: BTreeSet<PathId>,
@@ -189,6 +191,7 @@ impl Keying {
             }
             let id = (file.project, ledger.intern(file.path.as_bytes())?);
             let reads = self.observed.files.entry(id).or_default();
+            reads.outside.extend(strings(row, "outside")?);
             for field in ["paths", "modules", "direct", "rewritten"] {
                 for p in strings(row, field)? {
                     if validate(p.as_bytes()).is_err() {
@@ -381,6 +384,7 @@ impl Keying {
             let mut grew = grow(&mut held.paths, reads.paths);
             grew |= grow(&mut held.unnamed, reads.unnamed);
             grew |= grow(&mut held.modules, reads.modules);
+            grew |= grow(&mut held.outside, reads.outside);
             grew |= grow(&mut held.directories.named, reads.directories.named);
             grew |= grow(&mut held.directories.recursive, reads.directories.recursive);
             if grew && local {

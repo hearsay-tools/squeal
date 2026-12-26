@@ -66,7 +66,9 @@ const VARIABLE = "SQUEAL_OBSERVE";
 // from (`ci-runtime/children.cjs`), read only when the thread's env holds none; no daemon sets it.
 const SHARED = "squeal.observe.settings";
 const SELF = __filename;
-const KINDS = ["f", "l", "r", "w", "d", "m", "g", "n", "a"];
+/** Squeal's own runtimes, beside this file's folder. */
+const OWN = path.dirname(__dirname) + path.sep;
+const KINDS = ["f", "l", "r", "w", "d", "m", "g", "n", "a", "o"];
 /**
  * Spec 028 D3.2: the test file a runner's in-process sandbox works for now, set by that runner's
  * own code around each file (one process runs several files in turn), and read before any other.
@@ -209,6 +211,7 @@ function install(settings) {
         g: new Set(),
         n: new Set(),
         a: new Set(),
+        o: new Set(),
       };
       seen.set(file, known);
     }
@@ -216,7 +219,7 @@ function install(settings) {
     known[kind].add(abs);
     let sets = pending.get(file);
     if (sets === undefined) {
-      sets = { f: [], l: [], r: [], w: [], d: [], m: [], g: [], n: [], a: [] };
+      sets = { f: [], l: [], r: [], w: [], d: [], m: [], g: [], n: [], a: [], o: [] };
       pending.set(file, sets);
     }
     sets[kind].push(abs);
@@ -298,6 +301,13 @@ function install(settings) {
   const load = (p, real = false) =>
     recordKinds(settings.started ? ["f", "m", "d"] : ["f", "m"], p, real);
 
+  /** A module from outside the worktree, by its real path (032-880). Its packages have a key. */
+  const outside = (abs) => {
+    if (abs.startsWith(root) || abs.startsWith(realRoot) || abs.startsWith(OWN)) return;
+    const file = current();
+    if (typeof file === "string" && !abs.includes(nodeModules)) add(file, "o", abs);
+  };
+
   const Worker = workerThreads.Worker; // before `wrapChildren` replaces it
   wrapFs({ scoped, record });
   wrapChildren({ current, record, scoped, self: SELF, variable: VARIABLE, settings });
@@ -373,6 +383,7 @@ function install(settings) {
             const loaded = withoutQuery(new URL(resolved.url));
             load(loaded, true);
             folder(specifier, context?.parentURL, loaded.pathname);
+            outside(fileURLToPath(loaded));
           } catch {
             // never the test's failure
           }

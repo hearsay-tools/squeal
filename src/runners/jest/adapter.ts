@@ -20,6 +20,7 @@ import type {
 import { isGroupLane } from "../../core/types/scheduler.js";
 import { makeLogDir } from "../log-dir.js";
 import { observedInputs } from "../observe/inputs.js";
+import { withOutside } from "../observe/outside.js";
 import { takeRecorded } from "../observe/read.js";
 import { observeRecorder } from "../observe/runtime.js";
 import { type JestCoverage, ProjectCoverage } from "./coverage.js";
@@ -332,7 +333,11 @@ export async function createJestAdapter(
     });
     const { report } = ran;
     if (covered !== undefined) coverage.collect(runOptions.runId, ran.coverage, paths);
-    if (observe === null) return report;
+    const outside = (seen: readonly ObservedInputs[]) =>
+      withOutside(seen, ran.outside, report.completedFiles);
+    const withRows = (observed: ObservedInputs[]) =>
+      observed.length === 0 ? report : { ...report, observed };
+    if (observe === null) return withRows(outside([]));
     const recorded = withoutBuiltinProbes(
       observedInputs(takeRecorded(out), report.completedFiles, paths),
       paths,
@@ -340,7 +345,7 @@ export async function createJestAdapter(
     const withTransform = withReads(recorded, ran.transformReads ?? [], paths, observe.skip);
     const seen = withHostModules(withTransform, ran.hostObserved ?? [], paths, observe.skip);
     addDirs(loadedDirs, root, seen);
-    return seen.length === 0 ? report : { ...report, observed: seen };
+    return withRows(outside(seen));
   }
 }
 

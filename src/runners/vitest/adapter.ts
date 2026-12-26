@@ -25,6 +25,7 @@ import type {
 } from "../../core/types/runner.js";
 import { focusedTexts } from "../focus.js";
 import { readsOfEvery } from "../observe/inputs.js";
+import { withOutside } from "../observe/outside.js";
 import { withRecorderSignatures } from "../observe/signature.js";
 import { affectedTestFiles } from "./affected.js";
 import { AskedImports } from "./asked-imports.js";
@@ -62,6 +63,7 @@ import { mayHaveReadTouched, mayHaveRun, withoutFiles, withoutTouched } from "./
 import { namePattern } from "./name-pattern.js";
 import { VitestObserver } from "./observe.js";
 import { noteOnce, withoutOptimizer } from "./optimizer.js";
+import { OutsideImports } from "./outside-imports.js";
 import { ownRoot } from "./own-root.js";
 import { closurePackages, environmentPackages } from "./packages.js";
 import {
@@ -171,6 +173,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   readonly #optimizer: (projects: readonly string[]) => void;
   readonly #observer: VitestObserver;
   readonly #runtimeImports: RuntimeImports;
+  readonly #outside: OutsideImports;
   readonly #childEnv: Readonly<Record<string, string>>;
   readonly #exclude: () => readonly string[];
   readonly #excludeFiles: () => readonly string[];
@@ -246,7 +249,8 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     this.#hints = hints;
     this.#note = note;
     this.#observer = new VitestObserver(paths, observe);
-    this.#runtimeImports = new RuntimeImports(paths);
+    this.#outside = new OutsideImports(paths);
+    this.#runtimeImports = new RuntimeImports(paths, this.#outside);
   }
 
   /** Spec 001 D4: `createVitest('test', { config, watch: false, ... })`, then `standalone()`. */
@@ -760,7 +764,8 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
         const started = performance.now();
         this.#collector = collector;
         this.#running = true;
-        if (this.#observer.active) this.#runtimeImports.attach(vitest);
+        // Also when nothing records the reads: `#outside` learns from it what Vite served.
+        this.#runtimeImports.attach(vitest);
         try {
           let execution = await execute(
             vitest,
@@ -789,6 +794,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
           const reran = mayHaveRun(vitest, moved, testFiles, this.paths);
           const reread = mayHaveReadTouched(vitest, touched, testFiles, this.paths);
           const declared = virtualReads(vitest, testFiles, this.paths);
+          const outside = this.#outside.take(vitest, testFiles);
           const broken = runnerFailure(collector, { paths: this.paths, tempDirs: this.#tempDirs });
           const rejected = execution.rejected;
           const startup =
@@ -828,10 +834,12 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
               relativize: (text) => this.paths.relativizeText(text),
             },
           );
-          const observed = this.#observer.take(
+          const seen = this.#observer.take(
             built.completedFiles,
             withLooked(imported(built.completedFiles), declared),
           );
+          const observed =
+            outside.length === 0 ? seen : withOutside(seen ?? [], outside, built.completedFiles);
           // A warm-up's reads are what the recorder saw, ignored paths too, of every completed
           // file (tasks 001-307, 001-312).
           const reads =

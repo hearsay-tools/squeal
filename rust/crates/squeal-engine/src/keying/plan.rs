@@ -53,6 +53,8 @@ pub(super) struct File<'a> {
     /// that is watched under its literal name, and false for one that cannot
     /// be in the worktree or that a run may not count on.
     pub refused: Vec<(String, bool)>,
+    /// `Keying::marked`.
+    pub marked: bool,
     /// Roots its runs read recursively, to follow on disk.
     pub trees: Vec<Directory>,
     /// One of them was not listed whole, or a read has no proof.
@@ -104,6 +106,7 @@ impl<'a> Plan<'a> {
         table: &mut Names,
         selection: &mut Selection,
         modules: &mut Modules,
+        marked: &mut bool,
     ) -> io::Result<Self> {
         let mut rows = modules.rows();
         let mut producers = read.bindings(listing.root())?;
@@ -191,6 +194,9 @@ impl<'a> Plan<'a> {
             }
         }
         let mut instead = Instead::default();
+        let leads = std::cell::OnceCell::new();
+        let see = || listing.leads(ledger);
+        *marked = *marked || leads.get_or_init(see).any();
         for closure in read.closures {
             let imports = rows.graph(ledger, &closure.imports)?;
             let file = &closure.test_file;
@@ -230,6 +236,11 @@ impl<'a> Plan<'a> {
                     return Err(invalid(format!("runtime input conflict for {file:?}: {p}")));
                 }
             }
+            let outside = held.as_ref().filter(|r| !r.outside.is_empty());
+            let outside = outside.and_then(|r| {
+                let leads = leads.get_or_init(|| listing.leads(ledger));
+                leads.why(&r.outside)
+            });
             let mut trees = vec![];
             let mut refused = vec![];
             let mut extra = vec![];
@@ -327,11 +338,12 @@ impl<'a> Plan<'a> {
                 paths: names,
                 declared,
                 loaded,
+                marked: *marked,
                 imports,
                 runtime,
                 refused,
-                partial: trees.iter().any(|&dir| !listing.whole(dir)),
-                outside: None,
+                partial: outside.is_some() || trees.iter().any(|&dir| !listing.whole(dir)),
+                outside,
                 trees,
             });
         }
@@ -406,7 +418,7 @@ impl Project<'_> {
                 _ if text == test => format!("it is a file {b}"),
                 _ => format!("it imports {text}, a file {b}"),
             });
-            file.outside = own.or_else(|| shared.clone());
+            file.outside = own.or_else(|| shared.clone()).or(file.outside.take());
             file.partial |= file.outside.is_some();
             for (name, watched) in file.refused.iter_mut().filter(|(_, watched)| *watched) {
                 let id = ledger.paths().lookup(name.as_bytes());
