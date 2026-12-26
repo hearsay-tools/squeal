@@ -34,7 +34,8 @@ pub(crate) struct Own {
     pub top: PathBuf,
     /// What is an input for this name, if the next run can ask for it again and
     /// nothing says that this run made it (032-784): the folder that it would
-    /// be in, which nothing has now either, or else the name itself.
+    /// be in, which nothing has now either, or else the name itself. For a
+    /// `missed` name it is `top`, since the names below can be new each time.
     pub input: Option<String>,
     /// A load looked for it and it was not there (032-886), so it says nothing
     /// about who writes here.
@@ -212,6 +213,8 @@ impl Listing {
             if !ask || ignored.contains(p.as_bytes()) {
                 let input = again.filter(|part| part.starts_with(&top));
                 let input = input.map(|part| match part.parent() {
+                    // Nothing below it can be there without it (032-957).
+                    _ if missed => top.clone(),
                     Some(folder) if part == Path::new(p) && part != top => folder.to_owned(),
                     _ => part,
                 });

@@ -135,12 +135,13 @@ export class VitestObserver {
   ): ObservedInputs[] | undefined {
     if (this.#out === null) return undefined;
     const recorded = takeRecorded(this.#out);
-    for (const [file, { paths, modules }] of imported) {
+    for (const [file, { paths, missed, modules }] of imported) {
       const entry = recordedFile(recorded, file);
       for (const path of paths) {
         entry.paths.add(path);
         entry.used.add(path);
       }
+      for (const path of missed) entry.missed.add(path);
       for (const path of modules) entry.modules.add(path);
     }
     return observedInputs(recorded, completed, this.paths);

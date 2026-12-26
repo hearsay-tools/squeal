@@ -20,7 +20,7 @@ export interface RecordedFile {
   /** Of `written`, what `mkdtemp` made: no later run finds these names (032-784). */
   readonly temporary: Set<AbsolutePath>;
   /**
-   * Not there when a load of a folder looked for it (032-886). In `paths` only
+   * Not there when a load of a folder looked for it (032-886), or an import (032-957). In `paths` only
    * if another read asked for it too, and nobody knows what that one found.
    */
   readonly missed: Set<AbsolutePath>;

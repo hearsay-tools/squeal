@@ -22,6 +22,8 @@ type Fetcher = (
 interface Looked {
   /** Every path that would have resolved it or would now, or the one file that is there and did not load. */
   readonly paths: readonly AbsolutePath[];
+  /** Of `paths`, those that were not there. */
+  readonly missed: ReadonlySet<AbsolutePath>;
   readonly importer: string | undefined;
   readonly environment: DevEnvironment;
 }
@@ -29,6 +31,7 @@ interface Looked {
 /** Files that some imports of a run looked for or loaded, and every file above those imports. */
 interface Asked {
   readonly paths: Iterable<AbsolutePath>;
+  readonly missed: ReadonlySet<AbsolutePath>;
   readonly loaded: boolean;
   readonly above: ReadonlySet<AbsolutePath>;
 }
@@ -36,6 +39,8 @@ interface Asked {
 /** What a test file read through imports that no transform names. */
 export interface ImportReads {
   readonly paths: Set<AbsolutePath>;
+  /** Looked for and not there (032-957). In `paths` too if another import found it. */
+  readonly missed: Set<AbsolutePath>;
   /** Of `paths`, those it loaded. */
   readonly modules: Set<AbsolutePath>;
 }
@@ -83,7 +88,7 @@ export class RuntimeImports {
           // A file that is there failed for what it holds.
           isFile(target) ? [target] : resolutionCandidates(target, extensions),
         );
-        if (paths.length > 0) this.#looked.push({ paths, importer, environment });
+        this.#look(paths, importer, environment);
         throw error;
       }
       // None for an external module, which Node loads where the recorder sees it, nor for one
@@ -91,10 +96,21 @@ export class RuntimeImports {
       if (importer !== undefined && served.id !== undefined) {
         if (!this.#computed.note(served.id, importer, environment)) return served;
         const paths = this.#targets(url, root).flatMap((target) => deciding(target, extensions));
-        if (paths.length > 0) this.#looked.push({ paths, importer, environment });
+        this.#look(paths, importer, environment);
       }
       return served;
     };
+  }
+
+  /** What is missing is asked now: the run can make it later. */
+  #look(
+    paths: readonly AbsolutePath[],
+    importer: string | undefined,
+    environment: DevEnvironment,
+  ): void {
+    if (paths.length === 0) return;
+    const missed = new Set(paths.filter((path) => !existsSync(path)));
+    this.#looked.push({ paths, missed, importer, environment });
   }
 
   /** The runner made a relative URL absolute. It can start at the disk's root or at the project's. */
@@ -112,25 +128,35 @@ export class RuntimeImports {
    */
   take(): (completed: readonly TestFileRef[]) => Map<AbsolutePath, ImportReads> {
     const asked: Asked[] = [
-      ...this.#looked.map(({ paths, importer, environment }) => ({
+      ...this.#looked.map(({ paths, missed, importer, environment }) => ({
         paths,
+        missed,
         loaded: false,
         above: this.#computed.above(importer, environment),
       })),
-      ...this.#computed.take().map(({ files, above }) => ({ paths: files, loaded: true, above })),
+      ...this.#computed.take().map(({ files, above }) => ({
+        paths: files,
+        missed: new Set<AbsolutePath>(),
+        loaded: true,
+        above,
+      })),
     ];
     this.#looked = [];
     this.#computed.clear();
     return (completed) => {
       const reads = new Map<AbsolutePath, ImportReads>();
       const files = completed.map((file) => this.paths.toAbsolute(file.path));
-      for (const { paths, loaded, above } of asked) {
+      for (const { paths, missed, loaded, above } of asked) {
         const reaching = files.filter((file) => above.has(file));
         for (const file of reaching.length > 0 ? reaching : files) {
-          const read = reads.get(file) ?? { paths: new Set(), modules: new Set() };
+          const read = reads.get(file) ?? {
+            paths: new Set(),
+            missed: new Set(),
+            modules: new Set(),
+          };
           reads.set(file, read);
           for (const path of paths) {
-            read.paths.add(path);
+            (missed.has(path) ? read.missed : read.paths).add(path);
             if (loaded) read.modules.add(path);
           }
         }

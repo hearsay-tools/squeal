@@ -106,7 +106,7 @@ export function withLooked(
   more: Looked,
 ): Map<AbsolutePath, ImportReads> {
   for (const [file, paths] of more) {
-    const all = into.get(file) ?? { paths: new Set(), modules: new Set() };
+    const all = into.get(file) ?? { paths: new Set(), missed: new Set(), modules: new Set() };
     into.set(file, all);
     for (const path of paths) all.paths.add(path);
   }

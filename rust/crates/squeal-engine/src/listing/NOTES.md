@@ -153,7 +153,10 @@ A load looked for it and it was not there: `require('./box')` asks for
 `box/package.json` and `box.js`. No other read of the run asked for it, in any
 process, so nothing it saw there can be hidden. It says nothing about who
 writes: two tests can miss the same name, and an overlapping run gets no word of
-it. It is learned as below. Only names that no pass has looked at yet: the key
+it. It is learned as its topmost part that was missing: nothing below can be
+there without it, and the names below can be new each time (032-957). An import
+by a computed name is such a load too: Vite reads `/tmp/x/m.mjs` as a path below
+the project first. Only names that no pass has looked at yet: the key
 has the others.
 
 **Evidence for 1.** `Listing::launch` reads the directories on disk in
