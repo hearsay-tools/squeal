@@ -219,6 +219,7 @@ impl Owner<'_> {
                             },
                         ));
                     }
+                    *self.shared.slept.lock().unwrap() = Some(self.incarnation);
                 }
                 Ok(())
             },

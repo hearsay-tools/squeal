@@ -8,6 +8,16 @@ use crate::{
 use std::time::Instant;
 
 impl WorktreeEngine {
+    /// Host retirement keeps a complete listing, but a hook must not open
+    /// another planning session on a machine that has gone to sleep.
+    pub fn sleeping_pytest(&self) -> bool {
+        self.state == State::Quiet
+            && self
+                .inventory
+                .admissions
+                .values()
+                .any(|a| matches!(&**a, host::Admission::PeerPython(p) if p.asleep()))
+    }
     /// Only live, complete local JS sessions can refresh by comparison alone.
     /// A native graph probe runs between reading the producer and confirming
     /// it for a denial. Skipping that probe can miss a late install or image change.
@@ -109,7 +119,7 @@ impl WorktreeEngine {
             return Err(io::ErrorKind::TimedOut.into());
         }
         let control = self.control();
-        if !self.comparable(named) || control.quiet {
+        if !self.comparable(named) || (control.quiet && !self.can_compare_asleep()) {
             self.abandon_confirmation();
             return Ok(Some(false));
         }

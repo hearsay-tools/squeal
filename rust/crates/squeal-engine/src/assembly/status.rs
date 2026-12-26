@@ -289,6 +289,7 @@ impl<'a> StatusView<'a> {
     pub(super) fn new(engine: &'a WorktreeEngine, stands: bool) -> Self {
         let mut control = engine.control();
         control.ready |= stands;
+        control.quiet &= !stands;
         Self {
             engine,
             control,
@@ -336,6 +337,9 @@ impl<'a> StatusView<'a> {
         let e = self.engine;
         if self.control.ready && e.tentative_inventory() {
             return e.remote.lookup.omitted;
+        }
+        if self.stands && e.state == State::Quiet {
+            return e.inventory.quiet_omitted;
         }
         if !self.control.ready || self.control.quiet || e.hosts.len() != e.config.hosts.len() {
             return None;

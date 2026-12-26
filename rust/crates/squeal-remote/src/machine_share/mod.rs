@@ -57,6 +57,7 @@ pub fn held_slot_index(slot: Option<&dyn CarriedSlot>) -> Option<usize> {
 const ENDING: &str = "the daemon's exit released the remote machine";
 struct Shared {
     current: Mutex<Option<Machine>>,
+    slept: Mutex<Option<u64>>,
     last: AtomicI64,
     exit: Arc<AtomicBool>,
     removing: AtomicBool,
@@ -99,6 +100,7 @@ impl SharedMachine {
         let now = options.now.clone();
         let shared = Arc::new(Shared {
             current: Mutex::default(),
+            slept: Mutex::default(),
             last: AtomicI64::new(now()),
             exit: Arc::default(),
             removing: AtomicBool::new(false),
@@ -136,6 +138,11 @@ impl SharedMachine {
     }
     pub fn current(&self) -> Option<Machine> {
         self.shared.current.lock().unwrap().clone()
+    }
+    /// A lost lease also closes the lanes and clears `awake`. Only the
+    /// provider's successful sleep preserves a listed machine's evidence.
+    pub fn slept(&self, incarnation: u64) -> bool {
+        !self.ending() && *self.shared.slept.lock().unwrap() == Some(incarnation)
     }
     pub fn awake(&self) -> bool {
         self.shared

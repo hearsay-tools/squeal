@@ -350,7 +350,7 @@ impl Driver {
             // past an intervening withdrawal or pending journal write.
             Command::Confirm { pin_idle: true }
                 if !(e.control().ready || e.control().standing == Standing::Yes)
-                    || e.control().quiet =>
+                    || (e.control().quiet && !e.can_compare_asleep()) =>
             {
                 Err(io::ErrorKind::WouldBlock.into())
             }
@@ -389,7 +389,9 @@ impl Driver {
                 // pool to wake. Compare the publication under the same ledger,
                 // producer and disk fences as a flight. No ready cut means
                 // WouldBlock, never a verdict from the last stored result.
-                let compare_remote = e.remote().is_some_and(|r| !c.quiet || r.dormant());
+                let compare_remote = e
+                    .remote()
+                    .is_some_and(|r| !c.quiet || r.dormant() || e.sleeping_pytest());
                 let flight_withdrawals = (matches!(call.command, Command::Fresh { .. })
                     && (c.running || compare_remote))
                     .then(|| view.withdrawals());

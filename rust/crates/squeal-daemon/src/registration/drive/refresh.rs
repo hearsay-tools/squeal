@@ -83,7 +83,8 @@ impl Driver {
             }
             _ => (),
         }
-        if !(c.ready || stands) || c.quiet {
+        let asleep = |e: &WorktreeEngine| call.command.hook() && e.can_compare_asleep();
+        if !(c.ready || stands) || (c.quiet && !asleep(j.engine())) {
             if self.listing_failed(j, refresh.failures_due) {
                 self.end_unlisted(j, pool, analysis);
                 return Ok(true);
@@ -214,7 +215,7 @@ impl Driver {
                 unreachable!("not a refresh")
             }
         };
-        if (c.ready || standing(&c) == Standing::Yes) && !c.quiet && ready {
+        if (c.ready || standing(&c) == Standing::Yes) && (!c.quiet || asleep(j.engine())) && ready {
             // A caller can read last() as soon as the reply arrives. Publish
             // the fenced control now; idle may still change it later this turn.
             mail.publish(self.counters.observe(c, pool.now()));

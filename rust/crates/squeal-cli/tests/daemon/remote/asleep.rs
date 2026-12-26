@@ -90,14 +90,20 @@ fn turns(mixed: bool) {
         sleep.status.success() && repo.runtime.join("asleep").exists(),
         "{sleep:?}"
     );
-    for (name, event) in [
-        ("user-prompt-submit", "UserPromptSubmit"),
-        ("post-tool-use", "PostToolUse"),
-        ("stop", "Stop"),
-    ] {
-        let text = repo.hook_output("codex", "codex", name, event, &[]);
-        std::thread::sleep(Duration::from_millis(250));
-        assert_eq!(wakes(), before, "{name}: {text:?}");
+    for _ in 0..3 {
+        for (name, event) in [
+            ("user-prompt-submit", "UserPromptSubmit"),
+            ("post-tool-use", "PostToolUse"),
+            ("stop", "Stop"),
+        ] {
+            let text = repo.hook_output("codex", "codex", name, event, &[]);
+            std::thread::sleep(Duration::from_millis(250));
+            assert_eq!(wakes(), before, "{name}: {text:?}");
+            assert!(
+                text.status.success() && text.stderr.is_empty() && text.stdout.is_empty(),
+                "{name}: {text:?}"
+            );
+        }
     }
     fs::write(
         repo.root.join("test_sample.py"),

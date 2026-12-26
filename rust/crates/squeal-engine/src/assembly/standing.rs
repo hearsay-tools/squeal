@@ -114,8 +114,22 @@ impl WorktreeEngine {
         StatusView::new(self, self.control().named() == Standing::Yes)
     }
 
+    /// A hook can compare a retired listing only until its first withdrawal.
+    pub fn can_compare_asleep(&self) -> bool {
+        self.sleeping_pytest()
+            && self.published()
+            && self.stands == Some(self.withdrawals)
+            && self.inventory.quiet_omitted.is_some()
+            && !self.withdraw_next
+            && !self.inventory.partial
+            && !self.tentative_inventory()
+    }
+
     /// The view of a hook read. Only for a caller that compares it with disk.
     pub fn hook_view(&self) -> StatusView<'_> {
-        StatusView::new(self, self.standing() == Standing::Yes)
+        StatusView::new(
+            self,
+            self.can_compare_asleep() || self.standing() == Standing::Yes,
+        )
     }
 }

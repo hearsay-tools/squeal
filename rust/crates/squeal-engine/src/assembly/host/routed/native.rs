@@ -81,6 +81,7 @@ impl Native {
         expected: Value,
     ) -> Arc<Admission> {
         Arc::new(Admission::PeerPython(Box::new(PeerInstall {
+            listed: runner.upgrade().and_then(|r| r.lane()?.listed_machine()),
             runner,
             machine,
             expected,
@@ -198,13 +199,32 @@ impl Adapter for PeerOnly {
 }
 
 pub(in crate::assembly) struct PeerInstall {
+    listed: Option<(Weak<squeal_remote::machine_share::SharedMachine>, u64)>,
     runner: Weak<Runner>,
     machine: Weak<DaemonRemote>,
     probe: LaneSpec,
     expected: Value,
 }
 impl PeerInstall {
+    pub(in crate::assembly) fn asleep(&self) -> bool {
+        self.listed
+            .as_ref()
+            .is_some_and(|(peer, generation)| peer.upgrade().is_some_and(|p| p.slept(*generation)))
+    }
     pub(in crate::assembly) fn current(&self, quiet: bool) -> io::Result<bool> {
+        // Sleep ended the session, not the listing. Only its own machine
+        // can stand for that install until the next wake. The engine still
+        // compares settings, local installations and the worktree on disk.
+        if let Some((peer, _)) = &self.listed
+            && self.asleep()
+        {
+            return Ok(quiet
+                || self
+                    .runner
+                    .upgrade()
+                    .and_then(|r| r.lane())
+                    .is_some_and(|lane| lane.asleep_on(peer)));
+        }
         let reply = if quiet {
             let Some(machine) = self.machine.upgrade() else {
                 return Ok(false);

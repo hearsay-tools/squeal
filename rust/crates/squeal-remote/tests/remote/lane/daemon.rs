@@ -285,12 +285,20 @@ fn a_sleeping_command_machine_reopens_the_host_before_the_next_run() {
         assert_eq!(report["remote"], "cmd:one", "{report}")
     };
     run("one");
+    r.plan(Method::TestFiles, vec![]).unwrap();
+    let lane = r.lane().unwrap();
+    let (listed, generation) = lane.listed_machine().unwrap();
+    let machine = listed.upgrade().unwrap();
+    assert!(!machine.slept(generation));
     assert!(matches!(
         remote.sleep_remote().unwrap(),
         SleepOutcome::Slept { .. }
     ));
     assert!(remote.summary().contains("sleeping"));
+    assert!(lane.asleep_on(&listed) && machine.slept(generation));
+    assert!(!machine.slept(generation + 1));
     run("two");
+    assert!(!machine.slept(generation));
     remote.close_with(|| r.close()).unwrap();
     let calls = fs::read_to_string(env.home().join("calls")).unwrap();
     assert_eq!(calls.matches("allocated").count(), 1);

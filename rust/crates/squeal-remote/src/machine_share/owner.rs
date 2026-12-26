@@ -146,6 +146,7 @@ impl Owner<'_> {
         }
     }
     pub fn publish(&self, awake: bool) -> Option<Machine> {
+        *self.shared.slept.lock().unwrap() = None;
         let view = self.machine.as_ref().map(|m| {
             let git = m.git_current();
             let capabilities = m.capabilities();

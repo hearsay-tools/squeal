@@ -105,6 +105,7 @@ impl Owner<'_> {
         Ok(claim)
     }
     pub fn reach(&mut self) -> Result<Machine> {
+        *self.shared.slept.lock().unwrap() = None;
         if self.ended() {
             return Err(ENDING.into());
         }

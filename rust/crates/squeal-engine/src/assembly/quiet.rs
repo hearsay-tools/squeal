@@ -70,6 +70,14 @@ impl WorktreeEngine {
         if self.runnable() || self.asks_paused() {
             return Ok(false);
         }
+        // Retiring the hosts also drops the live key token. A sleeping
+        // peer's hook may compare only a listing that still had it here.
+        self.inventory.quiet_omitted = self
+            .inventory
+            .index
+            .as_ref()
+            .filter(|i| i.fresh(&self.ledger))
+            .and_then(|_| self.status_view().omitted());
         self.keying.invalidate();
         self.state = State::Quiet;
         // The next hosts go on from these walks (032-550).

@@ -186,6 +186,30 @@ impl Lane {
             reason: Some(reason),
         }
     }
+    /// Identify the peer that answered discovery, without keeping it alive
+    /// when the idle worktree retires its hosts.
+    pub fn listed_machine(&self) -> Option<(std::sync::Weak<SharedMachine>, u64)> {
+        let state = self.state.lock().unwrap();
+        if self.ending() || state.unlisted || self.o.config.planning != Planning::Remote {
+            return None;
+        }
+        state.session.as_ref()?;
+        let share = self.o.share.as_ref()?;
+        let machine = share.current().filter(|m| m.awake)?;
+        Some((Arc::downgrade(share), machine.incarnation))
+    }
+    /// A live runner may have changed pools since listing.
+    pub fn asleep_on(&self, peer: &std::sync::Weak<SharedMachine>) -> bool {
+        let state = self.state.lock().unwrap();
+        !self.ending()
+            && !state.unlisted
+            && state.report.state == LaneState::Asleep
+            && self
+                .o
+                .share
+                .as_ref()
+                .is_some_and(|s| peer.ptr_eq(&Arc::downgrade(s)))
+    }
     /// Confirm the live inventory only. Ordinary planning can reconnect or
     /// substitute a local adapter, neither of which proves this selection.
     pub fn recheck_environment(&self) -> Result<Option<Value>> {
