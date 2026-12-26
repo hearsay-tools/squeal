@@ -26,6 +26,13 @@ pub struct Launch {
     pub bus_address: Option<OsString>,
 }
 
+/// If the kernel ends one process of a scope for lack of memory, for example a
+/// test, systemd stops the whole scope with the daemon, unless the first of
+/// these says otherwise (032-891). An old one (249) does not know the word for
+/// a scope, and stops nothing. 252 knows it.
+#[cfg(target_os = "linux")]
+const SCOPES: [&[&str]; 2] = [&["-p", "OOMPolicy=continue"], &[]];
+
 impl Launch {
     pub fn new(program: &Path) -> Self {
         Self {
@@ -37,10 +44,12 @@ impl Launch {
     }
 
     #[cfg(target_os = "linux")]
-    fn scope(&self) -> Command {
+    fn scope(&self, settings: &[&str]) -> Command {
         let mut cmd = Command::new("/usr/bin/systemd-run");
         cmd.env_clear()
-            .args(["--user", "--scope", "--collect", "-q", "--"]);
+            .args(["--user", "--scope", "--collect", "-q"])
+            .args(settings)
+            .arg("--");
         if let Some(dir) = &self.runtime_dir {
             cmd.env("XDG_RUNTIME_DIR", dir);
         }
@@ -50,11 +59,26 @@ impl Launch {
         cmd
     }
 
+    /// The first of `scopes` that works here. None: only `setsid` does.
     #[cfg(target_os = "linux")]
-    fn mode(&self, deadline: Instant) -> io::Result<Mode> {
+    fn usable<'a>(
+        &self,
+        scopes: &[&'a [&'a str]],
+        deadline: Instant,
+    ) -> io::Result<Option<&'a [&'a str]>> {
+        for settings in scopes {
+            if self.mode(settings, deadline)? == Mode::Scope {
+                return Ok(Some(settings));
+            }
+        }
+        Ok(None)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn mode(&self, settings: &[&str], deadline: Instant) -> io::Result<Mode> {
         // Exit 1 from a real scope is ambiguous: it might be the daemon's
         // own exit code. Only test availability with a harmless command.
-        let mut check = self.scope();
+        let mut check = self.scope(settings);
         check.arg("/usr/bin/true").stdin(Stdio::null());
         let status = run(check, deadline, Mode::Scope)?
             .exit
@@ -83,8 +107,8 @@ impl Launch {
             ));
         }
         #[cfg(target_os = "linux")]
-        if self.mode(deadline)? == Mode::Scope {
-            let mut cmd = self.scope();
+        if let Some(settings) = self.usable(&SCOPES, deadline)? {
+            let mut cmd = self.scope(settings);
             cmd.arg(&self.program).args(&self.args).stdin(lifetime);
             return run(cmd, deadline, Mode::Scope);
         }
@@ -190,4 +214,21 @@ fn run(mut cmd: Command, deadline: Instant, mode: Mode) -> io::Result<Started> {
         pid,
         exit: rx,
     })
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "requires a working user systemd bus"]
+fn a_scope_setting_that_systemd_refuses_costs_only_the_setting() {
+    let mut launch = Launch::new(Path::new("/usr/bin/true"));
+    launch.runtime_dir = std::env::var_os("XDG_RUNTIME_DIR");
+    launch.bus_address = std::env::var_os("DBUS_SESSION_BUS_ADDRESS");
+    let end = Instant::now() + std::time::Duration::from_secs(20);
+    let refused: &[&str] = &["-p", "NoSuchSetting=continue"];
+    let first = |scopes: &[&'static [&'static str]]| launch.usable(scopes, end).unwrap();
+    assert_eq!(first(&[refused, &[]]), Some(&[][..]));
+    assert_eq!(first(&[refused]), None);
+    launch.runtime_dir = None;
+    launch.bus_address = Some("unix:path=/no-such-squeal-test-bus".into());
+    assert_eq!(launch.usable(&SCOPES, end).unwrap(), None);
 }
