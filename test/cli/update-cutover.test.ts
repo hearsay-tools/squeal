@@ -7,7 +7,6 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -17,6 +16,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
+import { storeProcessServes } from "../helpers/store-process.js";
 
 const binary = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
 const cli = resolve("plugins/claude-code/dist/cli/squeal.mjs");
@@ -158,12 +158,7 @@ for (const entry of ["dist/cli/index.js", "bin/squeal"]) {
         );
         run(process.execPath, alias, "start");
         // The initial complexity pass starts the code writer without a test run.
-        const ready = () =>
-          readdirSync(env.XDG_RUNTIME_DIR).some((f) => f.startsWith("squeal-code-"));
-        const until = Date.now() + 5000;
-        while (!ready() && Date.now() < until)
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-        expect(ready()).toBe(true);
+        expect(storeProcessServes([process.execPath, alias], cwd, env)).toBe(true);
         const rows = run("ps", "-ww", "-U", String(process.getuid?.()), "-o", "pid=,args=").split(
           "\n",
         );
@@ -257,14 +252,7 @@ it.skipIf(!existsSync(binary))(
       const versionedNode = join(home, `node${process.versions.node.split(".")[0]}`);
       copyFileSync(process.execPath, versionedNode);
       execFileSync(versionedNode, [cli, "start"], { cwd: sibling, env, timeout: 20000 });
-      // Wait for the lazily spawned TS code store-process to serve its socket and record its PID.
-      const codeReady = () =>
-        readdirSync(env.XDG_RUNTIME_DIR).some((f) => f.startsWith("squeal-code-"));
-      const until = Date.now() + 5000;
-      while (!codeReady() && Date.now() < until) {
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
-      }
-      expect(codeReady()).toBe(true);
+      expect(storeProcessServes([process.execPath, cli], cwd, env)).toBe(true);
       const storeRow = run("ps", "-ww", "-U", String(process.getuid?.()), "-o", "pid=,args=")
         .split("\n")
         .find((line) => line.includes(` ${cli} store-process ${join(cwd, ".git")}`));
