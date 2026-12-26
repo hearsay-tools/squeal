@@ -268,7 +268,11 @@ fn third(when: When) {
         request(&mut o);
     }
     // The machine's own limit for early tries, or the pause after three.
-    let pause = if when == When::Never { 2 * MINUTE } else { 5_000 };
+    let pause = if when == When::Never {
+        2 * MINUTE
+    } else {
+        5_000
+    };
     o.clock.fetch_add(pause, SeqCst);
     o.now += 60_000;
     ran_once(&mut o.e, o.now);
