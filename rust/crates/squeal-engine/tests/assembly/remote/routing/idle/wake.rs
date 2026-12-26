@@ -90,6 +90,7 @@ fn retry(demand: Demand) {
         assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\n");
         let both = runners == "both" && matches!(demand, Demand::All);
         assert_eq!(ran.len(), if both { 2 } else { 1 });
+        assert!(!e.remote().unwrap().wake_failed());
         e.shutdown().unwrap();
     }
 }

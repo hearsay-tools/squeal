@@ -109,7 +109,10 @@ fn the_watch_still_checks_local_python_while_node_sleeps() {
     });
     // Bind the Node pool first. Adding pytest cannot put the local
     // install on a machine that does not take Python.
-    assert_eq!(result(&mut e, 0).files[0].remote.as_deref(), Some("cmd:one"));
+    assert_eq!(
+        result(&mut e, 0).files[0].remote.as_deref(),
+        Some("cmd:one")
+    );
     crate::python::python(&t);
     t.write("test_sample.py", "def test_sample(): assert True\n");
     t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);

@@ -21,7 +21,7 @@ fn bed(kind: Kind) -> Bed {
 }
 
 #[test]
-fn a_pass_does_not_share_the_scans_holder() {
+fn a_pass_cannot_clear_the_scan_permit() {
     let mut bed = bed(Kind::Vitest);
     let Some(Host::Routed(scan)) = bed.host_of_its_place() else {
         panic!()
@@ -30,6 +30,8 @@ fn a_pass_does_not_share_the_scans_holder() {
         panic!()
     };
     let permit = bed.e.remote().unwrap().listing_retry().unwrap();
+    // Each holder owns one weak reference. Clearing another lane must
+    // leave the scan’s reference in place.
     scan.retry.set(Some(&permit));
     pass.retry.set(None);
     assert_eq!(Arc::weak_count(&permit), 1);
