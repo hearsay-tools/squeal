@@ -6,6 +6,7 @@ mod looks;
 mod move_up;
 mod movement;
 mod pace;
+mod pruned;
 mod queue;
 mod readers;
 mod relay;
