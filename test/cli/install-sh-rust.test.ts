@@ -23,7 +23,7 @@ import { type AddressInfo, createConnection, createServer as createSocketServer 
 import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { drainWriters, lateStore, loseDaemon } from "./install-ts-writers.js";
 
 const native = process.env.SQUEAL_BIN ?? resolve("rust/target/debug/squeal");
@@ -326,6 +326,85 @@ for (const way of ["install.sh", "squeal update"]) {
     expect(contents(hooks)).toBe(approved);
     update(files);
     expect(contents(hooks)).toBe(approved);
+  });
+}
+
+// 032-987: any commit in the marketplace makes Codex install its plugin again.
+for (const way of ["install.sh", "squeal update"]) {
+  describe.skipIf(!existsSync(native))(`a Codex plugin that Codex changed, ${way}`, () => {
+    function installed() {
+      const files = fixture();
+      const { home, env, assets, pack, run } = files;
+      const launcher = join(env.SQUEAL_BIN_DIR, "squeal");
+      mkdirSync(env.SQUEAL_BIN_DIR);
+      copyFileSync("plugins/codex/bin/squeal-launcher", launcher);
+      const plugin = join(home, ".codex/plugins/cache/hearsay/squeal/1.0.4");
+      cpSync("plugins/codex", plugin, { recursive: true });
+      pack("0.2.0-beta.1", "0.2.0-beta.1");
+      run("--prerelease", "--version", "0.2.0-beta.1", "--yes", "--codex");
+      const start = join(plugin, "dist/session-start.mjs");
+      const forwarder = contents(start);
+      rmSync(assets, { recursive: true });
+      pack("0.2.0-beta.2", "0.2.0-beta.2");
+      const rust = (...args: string[]) =>
+        execFileSync(native, ["update", ...args, "--yes"], {
+          env: { ...env, SQUEAL_RELEASE_SOURCE: assets },
+          cwd: home,
+          stdio: "pipe",
+        });
+      const args = ["--prerelease", "--version", "0.2.0-beta.2"];
+      const update = () =>
+        way === "install.sh" ? run(...args, "--yes", "--codex") : rust(...args);
+      const rollback = () =>
+        way === "install.sh" ? run("--rollback", "--yes") : rust("--rollback");
+      const refresh = () => {
+        rmSync(plugin, { recursive: true });
+        cpSync("plugins/codex", plugin, { recursive: true });
+        // Codex's umask need not be the one of the first installation.
+        chmodSync(start, 0o600);
+      };
+      const active = () => readlinkSync(join(env.SQUEAL_NATIVE_HOME, "current"));
+      return { plugin, start, forwarder, launcher, update, rollback, refresh, active, env };
+    }
+
+    it("updates and rolls back after a refresh", { timeout: 30000 }, () => {
+      const { start, forwarder, launcher, update, rollback, refresh, active } = installed();
+      refresh();
+      update();
+      expect(active()).toBe("versions/0.2.0-beta.2");
+      expect(contents(start)).toBe(forwarder);
+      refresh();
+      rollback();
+      expect(contents(start)).toBe(contents("plugins/codex/dist/session-start.mjs"));
+      expect(contents(launcher)).toBe(contents("plugins/codex/bin/squeal-launcher"));
+    });
+
+    it("updates and rolls back without the plugin", { timeout: 30000 }, () => {
+      const { plugin, launcher, update, rollback, active, env } = installed();
+      rmSync(dirname(plugin), { recursive: true });
+      update();
+      expect(active()).toBe("versions/0.2.0-beta.2");
+      expect(contents(join(env.XDG_STATE_HOME, "squeal/installed"))).not.toContain(plugin);
+      rollback();
+      expect(existsSync(plugin)).toBe(false);
+      expect(contents(launcher)).toBe(contents("plugins/codex/bin/squeal-launcher"));
+    });
+
+    it("refuses a file the user edited or deleted", { timeout: 30000 }, () => {
+      const { start, update, rollback, refresh, active } = installed();
+      refresh();
+      const edited = `${contents(start)}// mine\n`;
+      writeFileSync(start, edited);
+      for (const act of [update, rollback]) {
+        expect(act).toThrow(/(?:modified|changed) since install.*/);
+        expect(contents(start)).toBe(edited);
+      }
+      rmSync(start);
+      for (const act of [update, rollback])
+        expect(act).toThrow(/(?:modified|changed) since install.*/);
+      expect(existsSync(start)).toBe(false);
+      expect(active()).toBe("versions/0.2.0-beta.1");
+    });
   });
 }
 

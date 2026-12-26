@@ -81,11 +81,12 @@ fn recorded_cache_requires_its_installed_fingerprint_before_drain() {
     fixture::release(home, "0.2.0");
     ok(update(home).arg("--yes"));
     fixture::release(home, "0.2.1");
-    // Recognizable again, but not the installed wrapper.
+    // Recognizable, but neither the installed wrapper nor its original,
+    // which the harness can put back (032-987).
     refuse(
         &start_writers(home),
         CACHE,
-        TS,
+        SPLIT,
         "changed since installation",
     );
 }

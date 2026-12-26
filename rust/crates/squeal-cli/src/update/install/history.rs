@@ -186,6 +186,25 @@ fn snapshot(value: &Value) -> Result<Node> {
     Node::decode(value)
 }
 
+// Any commit in the marketplace makes Codex install its plugin again, over our
+// files (032-987), and stable's runtime renews and prunes its own data folder.
+// A file there that equals the original we saved holds nothing of the user's.
+// A folder that is gone needs no original back. Anything else was edited.
+// Mirrors install.sh.
+fn in_plugin(path: &Path) -> bool {
+    path.to_str().is_some_and(|p| {
+        p.contains("/plugins/cache/hearsay/squeal/") || p.contains("/plugins/data/squeal-hearsay/")
+    })
+}
+
+fn removed(path: &Path) -> bool {
+    in_plugin(path) && path.parent().is_some_and(|dir| !dir.exists())
+}
+
+fn reinstalled(path: &Path, original: &Node, now: &Node) -> bool {
+    in_plugin(path) && matches!((original, now), (File(a, _), File(b, _)) if a == b)
+}
+
 fn verify(path: &Path, matches: bool) -> Result<()> {
     if !matches {
         return Err(format!(
@@ -220,14 +239,17 @@ pub(super) fn originals(
             if path == current || originals.contains_key(&path) {
                 return Err("invalid rollback path".into());
             }
+            if removed(&path) {
+                continue;
+            }
+            let now = Node::read(&path)?;
+            let original = Node::decode(entry.get("original").ok_or("missing original")?)?;
             verify(
                 &path,
-                entry["installed"] == Node::read(&path)?.fingerprint().as_str(),
+                entry["installed"] == now.fingerprint().as_str()
+                    || reinstalled(&path, &original, &now),
             )?;
-            originals.insert(
-                path,
-                Node::decode(entry.get("original").ok_or("missing original")?)?,
-            );
+            originals.insert(path, original);
         }
     } else if previous != &Missing {
         return Err("unsafe rollback state".into());
@@ -243,7 +265,7 @@ pub(super) fn originals(
             continue;
         };
         let path = path(&entry)?;
-        if path != current && !originals.contains_key(&path) {
+        if path != current && !originals.contains_key(&path) && !removed(&path) {
             verify(&path, Node::read(&path)? == snapshot(value)?)?;
             originals.insert(
                 path,
@@ -272,12 +294,19 @@ pub(super) fn sync(owned: &Node, changes: &[Change], rollback: bool) -> Result<O
         };
         let entry = parse(json)?;
         let path = path(&entry)?;
+        if entry.get("value").is_some() && removed(&path) {
+            continue;
+        }
         let Some(change) = changes.iter().find(|c| c.path == path) else {
             output.push_str(line);
             continue;
         };
         if let Some(value) = entry.get("value") {
-            verify(&path, snapshot(value)? == change.before)?;
+            let original = snapshot(&entry["original"])?;
+            verify(
+                &path,
+                snapshot(value)? == change.before || reinstalled(&path, &original, &change.before),
+            )?;
         }
         if rollback {
             continue;

@@ -1878,6 +1878,15 @@ function validOriginal(node) {
   return typeof node?.file==='string' && Number.isInteger(node.mode) && node.mode>=0 && node.mode<=0o777 &&
     same(node,regular(Buffer.from(node.file,'base64'),node.mode));
 }
+// Any commit in the marketplace makes Codex install its plugin again, over our
+// files (032-987), and stable's runtime renews and prunes its own data folder.
+// A file there that equals the original we saved holds nothing of the user's.
+// A folder that is gone needs no original back. Anything else was edited.
+// Mirrors update/install/history.rs.
+const inPlugin = path => /\/plugins\/(?:cache\/hearsay\/squeal|data\/squeal-hearsay)\//.test(path);
+const removed = path => inPlugin(path) && !stat(dirname(path));
+const reinstalled = (path,original,value) =>
+  inPlugin(path) && !!original?.file && original.file===value?.file;
 function loadHistory(before,uninstall) {
   const active = snapshot(current);
   if (!before) {
@@ -1903,7 +1912,8 @@ function loadHistory(before,uninstall) {
     // Uninstall can subtract just our own settings even after a user edit.
     // Never use a whole-file backup to overwrite such edits.
     if (uninstall && old?.edits && fingerprint(value)!==installed) continue;
-    check(fingerprint(value)===installed,'modified since installation: '+path);
+    if (removed(path)) { records.delete(path); continue; }
+    check(fingerprint(value)===installed || reinstalled(path,original,value),'modified since installation: '+path);
     records.set(path,{...old,path,original,value});
   }
   check(seen.has(launcher),'missing launcher in rollback state');
