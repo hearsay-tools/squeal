@@ -9,7 +9,7 @@ mod events;
 pub use events::LocalCoverage;
 // Nothing asks the tables yet (032-725). The first caller, S2, removes this mark.
 #[cfg_attr(not(test), expect(dead_code, unused_imports))]
-mod facts;
+pub(super) mod facts;
 mod graph;
 mod python;
 mod report;
