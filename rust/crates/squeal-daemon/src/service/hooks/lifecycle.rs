@@ -164,12 +164,7 @@ impl Service {
             let mut registry = self.registry.lock().unwrap();
             let engine = registry.engine(root, end)?;
             let history = if engine.is_none() {
-                registry.bindings().into_iter().find_map(|b| match b {
-                    Active::History(h) if h.settings.root.as_os_str() == root.as_os_str() => {
-                        Some(h)
-                    }
-                    _ => None,
-                })
+                registry.inactive(root)
             } else {
                 None
             };

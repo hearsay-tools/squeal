@@ -146,7 +146,7 @@ impl Service {
         self.launch(entry, None)?.intent(&self.scratch)
     }
 
-    fn launch(&self, entry: Entry, selected: Option<&str>) -> Result<Launch> {
+    fn launch(&self, mut entry: Entry, selected: Option<&str>) -> Result<Launch> {
         // Owned: the entry moves into the Launch below.
         let settings = &entry.settings.clone();
         let end = entry.end;
@@ -154,22 +154,20 @@ impl Service {
         // Remember even an initially absent slot across Git. A registration
         // that came and went must not make the old comparison valid again.
         let nonce = history::mint()?;
-        let binding = {
-            let mut r = self.registry.lock().unwrap();
-            if let Some(id) = selected {
-                let engine = r.active(&settings.root, id, end)?;
-                if engine.settings != *settings {
-                    return Err(Refusal::Conflict);
-                }
-                return Ok(Launch(entry, Source::Engine(engine)));
+        if let Some(id) = selected {
+            let engine = self
+                .registry
+                .lock()
+                .unwrap()
+                .active(&settings.root, id, end)?;
+            if engine.settings != *settings {
+                return Err(Refusal::Conflict);
             }
-            r.history(
-                settings,
-                None,
-                || Binding::new(self, settings.clone(), nonce),
-                end,
-            )?
-        };
+            return Ok(Launch(entry, Source::Engine(engine)));
+        }
+        let binding = self.join_history(settings, None, &nonce, end)?;
+        // What the admission after this proof compares it with.
+        entry.settings.clone_from(&binding.settings);
         let git = Git {
             scratch: &self.scratch,
             settings,

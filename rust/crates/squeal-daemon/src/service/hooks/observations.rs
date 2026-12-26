@@ -69,24 +69,6 @@ impl Input<'_> {
 }
 
 impl Service {
-    /// A selection, never an admission. Recheck the ID or actual absence in
-    /// event_encoded or HistoryAccess. A transition is not evidence of either.
-    pub(in crate::service) fn observation_engine(
-        &self,
-        settings: &Settings,
-        end: Instant,
-    ) -> Result<Option<String>> {
-        let selected = self.registry.lock().unwrap().engine(&settings.root, end)?;
-        selected
-            .map(|engine| {
-                if engine.settings != *settings {
-                    return Err(Refusal::Conflict);
-                }
-                Ok(engine.handle.incarnation().to_owned())
-            })
-            .transpose()
-    }
-
     /// Only Admit(None, Expected) on the first Ready. Never after a prelude
     /// RecordWait or any previous admission of this event.
     pub(in crate::service) fn peer_slow(
@@ -197,12 +179,15 @@ impl Service {
         let engine = match input {
             peer_idle::IdleInput::Expected(_) => None,
             peer_idle::IdleInput::Resume(_) => {
-                self.observation_engine(settings, end.min(slot.expiry()))?
+                self.joined_engine(settings, end.min(slot.expiry()))?
             }
         };
         let mut output = Candidate::new(slot, encode);
-        let outcome =
-            self.peer_idle_step(settings, &hook, input, engine.as_deref(), end, &mut output)?;
+        let (engine, settings) = match &engine {
+            Some((id, joined)) => (Some(id.as_str()), joined),
+            None => (None, settings),
+        };
+        let outcome = self.peer_idle_step(settings, &hook, input, engine, end, &mut output)?;
         output.publish(outcome, Progress::Idle)
     }
 
@@ -221,13 +206,13 @@ impl Service {
             // Admit(None) must still find a peer. Only after confirmed record
             // can this event bind the first engine.
             if !matches!(input, Input::Start(..))
-                && let Some(id) = self.observation_engine(settings, end)?
+                && let Some((id, settings)) = self.joined_engine(settings, end)?
             {
                 let (slot, encode) = output.into_binding()?;
                 return self.event_encoded(
                     &settings.root,
                     &id,
-                    Some(settings),
+                    Some(&settings),
                     &hook,
                     end,
                     |ctx| {

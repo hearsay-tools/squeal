@@ -200,6 +200,10 @@ impl Service {
                     crate::lifecycle::OpenTarget::Engine(id) => Some(id),
                     crate::lifecycle::OpenTarget::Inactive { .. } => None,
                 };
+                // A start that is left without an engine gets one with its own
+                // settings, not with those of the History it joins.
+                let starts = engine.is_none() && intake::starts(&hook);
+                let own = starts.then(|| settings.clone());
                 // A checked Open compares a preflight pin. Losing that engine
                 // here is the same conflict as losing it under the lifecycle fence.
                 let settings = self
@@ -208,7 +212,6 @@ impl Service {
                         Refusal::NotRegistered => Refusal::Conflict,
                         other => other,
                     })?;
-                let starts = engine.is_none() && intake::starts(&hook);
                 let check = Some((target, &check.prior));
                 let reply = in_turn(end, || {
                     self.lifecycle_with(&settings.root, Some(&settings), &hook, check, end)
@@ -220,13 +223,18 @@ impl Service {
                     Ok(_) => true,
                     Err(e) => matches!(e, Refusal::Busy | Refusal::Unavailable | Refusal::Failed),
                 };
-                if starts && late && lost {
-                    let _ = self.start_unattended(settings);
+                if let Some(own) = own.filter(|_| late && lost) {
+                    let _ = self.start_unattended(own);
                 }
                 reply
             }
             Request::Native { settings, op, hook } => {
-                let settings = self.hook_inputs(settings, op.engine(), end)?;
+                // Without an engine, each step joins what the root holds then,
+                // and a wait keeps the caller's own settings between its polls.
+                let settings = match op.engine() {
+                    Some(id) => self.hook_inputs(settings, Some(id), end)?,
+                    None => settings,
+                };
                 if matches!(op, Operation::Preflight | Operation::EnginePreflight(_)) {
                     // The registration that follows reads the same rows.
                     if let Some(root) = settings.root.to_str() {

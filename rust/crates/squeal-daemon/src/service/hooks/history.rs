@@ -152,19 +152,13 @@ impl HistoryAccess<'_> {
                 Action::Verdict { .. } => hook.agent == "main",
                 _ => false,
             };
-        let found = || {
-            service.registry.lock().unwrap().history(
-                settings,
-                epoch,
-                || Binding::new(service, settings.clone(), nonce.clone()),
-                end,
-            )
-        };
+        let found = || service.join_history(settings, epoch, &nonce, end);
         let history = if paired || vote {
             crate::service::in_turn(end, found)
         } else {
             found()
         }?;
+        let settings = &history.settings;
         let source = Active::History(history.clone());
         let _step = paired
             .then(|| native::stop_turn(&history.stop, end))

@@ -60,7 +60,7 @@ fn inspection_does_not_defer_the_exit_and_real_use_does() {
     s.stats();
     s.expire_consumers(hooks::now().unwrap(), end()).unwrap();
     let mut changed = f.settings.clone();
-    changed.env.insert("OTHER".into(), "1".into());
+    changed.env.insert("CI".into(), "true".into());
     assert_eq!(
         history(s, &changed, &prepare("main", None), epoch),
         Err(Refusal::Conflict)

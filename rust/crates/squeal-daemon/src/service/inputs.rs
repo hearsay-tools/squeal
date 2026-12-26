@@ -15,19 +15,29 @@ impl Service {
     // environment. Use the registration's inputs for the whole operation,
     // including the lifecycle seed and the rechecks under exclusion. Never
     // send the engine environment back to the caller or modify it on join.
+    // Without an engine (`squeal stop`) the same holds for the root's History:
+    // the first session of any terminal minted it (032-986).
     pub(super) fn hook_inputs(
         &self,
         mut caller: Settings,
         engine: Option<&str>,
         end: Instant,
     ) -> Result<Settings, Refusal> {
-        let Some(id) = engine else { return Ok(caller) };
-        let active = self
-            .registry
-            .lock()
-            .unwrap()
-            .active(&caller.root, id, end)?;
-        let owner = &active.settings;
+        let (active, history);
+        let owner = if let Some(id) = engine {
+            active = self
+                .registry
+                .lock()
+                .unwrap()
+                .active(&caller.root, id, end)?;
+            &active.settings
+        } else {
+            history = self.registry.lock().unwrap().inactive(&caller.root);
+            let Some(history) = &history else {
+                return Ok(caller);
+            };
+            &history.settings
+        };
         if caller == *owner {
             return Ok(caller);
         }

@@ -75,11 +75,7 @@ impl Service {
     ) -> Result<Settings> {
         let mut registry = self.registry.lock().unwrap();
         registry.accepting(end)?;
-        let found = registry.bindings().into_iter().find_map(|b| match b {
-            Active::History(h) if h.settings.root.as_os_str() == root.as_os_str() => Some(h),
-            _ => None,
-        });
-        let Some(found) = found else {
+        let Some(found) = registry.inactive(root) else {
             return Err(match registry.engine(root, end)? {
                 Some(_) => Refusal::Conflict,
                 None => Refusal::NotRegistered,

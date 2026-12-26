@@ -3,7 +3,7 @@ use crate::socket::native::{Operation, Route};
 
 #[test]
 fn ready_resumes_the_recorded_turn_without_another_write_or_a_new_clock() {
-    for engine in [false, true] {
+    for (engine, other) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut c = required(Harness::Codex);
         let (mut hook, stamp) = observations::peer(&c);
         let Action::Prepare(p) = &mut hook.action else {
@@ -37,9 +37,15 @@ fn ready_resumes_the_recorded_turn_without_another_write_or_a_new_clock() {
             c.id = c.f.register();
         }
         let before = c.f.service.writers[0].stats().submitted;
+        let settings = if other {
+            elsewhere(&c.f)
+        } else {
+            c.f.settings.clone()
+        };
         let send = |expected| {
-            native_hook(
+            native_from(
                 &c.f,
+                &settings,
                 &hook,
                 Operation::ResumeSlow {
                     expected,

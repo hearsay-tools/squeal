@@ -44,7 +44,9 @@ HistoryAccess(service).admit(settings, hook, request, deadline, |ctx| {
   History reads, never fresh claims, group requests or a fallback after an
   ambiguous live attempt. The caller supplies independent presence evidence.
 - Up to 32 history roots **beside** the engine limit, 256 enrollments per
-  book. Literal settings mismatch refuses. Idle books retire on a supervisor
+  book. The first caller's settings mint the root's book. A later caller may
+  differ as it may from an engine (`hook_inputs`, 032-986); any other mismatch
+  refuses. Idle books retire on a supervisor
   tick after 60 s without a matching lookup, including held work. Poll within
   that bound or lose the route. Expiry is not cancellation of an accepted
   write. A history-only clone can then spend the usual 60 s empty before

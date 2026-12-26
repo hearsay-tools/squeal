@@ -216,15 +216,31 @@ mod idle;
 #[path = "slow.rs"]
 mod slow;
 
+/// The same settings in another terminal (032-986).
+fn elsewhere(f: &Fixture) -> Settings {
+    let mut settings = f.settings.clone();
+    settings.env.insert("TERM_SESSION_ID".into(), "2".into());
+    settings
+}
+
 fn native_hook(
     f: &Fixture,
+    hook: &Hook,
+    op: crate::socket::native::Operation,
+) -> Result<(crate::socket::native::Route, squeal_hooks::Reply), Refusal> {
+    native_from(f, &f.settings, hook, op)
+}
+
+fn native_from(
+    f: &Fixture,
+    settings: &Settings,
     hook: &Hook,
     op: crate::socket::native::Operation,
 ) -> Result<(crate::socket::native::Route, squeal_hooks::Reply), Refusal> {
     use crate::socket::native::Reply;
     let value = f.service.dispatch(
         Request::Native {
-            settings: f.settings.clone(),
+            settings: settings.clone(),
             hook: hook.clone(),
             op: op.clone(),
         },

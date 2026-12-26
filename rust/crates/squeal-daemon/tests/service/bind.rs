@@ -56,8 +56,16 @@ impl Fixture {
     }
 
     fn bind(&self, phase: BindPhase) -> Reply {
-        self.service
-            .bind(self.settings.clone(), Harness::Pi, phase, end())
+        self.bind_with(Harness::Pi, phase, &[])
+    }
+
+    /// From a terminal whose environment has these variables too.
+    fn bind_with(&self, harness: Harness, phase: BindPhase, env: &[(&str, &str)]) -> Reply {
+        let mut settings = self.settings.clone();
+        settings
+            .env
+            .extend(env.iter().map(|(k, v)| (k.into(), v.into())));
+        self.service.bind(settings, harness, phase, end())
     }
 
     fn engine(&self) -> Option<String> {
@@ -177,6 +185,39 @@ fn a_held_stop_binds_history_and_starts_no_engine() {
         assert_eq!(history(&f.bind(phase)), first);
         assert_eq!(f.engine(), None);
     }
+}
+
+/// 032-986: the first session after the stop comes from one terminal, the next
+/// ones from others. What changes a result still counts, as with an engine.
+#[test]
+fn every_terminal_binds_the_same_history_and_starts_the_engine_as_its_own() {
+    use BindPhase::{End, Open, Prepare};
+    let f = Fixture::new();
+    f.hold();
+    let first = history(&f.bind(Open));
+    for (harness, phase, tab) in [
+        (Harness::Pi, Open, "2"),
+        (Harness::OpenCode, Open, "3"),
+        (Harness::OpenCode, Prepare, "3"),
+        (Harness::Pi, End, "2"),
+    ] {
+        let tab = ("TERM_SESSION_ID", tab);
+        assert_eq!(history(&f.bind_with(harness, phase, &[tab])), first);
+        let matters = f.bind_with(harness, phase, &[tab, ("CI", "true")]);
+        assert_eq!(matters, Err(Refusal::Conflict));
+    }
+    assert_eq!(f.engine(), None);
+
+    fs::remove_file(f.mark()).unwrap();
+    let tab = [("TERM_SESSION_ID", "2")];
+    let started = f.bind_with(Harness::Pi, Prepare, &tab).unwrap();
+    assert_eq!(started["registration"].as_str(), f.engine().as_deref());
+    let mut r = f.service.registry.lock().unwrap();
+    let engine = r.engine(&f.settings.root, end()).unwrap().unwrap();
+    assert_eq!(
+        engine.settings.env[std::ffi::OsStr::new("TERM_SESSION_ID")],
+        "2"
+    );
 }
 
 /// Cleanup never decides a stop or registers validation.

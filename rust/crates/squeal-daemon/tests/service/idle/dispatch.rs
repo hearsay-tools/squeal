@@ -72,6 +72,38 @@ fn wait_binds_even_when_the_first_engine_reply_is_pending() {
     assert!(s.call(Action::Cancel(next.clone())).unwrap() == Reply::Cancelled(next));
 }
 
+/// 032-986: the History and then the engine come from another terminal than the
+/// wait. Its token stays with its own settings, whatever the root holds then.
+#[test]
+fn a_wait_of_another_terminal_follows_the_history_and_then_the_engine() {
+    let f = Fixture::new();
+    f.service.root_preflight(&f.settings, end()).unwrap();
+    let mut s = seed(&f, Harness::ClaudeCode, None);
+    let (own, send) = (elsewhere(&f), |action, op| {
+        native_from(&f, &elsewhere(&f), &s.hook(action), op)
+    });
+    let op = Operation::Admit {
+        engine: None,
+        prior: Prior::Expected(s.read(|tx, c| Ok(c.turn_stamp(tx)?.stamp(None)))),
+    };
+    let first = pending(send(s.wait(), op).unwrap().1);
+    let (route, reply) = send(Action::Poll(first), Operation::Observe).unwrap();
+    assert!(route == Route::Unbound);
+    let next = Action::Poll(pending(reply));
+    let mut matters = own.clone();
+    matters.env.insert("CI".into(), "true".into());
+    for not_its_own in [&f.settings, &matters] {
+        let refused = native_from(&f, not_its_own, &s.hook(next.clone()), Operation::Observe);
+        assert_eq!(refused.err(), Some(Refusal::Conflict));
+    }
+    let id = f.register();
+    let (route, reply) = send(next, Operation::Observe).unwrap();
+    assert!(route == Route::Engine(id.clone()));
+    let last = pending(reply);
+    s.registration = id;
+    assert!(s.call(Action::Cancel(last.clone())).unwrap() == Reply::Cancelled(last));
+}
+
 #[test]
 fn losing_the_peer_during_projection_cannot_publish_the_rotated_token() {
     let f = Fixture::new();

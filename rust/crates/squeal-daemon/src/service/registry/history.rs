@@ -14,6 +14,14 @@ impl Registry {
             .collect()
     }
 
+    /// The History that this root holds now. Not a use of it.
+    pub(in crate::service) fn inactive(&self, root: &Path) -> Option<Arc<Binding>> {
+        match self.roots.get(root.as_os_str()) {
+            Some(Slot::History { binding, .. }) => Some(binding.clone()),
+            _ => None,
+        }
+    }
+
     pub(in crate::service) fn reserve_start(
         &mut self,
         root: &OsString,
@@ -169,6 +177,27 @@ impl Registry {
 }
 
 impl Service {
+    /// Joins the root's History, or mints it with `nonce`. A session with
+    /// another environment joins it as it joins an engine (032-986). That reads
+    /// the policy, so never under the registry lock, and it comes after the
+    /// refusal: another terminal can mint while this one looks.
+    pub(in crate::service) fn join_history(
+        &self,
+        settings: &Settings,
+        epoch: Option<&str>,
+        nonce: &str,
+        end: Instant,
+    ) -> Result<Arc<Binding>, Refusal> {
+        let join = |s: &Settings| {
+            let new = || Binding::new(self, s.clone(), nonce.to_owned());
+            self.registry.lock().unwrap().history(s, epoch, new, end)
+        };
+        match join(settings) {
+            Err(Refusal::Conflict) => join(&self.hook_inputs(settings.clone(), None, end)?),
+            reply => reply,
+        }
+    }
+
     pub(super) fn reap_history(&self, now: Instant) {
         let closing = self.registry.lock().unwrap().take_idle(now);
         for (root, h) in closing {

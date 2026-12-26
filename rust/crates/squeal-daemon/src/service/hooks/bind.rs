@@ -21,18 +21,13 @@ impl Service {
         registry::check(end)?;
         settings.validate_literals()?;
         self.validate(&settings)?;
-        if let Some(id) = self.engine_id(&settings, end)? {
+        if let Some((id, _)) = self.joined_engine(&settings, end)? {
             return Ok(object! {"registration" => id});
         }
         if phase == BindPhase::End {
             // Cleanup only: never a Git print, legacy write, lift or engine.
             let nonce = history::mint()?;
-            let binding = self.registry.lock().unwrap().history(
-                &settings,
-                None,
-                || Binding::new(self, settings.clone(), nonce),
-                end,
-            )?;
+            let binding = self.join_history(&settings, None, &nonce, end)?;
             return Ok(object! {"history" => binding.epoch()});
         }
         let (binding, decision) = self.root_preflight(&settings, end)?;
@@ -49,8 +44,8 @@ impl Service {
             .reserve_intent(&binding, end)?
         else {
             return self
-                .engine_id(&settings, end)?
-                .map(|id| object! {"registration" => id})
+                .joined_engine(&settings, end)?
+                .map(|(id, _)| object! {"registration" => id})
                 .ok_or(Refusal::Conflict);
         };
         let root = settings.root.as_os_str().to_owned();
@@ -67,16 +62,22 @@ impl Service {
         self.start_reserved(root, settings, end)
     }
 
-    /// The current engine with these settings (ambient differences as a hook
-    /// join allows), or none. A different engine is a conflict.
-    fn engine_id(&self, settings: &Settings, end: Instant) -> Result<Option<String>> {
+    /// The current engine and its settings, or none, when these may join it
+    /// (ambient differences as `hook_inputs` allows). A different engine is a
+    /// conflict. A selection, never an admission: recheck the ID in
+    /// event_encoded. A transition is not evidence of absence.
+    pub(in crate::service) fn joined_engine(
+        &self,
+        settings: &Settings,
+        end: Instant,
+    ) -> Result<Option<(String, Settings)>> {
         let engine = self.registry.lock().unwrap().engine(&settings.root, end)?;
         let Some(engine) = engine else {
             return Ok(None);
         };
         let id = engine.handle.incarnation().to_owned();
-        self.hook_inputs(settings.clone(), Some(&id), end)?;
-        Ok(Some(id))
+        let settings = self.hook_inputs(settings.clone(), Some(&id), end)?;
+        Ok(Some((id, settings)))
     }
 }
 

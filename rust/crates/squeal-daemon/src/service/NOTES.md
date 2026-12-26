@@ -203,6 +203,9 @@ repeat or at-stop, never a raced keep. Do not re-resolve to a successor.
   observe that registration's settings. Literal tool paths, home, root,
   implicit CI mode and `env.allowlist` must match. Ambient task variables
   may differ; they neither replace the engine environment nor affect runs.
+  After `squeal stop` the root's History takes the engine's place in the same
+  comparison (`join_history`). An engine that then starts gets the settings of
+  the session that starts it.
   No engine admission. `HookLifecycle` open needs an
   existing engine. End needs neither engine nor settings. Check the `Pong`
   incarnation separately. No-launch lookup: `Stats.roots[]` with `phase`

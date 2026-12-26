@@ -174,7 +174,7 @@ fn a_bound_vote_requires_the_exact_epoch_settings_and_live_token() {
         )
     };
     let mut changed = f.settings.clone();
-    changed.env.insert("OTHER".into(), "1".into());
+    changed.env.insert("CI".into(), "true".into());
     assert_eq!(attempt(&changed, original), Err(Refusal::Conflict));
     assert_eq!(attempt(&f.settings, "wrong"), Err(Refusal::Conflict));
     assert_eq!(attempt(&f.settings, original), Ok(id.clone()));
