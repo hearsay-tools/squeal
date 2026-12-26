@@ -170,6 +170,8 @@ fn container_accepts_only_whole_multi_reporter_runs() {
     for (ending, shutdown, expected) in [
         ("pass", false, End::Completed),
         ("assert False", false, End::Completed),
+        // Both workers finish, but the controller drops the final teardown.
+        ("squeal_pytest.torn = True", false, End::Crashed),
         // Both workers can report teardowns without a final session.
         ("pass", true, End::Crashed),
         // A worker's session record does not finish another worker's test,
@@ -196,7 +198,21 @@ fn container_accepts_only_whole_multi_reporter_runs() {
             "test_b.py",
             &format!(
                 r#"import os, squeal_pytest
-squeal_pytest._write({{'type':'start','pid':999}})
+# Docker pytest 9.2, xdist 3.8, -n2: three starts and sessions, two
+# collections, one worker and the controller reporting each phase.
+write = squeal_pytest._write
+for pid in (998, 999):
+    write({{'type':'start','pid':pid}})
+def mirror(event):
+    write(event)
+    if event['type'] == 'phase' and event['when'] == 'teardown':
+        if 'test_a.py' in event['nodeid']:
+            write({{'type':'session','exitstatus':0}})
+        if getattr(squeal_pytest, 'torn', False):
+            return
+    if event['type'] in ('collected', 'phase', 'session'):
+        write(event)
+squeal_pytest._write = mirror
 def test_b(): {ending}
 "#
             ),
@@ -205,6 +221,7 @@ def test_b(): {ending}
         let run = bed.ended("test_b.py");
         assert_eq!(run.committed.end, expected, "{:?}", run.committed);
         assert_eq!(bed.current("test_a.py"), expected == End::Completed);
+        assert_eq!(bed.current("test_b.py"), expected == End::Completed);
         bed.shutdown(&[]);
     }
 }
