@@ -9,13 +9,16 @@ def sampler():
     sp.Popen(['nice', '-n', '10', sys.executable, '-IB', P(__file__).with_name('sampler.py'), G / 'store.sqlite', EV / 'activity.jsonl', stop_file],
              cwd='/', env={'PATH': '/usr/bin:/bin'}, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
 
-# Written after the daemon's first look at the worktree. An edit before that look belongs to the starting state and gets no run.
-SERVED = 'head-move.' if opt.local else 'remote-summary:'
+def served(w, i):
+    """The daemon has a word about the guest. With --local: it has looked at the worktree once. An edit before that look
+    belongs to the starting state and gets no run. The beta writes this stamp with the first look; no stable store has it."""
+    return str(w) in state['ids'] or meta(f'dev.ledger.{i}.stamp') if opt.local else meta('remote-summary:' + i)
+
 def register(w):
     sessions[w] = str(uuid.uuid4()); t = now(); text = event(w, 'SessionStart'); heard_at = now() - t; later = 0
     for n in range(240):
         i = roots().get(str(w))
-        if text and i and locked(i) and meta(SERVED + i):
+        if text and i and locked(i) and served(w, i):
             break
         if opt.store and not text and n % 8 == 7:   # a start out of time goes on with the session's next hook, as an agent's would
             text = event(w, 'PostToolBatch'); heard_at = now() - t; later += 1
@@ -106,6 +109,14 @@ def rollback():
         sleep(5)     # stable looks up what its first scan finds and does not run it: an edit before that scan gets no run
     return passed('restored stable serves B')
 
+def reuse():
+    """Recorded only: how much of the used store still fits, and how much ran since the start."""
+    for w in (A, B):
+        with step(f'{w.name} used store', required=False) as note:
+            states = store("select k.validity,k.outcome,count(*) from known_states k join checks c on c.id=k.check_id where k.worktree_id=? and c.kind='test' group by 1,2", ids[w])
+            ran = selected(w, STARTED)
+            note.append(f'tests by state {states}; since the start {len(ran)} of {sum(listing(w).values())} test files ran, in {sum(map(len, ran.values()))} runs of a file')
+
 def trial():
     if opt.local:
         print('left out without a remote machine:', *LEFT_OUT, sep='\n  ', flush=True)
@@ -128,6 +139,8 @@ def trial():
     scenario('A fix', A, False, batches=15); listed('A', A); cli_reference('A fix', A); no_unsaved('A', A)
     scenario('B failure', B, True, handoff=handoff); listed('B', B)
     scenario('B fix', B, False); no_unsaved('B', B)
+    if opt.store:
+        reuse()
     with step('both worktrees are clean before the rollback'):
         dirty = [w.name for w in (A, B) if run(w, 'git', 'status', '--porcelain')]
         if dirty:

@@ -50,6 +50,8 @@ def seal():
         (common,), = c.execute('select distinct common_dir from worktrees').fetchall()
         roots = [x for x, in c.execute('select root from worktrees')]
     live = {str(P(common).parent)} | {x for x in roots if P(x).is_dir()}
+    if opt.local and not any(P(x).exists() for x in live):
+        return                      # a machine without the real repository, such as a sandbox: nothing to protect
     if os.environ.get('BETA_CHECK_SEALED') != '1':
         os.environ['BETA_CHECK_SEALED'] = '1'
         binds = [y for x in sorted(live) for y in ('--ro-bind', x, x)]
@@ -65,8 +67,8 @@ def seal():
         if os.access(x, os.W_OK):
             die(f'the real repository can be written: {x}', NOT_STARTED)
 if opt.store:
-    if not fresh or opt.local:
-        ap.error('--store belongs to run, without --local')
+    if not fresh:
+        ap.error('--store belongs to run')
     seal()
 W = P(opt.work or P(tempfile.gettempdir()) / f'bc-{uuid.uuid4().hex[:6]}').resolve()
 R = W / 'p'; STATE = W / 'state.json'

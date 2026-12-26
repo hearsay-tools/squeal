@@ -23,6 +23,7 @@ case $1 in
   ssh)
     cd "$TOP/home"
     if [[ $4 == *boat-sandbox.sh* ]]; then
+      echo "$4" >>"$TOP/calls"
       tar xf bc.tar; mkdir -p started bc/w/evidence
       echo VERDICT >bc/run.log; echo '{}' >bc/w/result.json; echo '[]' >bc/w/evidence/results.json
       [ -z "$CHECK" ] || echo "$CHECK" >bc/FINISHED
@@ -31,7 +32,7 @@ case $1 in
 esac
 `;
 
-function start(env: Record<string, string>) {
+function start(env: Record<string, string>, ...options: string[]) {
   const top = mkdtempSync(join(tmpdir(), "bcb-"));
   dirs.push(top);
   for (const dir of ["bin", "home", "package", "tmp"]) mkdirSync(join(top, dir));
@@ -45,6 +46,7 @@ function start(env: Record<string, string>) {
     "bash",
     [
       resolve("bench/beta-check/boat-run.sh"),
+      ...options,
       join(top, "package"),
       "a".repeat(40),
       digest,
@@ -75,6 +77,15 @@ it("brings the result back, exits with the check's code and deletes its sandbox"
   expect(existsSync(join(run.top, "home/bc/package/squeal-linux-x64.tar.gz"))).toBe(true);
   expect(existsSync(join(run.top, "home/bc/package/private"))).toBe(false);
   expect(readFileSync(join(run.top, "calls"), "utf8")).toMatch(/^new .*--no-env/);
+});
+
+it("starts from the snapshot and checks with its store, without a snapshot of its own", async () => {
+  const run = start({ CHECK: "0" }, "--snapshot", "a-store");
+  expect(await run.ended).toBe(0);
+  const calls = readFileSync(join(run.top, "calls"), "utf8");
+  expect(calls).toMatch(/^new --from a-store .*--no-env --no-snapshots/);
+  expect(calls).toMatch(/boat-sandbox\.sh a{40} [0-9a-f]{64} [0-9.]+ store /);
+  expect(run.alive()).toBe(false);
 });
 
 it("deletes its sandbox when the upload never arrives", async () => {
