@@ -45,6 +45,9 @@ import sys
 
 import pytest
 
+# A subtest can report while os.getpid is patched. Keep the function, not
+# its result: a forked process must still report its own pid.
+_getpid = os.getpid
 _ROOT = os.path.join(os.path.realpath(os.environ.get("SQUEAL_PYTEST_ROOT", os.getcwd())), "")
 _PREFIXES = tuple(
     {os.path.join(os.path.realpath(p), "") for p in (sys.prefix, sys.base_prefix, sys.exec_prefix)}
@@ -65,7 +68,7 @@ def _write(record):
 _write(
     {
         "type": "start",
-        "pid": os.getpid(),
+        "pid": _getpid(),
         "python": sys.version.split()[0],
         "pytest": pytest.__version__,
     }
@@ -277,8 +280,11 @@ def pytest_make_collect_report(collector):
     _write(
         {
             "type": "collect",
+            "pid": _getpid(),
             "nodeid": report.nodeid,
             "kind": type(collector).__name__,
+            # Before a plugin can drop items without calling pytest_deselected.
+            "hasItems": any(isinstance(child, pytest.Item) for child in report.result or ()),
             "path": os.path.realpath(collector.path),
             "outcome": report.outcome,
             "longrepr": _text(report.longrepr) if report.outcome != "passed" else None,
@@ -355,8 +361,11 @@ def pytest_runtest_logreport(report):
     _write(
         {
             "type": "phase",
+            "pid": _getpid(),
             "nodeid": report.nodeid,
             "when": report.when,
+            # pytest 9 and pytest-subtests respectively. Both also log the enclosing call.
+            **({"subtest": True} if type(report).__name__ in ("SubtestReport", "SubTestReport") else {}),
             "outcome": report.outcome,
             "duration": report.duration,
             "location": {"path": path, "line": line, "domain": domain},
@@ -381,7 +390,7 @@ def pytest_warning_recorded(warning_message, when, nodeid, location):
 
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session, exitstatus):
-    _write({"type": "session", "exitstatus": int(exitstatus)})
+    _write({"type": "session", "pid": _getpid(), "exitstatus": int(exitstatus)})
 
 
 @pytest.hookimpl(trylast=True)
