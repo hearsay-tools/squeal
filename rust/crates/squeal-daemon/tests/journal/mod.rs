@@ -40,6 +40,8 @@ mod recovery;
 
 mod peers;
 
+mod many_trees;
+
 mod cost;
 
 mod faults;
