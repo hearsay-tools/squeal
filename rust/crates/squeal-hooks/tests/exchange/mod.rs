@@ -88,7 +88,7 @@ fn all_entry_families_round_trip_through_d9() {
         (
             "claude-code",
             "child",
-            r#"[["subagentStart",null],["subagentStop",false,true],["before","Edit",null,"/w"],["before","Bash","x","/w",true]]"#,
+            r#"[["subagentStart",null],["subagentStop",false,true],["before","Edit",null,"/w"],["before","Bash","x","/w/."]]"#,
         ),
         (
             "codex",
@@ -237,5 +237,50 @@ fn traits_are_local_and_tools_do_not_overlap() {
                 .iter()
                 .all(|tool| !t.read_only_tools.contains(tool))
         );
+    }
+}
+
+/// 032-900: a daemon from before `stays` has the hook of a newer build beside
+/// it. Its rules: four fields, and the folder of the tool as it is on the disk.
+#[test]
+fn an_older_daemon_reads_a_command_that_stays() {
+    let folder = std::env::temp_dir().canonicalize().unwrap();
+    let folder = folder.to_str().unwrap();
+    let long = format!("/{}", "x".repeat(4094));
+    for (cwd, known) in [(folder, true), ("/", true), (long.as_str(), false)] {
+        for stays in [false, true] {
+            let old = array!["before", "Bash", "x", "/w"];
+            let mut hook = Hook::decode(&prepare("claude-code", "child", old)).unwrap();
+            let Action::Prepare(p) = &mut hook.action else {
+                unreachable!()
+            };
+            p.event = Event::Before {
+                tool: "Bash".into(),
+                command: Some("x".into()),
+                cwd: cwd.into(),
+                stays,
+            };
+            let sent = hook.encode().unwrap();
+            let event = sent[4][6].as_array().unwrap();
+            let [tag, tool, command, dir] = &event[..] else {
+                panic!("an older daemon refuses {event:?}")
+            };
+            assert!(*tag == "before" && *tool == "Bash" && *command == "x");
+            let dir = dir.as_str().unwrap();
+            assert!(dir.len() <= 4096 && (stays || dir == cwd));
+            if known {
+                assert_eq!(
+                    std::path::Path::new(dir).canonicalize().unwrap().to_str(),
+                    Some(cwd)
+                );
+            }
+            let Action::Prepare(p) = Hook::decode(&sent).unwrap().action else {
+                unreachable!()
+            };
+            // One too long for the mark goes without it.
+            assert!(
+                matches!(p.event, Event::Before { cwd: c, stays: s, .. } if c == cwd && s == (stays && known))
+            );
+        }
     }
 }

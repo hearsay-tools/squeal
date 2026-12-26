@@ -11,6 +11,11 @@ pub(super) fn source(h: Harness, v: &Value) -> Result<Option<JsString>> {
     }
 }
 
+/// Behind the folder of a command that goes on after the call. It names the
+/// same folder, so a daemon that does not know this mark reads the event as
+/// before (032-900). It would refuse one more field.
+const STAYS: &str = "/.";
+
 impl Event {
     pub(super) fn read(h: Harness, main: bool, v: &Value) -> Result<Self> {
         use Event::*;
@@ -27,23 +32,23 @@ impl Event {
             (Antigravity, ("preInvocation", [first])) => PreInvocation {
                 first: flag(first)?,
             },
-            (_, ("before", [name, c, dir, rest @ ..]))
-                if matches!(rest, [] | [Value::Bool(true)]) =>
-            {
+            (_, ("before", [name, c, dir])) => {
                 let tool = text(name, 1024)?;
                 let traits = h.traits();
                 let shell = tool == traits.shell_tool;
                 if (!shell && !c.is_null())
-                    || (!shell && !rest.is_empty())
                     || (h == Pi && !shell && !traits.edit_tools.iter().any(|name| tool == *name))
                 {
                     return Err(Invalid);
                 }
+                let cwd = nonempty(dir, 4096)?;
+                let marked = cwd.as_str().and_then(|s| s.strip_suffix(STAYS));
+                let marked = marked.filter(|s| shell && !s.is_empty()).map(Into::into);
                 Before {
                     tool,
                     command: optional(c, |s| text(s, 128 * 1024))?,
-                    cwd: nonempty(dir, 4096)?,
-                    stays: !rest.is_empty(),
+                    stays: marked.is_some(),
+                    cwd: marked.unwrap_or(cwd),
                 }
             }
             (ClaudeCode, ("postToolBatch", [edited])) => PostToolBatch {
@@ -122,12 +127,11 @@ impl Event {
                 cwd,
                 stays,
             } => {
-                let command = command.as_ref();
-                if *stays {
-                    array!["before", tool, command, cwd, true]
-                } else {
-                    array!["before", tool, command, cwd]
-                }
+                let marked = (cwd.as_str())
+                    .filter(|_| *stays && cwd.len_utf16() + STAYS.len() <= 4096)
+                    .map(|s| format!("{s}{STAYS}").into());
+                let cwd = marked.as_ref().unwrap_or(cwd);
+                array!["before", tool, command.as_ref(), cwd]
             }
             PostToolBatch { edited } => array!["postToolBatch", *edited],
             PostToolUse => array!["postToolUse"],
