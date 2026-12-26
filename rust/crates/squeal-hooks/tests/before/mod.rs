@@ -120,6 +120,7 @@ fn grammar_and_selection() {
             configured: &["unit", "svc", "web"],
             omitted: row["omitted"].as_i64().map(|n| n as usize),
             vitest_excludes: false,
+            filters_from: &[],
             matching: &facts,
         };
         let selected = command.as_ref().and_then(|c| resolve(c, "/repo", &listing));

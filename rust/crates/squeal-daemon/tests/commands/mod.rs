@@ -87,7 +87,7 @@ fn explicit_pytest_without_node_or_shell() {
         let event = event("svc", s);
         let src = Source::read(&env, env.root(), Harness::ClaudeCode, &event).unwrap();
         assert_eq!(
-            src.select(&files, None, end())
+            src.select(&files, None, &[], end())
                 .map(|s| s.indices().to_vec()),
             yes.then(|| vec![6])
         );
@@ -125,7 +125,12 @@ fn ts_selections_with_real_session_matchers() {
             Some(!row["command"].is_null()),
             "grammar {count}"
         );
-        let selection = src.select(&files, row["omitted"].as_i64().map(|n| n as usize), end());
+        let selection = src.select(
+            &files,
+            row["omitted"].as_i64().map(|n| n as usize),
+            &[],
+            end(),
+        );
         assert_eq!(
             selection
                 .map(|s| Value::from(s.indices().iter().map(|&v| v as i64).collect::<Vec<_>>()))
@@ -143,7 +148,7 @@ fn ts_selections_with_real_session_matchers() {
     for (locale, matches) in [("tr_TR.UTF-8", true), ("en_US.UTF-8", false)] {
         let env = env(root, Some(program.clone()), locale);
         let src = Source::read(&env, root, Harness::ClaudeCode, &event).unwrap();
-        assert_eq!(src.select(&files, Some(0), end()).is_some(), matches);
+        assert_eq!(src.select(&files, Some(0), &[], end()).is_some(), matches);
     }
 }
 
@@ -168,27 +173,27 @@ fn unverified_matcher_and_deadline_do_not_supply_answers() {
     }];
     let call = event(".", "vitest run i");
     let src = Source::read(&env, &root, Harness::ClaudeCode, &call).unwrap();
-    assert!(src.select(&files, Some(0), Instant::now()).is_none());
-    assert!(src.select(&files, None, end()).is_none());
-    assert!(src.select(&files, Some(1), end()).is_none());
+    assert!(src.select(&files, Some(0), &[], Instant::now()).is_none());
+    assert!(src.select(&files, None, &[], end()).is_none());
+    assert!(src.select(&files, Some(1), &[], end()).is_none());
     assert!(
-        src.select(&vec![files[0].clone(); 8193], Some(0), end())
+        src.select(&vec![files[0].clone(); 8193], Some(0), &[], end())
             .is_none()
     );
     let plain = event(".", "vitest run");
     assert!(
         Source::read(&env, &root, Harness::ClaudeCode, &plain)
             .unwrap()
-            .select(&files, Some(0), end())
+            .select(&files, Some(0), &[], end())
             .is_some()
     );
     assert!(!root.join("started").exists());
-    assert!(src.select(&files, Some(0), end()).is_none());
+    assert!(src.select(&files, Some(0), &[], end()).is_none());
     assert!(root.join("started").exists());
     fs::write(&fake, "#!/bin/sh\nexec /bin/sleep 10\n").unwrap();
     let start = Instant::now();
     assert!(
-        src.select(&files, Some(0), start + Duration::from_millis(100))
+        src.select(&files, Some(0), &[], start + Duration::from_millis(100))
             .is_none()
     );
     assert!(start.elapsed() < Duration::from_secs(2));

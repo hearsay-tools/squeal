@@ -99,7 +99,7 @@ fn guarded_current_failure_and_unnumbered_withdrawal() {
         project: "p".into(),
         path: "x.js".into(),
     }];
-    let selection = source.select(&files, Some(0), end()).unwrap();
+    let selection = source.select(&files, Some(0), &[], end()).unwrap();
     let policy = std::sync::Arc::new(squeal_policy::load_policy(root));
     let known = writer::snapshot(&scratch, Main, |tx| {
         Ok(results::load(tx, wt)?.pop().unwrap().1)

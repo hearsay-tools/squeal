@@ -217,6 +217,7 @@ fn ambiguous_or_incomplete_inventory_never_proves_a_selection() {
             configured: &[],
             omitted: Some(0),
             vitest_excludes: false,
+            filters_from: &[],
             matching: &Ordinary,
         };
         assert!(resolve(&cmd, "/repo", &listing).is_none());
@@ -234,6 +235,7 @@ fn a_filter_that_selects_more_from_a_shared_folder_proves_nothing() {
             configured: &[],
             omitted: Some(0),
             vitest_excludes: false,
+            filters_from: &[],
             matching: &Ordinary,
         };
         let filters = filters.iter().map(|f| f.to_string()).collect();
@@ -263,6 +265,58 @@ fn a_filter_that_selects_more_from_a_shared_folder_proves_nothing() {
         select(&["apps/t/a.ts", "app/x/t/a.ts"], &["app/x/t/a.ts"]),
         Some(vec![1])
     );
+}
+
+/// The ten commands of row 899's review that lost a right answer, and the ones that must not get
+/// the wrong one. From the folder Vitest uses, the files are the ones that Vitest runs.
+#[test]
+fn a_filter_selects_what_vitest_runs_from_its_own_folder() {
+    const A: &str = "app/mid/app/t/a.test.mjs";
+    const B: &str = "app/t/a.test.mjs";
+    const C: &str = "app/t/b.test.mjs";
+    const D: &str = "app/spec/c.test.mjs";
+    const E: &str = "app/x/spec/c.test.mjs";
+    const F: &str = "app/x/t/a.test.mjs";
+    let all = [A, D, B, C, E, F];
+    let files = all.map(file);
+    let select = |from: &str, filters: &[&str]| {
+        let from = [(String::new(), from.to_owned())];
+        let listing = Listing {
+            files: &files,
+            configured: &[],
+            omitted: Some(0),
+            vitest_excludes: false,
+            filters_from: &from,
+            matching: &Ordinary,
+        };
+        let filters = filters.iter().map(|f| f.to_string()).collect();
+        let found = resolve(&Command::Vitest(filters), "/repo", &listing);
+        found.map(|own| own.into_iter().map(|i| all[i]).collect::<Vec<_>>())
+    };
+    let full = "/repo/app/t/a.test.mjs";
+    for (filters, runs) in [
+        (&["app/t/a.test.mjs"][..], &[A, B][..]),
+        (&["./app/t/a.test.mjs"], &[A, B]),
+        (&[full], &[A, B]),
+        (&["app/t"], &[A, B, C]),
+        (&["app/t", "app/x"], &[A, B, C, E, F]),
+        (
+            &["app/t/b.test.mjs", "./app/t/a.test.mjs", "c.test.mjs"],
+            &[A, D, B, C, E],
+        ),
+        (&[full, "app/t"], &[A, B, C]),
+    ] {
+        assert_eq!(select("", filters), Some(runs.to_vec()), "{filters:?}");
+    }
+    // `test.dir` or the root is `app`: these are `t/a.test.mjs` and `t` there.
+    for filter in ["app/t/a.test.mjs", "./app/t/a.test.mjs", full] {
+        assert_eq!(select("app", &[filter]), Some(vec![A, B, F]), "{filter}");
+    }
+    assert_eq!(select("app", &["app/t"]), Some(vec![A, B, C, F]));
+    for folder in ["app", "app/", "/repo/app"] {
+        assert_eq!(select("app", &[folder]), Some(all.to_vec()), "{folder}");
+    }
+    assert_eq!(select("app", &["app/none"]), None);
 }
 
 #[test]
