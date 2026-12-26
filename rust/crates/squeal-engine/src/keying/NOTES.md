@@ -119,6 +119,11 @@ observations or within unobserved ignored paths.
 - 032-880. A file or a named listing in a nested repository is an input by its
   content. Its part of the key starts with `nested:`, for stable does not see
   an edit there while it runs, and can have a pass beside old content.
+  With a module there, the names that an import would find instead are inputs
+  too, held as absent (`instead.rs`): each `package.json` above it, what the
+  `main` in one can stand for, and the links that lead there. No runner
+  names those. In a nested repository, only a link in a folder above the module
+  is found.
 - 032-880. In a project with a link that leads outside, a test that loads a
   file outside keeps no result (`src/listing/leads.rs`). A package is the
   exception: one that the root has installed as a link, or one whose folder is

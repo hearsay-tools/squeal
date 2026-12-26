@@ -2,11 +2,19 @@
 //! `./two` finds `two.json`, until `two.js` comes. The runner's walk hears of a
 //! new name in the worktree, but of none in a nested repository. So these names
 //! are inputs there, held as absent.
-use super::names::{Name, Names};
-use crate::{listing::Listing, revision::Ledger};
+//! A folder is loaded by the `main` of its `package.json`. A runner names the
+//! file it got, but not the manifest, nor what `main` named in vain. So each
+//! manifest above the file counts too, whether it is there or not. So does a
+//! link of the project that leads there.
+use super::names::{Name, Names, normal};
+use crate::{
+    listing::{Inside, Leads, Listing},
+    revision::Ledger,
+};
 use std::{
     collections::{BTreeMap, btree_map::Entry},
-    io,
+    fs, io, iter,
+    path::Path,
 };
 
 const ENDS: [&str; 10] = [
@@ -28,19 +36,57 @@ fn instead(path: &str) -> Vec<String> {
     if stem == "index" {
         bases.push(dir.into());
     }
-    let ends = |base: String| ENDS.map(|end| format!("{base}.{end}"));
-    let mut names: Vec<_> = bases.iter().cloned().flat_map(ends).collect();
+    let mut names: Vec<_> = bases.iter().flat_map(|base| with_ends(base)).collect();
     // The mock that a runner takes for this module.
     names.push(format!("{dir}/__mocks__/{name}"));
     names.retain(|n| n != path);
     names
 }
 
-/// By the name of the file, for one plan.
-#[derive(Default)]
-pub(super) struct Instead(BTreeMap<Name, Vec<Name>>);
+fn with_ends(base: &str) -> impl Iterator<Item = String> {
+    ENDS.iter().map(move |end| format!("{base}.{end}"))
+}
 
-impl Instead {
+/// Each name that the entry of this manifest can stand for.
+fn entries(dir: &str, manifest: &str) -> Vec<String> {
+    let read = squeal_json::parse(manifest).ok();
+    let mut names = vec![];
+    for field in ["main", "module", "browser"] {
+        let entry = read.as_ref().and_then(|m| m[field].as_str());
+        // One that leads out of the project, or is its root, is no name here.
+        let named = |e: &str| normal(format!("{dir}{e}").trim_end_matches('/')).ok();
+        if let Some(entry) = entry.and_then(named) {
+            names.extend(with_ends(&entry));
+            names.extend(with_ends(&format!("{entry}/index")));
+            names.push(entry);
+        }
+    }
+    names
+}
+
+/// What a folder above a module has.
+struct Above {
+    manifest: Vec<Name>,
+    links: Vec<Inside>,
+}
+
+/// For one plan.
+pub(super) struct Instead<'a> {
+    /// None with no nested repository.
+    leads: Option<&'a Leads>,
+    files: BTreeMap<Name, Vec<Name>>,
+    /// By the folder, with its `/`.
+    above: BTreeMap<String, Above>,
+}
+
+impl<'a> Instead<'a> {
+    pub fn new(leads: Option<&'a Leads>) -> Self {
+        Self {
+            leads,
+            files: BTreeMap::new(),
+            above: BTreeMap::new(),
+        }
+    }
     pub fn of(
         &mut self,
         ledger: &Ledger,
@@ -48,20 +94,53 @@ impl Instead {
         table: &mut Names,
         module: Name,
     ) -> io::Result<&[Name]> {
-        if !listing.has_nested() {
+        let Some(leads) = self.leads else {
             return Ok(&[]);
-        }
-        if let Entry::Vacant(entry) = self.0.entry(module) {
+        };
+        if let Entry::Vacant(entry) = self.files.entry(module) {
             let path = table.text(module).to_owned();
             let mut names = vec![];
             if listing.nested(ledger, &path) {
                 for name in instead(&path) {
                     names.push(table.add(&name)?);
                 }
+                let mut follow = |links: &[Inside], table: &mut Names| {
+                    let leads = links.iter().filter(|l| Path::new(&path).starts_with(&l.1));
+                    for (link, _) in leads {
+                        names.push(table.add(link)?);
+                    }
+                    Ok::<_, io::Error>(())
+                };
+                follow(leads.inside(), table)?;
+                let ends = path.match_indices('/').map(|(at, _)| at + 1);
+                let mut manifests: Vec<Name> = vec![];
+                for dir in iter::once(0).chain(ends).map(|end| &path[..end]) {
+                    if !self.above.contains_key(dir) {
+                        let above = Above::new(leads, listing, table, dir)?;
+                        self.above.insert(dir.into(), above);
+                    }
+                    let above = &self.above[dir];
+                    manifests.extend(&above.manifest);
+                    follow(&above.links, table)?;
+                }
+                names.extend(manifests);
             }
             entry.insert(names);
         }
-        Ok(&self.0[&module])
+        Ok(&self.files[&module])
+    }
+}
+
+impl Above {
+    fn new(leads: &Leads, listing: &Listing, table: &mut Names, dir: &str) -> io::Result<Self> {
+        let path = format!("{dir}package.json");
+        let mut manifest = vec![table.add(&path)?];
+        let text = fs::read_to_string(listing.root().join(path));
+        for name in entries(dir, &text.unwrap_or_default()) {
+            manifest.push(table.add(&name)?);
+        }
+        let links = leads.beside(dir);
+        Ok(Self { manifest, links })
     }
 }
 
@@ -80,4 +159,21 @@ fn only_a_file_that_an_import_can_name_without_its_end_has_others() {
     );
     let index = all("sub/dir/index.js");
     assert!(index.contains("sub/dir.js") && index.contains("sub/dir/index.json"));
+}
+
+#[test]
+fn a_manifest_names_what_its_entry_can_stand_for() {
+    let all = |text| entries("sub/lib/", text).join(" ");
+    for none in ["", "[]", "{}", r#"{"main":1}"#, r#"{"main":"../../../x"}"#] {
+        assert_eq!(all(none), "", "{none}");
+    }
+    for root in ["", ".", "./", "/", "a/..", "a/../"] {
+        let manifest = format!(r#"{{"main":"{root}"}}"#);
+        assert!(entries("", &manifest).is_empty(), "{root}");
+    }
+    assert!(all(r#"{"main":"./"}"#).ends_with(" sub/lib"));
+    let one = all(r#"{"main":"./out/../one/"}"#);
+    assert!(one.starts_with("sub/lib/one.mjs "), "{one}");
+    assert!(one.ends_with(" sub/lib/one"), "{one}");
+    assert!(one.contains(" sub/lib/one/index.js "), "{one}");
 }

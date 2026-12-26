@@ -195,9 +195,10 @@ impl<'a> Plan<'a> {
                 share(seen, &mut project.shared, table.of(ledger, i.path)?.0);
             }
         }
-        let mut instead = Instead::default();
         let leads = std::cell::OnceCell::new();
         let see = || listing.leads(ledger);
+        let nested = listing.has_nested();
+        let mut instead = Instead::new(nested.then(|| leads.get_or_init(see)));
         *marked = *marked || leads.get_or_init(see).any();
         for closure in read.closures {
             let imports = rows.graph(ledger, &closure.imports)?;
@@ -279,11 +280,8 @@ impl<'a> Plan<'a> {
                         refused.push(table.text(name).to_owned());
                     } else if runtime.is_empty() || !runtime.contains_key(table.text(name)) {
                         extra.push(name);
-                        let module = reads.modules.contains(&id);
-                        if module || project.source.observed_loads {
+                        if project.source.observed_loads || reads.modules.contains(&id) {
                             loaded.push(name);
-                        }
-                        if module {
                             extra.extend(instead.of(ledger, listing, table, name)?);
                         }
                     }

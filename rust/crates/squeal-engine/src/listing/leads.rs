@@ -13,8 +13,12 @@ pub(crate) struct Leads {
     root: PathBuf,
     /// Each link, and the real path of what it leads to.
     links: Vec<(String, PathBuf)>,
+    inside: Vec<Inside>,
     checkout: bool,
 }
+
+/// A link that stays in the project, and the path there.
+pub(crate) type Inside = (String, PathBuf);
 
 /// What a test loaded from outside the project.
 pub(crate) enum Loaded {
@@ -33,7 +37,7 @@ impl Listing {
         let listed = self.rules.leading.iter();
         let listed = listed.filter_map(|&id| ledger.paths().resolve(id).map(super::path));
         let opaque = self.names.iter().flat_map(|n| &n.opaque);
-        let (mut links, mut checkout) = (vec![], false);
+        let (mut links, mut inside, mut checkout) = (vec![], vec![], false);
         for name in listed.chain(opaque.map(PathBuf::as_path)) {
             if name.components().any(|c| c.as_os_str() == "node_modules") {
                 continue;
@@ -41,8 +45,14 @@ impl Listing {
             let path = root.join(name);
             match fs::symlink_metadata(&path) {
                 Ok(m) if m.is_symlink() => {
-                    let target = real(&path).filter(|to| !to.starts_with(&root));
-                    links.extend(target.map(|to| (name.display().to_string(), to)));
+                    let name = name.display().to_string();
+                    let Some(to) = real(&path) else {
+                        continue;
+                    };
+                    match to.strip_prefix(&root) {
+                        Ok(to) => inside.push((name, to.into())),
+                        Err(_) => links.push((name, to)),
+                    }
                 }
                 Ok(m) if m.is_dir() => checkout |= nested(&path.join(".git")),
                 _ => {}
@@ -51,6 +61,7 @@ impl Listing {
         Leads {
             root,
             links,
+            inside,
             checkout,
         }
     }
@@ -76,6 +87,21 @@ impl Leads {
     pub fn any(&self) -> bool {
         let python = |to: &Path| to.join("pyvenv.cfg").is_file();
         self.checkout || self.links.iter().any(|(_, to)| !python(to))
+    }
+    /// Those that git tells of.
+    pub fn inside(&self) -> &[Inside] {
+        &self.inside
+    }
+    /// Those in this folder of a nested repository. Its name ends with `/`.
+    pub fn beside(&self, dir: &str) -> Vec<Inside> {
+        let entries = fs::read_dir(self.root.join(dir)).into_iter().flatten();
+        let links = entries.flatten().filter_map(|entry| {
+            let link = entry.file_type().ok()?.is_symlink();
+            let to = link.then(|| real(&entry.path())).flatten()?;
+            let to = to.strip_prefix(&self.root).ok()?.into();
+            Some((format!("{dir}{}", entry.file_name().to_str()?), to))
+        });
+        links.collect()
     }
     /// Why a test that loaded these keeps no result.
     pub fn why<'a>(&self, loaded: impl IntoIterator<Item = &'a String>) -> Option<Loaded> {
@@ -110,6 +136,6 @@ impl Leads {
 fn temp() -> PathBuf {
     real(&env::temp_dir()).unwrap_or_else(env::temp_dir)
 }
-fn real(path: &Path) -> Option<PathBuf> {
+pub(super) fn real(path: &Path) -> Option<PathBuf> {
     fs::canonicalize(path).ok()
 }

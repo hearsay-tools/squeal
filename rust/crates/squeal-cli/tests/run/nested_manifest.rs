@@ -47,8 +47,9 @@ fn counts(vitest: bool) {
     main("one.js");
     let mut tests = vec![];
     for (name, load) in LOADS {
-        // Vitest has no test in CommonJS, and names the link: no saved result.
-        if vitest && (name.ends_with(".cjs") || name.starts_with("linked")) {
+        // Both runners name the manifest behind the link (032-909), where
+        // nothing is followed: no saved result. Vitest has no test in CommonJS.
+        if name.starts_with("linked") || vitest && name.ends_with(".cjs") {
             continue;
         }
         let import = match (vitest, name.ends_with(".cjs")) {
@@ -106,6 +107,9 @@ fn vitest_the_manifest_of_a_nested_folder_counts() {
 fn follows(link: &str) {
     let r = Repo::new();
     r.put("squeal.config.json", NODE);
+    // No name of a file can be made of these.
+    let root = r#"{"main":"./","module":".","browser":".git/x"}"#;
+    r.put("package.json", root);
     let git = r.cmd("git").args(["init", "-q", "sub"]).status();
     assert!(git.unwrap().success());
     for x in [1, 2] {

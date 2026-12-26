@@ -3,7 +3,7 @@ mod declared;
 mod git;
 mod inspect;
 mod leads;
-pub(crate) use leads::Loaded;
+pub(crate) use leads::{Inside, Leads, Loaded};
 mod scratch;
 mod still;
 mod subscription;
