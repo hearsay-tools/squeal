@@ -93,3 +93,28 @@ fn retry(demand: Demand) {
         e.shutdown().unwrap();
     }
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_request_for_one_missing_part_survives_a_failed_wake() {
+    let t = Scratch::new("gap-wake");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = idle(&t, clock.clone());
+    clock.store(601, SeqCst);
+    until_in(4, || operations(&t).contains("sleep"));
+    fs::remove_file(t.0.join("fail-py-list")).unwrap();
+    let denial = t.0.join("fail-wake");
+    fs::write(&denial, "").unwrap();
+    e.retry_failed();
+    until(|| {
+        assert!(pump(&mut e, 1000).is_none());
+        operations(&t).contains("wake") && e.step(1000, 2000).unwrap() > 1010
+    });
+    fs::remove_file(denial).unwrap();
+    clock.store(31_000, SeqCst);
+    let b = result(&mut e, 32_000);
+    assert_eq!(b.files[0].file.project, "py");
+    assert_eq!(b.files[0].remote.as_deref(), Some("cmd:one"));
+    assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\n");
+    e.shutdown().unwrap();
+}
