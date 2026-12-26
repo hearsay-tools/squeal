@@ -18,15 +18,28 @@ fn closed(folder: &Path, act: impl FnOnce()) {
 fn a_left_over_folder_that_cannot_be_read_keeps_no_test_from_its_run() {
     let m = Mounted::new("closed");
     m.cfg(&m.version());
+    let ask = |last: &str| answer(m.ask(last)).trim().to_owned();
+    // The Python of a machine can have paths of its own.
+    let paths = || {
+        let text = ask("json.dumps(probe({}, None)[1])");
+        let paths = squeal_json::parse(&text).unwrap();
+        let paths = paths.as_array().unwrap().iter();
+        paths
+            .map(|p| p.as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let without = paths();
     fs::write(m.site.join("hook.pth"), "../../python3.0/site-packages\n").unwrap();
     let missing = m.digest();
     let other = m.other("python3.0");
     let empty = m.digest();
-    let ask = |last: &str| answer(m.ask(last)).trim().to_owned();
     let input =
         "[i[2] for i in probe({}, None)[0][2] if i[1] == '.venv/lib/python3.0/site-packages']";
-    let path = "len(probe({}, None)[1])";
-    assert_eq!([ask(input), ask(path)], ["[[]]", "1"]);
+    assert_eq!(ask(input), "[[]]");
+    let (named, rest): (Vec<_>, Vec<_>) = paths()
+        .into_iter()
+        .partition(|p| p.ends_with("/python3.0/site-packages"));
+    assert_eq!((named.len(), &rest), (1, &without));
     for folder in [&other, other.parent().unwrap()] {
         closed(folder, || {
             let unread = m.digest();
@@ -34,7 +47,8 @@ fn a_left_over_folder_that_cannot_be_read_keeps_no_test_from_its_run() {
             assert_ne!(unread, empty, "{folder:?}");
             assert_eq!(m.digest(), unread, "{folder:?}");
             // The daemon has nothing to compare, and pytest nothing to import.
-            assert_eq!([ask(input), ask(path)], ["[]", "0"], "{folder:?}");
+            assert_eq!(ask(input), "[]", "{folder:?}");
+            assert_eq!(paths(), without, "{folder:?}");
         });
         assert_eq!(m.digest(), empty, "{folder:?}");
     }
