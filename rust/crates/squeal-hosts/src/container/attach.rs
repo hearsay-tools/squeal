@@ -1,7 +1,13 @@
 //! A command that stays in the container and talks over its pipes (032-888).
-use super::{ContainerRunner, Ready, Refusal, State, docker::Session, guarded, verified::Look};
+use super::{
+    ContainerRunner, Ready, Refusal, State, docker::Session, guarded, verified::Look, wrapper,
+};
 use crate::process::group::piped;
-use std::{process::Command, sync::atomic::AtomicBool};
+use squeal_wire::leftovers::Mark;
+use std::{process::Command, sync::atomic::AtomicBool, time::Duration};
+
+/// The two signals and their waits, on a machine that is busy.
+const SWEPT: Duration = Duration::from_secs(5);
 
 impl ContainerRunner<'_> {
     /// The Docker client of `words`, not started, and the container it goes to:
@@ -41,5 +47,34 @@ impl ContainerRunner<'_> {
     ) -> Result<Ready, Refusal> {
         self.unmoved(command, cancel, Look::Inside)
             .map(|(_, ready)| ready)
+    }
+
+    /// Ends what a run of an attached command left behind, as `run_batch` does
+    /// for its own. If nobody can tell whether it did, the container goes, and
+    /// everything in it.
+    pub fn end_left(&mut self, mark: &Mark, cancel: Option<&AtomicBool>) -> Result<(), Refusal> {
+        let Some(script) = wrapper::sweep(mark) else {
+            return self.close();
+        };
+        if let Some(v) = &mut self.verified
+            && let Some(shell) = v.shell.take()
+            && let (_, Some((shell, _))) = shell.ask(&script, "", SWEPT, cancel, || ())
+        {
+            v.shell = Some(shell);
+            return Ok(());
+        }
+        let Some((target, id)) = self.live.clone() else {
+            return Ok(());
+        };
+        let session = Session {
+            host: self,
+            target: &target,
+            cancel,
+        };
+        match session.inside(&id, &["sh", "-c", &script]) {
+            Ok(_) => Ok(()),
+            Err(e) if e.state == State::Cancelled => Err(e),
+            Err(_) => self.close(),
+        }
     }
 }

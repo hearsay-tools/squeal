@@ -13,16 +13,24 @@ const SWEEP: &str = concat!(
     r#"n=$((n+1)); command -p sleep 0.02 2>/dev/null || { command -p sleep 1; n=$((n+49)); }; done; "#,
 );
 
+/// The words of a mark are the daemon's own. Any other never becomes source.
+fn own(mark: &Mark) -> Option<String> {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"-_.:#".contains(&b);
+    let own = format!("{VARIABLE}='{}'", mark.value());
+    mark.value().bytes().all(plain).then_some(own)
+}
+
+/// Ends what a run left, where another process started its tests.
+pub(super) fn sweep(mark: &Mark) -> Option<String> {
+    Some(format!("own={}; {SWEEP}:", own(mark)?))
+}
+
 /// Docker can return the same code and stderr as the payload. Have the shell
 /// already required by preflight record completion on the shared cache mount,
 /// never in either payload log. The path is $0; all payload words stay argv.
 /// Isolate the executable and interpreter probe from the payload's shell state.
 pub(super) fn around(mark: Option<&Mark>) -> String {
-    // The words of a mark are the daemon's own. Any other never becomes source.
-    let plain =
-        |m: &&Mark| (m.value().bytes()).all(|b| b.is_ascii_alphanumeric() || b"-_.:#".contains(&b));
-    let (export, sweep) = mark.filter(plain).map_or(Default::default(), |m| {
-        let own = format!("{VARIABLE}='{}'", m.value());
+    let (export, sweep) = mark.and_then(own).map_or(Default::default(), |own| {
         (format!("export {own}; "), format!("own={own}; {SWEEP}"))
     });
     format!(
