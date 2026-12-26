@@ -23,16 +23,19 @@ The rules, checks and review below hold for this row and for 744.
 
 ## 744. The same, in the files that others hold
 
-Use /worker. Claude Opus, medium. It starts when the take-over chain, 736, 696, 710, 713, 714, 715, 716 and 718 have left these files (@6524 names the base).
+Use /worker. Claude Opus, medium. It starts when the take-over chain, 736, 696, 710, 713, 714, 715, 716 and 718 have left these files (@6524 names the base). They are all in the beta line since 2026-12-26: base `e9641c30ea` (row 741 on part 140), if @6524 confirms that nobody else has these files open. The lines below are of that commit.
 
-| Order | Lines (at 725's head) | Asks | Watch for |
+| Order | Lines (at `e9641c30ea`) | Asks | Watch for |
 | --- | --- | --- | --- |
-| 1 | `remote/discover.rs:379-380` | the runner's name | `accept` still refuses a command and a container |
-| 2 | `run/claims.rs:63-67` | `At::startup_reads` | the condition `!f.routed` stays beside it; a container always reports |
-| 3 | `host/mod.rs:82-92` | `At::slot` | where `batchSize` is read stays there; a command has a slot of one |
-| 4 | `run/launch.rs:86-89` and `:111` | `separate_pass` | `"beside:vitest"` at line 93 is a stored text and stays. No test of 725 reaches line 88: add one of today's answer first |
-| 5 | `remote/dormant/mod.rs:146-150` | `At::dormant_listing` | one container or pytest project still stops the dormant listing for all |
-| 6 | `complete.rs:65-70` | `takes_stored_results`, `missing_imports_block_reuse` | last and alone, after the chain and 736, because both change its answer |
+| 1 | `remote/discover.rs:388` and the arm above it | the runner's name | `accept` still refuses a command and a container |
+| 2 | `run/claims.rs:64-66` | `At::startup_reads` | the condition `!f.routed` stays beside it; a container always reports |
+| 3 | `host/mod.rs:80-91` | `At::slot` | where `batchSize` is read stays there; a command has a slot of one |
+| 4 | `run/launch.rs:88` and `:111` | `separate_pass` | `"beside:vitest"` at line 93 is a stored text and stays. No test of 725 reaches the first one: add one of today's answer first |
+| 5 | `remote/dormant/mod.rs:147` | `At::dormant_listing` | one container or pytest project still stops the dormant listing for all |
+| 6 | `complete.rs:88-92` | `missing_imports_block_reuse` | last and alone; `stands_at` (741) stays as it is, see below |
+
+- **Two things have the name `takes_stored_results`, and they answer differently.** The cell says no for JavaScript on a machine; `Host::takes_stored_results`, from row 663, says yes there once the lane has shown the install. Do not swap one for the other: it costs runs, and two tests of `remote::taken` fail. 744 adds one sentence about it at `Host::takes_stored_results`.
+- **The runner's own field of that name decides nothing since 736**, because all four runners say yes. 744 removes it.
 
 From the [review of 743](../reviews/runner-contract-743.md), for this row:
 
@@ -54,7 +57,5 @@ From the [review of 743](../reviews/runner-contract-743.md), for this row:
 
 ## Not in this slice
 
-- **Two things have the name `takes_stored_results`, and they answer differently.** The cell says no for JavaScript on a machine; `Host::takes_stored_results`, from row 663, says yes there once the lane has shown the install. Do not swap one for the other: it costs runs, and two tests of `remote::taken` fail. 744 adds one sentence about it at `Host::takes_stored_results`.
-- **The runner's own field of that name decides nothing since 736**, because all four runners say yes. 744 removes it.
 - **Before S3, a decision:** a pytest project that should run on another machine, and whose listing fails there, is tried again on this machine (`gap.rs:207-213`). JavaScript projects wait for the machine. The table records both as `starts_with_machine`. First find out what the stable does and whether a user can notice it.
 - **Recorded, no row:** the `include` of a Jest project does not wake a sleeping machine (`remote/wake.rs:27`). It matters only for test files with an unusual extension, because `.ts`, `.js` and the like always wake it.
