@@ -34,7 +34,8 @@ fn a_detached_child_of_pytest() {
 fn a_detached_child_of_node_test() {
     let t = Scratch::new("left-box-node");
     t.write("a.test.mjs", &js(NODE, true, ""));
-    let project = r#""nodeTest":[{"name":"app","include":["**/*.test.mjs"],"container":"backend"}]"#;
+    let project =
+        r#""nodeTest":[{"name":"app","include":["**/*.test.mjs"],"container":"backend"}]"#;
     t.write("squeal.config.json", &config(project));
     let native = t.reg();
     let node = native.env.session_node().unwrap();

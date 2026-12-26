@@ -3,9 +3,7 @@
 use super::{
     Batch, ContainerRunner, Refusal, State,
     consent::{Target, admit},
-    guarded,
-    preflight::EXECUTABLE,
-    read_regular,
+    guarded, read_regular, wrapper,
 };
 use crate::process::{
     command::{CommandReport, GenericProcessHost, HostOutcome, ProcessCommand},
@@ -58,21 +56,6 @@ pub(super) fn nonce() -> String {
     format!("{:016x}", RandomState::new().hash_one(std::process::id()))
 }
 
-// Docker can return the same code and stderr as the payload. Have the shell
-// already required by preflight record completion on the shared cache mount,
-// never in either payload log. The path is $0; all payload words stay argv.
-// Isolate the executable and interpreter probe from the payload's shell state.
-fn payload_wrapper() -> String {
-    format!(
-        concat!(
-            r#"if ({}); then (exec "$@"); code=$?; record=$code; "#,
-            r#"else printf '%s is not executable inside the container\n' "$1" >&2; "#,
-            r#"code=127; record=missing; fi; set -C; printf '%s' "$record" > "$0"; exit "$code""#,
-        ),
-        EXECUTABLE
-    )
-}
-
 struct Scratch(PathBuf);
 impl Scratch {
     fn new(parent: &Path) -> io::Result<Self> {
@@ -120,7 +103,7 @@ impl Session<'_, '_> {
             .map_err(|e| self.refusal(State::StartFailed, format!("docker exec scratch: {e}")))?;
         let status = scratch.0.join("exit");
         let path = status.to_string_lossy();
-        let wrapper = payload_wrapper();
+        let wrapper = wrapper::around(batch.mark.as_ref());
         let mut operands = vec![id, "sh", "-c", &wrapper, &path];
         operands.extend(payload.iter().map(String::as_str));
         let args =

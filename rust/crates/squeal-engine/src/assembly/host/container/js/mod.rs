@@ -4,7 +4,7 @@ mod observations;
 use super::*;
 use squeal_wire::{
     BUNDLE_VERSION, Event, HostStart, HostStarted, LineReader, MARKER, Message,
-    RUNNER_HOST_PROTOCOL, encode_line,
+    RUNNER_HOST_PROTOCOL, encode_line, leftovers::Mark,
 };
 use std::{
     io::{Read, Write},
@@ -177,7 +177,8 @@ impl Target {
         logs: &Path,
         job: &Job,
     ) -> io::Result<Value> {
-        let batch = self.batch(logs, Some(job), &job.logs)?;
+        let mut batch = self.batch(logs, Some(job), &job.logs)?;
+        batch.mark = Some(Mark::of_run(tree.root(), self.kind.as_str(), &job.run_id));
         let report = match execute(runner, &batch, job)? {
             Ok(r) => r,
             Err(value) => return Ok(value),
