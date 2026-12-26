@@ -242,11 +242,12 @@ fn vitest_has_a_result_from_its_first_run_on() {
     }
 }
 
-/// A declared input below it is in no key, as in the stable (`closure.ts`), so
-/// it needs no look either. The same rule holds beside it.
+/// A glob that names it takes its files if git ignores them (032-717). If git
+/// lists them they are in no key, as in the stable (`closure.ts`), so they need
+/// no look either.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
-fn a_declared_input_below_it_is_none() {
+fn a_declared_input_below_it_counts_only_where_git_ignores_it() {
     let config = r#"{"nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false},"inputs":["node_modules/dep/**","**/*.json"]}"#;
     let pass = ["a.test.mjs Accepted Some(Pass)"];
     for state in [Git::Ignores, Git::Shows, Git::Holds] {
@@ -255,7 +256,7 @@ fn a_declared_input_below_it_is_none() {
         let key = |b: &Bed| b.e.status().files[0].key.clone();
         let remove = |t: &Scratch, path: &str| fs::remove_file(t.0.join("repo").join(path));
         for path in ["node_modules/dep/lib/new.json", "data/new.json"] {
-            let counts = path.starts_with("data");
+            let counts = path.starts_with("data") || matches!(state, Git::Ignores);
             let before = key(&b);
             put(&b.t, path, "1");
             b.e.reconcile();

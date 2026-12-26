@@ -88,7 +88,7 @@ fn declared_inputs_are_ordered_per_rule_and_do_not_leak_ignored_extras() {
     t.write("ignored.txt", "ignored");
     t.write("skip.txt", "no");
     t.policy
-        .insert("inputs", object! {"a"=>array!["*.txt","!skip*"]});
+        .insert("inputs", object! {"a"=>array!["**/*.txt","!skip*"]});
     t.pass();
     let i = t.index();
     assert!(
