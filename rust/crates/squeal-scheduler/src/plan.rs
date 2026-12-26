@@ -437,6 +437,7 @@ impl Scheduler {
                 cancelled: None,
                 hung: false,
                 ended: BTreeSet::new(),
+                names: self.names.clone(),
             },
         );
         tier
