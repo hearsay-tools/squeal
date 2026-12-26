@@ -224,47 +224,46 @@ fn ambiguous_or_incomplete_inventory_never_proves_a_selection() {
     }
 }
 
-/// Row 032-899: Vitest matches a filter from the project's root or `test.dir`, which the
-/// listing does not say. It can be any folder that all of the files share.
+/// Row 032-899: Vitest matches a filter from the project's root or `test.dir`. Where that folder
+/// is not known, as with an older runner host or one outside the worktree, no filter gets an
+/// answer: it can select more files, or fewer, than it does from the worktree.
 #[test]
-fn a_filter_that_selects_more_from_a_shared_folder_proves_nothing() {
-    let select = |paths: &[&str], filters: &[&str]| {
+fn a_filter_from_a_folder_that_is_not_known_selects_nothing() {
+    let select = |paths: &[&str], filters: &[&str], from: &[(String, String)]| {
         let files: Vec<_> = paths.iter().map(|p| file(p)).collect();
         let listing = Listing {
             files: &files,
             configured: &[],
             omitted: Some(0),
             vitest_excludes: false,
-            filters_from: &[],
+            filters_from: from,
             matching: &Ordinary,
         };
         let filters = filters.iter().map(|f| f.to_string()).collect();
         resolve(&Command::Vitest(filters), "/repo", &listing)
     };
-    let app = ["app/T/a.ts", "app/x/t/a.ts", "app/app.ts"];
-    // From `app` these are `t/a.ts` and `t`, which other files hold too.
-    assert_eq!(select(&app, &["app/T/a.ts"]), None);
-    assert_eq!(select(&app, &["/repo/app/t/a.ts"]), None);
-    assert_eq!(select(&app, &["./app/t"]), None);
-    // From a deeper shared folder.
-    assert_eq!(
-        select(&["p/app/a.ts", "p/app/x/a.ts"], &["p/app/a.ts"]),
-        None
-    );
-    // The same files from each folder.
-    assert_eq!(select(&app, &["app/x/t/a.ts"]), Some(vec![1]));
-    assert_eq!(select(&app, &["t/a.ts"]), Some(vec![0, 1]));
-    assert_eq!(select(&app, &["app"]), Some(vec![0, 1, 2]));
-    assert_eq!(select(&app, &["app/"]), Some(vec![0, 1, 2]));
-    // Another filter selects the file that the first one leaves out.
-    assert_eq!(select(&app, &["app/t/a.ts", "app/x"]), Some(vec![0, 1]));
-    // No folder holds them all, so only the worktree can be the root.
-    let two = ["app/t/a.ts", "app/x/t/a.ts", "lib/b.ts"];
-    assert_eq!(select(&two, &["app/t/a.ts"]), Some(vec![0]));
-    assert_eq!(
-        select(&["apps/t/a.ts", "app/x/t/a.ts"], &["app/x/t/a.ts"]),
-        Some(vec![1])
-    );
+    let app = ["app/mid/app/t/a.test.mjs", "app/t/a.test.mjs", "app/t/b.js"];
+    let other = [("other".to_owned(), String::new())];
+    for from in [&[][..], &other] {
+        for filter in [
+            // With `test.dir` "app" it runs the first file alone.
+            "ap",
+            "app/t/a.test.mjs",
+            "./app/t",
+            "/repo/app/t/a.test.mjs",
+            "b.js",
+            "app/",
+        ] {
+            assert_eq!(select(&app, &[filter], from), None, "{filter}");
+        }
+        assert_eq!(select(&app, &["b.js", "a.test"], from), None);
+        // From `..` the folder "repo" is in each path: more than this one.
+        assert_eq!(select(&["app/a.js", "app/repo.js"], &["repo"], from), None);
+        // No filter, no question.
+        assert_eq!(select(&app, &[], from), Some(vec![0, 1, 2]));
+    }
+    let known = [(String::new(), "app".to_owned())];
+    assert_eq!(select(&app, &["ap"], &known), Some(vec![0]));
 }
 
 /// The ten commands of row 899's review that lost a right answer, and the ones that must not get

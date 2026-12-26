@@ -58,7 +58,7 @@ fn snapshot<'a>(
             configured: &[],
             omitted: Some(0),
             vitest_excludes: false,
-            filters_from: &[],
+            filters_from: HERE,
             matching: &Ordinary,
         },
         evidence,

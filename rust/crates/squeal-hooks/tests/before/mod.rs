@@ -70,6 +70,8 @@ fn context(cwd: &str) -> Context<'_> {
         }],
     }
 }
+/// The project without a name matches its filters from the worktree.
+const HERE: &[(String, String)] = &[(String::new(), String::new())];
 struct Facts<'a> {
     row: &'a Value,
     header: &'a Value,
@@ -120,7 +122,7 @@ fn grammar_and_selection() {
             configured: &["unit", "svc", "web"],
             omitted: row["omitted"].as_i64().map(|n| n as usize),
             vitest_excludes: false,
-            filters_from: &[],
+            filters_from: HERE,
             matching: &facts,
         };
         let selected = command.as_ref().and_then(|c| resolve(c, "/repo", &listing));
