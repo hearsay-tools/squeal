@@ -272,6 +272,13 @@ impl Owner<'_> {
         self.once.as_ref().is_some_and(unproven)
     }
 
+    /// Another worktree's run read more in a file than its key holds (032-525).
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn names_a_grown_file(&self) -> bool {
+        let answer = self.stop.as_ref().and_then(|pin| pin.get());
+        answer.is_some_and(|answer| answer.files.iter().any(|file| file.grown))
+    }
+
     /// Until when the last comparison may take, see `last_look`.
     fn look_until(&self, end: Instant) -> Instant {
         let Some(once) = &self.once else { return end };

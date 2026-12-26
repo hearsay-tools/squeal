@@ -75,10 +75,11 @@ publication, presence, projection and both comparisons, none of them weaker.
   publication (`hook_read::published`) the engine is asked again. It may have
   no answer then: an agent that edits every few seconds has the next edit
   unpublished. The hook tells what is recorded, as after a first read without
-  an answer (032-998). For a workspace that differs from the read it is not
-  asked again: a hook that compared only after its read then tells what is
-  recorded (032-691), any other refuses, unless the time for a comparison is
-  over (032-702).
+  an answer (032-998). Not after an answer that names a grown file: its old
+  result no longer counts, and the record does not say so. For a workspace
+  that differs from the read it is not asked again: a hook that compared only
+  after its read then tells what is recorded (032-691), any other refuses,
+  unless the time for a comparison is over (032-702).
 - An agent that edits one file again and again: each saved result is older than
   the file. Beside such an engine a failure is told as "stale", a fix is held
   back until the last text has run.

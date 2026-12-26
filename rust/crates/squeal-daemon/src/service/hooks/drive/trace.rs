@@ -24,6 +24,9 @@ pub(super) struct Path {
     /// The one comparison of the last read did not prove it. The next one reads
     /// what is recorded.
     pub recorded: bool,
+    /// The engine has answered this hook that the result of a file no longer
+    /// counts. The record does not say so, and is not told instead (032-998).
+    pub grown: bool,
 }
 /// A wait of a hook that the log names also where the hook told its news.
 const LONG: Duration = Duration::from_millis(100);
@@ -41,6 +44,7 @@ impl Path {
             doubt: None,
             told: false,
             recorded: false,
+            grown: false,
         }
     }
 

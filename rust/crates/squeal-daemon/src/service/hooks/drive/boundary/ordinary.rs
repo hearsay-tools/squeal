@@ -423,7 +423,7 @@ pub(super) fn read(
         }
         if answers {
             mode = hook_read::Mode::Fresh(owner.insert(live));
-        } else if matches!(compare, Compare::Once | Compare::Soon) {
+        } else if path.grown || matches!(compare, Compare::Once | Compare::Soon) {
             return Err(Refusal::Unavailable.into());
         } else {
             mode = hook_read::Mode::Unanswered(ctx.env);
@@ -457,6 +457,9 @@ pub(super) fn read(
     );
     path.asked(question);
     path.recorded = owner.as_ref().is_some_and(|owner| owner.unproven());
+    path.grown |= owner
+        .as_ref()
+        .is_some_and(|owner| owner.names_a_grown_file());
     if let (true, Some((took, answered))) = (path.recorded, &mut path.engine) {
         (*took, *answered) = (began.elapsed(), false);
     }
