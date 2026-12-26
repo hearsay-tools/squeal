@@ -347,7 +347,11 @@ fn a_missing_part_wakes_three_times_beside_its_sibling() {
         let (wakes, tries) = (o.woken(), o.tries());
         o.drive(|o| o.woken() > wakes && o.tries() > tries);
         o.settled();
-        o.sleeps(MINUTE);
+        // Its own retry in the idle time.
+        o.clock.fetch_add(MINUTE / 2, SeqCst);
+        let tries = o.tries();
+        o.drive(|o| o.tries() > tries);
+        o.sleeps(MINUTE / 2);
         assert!(o.e.control().ready);
     }
     o.clock.fetch_add(30 * MINUTE, SeqCst);
@@ -360,6 +364,43 @@ fn a_missing_part_wakes_three_times_beside_its_sibling() {
         assert!(pump(&mut o.e, o.now).is_none());
         o.e.control().ready && o.e.failed_runners().is_empty()
     });
+    assert_eq!(o.woken(), 4);
+    o.ends();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn two_runners_share_the_three_wakes() {
+    let t = Scratch::new("owed-hook");
+    configured(&t, "both");
+    let mut o = Owed::start(t);
+    until(|| {
+        assert!(pump(&mut o.e, 0).is_none());
+        o.e.control().ready
+    });
+    o.sleeps(MINUTE);
+    o.gate("fail-wake", true);
+    edit(&o.t, "node", 2);
+    o.e.reconcile();
+    for _ in 0..2 {
+        o.failed_again();
+        o.clock.fetch_add(10 * MINUTE, SeqCst);
+    }
+    o.asleep_for_a_while();
+    // No sleep between them: the hook failed.
+    assert_eq!(operations(&o.t), "acquire\nsleep\nwake\nwake\nwake\n");
+    o.ends();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_wait_after_the_last_wake_serves_the_edit() {
+    let mut o = Owed::new("node", "no-ssh");
+    o.three_wakes();
+    o.gate("no-ssh", false);
+    o.e.wake_remote(true).unwrap();
+    o.now += 60_000;
+    ran_once(&mut o.e, o.now);
     assert_eq!(o.woken(), 4);
     o.ends();
 }
