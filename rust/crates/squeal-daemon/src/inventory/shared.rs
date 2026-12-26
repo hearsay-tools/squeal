@@ -14,7 +14,7 @@ use squeal_json::{Value, object};
 use squeal_keys::js::{compare_utf16, sort_utf16};
 use squeal_store::repos::TestFileRef;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     io,
 };
 
@@ -43,10 +43,20 @@ pub(crate) enum Grown<'a> {
     Files(BTreeSet<&'a str>),
 }
 
-/// Only additions. No previously read store values or mutation on attempted publication.
+/// Additions, and names that a test file no longer has to hold. No previously
+/// read store values or mutation on attempted publication.
 #[derive(Default)]
 pub struct Delta {
     additions: HashMap<(Family, String), Entries>,
+    forgotten: HashMap<TestFileRef, Forgotten>,
+}
+
+/// Names that go once, together with the first write of the mark (032-784).
+/// Results of before are at keys without it. Those at a key with it can depend
+/// on one of the names again, so a second write of this must leave them.
+struct Forgotten {
+    mark: String,
+    paths: HashSet<String>,
 }
 
 const GET: &str = "SELECT value FROM meta WHERE key=?";
@@ -122,6 +132,15 @@ impl Delta {
         if let Some(rows) = report.get("observed") {
             for row in array(rows)? {
                 let file = TestFileRef::from_json(&row["testFile"]).ok_or_else(invalid)?;
+                if let Some(forgotten) = row.get("forgotten") {
+                    let paths = array(&forgotten["paths"])?.iter();
+                    let paths = paths.map(|p| text(p).map(String::from));
+                    let forgotten = Forgotten {
+                        mark: marker(text(&forgotten["mark"])?),
+                        paths: paths.collect::<io::Result<_>>()?,
+                    };
+                    out.forgotten.insert(file.clone(), forgotten);
+                }
                 for (field, family) in [
                     ("paths", Reads),
                     ("rewritten", Reads),
@@ -185,6 +204,13 @@ impl Delta {
             let mut grew = BTreeSet::new();
             for (name, additions) in adds {
                 let paths = entries.entry(name.clone()).or_default();
+                let file = TestFileRef::new(project, name);
+                let forgotten = self.forgotten.get(&file);
+                let forgotten = forgotten.filter(|f| *family == Reads && !paths.contains(&f.mark));
+                if let Some(forgotten) = forgotten {
+                    paths.retain(|p| !forgotten.paths.contains(p));
+                    grew.insert(name.as_str());
+                }
                 let old = paths.len();
                 paths.extend_from_slice(additions);
                 sort_utf16(paths);
