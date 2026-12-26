@@ -86,7 +86,7 @@ impl Report {
             ..Self::default()
         };
         // An unassigned failure cannot certify even an apparently complete stream.
-        if report.failure.is_some() {
+        if report.failure.is_some() && !r.ended_early {
             if report.end != RunEnd::TimedOut {
                 report.end = RunEnd::Crashed;
             }

@@ -90,6 +90,8 @@ pub struct RunReport {
     pub batches: Vec<BatchExit>,
     pub session: Vec<String>,
     pub failure: Option<String>,
+    /// The failure describes unfinished files only, not a refusal or an unassigned error.
+    pub ended_early: bool,
     pub notes: Vec<String>,
 }
 

@@ -51,6 +51,7 @@ impl RunReport {
             batches: vec![],
             session: vec![],
             failure: None,
+            ended_early: false,
             notes: vec![],
         }
     }
@@ -173,6 +174,8 @@ impl RunReport {
         sort_utf16(&mut self.session);
         self.session.dedup();
         self.cancelled = cancelled;
+        self.ended_early =
+            self.failure.is_none() && (expired || (!cancelled && !unfinished.is_empty()));
         if expired {
             self.end = RunEnd::TimedOut;
             self.failure.get_or_insert_with(|| {
