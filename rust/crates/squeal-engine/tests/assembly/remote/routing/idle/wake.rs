@@ -118,3 +118,28 @@ fn a_request_for_one_missing_part_survives_a_failed_wake() {
     assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\n");
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn sleep_after_the_listing_answer_is_not_a_failed_wake() {
+    let t = Scratch::new("answered-wake");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = idle(&t, clock.clone());
+    clock.store(601, SeqCst);
+    until_in(4, || operations(&t).contains("sleep"));
+    e.retry_failed();
+    let hold = hold_retry(&t, &mut e, "testFiles");
+    fs::remove_file(hold).unwrap();
+    // The guest already answered. Let the machine sleep before polling
+    // the failed listing on the owner loop.
+    until(|| {
+        matches!(
+            e.remote().unwrap().sleep_remote().unwrap(),
+            squeal_remote::machine_share::SleepOutcome::Slept { .. }
+        )
+    });
+    until(|| e.step(2000, 3000).unwrap() > 2010);
+    until(|| e.step(40_000, 41_000).unwrap() > 40_010);
+    assert_eq!(operations(&t), "acquire\nsleep\nwake\nsleep\n");
+    e.shutdown().unwrap();
+}
