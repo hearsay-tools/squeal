@@ -269,3 +269,42 @@ fn inode_replacement_rejects_stale_observations_and_rearms_after_update() {
     fs::write(&new, "external").unwrap();
     live.until(&["name"]);
 }
+
+// FSEvents tells no kind, and later.
+#[cfg(target_os = "linux")]
+#[test]
+fn entries_of_the_root_are_told_with_their_kind_also_where_nothing_is_watched() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    fs::create_dir(root.join("out")).unwrap();
+    fs::write(root.join("file"), "").unwrap();
+    let spec = WatchSpec {
+        excluded: [PathBuf::from("out"), PathBuf::from("ignored")].into(),
+        ..WatchSpec::default()
+    };
+    let mut live = Live::start(root, spec);
+    live.watch.entries();
+    fs::write(root.join("file"), "edit").unwrap();
+    fs::write(root.join("out/x"), "").unwrap();
+    assert!(live.watch.entries().names.is_empty());
+    fs::rename(root.join("file"), root.join("aside")).unwrap();
+    fs::rename(root.join("aside"), root.join("file")).unwrap();
+    fs::create_dir(root.join("ignored")).unwrap();
+    // What the replaced subscription still holds must not be lost.
+    live.watch.update(WatchSpec::default()).unwrap();
+    fs::remove_dir(root.join("ignored")).unwrap();
+    let came = live.watch.entries();
+    assert!(!came.lost);
+    let told = came.names.iter();
+    let told = told.map(|(name, kinds)| (name.to_str().unwrap(), kinds.file, kinds.folder));
+    assert_eq!(
+        told.collect::<Vec<_>>(),
+        [
+            ("aside", true, false),
+            ("file", true, false),
+            ("ignored", false, true)
+        ]
+    );
+    live.watch.lose_entries();
+    assert!(live.watch.entries().lost);
+}

@@ -1,6 +1,7 @@
 //! 032-910. A test that lists the worktree itself has the names there in its
 //! key, but not those that git ignores: they come and go all the time.
-use super::scratch::{git, paused, saves, spec, start};
+use super::root_entries::{Act, ENTRIES, IGNORED};
+use super::scratch::{git, paused, project, saves, spec, start};
 use super::*;
 use squeal_engine::assembly::FileStatus;
 
@@ -125,36 +126,83 @@ fn only_a_name_that_git_does_not_ignore_runs_the_test_again() {
     e.shutdown().unwrap();
 }
 
-/// A name that comes and goes during the run, while the test lists the root or
-/// not. Nobody can tell what it saw.
+/// Nobody can tell what a test saw that lists the root meanwhile.
+fn entries_that_move_and_move_back(jest: bool) {
+    let mut wrong = vec![];
+    let home = Scratch::new("root-kit");
+    let kit = jest.then(|| {
+        let install =
+            "import {installJest} from './test/helpers/jest-env.ts'; console.log(installJest(30));";
+        PathBuf::from(cancel::fixture(&home, install)).join("node_modules/jest")
+    });
+    let kit = kit.map(|at| at.canonicalize().unwrap());
+    for (name, act, want) in ENTRIES {
+        for first in [true, false] {
+            let t = Scratch::new("root-flash");
+            let body = format!("{LIST}await pause();{LIST}");
+            let file = if jest { "a.test.cjs" } else { "a.test.mjs" };
+            project(&t, IGNORED, &["kept", "src/x"], &[], &body);
+            if let Some(kit) = &kit {
+                std::os::unix::fs::symlink(kit, t.0.join("repo/node_modules/jest")).unwrap();
+                t.write("squeal.config.json", r#"{"jest":[{"name":"kit","config":"jest.config.cjs"}],"baseline":{"onStart":"lookup-then-run-missing"},"coverage":{"enabled":false}}"#);
+                t.write(
+                    "jest.config.cjs",
+                    "module.exports={testEnvironment:'node',testMatch:['<rootDir>/a.test.cjs']};",
+                );
+                fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
+                spec(&t, file, &body);
+                git(&t, &["add", "-A"]);
+            }
+            t.write("extra", "");
+            fs::create_dir(t.0.join("repo/tmp-stands")).unwrap();
+            let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+            if !first {
+                saves(&mut e);
+                spec(&t, file, &format!("{body}/*edited*/"));
+            }
+            let _ = fs::remove_file(t.0.join("entered"));
+            fs::write(t.0.join("gate"), "").unwrap();
+            e.reconcile();
+            paused(&t, &mut e);
+            let (at, aside) = (t.0.join("repo").join(name), t.0.join("aside"));
+            match act {
+                Act::File => {
+                    fs::write(&at, "").unwrap();
+                    fs::remove_file(&at).unwrap();
+                }
+                Act::Folder => {
+                    fs::create_dir(&at).unwrap();
+                    fs::remove_dir(&at).unwrap();
+                }
+                Act::Away => {
+                    fs::rename(&at, &aside).unwrap();
+                    fs::rename(&aside, &at).unwrap();
+                }
+            }
+            fs::remove_file(t.0.join("gate")).unwrap();
+            let decision = result(&mut e, 0).files[0].decision;
+            if (decision == Decision::Accepted) != want {
+                wrong.push((name, act, want, first));
+            }
+            e.shutdown().unwrap();
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "(name, act, wanted, first run): {wrong:?}"
+    );
+}
+
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
-fn a_name_that_comes_and_goes_during_the_run_refuses_it_unless_ignored() {
-    for (name, first, want) in [
-        ("other", true, false),
-        ("other", false, false),
-        ("tmp-other", true, true),
-        ("tmp-other", false, true),
-    ] {
-        let t = Scratch::new("root-flash");
-        let body = format!("{LIST}await pause();{LIST}");
-        let mut e = start(&t, "tmp-*/\n", &[], &[], &body);
-        if !first {
-            saves(&mut e);
-            spec(&t, "a.test.mjs", &format!("{body}/*edited*/"));
-        }
-        let _ = fs::remove_file(t.0.join("entered"));
-        fs::write(t.0.join("gate"), "").unwrap();
-        e.reconcile();
-        paused(&t, &mut e);
-        let at = t.0.join("repo").join(name);
-        fs::create_dir(&at).unwrap();
-        fs::remove_dir(&at).unwrap();
-        fs::remove_file(t.0.join("gate")).unwrap();
-        let decision = result(&mut e, 0).files[0].decision;
-        assert_eq!(decision == Decision::Accepted, want, "{name} {first}");
-        e.shutdown().unwrap();
-    }
+fn entries_that_move_and_move_back_refuse_a_vitest_run_unless_ignored() {
+    entries_that_move_and_move_back(false);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn entries_that_move_and_move_back_refuse_a_jest_run_unless_ignored() {
+    entries_that_move_and_move_back(true);
 }
 
 /// Two tests that each see what the other makes. No order of their runs ends.

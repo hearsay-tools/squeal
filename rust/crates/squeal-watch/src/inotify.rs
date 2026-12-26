@@ -188,15 +188,15 @@ impl Native {
                                 continue;
                             }
                             feed.hint(feed.now, &path);
+                            let entry =
+                                Event::CREATE | Event::DELETE | Event::MOVED_FROM | Event::MOVED_TO;
+                            if dir.as_os_str().is_empty() && flags.intersects(entry) {
+                                feed.entered(&path, Some(flags.contains(Event::ISDIR)));
+                            }
                             if name.to_bytes() == b".git" && !dir.as_os_str().is_empty() {
                                 changed.insert(dir.clone());
                             } else if (flags.contains(Event::ISDIR) || above)
-                                && flags.intersects(
-                                    Event::CREATE
-                                        | Event::MOVED_FROM
-                                        | Event::MOVED_TO
-                                        | Event::DELETE,
-                                )
+                                && flags.intersects(entry)
                             {
                                 changed.insert(path);
                             }
