@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { isStoreOpenFailure, openStore } from "../../../../src/core/store/open.js";
 import type { WorktreeId } from "../../../../src/core/types/common.js";
 import type { CheckKey, TestFileRef } from "../../../../src/core/types/keys.js";
@@ -10,6 +11,12 @@ import type { Store } from "../../../../src/core/types/store.js";
 import type { Provenance, ResultRecord } from "../../../../src/core/types/store-records.js";
 
 /* What the case kinds share: a store of the tree's own schema, a fixture worktree, a row's projections. */
+
+export async function until(holds: () => boolean, what: string): Promise<void> {
+  for (const end = Date.now() + 60_000; !holds(); await delay(20)) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+  }
+}
 
 /** Row 020-43's file-start hook: `told` gets each file's start, and its end through what it returns. */
 export function tell(told: string[], ref: TestFileRef): () => void {
