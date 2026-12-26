@@ -220,14 +220,33 @@ impl Database {
     }
 
     pub fn writer(&self, initialize: bool) -> io::Result<Connection> {
-        let mut db = self.connect(OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        if db
-            .is_readonly(rusqlite::MAIN_DB)
-            .map_err(io::Error::other)?
-        {
-            return Err(io::Error::other("read-only scratch writer"));
-        }
-        if initialize && self.unmade(&db)? && self.make(&mut db)? {
+        // A private owner may meet the last reader closing or recovering the
+        // WAL. Retry through the first read only, never creation or a commit.
+        let (mut db, empty) = opening(self.kind, None, |admit| {
+            let mut db = self
+                .connect(OpenFlags::SQLITE_OPEN_READ_WRITE)
+                .map_err(|e| ("connect", e))?;
+            if db
+                .is_readonly(rusqlite::MAIN_DB)
+                .map_err(|e| ("readonly", io::Error::other(e)))?
+            {
+                return Err(("readonly", io::Error::other("read-only scratch writer")));
+            }
+            let empty = initialize && self.unmade(&db).map_err(|e| ("unmade", e))?;
+            if !initialize {
+                let tx = db
+                    .transaction()
+                    .map_err(|e| ("begin", io::Error::other(e)))?;
+                self.validate(&tx).map_err(|e| ("validate", e))?;
+                // A failed commit is final, even for this read-only transaction.
+                if let Err(e) = tx.commit() {
+                    return Ok(Err(io::Error::other(e)));
+                }
+            }
+            admit()?;
+            Ok(Ok((db, empty)))
+        })??;
+        if empty && self.make(&mut db)? {
             // Validated with the tables.
         } else if initialize && self.scratch.is_live() {
             let tx = db
@@ -244,7 +263,7 @@ impl Database {
                 crate::consumers::retire_legacy_consumers(&tx).map_err(io::Error::other)?;
             }
             tx.commit().map_err(io::Error::other)?;
-        } else {
+        } else if initialize {
             let tx = db.transaction().map_err(io::Error::other)?;
             self.validate(&tx)?;
             tx.commit().map_err(io::Error::other)?;
@@ -303,7 +322,7 @@ pub fn snapshot_unless<T>(
     let found = part(Part::Reads, || {
         snapshot_with(scratch, kind, None, Some(Box::new(halt)), read)
     });
-    found.map_err(|e| match sqlite(&e) {
+    found.map_err(|e| match sqlite_code(&e) {
         Some(ffi::SQLITE_INTERRUPT) => io::ErrorKind::Interrupted.into(),
         _ => e,
     })
@@ -349,17 +368,61 @@ pub(crate) mod steps {
 
 const RECOVERY_CAP: Duration = Duration::from_millis(50);
 
+thread_local! {
+    // Only the hook's synchronous driver and private openers. Other callers
+    // (notably the journal) keep their own contention policy.
+    static HOOK: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+pub(crate) fn hook_until<T>(by: Instant, run: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Instant>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            HOOK.set(self.0);
+        }
+    }
+    let _restore = Restore(HOOK.replace(Some(by)));
+    run()
+}
+
 fn snapshot_with<T>(
     scratch: &Scratch,
     kind: StoreKind,
-    mut deadline: Option<Instant>,
+    deadline: Option<Instant>,
     mut halt: Option<Halt>,
     read: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T>,
 ) -> io::Result<T> {
-    let start = Instant::now();
     let store = Database::new(scratch, kind)?;
+    let mut read = Some(read);
+    opening(kind, deadline, |admit| {
+        let mut db = store
+            .connect(OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| ("connect", e))?;
+        halting(&mut db, halt.take())?;
+        let tx = store.pin(&mut db)?;
+        admit()?;
+        // The inner result is final, even a 261 from read or COMMIT.
+        let result = read.take().unwrap()(&tx).and_then(|value| {
+            tx.commit()?;
+            Ok(value)
+        });
+        Ok(result.map_err(io::Error::other))
+    })?
+}
+
+type Setup<T> = Result<T, (&'static str, io::Error)>;
+
+fn opening<T>(
+    kind: StoreKind,
+    deadline: Option<Instant>,
+    mut attempt: impl FnMut(&dyn Fn() -> Setup<()>) -> Setup<T>,
+) -> io::Result<T> {
+    let start = Instant::now();
+    let hook = HOOK.get();
+    let mut deadline = deadline.into_iter().chain(hook).min();
     let mut delay = Duration::from_millis(1);
     let mut attempts = 0;
+    let mut code = "none";
     loop {
         attempts += 1;
         let timeout = |stage: &str, code: &str, end: Instant| {
@@ -373,36 +436,37 @@ fn snapshot_with<T>(
                 ),
             )
         };
-        // Only setup errors leave this match. In particular, even a 261 from
-        // the callback or COMMIT cannot get back into the retry path.
-        let (stage, error) = match store.connect(OpenFlags::SQLITE_OPEN_READ_ONLY) {
-            Err(error) => ("connect", error),
-            Ok(mut db) => match halting(&mut db, halt.take()).and_then(|()| store.pin(&mut db)) {
-                Err(failure) => failure,
-                Ok(tx) => {
-                    if let Some(end) = deadline
-                        && Instant::now() >= end
-                    {
-                        let code = if attempts > 1 { "261" } else { "none" };
-                        return Err(timeout("admission", code, end));
-                    }
-                    let value = read(&tx).map_err(io::Error::other)?;
-                    tx.commit().map_err(io::Error::other)?;
-                    return Ok(value);
-                }
-            },
+        let admit = || match deadline {
+            Some(end) if Instant::now() >= end => {
+                Err(("admission", timeout("admission", code, end)))
+            }
+            _ => Ok(()),
+        };
+        let (stage, error) = match attempt(&admit) {
+            Err(failure) => failure,
+            Ok(value) => return Ok(value),
         };
         // Both tx and db have been dropped. Never sleep on a pinned WAL view.
-        let Some(end) = deadline.filter(|_| busy_recovery(&error)) else {
+        let Some(end) = deadline else {
             return Err(error);
         };
-        let end = end.min(start + RECOVERY_CAP);
+        code = match sqlite_code(&error) {
+            Some(ffi::SQLITE_BUSY_RECOVERY) => "261",
+            Some(ffi::SQLITE_BUSY) if hook.is_some() => "5",
+            _ => return Err(error),
+        };
+        let cap = if hook.is_some() {
+            Duration::from_secs(1)
+        } else {
+            RECOVERY_CAP
+        };
+        let end = end.min(start + cap);
         if delay >= end.saturating_duration_since(Instant::now()) {
-            return Err(timeout(stage, "261", end));
+            return Err(timeout(stage, code, end));
         }
         thread::sleep(delay);
         if Instant::now() >= end {
-            return Err(timeout(stage, "261", end));
+            return Err(timeout(stage, code, end));
         }
         deadline = Some(end);
         delay = (delay * 2).min(Duration::from_millis(8));
@@ -440,11 +504,7 @@ impl Database {
     }
 }
 
-fn busy_recovery(error: &io::Error) -> bool {
-    sqlite(error) == Some(ffi::SQLITE_BUSY_RECOVERY)
-}
-
-fn sqlite(error: &io::Error) -> Option<i32> {
+fn sqlite_code(error: &io::Error) -> Option<i32> {
     error
         .get_ref()
         .and_then(|e| e.downcast_ref::<rusqlite::Error>())

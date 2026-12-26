@@ -172,3 +172,38 @@ fn journal_can_sync_again_after_wal_recovery() -> io::Result<()> {
     owner.retire()?;
     writers.close()
 }
+
+#[test]
+fn hook_retries_open_only_inside_its_deadline() {
+    let (_tmp, scratch, db) = fixture();
+    let kind = StoreKind::Main;
+    for fault in [ffi::SQLITE_BUSY_RECOVERY, ffi::SQLITE_BUSY] {
+        FAULT.set(Some(fault));
+        let error = hook_until(Instant::now() + Duration::from_secs(2), || {
+            snapshot(&scratch, kind, |_| Err::<(), _>(failure(fault)))
+        })
+        .unwrap_err();
+        assert_eq!(PINS.take(), 2);
+        assert_eq!(code(error), fault);
+    }
+    db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE")
+        .unwrap();
+    let store = Database::new(&scratch, kind).unwrap();
+    let err = hook_until(Instant::now() + Duration::from_secs(2), || {
+        store.writer(true)
+    })
+    .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+    assert!(err.to_string().contains("sqlite=5"), "{err}");
+    assert!(err.to_string().contains("budget=1s"), "{err}");
+    let err = hook_until(Instant::now(), || {
+        snapshot(&scratch, kind, |_| -> Result<()> {
+            panic!("expired hook read")
+        })
+    })
+    .unwrap_err();
+    assert_eq!(PINS.take(), 1);
+    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+    assert!(err.to_string().contains("budget=0"), "{err}");
+    assert_eq!(code(store.writer(true).unwrap_err()), ffi::SQLITE_BUSY);
+}

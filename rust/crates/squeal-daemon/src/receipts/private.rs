@@ -60,7 +60,7 @@ fn open_writers(scratch: &Scratch, root: &Path, by: Instant) -> Result<Writers> 
     if !consumers::has_store(scratch)? {
         return Err(PrivateError::Stale);
     }
-    let writers = Writers::open(scratch)?;
+    let writers = crate::writer::hook_until(by, || Writers::open(scratch))?;
     timely(by)?;
     Ok(writers)
 }

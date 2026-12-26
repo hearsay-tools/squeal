@@ -218,12 +218,14 @@ fn invoke(
         timer,
         outcome: Outcome::default(),
     };
-    port.outcome.exit = shell::run(
-        entry.name,
-        &String::from_utf8_lossy(&bytes),
-        entry.options,
-        &mut port,
-    );
+    port.outcome.exit = crate::writer::hook_until(by, || {
+        shell::run(
+            entry.name,
+            &String::from_utf8_lossy(&bytes),
+            entry.options,
+            &mut port,
+        )
+    });
     port.outcome
 }
 

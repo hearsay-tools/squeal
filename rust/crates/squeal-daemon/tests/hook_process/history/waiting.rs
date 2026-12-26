@@ -342,7 +342,7 @@ sys.stdin.read()
     );
     let slow = pair.native(0, Codex, "stop-slow", event.clone(), Capture);
     let fast = pair.native(0, Codex, "stop", event, Capture);
-    std::thread::sleep(Duration::from_millis(20));
+    std::thread::sleep(Duration::from_millis(90));
     assert!(lock.wait().unwrap().success());
     let out = fast.finish();
     assert_eq!(
