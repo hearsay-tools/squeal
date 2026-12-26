@@ -223,13 +223,19 @@ pub(super) fn run(
     });
     let whole = parsed.session_finished
         && missing.is_empty()
-        && matches!((code, failed), (Some(0), false) | (Some(1), true));
+        && match (code, failed) {
+            (Some(0), false) | (Some(1), true) => true,
+            // Exit 5 also covers deselection. Require proof for every file.
+            (Some(5), false) => parsed.completed.iter().all(|f| f.empty_collection),
+            _ => false,
+        };
     // Keep the existing whole-report checks for xdist. A partial stream
     // cannot tell which worker completed a file or finished a session.
     if parsed.unmatched_failure
         || (parsed.multiple_reporters && !whole)
         || !parsed.refused.is_empty()
         || matches!(code, Some(3 | 4))
+        || (code == Some(5) && !whole)
     {
         return Ok(report::Report::interrupted(RunEnd::Crashed, invalid()).finish());
     }
