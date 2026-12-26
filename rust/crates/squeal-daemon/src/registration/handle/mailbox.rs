@@ -112,14 +112,11 @@ impl Mailbox {
     pub fn seen(&self) -> Arc<Published> {
         self.shared.seen.clone()
     }
-    /// One that ended at its deadline took at least this long.
+    /// How long a comparison took, `whole` if it ended before its deadline.
     pub fn compared(&self, took: Duration, whole: bool) {
-        let ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
-        if whole {
-            self.shared.compared.store(ms, Ordering::Relaxed);
-        } else {
-            self.shared.compared.fetch_max(ms, Ordering::Relaxed);
-        }
+        let last = Duration::from_millis(self.shared.compared.load(Ordering::Relaxed));
+        let ms = u64::try_from(counted(last, took, whole).as_millis()).unwrap_or(u64::MAX);
+        self.shared.compared.store(ms, Ordering::Relaxed);
     }
     pub fn stopped(&self) -> bool {
         self.shared.stopped.load(Ordering::Acquire)
@@ -129,5 +126,43 @@ impl Mailbox {
     }
     pub fn publish(&self, o: Observation) {
         *self.shared.last.lock().unwrap() = Some(o);
+    }
+}
+
+/// What the hooks take as the time of a comparison, after `last`. One that was
+/// cut off took at least this long. After a quick one, or before any has ended,
+/// it was more likely a wait for a git or a disk that is busy: a daemon that has
+/// just started has much to do. As a slow comparison it would make the next hook
+/// with news leave out its early look and wait to its own end (032-699). Nothing
+/// is lost where they are slow: a hook asks early then, and the next one that
+/// ends, at a Stop at the latest, tells how long it took.
+fn counted(last: Duration, took: Duration, whole: bool) -> Duration {
+    if whole {
+        return took;
+    }
+    if last < SLOW.start && SLOW.contains(&took) {
+        return last;
+    }
+    last.max(took)
+}
+
+#[test]
+fn a_cut_comparison_is_slow_only_after_a_slow_one() {
+    let ms = Duration::from_millis;
+    let after = |last, took| counted(ms(last), ms(took), false);
+    // The wait of a hook for a busy git, after an ordinary comparison.
+    assert_eq!(after(10, 590), ms(10));
+    assert_eq!(after(199, 799), ms(199));
+    // Of a daemon that has just started none has ended.
+    assert_eq!(after(0, 590), ms(0));
+    // The last was slow as well (032-549).
+    assert_eq!(after(200, 590), ms(590));
+    assert_eq!(after(700, 590), ms(700));
+    // Too slow to end in any hook: that one asks early anyway (032-625).
+    assert_eq!(after(10, 800), ms(800));
+    assert_eq!(after(1500, 590), ms(1500));
+    // One that ended always counts.
+    for last in [0, 10, 590, 1500] {
+        assert_eq!(counted(ms(last), ms(300), true), ms(300));
     }
 }

@@ -14,7 +14,7 @@ A full check takes 25 to 30 minutes, nearly all of it guest time. `--setup-only`
 
 ## Start from a real store
 
-A fresh clone has an empty store. Two bugs that broke every large repository passed this check because of that (rows 032-545 and 032-546). So a beta needs a full run with `--store <dir>` too. The directory holds offline copies of `store.sqlite`, `code.sqlite` and `lint.sqlite` from a real Cezar checkout, made with SQLite's backup from read-only connections. Worktree `a` takes over the history of the worktree with the most checks, and `b` is new to the store. `seed.py` rewrites the paths of the real repository, and removes its sessions and processes, before anything starts. It refuses a store that still names a real path. The driver starts itself again under `bwrap`, where the real repository is read-only and only the trial's own processes are visible. The copies hold private data: never publish or commit them.
+A fresh clone has an empty store. Two bugs that broke every large repository passed this check because of that (rows 032-545 and 032-546). So a beta needs a full run with `--store <dir>` too. The directory holds offline copies of `store.sqlite`, `code.sqlite` and `lint.sqlite` from a real Cezar checkout, made with SQLite's backup from read-only connections. Worktree `a` takes over the history of the worktree with the most checks, and `b` is new to the store. `seed.py` rewrites the paths of the real repository, and removes its sessions and processes, before anything starts. It refuses a store that still names a real path. The driver starts itself again under `bwrap`, where the real repository is read-only and only the trial's own processes are visible. The copies hold private data: never publish or commit them. The trial runs with umask 002, Ubuntu's default for a user: files that stable leaves behind are then group-writable, and a beta that refuses them stays silent (row 032-770).
 
 ## Before a run
 
@@ -65,7 +65,7 @@ python3 bench/beta-check/check.py run --package <dir> --commit <full SHA> --arch
 
 `<work>/result.json` is the short result: `verdict`, `exit`, `cleanup`, the exact version, commit and archive digest, `not_passed` with details, and `recorded`. Names, addresses and guest numbers are replaced in it, so it may be quoted. If the file is missing, there is no result.
 
-`recorded` never decides the verdict. It holds alert delays and hook times (`MEASURED`) and steps that are only compared, such as the stable's. `<work>/evidence/` has every step (`results.json`), each hook's output (`hooks.txt`), files without a saved result (`unsaved.txt`), unexpected exits (`commands.txt`), the timing samples (`measured.jsonl`, `activity.jsonl`) and the daemons' logs (`logs/`).
+`recorded` never decides the verdict. It holds alert delays and hook times (`MEASURED`) and steps that are only compared, such as the stable's. `<work>/evidence/` has every step (`results.json`), each hook's output (`hooks.txt`), files without a saved result (`unsaved.txt`), unexpected exits (`commands.txt`), the timing samples (`measured.jsonl`, `activity.jsonl`) and the daemons' logs: at the end (`logs/`), and the beta's of both worktrees from before the rollback (`logs/beta/`). They say why a hook was refused or held news back.
 
 ## Clean up
 

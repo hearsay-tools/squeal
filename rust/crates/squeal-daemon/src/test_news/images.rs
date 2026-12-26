@@ -7,6 +7,7 @@ use super::{
     budget::CHECKS,
     cache::{Base, Seed},
 };
+use squeal_states::counted::Counts;
 use squeal_store::repos::TestFileRef;
 use std::{
     collections::HashMap,
@@ -27,8 +28,11 @@ pub(crate) struct Images(Mutex<HashMap<Arc<str>, Line>>, Condvar);
 #[derive(Default)]
 struct Line {
     image: Option<Image>,
-    /// Older images are of no use.
+    counts: Option<Counted>,
+    /// Older images and counts are of no use: what came after them may be gone.
     since: u64,
+    /// The same of `revisions`, which only an image needs.
+    revised: u64,
     /// The last commit that touched each file.
     touched: HashMap<TestFileRef, u64>,
     /// The inventories that gave every row a new revision.
@@ -36,6 +40,13 @@ struct Line {
     /// The commit that `decode` reads now. A commit that ends the line ends
     /// the use of it too.
     decoding: Option<u64>,
+}
+
+/// The states of the worktree counted, as of a commit (032-692).
+struct Counted {
+    commit: u64,
+    counts: Arc<Counts>,
+    read: Instant,
 }
 
 /// From `begin` to the end of a decode, also of one that failed.
@@ -65,6 +76,22 @@ impl Line {
             ..Self::default()
         };
     }
+
+    /// Without what neither the image nor the counts still have to read. A read
+    /// of an older snapshot can end after this. It then finds no trace of the
+    /// commits that it lacks, so nothing of it is kept.
+    fn settle(&mut self) {
+        let image = self.image.as_ref().map(|i| i.commit);
+        let counts = self.counts.as_ref().map(|c| c.commit);
+        if let Some(oldest) = image.into_iter().chain(counts).min() {
+            self.touched.retain(|_, at| *at > oldest);
+            self.since = self.since.max(oldest);
+        }
+        if let Some(image) = image {
+            self.revisions.retain(|(at, _)| *at > image);
+            self.revised = self.revised.max(image);
+        }
+    }
 }
 
 impl Images {
@@ -72,7 +99,7 @@ impl Images {
     pub fn begin<'a>(&'a self, wt: &'a str, commit: u64) -> Option<Decoding<'a>> {
         let mut lines = self.0.lock().unwrap();
         let line = lines.entry(wt.into()).or_default();
-        if line.decoding.is_some() || commit < line.since {
+        if line.decoding.is_some() || commit < line.since.max(line.revised) {
             return None;
         }
         line.decoding = Some(commit);
@@ -124,17 +151,43 @@ impl Images {
     pub fn keep(&self, wt: &str, commit: u64, base: &Arc<Base>) {
         let mut lines = self.0.lock().unwrap();
         let line = lines.entry(wt.into()).or_default();
-        if commit < line.since || line.image.as_ref().is_some_and(|i| i.commit > commit) {
+        if commit < line.since.max(line.revised) {
             return;
         }
-        line.touched.retain(|_, at| *at > commit);
-        line.revisions.retain(|(at, _)| *at > commit);
         line.image = Some(Image {
             commit,
             base: base.clone(),
             read: Instant::now(),
             refuted: line.image.as_ref().is_some_and(|i| i.refuted),
         });
+        line.settle();
+        Self::bound(&mut lines, CHECKS);
+    }
+
+    /// The kept counts for `commit`, and the files to read again for it.
+    pub fn counts(&self, wt: &str, commit: u64) -> Option<(Arc<Counts>, Vec<TestFileRef>)> {
+        let mut lines = self.0.lock().unwrap();
+        let line = lines.get_mut(wt)?;
+        let kept = line.counts.as_mut().filter(|c| c.commit <= commit)?;
+        kept.read = Instant::now();
+        let touched = line.touched.iter().filter(|(_, at)| **at > kept.commit);
+        let touched = touched.map(|(file, _)| file.clone()).collect();
+        Some((kept.counts.clone(), touched))
+    }
+
+    pub fn keep_counts(&self, wt: &str, commit: u64, counts: Arc<Counts>) {
+        let mut lines = self.0.lock().unwrap();
+        let line = lines.entry(wt.into()).or_default();
+        let newer = line.counts.as_ref().is_some_and(|c| c.commit > commit);
+        if newer || commit < line.since {
+            return;
+        }
+        line.counts = Some(Counted {
+            commit,
+            counts,
+            read: Instant::now(),
+        });
+        line.settle();
         Self::bound(&mut lines, CHECKS);
     }
 
@@ -193,99 +246,35 @@ impl Images {
     /// One worktree of any size, and more while all fit in the checks that
     /// one worktree may have. The one read last stays.
     fn bound(lines: &mut HashMap<Arc<str>, Line>, most: usize) {
-        let mut images: Vec<_> = (lines.values_mut())
-            .filter(|line| line.image.is_some())
-            .collect();
-        images.sort_by_key(|line| std::cmp::Reverse(line.image.as_ref().unwrap().read));
-        let mut checks = 0;
-        for (i, line) in images.into_iter().enumerate() {
-            let image = line.image.as_ref().unwrap();
-            checks += image.base.records.len();
-            if image.read.elapsed() > UNREAD || (i > 0 && checks > most) {
-                line.image = None;
-            }
+        let image = |l: &Line| Some((l.image.as_ref()?.read, l.image.as_ref()?.base.records.len()));
+        for wt in Self::excess(lines, image, most) {
+            lines.get_mut(&wt).unwrap().image = None;
+        }
+        let counts = |l: &Line| Some((l.counts.as_ref()?.read, l.counts.as_ref()?.counts.rows()));
+        for wt in Self::excess(lines, counts, most) {
+            lines.get_mut(&wt).unwrap().counts = None;
         }
     }
-}
 
-#[test]
-fn images_of_several_worktrees_are_bounded_by_checks_and_age() {
-    let (_tmp, _s, _writers, mut db, pin, _) = super::parity::fixture();
-    let tx = db.transaction().unwrap();
-    let images = Images::default();
-    for (wt, checks) in [("a", 3), ("b", 9), ("c", 2)] {
-        let base = Base::sized(&tx, &pin, checks).unwrap();
-        images.keep(wt, 1, &Arc::new(base));
-    }
-    let left = |most| {
-        let mut lines = images.0.lock().unwrap();
-        Images::bound(&mut lines, most);
-        let mut left: Vec<_> = (lines.iter().filter(|(_, l)| l.image.is_some()))
-            .map(|(wt, _)| wt.to_string())
+    fn excess(
+        lines: &HashMap<Arc<str>, Line>,
+        kept: impl Fn(&Line) -> Option<(Instant, usize)>,
+        most: usize,
+    ) -> Vec<Arc<str>> {
+        let mut kept: Vec<_> = (lines.iter())
+            .filter_map(|(wt, line)| Some((kept(line)?, wt)))
             .collect();
-        left.sort();
-        left.concat()
-    };
-    assert_eq!(left(14), "abc");
-    // The oldest read goes first. One alone may be of any size.
-    assert_eq!(left(13), "bc");
-    assert!(images.seed("b", 1).is_some());
-    assert_eq!(left(1), "b");
-    let mut lines = images.0.lock().unwrap();
-    lines.get_mut("b").unwrap().image.as_mut().unwrap().read -= UNREAD;
-    drop(lines);
-    assert_eq!(left(14), "");
-    assert!(!images.warm());
-}
-
-#[test]
-fn an_image_that_does_not_fit_twice_in_a_row_is_dropped() {
-    let (_tmp, _s, _writers, mut db, pin, _) = super::parity::fixture();
-    let tx = db.transaction().unwrap();
-    let images = Images::default();
-    images.keep("w", 1, &Arc::new(Base::sized(&tx, &pin, 1).unwrap()));
-    for (fits, kept) in [(false, true), (true, true), (false, true), (false, false)] {
-        images.fitted("w", fits);
-        assert_eq!(images.seed("w", 1).is_some(), kept);
+        kept.sort_by_key(|((read, _), _)| std::cmp::Reverse(*read));
+        let mut sum = 0;
+        (kept.into_iter().enumerate())
+            .filter(|(i, ((read, size), _))| {
+                sum += size;
+                read.elapsed() > UNREAD || (*i > 0 && sum > most)
+            })
+            .map(|(_, (_, wt))| wt.clone())
+            .collect()
     }
 }
 
-#[test]
-fn a_read_takes_the_decode_that_runs_and_not_a_worthless_one() {
-    let (_tmp, _s, _writers, mut db, pin, _) = super::parity::fixture();
-    let base = Arc::new(Base::sized(&db.transaction().unwrap(), &pin, 1).unwrap());
-    // Kept, ended by a commit of the same files, failed, and a panic.
-    for case in 0..4 {
-        let images = Images::default();
-        let decoding = images.begin("w", 5).unwrap();
-        assert!(images.begin("w", 6).is_none(), "one at a time");
-        assert!(images.seed("w", 4).is_none(), "of an older snapshot");
-        std::thread::scope(|scope| {
-            let read = scope.spawn(|| images.seed("w", 7).is_some());
-            let end = Instant::now() + Duration::from_millis(50);
-            while Instant::now() < end {
-                assert!(!read.is_finished(), "it did not wait");
-                std::thread::yield_now();
-            }
-            match case {
-                0 => images.keep("w", 5, &base),
-                1 => images.end(&"w".into(), 6),
-                _ => {}
-            }
-            if case == 1 {
-                assert!(!read.join().unwrap(), "it goes on at once");
-                images.keep("w", 5, &base);
-                assert!(images.missing("w", false));
-                drop(decoding);
-            } else {
-                let end = scope.spawn(move || {
-                    let _decoding = decoding;
-                    assert!(case != 3, "on purpose");
-                });
-                assert_eq!(end.join().is_err(), case == 3);
-                assert_eq!(read.join().unwrap(), case == 0);
-            }
-        });
-        assert_eq!(images.missing("w", false), case != 0);
-    }
-}
+#[cfg(test)]
+mod tests;

@@ -84,12 +84,17 @@ impl Published {
         self.changed.notify_all();
     }
 }
+/// Two comparisons of this time leave a hook none to tell its news, and one
+/// can still end in time (032-549).
+pub(crate) const SLOW: std::ops::Range<Duration> =
+    Duration::from_millis(200)..Duration::from_millis(800);
+
 struct Shared {
     bell: Arc<Bell>,
     seen: Arc<Published>,
     stopped: AtomicBool,
     last: Mutex<Option<Observation>>,
-    /// How long the last comparison with the disk took, in ms.
+    /// How long a comparison with the disk takes, in ms: `mailbox::counted`.
     compared: AtomicU64,
     /// The last tool or prompt hook ended in its final comparison.
     late: AtomicBool,
@@ -100,6 +105,9 @@ struct Shared {
     /// Waits that an answer of the test pool ended.
     #[cfg(test)]
     answers: AtomicU64,
+    /// Added to the age of each look, in ms.
+    #[cfg(test)]
+    older: AtomicU64,
     #[cfg(test)]
     pub(super) rests: rests::Rests,
 }
@@ -117,6 +125,8 @@ enum Thread {
     Done(Result<Exit, io::ErrorKind>),
 }
 struct Endpoint {
+    /// `Observation::at_ms` counts from here.
+    origin: Instant,
     trace: Arc<trace::Trace>,
     settings: Settings,
     incarnation: String,
@@ -152,11 +162,14 @@ impl Handle {
             #[cfg(test)]
             answers: Default::default(),
             #[cfg(test)]
+            older: Default::default(),
+            #[cfg(test)]
             rests: Default::default(),
         });
         let trace = Arc::new(trace::Trace::new(origin));
         let (tx, mail) = Mailbox::new(shared.clone(), trace.clone(), sleeper);
         let handle = Self(Arc::new(Endpoint {
+            origin,
             trace: trace.clone(),
             settings: settings.clone(),
             incarnation: temp.incarnation.clone(),
@@ -191,7 +204,6 @@ impl Handle {
             Ok(())
         }
     }
-    #[cfg(feature = "daemon-allocator")]
     pub(crate) fn comparison(&self) -> Duration {
         Duration::from_millis(self.0.shared.compared.load(Ordering::Relaxed))
     }
@@ -243,6 +255,22 @@ impl Handle {
         let last = *self.0.shared.last.lock().unwrap();
         self.live()?;
         last.ok_or_else(|| io::ErrorKind::WouldBlock.into())
+    }
+    /// 032-768: when the owner last looked, on a wall clock that shows `at`
+    /// now. The wall clock jumps when a computer wakes from sleep, and the
+    /// monotonic one stood still: only the look's age is taken from it.
+    pub fn looked(&self, last: &Observation, at: i64) -> i64 {
+        let now = self.0.origin.elapsed().as_millis() as u64;
+        #[cfg(test)]
+        let now = now + self.0.shared.older.load(Ordering::Relaxed);
+        at.saturating_sub(now.saturating_sub(last.at_ms) as i64)
+    }
+    #[cfg(test)]
+    pub(crate) fn look_older(&self, by: Duration) {
+        self.0
+            .shared
+            .older
+            .store(by.as_millis() as u64, Ordering::Relaxed);
     }
     /// Waits of the owner that an answer of the test pool ended.
     #[cfg(test)]

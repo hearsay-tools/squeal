@@ -3,7 +3,9 @@
 use super::*;
 
 /// After the projection, and before the last comparison.
-const HELD: [usize; 2] = [3, 4];
+const HELD: [usize; 2] = [1, 2];
+/// What a test does in a held call is not the time of a comparison.
+const HOLDS: Duration = Duration::from_secs(8);
 
 const PEER: &str = "(SELECT id FROM worktrees WHERE root LIKE '%/peer')";
 /// Told only from a list that is this worktree's.
@@ -13,12 +15,12 @@ impl Pair {
     /// The hook's text, its report, and the git calls it made.
     fn tool(&self, held: &[usize], during: impl FnMut(usize)) -> (Reply, usize) {
         // A held call makes a comparison look slow, and the next hook would
-        // then compare once.
+        // then compare before its read.
         self.compared();
         let before = self.calls();
         let held: Vec<_> = held.iter().map(|n| before + n).collect();
         let (mut during, mut ran) = (during, 0);
-        let (reply, took) = self.run(&after_a_tool(false), &held, |n| {
+        let (reply, took) = self.run_in(HOLDS, &after_a_tool(false), &held, |n| {
             ran += 1;
             during(n - before)
         });
@@ -53,13 +55,13 @@ fn a_peer_under_another_key_during_every_read_costs_no_hook() {
     // A vote that fails owes it again. That hook has the peer beside it too.
     p.vote_for(&reply, false);
     assert!(news(reply).unwrap().contains("FAIL -> PASS"));
-    assert_eq!(calls, READ, "one read");
+    assert_eq!(calls, READ / 2, "one read");
     // The peer is back at the shared key before the next hook.
     p.publish(0);
-    let (reply, calls) = p.tool(&HELD, |n| p.publish(n + 4));
+    let (reply, calls) = p.tool(&HELD, |n| p.publish(n + 2));
     p.vote_for(&reply, true);
     assert!(news(reply).unwrap().contains("FAIL -> PASS"));
-    assert_eq!(calls, READ, "one read");
+    assert_eq!(calls, READ / 2, "one read");
     p.silent();
 }
 
@@ -69,7 +71,7 @@ fn a_peer_under_another_key_during_every_read_costs_no_hook() {
 fn a_new_list_under_the_same_key_costs_no_second_read() {
     let p = Pair::new();
     fixed(&p);
-    let (reply, calls) = p.tool(&[3], |_| {
+    let (reply, calls) = p.tool(&[1], |_| {
         p.sql(|tx| {
             tx.execute(
                 "UPDATE test_files SET closure_paths=json_insert(closure_paths,'$[#]','new.mjs')",
@@ -79,7 +81,7 @@ fn a_new_list_under_the_same_key_costs_no_second_read() {
     });
     p.vote_for(&reply, true);
     assert!(news(reply).unwrap().contains("FAIL -> PASS"));
-    assert_eq!(calls, READ, "one read");
+    assert_eq!(calls, READ / 2, "one read");
     p.silent();
 }
 
@@ -104,7 +106,7 @@ fn a_failure_is_told_with_the_list_that_the_hook_read() {
             p.sql(move |tx| tx.execute(&change.replace("PEER", PEER), []))
         });
         p.vote_for(&reply, delivered);
-        assert_eq!(calls, READ, "one read: {change}");
+        assert_eq!(calls, READ / 2, "one read: {change}");
         news(reply).unwrap()
     };
     let read = told(&[], "", false);
@@ -113,11 +115,11 @@ fn a_failure_is_told_with_the_list_that_the_hook_read() {
         "{read}"
     );
     let unkeyed = "UPDATE test_file_keys SET key=NULL WHERE worktree_id=PEER";
-    assert_eq!(told(&[3], unkeyed, false), read);
+    assert_eq!(told(&[1], unkeyed, false), read);
     let again = "UPDATE test_file_keys SET key=(SELECT key FROM test_file_keys WHERE worktree_id<>PEER) WHERE worktree_id=PEER";
     p.sql(|tx| tx.execute(&again.replace("PEER", PEER), []));
     let listed = "UPDATE test_file_keys SET key='another' WHERE worktree_id=PEER";
-    assert_eq!(told(&[3], listed, false), read);
+    assert_eq!(told(&[1], listed, false), read);
     // The next hook reads that the list is not ours.
     let next = told(&[], "", true);
     assert!(
@@ -141,8 +143,8 @@ fn an_own_key_that_moves_beside_a_failure_withholds_it() {
         p.sql(move |tx| tx.execute(sql, [&wt]));
     };
     p.compared();
-    let held = p.calls() + 3;
-    let (reply, _) = p.run(&after_a_tool(false), &[held], |_| {
+    let held = p.calls() + 1;
+    let (reply, _) = p.run_in(HOLDS, &after_a_tool(false), &[held], |_| {
         own("UPDATE test_file_keys SET key='x'||key WHERE worktree_id=?");
     });
     assert_eq!(reply.ok().and_then(news), None);

@@ -205,6 +205,8 @@ fn unregister_shutdown_and_supervisor_close_every_writer_to_a_paused_driver() {
 mod before;
 #[path = "boundary.rs"]
 mod boundary;
+#[path = "clock.rs"]
+mod clock;
 #[path = "control.rs"]
 mod control;
 #[path = "fast.rs"]

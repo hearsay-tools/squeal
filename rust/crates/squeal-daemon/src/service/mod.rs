@@ -53,7 +53,6 @@ struct Service {
     observations: unbound::Table<hooks::observations::Progress>,
     owners: Owners,
     lifecycle: crate::lifecycle::Owner,
-    origin: i64,
     shared: pool::Shared,
     writers: [Writer; 3],
     controls: allocator::Controls,
@@ -70,7 +69,6 @@ impl Service {
         quiet_after: Duration,
     ) -> io::Result<Self> {
         let main = writers.writer(StoreKind::Main);
-        let origin = hooks::now().map_err(|_| io::Error::other("service clock"))?;
         let (shared, host) = pool::Shared::open(scratch, &temp, &main)?;
         let owners = Owners::hosted(
             scratch.clone(),
@@ -86,7 +84,6 @@ impl Service {
             registry: Mutex::default(),
             observations: unbound::Table::default(),
             owners,
-            origin,
             lifecycle: crate::lifecycle::Owner::new(scratch, writers, crate::context::forget),
             shared,
             writers: [
@@ -245,9 +242,9 @@ impl Service {
             } => self.pinned(&root, &registration, end, |h| {
                 let mut value = h.checkpoint(query, end).map_err(unavailable)?;
                 let obs = h.last().map_err(unavailable)?;
-                let heartbeat = self.origin.saturating_add(obs.at_ms as i64);
-                if hooks::now()?.saturating_sub(heartbeat)
-                    > 5000 * squeal_presence::HEARTBEAT_GRACE_INTERVALS
+                let at = hooks::now()?;
+                let heartbeat = h.looked(&obs, at);
+                if at.saturating_sub(heartbeat) > 5000 * squeal_presence::HEARTBEAT_GRACE_INTERVALS
                 {
                     return Err(Refusal::Unavailable);
                 }
