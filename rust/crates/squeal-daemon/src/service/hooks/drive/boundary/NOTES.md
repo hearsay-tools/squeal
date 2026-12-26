@@ -60,6 +60,13 @@ Another worktree can publish while a registration reads. The recheck then
 refuses, rightly. `present` discards that read whole and makes a new one: new
 publication, presence, projection and both comparisons, none of them weaker.
 
+The first read of a start or paired prompt compares once, after it (032-1018).
+That comparison is the proof. One before it took as long again at each start,
+55 of 400 ms with 2,000 test files. If the evidence moved, the reads below
+follow at once and compare before the read too: an engine that is not ready
+then has the record told.
+
+
 - Only for `hook_read::moved` (inventory, results or engine changed, or the
   owner withdrew or was busy) and for a final snapshot whose turn, debt and
   seed still hold. Each read also requires the previous one's turn, debt and
@@ -91,7 +98,7 @@ publication, presence, projection and both comparisons, none of them weaker.
 
 `tests/service/boundary/reread.rs` has a real peer publish while the target's
 git is held; `squeal-cli/tests/daemon/peer_start.rs` does so with the
-shipping hook. A quiet start stays at one read (four git calls).
+shipping hook. A quiet start stays at one read (two git calls).
 
 ## Live news and tests
 

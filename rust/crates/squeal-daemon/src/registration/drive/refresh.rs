@@ -107,11 +107,13 @@ impl Driver {
         // The start of a second look moves nothing that a hook tells (032-904).
         let running = j.engine().runs_first_looks();
         let pin_idle = refresh.flight_withdrawals.is_some()
-            || matches!(call.command, Command::Confirm { pin_idle: true });
+            || matches!(call.command, Command::Confirm { pin_idle: true, .. });
         // The caller confirms after its read. Anything but a settled
         // publication takes the full way.
-        let as_published = matches!(call.command, Command::Fresh { compare: false })
-            && (c.ready || c.standing == Standing::Yes)
+        let as_published = matches!(
+            call.command,
+            Command::Fresh { compare: false } | Command::Confirm { compare: false, .. }
+        ) && (c.ready || c.standing == Standing::Yes)
             && !c.quiet;
         if (refresh.compares() || refresh.try_confirm) && !as_published {
             let began = Instant::now();

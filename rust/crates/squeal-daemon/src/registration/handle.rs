@@ -56,8 +56,10 @@ pub(super) enum Command {
     Fresh {
         compare: bool,
     },
+    /// `compare` as of `Fresh`, for the first read of a start (032-1018).
     Confirm {
         pin_idle: bool,
+        compare: bool,
     },
     /// Are the results of these files current? As `Confirm`, but a first part
     /// answers too, for what it lists (032-715).

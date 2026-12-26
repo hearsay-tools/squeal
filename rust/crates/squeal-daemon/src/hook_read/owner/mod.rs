@@ -328,6 +328,12 @@ impl Owner<'_> {
     /// failed registration. Compare the saved seed inside `Cut::project` and
     /// discard the projection on any error, including the final recheck.
     pub fn published(&self, end: Instant) -> io::Result<Option<Cut<'_>>> {
+        self.publication(true, end)
+    }
+
+    /// The recheck after the projection is the proof. `compare`: also with the
+    /// disk here, which finds a change before the read (032-1018).
+    pub(crate) fn publication(&self, compare: bool, end: Instant) -> io::Result<Option<Cut<'_>>> {
         #[cfg(test)]
         if let Some(run) = super::BEFORE_FRESH.take() {
             run();
@@ -336,7 +342,7 @@ impl Owner<'_> {
         if Instant::now() >= end {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        match self.handle.published(end) {
+        match self.handle.publication(compare, end) {
             Ok(e) => self.cut(e, end).map(Some),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                 self.handle.live()?;
