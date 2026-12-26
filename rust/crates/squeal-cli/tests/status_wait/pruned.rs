@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use std::{os::unix::fs::symlink, path::Path};
 
 pub(super) mod python;
+mod restarted;
 
 pub(super) fn crates() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")

@@ -68,19 +68,19 @@ pub(in super::super) fn docker(home: &Path, roots: &[&Path]) {
 const DOCKER: &str =
     include_str!("../../../../squeal-daemon/tests/registration/other_runners/docker.sh");
 
-const LIB: [&str; 3] = ["lib.py", "GOOD = False\n", "GOOD = True\n"];
+pub(super) const LIB: [&str; 3] = ["lib.py", "GOOD = False\n", "GOOD = True\n"];
 
-fn told(container: bool) {
+/// Two worktrees with an equal environment. `alone` is what `test_z.py` does.
+pub(super) fn bed(container: bool, alone: &str, more: &str) -> (Repo, Repo) {
     let main = Repo::new();
     let t = Scratch(main.home.clone());
     fs::remove_file(main.root.join("x.test.mjs")).unwrap();
     t.python();
-    t.write("squeal.config.json", &config(&["x", "z"], container, ""));
+    t.write("squeal.config.json", &config(&["x", "z"], container, more));
     t.write(LIB[0], LIB[2]);
     let uses = "import lib\ndef test_uses():\n    assert lib.GOOD\n";
     t.write("test_x.py", uses);
-    // The edits leave this one current, with a result that lost its run.
-    t.write("test_z.py", "def test_alone():\n    assert True\n");
+    t.write("test_z.py", &format!("def test_alone():\n    {alone}\n"));
     main.git(&["add", "-A"]);
     main.git(&["commit", "-qm", "tests"]);
     let peer = main.peer();
@@ -90,7 +90,12 @@ fn told(container: bool) {
     Scratch(there).python();
     peer.git(&["checkout", "-q", "."]);
     docker(&main.home, &[&main.root, &peer.root]);
-    told_after_the_clean_up((main, peer), LIB, true);
+    (main, peer)
+}
+
+fn told(container: bool) {
+    // The edits leave `test_z.py` current, with a result that lost its run.
+    told_after_the_clean_up(bed(container, "assert True", ""), LIB, true);
 }
 
 #[test]
