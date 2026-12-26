@@ -29,11 +29,11 @@ import { registeredSessions } from "./support.js";
 const fixture = e2eSuite();
 /**
  * The Antigravity plugin's version (032-447): the root version, except on the
- * native 0.2.0-beta.81 root, which keeps the plugin of squeal--v0.1.812 because
+ * native 0.2.0-beta.200 root, which keeps the plugin of squeal--v0.1.812 because
  * a version copy is kept only for a plain version. A literal, not a value read
  * back from the generated tree.
  */
-const VERSION = rootVersion() === "0.2.0-beta.81" ? "0.1.812" : rootVersion();
+const VERSION = rootVersion() === "0.2.0-beta.200" ? "0.1.812" : rootVersion();
 const ADDS = "test/math.test.ts > math > adds";
 const SUBAGENT = "00000000-0000-4000-8000-000000000002";
 const quiet = (s: StatusSnapshot) => s.knownFailures.length === 0;
