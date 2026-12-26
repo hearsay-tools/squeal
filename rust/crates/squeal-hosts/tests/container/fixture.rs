@@ -41,11 +41,18 @@ impl Fixture {
         fs::write(&docker, include_str!("docker.sh")).unwrap();
         fs::write(root.join("payload.sh"), include_str!("payload.sh")).unwrap();
         fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+        let f = Self { _dir: dir, env };
+        // What is installed, as it was when it was asked.
+        f.executable(
+            "bin/dpkg-query",
+            "#!/bin/sh\nmore=''; [ ! -f installed ] || more=$(/bin/cat installed)\n\
+             if [ -f late ]; then /bin/rm late; /bin/sleep 3; fi\n\
+             printf 'z=2\\na=1\\n%s\\n' \"$more\"\n",
+        );
         assert!(
-            std::env::split_paths(&env.vars()[OsStr::new("PATH")])
+            std::env::split_paths(&f.env.vars()[OsStr::new("PATH")])
                 .all(|dir| !dir.join("node").exists())
         );
-        let f = Self { _dir: dir, env };
         f.policy("demo", "dev");
         f
     }

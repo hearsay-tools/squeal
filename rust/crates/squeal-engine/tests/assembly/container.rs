@@ -50,6 +50,11 @@ exec)
   case $1 in
     stat) /usr/bin/stat -c '%d:%i' . 2>/dev/null || /usr/bin/stat -f '%d:%i' .;;
     sh)
+      if [ "$#" = 1 ];then
+        echo shell >> "$HOME/calls"
+        { echo 'node() { :; }; stat() { if [ -f "$HOME/node-file" ];then /bin/cat "$HOME/node-file";else echo first;fi; }'; /bin/cat; } | /bin/sh
+        exit
+      fi
       case $3 in
         *'%Z'*) if [ -f "$HOME/node-file" ];then /bin/cat "$HOME/node-file";else echo first;fi;exit 0;;
         *dpkg-query*) echo none;exit 0;;

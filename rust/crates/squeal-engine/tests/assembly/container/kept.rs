@@ -60,7 +60,8 @@ fn an_edit_is_listed_once_and_its_container_checked_once() {
     for call in ["version", "ps", "run", "image"] {
         assert_eq!(count(&t, call), 0, "{call}: {:?}", calls(&t));
     }
-    assert!(count(&t, "asked") > 0, "{:?}", calls(&t));
+    // The open shell answers whether the packages are the same.
+    assert_eq!(count(&t, "asked"), 0, "{:?}", calls(&t));
     e.shutdown().unwrap();
 }
 
@@ -142,8 +143,8 @@ fn a_js_listing_is_kept_until_its_install_moves() {
     relist(&mut e, 0);
     forget(&t);
     relist(&mut e, 1);
-    // One look, and one question for the Node there.
-    assert_eq!(calls(&t), ["inspect", "exec"]);
+    // One look. The shell that is open there tells its Node.
+    assert_eq!(calls(&t), ["inspect"]);
     fs::write(t.0.join("node-file"), "another\n").unwrap();
     relist(&mut e, 1);
     assert_eq!(count(&t, "hosted"), 1, "{:?}", calls(&t));

@@ -74,4 +74,5 @@ mod execution;
 mod fixture;
 mod key;
 mod lifecycle;
+mod shell;
 mod verified;
