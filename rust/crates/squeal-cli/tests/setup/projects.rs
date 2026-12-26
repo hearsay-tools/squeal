@@ -139,3 +139,46 @@ fn warmup_jest_and_pytest_advises_both_commands_without_a_verdict() {
         "{out}"
     );
 }
+
+fn assert_jest_warmup_attempted(r: &Repo) {
+    // Stop at daemon startup: the decision to warm up needs no real runner.
+    r.put(".git/squeal", "");
+    let out = r.run(&["setup", "--yes"], 3);
+    assert!(out.contains("squeal warmup: no verdict"), "{out}");
+    assert!(!out.contains("skipped warm-up"), "{out}");
+}
+
+#[test]
+fn warmup_jest_uses_the_install_beside_a_nested_config() {
+    let r = Repo::new();
+    r.put("web/package.json", r#"{"devDependencies":{"jest":"30"}}"#);
+    r.put("web/jest.config.cjs", "module.exports = {};\n");
+    r.put("web/a.test.js", "test('a', () => {});\n");
+    r.git(&["add", "."]);
+    r.put(
+        "web/node_modules/jest/package.json",
+        r#"{"version":"30.0.0"}"#,
+    );
+    assert_jest_warmup_attempted(&r);
+}
+
+#[test]
+fn warmup_jest_one_install_above_a_project_cwd_is_enough() {
+    let r = Repo::new();
+    r.put(
+        "squeal.config.json",
+        r#"{"jest":[
+            {"name":"missing","config":"missing/jest.config.cjs"},
+            {"name":"web","config":"jest.config.cjs","cwd":"packages/web"}
+        ]}"#,
+    );
+    r.put("missing/jest.config.cjs", "module.exports = {};\n");
+    r.put("jest.config.cjs", "module.exports = {};\n");
+    r.put("packages/web/a.test.js", "test('a', () => {});\n");
+    r.git(&["add", "."]);
+    r.put(
+        "packages/node_modules/jest/package.json",
+        r#"{"version":"30.0.0"}"#,
+    );
+    assert_jest_warmup_attempted(&r);
+}
