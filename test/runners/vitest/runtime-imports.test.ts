@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
@@ -123,8 +123,9 @@ describe.each(INSTALLS)("%s: an import that finds its file by a computed name", 
       );
       const loaded = (path: string) => {
         const seen = report.observed?.find((o) => o.testFile.path === path);
-        const read = seen?.paths.filter((p) => !p.endsWith(".snap")) ?? [];
-        expect.soft(seen?.modules ?? [], path).toEqual(read);
+        // What would take the import over is looked for, not there (032-886).
+        const there = (p: string) => !p.endsWith(".snap") && existsSync(join(fx.root, p));
+        expect.soft(seen?.modules ?? [], path).toEqual(seen?.paths.filter(there) ?? []);
         return seen?.modules ?? [];
       };
       const both = ["lib/deep.ts", "lib/value.ts"];
@@ -138,3 +139,58 @@ describe.each(INSTALLS)("%s: an import that finds its file by a computed name", 
     }
   });
 });
+
+/*
+ * Row 032-886: which file a folder stands for is for its `package.json` to say,
+ * and a file beside it, or another extension, can take the import over.
+ */
+const FOLDERS = {
+  "vitest.config.ts":
+    'export default { resolve: { alias: { "~lib": import.meta.dirname + "/lib" } }, test: { include: ["*.test.ts"] } };',
+  "relative.test.ts": loads('[".", "lib", "box"].join("/")'),
+  "root.test.ts": loads('["", "lib", "box"].join("/")'),
+  "short.test.ts": loads('[".", "lib", "value"].join("/")'),
+  "full.test.ts": loads('[".", "lib", "value.ts"].join("/")'),
+  "named.test.ts":
+    'import { expect, it } from "vitest"; import { value } from "./lib/box"; it("loads", () => { expect(value).toBe(1); });',
+  "lib/box/index.ts": "export const value = 1;",
+  "lib/value.ts": "export const value = 1;",
+};
+
+describe.each(INSTALLS)(
+  "%s: an import of a folder by a computed name (032-886)",
+  SLOW,
+  (install) => {
+    it("is a read of what decides which file it is", async () => {
+      const fx = await openFixture("bare", FOLDERS, (root) => {
+        const installed = realpathSync(join(import.meta.dirname, "../../../node_modules", install));
+        mkdirSync(join(root, "node_modules"), { recursive: true });
+        symlinkSync(installed, join(root, "node_modules/vitest"));
+        return createVitestAdapter({ root, observe: () => true });
+      });
+      const tests = Object.keys(FOLDERS).filter((path) => path.endsWith(".test.ts"));
+      const report = await fx.adapter.run(
+        tests.map((path) => ref(path)),
+        fx.runOptions(),
+      );
+      expect(report.results.map((r) => r.outcome)).toEqual(tests.map(() => "pass"));
+      const read = (name: string) => {
+        const seen = report.observed?.find((o) => o.testFile.path === `${name}.test.ts`);
+        return { modules: seen?.modules ?? [], paths: seen?.paths ?? [] };
+      };
+      for (const name of ["relative", "root"]) {
+        const { modules, paths } = read(name);
+        expect.soft(modules, name).toEqual(["lib/box/index.ts"]);
+        expect
+          .soft(paths, name)
+          .toEqual(
+            expect.arrayContaining(["lib/box/package.json", "lib/box.js", "lib/box/index.js"]),
+          );
+      }
+      expect.soft(read("short").paths).toContain("lib/value.js");
+      expect.soft(read("full").paths.filter((p) => p.startsWith("lib/"))).toEqual(["lib/value.ts"]);
+      // Its closure names these.
+      expect.soft(read("named").paths.filter((p) => p.startsWith("lib/"))).toEqual([]);
+    });
+  },
+);
