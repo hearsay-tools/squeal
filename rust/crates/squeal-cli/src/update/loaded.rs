@@ -4,6 +4,7 @@
 //! the stable trees the switch replaces. That is evidence for a bounded
 //! refusal, never for a signal. Mirrors install.sh's `loaded`.
 mod argv;
+mod container;
 use super::{
     Io, Paths, Result,
     active::{Active, Host, Kind},
@@ -108,7 +109,8 @@ impl Stable {
 
 impl Host {
     /// Stable writers now, as `PID n: ...` lines. Before the confirmed stop
-    /// the `census` owns its daemons and their children (runner hosts).
+    /// the `census` owns its daemons and their children (runner hosts), also
+    /// the ones in containers.
     pub fn loaded(&self, stable: &Stable, census: &[Active]) -> Result<Vec<(i64, String)>> {
         let table = self.ps.process_table(None, None)?;
         let me = f64::from(squeal_presence::host::uid());
@@ -127,13 +129,18 @@ impl Host {
         };
         // The caller is this process and its own ancestors, never their siblings.
         let callers = chain(i64::from(std::process::id()));
+        let covered = |pid| {
+            let pids = chain(pid);
+            pids.iter().any(|p| census.iter().any(|c| c.pid == *p))
+        };
+        let held: BTreeSet<_> = parents
+            .keys()
+            .filter(|pid| covered(**pid))
+            .filter_map(|pid| container::entered(&self.ps.cmdline(*pid as f64)?))
+            .collect();
         let mut found = vec![];
         for &pid in parents.keys() {
-            if callers.contains(&pid)
-                || chain(pid)
-                    .iter()
-                    .any(|p| census.iter().any(|c| c.pid == *p))
-            {
+            if callers.contains(&pid) || covered(pid) {
                 continue;
             }
             let Some(argv) = self.ps.cmdline(pid as f64) else {
@@ -161,7 +168,13 @@ impl Host {
             let Some(entry) = entry.filter(|e| !stable.settled.contains(e)) else {
                 continue;
             };
-            found.push((pid, line(pid, &entry, &stable.launcher)));
+            let id = container::of(pid);
+            if let Some(id) = &id
+                && (held.contains(id) || container::foreign(pid, &entry))
+            {
+                continue;
+            }
+            found.push((pid, line(pid, &entry, &stable.launcher, id.as_deref())));
         }
         Ok(found)
     }
@@ -192,7 +205,12 @@ impl Host {
     }
 }
 
-fn line(pid: i64, entry: &std::path::Path, launcher: &std::path::Path) -> String {
+fn line(
+    pid: i64,
+    entry: &std::path::Path,
+    launcher: &std::path::Path,
+    container: Option<&str>,
+) -> String {
     let name = entry
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -218,6 +236,7 @@ fn line(pid: i64, entry: &std::path::Path, launcher: &std::path::Path) -> String
         .map_or(String::new(), |cwd| format!(" in {}", cwd.display()));
     #[cfg(not(target_os = "linux"))]
     let place = String::new();
+    let place = container.map_or(place, |id| format!(" in container {}", &id[..12]));
     format!("PID {pid}: Squeal 0.1 {what} ({path}){place}")
 }
 
