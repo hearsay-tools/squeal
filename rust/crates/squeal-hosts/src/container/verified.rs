@@ -2,12 +2,19 @@
 //! command: is it the same start of the same container, does its target still
 //! name the same image, and does the host still have the worktree that it
 //! mounts? Anything else, and any doubt, is checked in full again (032-888).
-//! What can change inside while it runs is asked anew each time.
+//! What can change inside while it runs is asked anew each time, of a shell that
+//! stays open there. Without one, a command of its own asks.
 use super::{
-    ContainerRunner, Ready, Refusal, State, consent::Target, docker::Session, preflight::node,
+    Batch, ContainerRunner, ImageInfo, Ready, Refusal, State,
+    consent::Target,
+    docker::Session,
+    guarded,
+    key::Contents,
+    preflight::node,
+    shell::{Shell, quoted},
 };
 use squeal_json::{Value, parse};
-use std::sync::atomic::AtomicBool;
+use std::{sync::atomic::AtomicBool, time::Duration};
 
 pub(super) struct Verified {
     /// When this container started. A restart keeps its ID.
@@ -16,6 +23,46 @@ pub(super) struct Verified {
     root: String,
     command: String,
     ready: Ready,
+    /// Of this start: a look after its first answer found the same one.
+    shell: Option<Shell>,
+}
+
+/// For what takes 3 ms. Then it costs less to ask with a command of its own.
+const ANSWER: Duration = Duration::from_secs(1);
+/// For a short command of a project, as the start of its Python.
+const COMMAND: Duration = Duration::from_secs(3);
+
+/// The shells since the last answer that gave none, in containers of one image.
+#[derive(Clone, Default)]
+pub(super) struct Lost {
+    image: String,
+    count: u32,
+}
+impl Lost {
+    fn note(&mut self, image: &str, answered: bool) {
+        if answered || self.image != image {
+            self.count = 0;
+        }
+        if !answered {
+            image.clone_into(&mut self.image);
+            self.count += 1;
+        }
+    }
+    /// After three, containers of this image get no other.
+    fn given_up(&self, image: &str) -> bool {
+        self.image == image && self.count >= 3
+    }
+}
+
+/// How much of a verified container is looked at again.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Look {
+    /// All, also whether the target still names its image.
+    Full,
+    /// Not that, if the open shell answers: it tells the same start, its
+    /// packages and its Node. For the time around a run, which a full look
+    /// follows before its result counts.
+    Inside,
 }
 
 impl Session<'_, '_> {
@@ -39,6 +86,13 @@ impl Session<'_, '_> {
             .then(|| started.map(|s| (s.to_owned(), image)))
             .flatten())
     }
+
+    fn open_shell(&self, id: &str) -> Option<Shell> {
+        let workdir = format!("--workdir={}", self.target.workdir);
+        let args = guarded("exec", &["--interactive", &workdir], &[id, "sh"]).ok()?;
+        self.authorize().ok()?;
+        Shell::new(self.host.cli.open(self.host.env, args).ok()?)
+    }
 }
 
 /// A cancelled question is an answer; one that fails is only no answer.
@@ -50,6 +104,42 @@ fn unless_cancelled<T>(answer: Result<Option<T>, Refusal>) -> Result<Option<T>, 
 }
 
 impl ContainerRunner<'_> {
+    /// What a short command prints in the selected container, over its open
+    /// shell. No answer without one, or if the command failed or took long: it
+    /// changed nothing, and `run_batch` can run it.
+    pub fn ask(
+        &mut self,
+        batch: &Batch,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Option<(Ready, String)>, Refusal> {
+        let (target, ready) = self.unmoved(&batch.command, cancel, Look::Full)?;
+        let Some(shell) = self.verified.as_mut().and_then(|v| v.shell.take()) else {
+            return Ok(None);
+        };
+        let session = Session {
+            host: self,
+            target: &target,
+            cancel,
+        };
+        let mut words = vec![];
+        for (k, v) in &batch.slots {
+            words.push(format!("{k}={}", quoted(v)));
+        }
+        for word in session.words(batch)? {
+            words.push(quoted(&word));
+        }
+        let (_, answer) = shell.ask(&words.join(" "), "", COMMAND, cancel, || ());
+        self.lost.note(&ready.image.id, answer.is_some());
+        let v = self.verified.as_mut().unwrap();
+        Ok(match answer {
+            Some((shell, said)) => {
+                v.shell = Some(shell);
+                Some((ready, said))
+            }
+            None => None,
+        })
+    }
+
     /// What a later look has to find again. Ask before the full checks, so that
     /// a restart during them shows.
     pub(super) fn first_look(
@@ -77,18 +167,20 @@ impl ContainerRunner<'_> {
             root,
             command: command.to_owned(),
             ready: ready.clone(),
+            shell: None,
         });
     }
 
     /// The container that passed every check for this command and is still as
     /// it was then, with the key of this moment.
     pub(super) fn still_verified(
-        &self,
+        &mut self,
         target: &Target,
         command: &str,
         cancel: Option<&AtomicBool>,
+        look: Look,
     ) -> Result<Option<Ready>, Refusal> {
-        let Some(v) = &self.verified else {
+        let Some(mut v) = self.verified.take() else {
             return Ok(None);
         };
         let live = self.live.as_ref();
@@ -103,24 +195,86 @@ impl ContainerRunner<'_> {
             target,
             cancel,
         };
-        let again = || {
-            let Some((started, image)) = session.look(&v.ready.id)? else {
-                return Ok(None);
-            };
-            let image = session.image_info(&image)?;
-            if started != v.started || image.id != v.ready.image.id {
-                return Ok(None);
-            }
-            let contents = session.contents(&v.ready.id, command)?;
-            let key = session.key(&image, &contents)?;
-            session.authorize()?;
-            Ok(Some(Ready {
-                key,
-                image,
-                program: contents.program,
-                ..v.ready.clone()
-            }))
+        let mut lost = self.lost.clone();
+        let ready = unless_cancelled(session.again(&mut v, &mut lost, look));
+        self.lost = lost;
+        let ready = ready?;
+        self.verified = ready.is_some().then_some(v);
+        Ok(ready)
+    }
+}
+
+impl Session<'_, '_> {
+    /// The image of the container's target, if this start of it still runs.
+    fn unmoved(&self, v: &Verified) -> Result<Option<ImageInfo>, Refusal> {
+        let Some((started, image)) = self.look(&v.ready.id)? else {
+            return Ok(None);
         };
-        unless_cancelled(again())
+        let image = self.image_info(&image)?;
+        Ok((started == v.started && image.id == v.ready.image.id).then_some(image))
+    }
+
+    fn again(
+        &self,
+        v: &mut Verified,
+        lost: &mut Lost,
+        look: Look,
+    ) -> Result<Option<Ready>, Refusal> {
+        let (id, command) = (v.ready.id.clone(), v.command.clone());
+        let mut script = self.contents_script(&command);
+        if script.is_empty() {
+            script.push(':');
+        }
+        let mut contents = None;
+        let mut seen = None;
+        if let Some(shell) = v.shell.take() {
+            self.authorize()?;
+            let (image, answer) = shell.ask(&script, &command, ANSWER, self.cancel, || {
+                (look == Look::Full).then(|| self.unmoved(v))
+            });
+            seen = match image {
+                Some(image) => Some(image?),
+                None => answer.is_some().then(|| Some(v.ready.image.clone())),
+            };
+            contents = self.keep(v, lost, &command, answer);
+        } else if !lost.given_up(&v.ready.image.id) {
+            // Its first answer comes before the look that tells its start.
+            let answer = self
+                .open_shell(&id)
+                .and_then(|shell| shell.ask(&script, &command, ANSWER, self.cancel, || ()).1);
+            contents = self.keep(v, lost, &command, answer);
+        }
+        let seen = match seen {
+            Some(seen) => seen,
+            None => self.unmoved(v)?,
+        };
+        let Some(image) = seen else {
+            return Ok(None);
+        };
+        let contents = match contents {
+            Some(contents) => contents,
+            None => self.contents(&id, &command)?,
+        };
+        let key = self.key(&image, &contents)?;
+        self.authorize()?;
+        Ok(Some(Ready {
+            key,
+            image,
+            program: contents.program,
+            ..v.ready.clone()
+        }))
+    }
+
+    fn keep(
+        &self,
+        v: &mut Verified,
+        lost: &mut Lost,
+        command: &str,
+        answer: Option<(Shell, String)>,
+    ) -> Option<Contents> {
+        lost.note(&v.ready.image.id, answer.is_some());
+        let (shell, said) = answer?;
+        v.shell = Some(shell);
+        Some(self.contents_said(&said, command))
     }
 }

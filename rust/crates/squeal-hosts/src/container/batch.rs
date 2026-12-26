@@ -121,6 +121,23 @@ impl Session<'_, '_> {
             .into_owned())
     }
 
+    /// The command and its arguments, by their names in the container.
+    pub fn words(&self, batch: &Batch) -> Result<Vec<String>, Refusal> {
+        let mut words = vec![self.translate(&batch.command)?];
+        for arg in &batch.args {
+            words.push(self.translate(arg)?);
+        }
+        for file in &batch.files {
+            let rel = self.relative(file)?;
+            words.push(if rel.starts_with('-') {
+                format!("./{rel}")
+            } else {
+                rel.to_owned()
+            });
+        }
+        Ok(words)
+    }
+
     pub fn execute(&self, id: &str, batch: &Batch) -> Result<CommandReport, Refusal> {
         let mut options = vec![
             "--interactive".to_owned(),
@@ -135,18 +152,7 @@ impl Session<'_, '_> {
             }
             options.push(format!("--env={k}={v}"));
         }
-        let mut words = vec![self.translate(&batch.command)?];
-        for arg in &batch.args {
-            words.push(self.translate(arg)?);
-        }
-        for file in &batch.files {
-            let rel = self.relative(file)?;
-            words.push(if rel.starts_with('-') {
-                format!("./{rel}")
-            } else {
-                rel.to_owned()
-            });
-        }
+        let words = self.words(batch)?;
         let options: Vec<_> = options.iter().map(String::as_str).collect();
         self.exec(id, &options, &words, batch)
     }

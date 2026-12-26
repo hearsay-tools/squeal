@@ -13,7 +13,7 @@ use std::fs::File;
 use std::io;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -243,6 +243,13 @@ impl GroupProcess {
             exit
         })?);
         Ok(group)
+    }
+
+    /// The pipes of a command that has them, once.
+    pub(crate) fn pipes(&self) -> Option<(ChildStdin, ChildStdout)> {
+        let mut child = self.child.lock().ok()?;
+        let child = child.as_mut()?;
+        Some((child.stdin.take()?, child.stdout.take()?))
     }
 
     /// Non-owning observation. The waiter removes the child before reaping it.

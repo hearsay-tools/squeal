@@ -1,5 +1,5 @@
 //! A command that stays in the container and talks over its pipes (032-888).
-use super::{ContainerRunner, Ready, Refusal, State, docker::Session, guarded};
+use super::{ContainerRunner, Ready, Refusal, State, docker::Session, guarded, verified::Look};
 use crate::process::group::piped;
 use std::{process::Command, sync::atomic::AtomicBool};
 
@@ -12,7 +12,7 @@ impl ContainerRunner<'_> {
         words: &[String],
         cancel: Option<&AtomicBool>,
     ) -> Result<(Command, Ready), Refusal> {
-        let (target, ready) = self.unmoved(&words[0], cancel)?;
+        let (target, ready) = self.unmoved(&words[0], cancel, Look::Full)?;
         let session = Session {
             host: self,
             target: &target,
@@ -32,12 +32,14 @@ impl ContainerRunner<'_> {
         Ok((command, ready))
     }
 
-    /// The selected container, if nothing about it moved. `Rekey` if it did.
+    /// The selected container, if nothing in it moved. `Rekey` if it did. The
+    /// next `preflight` tells whether its target names another image by then.
     pub fn still_selected(
         &mut self,
         command: &str,
         cancel: Option<&AtomicBool>,
     ) -> Result<Ready, Refusal> {
-        self.unmoved(command, cancel).map(|(_, ready)| ready)
+        self.unmoved(command, cancel, Look::Inside)
+            .map(|(_, ready)| ready)
     }
 }

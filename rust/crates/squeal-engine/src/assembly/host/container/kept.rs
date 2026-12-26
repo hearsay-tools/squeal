@@ -159,18 +159,23 @@ impl Target {
                 text(&overlay)?.into(),
                 config.into(),
             ];
-            // It compares the target, the image and the key with the last
+            // Both compare the target, the image and the key with the last
             // selection. The full listing tells why it cannot be asked.
-            let Ok(report) = runner.run_batch(&batch, Some(&self.stop)) else {
-                return Ok(false);
+            let stop = Some(&*self.stop);
+            let (key, said) = match runner.ask(&batch, stop) {
+                Ok(Some((now, said))) => (now.key, said),
+                Ok(None) => match runner.run_batch(&batch, stop) {
+                    Ok(r) if r.cleanup_error.is_none() && r.outcome == HostOutcome::Pass => {
+                        (r.key, fs::read_to_string(&out)?)
+                    }
+                    _ => return Ok(false),
+                },
+                Err(_) => return Ok(false),
             };
-            if report.cleanup_error.is_some()
-                || report.outcome != HostOutcome::Pass
-                || report.key.descriptor != ready.key.descriptor
-            {
+            if key.descriptor != ready.key.descriptor {
                 return Ok(false);
             }
-            let said = squeal_json::parse(fs::read_to_string(&out)?.trim());
+            let said = squeal_json::parse(said.trim());
             Ok(said.is_ok_and(|said| said == *image))
         })();
         scratch.cleanup()?;
