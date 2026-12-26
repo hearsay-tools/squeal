@@ -195,3 +195,60 @@ fn a_commit_tree_asks_for_no_watcher_and_another_error_still_ends_the_start() {
     let missing = tmp.path().join("missing");
     assert!(Watch::start(&missing, WatchSpec::default(), 0).is_err());
 }
+
+/// 032-910. What stood there and moved away and back is named, or unknown, or
+/// nothing is named: then the caller looks at the times of the folder.
+#[test]
+fn entries_of_the_root_are_never_told_in_part() {
+    let tmp = tree(1);
+    let root = tmp.path();
+    let file = |name: &str| {
+        fs::write(root.join(name), "").unwrap();
+        fs::remove_file(root.join(name)).unwrap();
+    };
+    let told = |watch: &mut Watch| {
+        let came = watch.entries();
+        let names = came.names.keys().map(|p| p.to_str().unwrap().to_owned());
+        (names.collect::<Vec<_>>(), came.lost)
+    };
+    left(1, usize::MAX);
+    let mut watch = Watch::start(root, WatchSpec::default(), 0).unwrap();
+    whole(watch.drain(0));
+    told(&mut watch);
+    file("seen");
+    assert_eq!(told(&mut watch), (vec!["seen".into()], false));
+
+    // The old watcher goes, and there is no new one.
+    file("before");
+    watch.update(excluding("d0")).unwrap();
+    assert!(watch.blind());
+    file("unseen");
+    assert_eq!(told(&mut watch).0, [""; 0]);
+    file("unseen");
+    left(9, usize::MAX);
+    while watch.blind() {
+        let now = watch.due();
+        whole(watch.drain(now));
+    }
+    file("seen");
+    assert!(told(&mut watch).1);
+    file("seen");
+    assert_eq!(told(&mut watch), (vec!["seen".into()], false));
+
+    // The new one stands before the old one goes.
+    left(9, usize::MAX);
+    file("before");
+    watch.update(WatchSpec::default()).unwrap();
+    file("after");
+    assert_eq!(
+        told(&mut watch),
+        (vec!["after".into(), "before".into()], false)
+    );
+
+    // A part of the tree. The root can be the part that is missing.
+    left(9, 0);
+    watch.update(excluding("d0")).unwrap();
+    assert_eq!(watch.limit(), Some(Limit::Folders));
+    file("unseen");
+    assert_eq!(told(&mut watch).0, [""; 0]);
+}
