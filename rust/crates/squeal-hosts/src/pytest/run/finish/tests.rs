@@ -107,6 +107,11 @@ fn exit_five_rejects_partial_or_filtered_skips() {
         ),
         format!(
             r#"{SKIP}
+{{"type":"deselected","nodeids":["./a.py::test_a"]}}
+{END}"#
+        ),
+        format!(
+            r#"{SKIP}
 {{"type":"collect","path":"/repo/a.py","nodeid":"a.py::Test","outcome":"passed","hasItems":true}}
 {END}"#
         ),

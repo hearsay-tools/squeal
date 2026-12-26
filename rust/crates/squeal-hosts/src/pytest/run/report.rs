@@ -293,7 +293,9 @@ pub(super) fn read_files(
                 .all(|e| e["hasItems"].as_bool() == Some(false));
         let module = collectors.find(|e| {
             e["nodeid"].as_str().is_some_and(|id| {
-                !deselected.contains(id) && resolve(rootdir, id) == root.join(file)
+                !id.contains("::")
+                    && !deselected.contains(id)
+                    && resolve(rootdir, id) == root.join(file)
             })
         });
         let skipped = module
