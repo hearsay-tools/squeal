@@ -28,7 +28,12 @@ fn batch_of(f: &Fixture, id: &str, edited: bool) -> (Option<String>, Duration) {
     batch_in(f, id, "s", edited)
 }
 
-fn batch_in(f: &Fixture, id: &str, session: &str, edited: bool) -> (Option<String>, Duration) {
+pub(super) fn batch_in(
+    f: &Fixture,
+    id: &str,
+    session: &str,
+    edited: bool,
+) -> (Option<String>, Duration) {
     let tool = Event::PostToolBatch { edited };
     let mut hook = event(Harness::ClaudeCode, "main", None, tool);
     hook.session = session.into();

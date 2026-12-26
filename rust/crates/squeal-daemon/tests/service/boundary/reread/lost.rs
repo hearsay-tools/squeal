@@ -107,23 +107,82 @@ fn a_failure_after_a_fix_that_never_counted_as_told_is_told_once() {
     p.silent();
 }
 
+/// Its test is gone from the file.
+fn gone(p: &Pair) {
+    run(&p.f, &p.id, &PASS.replace("works", "another"));
+}
+
+/// Told in this session, once.
+fn once_in(p: &Pair, session: &str) {
+    let batch = || super::super::busy::batch_in(&p.f, &p.id, session, false).0;
+    let text = batch().unwrap_or_else(|| panic!("never told: {session}"));
+    assert!(text.contains("failed"), "{text}");
+    assert_eq!((batch(), batch()), (None, None), "{session}");
+}
+
 /// The edit takes the failing test away, and puts it back (032-962).
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_failure_whose_test_was_gone_unseen_is_told_once() {
     let p = Pair::new();
-    let hook = p.start();
-    let (report, _) = told(call(&p.f, &p.id, hook.clone()).unwrap());
-    vote(&p.f, &p.id, &hook, report, true);
     run(&p.f, &p.id, FAIL);
-    assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
-    for _ in 0..2 {
-        run(&p.f, &p.id, &PASS.replace("works", "another"));
-        run(&p.f, &p.id, FAIL);
-        let text = news(p.batch()).expect("never told");
-        assert!(text.contains("failed"), "{text}");
-        p.silent();
+    for session in ["one", "two"] {
+        once_in(&p, session);
     }
+    for _ in 0..2 {
+        gone(&p);
+        run(&p.f, &p.id, FAIL);
+        for session in ["one", "two"] {
+            once_in(&p, session);
+        }
+    }
+    // One session heard that it is gone, the other did not.
+    gone(&p);
+    let (text, _) = super::super::busy::batch_in(&p.f, &p.id, "one", false);
+    assert!(text.is_some());
+    run(&p.f, &p.id, FAIL);
+    for session in ["one", "two"] {
+        once_in(&p, session);
+    }
+    // Gone for good, no failure is told.
+    gone(&p);
+    for session in ["one", "two"] {
+        for _ in 0..3 {
+            let (text, _) = super::super::busy::batch_in(&p.f, &p.id, session, false);
+            assert!(!text.unwrap_or_default().contains("Error: failed"));
+        }
+    }
+}
+
+/// A new daemon tells what came back, but not what stayed as it was, also when
+/// it cannot prove the stored result and so runs the file as a new one.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_restart_does_not_make_a_told_failure_new() {
+    let mut p = Pair::new();
+    let root = p.f.settings.root.clone();
+    run(&p.f, &p.id, FAIL);
+    once_in(&p, "one");
+    for unproved in [false, true] {
+        p.f.service.unregister(&root, &p.id, end()).unwrap();
+        if unproved {
+            let wt = squeal_store::layout::worktree_id_of_real_path(root.to_str().unwrap());
+            p.sql(move |tx| {
+                let witness = format!("dev.results.[\"{wt}\",%");
+                tx.execute("DELETE FROM meta WHERE key LIKE ?", [witness])
+            });
+        }
+        p.id = p.f.register();
+        run(&p.f, &p.id, FAIL);
+        p.settled(&root, &p.id);
+        let (text, _) = super::super::busy::batch_in(&p.f, &p.id, "one", false);
+        assert_eq!(text, None, "unproved: {unproved}");
+    }
+    gone(&p);
+    p.f.service.unregister(&root, &p.id, end()).unwrap();
+    p.id = p.f.register();
+    run(&p.f, &p.id, FAIL);
+    once_in(&p, "one");
 }
 
 impl Pair {
