@@ -299,6 +299,49 @@ plugin.pytest_sessionfinish(None, 0)
 }
 
 #[test]
+fn subtest_reports_are_marked_but_the_enclosing_call_is_not() {
+    let (_dir, w) = tree();
+    let r = w.root();
+    harness(r);
+    write(
+        r,
+        "pytest/__main__.py",
+        r#"import json, os
+from pathlib import Path
+from types import SimpleNamespace as Record
+import squeal_pytest as plugin
+
+class SubtestReport(Record):
+    pass
+
+class BodyReport(Record):
+    pass
+
+item = Record(nodeid='marks.py::test_example', name='test_example', path='marks.py')
+plugin.pytest_collection_finish(Record(items=[item]))
+common = dict(nodeid=item.nodeid, outcome='passed', duration=0.001,
+              location=('marks.py', 1, 'test_example'), longrepr=None)
+plugin.pytest_runtest_logreport(BodyReport(when='setup', **common))
+plugin.pytest_runtest_logreport(SubtestReport(when='call', **common))
+plugin.pytest_runtest_logreport(BodyReport(when='call', **common))
+plugin.pytest_runtest_logreport(BodyReport(when='teardown', **common))
+records = [json.loads(line) for line in Path(os.environ['SQUEAL_PYTEST_EVENTS']).read_text().splitlines()]
+phases = [record for record in records if record['type'] == 'phase']
+assert phases[1]['subtest'] is True, phases
+assert 'subtest' not in phases[2], phases
+plugin.pytest_sessionfinish(None, 0)
+"#,
+    );
+    write(r, "marks.py", "pass");
+    let project = Project::default();
+    let env = read_environment(&w, &project).unwrap();
+    let run = run_pytest(&env, &["marks.py".into()], &Default::default()).unwrap();
+    assert!(run.failure.is_none(), "{run:?}");
+    assert_eq!(run.completed.len(), 1, "{run:?}");
+    assert_eq!(run.completed[0].results[0].outcome, Outcome::Pass);
+}
+
+#[test]
 fn a_forked_reporter_reads_its_pid_again_in_the_child() {
     let (_dir, w) = tree();
     let r = w.root();
