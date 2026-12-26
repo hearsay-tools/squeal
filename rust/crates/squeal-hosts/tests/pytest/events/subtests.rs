@@ -95,6 +95,7 @@ fn flaky_can_withhold_the_call_or_both_setup_and_call() {
     for previous in [
         "setup:passed teardown:passed",
         "teardown:passed",
+        "teardown:passed teardown:passed",
         "teardown:passed setup:passed teardown:passed",
         "setup:passed call:passed teardown:passed",
     ] {
@@ -140,6 +141,7 @@ fn flaky_cannot_hide_a_failure_or_malformed_attempt_behind_a_pass() {
 fn a_killed_flaky_retry_cannot_pass_on_a_teardown_without_a_call() {
     for sequence in [
         "teardown:passed",
+        "teardown:passed teardown:passed",
         "setup:passed teardown:passed",
         "teardown:passed setup:passed",
         "setup:passed teardown:passed setup:passed",
