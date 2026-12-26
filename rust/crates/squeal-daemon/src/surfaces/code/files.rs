@@ -14,6 +14,13 @@ pub(super) fn kib(bytes: i64) -> String {
     format!("{} KiB", (bytes as f64 / 1024.).round())
 }
 
+/// Which files are counted. The planner takes the primary key of `counts`,
+/// which holds the counts too: one place on the disk for each file, 3 s for
+/// 5,500 files (032-714). The index has only the keys.
+const COUNTED: &str = "SELECT f.path,f.blob,c.blob IS NOT NULL FROM files f
+     LEFT JOIN counts c INDEXED BY counts_keys USING(blob,language,counter_version)
+     WHERE f.worktree_id=? AND f.too_big=0 ORDER BY f.path";
+
 impl Data<'_> {
     pub fn registration(
         &self,
@@ -24,11 +31,7 @@ impl Data<'_> {
             .as_i64()
             .is_some();
         let spent = budget.json(self.db, &format!("uncountable:{}", self.wt))?;
-        let mut stmt = self.db.prepare(
-            "SELECT f.path,f.blob,c.blob IS NOT NULL FROM files f
-             LEFT JOIN counts c USING(blob,language,counter_version)
-             WHERE f.worktree_id=? AND f.too_big=0 ORDER BY f.path",
-        )?;
+        let mut stmt = self.db.prepare(COUNTED)?;
         let mut rows = stmt.query([self.wt])?;
         let (mut done, mut total) = (0, 0);
         while let Some(row) = rows.next()? {
@@ -170,5 +173,25 @@ impl Data<'_> {
         next.marks
             .insert("tooBigTold", to_string(&Value::from(paths)));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// By the shipped schema: the wide table must not be asked.
+    #[test]
+    fn which_files_are_counted_is_read_from_the_index_of_the_keys() {
+        let sql = include_str!("../../../../../../test/contracts/store/schema.sql");
+        let mut stores = sql.split("\n-- database: ");
+        let code = stores.find(|s| s.starts_with("code.sqlite")).unwrap();
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(code.split_once('\n').unwrap().1).unwrap();
+        let mut plan = db
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", super::COUNTED))
+            .unwrap();
+        let steps = plan.query_map(["w"], |r| r.get::<_, String>(3)).unwrap();
+        let steps = steps.collect::<rusqlite::Result<Vec<_>>>().unwrap();
+        let counts = steps.iter().find(|s| s.contains("SEARCH c ")).unwrap();
+        assert!(counts.contains("COVERING INDEX counts_keys"), "{steps:?}");
     }
 }

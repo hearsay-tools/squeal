@@ -29,6 +29,20 @@ fn read(r: &Rig) -> Code {
 }
 
 #[test]
+fn a_registration_counts_only_files_with_a_count_of_their_own_kind() {
+    let r = counted();
+    // No count, then a count of the same text by another version of the counter,
+    // then a file that is too big to count.
+    r.sql(
+        C,
+        "INSERT INTO files VALUES('wt','b.ts','b','typescript',1,1,1,0),
+            ('wt','c.ts','a','typescript',2,1,1,0),('wt','d.ts','d','typescript',1,1,1,1),
+            ('other','e.ts','e','typescript',1,1,1,0);",
+    );
+    assert_eq!(seed(&r), "Complexity: counting, 1 of 3 files.");
+}
+
+#[test]
 fn lone_code_waits_at_stop_but_a_new_crossing_can_block() {
     let r = counted();
     assert_eq!(
