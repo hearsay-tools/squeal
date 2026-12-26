@@ -20,6 +20,7 @@ on:
       - "pnpm-workspace.yaml"
       - "vitest.config.ts"
       - "tsconfig.json"
+      - "scripts/check-clone-daemon-shards.mjs"
       - ".github/workflows/rust-parity.yml"
   pull_request:
     paths:
@@ -34,6 +35,7 @@ on:
       - "pnpm-workspace.yaml"
       - "vitest.config.ts"
       - "tsconfig.json"
+      - "scripts/check-clone-daemon-shards.mjs"
       - ".github/workflows/rust-parity.yml"
   workflow_dispatch:
 
@@ -198,7 +200,7 @@ jobs:
       fail-fast: false
       matrix:
         pair: [floor-first, dev-first]
-        part: [service, rest]
+        part: [boundary, state, rest]
     steps:
       - uses: actions/checkout@v4
       - *toolchain
@@ -225,25 +227,17 @@ jobs:
       # Keep the Node-backed targets explicit: launch's ignored scope probe
       # needs a user bus. dev_hook::pair::respond is a child test double.
       # report_limit and stop_text import tsx from the root install.
+      # Index zero still runs the check if a part disappears from the matrix.
+      - name: Check clone daemon shards
+        if: strategy.job-index == 0
+        working-directory: rust
+        run: node ../scripts/check-clone-daemon-shards.mjs
       - name: Clone daemon, including registration and service fault tests
         working-directory: rust
         timeout-minutes: 20
         env:
           PART: ${{ matrix.part }}
-        # One test at a time, so two parts share the time: `service::` and all
-        # that it leaves out (032-644).
-        run: |
-          case "$PART" in
-            service) part=(service::) ;;
-            rest) part=(--skip service::) ;;
-            *) exit 1 ;;
-          esac
-          SQUEAL_BIN="$PWD/target/debug/squeal" \
-            cargo test --locked -j 2 -p squeal-daemon \
-            --features dev-harness --lib --test store_and_engine --test hooks_and_settlement \
-            --test daemon_service --test hook_protocol -- --ignored --test-threads=1 \
-            --skip launch::process::real_scope_ --skip dev_hook::pair::respond --skip kit:: \
-            "${part[@]}"
+        run: node ../scripts/check-clone-daemon-shards.mjs --run "$PART"
 
   engine:
     name: Engine host tests (${{ matrix.pair }})
