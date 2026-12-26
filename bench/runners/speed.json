@@ -1,6 +1,6 @@
 {
-  "refs": { "beta": "f1b21c147917049bc05b886d8de40f6e40411c0d" },
-  "limit": ["vitest mixed", "jest", "node-test", "pytest", "docker-jest", "docker-node-test", "docker-pytest"],
-  "edits": ["vitest", "jest", "node-test", "pytest", "docker-jest", "docker-node-test", "docker-pytest"],
-  "rounds": 3
+  "refs": { "beta": "b9ec804dc0f8d3bb90012a4117ad4f1851360843", "next": "de0ce9ad1ce1974eae6c1bd770fabdbcc086c84e" },
+  "limit": ["pytest", "docker-jest", "docker-node-test", "docker-pytest"],
+  "edits": ["pytest", "node-test", "docker-jest", "docker-node-test", "docker-pytest"],
+  "rounds": 2
 }

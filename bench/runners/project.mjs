@@ -73,7 +73,7 @@ export function project(runner, files, docker) {
 
   function config() {
     const target = docker ? { container: "api" } : {};
-    const out = { baseline: { onStart: "lookup-only" } };
+    const out = { baseline: { onStart: "lookup-only" }, coverage: { enabled: false } };
     if (docker) out.containers = { api: { image: IMAGE, keyMode: "image-id" } };
     if (runner === "jest")
       out.jest = [

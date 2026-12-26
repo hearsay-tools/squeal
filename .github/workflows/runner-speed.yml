@@ -1,9 +1,9 @@
-name: Runner speed (branch only)
+name: Runner speed without coverage (branch only)
 
 # Rows 032-981 and 032-982: bench/runners on GitHub's machines, the refs of speed.json beside stable.
 on:
   push:
-    branches: ["cez/60735288-speed-bench"]
+    branches: ["cez/60735288-speed-nocov"]
   workflow_dispatch:
 
 permissions:
