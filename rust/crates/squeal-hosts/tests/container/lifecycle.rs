@@ -1,5 +1,6 @@
 use super::fixture::Fixture;
 use squeal_hosts::container::State;
+use std::{fs, os::unix::fs::PermissionsExt};
 
 #[test]
 fn missing_docker_does_not_fall_back_to_system_path() {
@@ -111,4 +112,97 @@ fn removal_checks_the_managed_label_again_and_skips_foreign_owners() {
     let calls = f.read("calls");
     assert!(calls.contains("--filter=label=org.squeal.managed=true --filter=id=abcd"));
     assert!(!calls.contains("--filter=id=beef") && !calls.contains("rm --force"));
+}
+
+#[test]
+fn a_container_goes_with_its_worktree() {
+    let f = Fixture::new();
+    f.allow(true);
+    let (tree, out) = (f.root(), tempfile::tempdir().unwrap());
+    let (at, calls) = (tree.display(), out.path().join("calls"));
+    // One docker that is not in the worktree. Only the fixture's answers are.
+    let docker = out.path().join("docker");
+    fs::write(
+        &docker,
+        format!(
+            "#!/bin/sh\nif [ -d {at}/bin ]; then PATH={at}/bin exec {at}/bin/docker \"$@\"; fi\n\
+             printf '%s\\n' \"$*\" >>{}\ncase $1 in ps) echo abcd ;; esac\n",
+            calls.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+    let scratch = out.path().join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    let mut vars = f.env.vars().clone();
+    vars.insert("PATH".into(), out.path().into());
+    let env = squeal_worktree::WorktreeEnv::new(
+        tree.into(),
+        scratch,
+        tree.into(),
+        "/usr/bin/git".into(),
+        None,
+        vars,
+    )
+    .unwrap();
+    let mut r = f.runner_in(&env);
+    r.preflight("tool").unwrap();
+    fs::remove_dir_all(tree).unwrap();
+    r.close().unwrap();
+    assert!(
+        fs::read_to_string(calls)
+            .unwrap()
+            .contains("rm --force -- abcd")
+    );
+}
+
+#[test]
+fn a_launch_removes_what_removed_worktrees_of_this_clone_left() {
+    let f = Fixture::new();
+    f.allow(true);
+    fs::create_dir_all(f.root().join("git/worktrees/moved")).unwrap();
+    let git = f.root().join("git/worktrees");
+    let (git, dead) = (git.display(), i32::MAX);
+    f.write(
+        "left",
+        &format!(
+            "left-gone\t{dead}\t{git}/gone\n\
+             left-moved\t{dead}\t{git}/moved\n\
+             left-served\t{}\t{git}/served\n\
+             left-clone\t{dead}\t/another/.git/worktrees/gone\n\
+             left-inner\t{dead}\t{git}/gone/worktrees/gone\n\
+             left-older\t{dead}\t\n",
+            std::os::unix::process::parent_id()
+        ),
+    );
+    let mut r = f.runner();
+    r.preflight("tool").unwrap();
+    r.preflight("tool").unwrap();
+    let calls = f.read("calls");
+    let removed: Vec<_> = calls.lines().filter(|l| l.starts_with("rm ")).collect();
+    assert_eq!(removed, ["rm --force -- left-gone"]);
+    assert_eq!(
+        calls.matches("org.squeal.git\"").count(),
+        1,
+        "only a launch looks"
+    );
+    assert!(calls.contains(&format!("--label=org.squeal.git={git}/here")));
+}
+
+#[test]
+fn a_clone_that_cannot_be_read_loses_no_container() {
+    let f = Fixture::new();
+    f.allow(true);
+    let git = f.root().join("git");
+    f.write(
+        "left",
+        &format!(
+            "left-gone\t{}\t{}/worktrees/gone\n",
+            i32::MAX,
+            git.display()
+        ),
+    );
+    fs::rename(&git, f.root().join("away")).unwrap();
+    f.runner().preflight("tool").unwrap();
+    assert!(!f.read("calls").contains("-- left-gone"));
 }

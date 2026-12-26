@@ -19,7 +19,7 @@ impl Fixture {
             "logs",
             "scratch",
             "user/squeal",
-            "git",
+            "git/worktrees/here",
         ] {
             fs::create_dir_all(root.join(path)).unwrap();
         }
@@ -86,14 +86,18 @@ impl Fixture {
         );
     }
     pub fn runner(&self) -> ContainerRunner<'_> {
+        self.runner_in(&self.env)
+    }
+    pub fn runner_in<'a>(&self, env: &'a WorktreeEnv) -> ContainerRunner<'a> {
         ContainerRunner::new(
-            &self.env,
+            env,
             ContainerOptions {
                 worktree_id: "work1234".into(),
                 target: "backend".into(),
                 runner: "process".into(),
                 project: "unit".into(),
                 common_dir: self.root().join("git"),
+                git_dir: self.root().join("git/worktrees/here"),
                 bundle: self.root().join("bundle"),
                 cache: self.root().join("cache"),
                 log_root: self.root().join("logs"),
