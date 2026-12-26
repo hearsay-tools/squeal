@@ -341,7 +341,7 @@ fn stops_a_daemon_beside_us_that_another_group_hides() {
     let line: Vec<_> = args.map(|a| format!("'{}'", a.display())).collect();
     let line = format!("{} start", line.join(" "));
     ok(repo.cmd("sg").args(["docker", "-c", &line]));
-    repo.wait_for_store();
+    repo.wait_for_store(|| repo.stable());
     assert!(alive(&f));
     let (done, _) = f.update(&["--yes"]);
     assert!(done.status.success(), "{done:?}");
