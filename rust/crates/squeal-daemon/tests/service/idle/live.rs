@@ -118,7 +118,11 @@ impl Session<'_> {
         self.report(action).0
     }
     fn report(&self, action: Action) -> (ReportId, String) {
-        let reply = self.call(action).unwrap();
+        let mut reply = self.call(action).unwrap();
+        // A run began or ended under this look.
+        while let Reply::Pending { wait, .. } = reply {
+            reply = self.call(Action::Poll(wait)).unwrap();
+        }
         let Reply::Answer {
             generation: Some(g),
             report: Some(id),

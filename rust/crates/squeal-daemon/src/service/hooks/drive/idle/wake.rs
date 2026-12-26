@@ -1,5 +1,9 @@
 use super::*;
 
+/// Until the next look when a run began or ended under this one. The waiter
+/// does not come back from a refusal, and the wake would be lost.
+pub(super) const LOOK_MS: u32 = 250;
+
 #[cfg(test)]
 thread_local! {
     static BEFORE_CHECK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
@@ -25,7 +29,17 @@ pub(super) fn claim(ctx: &mut Live<'_>, mut step: Step<'_>, owner: &Owner<'_>) -
     } else {
         Mode::Fresh(owner)
     };
-    let (outcome, prepared) = read(ctx, &prepare, step_handed, clock, machine, mode)?;
+    // A look that is thrown away must not end the machine.
+    let mut next = machine.clone();
+    let looked = read(ctx, &prepare, step_handed, clock, &mut next, mode);
+    let (outcome, prepared) = match looked {
+        Err(miss) if miss.moved => {
+            lease.abandon();
+            return step.defer(ctx, LOOK_MS);
+        }
+        read => read?,
+    };
+    *machine = next;
     check_read(&step, &outcome)?;
     match outcome.action {
         IdleAction::Wake(_) => wake(ctx, lease, step.entry().harness, prepared),
@@ -50,7 +64,7 @@ pub(super) fn read(
     clock: Clock,
     machine: &mut IdleWait,
     mode: Mode<'_>,
-) -> Result<(Observation, delivery::Prepared)> {
+) -> std::result::Result<(Observation, delivery::Prepared), Miss> {
     let receipt = pin(ctx)?;
     let news = News {
         event: context::Event::Idle,
@@ -62,13 +76,13 @@ pub(super) fn read(
             None
         },
     };
-    observe(
-        ctx,
+    let looked = ctx.project_or(
         receipt.identity().harness,
         prepare,
         mode,
         Plan::Both(news),
-        |read| {
+        Miss::read,
+        |read, _| {
             #[cfg(test)]
             if let Some(run) = BEFORE_CHECK.take() {
                 run();
@@ -101,7 +115,9 @@ pub(super) fn read(
             };
             Ok((observation, delta.prepared))
         },
-    )
+    )?;
+    ctx.presence()?;
+    Ok(looked)
 }
 
 pub(super) fn wake(

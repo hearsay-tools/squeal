@@ -277,17 +277,22 @@ struct Observation {
     guard: hook_read::Guard,
 }
 
-fn probe(ctx: &Live<'_>, step: &Step<'_>, timeout_ms: u32, mode: Mode<'_>) -> Result<Observation> {
+fn probe(
+    ctx: &Live<'_>,
+    step: &Step<'_>,
+    timeout_ms: u32,
+    mode: Mode<'_>,
+) -> std::result::Result<Observation, Miss> {
     let clock = step.entry().clock;
     let turn = pin(ctx)?.turn();
     let mut probe = IdleWait::new(clock.started(), timeout_ms, Some(turn));
-    let observed = observe(
-        ctx,
+    let observed = ctx.project_or(
         pin(ctx)?.identity().harness,
         step.prepare(),
         mode,
         Plan::Facts,
-        |read| {
+        Miss::read,
+        |read, _| {
             let facts = read.facts.as_ref().expect("Facts plan");
             let mut action = poll(&mut probe, clock, facts);
             if matches!(mode, Mode::Pending(_)) {
@@ -303,6 +308,7 @@ fn probe(ctx: &Live<'_>, step: &Step<'_>, timeout_ms: u32, mode: Mode<'_>) -> Re
             })
         },
     )?;
+    ctx.presence()?;
     check_read(step, &observed)?;
     Ok(observed)
 }
@@ -341,7 +347,10 @@ fn wait<'a>(ctx: &mut Live<'a>, step: Step<'a>, timeout_ms: u32) -> Result<Reply
         // both the pending lanes and the durable inventory still match.
         // A tentative Wake is terminal in H. Poll a disposable probe on
         // the pinned turn so the actual machine can decide under claim.
-        let observed = probe(ctx, &step, timeout_ms, Mode::Pending(&owner))?;
+        let observed = match probe(ctx, &step, timeout_ms, Mode::Pending(&owner)) {
+            Err(miss) if miss.moved => return step.defer(ctx, wake::LOOK_MS),
+            observed => observed?,
+        };
         match observed.action {
             IdleAction::Pending { wait, trim: change } => {
                 if let Some(next) = change {

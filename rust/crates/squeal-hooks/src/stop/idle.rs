@@ -128,6 +128,7 @@ pub enum IdleAction {
 
 /// Start only after winning waiter ownership. Loss of ownership or cancellation drops this
 /// state. Never retain a SQLite change marker across polls on different snapshots.
+#[derive(Clone)]
 pub struct IdleWait {
     deadline: u64,
     grace: u64,
