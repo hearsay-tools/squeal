@@ -17,7 +17,7 @@ use squeal_json::Value;
 pub use crate::sys::{home_dir, uid};
 pub use load::host_load;
 pub use permits::{SLOW_GROUP, held_permits, read_record};
-pub use process::{ProcStat, harness_gone, pid_namespace, pid_runs, read_proc_stat};
+pub use process::{ProcStat, harness_gone, pid_namespace, pid_runs, program, read_proc_stat};
 pub use root::ProcRoot;
 pub use slot::{
     GroupSlotScope, HostEnv, RepositoryId, SlotDir, group_slot_scope, repository_id,

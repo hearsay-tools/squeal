@@ -486,7 +486,7 @@ fn serve_layout(
     } else {
         ServerGuard::acquire(&scratch)?
     };
-    let executable = std::env::current_exe()?;
+    let executable = squeal_presence::host::program()?;
     if !crate::launch::selected(&executable) {
         return Err(io::Error::other(
             "this Squeal installation is no longer selected",

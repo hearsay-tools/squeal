@@ -23,7 +23,7 @@ fn bundle() -> io::Result<PathBuf> {
     if let Some(path) = env::var_os("SQUEAL_RUNNER_HOST").filter(|p| !p.is_empty()) {
         return env::current_dir().map(|cwd| cwd.join(path));
     }
-    let exe = env::current_exe()?;
+    let exe = squeal_presence::host::program()?;
     let dir = exe.parent().ok_or(io::ErrorKind::NotFound)?;
     let name = "dist/cli/runner-host.mjs";
     let sibling = dir.join(name);
