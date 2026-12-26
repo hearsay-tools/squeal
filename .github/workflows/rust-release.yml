@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-26, ubuntu-24.04]
-        kind: [node, vitest]
+        kind: [vitest, node]
     env:
       BETA_COMMIT: b9ec804dc0f8d3bb90012a4117ad4f1851360843
       BETA_RUN: "52015204804"

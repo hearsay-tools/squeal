@@ -22,7 +22,7 @@ const stat = (a) => ({ n: a.length, median: q(a, 0.5), max: q(a, 1) });
 function project() {
   mkdirSync(one, { recursive: true });
   w(".gitignore", "node_modules\n"); w("src/shared.mjs", 'export const shared = "ok";\n');
-  w("package.json", JSON.stringify({ name: "p", private: true, type: "module", ...(kind === "vitest" ? { devDependencies: { vitest: "4.1.0" } } : {}) }));
+  w("package.json", JSON.stringify({ name: "p", private: true, type: "module", ...(kind === "vitest" ? { devDependencies: { vitest: "5.0.3" } } : {}) }));
   for (let i = 0; i < FILES; i++) {
     w(`src/m${i}.mjs`, src(i, "ok"));
     w(`tests/t${i}.test.mjs`, `import { ${kind === "vitest" ? "test } from \"vitest\"" : "test } from \"node:test\""};\nimport { v } from "../src/m${i}.mjs";\nimport { shared } from "../src/shared.mjs";\ntest("case${i}x", () => { if (v !== "ok" || shared !== "ok") throw new Error("RED " + v + shared); });\n`);
@@ -44,8 +44,8 @@ function told(cwd, wait) {
   const r = sq(cwd, "status", ...(wait ? ["--wait", String(wait)] : []), ".", "--json"); let j; try { j = JSON.parse(r.stdout.slice(r.stdout.indexOf("{"))); } catch { return { err: r.out.slice(0, 400), files: {} }; }
   const f = j.selection?.testFiles ?? []; return { n: f.length, files: Object.fromEntries(f.filter((x) => x.state === "current" && x.verdict).map((x) => [x.path, x.verdict])) };
 }
-async function settled(cwd, sec = 120) { const t = Date.now(); let r; do { r = told(cwd, 4000); if (r.n === FILES && Object.keys(r.files).length === FILES) return { ms: Date.now() - t, ...r }; await sleep(100); } while (Date.now() - t < sec * 1000); return { ms: null, ...r }; }
-async function compare(p, name, cwd) { const s = await settled(cwd), d = direct(cwd); const wrong = Object.entries(s.files).filter(([k, v]) => d[k] && d[k] !== v).map(([k, v]) => `${k}: ${v}, runner ${d[k]}`); p.compare[name] = { settledMs: s.ms, told: Object.keys(s.files).length, runner: Object.values(d).filter(Boolean).length, failing: Object.values(d).filter((x) => x === "fail").length, wrong, ...(s.err ? { err: s.err } : {}) }; say(" compare", name, p.compare[name]); }
+async function settled(cwd, sec = 45) { const t = Date.now(); let r; do { r = told(cwd, 4000); if (r.n === FILES && Object.keys(r.files).length === FILES) return { ms: Date.now() - t, ...r }; await sleep(100); } while (Date.now() - t < sec * 1000); return { ms: null, ...r }; }
+async function compare(p, name, cwd) { const s = await settled(cwd), d = direct(cwd); const wrong = Object.entries(s.files).filter(([k, v]) => d[k] && d[k] !== v).map(([k, v]) => `${k}: ${v}, runner ${d[k]}`); if (s.ms === null) { const x = sq(cwd, "status"); (p.unsettled ??= {})[name] = x.out.slice(0, 1500); say(" not settled:", x.out.slice(0, 600)); } p.compare[name] = { settledMs: s.ms, told: Object.keys(s.files).length, runner: Object.values(d).filter(Boolean).length, failing: Object.values(d).filter((x) => x === "fail").length, wrong, ...(s.err ? { err: s.err } : {}) }; say(" compare", name, p.compare[name]); }
 
 /** The commands Claude Code would run for one event: enabled plugins and settings. */
 function hooks(event) {
@@ -64,7 +64,7 @@ function fire(event, cwd, extra = {}, sid = "s1") {
     const e = { ...env, CLAUDE_PROJECT_DIR: cwd, ...(h.root ? { CLAUDE_PLUGIN_ROOT: h.root, CLAUDE_PLUGIN_DATA: `${home}/.claude/plugins/data/squeal-hearsay` } : {}) };
     const p = h.args ? spawn(sub(h.command), h.args.map(sub), { cwd, env: e }) : spawn("/bin/sh", ["-c", sub(h.command)], { cwd, env: e });
     let so = "", se = ""; p.stdout.on("data", (d) => (so += d)); p.stderr.on("data", (d) => (se += d)); p.stdin.on("error", () => {}); p.stdin.end(input); p.on("error", (x) => done({ err: String(x), ms: 0, so: "", se: "" }));
-    if (h.asyncRewake || h.async) { waiting.push(p); done(null); return; }
+    if (h.asyncRewake || h.async) { waiting.push(p); p.told = () => so + se; done(null); return; }
     const kill = setTimeout(() => { p.kill("SIGKILL"); done({ ms: Date.now() - t0, late: true, so, se }); }, (h.timeout ?? 60) * 1000);
     p.on("close", (code) => { clearTimeout(kill); done({ ms: Date.now() - t0, code, so, se }); });
   }));
@@ -90,7 +90,7 @@ async function phase(name, full) {
   await step("prompt", async () => { const r = await fire("UserPromptSubmit", one, { prompt: "go" }); p.hook.UserPromptSubmit.push(r.ms); });
   await step("edits", async () => { p.red = []; p.green = []; p.untold = []; for (let i = 0; i < (full ? EDITS : 5); i++) { const r = await edit(p, one, i, "bad", "FAIL"); r.ms === null ? p.untold.push(`red ${i}: ${r.text.slice(-300)}`) : p.red.push(r.ms); p.samples.red ??= r.text.slice(0, 700); const g = await edit(p, one, i, "ok", "PASS"); g.ms === null ? p.untold.push(`green ${i}: ${g.text.slice(-300)}`) : p.green.push(g.ms); p.samples.green ??= g.text.slice(0, 500); } say(" red", stat(p.red), "green", stat(p.green), "untold", p.untold.length, p.untold[0] ?? ""); });
   await step("compare after edits", () => compare(p, "after the edits", one));
-  await step("stop hook", async () => { w("src/m30.mjs", src(30, "bad")); await fire("PostToolBatch", one, { tool_calls: [{ ...tool(one, "src/m30.mjs"), tool_response: "ok" }] }); const r = await fire("Stop", one, { stop_hook_active: false }); p.hook.Stop.push(r.ms); p.samples.stop = r.text.slice(0, 500); p.stopTold = /case30x|t30\.test/.test(r.text); w("src/m30.mjs", src(30, "ok")); await settled(one); const c = await fire("Stop", one, { stop_hook_active: false }); p.hook.Stop.push(c.ms); say(" stop told", p.stopTold, r.ms, "ms"); });
+  await step("stop hook", async () => { w("src/m30.mjs", src(30, "bad")); const t = Date.now(), b = await fire("PostToolBatch", one, { tool_calls: [{ ...tool(one, "src/m30.mjs"), tool_response: "ok" }] }); const r = await fire("Stop", one, { stop_hook_active: false }); p.hook.Stop.push(r.ms); p.samples.stop = r.text.slice(0, 500); const at = (x) => /case30x|t30\.test/.test(x), later = () => waiting.some((c) => at(c.told())); while (!at(b.text + r.text) && !later() && Date.now() - t < 20000) await sleep(100); p.stopTold = at(b.text) ? "with the tool call" : at(r.text) ? "by the stop" : later() ? `by the call that wakes the agent, ${Date.now() - t} ms` : false; w("src/m30.mjs", src(30, "ok")); await settled(one); const c = await fire("Stop", one, { stop_hook_active: false }); p.hook.Stop.push(c.ms); say(" stop told", p.stopTold, r.ms, "ms"); });
   if (full) {
     await step("branch switch", async () => { git(one, "checkout", "-q", "other"); await compare(p, "branch other", one); git(one, "checkout", "-q", "main"); await compare(p, "back on main", one); });
     await step("second worktree", async () => { if (!existsSync(two)) { git(one, "worktree", "add", "-q", two, "--detach"); if (kind === "vitest") cpSync(`${one}/node_modules`, `${two}/node_modules`, { recursive: true, verbatimSymlinks: true }); } const r = await fire("SessionStart", two, { source: "startup" }, "s2"); p.hook.SessionStart.push(r.ms); await compare(p, "second worktree", two); const e = await edit(p, two, 50, "bad", "FAIL"); p.secondRedMs = e.ms; await compare(p, "second worktree, red", two); w("src/m50.mjs", src(50, "ok"), two); await compare(p, "main beside it", one); });
