@@ -15,7 +15,7 @@ pub fn parse_events(text: &str) -> impl Iterator<Item = Value> + '_ {
 /// pytest-rerunfailures may finish logging the discarded attempt after
 /// `rerun`. Never borrow its teardown to complete the next attempt.
 pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<&'a [&'a Value]> {
-    let attempt = match phases.iter().rposition(|p| p["outcome"] == "rerun") {
+    let mut attempt = match phases.iter().rposition(|p| p["outcome"] == "rerun") {
         // Older single-reporter streams can omit setup, even the call.
         None if !mirrored && phases.len() <= 2 => return Some(phases),
         None => phases,
@@ -23,7 +23,9 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
         // final attempt, nor can we certify a pass over it.
         Some(last) if phases[..last].iter().any(|p| p["outcome"] == "failed") => return None,
         Some(last) => match &phases[last + 1..] {
-            [p, rest @ ..] if p["when"] == "teardown" => rest,
+            [p, rest @ ..] if p["when"] == "teardown" => {
+                (p["outcome"] != "failed").then_some(rest)?
+            }
             rest => rest,
         },
     };
@@ -34,6 +36,22 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
         )
     }) {
         return None;
+    }
+    // flaky suppresses the failed call, or both setup and call until
+    // min_passes. Only a passed teardown ends such a hidden attempt.
+    while let Some(end) = attempt.iter().position(|p| p["when"] == "teardown") {
+        if end + 1 == attempt.len() {
+            break;
+        }
+        let (previous, rest) = attempt.split_at(end + 1);
+        if previous.iter().any(|p| p["outcome"] != "passed")
+            || previous[..end].iter().enumerate().any(|(i, p)| {
+                p["when"] != if i == 0 { "setup" } else { "call" }
+            })
+        {
+            return None;
+        }
+        attempt = rest;
     }
     let (teardown, body) = attempt.split_last()?;
     if teardown["when"] != "teardown" {
