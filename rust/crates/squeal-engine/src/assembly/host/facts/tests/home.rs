@@ -184,7 +184,13 @@ pub fn native(
                 fingerprint: "one".into(),
             })
         });
-        if fs::read_to_string(&walk).unwrap().contains("made.js") {
+        let named = fs::read_to_string(&walk).unwrap();
+        // As a container lists it (`container/js/observations.rs`): of these
+        // runners only node:test names imports, and only if it knows them all.
+        if runner == Kind::NodeTest.id() && named.contains("imports") {
+            listing.closures[0].imports = Some(vec![]);
+        }
+        if named.contains("made.js") {
             let walk = &mut listing.closures[0];
             walk.paths.push("made.js".into());
             walk.imports = Some(vec![FileImports {

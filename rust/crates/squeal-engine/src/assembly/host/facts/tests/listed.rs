@@ -176,6 +176,7 @@ fn takes(at: At, imports: bool, form: Option<Host>) -> bool {
     bed.end();
     took
 }
+/// Not JS on a machine that has not shown its install, as here (032-663).
 #[test]
 fn takes_stored_results() {
     each(|at| {
@@ -196,15 +197,13 @@ fn takes_stored_results() {
         let expected = at.place.facts().takes_stored_results;
         assert_eq!(takes(jest, true, form), expected, "{at:?}");
         other.end();
+        // The answers since 032-736.
+        let here = matches!(
+            at.place,
+            Place::JsHere | Place::PytestHere | Place::Container
+        );
+        assert_eq!(at.takes_stored_results(), here, "{at:?}");
     });
-}
-/// Two cells that no branch can show, because `peer_results` asks the host
-/// first and pytest never has the one that takes a result. Row 032-736 opens
-/// that. From then on pytest must bar nothing: its walks never name imports.
-#[test]
-fn only_read_pytest_takes_no_stored_result() {
-    let pytest = runner(Kind::Pytest);
-    assert!(!pytest.takes_stored_results && !pytest.missing_imports_block_reuse);
 }
 fn stored((file, key): &(TestFileRef, String)) -> (TestFileRef, Known) {
     let run = outcomes::Provenance {
