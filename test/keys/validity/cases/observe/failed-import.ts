@@ -29,4 +29,20 @@ export const FAILED_IMPORTS: readonly Case[] = [
       ].join("\n"),
     },
   },
+  {
+    kind: "observe",
+    name: "a required folder, its package.json there or not",
+    why: "032-886: which file a folder loads is for its package.json to say, and Node reads it without an fs call",
+    input: {
+      files: {
+        "src/box/index.js": "",
+        "src/full/package.json": '{"main":"entry.js"}\n',
+        "src/full/entry.js": "",
+        "src/file.js": "",
+        "test/folder.test.js": "// the test file the script works for\n",
+      },
+      testFile: "test/folder.test.js",
+      script: 'for (const name of ["box", "full", "file"]) require("./src/" + name);',
+    },
+  },
 ];
