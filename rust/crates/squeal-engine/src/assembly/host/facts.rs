@@ -10,6 +10,8 @@
 //!
 //! `expect` marks an item that holds a fact no branch asks yet. The slice that
 //! asks the last one in it removes the mark, S6 of the design at the latest.
+//! Not that of [`RunnerFacts`]: no slice asks `closure_names_imports`, because
+//! `walked` in `learn.rs` looks at the walk itself.
 use super::{Host, HostRunner, Spec};
 use squeal_policy::Kind;
 
