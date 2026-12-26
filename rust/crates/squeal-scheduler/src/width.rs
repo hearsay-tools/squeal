@@ -111,8 +111,9 @@ const MANY_MS: f64 = 1_000.0;
 /// background run. A result is told when its run ends, and a failure among them
 /// must not come later than from runs of four. So a run has at most twice the
 /// files of the one before, `last`, and fits `MANY_MS`: the last times alone say
-/// too little, a file also costs its start. Where that is no more than an edit's
-/// tier, it is one, and needs no permit. None: the pool has not answered.
+/// too little, a file also costs its start. A file without a last time may be
+/// slow and joins none. Where that is no more than an edit's tier, it is one,
+/// and needs no permit. None: the pool has not answered.
 pub(super) fn one_of_many(
     queue: &[&Entry],
     policy: Policy,
@@ -122,9 +123,11 @@ pub(super) fn one_of_many(
     let size = 2 * last.max(policy.tier_size);
     // As in an edit's tier, a quick file waits for no slow one.
     let mut files = plan::pick(queue, Kind::Turn, size.min(policy.backlog_size));
-    files.retain(|e| e.work.many);
-    let first = &files[0].work;
-    if first.placement == Placement::Local && first.slot.is_none() {
+    files.retain(|e| e.work.many && e.work.duration_ms.is_some());
+    if let Some(first) = files.first().map(|e| &e.work)
+        && first.placement == Placement::Local
+        && first.slot.is_none()
+    {
         let ask = Ask {
             lane: first.lane,
             kind: Kind::Backlog,
