@@ -22,6 +22,7 @@ pub(super) struct Folder {
 
 /// What stood in the worktree when a run was launched.
 pub(crate) struct Launch {
+    pub(in crate::listing) root: PathBuf,
     names: Arc<Names>,
     /// Each directory that was read to its end. Any other one proves nothing
     /// about what is in it.
@@ -98,6 +99,13 @@ impl Walk<'_> {
 }
 
 impl Launch {
+    /// The folders that were read to their end and had settled.
+    pub(in crate::listing) fn stamps(&self) -> HashMap<&Path, Stamp> {
+        let read = self.read.iter();
+        read.filter_map(|f| Some((f.rel.as_path(), f.stamp?)))
+            .collect()
+    }
+
     /// The run overlapped another that says it wrote `scratch`.
     pub fn share(&mut self, scratch: &Scratch) {
         let names = scratch.files.values().flat_map(HashMap::keys);
@@ -211,6 +219,7 @@ impl Listing {
         let read = walk.read;
         root.verify(&self.repo.root)?;
         Ok(Some(Launch {
+            root: self.repo.root.clone(),
             names,
             read,
             shared: BTreeSet::new(),

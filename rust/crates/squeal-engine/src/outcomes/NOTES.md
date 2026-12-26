@@ -127,6 +127,10 @@ stable does, when all of this holds:
 - The two keys differ only in the files they name: `Selection::grown` compares
   the environment, the dependencies, the runtime, the listings and every other
   segment (`FileKey::loose`), and each input of the old key is one of the new.
+- Each file that only the new key has as absent was absent from before the run
+  until now (`listing::Folders::absent`, 032-566): the folder it is missing in vouches for
+  it. A look before and one after the run do not see a file that was there only
+  while the test read it.
 - No input of the new key moved since before the run: `moved_at` is not after
   the run's epoch, and the last look at the disk covers these inputs too.
 - On a guest, the run itself named each new file, so the lane's proof held it.
@@ -138,6 +142,13 @@ as a move, also when nothing is there: nobody can say what the run saw. So a
 file that no key and no listing held before the run, an ignored one for
 example, still costs a second run, and so does a new directory read. With
 anything unproven the outcome is `Stale` as before, and the file runs again.
+
+An absent file is an input, but no part of the key. A run that asked for one that
+the engine knew to be absent, because another test asked before, has the **same**
+key and more inputs. The same proof stands for it. Without the launch look
+(guests, node:test) it is refused as before; if the key grew by other files too,
+such a run is accepted without this proof, which is a gap from before.
+
 `FileOutcome.key` then differs from the key the scheduler sent: the engine
 settles the scheduler's entry at the new one. Constructors without a key index
 compare nothing, and need equal keys.

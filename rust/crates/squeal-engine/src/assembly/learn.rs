@@ -335,7 +335,8 @@ impl WorktreeEngine {
             self.stands = None; // an input of every file, not only of this run's
         }
         self.flights[n].learned = Some(learned);
-        self.outcomes.own_scratch(sequence, scratch);
+        let launch = self.flights[n].launch.take();
+        self.outcomes.own_scratch(sequence, scratch, launch);
         if growth && self.state == State::Ready {
             self.regrow();
         }
