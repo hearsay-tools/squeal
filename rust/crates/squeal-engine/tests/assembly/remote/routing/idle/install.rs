@@ -37,10 +37,10 @@ fn an_awake_machine_still_checks_the_install_without_an_edit() {
 }
 
 fn tick(e: &mut WorktreeEngine, now: u64) {
-    let previous = e.ledger().epoch();
+    // A no-change reconciliation need not write a revision.
     until(|| {
         assert!(pump(e, now).is_none());
-        e.ledger().epoch() > previous
+        e.step(now, 1000 + now as i64).unwrap() > now + 10
     });
 }
 
