@@ -175,9 +175,10 @@ fn the_report_after_a_switch_comes_with_a_later_hook() {
             };
             // The engine may still close its run, on Node 22 nearly always. No
             // hook waits for a commit report alone (032-716): it says nothing,
-            // and one of the next hooks brings the report.
+            // and one of the next hooks brings the report. A hook that waited
+            // for it in vain leaves it for 30 s (`boundary/short.rs`).
             let mut said = String::new();
-            crate::poll::until(Instant::now() + Duration::from_secs(10), 20, || {
+            crate::poll::until(Instant::now() + Duration::from_secs(60), 20, || {
                 let out = pair.native(0, ClaudeCode, entry, payload.clone(), Capture);
                 said = out.finish().out.unwrap();
                 !said.is_empty()
