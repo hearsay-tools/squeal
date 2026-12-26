@@ -1,5 +1,5 @@
 //! One nonblocking read per step. No reader thread or userspace event queue.
-use super::{Feed, Loss, MAX_PATH, Rules, native::Root};
+use super::{Feed, Loss, MAX_PATH, Rules, came::local, native::Root};
 use rustix::fs::{
     Dir, FileType,
     inotify::{self, CreateFlags, ReadFlags as Event, WatchFlags as Mask},
@@ -28,7 +28,17 @@ pub(super) struct Native {
     behind: BTreeSet<PathBuf>,
     /// The user has no watch left (ENOSPC): `names` is a part of the tree.
     refused: bool,
+    /// Each folder of the tree, and since when no name could come into it unseen
+    /// (032-1013). `fresh` ones have a watch and no moment yet.
+    since: BTreeMap<PathBuf, u64>,
+    fresh: Vec<PathBuf>,
+    /// Folders of `names` that the rules leave out. Only what comes there counts,
+    /// and it is no news.
+    noted: BTreeSet<PathBuf>,
 }
+
+/// A user may have 8,192 watches in all.
+const NOTED: usize = 256;
 
 impl Native {
     /// Readable while the kernel has events for `pump`.
@@ -44,6 +54,9 @@ impl Native {
             names: BTreeMap::new(),
             behind: BTreeSet::new(),
             refused: false,
+            since: BTreeMap::new(),
+            fresh: vec![],
+            noted: BTreeSet::new(),
         };
         native.add_tree(PathBuf::new(), spec, &mut 2_000_000)?;
         Ok(native)
@@ -80,6 +93,69 @@ impl Native {
             names.push(path.to_owned());
         }
         Ok(())
+    }
+
+    /// Watch a folder that the rules leave out, for the names that come. No
+    /// watch left, or a disk that others write to: then it stays unknown.
+    pub fn note(&mut self, path: &Path, dir: &OwnedFd) {
+        let known = self.noted.contains(path);
+        if self.refused || (!known && self.noted.len() == NOTED) || !local(dir) {
+            return;
+        }
+        // The same folder keeps what it is watched for already.
+        let mask = Mask::ONLYDIR
+            | Mask::MASK_ADD
+            | Mask::CREATE
+            | Mask::MOVED_TO
+            | Mask::DELETE_SELF
+            | Mask::MOVE_SELF;
+        let pinned = format!("/proc/self/fd/{}", dir.as_raw_fd());
+        let Ok(wd) = add_watch(&self.fd, pinned, mask) else {
+            return;
+        };
+        let names = self.names.entry(wd as u32).or_default();
+        if !names.iter().any(|name| name == path) {
+            // Another folder than the one before, whose end is still to be told.
+            names.push(path.to_owned());
+            self.since.remove(path);
+            self.fresh.push(path.to_owned());
+            self.noted.insert(path.to_owned());
+        }
+    }
+
+    /// Beside the old one, before its last events are read: the folders that
+    /// only it knows, also one that git ignores since something is in it.
+    pub fn note_all(&mut self, old: &Self) {
+        let mine: BTreeSet<_> = self.fresh.iter().cloned().collect();
+        for path in old.since.keys().filter(|p| !mine.contains(*p)) {
+            // What is below such a folder can be a whole build.
+            if path.parent().is_some_and(|dir| mine.contains(dir))
+                && let Ok(Some(dir)) = self.root.directory(path, false)
+            {
+                self.note(path, &dir);
+            }
+        }
+    }
+
+    /// The folders that got a watch are known from this moment on.
+    pub fn stamp(&mut self, at: u64) {
+        let fresh = self.fresh.drain(..);
+        self.since.extend(fresh.map(|path| (path, at)));
+    }
+
+    /// Both watched at once, and the old one has told all: no gap between them.
+    pub fn follow(&mut self, old: &Self) {
+        for (path, at) in &mut self.since {
+            if let Some(before) = old.since.get(path) {
+                *at = *before;
+            }
+        }
+    }
+
+    /// Since when this folder, and each one above it, has been watched here.
+    pub fn since(&self, dir: &Path) -> Option<u64> {
+        let above = dir.ancestors().map(|d| self.since.get(d).copied());
+        above.collect::<Option<Vec<_>>>()?.into_iter().max()
     }
 
     pub fn link(&mut self, path: &Path, file: OwnedFd) -> io::Result<()> {
@@ -131,6 +207,11 @@ impl Native {
                 &dir,
                 Mask::ONLYDIR | Mask::CREATE | Mask::DELETE | Mask::MOVE,
             )?;
+            if !self.refused {
+                self.noted.remove(&path);
+                self.since.remove(&path);
+                self.fresh.push(path.clone());
+            }
             // Keep the boundary watch to see the marker disappear, but never
             // descend into the checkout. Drain filters its direct children.
             if !path.as_os_str().is_empty() && Root::nested(&dir)? {
@@ -182,12 +263,23 @@ impl Native {
             if flags.intersects(Event::QUEUE_OVERFLOW | Event::UNMOUNT) {
                 feed.report_loss(Loss::Dropped);
             } else if let Ok(id) = u32::try_from(event.wd()) {
+                if flags.intersects(Event::IGNORED | Event::DELETE_SELF | Event::MOVE_SELF) {
+                    for path in self.names.get(&id).into_iter().flatten() {
+                        self.since.remove(path);
+                    }
+                }
                 if flags.contains(Event::IGNORED) {
                     self.names.remove(&id);
                 } else if let Some(paths) = self.names.get(&id) {
                     for dir in paths {
                         if let Some(name) = event.file_name() {
                             let path = dir.join(OsStr::from_bytes(name.to_bytes()));
+                            if flags.intersects(Event::CREATE | Event::MOVED_TO) {
+                                feed.came.add(&path);
+                            }
+                            if self.noted.contains(dir) {
+                                continue;
+                            }
                             let above = feed.spec.extra_below(&path);
                             if self.behind.contains(dir) && !above && !feed.spec.extra(&path) {
                                 continue;
@@ -221,6 +313,7 @@ impl Native {
         }
         if !changed.is_empty() {
             self.refresh(changed, feed)?;
+            self.stamp(feed.came.tick());
         }
         Ok(more)
     }
@@ -242,8 +335,10 @@ impl Native {
                 Err(e) => return Err(e.into()),
             }
         }
-        self.behind
-            .retain(|p| !p.ancestors().any(|a| changed.contains(a)));
+        let stays = |p: &PathBuf| !p.ancestors().any(|a| changed.contains(a));
+        self.behind.retain(stays);
+        self.noted.retain(stays);
+        self.since.retain(|p, _| stays(p));
         let mut budget = 65536;
         for path in changed {
             self.add_tree(path, &feed.spec, &mut budget)?;

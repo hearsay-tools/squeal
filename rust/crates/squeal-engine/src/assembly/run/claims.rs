@@ -67,7 +67,7 @@ impl WorktreeEngine {
             StartupReads::Always => true,
         };
         if reports && !f.routed {
-            f.launch = self.listing.launch();
+            f.launch = self.listing.launch(&mut self.watch);
         }
         let call = f
             .owned

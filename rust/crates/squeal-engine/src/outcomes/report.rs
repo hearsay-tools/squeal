@@ -334,6 +334,24 @@ impl<'a> Report<'a> {
         new.iter().all(|p| read.contains(p))
     }
 
+    /// The names that this file asked for and that never came while the run
+    /// lasted, as the watch says (032-1013). So any reader saw what the key says.
+    pub fn never(
+        &self,
+        s: &Selection,
+        ledger: &Ledger,
+        launch: Option<&Launch>,
+    ) -> HashSet<PathId> {
+        let row = self.files.get(&s.file).and_then(|row| row.observed);
+        let names = row.and_then(|row| row["paths"].as_array());
+        let names = names.into_iter().flatten().filter_map(Value::as_str);
+        let id = |p: &str| ledger.paths().lookup(p.as_bytes());
+        let absent = |id: &PathId| ledger.hash(*id) == Content::Absent;
+        let never = launch.map(|launch| launch.never(names));
+        let never = never.into_iter().flatten().filter_map(id);
+        never.filter(absent).collect()
+    }
+
     pub fn decide(
         &self,
         out: &mut FileOutcome,

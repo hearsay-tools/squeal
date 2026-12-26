@@ -327,9 +327,12 @@ impl Outcomes {
         };
         let mut folders = None;
         // Nobody looks at the disk while a run is on. What it did not find, or
-        // the names in a folder, only the folders themselves can vouch for.
-        let mut kept = |new: &Grown, own: &HashSet<PathId>, same_key: bool| {
-            let absent = |id: &&PathId| ledger.hash(**id) == Content::Absent && !own.contains(id);
+        // the names in a folder, the folders themselves vouch for. For a missing
+        // name the watch can too: other names come and go there (032-1013).
+        let mut kept = |new: &Grown, own: &HashSet<PathId>, s: &Selection, same_key: bool| {
+            let absent = |id: &&PathId| {
+                ledger.hash(**id) == Content::Absent && !own.contains(id) && !s.never.contains(id)
+            };
             let mut absent = new.files.iter().filter(absent).peekable();
             if new.folders.is_empty() && absent.peek().is_none() {
                 return true;
@@ -344,6 +347,7 @@ impl Outcomes {
         let mut files = Vec::new();
         for ((mut s, id), now) in flight.files.into_iter().zip(ids).zip(now) {
             s.settle_scratch(&flight.root);
+            s.never = reply.never(&s, ledger, flight.launch.as_ref());
             let own = s.own(ledger);
             let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);
             let mut out = FileOutcome::new(&s, id.1);
@@ -355,7 +359,7 @@ impl Outcomes {
                         && stood(&now.inputs, &s.absent(ledger), &own)
                         && s.grown(now).is_some_and(|new| {
                             reply.names(&s, now, ledger, &new.files)
-                                && kept(&new, &own, now.key == s.key)
+                                && kept(&new, &own, &s, now.key == s.key)
                         })
                 });
                 if let Some(now) = &now
