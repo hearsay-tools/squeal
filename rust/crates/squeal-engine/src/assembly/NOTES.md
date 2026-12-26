@@ -392,6 +392,10 @@ does not know that wait.
   part without end (032-775).
 - It ends when its tests have run or cannot, at a lost runner and at a new
   configuration. An edit meanwhile gets a first part of its own.
+- When the engine starts the runners anew meanwhile, the edit gets a new first
+  part (032-952). The first edit after an install meets this: Vite makes
+  `node_modules/.vite-temp`, so that folder is newer than the runners, and
+  `older` rightly trusts no lock file in it. The restart stays.
 - A hook that names its files may ask about them (`poll_confirm_named`,
   `first_standing`, 032-715): after the comparison of any hook the engine says
   whether their results are current. It has listed them, and an edit, a hold, a

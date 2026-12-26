@@ -553,6 +553,7 @@ impl WorktreeEngine {
             if self.flights.iter().any(|f| f.active() && f.owned.is_none()) {
                 return Ok(());
             }
+            self.first.again();
             self.close_first();
             self.retire_hosts()?;
             self.invalidations.clear();

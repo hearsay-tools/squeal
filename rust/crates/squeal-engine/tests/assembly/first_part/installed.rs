@@ -33,7 +33,9 @@ fn listed(name: &str, change: impl FnOnce(&Scratch)) -> (Scratch, Seed) {
     );
     for n in 0..TESTS {
         t.write(&format!("t{n:02}.mjs"), "export default 1;");
-        let text = format!("import {{expect,it}} from 'vitest';import n from 'dep';import './t{n:02}.mjs';it('x',()=>expect(n).toBe(1));");
+        let text = format!(
+            "import {{expect,it}} from 'vitest';import n from 'dep';import './t{n:02}.mjs';it('x',()=>expect(n).toBe(1));"
+        );
         t.write(&spec(n), &text);
     }
     let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
@@ -90,4 +92,55 @@ fn a_new_install_does_not_cost_an_edit_its_place() {
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn nothing_new_keeps_the_place() {
     edited_first("nothing-new", |_| ());
+}
+
+/// The place is kept, but no list and no result from before the news.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn an_install_or_a_configuration_during_the_first_part_still_counts() {
+    type News = fn(&Scratch);
+    let cases: [(&str, News, usize, Outcome); 3] = [
+        ("packages", |t| install(t, 2), TESTS, Outcome::Fail),
+        // Without a new lock file, as when somebody edits a package in place.
+        (
+            "package-edit",
+            |t| t.write("node_modules/dep/index.js", "export default 3;"),
+            TESTS,
+            Outcome::Fail,
+        ),
+        (
+            "configuration",
+            |t| {
+                t.write(
+                    "vitest.config.mjs",
+                    "export default {test:{include:['*.spec.mjs'],exclude:['t00*','node_modules']}};",
+                )
+            },
+            TESTS - 1,
+            Outcome::Pass,
+        ),
+    ];
+    for (name, news, files, outcome) in cases {
+        // Before the first keys, and while the first part is being published.
+        for early in [true, false] {
+            let (t, seed) = listed(&format!("{name}-{early}"), |t| install(t, 1));
+            let mut e = restart(&t, seed);
+            begun(&mut e);
+            edit(&t, &mut e, "t05.mjs");
+            let mut log = Log::default();
+            log.until(&mut e, |log, e| {
+                e.discovered_closures() > 0 && early || !log.lists.is_empty()
+            });
+            news(&t);
+            e.reconcile();
+            log.rest(&mut e);
+            let s = e.status();
+            assert_eq!(s.files.len(), files, "{name} {early}");
+            let file = s.files.iter().find(|f| f.file.path == spec(5)).unwrap();
+            assert!(file.current, "{name} {early}: {file:?}");
+            let known = file.known.as_ref().unwrap();
+            assert_eq!(known.states[0].outcome, outcome, "{name} {early}");
+            e.shutdown().unwrap();
+        }
+    }
 }

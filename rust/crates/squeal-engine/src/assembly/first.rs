@@ -108,6 +108,11 @@ impl First {
             self.told.remove(&path);
         }
     }
+    /// The runners start anew before the first part has ended. The edit has not
+    /// got its place yet (032-952).
+    pub fn again(&mut self) {
+        self.due |= self.open;
+    }
     /// The first part before this publication had this change too, so it is no
     /// new edit of a file that rests (032-585).
     pub fn told(&self, path: &PathId) -> bool {
