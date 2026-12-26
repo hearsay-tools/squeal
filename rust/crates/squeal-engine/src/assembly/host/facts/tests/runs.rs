@@ -59,8 +59,12 @@ fn separate_pass() {
         let mut bed = Bed::new(at, r#""slow":{"include":["a.test.js"]},"#);
         bed.run();
         let own = bed.flight().owned.is_some();
-        let expected = at.runner.is_some_and(|kind| runner(kind).separate_pass);
-        assert_eq!(own, expected, "{at:?}");
+        // Here and on a machine.
+        let vitest = at.runner == Some(Kind::Vitest);
+        assert_eq!(own, vitest, "{at:?}");
+        if let Some(kind) = at.runner {
+            assert_eq!(runner(kind).separate_pass, vitest, "{at:?}");
+        }
         bed.end();
     });
 }
