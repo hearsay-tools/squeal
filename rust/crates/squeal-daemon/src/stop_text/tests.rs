@@ -33,6 +33,7 @@ fn failures() -> Vec<Failure> {
             frame: None,
             recorded: None,
             recorded_unknown: false,
+            unsaved: false,
             changes: None,
         })
         .collect()

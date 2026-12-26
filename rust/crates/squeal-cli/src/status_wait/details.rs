@@ -1,6 +1,10 @@
 //! Selection details shared by the snapshot and wait renderers.
 use super::*;
-use squeal_text::words::{plural, shell_word};
+use squeal_text::{
+    check::{CheckId, format_check},
+    retry::unsaved_text,
+    words::{plural, shell_word},
+};
 
 pub(super) fn asked(a: &Answer, cmd: &str, lines: &mut Vec<String>) -> Vec<Value> {
     let mut entries = vec![];
@@ -39,7 +43,22 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str) -> Value {
         } else {
             "no result"
         };
-        insert(&mut entry, "reason", format!("{lead}: {reason}"));
+        let mut reason = format!("{lead}: {reason}");
+        if let Some((outcome, at)) = f.seen {
+            let word = if outcome == Outcome::Fail {
+                "failed"
+            } else {
+                "passed"
+            };
+            reason +=
+                &format!("; its last run, at revision {at}, {word}, which is not a saved result");
+            insert(
+                &mut entry,
+                "lastRun",
+                object! {"result"=>word,"revision"=>at,"saved"=>false},
+            );
+        }
+        insert(&mut entry, "reason", reason);
         if f.row.key.is_some() {
             let action = format!(
                 "{cmd} retry {}",
@@ -60,6 +79,44 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str) -> Value {
         );
     }
     entry
+}
+
+/// A failure: the check, what it said, and where and when it was seen.
+pub(super) fn failure(failure: &Value, check: &CheckId, when: &str) -> String {
+    let loc = &failure["location"];
+    let at = if loc.is_null() {
+        String::new()
+    } else {
+        let [line, column] = [n(&loc["line"]), n(&loc["column"])];
+        format!("at {}:{line}:{column}, ", s(&loc["path"]))
+    };
+    format!(
+        "  FAIL  {}\n        {}\n        {at}{when}",
+        format_check(check).to_string_lossy(),
+        s(&failure["summary"])
+    )
+}
+
+/// What the last run of the selected files saw and did not save (032-875).
+/// It is no verdict of the files as they are now.
+pub(super) fn unsaved(files: &[selection::File], status: &Value, lines: &mut Vec<String>) {
+    for f in files.iter().filter(|f| f.seen.is_some()) {
+        if matches!(f.state, Validity::Pending | Validity::Current) {
+            continue;
+        }
+        let file = &f.row.test_file;
+        for known in list(&status["knownFailures"]) {
+            let c = &known["check"];
+            if yes(&known["unsaved"])
+                && c["project"] == file.project.as_str()
+                && c["testPath"] == file.path.as_str()
+                && let Some(check) = report::check(known)
+            {
+                let when = unsaved_text(n(&known["observedAt"]) as f64);
+                lines.push(failure(known, &check, &when));
+            }
+        }
+    }
 }
 
 /// Pending files that wait alike share a line, as in stable (032-688).

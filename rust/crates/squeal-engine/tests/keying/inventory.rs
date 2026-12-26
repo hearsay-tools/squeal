@@ -247,15 +247,20 @@ fn a_scope_removal_is_not_physical_absence_of_an_exact_input() {
     t.add("a", &["src/input"]);
     t.write("src/input", "source");
     t.pass();
-    t.index();
+    let before = t.index();
     std::fs::rename(t.env.root().join("src"), t.env.root().join("moved")).unwrap();
     std::os::unix::fs::symlink("moved", t.env.root().join("src")).unwrap();
     t.pass();
     assert_eq!(t.ledger.hash(t.id("src/input")), Content::Absent);
-    assert!(
-        t.refresh().is_err(),
-        "a directory link leaves scope but the input exists"
+    // A directory link leaves scope but the input exists: no saved result
+    // matches, and no later listing would tell more (032-767).
+    let after = t.index();
+    assert_eq!(
+        after.get(&t.ledger, &file("a")).unwrap().view,
+        None,
+        "it can keep no result"
     );
+    assert_ne!(t.key(&before, "a"), t.key(&after, "a"));
 }
 
 #[test]

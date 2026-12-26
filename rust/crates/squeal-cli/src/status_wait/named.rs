@@ -2,7 +2,6 @@ use super::decision::{Decision, Verdict};
 use super::report::{no_daemon, worktree};
 use super::*;
 use squeal_text::{
-    check::format_check,
     detail::checks::{check_parts_text, count_checks},
     words::{plural, shell_word},
 };
@@ -101,26 +100,11 @@ pub(super) fn named(
             setups.push(object!{"project"=>c["project"].clone(),"path"=>c["testPath"].clone(),"summary"=>failure["summary"].clone(),"observedAt"=>failure["observedAt"].clone()});
         }
         if !opts.json && sel.focus.is_none() {
-            lines.push(format!(
-                "  FAIL  {}\n        {}",
-                format_check(&check).to_string_lossy(),
-                s(&failure["summary"])
-            ));
-            let loc = &failure["location"];
-            let at = if loc.is_null() {
-                String::new()
-            } else {
-                format!(
-                    "at {}:{}:{}, ",
-                    s(&loc["path"]),
-                    n(&loc["line"]),
-                    n(&loc["column"])
-                )
-            };
-            lines.push(format!(
-                "        {at}observed at revision {}, current",
+            let when = format!(
+                "observed at revision {}, current",
                 n(&failure["observedAt"])
-            ));
+            );
+            lines.push(details::failure(failure, &check, &when));
         }
         failed.push(check);
     }
@@ -138,6 +122,9 @@ pub(super) fn named(
         unseen::lines(&sel.unseen, &sel.files, rev, &mut lines);
         let running = n(&a.status["testFilesByPhase"]["running"]);
         details::classes(&files, running, &mut lines);
+        if !opts.json && sel.focus.is_none() {
+            details::unsaved(&sel.files, &a.status, &mut lines);
+        }
     }
     insert(&mut payload, "testFiles", files);
     insert(&mut payload, "unmatched", sel.unmatched.clone());

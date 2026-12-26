@@ -376,7 +376,8 @@ impl<'a> Report<'a> {
             .get(s.file.project.as_str())
             .copied()
             .unwrap_or_default();
-        if row.covered(ledger, s, now, self.epoch, environment) != Some(true) {
+        // Without a key, what else it read makes no claim false.
+        if !now.outside && row.covered(ledger, s, now, self.epoch, environment) != Some(true) {
             return Decision::Unstable;
         }
         if !s.allow_empty && row.results.is_empty() && row.errors.is_empty() && !row.skipped {

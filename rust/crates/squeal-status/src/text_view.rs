@@ -97,6 +97,8 @@ pub struct KnownFailure {
     pub recorded: Option<RecordedFacts>,
     /// `recordedUnknown?: true`.
     pub recorded_unknown: bool,
+    /// Seen in a run of a file that keeps no result (032-875).
+    pub unsaved: bool,
 }
 
 impl KnownFailure {
@@ -111,6 +113,7 @@ impl KnownFailure {
             test_file_frame: f.opt("testFileFrame", TestFileFrame::decode)?,
             recorded: f.opt("recorded", RecordedFacts::decode)?,
             recorded_unknown: f.opt("recordedUnknown", only_true)? == Some(true),
+            unsaved: f.opt("unsaved", only_true)? == Some(true),
         })
     }
 }

@@ -24,7 +24,11 @@ fn recorded(
             |row| row.get(0),
         )
         .map_err(|e| s.error(e))?;
-    let stands = key.is_some_and(|key| row["key"] == key.as_str());
+    let stands = match key {
+        Some(key) => row["key"] == key.as_str(),
+        // No result of it is ever saved, and the entry says why.
+        None => row["key"].is_null(),
+    };
     let reason = row["reason"].as_js_str().filter(|_| stands);
     Ok(reason.map(|why| cap(why, SUMMARY_MAX_CHARS).to_string_lossy().into_owned()))
 }

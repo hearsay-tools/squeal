@@ -154,6 +154,7 @@ pub(super) fn verify(
                     });
                     read.producers.insert(i, source.clone());
                 }
+                s.evidence.unsaved = k.key.is_none() && saved.outcome != Outcome::Unknown;
                 s.summary.clone_from(&saved.summary);
                 if let (Some(loc), Some(p)) = (&mut s.evidence.location, &saved.location) {
                     loc.path.clone_from(&p.path);

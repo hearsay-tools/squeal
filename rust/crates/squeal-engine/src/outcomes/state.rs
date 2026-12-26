@@ -123,6 +123,9 @@ pub enum End {
 pub enum Decision {
     /// Includes failures and skips. Never a claim that the tests passed.
     Accepted,
+    /// As good a run as an accepted one, of a file that keeps no result: its
+    /// states were seen, and are current at no key (032-875).
+    Seen,
     /// Distinct JS test names share one frozen SQLite check identity.
     NameCollision,
     Stale,
@@ -238,7 +241,7 @@ impl FileOutcome {
         roots: &TempRoots,
     ) {
         match self.decision {
-            Decision::Accepted => {
+            Decision::Accepted | Decision::Seen => {
                 let kept: HashSet<_> = self.states.iter().map(|s| &s.check).collect();
                 self.retired.extend(
                     previous

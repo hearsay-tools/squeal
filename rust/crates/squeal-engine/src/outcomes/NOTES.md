@@ -173,6 +173,17 @@ previous checks only the run is recorded. Do not retry this as input churn.
 The paired `squeal-daemon --test results` live case uses the registration
 owner, bundled node:test and scratch writer through collision and recovery.
 
+## Seen, and kept as no result (032-875)
+
+A test file that imports a path behind a linked folder has a key with
+`outside` set, and
+no result of it is saved. Its run still ends `Decision::Seen` where another
+file's ends `Accepted`: the states and transitions are recorded, with no key.
+So the store has no result row, `known` stays keyless for this daemon and
+every later one, and the scheduler hears `Unknown`. A run whose own inputs
+moved is refused as before. Reads that no key covers are not looked at: there
+is no key for them to make false.
+
 ## The run's own scratch and rests (032-526)
 
 `own_scratch(seq, scratch)` hands a flight the paths `Listing::scratch`

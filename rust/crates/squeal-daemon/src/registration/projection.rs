@@ -58,6 +58,8 @@ pub struct Counts {
     pub fail: i64,
     pub skip: i64,
     pub unknown: i64,
+    /// Seen in a run, and current at no key: no result of it is saved (032-875).
+    pub unsaved: bool,
 }
 
 fn counts(k: &Known) -> Counts {
@@ -69,6 +71,7 @@ fn counts(k: &Known) -> Counts {
         fail: 0,
         skip: 0,
         unknown: 0,
+        unsaved: false,
     };
     for state in &k.states {
         match state.outcome {
@@ -78,6 +81,7 @@ fn counts(k: &Known) -> Counts {
             Outcome::Unknown => c.unknown += 1,
         }
     }
+    c.unsaved = k.key.is_none() && c.unknown == 0;
     c
 }
 

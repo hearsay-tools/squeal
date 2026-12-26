@@ -31,8 +31,14 @@ pub(super) fn observation(o: Observation) -> Value {
     row
 }
 fn known(k: Counts) -> Value {
-    object! {"runId"=>k.run_id,"revision"=>k.revision,"recordedAt"=>k.recorded_at,
-    "pass"=>k.pass,"fail"=>k.fail,"skip"=>k.skip,"unknown"=>k.unknown}
+    let mut row = object! {"runId"=>k.run_id,"revision"=>k.revision,"recordedAt"=>k.recorded_at,
+    "pass"=>k.pass,"fail"=>k.fail,"skip"=>k.skip,"unknown"=>k.unknown};
+    if k.unsaved
+        && let Value::Object(o) = &mut row
+    {
+        o.insert("unsaved", true);
+    }
+    row
 }
 fn file(f: File) -> Value {
     let phase = f.phase.map(|p| match p {

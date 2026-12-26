@@ -10,7 +10,7 @@ use squeal_keys::{environment::EnvironmentRecord, js::compare_utf16};
 use squeal_store::repos::TestFileRef;
 use squeal_wire::runner::{Change, InvalidatedPath};
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     io,
     sync::{Arc, OnceLock, Weak},
 };
@@ -89,6 +89,8 @@ pub struct FileKey {
     pub(crate) bare: Option<String>,
     /// Recursive roots with every directory they reach in `listings`.
     pub(crate) trees: Vec<Option<PathId>>,
+    /// Why it can keep no result, though its walk is whole (032-767).
+    pub(crate) outside: Option<String>,
     pub imports: Option<Arc<[Arc<Imports>]>>,
     pub pack: Pack,
     pub view: Option<String>,
@@ -188,6 +190,8 @@ pub struct Index {
     pub(super) declared: Vec<super::policy::Rule>,
     /// `.git` is a directory. The ledger does not hold it.
     git: Option<bool>,
+    /// Inputs that are known to be there, though the ledger has them absent.
+    pub(super) beyond: HashSet<PathId>,
 }
 
 impl Index {
@@ -206,6 +210,7 @@ impl Index {
             epoch,
             declared,
             git: None,
+            beyond: HashSet::new(),
             projects: HashMap::new(),
             files: vec![],
             slots: HashMap::new(),
@@ -256,9 +261,9 @@ impl Index {
     pub(crate) fn is_current(&self, ledger: &Ledger, key: &FileKey) -> bool {
         self.fresh(ledger) && key.unmade.is_empty()
     }
-    /// Whether a published key takes this path as an input.
-    pub(crate) fn reads(&self, id: PathId) -> bool {
-        self.readers.contains_key(&id)
+    /// Whether a published key rests on the absence of this path.
+    pub(crate) fn misses(&self, id: PathId) -> bool {
+        self.readers.contains_key(&id) && !self.beyond.contains(&id)
     }
     pub(crate) fn fresh(&self, ledger: &Ledger) -> bool {
         self.live.upgrade().is_some() && ledger.epoch() == self.epoch
@@ -272,7 +277,9 @@ impl Index {
         let key = self.get(ledger, file)?;
         self.fresh(ledger).then(|| {
             let environment = &self.projects[&file.project].environment.hash;
-            Current::verified_remote(&key.key, machine).with_key(self.epoch, environment, key)
+            Current::verified_remote(&key.key, machine)
+                .with_key(self.epoch, environment, key)
+                .beyond(|id| self.beyond.contains(id))
         })
     }
     /// Only call on a newly revalidated index with no intervening listing barrier.
@@ -280,7 +287,9 @@ impl Index {
         let key = self.get(ledger, file)?;
         self.is_current(ledger, key).then(|| {
             let environment = &self.projects[&file.project].environment.hash;
-            Current::local(&key.key).with_key(self.epoch, environment, key)
+            Current::local(&key.key)
+                .with_key(self.epoch, environment, key)
+                .beyond(|id| self.beyond.contains(id))
         })
     }
     fn refs(&self, ledger: &Ledger, slots: BTreeSet<u32>) -> io::Result<Vec<TestFileRef>> {

@@ -56,6 +56,7 @@ pub(super) fn listing(worktree: &str, n: usize) -> Inventory {
         r#"{"project":"app","runnerName":"vitest"}"#.into();
     for i in 0..n {
         let row = File {
+            never: None,
             pending: None,
             key: Some(format!("k{i}")),
             paths: format!(r#"["a","t{i}"]"#).into(),

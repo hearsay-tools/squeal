@@ -112,6 +112,8 @@ pub struct Selection {
     pub(super) inputs: Vec<PathId>,
     facts: Facts,
     pub(super) remote: Option<String>,
+    /// It can keep no result, and its own file need not be in the ledger.
+    pub(super) outside: bool,
     pub(super) listings: Listings,
     /// Reported paths the run made itself, and has removed, or did not find.
     pub(super) scratch: HashSet<String>,
@@ -210,6 +212,7 @@ impl Selection {
             inputs,
             facts: None,
             remote: None,
+            outside: false,
             listings: Listings::default(),
             scratch: HashSet::new(),
             folders: HashSet::new(),
@@ -223,6 +226,7 @@ impl Selection {
         self.listings = Listings::of(epoch, key);
         self.git = key.git;
         self.facts = facts(environment, key);
+        self.outside = key.outside.is_some();
         self
     }
 
@@ -245,6 +249,10 @@ pub struct Current {
     pub(super) inputs: Vec<PathId>,
     facts: Facts,
     pub(super) remote: Option<String>,
+    /// It keeps no result, and which of its inputs are held as absent though
+    /// they can exist: a look at the disk that finds one is no move of it.
+    pub(super) outside: bool,
+    pub(super) beyond: Vec<PathId>,
     pub(super) listings: Listings,
 }
 
@@ -255,11 +263,21 @@ impl Current {
             inputs: vec![],
             facts: None,
             remote: None,
+            outside: false,
+            beyond: vec![],
             listings: Listings::default(),
         }
     }
 
+    pub(crate) fn beyond(mut self, beyond: impl Fn(&PathId) -> bool) -> Self {
+        if self.outside {
+            self.beyond = self.inputs.iter().copied().filter(beyond).collect();
+        }
+        self
+    }
+
     pub(crate) fn with_key(mut self, epoch: u64, environment: &str, key: &FileKey) -> Self {
+        self.outside = key.outside.is_some();
         self.inputs = key.inputs.clone();
         self.listings = Listings::of(epoch, key);
         self.facts = facts(environment, key);

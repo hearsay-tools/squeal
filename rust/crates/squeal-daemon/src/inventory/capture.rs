@@ -2,7 +2,7 @@
 use super::{File, Inventory, Project, made::Made};
 use miniz_oxide::deflate::compress_to_vec;
 use squeal_engine::{
-    assembly::{WorktreeEngine, Write},
+    assembly::{Saving, WorktreeEngine, Write},
     keying::{Imports, Packed, ProjectKey},
     paths::PathId,
     revision::Ledger,
@@ -104,10 +104,11 @@ impl Inventory {
             }
             // An unmade createdByRun input can have the same digest as the present file.
             // Keep membership, but never let that digest hit a previous result.
-            let usable = if engine.tentative_inventory() {
-                !engine.unresolved_dormant(&file)
-            } else {
-                key.unmade.is_empty()
+            let saving = engine.saving(&file, key);
+            let usable = saving.keeps_key();
+            let never = match saving {
+                Saving::Never(_) => saving.refusal(),
+                Saving::Yes | Saving::Elsewhere | Saving::NotYet(_) => None,
             };
             let walk = match (&key.imports, usable) {
                 (Some(imports), true) => Some(key.pack.get(|| made.pack(ledger, imports))?),
@@ -119,6 +120,7 @@ impl Inventory {
                 File {
                     pending: None,
                     key: usable.then(|| key.key.clone()),
+                    never,
                     paths,
                     walk,
                     has_view: key.view.is_some(),

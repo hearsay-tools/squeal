@@ -109,9 +109,9 @@ fn current(f: &FileView<'_>) -> bool {
         })
 }
 
-/// Neither incomplete nor unmade, yet not keyed: the index awaits a keying.
+/// Its key could be saved, yet it has none: the index awaits a keying.
 fn stale(row: &FileDetailView<'_>) -> bool {
-    !row.keyed && row.incomplete.is_none() && row.unmade == 0
+    !row.keyed && row.saving.keeps_key()
 }
 
 impl Active {

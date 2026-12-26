@@ -105,6 +105,7 @@ impl WorktreeEngine {
             splits: !(self.scheduler).leaves_unknown(f.tier.id, Finish::TimedOut, None),
         };
         self.outcomes.words(f.sequence, words);
+        let tentative = self.tentative_inventory();
         let batch = self.outcomes.finish_with_source(
             f.sequence,
             f.completion(),
@@ -116,7 +117,10 @@ impl WorktreeEngine {
                 if unproven.contains(file)
                     || f.bar_all
                     || f.barred.contains(&id)
-                    || inv.incomplete(id).is_some()
+                    || matches!(
+                        inv.saves(&self.ledger, id, tentative),
+                        Some(Saving::NotYet(_))
+                    )
                 {
                     return None;
                 }

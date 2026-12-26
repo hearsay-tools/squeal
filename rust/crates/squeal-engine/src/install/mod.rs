@@ -1,10 +1,12 @@
 //! A fresh disk observation for one project's install and its lazy scans.
+mod boundary;
 #[cfg(test)]
 mod faults;
 mod folder;
 mod root;
 
 use crate::revision::FileStat;
+pub(crate) use boundary::Boundary;
 use root::{DIRECTORY, READ, Root};
 use rustix::fs::{AtFlags, Dir, FileType, Mode, Stat, openat, readlinkat, statat};
 use squeal_keys::{

@@ -9,7 +9,7 @@ mod metadata;
 pub(crate) mod remote;
 mod stored;
 pub(crate) mod times;
-mod unresolved;
+pub(crate) mod unresolved;
 mod write;
 
 pub use history::load;
@@ -121,14 +121,16 @@ impl TryFrom<PendingRun<'_>> for Captured {
             let own = accepted.then_some((f.key.as_str(), &f.states[..]));
             let other = f.other.as_ref().map(|(k, s)| (k.as_str(), &s[..]));
             selection.push(stored::recorded(&f.file, own.into_iter().chain(other)));
-            if !accepted && f.states.is_empty() {
+            // A file that keeps no result has none here either: no key.
+            let seen = accepted || f.decision == Decision::Seen;
+            if !seen && f.states.is_empty() {
                 continue;
             }
             if !f.states.iter().any(|s| s.check == Check::File)
                 || (accepted && f.key.is_empty())
                 || f.states
                     .iter()
-                    .any(|s| (s.outcome == Outcome::Unknown) == accepted)
+                    .any(|s| (s.outcome == Outcome::Unknown) == seen)
             {
                 return Err(io::Error::other(format!(
                     "invalid state set for {:?} in {}",

@@ -1,5 +1,8 @@
 //! Lines that distinguish origin, registration evidence and currentness.
 use super::{BeforeEdits, Entry, Kind, Origin, Outcome, Validity};
+
+/// Of a test that keeps no result: what the run saw, and no more.
+const NOT_SAVED: &str = ", not a saved result";
 use squeal_json::JsString;
 use squeal_text::{
     js,
@@ -125,10 +128,14 @@ impl Entry<'_> {
         line.push_str(&format!("at revision {}", self.observed_at));
         match self.validity {
             Some(Validity::Pending) => line.push_str(&format!(", revision {revision} pending")),
+            Some(Validity::Stale) if self.unsaved() => line.push_str(NOT_SAVED),
             Some(Validity::Stale) => line.push_str(", stale"),
             _ => (),
         }
         line
+    }
+    fn unsaved(&self) -> bool {
+        self.state.is_some_and(|s| s.evidence.unsaved)
     }
     pub(super) fn recovery(&self, revision: i64) -> Option<JsString> {
         let mut parts = vec![];
@@ -137,6 +144,9 @@ impl Entry<'_> {
             Some(Validity::Pending) => parts.push(
                 format!("observed at revision {observed}, revision {revision} pending").into(),
             ),
+            Some(Validity::Stale) if self.unsaved() => {
+                parts.push(format!("seen at revision {observed}{NOT_SAVED}").into())
+            }
             Some(Validity::Stale) => {
                 parts.push(format!("stale, observed at revision {observed}").into())
             }

@@ -42,6 +42,7 @@ mod standing_groups;
 pub mod states;
 mod text;
 mod unknown;
+mod unsaved;
 mod waits;
 mod yield_row;
 
@@ -62,6 +63,7 @@ pub use input::{
 pub use policy_facts::PolicyFacts;
 pub use queue::{NEWEST_RUN, QUEUE_UNKNOWN, Queue, newest_run};
 pub use results::FingerprintRules;
+pub use unsaved::{last_run_key, unsaved_run};
 
 /// One attempt's sections and the data behind them. Imports, runtime and unknown files borrow
 /// these same keys. The unknown-file projection also borrows the grouped and notable states.

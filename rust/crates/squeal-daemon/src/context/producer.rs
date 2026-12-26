@@ -65,8 +65,12 @@ pub(super) fn annotate<'a>(
             if let Some(location) = &seen.evidence.location {
                 failure.insert("location", object! {"path" => &location.path, "line" => location.line, "column" => location.column});
             }
-            rows.attribute(id, state, witness, &mut failure)
-                .map_err(store)?;
+            if seen.evidence.unsaved {
+                failure.insert("unsaved", true);
+            } else {
+                rows.attribute(id, state, witness, &mut failure)
+                    .map_err(store)?;
+            }
             out.push((place, Value::Object(failure)));
         }
     }

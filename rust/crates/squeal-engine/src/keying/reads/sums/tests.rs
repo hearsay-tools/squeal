@@ -88,6 +88,7 @@ impl Tree {
         let before = READ.get();
         let source = DiskInstall::new(&self.tmp).unwrap();
         let inputs = Inputs {
+            beyond: Default::default(),
             ledger: &self.ledger,
             listing: &self.listing,
             names: &self.names,

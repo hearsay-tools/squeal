@@ -103,6 +103,8 @@ pub struct Evidence {
     /// The stored result has no matching proof: another version wrote it, or
     /// it is damaged. Neither news nor an answer to earlier news until a run.
     pub unproved: bool,
+    /// Seen in a run of a file that keeps no result: current at no key, ever.
+    pub unsaved: bool,
     /// Runner recorded for this project in this worktree.
     pub runner: Option<String>,
 }

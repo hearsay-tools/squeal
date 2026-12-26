@@ -205,6 +205,9 @@ impl Plan {
                             "from",
                             matches!(f.result, "passed" | "failed").then_some(source),
                         );
+                        if f.unsaved {
+                            o.insert("saved", false);
+                        }
                     }
                     row
                 })

@@ -11,6 +11,8 @@ pub(super) struct File {
     /// It rested when it was selected for a checkpoint (032-585). That is its
     /// answer: no run of this request, and later ones change nothing.
     pub rests: bool,
+    /// It ran for this request, and no result of it can be saved (032-875).
+    pub unsaved: bool,
     key: String,
     prior: Value,
     /// Asked for at this key, and before that at another one.
@@ -113,6 +115,7 @@ impl Selection {
                     file,
                     initial: current(row),
                     rests: false,
+                    unsaved: false,
                     key: row["key"]
                         .as_str()
                         .ok_or(io::ErrorKind::InvalidData)?
@@ -160,7 +163,7 @@ impl Selection {
             );
         }
         for f in &mut self.files {
-            f.result = "unknown";
+            (f.result, f.failures, f.unsaved) = ("unknown", 0, false);
             let Some(row) = map.get(&f.file) else {
                 continue;
             };
@@ -174,6 +177,15 @@ impl Selection {
                 f.result = if f.failures > 0 { "failed" } else { "passed" };
             } else if matches!(row["phase"].as_str(), Some("queued" | "running")) {
                 f.result = "not-finished";
+            } else {
+                let known = &row["known"];
+                f.unsaved = known["unsaved"].as_bool() == Some(true) && f.prior != known["runId"];
+                // Its failure is told. Without one it still has no result.
+                if f.unsaved
+                    && let Some(n @ 1..) = known["fail"].as_i64()
+                {
+                    (f.failures, f.result) = (n as usize, "failed");
+                }
             }
         }
         Ok(())
@@ -272,7 +284,10 @@ impl Selection {
                 if confirm {
                     // Whoever gave the files their results, it did not.
                     if let Some(why) = &ended
-                        && self.files.iter().all(|f| f.result != "unknown")
+                        && self
+                            .files
+                            .iter()
+                            .all(|f| f.result != "unknown" && !f.unsaved)
                     {
                         return (why.clone(), 3);
                     }
@@ -335,15 +350,31 @@ impl Selection {
     fn verdict(&self, plan: &Plan, live: &Live) -> (String, u8) {
         let n = self.files.len();
         let rev = self.read;
-        let unknown = self.files.iter().filter(|f| f.result == "unknown");
+        let failures: usize = self.files.iter().map(|f| f.failures).sum();
+        let without = |f: &&File| f.result == "unknown" || f.unsaved;
+        let unknown = self.files.iter().filter(without);
         let count = unknown.clone().count();
         if count > 0 {
-            let mut line = format!(
-                "{} without a current result at revision {rev} ({count} unknown):",
-                plural(count, "test file")
-            );
+            // Those that ran and keep no result hide no failure.
+            let failed =
+                failures > 0 && plan.args.mode != Mode::Slow && unknown.clone().all(|f| f.unsaved);
+            let mut line = if failed {
+                format!(
+                    "ended at revision {rev} with {}; {} without a saved result:",
+                    plural(failures, "known failure"),
+                    plural(count, "test file")
+                )
+            } else {
+                format!(
+                    "{} without a current result at revision {rev} ({count} unknown):",
+                    plural(count, "test file")
+                )
+            };
             for f in unknown.take(NAMED) {
                 line += &format!("\n  {}", f.file.path);
+                if f.unsaved && f.failures > 0 {
+                    line += &format!(": {} in this run", plural(f.failures, "failure"));
+                }
                 if let Some(why) = live.reason(&f.file) {
                     line += &format!(": {why}");
                 }
@@ -351,9 +382,8 @@ impl Selection {
             if count > NAMED {
                 line += &format!("\n  and {} more", count - NAMED);
             }
-            return (line, 3);
+            return (line, if failed { 1 } else { 3 });
         }
-        let failures: usize = self.files.iter().map(|f| f.failures).sum();
         if failures == 0 && !self.unmatched.is_empty() {
             let failed = self.failed.iter().map(|why| format!("; {why}"));
             return (self.unmatched_text() + &failed.collect::<String>(), 3);
@@ -426,6 +456,7 @@ mod tests {
             result: "not-finished",
             failures: 0,
             rests,
+            unsaved: false,
             key: "k".into(),
             prior: Value::Null,
             asked: !rests,

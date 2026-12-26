@@ -4,6 +4,7 @@ use squeal_policy::InputMatcher;
 use squeal_states::{
     model::{KeyRow, Outcome, Validity},
     states::{class_of, read_worktree_states},
+    unsaved_run,
 };
 use squeal_store::{
     Snapshot, StoreError, StoreKind,
@@ -17,6 +18,8 @@ pub(super) struct File {
     pub row: KeyRow,
     pub state: Validity,
     pub verdict: Option<&'static str>,
+    /// What its last run saw, and at which revision, if that is not saved.
+    pub seen: Option<(Outcome, i64)>,
     pub named: bool,
     /// Selected by a named source path (a reader), as TS `promotedWaitFiles` counts it.
     pub source: bool,
@@ -285,10 +288,22 @@ impl Store {
                             .find(|o| c.outcome[o.index()] > 0)
                     })
                     .map(Outcome::as_str);
+                let seen_outcome = checks
+                    .filter(|c| row.key.is_none() && c.outcome[Outcome::Unknown.index()] == 0)
+                    .and_then(|c| {
+                        [Outcome::Fail, Outcome::Pass]
+                            .into_iter()
+                            .find(|o| c.outcome[o.index()] > 0)
+                    });
+                let last = match seen_outcome {
+                    Some(o) => unsaved_run(db, &self.id, &row.test_file)?.map(|at| (o, at)),
+                    None => None,
+                };
                 files.push(File {
                     row: row.clone(),
                     state,
                     verdict,
+                    seen: last,
                     named: self.names.iter().any(|(n, d)| !*d && n == p),
                     source,
                     folder: *dir,

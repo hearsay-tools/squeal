@@ -16,6 +16,7 @@ use crate::model::{CheckId, Kind, KnownState, Location, Origin, Outcome, Validit
 use crate::reads::{meta_json, meta_key};
 use crate::results::{FingerprintRules, ResultRow, results_by_key, results_for_check};
 use crate::retries::{read_retries, retries_at, retry_fact};
+use crate::unsaved::unsaved_run;
 
 /// A known failure, with what `withTestFileFrames` and `knownFailureCounts` read of its state.
 pub struct KnownFailure {
@@ -23,6 +24,17 @@ pub struct KnownFailure {
     pub validity: Validity,
     check: CheckId,
     location: Option<Location>,
+}
+
+impl KnownFailure {
+    fn of(json: Object, state: &KnownState) -> Self {
+        Self {
+            json,
+            validity: state.validity,
+            check: state.check.clone(),
+            location: state.location.clone(),
+        }
+    }
 }
 
 /// `withTestFileFrames(store, wt, withRecorded(store, wt, states.notable, revision))`.
@@ -55,6 +67,13 @@ pub fn known_failures(
     for state in failing {
         let mut failure = known_failure(state, revision);
         if state.check.kind != Kind::Setup {
+            // What a run saw of a file that keeps no result has no source to name.
+            let unsaved = unsaved_run(s, wt, &state.check.test_file())?;
+            if unsaved.is_some() && unsaved == state.observed_at {
+                failure.insert("unsaved", true);
+                out.push(KnownFailure::of(failure, state));
+                continue;
+            }
             let id = state.check.identity();
             let producer = lookup(&producers, &id).filter(|p| is_producer(p));
             let results = results_for_check(s, &state.check)?;
@@ -70,12 +89,7 @@ pub fn known_failures(
                 }
             }
         }
-        out.push(KnownFailure {
-            json: failure,
-            validity: state.validity,
-            check: state.check.clone(),
-            location: state.location.clone(),
-        });
+        out.push(KnownFailure::of(failure, state));
     }
     with_frames(s, &keys, &mut out)?;
     Ok(out)

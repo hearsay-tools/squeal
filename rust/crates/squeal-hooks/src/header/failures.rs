@@ -27,6 +27,8 @@ pub struct Failure {
     pub frame: Option<TestFileFrame>,
     pub recorded: Option<RecordedFacts>,
     pub recorded_unknown: bool,
+    /// Seen in a run of a file that keeps no result (032-875).
+    pub unsaved: bool,
     pub changes: Option<Vec<J>>,
 }
 
@@ -53,6 +55,7 @@ impl Failure {
             frame: f.opt("testFileFrame", TestFileFrame::decode)?,
             recorded: f.opt("recorded", RecordedFacts::decode)?,
             recorded_unknown: f.opt("recordedUnknown", only_true)?.is_some(),
+            unsaved: f.opt("unsaved", only_true)?.is_some(),
             changes: f.opt("changesInClosure", texts)?,
         })
     }
@@ -86,7 +89,9 @@ impl Failure {
             lines.push(at_text(loc, self.frame.as_ref()))
         }
         let matched = self.validity == Validity::Current && scope == Scope::Recorded;
-        if self.validity != Validity::Current {
+        if self.unsaved {
+            lines.push(unsaved_text(self.observed_at).into());
+        } else if self.validity != Validity::Current {
             let validity = match self.validity {
                 Validity::Pending => "pending",
                 Validity::Stale => "stale",

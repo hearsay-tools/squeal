@@ -221,6 +221,7 @@ mod tests {
             },
             state,
             verdict: None,
+            seen: None,
             named: false,
             source: true,
             folder: false,

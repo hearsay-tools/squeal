@@ -20,7 +20,7 @@ fn dynamic_import_only_notes_its_own_closure() {
         let note = "test_dynamic.py:4: dynamic import_module";
         let dynamic = row.file.path == "test_dynamic.py";
         assert_eq!(row.learned, dynamic.then_some(note));
-        assert_eq!(row.incomplete, None);
+        assert_eq!(row.saving, Saving::Yes);
         assert!(row.keyed && row.file.current);
     }
     e.shutdown().unwrap();
@@ -74,7 +74,7 @@ fn syntax_error_only_notes_readers_and_keeps_sibling_edges() {
     for row in e.status_view().file_details() {
         let loads = row.file.path == "test_loads.py";
         assert_eq!(row.learned, loads.then_some("leaf.py:2: does not parse"));
-        assert_eq!(row.incomplete, None);
+        assert_eq!(row.saving, Saving::Yes);
         assert!(row.keyed);
     }
     e.shutdown().unwrap();
@@ -84,7 +84,7 @@ fn syntax_error_only_notes_readers_and_keeps_sibling_edges() {
 pub(super) fn assert_note(e: &WorktreeEngine, note: Option<&str>) {
     let view = e.status_view();
     let row = view.file_details().next().unwrap();
-    assert_eq!((row.learned, row.incomplete), (note, None));
+    assert_eq!((row.learned, row.saving), (note, Saving::Yes));
 }
 
 /// The next result is stored, and is of the files as they are now.

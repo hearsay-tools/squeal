@@ -168,7 +168,7 @@ impl Outcomes {
         let mut seen = HashSet::new();
         for s in &files {
             let valid = id(ledger, &s.file).is_some_and(|id| {
-                matches!(ledger.hash(id.1), Content::Present(_))
+                (s.outside || matches!(ledger.hash(id.1), Content::Present(_)))
                     && s.inputs.contains(&id.1)
                     && seen.insert(id)
             });
@@ -312,7 +312,12 @@ impl Outcomes {
         let moved = if reply.has_results() {
             let selected = flight.files.iter().flat_map(|s| &s.inputs);
             let held = now.iter().flatten().flat_map(|now| &now.inputs);
-            observe(selected.chain(held).copied().collect())?
+            let beyond = now.iter().flatten().flat_map(|now| &now.beyond);
+            let mut inputs: HashSet<_> = selected.chain(held).copied().collect();
+            for path in beyond {
+                inputs.remove(path);
+            }
+            observe(inputs)?
         } else {
             HashSet::new()
         };
@@ -343,6 +348,7 @@ impl Outcomes {
         };
         let mut files = Vec::new();
         for ((mut s, id), now) in flight.files.into_iter().zip(ids).zip(now) {
+            let outside = now.as_ref().is_some_and(|now| now.outside);
             s.settle_scratch(&flight.root);
             let own = s.own(ledger);
             let previous = self.known.get(&id).map_or(&[][..], |k| &k.states);
@@ -408,6 +414,9 @@ impl Outcomes {
                     let reason = reply.refusal(&s, ledger, &moved, flight.epoch, rest, &words);
                     out.rest(previous, reason, &self.roots);
                 }
+            }
+            if outside && out.decision == Decision::Accepted {
+                out.decision = Decision::Seen;
             }
             files.push(out);
         }

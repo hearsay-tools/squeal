@@ -6,14 +6,11 @@ use crate::sql_budget::SqlBudget;
 use rusqlite::{Error, OptionalExtension, Row, Statement};
 use sha2::{Digest, Sha256};
 use squeal_engine::outcomes::Known;
-use squeal_json::{JsString, array, object, parse};
+use squeal_json::{JsString, object, parse};
 use squeal_keys::failure::SourceLocation;
 
 pub(super) fn name(wt: &str, file: &TestFileRef) -> String {
-    format!(
-        "dev.results.{}",
-        to_string(&array![wt, &file.project, &file.path])
-    )
+    squeal_states::last_run_key(wt, file)
 }
 
 // Include every observed column, not validity or pending_phase: only those

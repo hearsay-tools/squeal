@@ -25,6 +25,12 @@ pub const NO_EARLIER_PASS_TEXT: &str = "no pass at these inputs is on record bef
 /// `RECORDED_UNKNOWN_TEXT`: a known failure whose producing result no stored row is.
 pub const RECORDED_UNKNOWN_TEXT: &str = "recorded at an unknown time and load: the result that produced it is no longer identifiable in the store";
 
+/// A known failure of a file that keeps no result (032-875).
+pub fn unsaved_text(revision: f64) -> String {
+    let at = num(revision);
+    format!("seen by a run at revision {at}, not a saved result")
+}
+
 /// `loadAllows(load)`: no load average, or one below the CPU count.
 pub fn load_allows(load: &HostLoad) -> bool {
     load.one_minute.is_none_or(|one| one < load.cpus)

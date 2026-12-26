@@ -47,6 +47,8 @@ struct Project {
 struct File {
     pending: Option<&'static str>,
     key: Option<String>,
+    /// Why no result of it is ever saved, as it is listed now.
+    never: Option<String>,
     paths: made::Paths,
     walk: Option<Arc<Packed>>,
     has_view: bool,
@@ -82,6 +84,13 @@ impl Inventory {
         }
         if !self.tentative {
             self.closures(tx, &files, &mut mirror)?;
+            let rows = files.iter();
+            crate::results::unresolved::listed(
+                tx,
+                &self.worktree,
+                (self.revision, self.at),
+                rows.map(|(f, row)| (*f, row.key.is_some(), row.never.as_deref())),
+            )?;
         }
         mirror.keep(tx)?;
         Ok((removed, dirty))

@@ -98,7 +98,8 @@ impl Inputs<'_> {
         let test = &file.closure.test_file;
         // The plan can omit node_modules from closure segments. A memo hit
         // must never skip the independent existence check for the test.
-        if !matches!(self.ledger.hash(self.id(&test.path)?), Content::Present(_)) {
+        let at = self.id(&test.path)?;
+        if !matches!(self.ledger.hash(at), Content::Present(_)) && !self.beyond.contains(&at) {
             return Err(invalid(format!("missing test {test:?}")));
         }
         let imports = file.imports.take();
@@ -137,6 +138,7 @@ impl Inputs<'_> {
             && saved.views == views
             && saved.runtime == runtime
             && saved.partial == file.partial
+            && saved.key.outside == file.outside
             && saved.refused == file.refused
             && saved.key.declared.len() == file.declared.len()
             && saved

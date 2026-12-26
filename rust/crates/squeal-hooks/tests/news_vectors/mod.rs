@@ -142,6 +142,7 @@ fn evidence(v: &Value) -> Evidence {
     });
     Evidence {
         unproved: false,
+        unsaved: false,
         origin,
         before,
         location,

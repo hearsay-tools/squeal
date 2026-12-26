@@ -142,14 +142,7 @@ impl Inventory {
         ordered.sort_unstable_by_key(|row| row.0);
         ordered.into_iter()
     }
-    /// Why this file can keep no result.
-    pub fn incomplete(&self, id: FileId) -> Option<&str> {
-        match self.gap(id)? {
-            host::Gap::Unverified(reason) => Some(reason),
-            host::Gap::Learned(_) => None,
-        }
-    }
-    /// Also a gap that the file's own runs close.
+    /// What its walk leaves open. Whether a result can count is `saving`.
     pub fn gap(&self, id: FileId) -> Option<&host::Gap> {
         self.entries.get(&id)?.gap.as_ref()
     }

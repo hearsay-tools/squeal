@@ -24,7 +24,7 @@ use squeal_text::detail::remote::{container_lines, remote_lines, unlisted_text};
 use squeal_text::detail::shared::{node_mismatch_lines, squeal_mismatch_lines};
 use squeal_text::group::group_tier_lines;
 use squeal_text::js::{js_min, num};
-use squeal_text::retry::{RECORDED_UNKNOWN_TEXT, RetryCommandWords, recorded_text};
+use squeal_text::retry::{RECORDED_UNKNOWN_TEXT, RetryCommandWords, recorded_text, unsaved_text};
 use squeal_text::slow::{slow_affected_text, slow_tier_text};
 use squeal_text::words::{excluded_files_text, excluded_projects_text, plural};
 use squeal_text::work::feed_late::delays_lines;
@@ -179,8 +179,12 @@ fn failure_lines(
     if let Some(location) = &f.location {
         at.push(at_text(location, f.test_file_frame.as_ref()));
     }
-    at.push(format!("observed at revision {}", num(f.observed_at)).into());
-    at.push(validity_name(f.validity).into());
+    if f.unsaved {
+        at.push(unsaved_text(f.observed_at).into());
+    } else {
+        at.push(format!("observed at revision {}", num(f.observed_at)).into());
+        at.push(validity_name(f.validity).into());
+    }
     out.push(squeal_text::js![
         "        ",
         squeal_text::js::join(&at, ", ")

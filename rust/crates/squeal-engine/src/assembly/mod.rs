@@ -29,6 +29,7 @@ mod rest;
 pub use rest::Rest;
 mod run;
 pub use remote::heals;
+mod saving;
 mod scan;
 mod second;
 pub use second::Asked;
@@ -38,6 +39,7 @@ mod times;
 mod tsconfigs;
 mod writer;
 pub use run::{PendingRun, Unresolved};
+pub use saving::Saving;
 pub use standing::Standing;
 pub use status::{Control, FileDetailView, FileStatus, FileView, Status, StatusView};
 

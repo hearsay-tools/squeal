@@ -49,7 +49,10 @@ use live::Live;
 use selection::{Selection, Store};
 use squeal_daemon::socket::{Checkpoint, Refusal};
 use squeal_json::{Value, object};
-use squeal_states::{QUEUE_UNKNOWN, model::Validity};
+use squeal_states::{
+    QUEUE_UNKNOWN,
+    model::{Outcome, Validity},
+};
 use squeal_status::Daemon;
 use std::{path::Path, time::Instant};
 
