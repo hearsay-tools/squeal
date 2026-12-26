@@ -6,6 +6,8 @@ use std::process::{Child, Stdio};
 
 #[path = "leftovers/container.rs"]
 mod container;
+#[path = "leftovers/needed.rs"]
+mod needed;
 
 const MARK: &str = "SQUEAL_DAEMON_CHILD";
 /// Starts a process and says its pid, then a later test of the same file needs it.
@@ -117,22 +119,25 @@ fn vitest(detached: bool, pool: &str) {
     t.write("a.test.mjs", &js(VITEST, detached, ""));
     ends_with_its_run(&t, t.reg());
 }
-fn jest(detached: bool) {
-    let t = Scratch::new("left-jest");
+fn jest_project(t: &Scratch, more: &str) {
     let config = r#"{"jest":[{"name":"kit","config":"jest.config.js"}],"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#;
     t.write("squeal.config.json", config);
     t.write(".gitignore", "node_modules/\n");
     let script =
         "import {installJest} from './test/helpers/jest-env.ts'; console.log(installJest(30));";
-    let jest = cancel::fixture(&t, script);
-    cancel::link(&t, "jest", PathBuf::from(jest).join("node_modules/jest"));
+    let jest = cancel::fixture(t, script);
+    cancel::link(t, "jest", PathBuf::from(jest).join("node_modules/jest"));
     t.write("package.json", r#"{"name":"kit","private":true}"#);
-    t.write(
-        "jest.config.js",
-        "module.exports={testEnvironment:'node',testMatch:['<rootDir>/a.test.js']};",
+    let config = format!(
+        "module.exports={{testEnvironment:'node',testMatch:['<rootDir>/*.test.js'],{more}}};"
     );
-    t.write("a.test.js", &js("", detached, ""));
+    t.write("jest.config.js", &config);
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
+}
+fn jest(detached: bool) {
+    let t = Scratch::new("left-jest");
+    jest_project(&t, "");
+    t.write("a.test.js", &js("", detached, ""));
     ends_with_its_run(&t, t.reg());
 }
 fn pytest_file(t: &Scratch, detached: bool) {
