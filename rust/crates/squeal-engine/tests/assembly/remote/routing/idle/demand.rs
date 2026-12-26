@@ -53,16 +53,16 @@ fn fresh_demand_is_bounded_and_does_not_move_the_automatic_retry() {
     // The last two polls carry no new request at all.
     for (now, ask, count) in [
         (2000, true, 2),
-        (3000, true, 2),
-        (4000, false, 2),
-        (5000, false, 2),
-        (6000, false, 2),
+        (3001, true, 2),
+        (4001, false, 2),
+        (5001, false, 2),
+        (6001, false, 2),
         (7000, false, 3),
         (24_000, false, 3),
         (31_000, false, 4),
     ] {
         clock.store(now, SeqCst);
-        if now == 3000 {
+        if now == 3001 {
             t.write("a.test.mjs", "export default 3;");
             e.reconcile();
         } else if ask {
@@ -79,7 +79,7 @@ fn fresh_demand_is_bounded_and_does_not_move_the_automatic_retry() {
             next > now + 10 && e.control().problem.is_some()
         });
         assert_eq!(operations(&t).matches("wake").count(), count, "at {now}");
-        if now == 6000 {
+        if now == 6001 {
             // The watcher may be due sooner, never sleep past the chance.
             assert!(e.step(now, 7000).unwrap() <= 7000);
         }
@@ -113,5 +113,34 @@ fn demand_during_a_hanging_wake_waits_for_the_answer() {
     clock.store(9000, SeqCst);
     until(|| pump(&mut e, 9000).is_some_and(|b| b.files[0].remote.as_deref() == Some("cmd:one")));
     assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\n");
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn recreated_gap_lanes_share_the_same_early_budget() {
+    let t = Scratch::new("gap-budget");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = idle(&t, clock.clone());
+    clock.store(601, SeqCst);
+    until_in(4, || operations(&t).contains("sleep"));
+    fs::remove_file(t.0.join("fail-py-list")).unwrap();
+    fs::write(t.0.join("fail-wake"), "").unwrap();
+    for (now, count) in [(1000, 1), (2000, 2), (3000, 2)] {
+        clock.store(now, SeqCst);
+        e.retry_failed();
+        let now = now as u64;
+        until(|| {
+            assert!(pump(&mut e, now).is_none());
+            e.step(now, 1000 + now as i64).unwrap() > now + 10
+        });
+        assert_eq!(operations(&t).matches("wake").count(), count, "at {now}");
+    }
+    fs::remove_file(t.0.join("fail-wake")).unwrap();
+    clock.store(7000, SeqCst);
+    let b = result(&mut e, 7000);
+    assert_eq!(b.files[0].file.project, "py");
+    assert_eq!(b.files[0].remote.as_deref(), Some("cmd:one"));
+    assert_eq!(operations(&t).matches("wake").count(), 3);
     e.shutdown().unwrap();
 }
