@@ -55,7 +55,7 @@ pub(super) fn harness(r: &Path) {
     write(
         r,
         "pytest/__init__.py",
-        "__version__='driver'\ndef hookimpl(**kw): return lambda f:f\n",
+        "__version__='driver'\nclass File: pass\ndef hookimpl(**kw): return lambda f:f\n",
     );
     write(r, "pytest/__main__.py", DRIVER);
     write(r, "helper.py", "value=1\n");
