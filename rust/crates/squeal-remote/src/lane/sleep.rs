@@ -113,7 +113,11 @@ impl Lane {
     pub(super) fn begin(&self, run: bool) -> Activity<'_> {
         self.activity(run, None)
     }
-    pub(super) fn activity(&self, run: bool, retry: Option<&crate::machine_share::ListingRetry>) -> Activity<'_> {
+    pub(super) fn activity(
+        &self,
+        run: bool,
+        retry: Option<&crate::machine_share::ListingRetry>,
+    ) -> Activity<'_> {
         let mut s = self.state.lock().unwrap();
         if run {
             s.runs += 1
@@ -125,6 +129,10 @@ impl Lane {
         if touch {
             self.touch(run);
         }
-        Activity { lane: self, run, touch }
+        Activity {
+            lane: self,
+            run,
+            touch,
+        }
     }
 }

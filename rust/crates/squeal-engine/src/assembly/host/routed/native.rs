@@ -207,7 +207,11 @@ pub(in crate::assembly) struct PeerInstall {
     expected: Value,
 }
 impl PeerInstall {
-    pub(in crate::assembly) fn current(&self, quiet: bool, retry: Option<&Arc<ListingRetry>>) -> io::Result<bool> {
+    pub(in crate::assembly) fn current(
+        &self,
+        quiet: bool,
+        retry: Option<&Arc<ListingRetry>>,
+    ) -> io::Result<bool> {
         let reply = if quiet {
             let Some(machine) = self.machine.upgrade() else {
                 return Ok(false);
@@ -230,7 +234,10 @@ impl PeerInstall {
             let Some(lane) = live.lane() else {
                 return Ok(false);
             };
-            let Some(observed) = lane.recheck_environment_with(retry.map(Arc::as_ref)).map_err(io::Error::other)? else {
+            let Some(observed) = lane
+                .recheck_environment_with(retry.map(Arc::as_ref))
+                .map_err(io::Error::other)?
+            else {
                 return Ok(false);
             };
             if !live

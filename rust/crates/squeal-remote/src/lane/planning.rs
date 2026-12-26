@@ -193,7 +193,10 @@ impl Lane {
     }
     /// A watch probe holds the listing permit. Like any planning call it
     /// is busy until its reply, but it does not extend the idle deadline.
-    pub fn recheck_environment_with(&self, retry: Option<&crate::machine_share::ListingRetry>) -> Result<Option<Value>> {
+    pub fn recheck_environment_with(
+        &self,
+        retry: Option<&crate::machine_share::ListingRetry>,
+    ) -> Result<Option<Value>> {
         let _activity = self.activity(false, retry);
         let session = {
             let state = self.state.lock().unwrap();

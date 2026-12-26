@@ -42,7 +42,13 @@ impl Admission {
         }
     }
 
-    fn current(&self, stop: &AtomicBool, deadline: Instant, quiet: bool, retry: Option<&Arc<ListingRetry>>) -> Comparison {
+    fn current(
+        &self,
+        stop: &AtomicBool,
+        deadline: Instant,
+        quiet: bool,
+        retry: Option<&Arc<ListingRetry>>,
+    ) -> Comparison {
         let expired = || stop.load(Ordering::Acquire) || Instant::now() >= deadline;
         if expired() {
             return Comparison::Expired;
@@ -58,7 +64,13 @@ impl Admission {
         }
     }
 
-    fn check(&self, stop: &AtomicBool, deadline: Instant, quiet: bool, retry: Option<&Arc<ListingRetry>>) -> io::Result<bool> {
+    fn check(
+        &self,
+        stop: &AtomicBool,
+        deadline: Instant,
+        quiet: bool,
+        retry: Option<&Arc<ListingRetry>>,
+    ) -> io::Result<bool> {
         match self {
             Self::Python {
                 tree,
@@ -167,7 +179,9 @@ impl WorktreeEngine {
                         // The watch can defer a sleeping peer, not a local
                         // producer. An explicit comparison never skips either.
                         let retry = match (&watch, proof.as_ref()) {
-                            (Some(machine), Admission::PeerPython(_)) => Some(machine.listing_retry()?),
+                            (Some(machine), Admission::PeerPython(_)) => {
+                                Some(machine.listing_retry()?)
+                            }
                             _ => None,
                         };
                         Some(proof.current(&stop, deadline, quiet, retry.as_ref()))
