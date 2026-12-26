@@ -193,6 +193,7 @@ impl WorktreeEngine {
             }
             next.index.as_mut().unwrap().release_closures();
             self.publish(next)?;
+            self.listed.publish();
             self.stands = Some(self.withdrawals);
             self.bare = false;
             self.grown.clear();

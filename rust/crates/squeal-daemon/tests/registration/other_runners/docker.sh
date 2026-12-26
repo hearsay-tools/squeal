@@ -5,7 +5,8 @@ for x in "$@"; do case "$x" in --workdir=*) dir=${x#*=};; esac; done
 cd "$dir"
 case $1 in
 version) echo 26;;
-image) echo '{"Id":"sha256:abc","Architecture":"arm64","Os":"linux","Config":{"Env":["PATH=/image/bin"]}}';;
+image) id=abc; [ ! -f "$HOME/rebuilt" ] || id=def
+  echo '{"Id":"sha256:'"$id"'","Architecture":"arm64","Os":"linux","Config":{"Env":["PATH=/image/bin"]}}';;
 ps) for f in "$HOME"/live.*; do if [ -f "$f" ]; then case "$*" in
     *--filter=name=*) /usr/bin/cut -f1,2 "$f";;
     *--filter=id=*) /usr/bin/cut -f1 "$f";;
@@ -30,7 +31,10 @@ exec)
     stat) /usr/bin/stat -c '%d:%i' . 2>/dev/null || /usr/bin/stat -f '%d:%i' .;;
     sh)
       if [ "${4##*/}" = exit ]; then
+        case ${9-} in *squeal-graph*) what=listing;; *) what="run $*";; esac
+        echo "$what" | /usr/bin/tr '\n' ' ' >> "$HOME/calls"; echo >> "$HOME/calls"
         if [ -f "$HOME/slow" ]; then /bin/sleep "$(/bin/cat "$HOME/slow")"; fi
+        if [ -f "$HOME/broken" ]; then exit 3; fi
         if [ -f "$HOME/js" ]; then read -r PATH < "$HOME/js"; export PATH; fi
         shift; exec /bin/sh "$@"
       fi

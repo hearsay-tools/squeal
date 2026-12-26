@@ -413,6 +413,7 @@ impl WorktreeEngine {
             }
             State::Ready | State::Quiet => {
                 let wake = self.schedule(wake, grant, at, sample)?;
+                self.listed.offer();
                 if self.inventory.partial && self.flights.is_empty() {
                     self.close_first();
                     return Ok(now);
@@ -444,6 +445,7 @@ impl WorktreeEngine {
         }
     }
     fn prepare(&mut self) -> io::Result<()> {
+        self.listed.begin(!self.regrown);
         // A parked session has not seen the next listing's invalidations.
         self.close_beside()?;
         let next = Config::read(&self.reg).map_err(|e| self.no_runner(e))?;

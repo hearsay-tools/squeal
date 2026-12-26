@@ -74,6 +74,7 @@ impl Command {
 }
 pub(super) struct Call {
     pub command: Command,
+    pub asked: Instant,
     pub deadline: Instant,
     pub project: bool,
     pub reply: SyncSender<io::Result<Response>>,
@@ -427,6 +428,7 @@ impl Handle {
             .try_send(Mail::Call(Call {
                 project,
                 command,
+                asked: Instant::now(),
                 deadline,
                 reply,
             }))

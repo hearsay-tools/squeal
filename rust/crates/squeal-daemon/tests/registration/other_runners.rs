@@ -166,8 +166,7 @@ impl Two {
 }
 
 /// The result that the engine itself has as current, once it is of another
-/// key than `from`. A refresh would start a listing each time, which leaves a
-/// container no time for the run.
+/// key than `from`. A refresh would start a listing each time.
 fn current(h: &Handle, from: Option<&Known>) -> Known {
     let mut known = None;
     wait(|| {
