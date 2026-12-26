@@ -1,5 +1,5 @@
 use super::*;
-use std::os::unix::fs::PermissionsExt;
+use std::{fs, os::unix::fs::PermissionsExt};
 
 // Frozen sqlite_schema text from TypeScript v1 (including whitespace).
 const MODULES: &str = "CREATE TABLE loaded_modules (

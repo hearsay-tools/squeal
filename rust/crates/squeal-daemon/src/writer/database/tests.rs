@@ -11,7 +11,7 @@ use squeal_hooks::{Harness, Origin, news};
 use squeal_json::{Value, array, object};
 use squeal_keys::files::ObjectFormat;
 use squeal_store::repos::TestFileRef;
-use std::os::unix::fs::PermissionsExt;
+use std::{fs, os::unix::fs::PermissionsExt};
 
 fn fixture() -> (tempfile::TempDir, Scratch, Connection) {
     let tmp = tempfile::tempdir().unwrap();

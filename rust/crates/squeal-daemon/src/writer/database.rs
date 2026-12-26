@@ -7,7 +7,7 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavio
 use sha2::{Digest, Sha256};
 use squeal_store::StoreKind;
 use std::{
-    fs, io,
+    io,
     sync::Mutex,
     thread,
     time::{Duration, Instant},
@@ -185,8 +185,11 @@ impl Database {
         Ok(db)
     }
 
+    fn unmade(&self, db: &Connection) -> io::Result<bool> {
+        squeal_store::unmade(db, &self.scratch.database(self.kind)?)
+    }
+
     pub fn writer(&self, initialize: bool) -> io::Result<Connection> {
-        let fresh = initialize && fs::metadata(self.scratch.database(self.kind)?)?.len() == 0;
         let mut db = self.connect(OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         if db
             .is_readonly(rusqlite::MAIN_DB)
@@ -194,29 +197,30 @@ impl Database {
         {
             return Err(io::Error::other("read-only scratch writer"));
         }
-        if fresh {
+        let new = initialize && self.unmade(&db)?;
+        if new {
             // File format must be set before the first page, outside BEGIN.
             db.execute_batch("PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=WAL;")
                 .map_err(io::Error::other)?;
+        }
+        if new || initialize && self.scratch.is_live() {
             let tx = db
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(io::Error::other)?;
-            tx.execute_batch(section(self.kind))
-                .map_err(io::Error::other)?;
-            self.validate(&tx)?;
-            tx.commit().map_err(io::Error::other)?;
-        } else if initialize && self.scratch.is_live() {
-            let tx = db
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(io::Error::other)?;
-            // V1 TypeScript creates these on demand. Only execute embedded
-            // contract DDL, never pragmas or SQL obtained from the file. The
-            // complete fingerprint must match before any change commits.
-            if fingerprint(&tx, self.kind, true).map_err(io::Error::other)? != self.expected {
+            // The stable release can have made it before this lock.
+            let new = self.unmade(&tx)?;
+            if new {
+                tx.execute_batch(section(self.kind))
+                    .map_err(io::Error::other)?;
+            } else if fingerprint(&tx, self.kind, true).map_err(io::Error::other)? != self.expected
+            {
+                // V1 TypeScript creates these on demand. Only execute embedded
+                // contract DDL, never pragmas or SQL obtained from the file. The
+                // complete fingerprint must match before any change commits.
                 complete_lazy(&tx, self.kind).map_err(io::Error::other)?;
             }
             self.validate(&tx)?;
-            if self.kind == StoreKind::Main {
+            if !new && self.kind == StoreKind::Main {
                 crate::consumers::retire_legacy_consumers(&tx).map_err(io::Error::other)?;
             }
             tx.commit().map_err(io::Error::other)?;
