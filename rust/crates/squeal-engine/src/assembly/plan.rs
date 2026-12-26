@@ -244,7 +244,7 @@ impl WorktreeEngine {
         // A failed runner's files keep their history until it lists again.
         // A first part says nothing of any other file.
         let (back, held) = if next.partial {
-            (HashSet::new(), Withheld::all())
+            (HashMap::new(), Withheld::all())
         } else {
             (self.close_gaps(), self.withheld())
         };
@@ -298,7 +298,8 @@ impl WorktreeEngine {
         self.read_times(&next);
         for (id, file) in next.files(&self.ledger) {
             // Nothing of a runner's first listing is news, also when it failed at start.
-            let back = back.contains(&next.entries[&id].part);
+            let missed = back.get(&next.entries[&id].part);
+            let back = missed.is_some();
             let baseline = baseline || (back && self.outcomes.known(&self.ledger, &file).is_none());
             let key = next
                 .index
@@ -347,6 +348,13 @@ impl WorktreeEngine {
                 // Its runner failed, or the settings changed, before its result.
                 let waited = self.scheduler.waits_unlisted(id);
                 if baseline && !warm && !edited && !owed && !follows && !waited {
+                    // A direct edit published during this part's outage still
+                    // runs once. Do not replay it against the healthy parts.
+                    if missed.is_some_and(|paths| paths.contains(&next.entries[&id].path)) {
+                        work.edited = true;
+                        work.priority = work.priority.min(Priority::Edited);
+                        self.scheduler.enqueue(self.now, work, Origin::Edit);
+                    }
                     continue;
                 }
                 if owed {

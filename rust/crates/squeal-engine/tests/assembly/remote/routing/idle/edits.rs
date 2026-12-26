@@ -26,7 +26,11 @@ fn first_listing(sleep: bool, edit: bool) {
     let denial = t.0.join("fail-py-list");
     fs::write(&denial, "").unwrap();
     let clock = Arc::new(AtomicI64::new(0));
-    let mut e = machine_files(&t, clock.clone(), array!["a.test.mjs","test_sample.py","test_other.py"]);
+    let mut e = machine_files(
+        &t,
+        clock.clone(),
+        array!["a.test.mjs", "test_sample.py", "test_other.py"],
+    );
     until(|| {
         assert!(pump(&mut e, 0).is_none());
         e.control().ready && !e.failed_runners().is_empty()

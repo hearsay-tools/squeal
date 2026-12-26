@@ -19,6 +19,9 @@ pub(super) struct Gap {
     pub(super) old: Option<Worker>,
     /// The retry listed, and the next discovery scans it with the others.
     pub(super) recovering: bool,
+    /// A sibling published these edits without this part. Only its eventual
+    /// listing can say which of them name one of its tests.
+    edits: HashSet<PathId>,
 }
 
 pub use squeal_store::failed_runners::FailedRunner;
@@ -310,6 +313,7 @@ impl WorktreeEngine {
                 attempt: None,
                 old: None,
                 recovering: false,
+                edits: HashSet::new(),
             });
         gap.reason = reason(why.as_deref().unwrap_or(error));
         gap.recovering = false;
@@ -352,13 +356,16 @@ impl WorktreeEngine {
     }
 
     /// A part whose listing this inventory publishes has no gap any more.
-    /// Returns the parts that came back.
-    pub(super) fn close_gaps(&mut self) -> HashSet<u32> {
-        let mut back = HashSet::new();
+    /// Returns the parts that came back with the edits they missed.
+    pub(super) fn close_gaps(&mut self) -> HashMap<u32, HashSet<PathId>> {
+        let mut back = HashMap::new();
         for part in self.gaps.keys().copied().collect::<Vec<_>>() {
-            if !self.is_failed(part) {
-                self.gaps.remove(&part);
-                back.extend(u32::try_from(part));
+            if self.is_failed(part) {
+                let edits = &mut self.gaps.get_mut(&part).unwrap().edits;
+                edits.extend(self.changed.iter().filter(|p| !self.earlier.contains(p)));
+            } else {
+                let gap = self.gaps.remove(&part).unwrap();
+                back.insert(part as u32, gap.edits);
             }
         }
         back
