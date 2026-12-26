@@ -4,6 +4,9 @@
 use super::*;
 use std::process::{Child, Stdio};
 
+#[path = "leftovers/container.rs"]
+mod container;
+
 const MARK: &str = "SQUEAL_DAEMON_CHILD";
 /// Starts a process and says its pid, then a later test of the same file needs it.
 fn js(head: &str, detached: bool, between: &str) -> String {
@@ -132,9 +135,7 @@ fn jest(detached: bool) {
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
     ends_with_its_run(&t, t.reg());
 }
-fn pytest(detached: bool) {
-    let t = Scratch::new("left-pytest");
-    python::python(&t);
+fn pytest_file(t: &Scratch, detached: bool) {
     let detached = if detached { "True" } else { "False" };
     t.write(
         "test_sample.py",
@@ -144,6 +145,11 @@ def test_starts():\n    p = subprocess.Popen(['/bin/sleep', '300'], start_new_se
 def test_later():\n    os.kill(int(open('../left').read().split()[-1]), 0)\n"
         ),
     );
+}
+fn pytest(detached: bool) {
+    let t = Scratch::new("left-pytest");
+    python::python(&t);
+    pytest_file(&t, detached);
     ends_with_its_run(&t, native::registration(&t));
 }
 
