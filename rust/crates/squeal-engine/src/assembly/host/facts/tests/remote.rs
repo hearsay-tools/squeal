@@ -52,6 +52,8 @@ fn routable() {
             assert_eq!(goes, prepared.is_some(), "{at:?}, python: {python}");
             // The other way round, a host for the machine is a routed one.
             let place = prepared.and_then(|h| h.place());
+            let here = configured(at);
+            assert_eq!(here.with_machine(python), place.unwrap_or(here), "{at:?}");
             if let Some(place) = place {
                 let there = At { place, ..at };
                 assert!(routed(there), "{there:?}");

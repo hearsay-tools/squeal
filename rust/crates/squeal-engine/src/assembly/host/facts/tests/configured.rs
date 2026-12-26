@@ -130,8 +130,10 @@ fn slot() {
 fn starts_with_machine() {
     each(|at| {
         let mut bed = Bed::beside(at, "", true);
-        bed.wake();
         bed.e.record_gap(0, "failed");
+        assert!(bed.e.starts_failed(0), "no machine: {at:?}");
+        bed.wake();
+        bed.e.remote.python = at.place == Place::PytestRouted;
         let failed = bed.e.starts_failed(0);
         assert_eq!(!failed, at.place.facts().starts_with_machine, "{at:?}");
         bed.end();
