@@ -98,9 +98,26 @@ fn an_edit_wakes_discovery_and_reopens_automatic_retries() {
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn request_during_backoff_counts_before_the_next_discovery() {
+    before_host(false);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn request_after_admission_counts_before_connect() {
+    before_host(true);
+}
+
+fn before_host(admitted: bool) {
     let t = Scratch::new("solo-backoff");
     let clock = Arc::new(AtomicI64::new(0));
     let mut e = failed(&t, clock.clone(), false);
+    if admitted {
+        until(|| {
+            assert!(pump(&mut e, 1000).is_none());
+            e.listing_failure_due() == e.listing_failures() + 2
+        });
+        assert_eq!(e.control().hosts, 0);
+    }
     clock.store(500, SeqCst);
     e.retry_failed();
     clock.store(601, SeqCst);

@@ -271,12 +271,7 @@ fn a_sleeping_command_machine_reopens_the_host_before_the_next_run() {
     use squeal_remote::machine_share::SleepOutcome;
     let d = tempfile::tempdir().unwrap();
     let env = setup(d.path());
-    let command = r#""provider":"command","providerConfig":{
- "acquire":["/bin/sh","-c","echo allocated >> \"$HOME/calls\"; echo '{\"v\":1,\"id\":\"one\",\"destination\":\"box\",\"sleepOnIdle\":true}'"],
- "sleep":["/bin/sh","-c","echo sleep >> \"$HOME/calls\""],
- "wake":["/bin/sh","-c","echo wake >> \"$HOME/calls\""],
- "release":["/bin/sh","-c","echo release >> \"$HOME/calls\""]}"#;
-    settings(&env, &BOX.replace(r#""target":"box""#, command), "");
+    command_machine(&env);
     let remote = create_daemon_remote(daemon(&env)).unwrap().unwrap();
     let r = remote.wrap(spec());
     remote.wake();
@@ -295,4 +290,41 @@ fn a_sleeping_command_machine_reopens_the_host_before_the_next_run() {
     let calls = fs::read_to_string(env.home().join("calls")).unwrap();
     assert_eq!(calls.matches("allocated").count(), 1);
     assert_eq!(calls.matches("wake").count(), 1);
+}
+
+fn command_machine(env: &WorktreeEnv) {
+    let command = r#""idleSleepMinutes":0.01,""provider":"command","providerConfig":{
+ "acquire":["/bin/sh","-c","echo allocated >> \"$HOME/calls\"; echo '{\"v\":1,\"id\":\"one\",\"destination\":\"box\",\"sleepOnIdle\":true}'"],
+ "sleep":["/bin/sh","-c","echo sleep >> \"$HOME/calls\""],
+ "wake":["/bin/sh","-c","echo wake >> \"$HOME/calls\""],
+ "release":["/bin/sh","-c","echo release >> \"$HOME/calls\""]}"#;
+    settings(env, &BOX.replace(r#""target":"box""#, command), "");
+ }
+
+#[test]
+fn a_run_sharing_a_listing_lane_still_counts_as_activity() {
+    use std::sync::atomic::AtomicI64;
+    let d = tempfile::tempdir().unwrap();
+    let env = setup(d.path());
+    command_machine(&env);
+    let clock = Arc::new(AtomicI64::new(0));
+    let c = clock.clone();
+    let mut o = daemon(&env);
+    o.now = Arc::new(move || c.load(SeqCst));
+    let remote = create_daemon_remote(o).unwrap().unwrap();
+    let spec = spec();
+    let scope = spec.retry.clone();
+    let r = remote.wrap(spec);
+    remote.wake();
+    r.plan(Method::TestFiles, vec![]).unwrap();
+    let permit = remote.listing_retry().unwrap();
+    scope.set(Some(&permit));
+    clock.store(500, SeqCst);
+    let report = r.run(&[file()], &request(&env, "overlap")).unwrap();
+    assert_eq!(report["remote"], "cmd:one", "{report}");
+    clock.store(601, SeqCst);
+    drop(permit);
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(!remote.summary().contains("sleeping"));
+    remote.close_with(|| r.close()).unwrap();
 }
