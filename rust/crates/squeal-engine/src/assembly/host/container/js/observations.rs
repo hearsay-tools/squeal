@@ -109,6 +109,7 @@ pub(super) fn decode(
         });
     }
     Ok(Discovery {
+        remark: None,
         admission: None,
         incomplete: HashMap::new(),
         producer,

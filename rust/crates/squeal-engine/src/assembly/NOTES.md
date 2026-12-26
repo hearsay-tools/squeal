@@ -106,8 +106,17 @@ There is no store connection, socket, shared capacity manager or runtime here.
   targets require Docker on the supplied PATH. Pytest uses Python inside
   the image, the bundled reporter and private event files. A JS container
   needs Node inside the image and the checked-in CLI bundle on the host.
-  Its batch sequences the existing runner-host protocol and checks the
-  exact handshake and root stat. Docker success alone proves no results.
+  One runner host stays open in the container over `docker exec` between
+  listings and runs (`container/js/warm.rs`, 032-888). The engine tells it the
+  edits as it tells a local session. Container, target, image and install are
+  compared before each question, and the container and image again after each
+  run; a result of a container that moved is dropped. A host for another
+  container or install is closed. A lost host takes its container with it, and
+  the question goes to a batch with a host of its own, which sequences the same
+  protocol. Three losses without a finished run between them, and the project
+  has only such batches until its worker ends; a note in status says so. Both
+  ways check the exact handshake and root stat. Docker success alone proves no
+  results.
   Re-admit after a slow completion inventory write, then compare fresh keys.
   A container that passed all five checks is asked one question before each
   further command: the same start of the same container (`StartedAt`, as a

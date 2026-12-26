@@ -30,6 +30,18 @@ pub struct GroupProcessOptions {
     pub idle_io: bool,
 }
 
+/// A command of the worktree whose three pipes belong to the caller.
+pub fn piped(tree: &WorktreeEnv, name: &str, args: Vec<String>) -> io::Result<Command> {
+    let own = GroupProcessOptions::new(tree, name, "", "");
+    let mut command = own.prepare(&own.resolve(Path::new(name))?);
+    command
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    Ok(command)
+}
+
 impl GroupProcessOptions {
     pub fn new(
         worktree: &WorktreeEnv,

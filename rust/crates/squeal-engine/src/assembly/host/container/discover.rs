@@ -2,13 +2,34 @@ use super::{
     kept::{Collected, Kept, Listing, installed},
     *,
 };
+use worker::Asked;
 
 /// What this worker has listed.
 #[derive(Default)]
 pub(super) struct Listed {
     kept: Option<Kept>,
     /// Where the last JS listing found the project.
-    root: Option<String>,
+    root: String,
+    warm: js::Warm,
+}
+impl Listed {
+    pub fn remark(&mut self, target: &Target) -> Option<String> {
+        self.warm.remark(target)
+    }
+    pub fn place<'a, 'env>(
+        &'a mut self,
+        tree: &'a WorktreeEnv,
+        runner: &'a mut ContainerRunner<'env>,
+        dir: &'a Path,
+    ) -> (js::Place<'a, 'env>, &'a mut js::Warm) {
+        let place = js::Place {
+            tree,
+            runner,
+            dir,
+            root: &self.root,
+        };
+        (place, &mut self.warm)
+    }
 }
 
 impl Target {
@@ -17,18 +38,19 @@ impl Target {
         tree: &WorktreeEnv,
         runner: &mut ContainerRunner<'_>,
         dir: &Path,
-        changes: Option<u64>,
+        asked: &Asked,
         listed: &mut Listed,
     ) -> io::Result<(Discovery, Selection)> {
         if let Some(kept) = listed.kept.take()
-            && let Some(answer) = self.again(tree, runner, dir, changes, &kept)?
+            && asked.edits.is_empty()
+            && let Some(answer) = self.again(tree, runner, dir, asked.changes, &kept)?
         {
             listed.kept = Some(kept);
             return Ok(answer);
         }
         if self.kind == HostRunner::Pytest {
             let (answer, listing) = self.graph(tree, runner, dir)?;
-            listed.kept = changes.map(|changes| Kept {
+            listed.kept = asked.changes.map(|changes| Kept {
                 changes,
                 ready: answer.1.ready.clone(),
                 listing,
@@ -36,27 +58,35 @@ impl Target {
             return Ok(answer);
         }
         // An install that moves during the listing is in no listing.
-        let before = listed.root.as_deref().and_then(|r| installed(tree, r));
-        let scratch = RunLogs::create(&dir.join("logs"))?;
-        let result = self.js_discover(tree, runner, &scratch.path);
-        scratch.cleanup()?;
-        let (data, started) = result?;
-        let (discovery, ready) = self.js_listing(tree, started.clone(), &data)?;
+        let before = installed(tree, &listed.root);
+        let (mut place, warm) = listed.place(tree, runner, dir);
+        let (host, frames, started) = match warm.list(self, &mut place, &asked.edits)? {
+            Some(answer) => answer,
+            None => {
+                let scratch = RunLogs::create(&dir.join("logs"))?;
+                let result = self.js_discover(tree, runner, &scratch.path);
+                scratch.cleanup()?;
+                result?
+            }
+        };
+        let data = squeal_json::to_string(&Value::Array(frames.clone()));
+        let (discovery, ready) = self.js_listing(tree, started.clone(), &host, frames)?;
         let root = discovery.environment.root.clone().unwrap_or_default();
-        if let (Some(changes), Some(before)) = (changes, before)
-            && listed.root.as_ref() == Some(&root)
+        if let (Some(changes), Some(before)) = (asked.changes, before)
+            && listed.root == root
             && installed(tree, &root).as_ref() == Some(&before)
         {
             listed.kept = Some(Kept {
                 changes,
                 ready: started,
                 listing: Listing::Js {
+                    started: Box::new(host),
                     data,
                     install: (root.clone(), before),
                 },
             });
         }
-        listed.root = Some(root);
+        listed.root = root;
         Ok((
             discovery,
             Selection {

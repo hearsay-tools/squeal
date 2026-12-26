@@ -365,6 +365,7 @@ impl WorktreeEngine {
                             return Err(io::Error::other(e));
                         }
                     };
+                    self.remarks.append(&mut self.scan.remarks);
                     match polled {
                         scan::Poll::NotPlanned(error) => {
                             self.record_unplanned(part, &error.to_string());

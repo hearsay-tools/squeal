@@ -148,8 +148,8 @@ pub(super) fn serve(
     std::thread::scope(|runs| {
         for request in rx {
             match request {
-                Request::Discover(changes, tx) => {
-                    let _ = tx.send(discover(tree, p, stop, changes, &mut selected));
+                Request::Discover(asked, tx) => {
+                    let _ = tx.send(discover(tree, p, stop, asked.changes, &mut selected));
                 }
                 // Beside a listing and other runs, in the environment it was sent for.
                 Request::Run(job, tx) => {

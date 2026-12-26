@@ -1,4 +1,5 @@
 use super::*;
+use host::worker::Asked;
 impl WorktreeEngine {
     /// A slow inventory write can outlive a venv, image or consent. Refresh
     /// just that producer before the final key comparison. Run this ahead of
@@ -12,9 +13,13 @@ impl WorktreeEngine {
             return Ok(true);
         };
         let Some(proof) = &self.scan.proof else {
+            let asked = Asked {
+                changes: Some(self.withdrawals),
+                edits: self.invalidations.clone(),
+            };
             self.scan.proof = Some(
                 worker
-                    .discover(self.reg.call_timeout, Some(self.withdrawals))
+                    .discover(self.reg.call_timeout, asked)
                     .map_err(io::Error::other)?,
             );
             return Ok(false);
@@ -24,6 +29,7 @@ impl WorktreeEngine {
         };
         self.scan.proof = None;
         let reply = reply.map_err(io::Error::other)?;
+        self.remarks.extend(reply.remark);
         let project = &reply.environment.runner.project;
         if self.scan.parts.get(project) != Some(&slot(f.part)?) {
             return Err(io::Error::other(

@@ -162,6 +162,9 @@ fn after_three_losses_in_a_row_each_question_has_its_own_host() {
     }
     relist(&mut e, 5);
     assert_eq!(count(&t, "hosted"), 3, "{:?}", calls(&t));
+    let said = e.take_remarks();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("app in container backend"), "{said:?}");
     e.shutdown().unwrap();
 }
 

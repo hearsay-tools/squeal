@@ -7,6 +7,7 @@ pub(super) use cache::{Cache, Part, edited, incremental, reach, same_environment
 
 use super::*;
 use crate::keying::{Identity, Producer};
+use host::worker::Asked;
 use squeal_wire::{
     ClientError,
     runner::{Affected, Closure, Environment, InvalidatedPath, Invalidation, Pending},
@@ -28,6 +29,8 @@ pub(super) struct Scan {
     part: usize,
     call: Call,
     proof: Option<host::Reply<host::Discovery>>,
+    /// What a worker said about itself (`Discovery::remark`).
+    pub remarks: Vec<String>,
     /// The engine's own count, for a worker that can answer again.
     pub withdrawals: u64,
     files: VecDeque<TestFileRef>,
@@ -226,7 +229,11 @@ impl Scan {
                         else {
                             unreachable!()
                         };
-                        self.call = Call::Native(worker.discover(budget, Some(self.withdrawals))?);
+                        let asked = Asked {
+                            changes: Some(self.withdrawals),
+                            edits: changes.to_vec(),
+                        };
+                        self.call = Call::Native(worker.discover(budget, asked)?);
                     }
                     Call::Native(call) => {
                         let reply = take!(call);
@@ -247,6 +254,7 @@ impl Scan {
                         self.producers.push((name.clone(), reply.producer));
                         self.environments.push(reply.environment);
                         self.incomplete.extend(reply.incomplete);
+                        self.remarks.extend(reply.remark);
                         self.closures.extend(reply.closures);
                         self.part += 1;
                         self.call = Call::Begin;

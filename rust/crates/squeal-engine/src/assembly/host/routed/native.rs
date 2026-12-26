@@ -100,7 +100,10 @@ impl Native {
             .worker
             .lock()
             .unwrap()
-            .discover(self.timeout, None)
+            .discover(
+                self.timeout,
+                crate::assembly::host::worker::Asked::default(),
+            )
             .map_err(|e| e.to_string())?;
         let d = Arc::new(
             call.rx

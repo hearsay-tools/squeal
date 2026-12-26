@@ -9,7 +9,10 @@ use super::*;
 use logs::RunLogs;
 pub(in crate::assembly) use mounted::Proof;
 use squeal_hosts::{
-    container::{Batch, ContainerOptions, ContainerReport, ContainerRunner, Ready, Refusal, State},
+    container::{
+        Batch, ContainerKey, ContainerOptions, ContainerReport, ContainerRunner, Ready, Refusal,
+        State,
+    },
     process::command::HostOutcome,
 };
 use std::{fs, sync::mpsc::Receiver};
@@ -124,9 +127,9 @@ impl Target {
         let mut listed = discover::Listed::default();
         for request in rx {
             match request {
-                Request::Discover(changes, tx) => {
+                Request::Discover(asked, tx) => {
                     let result = self
-                        .discover(tree, &mut runner, dir, changes, &mut listed)
+                        .discover(tree, &mut runner, dir, &asked, &mut listed)
                         .and_then(|(mut discovery, ready)| {
                             let admission = runner
                                 .admission()
@@ -136,6 +139,7 @@ impl Target {
                                 admission,
                                 ready.pytest.clone(),
                             )));
+                            discovery.remark = listed.remark(self);
                             selected = Some(ready);
                             Ok(discovery)
                         });
@@ -144,7 +148,7 @@ impl Target {
                 Request::Run(job, tx) => {
                     let ready = selected.as_ref().unwrap();
                     let result = self
-                        .run(tree, &mut runner, ready, dir, &job)
+                        .run(tree, &mut runner, ready, dir, &job, &mut listed)
                         .and_then(|value| {
                             let Value::Object(mut fields) = value else {
                                 return Err(io::Error::other("bad container report"));
@@ -203,12 +207,22 @@ impl Target {
         ready: &Selection,
         dir: &Path,
         job: &Job,
+        listed: &mut discover::Listed,
     ) -> io::Result<Value> {
         let scratch = RunLogs::create(&dir.join("logs"))?;
         let result = if self.kind == HostRunner::Pytest {
             pytest::run(tree, runner, ready, dir, &scratch.path, &self.project, job)
         } else {
-            self.js_run(tree, runner, &ready.ready, &scratch.path, job)
+            let mut place = listed.place(tree, runner, dir);
+            match place
+                .1
+                .run(self, &mut place.0, &ready.ready, &scratch.path, job)
+            {
+                // Lost with its host. The files get a host of their own.
+                Ok(None) => self.js_run(tree, runner, &ready.ready, &scratch.path, job),
+                Ok(Some(value)) => Ok(value),
+                Err(e) => Err(e),
+            }
         };
         scratch.cleanup_with_bytecode()?;
         result
@@ -240,8 +254,14 @@ fn execute(
             }
             Ok(Ok(r))
         }
-        Err(e) if e.state == State::Rekey => Ok(Err(report::Report::rekey(&job.files, e.note))),
-        Err(e) if e.state == State::Cancelled => Ok(Err(report::Report::default().finish())),
-        Err(e) => Err(refused(e)),
+        Err(e) => not_run(e, job).map(Err),
+    }
+}
+/// The report of files that did not run, or whose run counts for nothing.
+fn not_run(why: Refusal, job: &Job) -> io::Result<Value> {
+    match why.state {
+        State::Rekey => Ok(report::Report::rekey(&job.files, why.note)),
+        State::Cancelled => Ok(report::Report::default().finish()),
+        _ => Err(refused(why)),
     }
 }
