@@ -119,5 +119,26 @@ pub(super) fn installed(tx: &Transaction<'_>, wt: &str, b: &mut Budget) -> Resul
         }
         result = Some(false);
     }
+    // Packages behind a link have no row there: the listing never looks behind
+    // one (032-603). The keys do, and say here whether they found an install.
+    // The stable makes these tables with the first environment it stores.
+    if result.is_some()
+        && tx.table_exists(None, "environments")?
+        && tx.table_exists(None, "worktree_environment_hashes")?
+    {
+        let mut q = tx.prepare(
+            "SELECT json_extract(e.descriptor,'$.installedDependencies')
+             FROM worktree_environment_hashes h
+             JOIN environments e ON e.hash=h.hash WHERE h.worktree_id=? ORDER BY h.project",
+        )?;
+        let mut rows = q.query([wt])?;
+        while let Some(r) = rows.next()? {
+            b.row(r)?;
+            let found: Option<String> = r.get(0)?;
+            if found.is_some_and(|f| !matches!(f.as_str(), "none" | "")) {
+                return Ok(Some(true));
+            }
+        }
+    }
     Ok(result)
 }
