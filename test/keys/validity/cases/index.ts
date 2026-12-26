@@ -22,6 +22,7 @@ import { VITEST_EXTENSIONS } from "./adapter/vitest-extensions.js";
 import { VITEST_FAILED_IMPORTS } from "./adapter/vitest-failed-imports.js";
 import { VITEST_GLOBS } from "./adapter/vitest-globs.js";
 import { VITEST_INCLUDE_SOURCE } from "./adapter/vitest-include-source.js";
+import { VITEST_LEADS } from "./adapter/vitest-leads.js";
 import { VITEST_LEFT_OUT } from "./adapter/vitest-left-out.js";
 import { VITEST_LINKED_MODULES } from "./adapter/vitest-linked-modules.js";
 import { VITEST_RECLOSURE } from "./adapter/vitest-reclosure.js";
@@ -155,4 +156,5 @@ export const CASES: readonly Case[] = [
   ...VITEST_LEFT_OUT,
   ...VITEST_LINKED_MODULES,
   ...VITEST_EXTENSIONS,
+  ...VITEST_LEADS,
 ];

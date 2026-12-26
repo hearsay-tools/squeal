@@ -7,7 +7,7 @@ use squeal_hooks::{Lifecycle, LifecycleReply, header::Rest};
 use squeal_presence::{DaemonView, Down, MarkedStart, StartMark};
 
 impl Engine {
-    pub(super) fn presence(&self, service: &Service, at: i64) -> Result<Presence> {
+    pub(in crate::service) fn presence(&self, at: i64) -> Result<Presence> {
         // A published loop observation is a heartbeat, not validation.
         let obs = match self.handle.last() {
             Ok(obs) => obs,
@@ -24,7 +24,7 @@ impl Engine {
             }
             Err(e) => return Err(unavailable(e)),
         };
-        let last = service.origin.saturating_add(obs.at_ms as i64).min(at);
+        let last = self.handle.looked(&obs, at);
         // The TS default heartbeat is five seconds. An overdue observation
         // proves neither a responsive engine nor a common down view.
         if at.saturating_sub(last) > 5_000 * squeal_presence::HEARTBEAT_GRACE_INTERVALS {
@@ -213,7 +213,7 @@ impl Service {
                 Inputs {
                     scratch: &self.scratch,
                     env: &env,
-                    presence: e.presence(self, at)?,
+                    presence: e.presence(at)?,
                 },
                 None,
                 end,

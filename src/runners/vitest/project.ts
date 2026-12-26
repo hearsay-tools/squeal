@@ -1,4 +1,4 @@
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, extname, isAbsolute, join } from "node:path";
 import type { TestProject, Vitest } from "vitest/node";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
@@ -120,6 +120,35 @@ export function longerExtensions(project: TestProject): boolean {
   return [config, ...Object.values(environments).map((e) => e.config)].some(({ resolve }) =>
     resolve.extensions.some((e) => e !== "" && extname(`x${e}`) !== e),
   );
+}
+
+/**
+ * Row 032-718: whether a setting can lead an import of the project to a file
+ * of any name: `tsconfig` paths, a plugin of the project's that resolves, or an
+ * alias for one file. Until that row a running Vitest could keep such an import
+ * where it led before a file came, and stored the result under the key that
+ * names the new file. As `longerExtensions`, it marks the environment.
+ */
+export function leadsImports(project: TestProject): boolean {
+  const { config, environments } = project.vite;
+  return [config, ...Object.values(environments).map((e) => e.config)].some(
+    ({ resolve, plugins }) =>
+      resolve.tsconfigPaths === true ||
+      plugins.some((p) => p.resolveId !== undefined && !BUNDLED_PLUGIN.test(p.name)) ||
+      resolve.alias.some(namesOneFile),
+  );
+}
+
+/** The plugins that Vite, Vitest and Squeal add themselves. */
+const BUNDLED_PLUGIN = /^(?:alias|vitest|(?:vite|vitest|builtin|squeal):.*)$/;
+
+/** Whether an alias leads to a file that has another name than the import. */
+function namesOneFile({ find, replacement }: { find: string | RegExp; replacement: string }) {
+  if (!isAbsolute(replacement) || replacement.includes("/node_modules/")) return false;
+  const target = basename(replacement);
+  if (typeof find !== "string") return !/^(?:\$\d+)?$/.test(target) && /[.$]/.test(target);
+  const stem = (name: string) => basename(name, extname(name));
+  return extname(target) !== "" && stem(target) !== stem(find);
 }
 
 export function findProject(vitest: Vitest, testFile: TestFileRef): TestProject {

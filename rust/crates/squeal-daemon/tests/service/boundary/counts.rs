@@ -53,7 +53,7 @@ fn batch(f: &Fixture, first: &Tree, t: &Tree, moves: bool) -> Result<Option<Stri
                 reached.send(()).unwrap();
                 gone.recv().unwrap();
             })));
-            t.batch(f)
+            t.held_batch(f)
         });
         reaches.recv().unwrap();
         let before = t.held("testFiles");

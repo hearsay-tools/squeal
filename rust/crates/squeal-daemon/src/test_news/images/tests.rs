@@ -1,0 +1,120 @@
+use super::*;
+
+#[test]
+fn images_of_several_worktrees_are_bounded_by_checks_and_age() {
+    let (_tmp, _s, _writers, mut db, pin, _) = crate::test_news::parity::fixture();
+    let tx = db.transaction().unwrap();
+    let images = Images::default();
+    for (wt, checks) in [("a", 3), ("b", 9), ("c", 2)] {
+        let base = Base::sized(&tx, &pin, checks).unwrap();
+        images.keep(wt, 1, &Arc::new(base));
+    }
+    let left = |most| {
+        let mut lines = images.0.lock().unwrap();
+        Images::bound(&mut lines, most);
+        let mut left: Vec<_> = (lines.iter().filter(|(_, l)| l.image.is_some()))
+            .map(|(wt, _)| wt.to_string())
+            .collect();
+        left.sort();
+        left.concat()
+    };
+    assert_eq!(left(14), "abc");
+    // The oldest read goes first. One alone may be of any size.
+    assert_eq!(left(13), "bc");
+    assert!(images.seed("b", 1).is_some());
+    assert_eq!(left(1), "b");
+    let mut lines = images.0.lock().unwrap();
+    lines.get_mut("b").unwrap().image.as_mut().unwrap().read -= UNREAD;
+    drop(lines);
+    assert_eq!(left(14), "");
+    assert!(!images.warm());
+}
+
+#[test]
+fn an_image_that_does_not_fit_twice_in_a_row_is_dropped() {
+    let (_tmp, _s, _writers, mut db, pin, _) = crate::test_news::parity::fixture();
+    let tx = db.transaction().unwrap();
+    let images = Images::default();
+    images.keep("w", 1, &Arc::new(Base::sized(&tx, &pin, 1).unwrap()));
+    for (fits, kept) in [(false, true), (true, true), (false, true), (false, false)] {
+        images.fitted("w", fits);
+        assert_eq!(images.seed("w", 1).is_some(), kept);
+    }
+}
+
+#[test]
+fn a_read_takes_the_decode_that_runs_and_not_a_worthless_one() {
+    let (_tmp, _s, _writers, mut db, pin, _) = crate::test_news::parity::fixture();
+    let base = Arc::new(Base::sized(&db.transaction().unwrap(), &pin, 1).unwrap());
+    // Kept, ended by a commit of the same files, failed, and a panic.
+    for case in 0..4 {
+        let images = Images::default();
+        let decoding = images.begin("w", 5).unwrap();
+        assert!(images.begin("w", 6).is_none(), "one at a time");
+        assert!(images.seed("w", 4).is_none(), "of an older snapshot");
+        std::thread::scope(|scope| {
+            let read = scope.spawn(|| images.seed("w", 7).is_some());
+            let end = Instant::now() + Duration::from_millis(50);
+            while Instant::now() < end {
+                assert!(!read.is_finished(), "it did not wait");
+                std::thread::yield_now();
+            }
+            match case {
+                0 => images.keep("w", 5, &base),
+                1 => images.end(&"w".into(), 6),
+                _ => {}
+            }
+            if case == 1 {
+                assert!(!read.join().unwrap(), "it goes on at once");
+                images.keep("w", 5, &base);
+                assert!(images.missing("w", false));
+                drop(decoding);
+            } else {
+                let end = scope.spawn(move || {
+                    let _decoding = decoding;
+                    assert!(case != 3, "on purpose");
+                });
+                assert_eq!(end.join().is_err(), case == 3);
+                assert_eq!(read.join().unwrap(), case == 0);
+            }
+        });
+        assert_eq!(images.missing("w", false), case != 0);
+    }
+}
+
+/// A read keeps what it read when it ends, also after a newer read kept its
+/// own. What was touched between the two is no longer known then.
+#[test]
+fn nothing_is_kept_of_a_snapshot_whose_later_commits_are_forgotten() {
+    let (_tmp, _s, _writers, mut db, pin, _) = crate::test_news::parity::fixture();
+    let base = Arc::new(Base::sized(&db.transaction().unwrap(), &pin, 1).unwrap());
+    let wt: Arc<str> = "w".into();
+    let touched = || {
+        let images = Images::default();
+        images.touch(&wt, 2, vec![TestFileRef::new("p", "x.js")], None);
+        images
+    };
+    let images = touched();
+    images.keep("w", 3, &base);
+    images.keep_counts("w", 1, Arc::default());
+    assert!(images.counts("w", 3).is_none());
+    let images = touched();
+    images.keep_counts("w", 3, Arc::default());
+    images.keep("w", 1, &base);
+    assert!(images.seed("w", 3).is_none());
+    // Each needs the commits after its own.
+    let images = touched();
+    images.keep("w", 1, &base);
+    images.keep_counts("w", 3, Arc::default());
+    assert_eq!(images.seed("w", 3).unwrap().dirty.len(), 1);
+    assert_eq!(images.counts("w", 3).unwrap().1.len(), 0);
+    // An image that was dropped leaves no revisions for an older one.
+    let images = Images::default();
+    images.keep_counts("w", 1, Arc::default());
+    images.touch(&wt, 3, vec![], Some(7));
+    images.keep("w", 4, &base);
+    images.fitted("w", false);
+    images.fitted("w", false);
+    images.keep("w", 2, &base);
+    assert!(images.seed("w", 4).is_none());
+}

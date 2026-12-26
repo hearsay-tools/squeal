@@ -18,9 +18,9 @@ use crate::registration::evidence::Evidence;
 pub use confirmation::Confirmed;
 pub use delivery::{Delivery, Event, Report};
 pub(crate) use external::Inventory;
-#[cfg(any(feature = "daemon-allocator", test))]
-pub(crate) use external::facts;
 pub use external::{External, Presence};
+#[cfg(test)]
+pub(crate) use external::{facts, inventory};
 pub use recorded::Recorded;
 #[cfg(test)]
 pub(crate) use seed::FEW;

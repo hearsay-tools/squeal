@@ -149,6 +149,7 @@ function projectOf(project) {
     config: project.serializedConfig,
     globalSetup: typeof globalSetup === "string" ? [globalSetup] : [...(globalSetup ?? [])],
     longerExtensions: longerExtensions(project),
+    leadsImports: leadsImports(project),
     patterns: patternsOf(project.config),
   };
 }
@@ -166,6 +167,31 @@ function longerExtensions(project) {
   } catch {
     return false;
   }
+}
+
+/** Row 032-718: as `leadsImports` of `project.ts`, alike. */
+function leadsImports(project) {
+  try {
+    const { config, environments } = project.vite;
+    return [config, ...Object.values(environments).map((e) => e.config)].some(
+      ({ resolve, plugins }) =>
+        resolve.tsconfigPaths === true ||
+        plugins.some((p) => p.resolveId !== undefined && !BUNDLED_PLUGIN.test(p.name)) ||
+        resolve.alias.some(namesOneFile),
+    );
+  } catch {
+    return false;
+  }
+}
+
+const BUNDLED_PLUGIN = /^(?:alias|vitest|(?:vite|vitest|builtin|squeal):.*)$/;
+
+function namesOneFile({ find, replacement }) {
+  if (!path.isAbsolute(replacement) || replacement.includes("/node_modules/")) return false;
+  const target = path.basename(replacement);
+  if (typeof find !== "string") return !/^(?:\$\d+)?$/.test(target) && /[.$]/.test(target);
+  const stem = (name) => path.basename(name, path.extname(name));
+  return path.extname(target) !== "" && stem(target) !== stem(find);
 }
 
 /**

@@ -34,14 +34,25 @@ describe("a part's descriptor beside the daemon's", () => {
   const web = `import { include } from "./vitest.shared.ts";
 export default { resolve: { extensions: [".web.ts", ".ts"] }, test: { include, setupFiles: ["test/setup.ts"] } };
 `;
+  const mapped = web.replace('extensions: [".web.ts", ".ts"]', "tsconfigPaths: true");
   it.each([
-    { project: "the usual one", files: {}, mark: false },
+    { project: "the usual one", files: {}, marks: [] },
     // Row 032-700: the daemon's mark, or no result of this run would be taken over.
-    { project: "one with longer extensions", files: { "vitest.config.ts": web }, mark: true },
+    {
+      project: "one with longer extensions",
+      files: { "vitest.config.ts": web },
+      marks: ["longerExtensions"],
+    },
+    // Row 032-718: alike.
+    {
+      project: "one with tsconfig paths",
+      files: { "vitest.config.ts": mapped },
+      marks: ["leadsImports"],
+    },
   ])(
     "differs in config only where Squeal's instance sets its own options: $project",
     SLOW,
-    async ({ files, mark }) => {
+    async ({ files, marks }) => {
       const fixture = await openFixture("basic", files, (root) =>
         createVitestAdapter({ root, observe: () => true }),
       );
@@ -80,7 +91,8 @@ export default { resolve: { extensions: [".web.ts", ".ts"] }, test: { include, s
       const differing = [...fields].filter((field) => daemon.config[field] !== run?.config[field]);
       expect(differing.filter((field) => !SQUEAL_OPTIONS.includes(field))).toEqual([]);
       expect(differing).not.toContain("includeTaskLocation");
-      expect("longerExtensions" in daemon.config).toBe(mark);
+      const marked = ["longerExtensions", "leadsImports"].filter((m) => m in daemon.config);
+      expect(marked).toEqual(marks);
     },
   );
 });

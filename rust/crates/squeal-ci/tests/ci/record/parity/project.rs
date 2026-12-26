@@ -51,3 +51,37 @@ fn longer_extensions() {
         assert_eq!(!rs.is_null(), mark);
     }
 }
+
+/// The same for a project whose settings lead an import elsewhere (032-718).
+#[test]
+fn leads_imports() {
+    if !repo().join("node_modules/vitest").exists() || !isolated("project::leads_imports") {
+        return;
+    }
+    for (settings, mark) in [
+        ("resolve:{tsconfigPaths:true}", true),
+        ("plugins:[{name:'own',resolveId(){}}]", true),
+        ("resolve:{alias:{cfg:'/x/src/mine.js'}}", true),
+        (
+            "resolve:{alias:{'@':'/x/src'}},plugins:[{name:'own'}]",
+            false,
+        ),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let (root, cmd) = checkout(tmp.path(), true);
+        fs::write(
+            root.join("vitest.config.mjs"),
+            format!("export default {{{settings}}}"),
+        )
+        .unwrap();
+        fs::write(
+            root.join("a.test.mjs"),
+            "import {test} from 'vitest'; test('passes',()=>{});",
+        )
+        .unwrap();
+        let [ts, rs] = record(&root, &cmd)
+            .map(|p| p["projects"][0]["descriptor"]["config"]["leadsImports"].clone());
+        assert_eq!(ts, rs);
+        assert_eq!(!rs.is_null(), mark, "{settings}");
+    }
+}

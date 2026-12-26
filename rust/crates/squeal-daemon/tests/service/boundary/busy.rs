@@ -15,6 +15,8 @@ mod commit;
 mod own_proof;
 #[path = "busy/refused.rs"]
 mod refused;
+#[path = "busy/stale.rs"]
+mod stale;
 
 fn batch(f: &Fixture, id: &str) -> (Option<String>, Duration) {
     batch_of(f, id, false)
