@@ -23,6 +23,8 @@ impl Stamp {
 
     /// Taken at launch, before the entries are read. None if they changed just
     /// now: the disk counts time in steps, so the next change can look the same.
+    /// Nor where it counts whole seconds: the change time, which nobody can set,
+    /// shows that.
     pub fn settled(fd: &OwnedFd) -> Option<Self> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
         Self::of(fd).ok()?.proof(now)
@@ -33,7 +35,7 @@ impl Stamp {
         let at =
             |s: i64, ns: i64| Some(Duration::new(s.try_into().ok()?, ns.try_into().ok()?) + STEP);
         let [_, _, m, m_ns, c, c_ns] = self.0;
-        (at(m, m_ns)?.max(at(c, c_ns)?) < now).then_some(self)
+        (c_ns != 0 && at(m, m_ns)?.max(at(c, c_ns)?) < now).then_some(self)
     }
 }
 
