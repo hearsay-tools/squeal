@@ -1,6 +1,7 @@
 //! A pass that lands after a hook of the agent, and a next call that changes
-//! nothing. The hook of Codex does not say that, so it counts as one after an
-//! edit. The engine confirms the pass at once all the same (032-904, 032-926).
+//! nothing. The hook of Codex does not say that, and neither does the one of
+//! Claude Code after a shell command, so it counts as one after an edit. The
+//! engine confirms the pass at once all the same (032-904, 032-926).
 use super::*;
 
 /// Marks each run with a byte in `runs`, fails in the first `red` of them, and
@@ -120,35 +121,42 @@ fn flipped(host: Harness) -> Bed {
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_second_look_that_passes_is_told_as_flaky() {
-    let told = flipped(Harness::Codex).confirmed();
-    assert!(told.contains("Flaky: FAIL -> PASS"), "{told}");
+    for host in [Harness::Codex, Harness::ClaudeCode] {
+        let told = flipped(host).confirmed();
+        assert!(told.contains("Flaky: FAIL -> PASS"), "{told}");
+    }
 }
 
-/// The hook of a known edit proves the pass by itself. That the test is flaky
-/// does not depend on who confirms it, and no later hook would say so.
+/// The engine answers for the state after that edit, so the hook proves the
+/// pass by itself, and marks it so. That the test is flaky does not depend on
+/// who confirms it, and no later hook would say so.
 #[test]
 #[ignore = "requires paired Node executables"]
-fn a_known_edit_beside_the_pass_does_not_cost_the_word_flaky() {
+fn an_edit_beside_the_pass_does_not_cost_the_word_flaky() {
     let b = flipped(Harness::ClaudeCode);
+    fs::write(b.f.settings.root.join("beside.mjs"), "").unwrap();
     let told = b.hook().expect("the pass");
     assert!(told.contains("Flaky: FAIL -> PASS"), "{told}");
+    assert!(told.contains("workspace not confirmed"), "{told}");
     assert_eq!(b.hook(), None);
 }
 
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_fix_that_lands_after_the_hook_of_its_edit_is_confirmed() {
-    let b = Bed::new(Harness::Codex);
-    b.write(9);
-    b.landed("fail");
-    b.hook().expect("the failure");
-    b.began(2);
-    wait(|| b.count("SELECT count(*) FROM runs WHERE ended_at IS NULL") == 0);
-    let held = b.hold(1);
-    b.write(0);
-    b.began(1);
-    assert_eq!(b.hook(), None);
-    fs::remove_file(held).unwrap();
-    b.landed("pass");
-    b.confirmed();
+    for host in [Harness::Codex, Harness::ClaudeCode] {
+        let b = Bed::new(host);
+        b.write(9);
+        b.landed("fail");
+        b.hook().expect("the failure");
+        b.began(2);
+        wait(|| b.count("SELECT count(*) FROM runs WHERE ended_at IS NULL") == 0);
+        let held = b.hold(1);
+        b.write(0);
+        b.began(1);
+        assert_eq!(b.hook(), None);
+        fs::remove_file(held).unwrap();
+        b.landed("pass");
+        b.confirmed();
+    }
 }

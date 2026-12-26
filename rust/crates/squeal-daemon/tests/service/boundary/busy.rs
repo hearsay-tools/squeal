@@ -17,6 +17,8 @@ mod commit;
 mod own_proof;
 #[path = "busy/refused.rs"]
 mod refused;
+#[path = "busy/slow.rs"]
+mod slow;
 #[path = "busy/stale.rs"]
 mod stale;
 

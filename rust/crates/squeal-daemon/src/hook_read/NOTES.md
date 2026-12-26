@@ -59,7 +59,7 @@ req.observe_with(&scratch, Mode::Fresh(&owner), || ctx.presence().map(|p| (p, ()
   a comparison before the read would have given up, the hook reads
   `Mode::Unanswered` once (`Owner::unproven`). After a slow read it may take at
   least as long as that read did. If the read left no time for
-  another one, the comparison has all but the last 0.5 s of the hook, as that of
+  another one, the comparison has all but the last 0.6 s of the hook, as that of
   any other hook. If it has not ended then, the hook drops that read whole and
   makes one in `Mode::Unanswered` (032-702, `ordinary::reads`), and the next
   such hook reads so at once. If the store contradicts that first read, the
@@ -193,9 +193,20 @@ and returns it with the guard. Only the tool and prompt news use it.
   "stale". Everything else is the message as it was without the question. A
   question that got no answer in time (all but the last 0.6 s of the hook) is
   not repeated by this agent for 30 s, and an engine whose comparison takes over
-  0.8 s is not asked. Any other engine answers for the whole worktree, or has
-  just not done so. The hook of an edit that the engine has not seen does not
-  ask either: the answer could only be no.
+  0.8 s is not asked.
+- **The same question goes to an engine that has listed all** (032-926). Its
+  comparison covers the whole tree and starts after the read, so a yes proves
+  as much as beside a first part. It is asked in three cases:
+  - News after an earlier edit that is still open (`short::recorded`). The
+    ordinary read compares before and after it then, which often took longer
+    than the hook has. The hook reads what is recorded and asks once.
+  - The hook before got no answer in time, so this one waits for none before it
+    reads.
+  - Passes after a call that may have edited. The hook cannot tell a shell
+    command from an edit, and Codex names every call the same. The question
+    comes after the hook's own proof: beside an edit the engine finds that edit
+    and withdraws the keys that the proof compares. It waits for twice the last
+    comparison and 0.1 s, at most 0.6 s. After a no the pass is told as recorded.
 - Such a message is always alone: no look proves the other files, so it says
   nothing of them.
 - The hook does not see what the list does not name: a new file that an import

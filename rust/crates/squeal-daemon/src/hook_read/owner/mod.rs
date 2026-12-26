@@ -277,17 +277,10 @@ impl Owner<'_> {
         self.once.as_ref().is_some_and(unproven)
     }
 
-    /// Until when the last comparison may take. What is recorded then has as
-    /// much time as after a comparison before the read, or at least the time
-    /// of another read, and that of the vote. Where the first read left
-    /// no such time, the comparison has it all. After a slow read it gets as
-    /// long as that read took: what slowed one slows the other.
+    /// Until when the last comparison may take, see `last_look`.
     fn look_until(&self, end: Instant) -> Instant {
         let Some(once) = &self.once else { return end };
-        let now = Instant::now();
-        let took = now - once.began;
-        let by = once.by.max(now + took.max(self.handle.comparison() * 2));
-        if by + took < end { by } else { end }
+        last_look(once, Instant::now(), self.handle.comparison(), end)
     }
 
     #[cfg(feature = "daemon-allocator")]
@@ -521,4 +514,45 @@ pub(crate) fn check_policy(
         return Err(io::Error::other("policy changed"));
     }
     Ok(())
+}
+
+/// Until when the one comparison may take that comes after the read, which ends
+/// `now`. What is recorded then has as much time as this read took, and that of
+/// the vote. Where that leaves less than a comparison before the read has, or
+/// than twice the last one, it gets as long, and all of the hook if there is no
+/// time for another read. After a slow read it gets as long as that read took:
+/// what slowed one slows the other. It does not end sooner than it has to: one
+/// that was quick before is slow beside the runs that an edit started (032-926).
+fn last_look(once: &Once, now: Instant, comparison: Duration, end: Instant) -> Instant {
+    const SPARE: Duration = Duration::from_millis(100);
+    let took = now - once.began;
+    let least = once.by.max(now + took.max(comparison * 2));
+    let most = end.checked_sub(took + SPARE).unwrap_or(least);
+    let by = least.max(most);
+    if by + took < end { by } else { end }
+}
+
+#[test]
+fn the_last_comparison_leaves_time_for_another_read() {
+    let ms = Duration::from_millis;
+    let began = Instant::now();
+    // As `reads` and `answers` give them to a hook of 1.8 s.
+    let until = |took, comparison| {
+        let (by, unproven) = (began + ms(600), Default::default());
+        let once = Once {
+            began,
+            by,
+            unproven,
+        };
+        let by = last_look(&once, began + ms(took), ms(comparison), began + ms(1300));
+        (by - began).as_millis()
+    };
+    // A quick read and a quick last comparison: all but that read again.
+    assert_eq!(until(70, 100), 1130);
+    assert_eq!(until(230, 250), 970);
+    // Twice a slow comparison, if there is time for a read after it.
+    assert_eq!(until(230, 400), 1030);
+    assert_eq!(until(300, 600), 1300);
+    // A slow read leaves none.
+    assert_eq!(until(500, 100), 1300);
 }
