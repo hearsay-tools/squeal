@@ -1,5 +1,7 @@
 FAIL 27ffc9d2c032f8760bf10f273f40fe07e2b95db2
 
+Part 1 below judges 27ffc9d2c0. The second part, at the end, judges the repair 3b48db7107: also FAIL, on row 764 alone; the repair itself is right.
+
 # Review: results that are taken over (032-649, 655, 657, 663, 651)
 
 Range `2de515c3ef..27ffc9d2c0`, 25 commits, Rust only. One blocker, two should-fix, six notes.
@@ -138,3 +140,111 @@ CI: no run exists for this commit.
 - `onStart` in its default, lookup only: all runs used lookup and then the missing ones.
 - The forced cases on Node 22.19, and a real agent session.
 - The author's speed numbers, the benchmark, and any full suite. `pnpm` lint, typecheck and build: the range changes no TypeScript.
+
+---
+
+# Second part: the repair of blocker 1
+
+FAIL 3b48db71076d59292b7e4435ad06602d4e680dbd
+
+Range `27ffc9d2c0..3b48db7107`, six commits; the repair is `c6174a3d19`.
+
+- **The repair itself is right.** Blocker 1 and both should-fix points are closed. No cut set counted in any run, and whole sets are still taken over.
+- **The FAIL stands on row 764 alone.** The coordinator let that row pass unless it shows a wrong pass or loses a failure. It loses failures: the hooks of such a worktree tell nothing until the daemon restarts. The repair did not bring this in; the build before the chain and the commit of beta.115 do the same, stable does not. If the coordinator decides that row 764 does not hold up this landing, I have no other finding against this commit.
+
+## Blocker 2 (proven, older than the chain): a worktree without its runs tells no failure (row 764)
+
+Stable's clean-up drops the runs that no result names. When main has run the same state again by force, the results are main's, and the older runs of the other worktree go.
+
+Steps, the same with Vitest and node:test:
+
+1. The second worktree and main have the same state. The second one has runs of its own there.
+2. Main: `squeal run --all --force`.
+3. Stable's clean-up, 8 days on. The runs of the second worktree go, its results stay (they are main's now).
+4. In the second worktree edit any file. All files turn stale and nothing is queued. A failure that was known is no longer counted: "Known failures: 0 ... Earlier failures: 2 stale".
+5. Break a source there. The two affected files run and fail, and `squeal status` says "Known failures: 2". The tool hook and the turn end say nothing. The fix is not told either. A new session is as silent as the old one.
+6. Restart the daemon. The next failure and the next fix are told.
+
+| build | runs of these steps | new failures told before a restart |
+|---|---|---|
+| this commit | 6 | 0 |
+| 2de515c3ef, before the chain | 4 | 0 |
+| 27ffc9d2c0 | 1 | 0 |
+| beta.115's commit | 1 | 0 |
+| stable 0.1.812 | 2 | 2 |
+| the TypeScript daemon of this commit | 2 | 2 |
+
+Control: the same clean-up without step 2, so that this worktree keeps runs. This commit then tells the failure and its fix (2 of 2, an old and a new session). So neither the moved clock nor a lost session is the cause. Before the chain, one of two such controls was silent too: there the clean-up had dropped 4 of the 5 runs, so step 2 is not the only way in. I did not trace the cause.
+
+It needs a stable daemon on the same store and runs older than 7 days. How often users get there is not measured.
+
+**To judge a repair:** `research/probes/stored-set/silent.py`; it exits 1 while a step is silent.
+
+## 1. Sets that lost rows
+
+Stable's own clean-up (`clean.py`), 3 rounds of 2 files for each line. In every line all 6 sets were cut as said, all 6 files ran again, 0 wrong. Before the cut, all 6 were still taken over.
+
+| what the clean-up took | set of the same worktree | set of another worktree |
+|---|---|---|
+| one test, failing | 6 ran, 0 wrong | 6 ran, 0 wrong |
+| two tests, both failing | 6 ran, 0 wrong | 6 ran, 0 wrong |
+| all rows | 6 ran, 0 wrong | 6 ran, 0 wrong |
+
+Control on 27ffc9d2c0, one round each: the same steps give 4 wrong tests (two tests, own set), 2 (one test, other worktree) and 4 (two tests, other worktree), and nothing ran.
+
+By hand (`cut.py`), 2 rounds of 2 files, own set and another worktree's pass: nothing removed, 4 of 4 taken over. Removed the file's row, the first test, the middle test (failing in the own set), the last test, two tests, all tests, all rows, or the row of the run: each time 4 of 4 ran, 0 wrong.
+
+Should-fix 1 is closed: without the row of the run the state runs again and the engine goes on; also after a restart and after later edits.
+
+## 2. Stable on a store with these records
+
+**Released stable 0.1.812 cannot write at a key of this beta.** The adapter versions are part of the key and differ (Vitest `4+observe.8` against `3+observe.7`, node:test `13` against `12`). In 2 rounds no key was the same and nothing was wrong.
+
+So I forced the case with the TypeScript daemon of this same commit, which has the same keys. 6 rounds of 2 files: the beta stores a set, the TypeScript daemon takes it, then replaces it by a forced run with the other outcome (a test that depends on a file outside the project), then the beta comes back at that key. 12 of 12 keys the same, 12 of 12 sets replaced, 12 of 12 ran again in the beta, 0 wrong, in the same and in the other worktree. The beta's older set at another key was still taken over, 12 of 12.
+
+**The way back.** Stable 0.1.812 on runs with the longer `test_files`:
+- `why` (also `--json`), `ps --json`, `status`, `status --full`, `status --at`, `reach`, `impact` and `checks` answer with the same exit and the same number of lines as on its own runs. `why` names the run's log.
+- Its clean-up works on such a store: it removed results, runs and a checkpoint, left no result without its run, and `integrity_check` says "ok".
+- "Its report" in the request: 0.1.812 has no such command, so `why` and `status` stand for it.
+
+**Versions changed on one store,** 4 rounds each, a failure and its fix told once in every second round:
+- this commit, stable, this commit, 27ffc9d2c0, this commit: 142 states, 2,406 comparisons, 0 wrong.
+- this commit, beta.115's commit, this commit, stable, this commit: 142 states, 2,406 comparisons, 0 wrong.
+
+## 3. Sessions with branch switches
+
+Random steps as in the first part, Vitest and node:test, two worktrees, hooks in one living process per session.
+
+| session | steps | comparisons | own taken (failures) | other's taken (failures) | ran | wrong |
+|---|---|---|---|---|---|---|
+| seed 21, Node 26.13 | 25 | 865 | 25 (6) | 25 (0) | 30 | 0 |
+| seed 31, Node 26.13 | 30 | 1,046 | 15 (6) | 25 (0) | 51 | 0 |
+| seed 41, Node 26.13 | 30 | 1,016 | 17 (4) | 17 (0) | 9 | 0 |
+| seed 34, Node 22.19 | 25 | 898 | 13 (1) | 19 (0) | 19 | 0 |
+
+News: 0 missing, 0 twice, 0 wrong. The feature is still on: 27ffc9d2c0 with seed 21 took over 25 and 26, with seed 31 15 and 25, with seed 41 17 and 17.
+
+Shapes of test files, 13 each for Vitest and node:test (one test, the same title twice, nested, skipped, all skipped, todo, Unicode, a lone surrogate, 300 tests, a failing test, a file that fails at load): on the way back 24 of 26 files are taken over, from another worktree 20 of 26. The same numbers and the same files as 27ffc9d2c0. The files that run are those that fail at load, and another worktree's failures.
+
+The forced cases of the first part again on this commit:
+
+| case | rounds | wrong | remarks |
+|---|---|---|---|
+| another worktree's failure | 5 | 0 | 40 of 40 files ran here first |
+| daemon restart between switch and take-over | 10 | 0 | |
+| a run ends in the other worktree while this one looks up | 10 | 0 | 8 failures ran here |
+| both end a run at the same moment, one passes, one fails | 10 | 2 | note 1 of the first part (a pass heals) |
+| the other worktree is removed during the take-over | 12 | 0 wrong passes | 1 round left files stale, after I had removed runs by hand |
+
+## Build and checks
+
+Built from the commit on the same sandbox. All 2,860 files under `rust/` had the blob ids of the commit. sha256 of `/proc/<pid>/exe`, the same at the start and end of each run: `044301ea98e356accaf722a70988e0168f90746095ac71a03a9ed30e18ab04b6`. Stamped beta.121 to run beside the others.
+
+The daemon's tests on this commit, Node 26 with 22.19 as the other Node: `registration::` 92 of 92, `results::` 26 of 26. `cargo fmt --check` is clean, and `cargo clippy` of the daemon and CLI crates, all targets and features, warnings denied, too. An earlier test run of mine failed 91 of 118 because my copy had a version stamp that the test build did not have; it says nothing about the commit.
+
+## Not tested in this part
+
+- macOS, containers, Jest, pytest; a remote runner with this commit.
+- The benchmark. The records make each run's row longer and are decoded on a look-up; I did not measure the cost for hundreds of files.
+- Released 0.1.812 at the same key: not possible, see above. A later stable with these adapter versions: only as the TypeScript daemon of this commit.
+- A store used for weeks and 8 real days; lookup-only `onStart`; full suites. No CI run was read.
