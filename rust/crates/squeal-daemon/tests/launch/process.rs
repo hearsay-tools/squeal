@@ -206,6 +206,16 @@ fn real_scope_runs_in_its_own_cgroup_and_does_not_retry_a_failed_server() {
     assert_ne!(group, fs::read_to_string("/proc/self/cgroup").unwrap());
     assert!(group.trim_end().ends_with(".scope"), "{group}");
     eprintln!("scope verified: {group}");
+    // One test process that the kernel ends must not take the daemon with it.
+    let unit = group.trim_end().rsplit('/').next().unwrap();
+    let mut show = std::process::Command::new("/usr/bin/systemctl");
+    show.args(["--user", "show", "-p", "OOMPolicy", unit]);
+    let policy = String::from_utf8(show.output().unwrap().stdout).unwrap();
+    // An old systemd has no such rule for a scope and prints nothing.
+    assert!(
+        matches!(policy.trim(), "OOMPolicy=continue" | ""),
+        "{policy}"
+    );
     finish(&root, &s);
     launch.args = vec![
         "-c".into(),

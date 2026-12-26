@@ -57,6 +57,9 @@ stalled child can therefore keep the clone unavailable, not double-started.
 One absolute deadline (caller, capped at 30 s), 10 ms poll, excluding hung
 local filesystem operations. On Linux a separate harmless `/usr/bin/true`
 under `/usr/bin/systemd-run --user --scope --collect -q --` tests availability.
+The scope has `OOMPolicy=continue`: by default systemd stops the daemon when
+the kernel ends one test beside it (032-891). An old systemd (249) refuses that
+word and stops nothing, so a second check goes without it.
 A failed scope check or absent/inaccessible tool selects `Mode::Setsid`.
 A timed-out check returns an error. On success use a **new** transient scope
 for the actual daemon. Scope launch failures after preflight never retry:
