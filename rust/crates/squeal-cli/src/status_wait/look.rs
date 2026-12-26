@@ -1,6 +1,6 @@
 //! 032-916: the system refuses the daemon a file watch, so an edit that no hook
-//! named is news to it only every 30 s. A status that names no file asks it to
-//! look first, or it calls a result current that an edit has outdated.
+//! named is news to it only every 30 s. A command that prints stored results
+//! asks it to look first, or it calls a result current that an edit has outdated.
 use super::live::Live;
 use squeal_json::Value;
 use squeal_sections::daemon_notes::daemon_notes;
@@ -14,8 +14,15 @@ use std::{
 /// For the look at all files, and for the first listing after a change.
 const LOOK: Duration = Duration::from_secs(2);
 
+/// Before `command` reads the store. A look that does not end in time is said.
+pub(crate) fn first(cwd: &Path, stderr: &mut dyn io::Write, command: &str) {
+    if let Some(why) = unseen(cwd) {
+        let _ = writeln!(stderr, "squeal {command}: {why}");
+    }
+}
+
 /// Why the results can be older than the last edit, if they can.
-pub(crate) fn unseen(cwd: &Path) -> Option<&'static str> {
+fn unseen(cwd: &Path) -> Option<&'static str> {
     let root = squeal_store::layout::find_worktree_root(cwd)?;
     if !limited(&root)? {
         return None;

@@ -47,6 +47,7 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     if shell.session.is_none() {
         shell.session = (io.env)("PI_SESSION_ID").filter(|s| !s.is_empty());
     }
+    crate::status_wait::look::first(&io.cwd, io.stderr, "why");
     let report = code::with_store(&io.cwd, |s, root, paths, id| {
         let ctx = Context {
             s,

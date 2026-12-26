@@ -86,6 +86,7 @@ fn command(args: &[String], io: &mut Io<'_>) -> Result<u8, String> {
     let Some(root) = root(io, "setup") else {
         return Ok(1);
     };
+    crate::status_wait::look::first(&root, io.stderr, "setup");
     let plan = match plan::read(&root, &choices.harnesses, true, io) {
         Ok(p) => p,
         Err(e) => {

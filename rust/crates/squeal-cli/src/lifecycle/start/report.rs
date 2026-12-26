@@ -16,6 +16,7 @@ pub(super) fn served(
     ping: Option<&legacy::Ping>,
     native: bool,
 ) -> Result<u8> {
+    crate::status_wait::look::first(&repo.root, io.stderr, "start");
     let at = now(io);
     let now = at as f64;
     let wall_ms = crate::clock(&|_| None);

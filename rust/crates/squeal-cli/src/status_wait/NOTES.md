@@ -25,11 +25,13 @@ when the daemon cannot name a source's readers unambiguously. A stopped store
 can show old results, not give a passing verdict. JSON selection aliases are
 kept: `named` for a snapshot, `wait` for a wait.
 
-While the note `watch-limit` is there (032-916), a status without a file asks
-for a `Refresh` first, for at most 2 s (`look.rs`). The daemon may not have seen
-the last edit, and the store alone would call an outdated result current. When
-the time ends first, stderr says that the results can be older. Without the note
-it costs one read of the store.
+While the note `watch-limit` is there (032-916), every command that prints
+stored results and has no `Refresh` of its own asks for one first, for at most
+2 s (`look::first`): `status` without a file, `status --at`, `start`, `why`,
+`failures`, `checks`, `code`, `lint` and `setup`. A new command of this kind
+calls it too. The daemon may not have seen the last edit, and the store alone
+would call an outdated result current. When the time ends first, stderr says
+that the results can be older. Without the note it costs one read of the store.
 
 ## D15 differences and bounds
 

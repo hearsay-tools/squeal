@@ -70,6 +70,7 @@ pub fn code(args: &[String], io: &mut Io<'_>) -> u8 {
         collation: &collation,
     };
     let cwd = io.cwd.clone();
+    crate::status_wait::look::first(&io.cwd, io.stderr, "code");
     let command = squeal_status::harness::status_command(io.env, &exe());
     let read = || read(&cwd, io.now, &options, args, &command.to_string_lossy());
     let mut answer = read();

@@ -116,6 +116,7 @@ impl Call {
             };
             let _ = writeln!(io.stderr, "squeal: {msg}");
         }
+        crate::status_wait::look::first(&io.cwd, io.stderr, "status --at");
         let sides = if self.args.active {
             active::compare(&self, &mut *io.stderr)?
         } else {

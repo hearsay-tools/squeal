@@ -118,6 +118,57 @@ fn a_worktree_without_a_file_watcher_still_answers_and_names_the_limit() {
     }
 }
 
+/// Each command that prints stored results, and its words for a current pass
+/// and for a current failure.
+const TELL: [(&[&str], &str, &str); 4] = [
+    (
+        &["start"],
+        "Known failures: 0; all 1 test file current",
+        "Known failures: 1 (1 test); all 1 test file current",
+    ),
+    (&["why", "a"], "PASS, current", "FAIL, current"),
+    (&["checks"], ": 1 pass", ": 1 fail"),
+    (&["status", "--at", "HEAD"], "1 unchanged", "1 pass -> fail"),
+];
+
+#[test]
+fn without_a_file_watcher_no_command_calls_an_outdated_result_current() {
+    for (call, errno) in [
+        (libc::SYS_inotify_init1, libc::EMFILE),
+        (libc::SYS_inotify_add_watch, libc::ENOSPC),
+    ] {
+        let repo = project();
+        let mut start = repo.cli();
+        refuse(&mut start, call, errno);
+        assert_eq!(say(&mut start, &["start"]).0, Some(0));
+        let settle = |exit| {
+            let asked = ["status", "--wait", "20000", "a.test.mjs"];
+            let (code, text) = say(&mut repo.cli(), &asked);
+            assert_eq!(code, Some(exit), "{errno}: {text}");
+        };
+        settle(0);
+        // `--at HEAD` compares nothing in a clean tree.
+        write(&repo, " ");
+        settle(0);
+        // The next pass over all files comes after 30 s.
+        for (args, pass, fail) in TELL {
+            write(&repo, "throw Error('broken')");
+            let (_, text) = say(&mut repo.cli(), args);
+            assert!(!text.contains(pass), "{errno} {args:?}: {text}");
+            settle(1);
+            // The words are right: this result is current.
+            let (_, text) = say(&mut repo.cli(), args);
+            assert!(text.contains(fail), "{errno} {args:?}: {text}");
+            write(&repo, " ");
+            let (_, text) = say(&mut repo.cli(), args);
+            assert!(!text.contains(fail), "{errno} {args:?}: {text}");
+            settle(0);
+            let (_, text) = say(&mut repo.cli(), args);
+            assert!(text.contains(pass), "{errno} {args:?}: {text}");
+        }
+    }
+}
+
 #[test]
 fn without_a_file_watcher_a_tool_hook_brings_the_edit_to_the_engine() {
     let repo = project();

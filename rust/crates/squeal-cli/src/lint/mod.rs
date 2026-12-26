@@ -27,6 +27,7 @@ pub fn run(args: &[String], io: &mut Io<'_>) -> u8 {
     let changed = args.iter().any(|a| a == "--changed");
     let json = args.iter().any(|a| a == "--json");
     let shell = wait_consumer(|k| (io.env)(k));
+    crate::status_wait::look::first(&io.cwd, io.stderr, "lint");
     let read = code::with_store(&io.cwd, |main, root, paths, id| {
         let selected = match code::selected(root, &io.cwd, args) {
             Ok(p) => p,
