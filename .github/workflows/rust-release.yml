@@ -32,11 +32,5 @@ jobs:
         with: { node-version-file: .node-version }
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: gh run download "$BETA_RUN" -R "$GITHUB_REPOSITORY" -n "squeal-$PLATFORM" -D "$RUNNER_TEMP/package"
-      # Only its plugin commands are used; they need no login.
-      - run: npm install -g @anthropic-ai/claude-code && claude --version
       - run: python3 scripts/macos-state/facts.py
-      - env: { QUICK: "1" }
-        run: node scripts/macos-state/use.mjs ${{ matrix.kind }} "$PWD/beta" "$RUNNER_TEMP/package" "$BETA_VERSION" "$PWD/out"
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with: { name: "use-${{ matrix.os }}-${{ matrix.kind }}", path: out }
+      - run: bash scripts/macos-state/linked.sh "$RUNNER_TEMP/package"
