@@ -243,13 +243,20 @@ impl Host {
                 continue;
             };
             let pid = row.pid as i64;
+            // One that ends meanwhile stays in the table until its parent has
+            // seen that, without a command.
+            let ended = || self.ps.cmdline(row.pid).as_ref() != Some(&args);
             let container = match container::of(pid) {
-                // It has ended since.
-                Err(_) if self.ps.cmdline(row.pid).is_none() => continue,
+                Err(_) if ended() => continue,
                 known => known?,
             };
-            if container.is_some() && container::foreign(pid, &program(pid, &args, at)?)? {
-                continue;
+            if container.is_some() {
+                let program = program(pid, &args, at);
+                match program.and_then(|p| container::foreign(pid, &p)) {
+                    Ok(false) => (),
+                    Err(why) if !ended() => return Err(why),
+                    _ => continue,
+                }
             }
             let words = &args[at + 1..];
             let end = words
