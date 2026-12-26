@@ -1,11 +1,18 @@
 //! Scratch Main only. A replacement always precedes a departure of a key
-//! observed absent. Keep just the latest replacement per worktree, even on
-//! sweep or expiry. Unrelated replacements on that root invalidate too.
+//! observed absent. Keep the latest replacement per worktree, even on sweep or
+//! expiry, and beside it the chain of the last ones: each with the one before
+//! it and whose it was (032-895). Replacements of other keys leave an absence
+//! standing. One of this key, or a gap in the chain, does not: an older build
+//! wrote only the latest, or more than `KEPT` came between.
 use super::{Key, slots};
 use rusqlite::{Error, OptionalExtension, Result, Transaction};
 use squeal_hooks::Generation;
+use squeal_json::{Value, array, parse};
+use squeal_keys::digest::sha256_hex;
 
 const PREFIX: &str = "dev.consumer-replacement:";
+const CHAIN: &str = "dev.consumer-replacements:";
+const KEPT: usize = 32;
 
 /// Comparison evidence only. The trusted observer must use the same validated
 /// scratch database and real root throughout, with fence-aware writers only.
@@ -55,8 +62,50 @@ impl Absence {
     /// Require true under lifecycle exclusion in the same immediate job as
     /// `open_at_stop`. Never adopt a raced registration or refresh a stale prior.
     pub fn current(&self, tx: &Transaction<'_>, key: &Key) -> Result<bool> {
-        Ok(key == &self.key && key.missing(tx)? && latest(tx, key)? == self.last)
+        if key != &self.key || !key.missing(tx)? {
+            return Ok(false);
+        }
+        let now = latest(tx, key)?;
+        Ok(now == self.last || self.others_only(&chain(tx, key)?, now))
     }
+
+    /// Whether every replacement from `now` back to the observed one is another
+    /// key's.
+    fn others_only(&self, chain: &[Value], now: Option<Generation>) -> bool {
+        let (own, last) = (owner(&self.key), self.last.as_ref().map(|g| g.0.as_str()));
+        let mut at = now.as_ref().map(|g| g.0.as_str());
+        // Newest last. Each step goes at least one entry back.
+        for entry in chain.iter().rev() {
+            if entry[0].as_str() != at || entry[2].as_str().is_none_or(|key| key == own) {
+                return false;
+            }
+            at = entry[1].as_str();
+            if at == last {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+fn chain(tx: &Transaction<'_>, key: &Key) -> Result<Vec<Value>> {
+    let raw = tx
+        .query_row(
+            "SELECT value FROM meta WHERE key=?",
+            [key.meta(CHAIN)],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?;
+    // What does not decode proves nothing: a chain with a gap.
+    Ok(match raw.as_deref().map(parse) {
+        Some(Ok(Value::Array(entries))) => entries,
+        _ => vec![],
+    })
+}
+
+/// A session id can be long, and only its equality counts.
+fn owner(key: &Key) -> String {
+    sha256_hex(&[key.slot().as_bytes()])
 }
 
 fn latest(tx: &Transaction<'_>, key: &Key) -> Result<Option<Generation>> {
@@ -81,6 +130,10 @@ fn latest(tx: &Transaction<'_>, key: &Key) -> Result<Option<Generation>> {
 
 pub(super) fn replaced(tx: &Transaction<'_>, key: &Key, id: &str) -> Result<()> {
     // Do not repair malformed evidence on registration.
-    latest(tx, key)?;
+    let before = latest(tx, key)?.map_or(Value::Null, |g| g.0.into());
+    let mut chain = chain(tx, key)?;
+    chain.push(array![id, before, owner(key)]);
+    let old = chain.len().saturating_sub(KEPT);
+    slots::put(tx, &key.meta(CHAIN), Value::Array(chain.split_off(old)))?;
     slots::put(tx, &key.meta(PREFIX), id.into())
 }

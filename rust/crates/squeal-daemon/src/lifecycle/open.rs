@@ -166,11 +166,13 @@ impl Owner {
                 if key.identity().agent_id != "main" {
                     return Err(Refusal::Invalid);
                 }
-                if !writer::snapshot(&self.scratch, StoreKind::Main, |tx| {
-                    original.current(tx, key)
-                })
-                .map_err(|_| Refusal::Failed)?
-                {
+                let absent = || {
+                    writer::snapshot(&self.scratch, StoreKind::Main, |tx| {
+                        original.current(tx, key)
+                    })
+                    .map_err(|_| Refusal::Failed)
+                };
+                if !absent()? {
                     return Err(Refusal::Conflict);
                 }
                 timely(end)?;
@@ -180,7 +182,7 @@ impl Owner {
                 let plan = self.plan_stop_sides(key, at, policy, end)?;
                 // register checks this exact absence again in the opening job.
                 // A replacement and departure during drain cannot refresh it.
-                if &plan.absence != original {
+                if &plan.absence != original && !absent()? {
                     return Err(Refusal::Conflict);
                 }
                 let (seed, decide) = prepare(&plan)?;
