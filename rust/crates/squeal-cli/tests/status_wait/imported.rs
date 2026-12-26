@@ -4,6 +4,8 @@ use super::pruned::crates;
 use super::*;
 use std::path::Path;
 
+mod python;
+
 /// Two names come from outside the repository, as does the failure.
 const TEST: &str = "import {test} from 'node:test'; import fs from 'node:fs';
 const at=process.env.HOME+'/red'; const red=fs.existsSync(at);
