@@ -35111,7 +35111,12 @@ function observedInputs(recorded2, completed2, paths) {
     const rewritten = rewrittenOf(entry4, paths);
     if (read8.length > 0 || listed17.length > 0 || rewritten.length > 0) {
       const written2 = writtenAbove([...read8, ...listed17], entry4.written, paths);
-      const temporary = writtenAbove([...read8, ...listed17], entry4.temporary, paths);
+      const temporary = [
+        .../* @__PURE__ */ new Set([
+          ...writtenAbove([...read8, ...listed17], entry4.temporary, paths),
+          ...[...read8, ...listed17].filter((path) => entry4.temporary.has(paths.toAbsolute(path)))
+        ])
+      ].sort(compare);
       const direct2 = read8.filter((path) => entry4.direct.has(paths.toAbsolute(path)));
       const modules = read8.filter((path) => entry4.modules.has(paths.toAbsolute(path)));
       const unlisted4 = rewritten.filter((path) => {
