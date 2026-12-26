@@ -169,6 +169,15 @@ impl<'a> Owners<'a> {
     }
 }
 
+fn same_report(a: &Value, b: &Value) -> bool {
+    let (Some(a), Some(b)) = (a.as_object(), b.as_object()) else {
+        return false;
+    };
+    a.iter()
+        .filter(|(key, _)| *key != "pid")
+        .eq(b.iter().filter(|(key, _)| *key != "pid"))
+}
+
 #[derive(Default)]
 struct FailedCheck {
     phases: usize,
@@ -180,7 +189,7 @@ struct FailedCheck {
 #[derive(Default)]
 pub(super) struct Failures<'a> {
     checks: BTreeMap<&'a JsString, FailedCheck>,
-    collectors: BTreeMap<&'a str, &'a Value>,
+    collectors: BTreeMap<&'a str, Vec<&'a Value>>,
     unassigned_collector: Option<&'a Value>,
     ambiguous: bool,
 }
@@ -196,8 +205,15 @@ impl<'a> Failures<'a> {
 
     pub fn collector(&mut self, event: &'a Value, owners: &mut Owners<'a>) {
         match owners.owner(event) {
-            Some(path) if self.collectors.insert(path, event).is_none() => {}
-            _ => self.unassigned_collector = Some(event),
+            Some(path) => {
+                let events = self.collectors.entry(path).or_default();
+                if events.iter().any(|previous| same_report(previous, event)) {
+                    self.unassigned_collector = Some(event);
+                } else {
+                    events.push(event);
+                }
+            }
+            None => self.unassigned_collector = Some(event),
         }
     }
 
@@ -246,9 +262,9 @@ impl<'a> Failures<'a> {
         matched
     }
 
-    pub fn report_collector(&mut self, path: &str, empty: bool) -> Option<&'a Value> {
-        let event = self.collectors.get(path)?;
-        if empty || event["path"] == path {
+    pub fn report_collector(&mut self, path: &str, empty: bool) -> Option<Vec<&'a Value>> {
+        let events = self.collectors.get(path)?;
+        if empty || events.iter().all(|event| event["path"] == path) {
             self.collectors.remove(path)
         } else {
             None
@@ -256,8 +272,12 @@ impl<'a> Failures<'a> {
     }
 
     pub fn unmatched_collector(&self) -> Option<&'a Value> {
-        self.unassigned_collector
-            .or_else(|| self.collectors.values().next().copied())
+        self.unassigned_collector.or_else(|| {
+            self.collectors
+                .values()
+                .next()
+                .and_then(|events| events.first().copied())
+        })
     }
 
     pub fn unmatched(&self) -> bool {

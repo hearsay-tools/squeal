@@ -137,8 +137,11 @@ impl Context<'_> {
             failure,
         })
     }
-    fn collection_error(&self, event: &Value) -> CommandFailure {
-        let errors = vec![error(event, self.root, self.base, None)];
+    fn collection_error(&self, events: &[&Value]) -> CommandFailure {
+        let errors = events
+            .iter()
+            .map(|event| error(event, self.root, self.base, None))
+            .collect::<Vec<_>>();
         CommandFailure {
             described: describe_runner_failure(&self.roots, &errors, None),
             errors,
@@ -233,9 +236,12 @@ pub(super) fn read_files(
         }
     }
     report.unmatched_failure = failures.unmatched() || !failed_collectors.is_empty();
-    report.collection_failure = failed_collectors
-        .first()
-        .map(|event| context.collection_error(event).described.summary);
+    report.collection_failure = failed_collectors.first().map(|event| {
+        context
+            .collection_error(std::slice::from_ref(event))
+            .described
+            .summary
+    });
     let Some(items) = items else { return report };
     let mirrored = report.multiple_reporters;
     if mirrored {
@@ -346,11 +352,16 @@ pub(super) fn read_files(
             focused,
             observed,
             duration_ms,
-            file_error: failed.map(|e| context.collection_error(e)),
+            file_error: failed.map(|events| context.collection_error(&events)),
         });
     }
     if let Some(event) = failures.unmatched_collector() {
-        report.collection_failure = Some(context.collection_error(event).described.summary);
+        report.collection_failure = Some(
+            context
+                .collection_error(std::slice::from_ref(&event))
+                .described
+                .summary,
+        );
     }
     report.unmatched_failure = failures.unmatched();
     if report.unmatched_failure {

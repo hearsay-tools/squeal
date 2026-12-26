@@ -53,6 +53,15 @@ fn one_collection_failure_per_file_whether_alone_or_with_a_neighbour() {
 }
 
 #[test]
+fn disagreeing_collection_copies_keep_the_reason() {
+    let events = reports(ERROR, &third().replace("missing", "different"), false);
+    let run = container(1, &["b.py"], &events);
+    assert!(run.failure.is_some(), "{run:?}");
+    let reason = run.failure.unwrap();
+    assert!(reason.contains("missing"), "{reason}");
+}
+
+#[test]
 fn collection_copies_need_all_and_only_the_workers_in_their_lifetimes() {
     let input = reports(ERROR, &third(), true);
     let start = r#"{"type":"start","pid":3}"#;
@@ -125,4 +134,63 @@ fn a_foreign_collector_without_a_start_is_not_the_controller() {
 {{"type":"session","pid":1,"exitstatus":1}}"#
     );
     assert!(container(1, &["b.py"], &input).failure.is_some());
+}
+
+fn failed_collection(path: &str, nodeid: &str, message: &str) -> String {
+    format!(
+        r#"{{"type":"collect","path":"/repo/{path}","nodeid":"{nodeid}","outcome":"failed","longrepr":"E   {message}"}}"#
+    )
+}
+
+fn failed_collections(files: &[(&str, &str, &str)]) -> String {
+    let mut events = files
+        .iter()
+        .map(|(path, nodeid, message)| failed_collection(path, nodeid, message))
+        .collect::<Vec<_>>();
+    events.push(r#"{"type":"collected","items":[]}"#.into());
+    events.push(r#"{"type":"session","exitstatus":1}"#.into());
+    events.join("\n")
+}
+
+#[test]
+fn two_broken_collectors_in_one_file_keep_both_errors() {
+    for (first, second) in [("ClassOne", "ClassTwo"), ("test_one", "test_two")] {
+        let events = failed_collections(&[
+            ("b.py", &format!("b.py::{first}"), "first error"),
+            ("b.py", &format!("b.py::{second}"), "second error"),
+        ]);
+        let run = container(1, &["b.py"], &events);
+        assert!(run.failure.is_none(), "{run:?}");
+        assert_eq!(run.completed.len(), 1, "{run:?}");
+        let error = run.completed[0].file_error.as_ref().unwrap();
+        assert_eq!(error.errors.len(), 2, "{error:?}");
+        assert!(
+            error
+                .described
+                .summary
+                .to_string_lossy()
+                .contains("first error"),
+            "{error:?}"
+        );
+    }
+}
+
+#[test]
+fn broken_class_and_module_error_in_different_files_keep_both_files() {
+    let events = failed_collections(&[
+        ("a.py", "a.py::BrokenClass", "class error"),
+        ("b.py", "b.py", "module error"),
+    ]);
+    let run = container(1, &["a.py", "b.py"], &events);
+    assert!(run.failure.is_none(), "{run:?}");
+    assert_eq!(run.completed.len(), 2, "{run:?}");
+    for (file, message) in [("a.py", "class error"), ("b.py", "module error")] {
+        let report = run.completed.iter().find(|f| f.path == file).unwrap();
+        let error = report.file_error.as_ref().unwrap();
+        assert_eq!(error.errors.len(), 1, "{file}: {error:?}");
+        assert!(
+            error.described.summary.to_string_lossy().contains(message),
+            "{file}: {error:?}"
+        );
+    }
 }
