@@ -162,6 +162,8 @@ impl Walk<'_> {
     /// True for a file that the runs write themselves.
     fn stat(&mut self, path: &str, kind: FileType, stat: &Stat) -> io::Result<bool> {
         let own = self.own.is_some_and(|own| own.contains(path));
+        // Unsigned on Linux, an i64 on macOS.
+        #[allow(clippy::unnecessary_cast)]
         let changed = (stat.st_ctime, stat.st_ctime_nsec as i64);
         if !own && changed > self.newest {
             (self.newest, self.last) = (changed, path.to_owned());
