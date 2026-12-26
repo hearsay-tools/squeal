@@ -3,30 +3,41 @@ use super::*;
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn a_first_listing_owes_the_edit_the_other_runner_published_without_it() {
-    first_listing(false, Some("test_sample.py"));
+    first_listing(false, &["test_sample.py"], &["test_sample.py"]);
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn an_edit_that_wakes_a_failed_runner_runs_on_its_first_listing() {
-    first_listing(true, Some("test_sample.py"));
+    first_listing(true, &["test_sample.py"], &["test_sample.py"]);
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn a_repair_alone_does_not_run_the_first_listing() {
-    first_listing(false, None);
+    first_listing(false, &[], &[]);
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn a_first_listing_owes_the_test_that_imports_an_edited_source() {
-    first_listing(false, Some("lib.py"));
+    first_listing(false, &["lib.py"], &["test_sample.py"]);
 }
 
-fn first_listing(sleep: bool, edit: Option<&str>) {
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn two_edits_accumulate_and_the_edited_test_goes_before_the_other_reader() {
+    first_listing(
+        false,
+        &["conftest.py", "test_sample.py"],
+        &["test_sample.py", "test_other.py"],
+    );
+}
+
+fn first_listing(sleep: bool, edits: &[&str], expected: &[&str]) {
     let t = Scratch::new("owed-pytest-edit");
     t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"pytest":[{"name":"py","include":["test_sample.py","test_other.py"]}],"baseline":{"onStart":"lookup-only"}}"#);
+    t.write("conftest.py", "# shared\n");
     t.write("lib.py", "def f(): return True\n");
     t.write(
         "test_sample.py",
@@ -41,7 +52,10 @@ fn first_listing(sleep: bool, edit: Option<&str>) {
         clock.clone(),
         object! {
             "files"=>array!["a.test.mjs","test_sample.py","test_other.py"],
-            "mixedPython"=>true,"imports"=>true,"graph"=>object!{"lib.py"=>array!["test_sample.py"]}
+            "mixedPython"=>true,"imports"=>true,"graph"=>object!{
+                "lib.py"=>array!["test_sample.py"],
+                "conftest.py"=>array!["test_sample.py","test_other.py"]
+            }
         },
     );
     until(|| {
@@ -53,7 +67,7 @@ fn first_listing(sleep: bool, edit: Option<&str>) {
         until_in(4, || operations(&t).contains("sleep"));
         fs::remove_file(&denial).unwrap();
     }
-    if let Some(path) = edit {
+    for &path in edits {
         let before = e.control().revision;
         let body = fs::read_to_string(t.0.join("repo").join(path)).unwrap();
         t.write(path, &format!("{body}# edited\n"));
@@ -83,11 +97,7 @@ fn first_listing(sleep: bool, edit: Option<&str>) {
         c.ready && e.failed_runners().is_empty() && !c.running && e.unfinished().next().is_none()
     });
     assert_eq!(e.control().files, 3);
-    if edit.is_some() {
-        assert_eq!(ran, ["test_sample.py"]);
-    } else {
-        assert!(ran.is_empty(), "{ran:?}");
-    }
+    assert_eq!(ran, expected);
     if sleep {
         assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
     }
