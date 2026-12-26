@@ -1,5 +1,6 @@
-import type { AbsolutePath } from "../../core/types/common.js";
+import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { VitestNode } from "./load.js";
+import { ownRoot } from "./own-root.js";
 
 /** Policy `vitest.excludeProjects` as the instance starts with it (spec 001 D11). */
 export interface Exclusion {
@@ -26,16 +27,16 @@ export interface Exclusion {
  */
 export async function exclusion(
   node: VitestNode,
-  root: AbsolutePath,
+  paths: WorktreePaths,
   names: readonly string[],
 ): Promise<Exclusion> {
   if (names.length === 0) return { project: undefined, unknown: Promise.resolve([]) };
-  const configured = await resolveProjects(node, { root, watch: false });
+  const configured = await resolveProjects(node, paths, { watch: false });
   const project = [...configured.filter, ...names.map((name) => `!${name}`)];
   const unknown =
     configured.filter.length === 0
       ? Promise.resolve(unknownIn(names, configured.known))
-      : unknownExclusions(node, root, names);
+      : unknownExclusions(node, paths, names);
   return { project, unknown };
 }
 
@@ -48,14 +49,14 @@ export async function exclusion(
  */
 export async function unknownExclusions(
   node: VitestNode,
-  root: AbsolutePath,
+  paths: WorktreePaths,
   names: readonly string[],
 ): Promise<string[]> {
   if (names.length === 0) return [];
   try {
     return unknownIn(
       names,
-      (await resolveProjects(node, { root, watch: false, project: [] })).known,
+      (await resolveProjects(node, paths, { watch: false, project: [] })).known,
     );
   } catch {
     return [];
@@ -75,10 +76,12 @@ function unknownIn(names: readonly string[], known: readonly string[]): string[]
 /** The config's own project filter, and every name and ancestor that filter left. */
 async function resolveProjects(
   node: VitestNode,
-  options: { root: AbsolutePath; watch: false; project?: string[] },
+  paths: WorktreePaths,
+  options: { watch: false; project?: string[] },
 ): Promise<{ filter: readonly string[]; known: readonly string[] }> {
+  const { at, overrides } = ownRoot(paths);
   // Vite's type has `test` only where Vitest's augmentation is loaded; `ancestors` is internal.
-  const config = (await node.resolveConfig(options)) as {
+  const config = (await node.resolveConfig({ ...options, ...at }, overrides)) as {
     readonly test?: {
       readonly project?: readonly string[];
       readonly resolvedProjects?: readonly ResolvedEntry[];

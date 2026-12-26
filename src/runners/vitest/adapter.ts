@@ -62,6 +62,7 @@ import { mayHaveReadTouched, mayHaveRun, withoutFiles, withoutTouched } from "./
 import { namePattern } from "./name-pattern.js";
 import { VitestObserver } from "./observe.js";
 import { noteOnce, withoutOptimizer } from "./optimizer.js";
+import { ownRoot } from "./own-root.js";
 import { closurePackages, environmentPackages } from "./packages.js";
 import {
   configFiles,
@@ -245,7 +246,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     this.#runtimeImports = new RuntimeImports(paths);
   }
 
-  /** Spec 001 D4: `createVitest('test', { root, watch: false, ... })`, then `standalone()`. */
+  /** Spec 001 D4: `createVitest('test', { config, watch: false, ... })`, then `standalone()`. */
   async #start(): Promise<Vitest> {
     if (this.#reload) {
       // A worktree that had no `node_modules` ran its parent's Vitest (lessons, defect 12).
@@ -263,11 +264,12 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     const config = await ConfigStamps.take(this.paths, this.#configFiles);
     const excluded = [...this.#exclude()];
     const excludedFiles = [...this.#excludeFiles()];
-    const { project, unknown } = await exclusion(this.#node, this.paths.root, excluded);
+    const { project, unknown } = await exclusion(this.#node, this.paths, excluded);
     const coverageOn = coverageWanted(this.#coverage);
     const coverage = this.#startCoverage(coverageOn);
-    const vitest = await this.#node.createVitest("test", {
-      root: this.paths.root,
+    const { at, overrides } = ownRoot(this.paths);
+    const options: Parameters<VitestNode["createVitest"]>[1] = {
+      ...at,
       watch: false,
       reporters: [createSquealReporter(current)],
       update: "none",
@@ -283,7 +285,8 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
       ...(this.#cache === false ? { cache: false as const } : {}),
       ...(Object.keys(env).length === 0 ? {} : { env }),
       ...(project === undefined ? {} : { project }),
-    });
+    };
+    const vitest = await this.#node.createVitest("test", options, overrides);
     // Review wave-13 B2: every project server's, not only the root's, before any load.
     sources.attach(vitest);
     const asked = new AskedImports(this.paths);
