@@ -1,6 +1,7 @@
 //! Confirmed hard cutover (032-346). No stop marks, migrations or warmup.
 mod active;
 mod bundle;
+mod container;
 mod harness;
 mod install;
 mod loaded;
@@ -174,6 +175,7 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
     if let Some(stable) = &stable {
         host.drain(stable, &list, true)?;
     }
+    active::none_in_a_container(&list)?;
     if !options.yes {
         write!(
             io.stderr,

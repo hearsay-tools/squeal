@@ -17,7 +17,7 @@ use std::{
 };
 
 impl Host {
-    fn alive(&self, p: &Active) -> Result<bool> {
+    pub(super) fn alive(&self, p: &Active) -> Result<bool> {
         let pid = p.pid as f64;
         Ok(self
             .ps

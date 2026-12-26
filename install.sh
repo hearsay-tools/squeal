@@ -1174,6 +1174,67 @@ async function nativeStats(pid,common,runtime,unverified) {
   }
 }
 
+// 032-876: the host's process list also shows the processes in containers, and
+// the runtime starts them. One decision for the refusal and for the stop.
+// Nothing in a container is ever signalled: a process there refuses the switch
+// or, when it is another installation at work in another repository, counts for
+// nothing. What this cannot see throws, and that refuses.
+// The container's id, '' when it has none; undefined for a process beside us.
+function container(pid) {
+  if (!linux || fs.readlinkSync(`/proc/${pid}/ns/mnt`)===fs.readlinkSync('/proc/self/ns/mnt')) return;
+  return text(`/proc/${pid}/cgroup`).match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/)?.[0] ?? '';
+}
+const inContainer = id => id ? 'in container '+id.slice(0,12) : 'in another container or sandbox';
+function fileAt(path) {
+  try { return fs.statSync(path,{bigint:true}); }
+  catch (e) { if (['ENOENT','ENOTDIR'].includes(e.code)) return; throw e; }
+}
+const sameFile = (a,b) => a.dev===b.dev && a.ino===b.ino;
+// The Git folders that a process in a container works in: those whose Squeal
+// files it has open, and that of its directory. The paths are the container's.
+function repositories(pid) {
+  const proc = '/proc/'+pid, root = proc+'/root';
+  const found = new Set();
+  for (const fd of fs.readdirSync(proc+'/fd')) {
+    let path;
+    try { path = fs.readlinkSync(proc+'/fd/'+fd); }
+    catch (e) { if (e.code==='ENOENT') continue; throw e; }
+    const at = path.match(/^(\/.*)\/squeal\/(?:locks\/[^/]+\.sqlite|(?:store|code|lint)\.sqlite|daemon-\w+\.lock)/);
+    if (at) found.add(at[1]);
+  }
+  for (let dir=fs.readlinkSync(proc+'/cwd'); ; dir=dirname(dir)) {
+    const git = join(dir,'.git'), file = fileAt(root+git);
+    if (file?.isDirectory()) found.add(git);
+    else if (file) {
+      const own = resolve(dir,text(root+git).match(/^gitdir: (.+?)\s*$/)[1]);
+      const common = fileAt(root+join(own,'commondir')) ? text(root+join(own,'commondir')).trim() : '.';
+      found.add(resolve(own,common));
+    }
+    if (file || dir==='/') return [...found];
+  }
+}
+// Whether a process in a container is another installation at work in another
+// repository. The same path there says nothing. A repository that lies on
+// anything but the container's own disk is a folder of this host.
+function foreign(pid,entry) {
+  const proc = '/proc/'+pid, root = proc+'/root';
+  const unknown = 'cannot tell what the Squeal process '+pid+' '+inContainer(container(pid))+' works on';
+  const program = isAbsolute(entry) ? entry : join(fs.readlinkSync(proc+'/cwd'),entry);
+  const ours = fileAt(program), there = fileAt(root+program);
+  check(ours || there,unknown);
+  if (ours && there && sameFile(ours,there)) return false;
+  const disk = fileAt(root+'/');
+  const mounts = text(proc+'/mountinfo').split('\n').filter(Boolean)
+    .map(l=>l.split(' ')[4].replace(/\\([0-7]{3})/g,(_,n)=>String.fromCharCode(parseInt(n,8)))).filter(m=>m!=='/');
+  const works = repositories(pid);
+  check(works.length,unknown);
+  return works.every(common=>{
+    const dir = fileAt(root+common), here = fileAt(common);
+    check(dir,unknown);
+    return !(here && sameFile(here,dir)) && dir.dev===disk.dev && !mounts.some(m=>(common+'/').startsWith(m+'/'));
+  });
+}
+
 // ps is only a shortlist. A PID or an argv substring is never authority
 // to signal. Confirm the user's namespace and the actual open lock, then
 // repeat discovery just before signalling (also catches PID reuse).
@@ -1198,11 +1259,14 @@ async function probe(pid, args) {
   const has = (key,value) => variables ? variables.includes(key+'='+value) : line.includes(' '+key+'='+value+' ');
   const detached = !has('HOME',HOME);
   if (detached && (!rust || role === 'daemon' || variables?.some(v=>v.startsWith('HOME=')))) return;
+  let box;
   if (linux) {
     const argv = text(proc+'/cmdline').split('\0');
     const start = node ? argv.findIndex((a,i)=>i>0 && /(?:^|\/)(?:squeal|squeal\.mjs|dist\/cli\/index\.js)$/.test(a)) : 0;
     if (start < 0 || argv[start+1] !== role || argv[start+2] !== rawRoot) return;
     if (rust && argv[0] !== rust[1]) return;
+    box = container(pid);
+    if (box !== undefined && foreign(pid,node ? argv[start] : fs.readlinkSync(proc+'/exe').replace(/ \(deleted\)$/,''))) return;
   }
   // A plugin update can remove the script while its TS writers still
   // hold the exact Squeal locks checked below.
@@ -1292,7 +1356,7 @@ async function probe(pid, args) {
     }
   } else if (!inNamespace()) return;
   const claimed = role === 'daemon' ? root : dirname(common);
-  const record = {pid,kind,roots:[claimed],common,args,exe:exeForHome,incarnation:null};
+  const record = {pid,kind,roots:[claimed],common,args,exe:exeForHome,incarnation:null,box};
   if (!rust) return record;
 
   const key = 'XDG_RUNTIME_DIR=';
@@ -1389,7 +1453,11 @@ async function discover() {
   }
   return found;
 }
+const listed = p => ({pid:p.pid,line:`PID ${p.pid}: ${p.kind} ${p.roots.join(', ')}${p.box===undefined ? '' : ' '+inContainer(p.box)}`});
 function confirm(processes,yes,action) {
+  const kept = processes.filter(p=>p.box!==undefined).map(listed);
+  check(!kept.length,'Squeal does not stop a daemon in a container:\n  '+kept.map(f=>f.line).join('\n  ')+
+    '\nIt uses this installation or a repository of this machine. Run `squeal stop` there, then retry. Nothing changed.');
   console.error(`Squeal: ${action}. Stop these daemons and flush their SQLite stores:`);
   for (const p of processes) for (const root of p.roots) console.error(`${p.kind} PID ${p.pid}: ${root}`);
   if (yes) return;
@@ -1548,30 +1616,11 @@ function argvOf(pid) {
     if (argv.length>1 || !argv[0]?.includes(' ')) return argv;
   } catch {}
 }
-// 032-876: the host's process list also shows the processes in containers.
-// The container's id, none for a process beside this one. The runtime starts
-// them, so a daemon's runner host in one is no child of that daemon.
-function container(pid) {
-  if (!linux) return;
-  try {
-    if (fs.readlinkSync(`/proc/${pid}/ns/mnt`)===fs.readlinkSync('/proc/self/ns/mnt')) return;
-    return text(`/proc/${pid}/cgroup`).match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/)?.[0];
-  } catch {}
-}
-// Another file at the same path there is another installation. One that is
-// gone, or that this cannot read, may still be ours.
-function foreign(pid,entry) {
-  try {
-    const ours = stat(entry) && fs.statSync(entry);
-    if (!ours) return false;
-    const there = fs.statSync(`/proc/${pid}/root${entry}`);
-    return there.dev!==ours.dev || there.ino!==ours.ino;
-  } catch (e) { return e.code==='ENOENT' && Boolean(stat(entry)) && alive(pid); }
-}
 // Before the confirmed stop, the stop census owns its daemons and their
 // children (runner hosts, workers), all of them stable code. A daemon holds
 // its container's runner host by a `docker exec` child that names the
-// container, and removes the container when it stops.
+// container, and removes the container when it stops. Another process there,
+// such as a session started by hand, refuses.
 function loaded(census=[]) {
   const table = new Map();
   for (const row of command('ps','-ww','-U',String(process.getuid()),'-o','pid=,ppid=,args=').split('\n')) {
@@ -1581,12 +1630,14 @@ function loaded(census=[]) {
   // The caller is this process and its own ancestors, never their siblings.
   const callers = new Set();
   for (let pid=process.pid; table.has(pid) && !callers.has(pid); pid=table.get(pid).ppid) callers.add(pid);
-  const covered = pid => {
+  const above = (pid,is) => {
     for (const seen=new Set(); table.has(pid) && !seen.has(pid); pid=table.get(pid).ppid) {
-      if (census.some(p=>p.pid===pid)) return true;
+      if (is(pid)) return true;
       seen.add(pid);
     }
   };
+  const covered = pid => above(pid,at=>census.some(p=>p.pid===at));
+  const hosted = pid => above(pid,at=>table.get(at).args.includes(' runner-host '));
   const held = new Set();
   for (const [pid,{args}] of table) {
     const id = args.match(/ exec --interactive ([0-9a-f]{64}) /)?.[1];
@@ -1601,10 +1652,14 @@ function loaded(census=[]) {
     const code = argv && codeArgs(kind==='node',argv);
     const entry = code ? code.map(a=>a && loadedEntry(a)).find(Boolean) : loadedEntry(args);
     if (!entry || settled.has(entry)) continue;
-    const box = container(pid);
-    if (box && (held.has(box) || foreign(pid,entry))) continue;
-    let where = box ? ' in container '+box.slice(0,12) : '';
-    if (linux && !box) try { where = ' in '+fs.readlinkSync(`/proc/${pid}/cwd`); } catch {}
+    let box;
+    // What this cannot decide counts.
+    try {
+      box = container(pid);
+      if (box !== undefined && (held.has(box) && hosted(pid) || foreign(pid,entry))) continue;
+    } catch {}
+    let where = box === undefined ? '' : ' '+inContainer(box);
+    if (linux && !where) try { where = ' in '+fs.readlinkSync(`/proc/${pid}/cwd`); } catch {}
     const name = entry.split('/').at(-1);
     const what = entry===launcher || /\/bin\/squeal/.test(entry) ? 'launcher' : name==='run' ? 'hook runner' :
       name==='waiter.mjs' ? 'idle waiter' : /\/dist\/cli\//.test(entry) ? 'command' : 'hook '+name.replace(/\.[cm]?js$/,'');
@@ -1617,12 +1672,13 @@ function loaded(census=[]) {
 async function drain(early,census) {
   const end = Date.now()+5000;
   for (;;) {
-    const found = loaded(census);
-    if (!early) for (const p of await discover())
-      if (p.kind.startsWith('TS') && !found.some(f=>f.pid===p.pid)) found.push({pid:p.pid,line:`PID ${p.pid}: ${p.kind} ${p.roots.join(', ')}`});
+    const found = loaded(census?.filter(p=>p.box===undefined));
+    const more = early ? census.filter(p=>p.box!==undefined && alive(p.pid)) : await discover();
+    for (const p of more) if (p.kind.startsWith('TS') && !found.some(f=>f.pid===p.pid)) found.push(listed(p));
     if (!found.length) return;
     check(Date.now()<end,'Squeal 0.1 processes are still running and could write after the switch:\n  '+
       found.map(f=>f.line).join('\n  ')+'\nEnd those sessions or let them finish, then retry. Squeal does not stop them. '+
+      (found.some(f=>/ in (?:another )?container /.test(f.line)) ? 'For a daemon in a container, run `squeal stop` there. ' : '')+
       (early ? 'Nothing changed.' : 'The previous installation was restored.'));
     await new Promise(resolve=>setTimeout(resolve,100));
   }

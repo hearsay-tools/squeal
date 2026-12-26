@@ -4,10 +4,10 @@
 //! the stable trees the switch replaces. That is evidence for a bounded
 //! refusal, never for a signal. Mirrors install.sh's `loaded`.
 mod argv;
-mod container;
 use super::{
     Io, Paths, Result,
     active::{Active, Host, Kind},
+    container,
     harness::children,
     install::{Node, Plan, Target},
 };
@@ -131,13 +131,22 @@ impl Host {
         let callers = chain(i64::from(std::process::id()));
         let covered = |pid| {
             let pids = chain(pid);
-            pids.iter().any(|p| census.iter().any(|c| c.pid == *p))
+            pids.iter()
+                .any(|p| census.iter().any(|c| c.pid == *p && c.container.is_none()))
         };
         let held: BTreeSet<_> = parents
             .keys()
             .filter(|pid| covered(**pid))
             .filter_map(|pid| container::entered(&self.ps.cmdline(*pid as f64)?))
             .collect();
+        // Not a session that someone started by hand in that container.
+        let hosted = |pid| {
+            let mut above = chain(pid).into_iter();
+            above.any(|p| {
+                let argv = self.ps.cmdline(p as f64);
+                argv.is_some_and(|argv| argv.iter().any(|a| a == "runner-host"))
+            })
+        };
         let mut found = vec![];
         for &pid in parents.keys() {
             if callers.contains(&pid) || covered(pid) {
@@ -168,9 +177,11 @@ impl Host {
             let Some(entry) = entry.filter(|e| !stable.settled.contains(e)) else {
                 continue;
             };
-            let id = container::of(pid);
+            // What this cannot decide counts.
+            let id = container::of(pid).ok().flatten();
             if let Some(id) = &id
-                && (held.contains(id) || container::foreign(pid, &entry))
+                && (held.contains(id) && hosted(pid)
+                    || container::foreign(pid, &entry).unwrap_or(false))
             {
                 continue;
             }
@@ -186,14 +197,13 @@ impl Host {
         let end = Instant::now() + Duration::from_secs(5);
         loop {
             let mut found = self.loaded(stable, census)?;
-            if !early {
-                for p in self.discover()? {
-                    if p.kind != Kind::Native && !found.iter().any(|(pid, _)| *pid == p.pid) {
-                        let text = format!("PID {}: {} {}", p.pid, p.kind.name(), p.root.display());
-                        found.push((p.pid, text));
-                    }
+            let late = if early { vec![] } else { self.discover()? };
+            for p in census.iter().filter(|p| early && p.container.is_some()) {
+                if self.alive(p)? {
+                    add(&mut found, p);
                 }
             }
+            late.iter().for_each(|p| add(&mut found, p));
             if found.is_empty() {
                 return Ok(());
             }
@@ -202,6 +212,12 @@ impl Host {
             }
             thread::sleep(Duration::from_millis(100));
         }
+    }
+}
+
+fn add(found: &mut Vec<(i64, String)>, p: &Active) {
+    if p.kind != Kind::Native && !found.iter().any(|(pid, _)| *pid == p.pid) {
+        found.push((p.pid, p.line()));
     }
 }
 
@@ -236,15 +252,23 @@ fn line(
         .map_or(String::new(), |cwd| format!(" in {}", cwd.display()));
     #[cfg(not(target_os = "linux"))]
     let place = String::new();
-    let place = container.map_or(place, |id| format!(" in container {}", &id[..12]));
+    let place = container.map_or(place, |id| format!(" {}", container::name(id)));
     format!("PID {pid}: Squeal 0.1 {what} ({path}){place}")
 }
 
 pub(super) fn refusal(found: &[(i64, String)], early: bool) -> String {
     let lines: Vec<&str> = found.iter().map(|(_, line)| line.as_str()).collect();
     format!(
-        "Squeal 0.1 processes are still running and could write after the switch:\n  {}\nEnd those sessions or let them finish, then retry. Squeal does not stop them. {}",
+        "Squeal 0.1 processes are still running and could write after the switch:\n  {}\nEnd those sessions or let them finish, then retry. Squeal does not stop them. {}{}",
         lines.join("\n  "),
+        if lines
+            .iter()
+            .any(|l| l.contains(" in container ") || l.contains(" in another container "))
+        {
+            "For a daemon in a container, run `squeal stop` there. "
+        } else {
+            ""
+        },
         if early {
             "Nothing changed."
         } else {

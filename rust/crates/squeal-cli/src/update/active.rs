@@ -2,7 +2,7 @@
 //! line is evidence for the warning, never authority to signal a process.
 mod recorded;
 
-use super::{Io, Paths, Result, variable};
+use super::{Io, Paths, Result, container, variable};
 use squeal_daemon::{
     scratch::Scratch,
     socket::{self, Request},
@@ -45,6 +45,8 @@ pub(super) struct Active {
     pub common: PathBuf,
     pub endpoint: PathBuf,
     pub incarnation: Option<String>,
+    /// The container it runs in. Such a daemon is never stopped (032-876).
+    pub container: Option<String>,
     roots: Vec<Root>,
 }
 /// One Stats registration, pinned whole so that a changed token, phase or
@@ -75,6 +77,25 @@ fn command(args: &[String]) -> Option<(Kind, usize)> {
         };
         Some((kind, i + 1))
     })
+}
+
+pub(super) fn none_in_a_container(list: &[Active]) -> Result<()> {
+    let kept = list.iter().filter(|p| p.container.is_some());
+    let lines: String = kept.map(|p| format!("\n  {}", p.line())).collect();
+    if lines.is_empty() {
+        return Ok(());
+    }
+    Err(format!("Squeal does not stop a daemon in a container:{lines}\nIt uses this installation or a repository of this machine. Run `squeal stop` there, then retry. Nothing changed.").into())
+}
+
+/// What a daemon runs: its script, or the program itself.
+fn program(pid: i64, args: &[String], at: usize) -> Result<PathBuf> {
+    if at > 1 {
+        return Ok(args[at - 1].as_str().into());
+    }
+    let exe = fs::read_link(format!("/proc/{pid}/exe"))?;
+    let gone = exe.to_str().and_then(|p| p.strip_suffix(" (deleted)"));
+    Ok(gone.map_or(exe.clone(), PathBuf::from))
 }
 
 fn binary(prefix: &[String]) -> bool {
@@ -221,6 +242,15 @@ impl Host {
             let Some((mut kind, at)) = command(&args) else {
                 continue;
             };
+            let pid = row.pid as i64;
+            let container = match container::of(pid) {
+                // It has ended since.
+                Err(_) if self.ps.cmdline(row.pid).is_none() => continue,
+                known => known?,
+            };
+            if container.is_some() && container::foreign(pid, &program(pid, &args, at)?)? {
+                continue;
+            }
             let words = &args[at + 1..];
             let end = words
                 .iter()
@@ -246,7 +276,7 @@ impl Host {
             if kind == Kind::Native {
                 let prefix = (at > 1 || live).then_some(&args[..at]);
                 if let Some(item) = self.native(row, &path, prefix)? {
-                    list.push(item);
+                    list.push(Active { container, ..item });
                     continue;
                 }
                 if live || prefix.is_none() {
@@ -270,7 +300,8 @@ impl Host {
             } else {
                 path.clone()
             };
-            list.push(Active::new(row, kind, path, common, endpoint));
+            let item = Active::new(row, kind, path, common, endpoint);
+            list.push(Active { container, ..item });
         }
         list.sort_by_key(|p| (p.kind, p.pid));
         Ok((list, named))
@@ -338,10 +369,17 @@ impl Active {
             common,
             endpoint,
             incarnation: None,
+            container: None,
             roots: vec![],
         }
     }
 
+    pub fn line(&self) -> String {
+        let place = self.container.as_deref().map(container::name);
+        let place = place.map_or(String::new(), |p| format!(" {p}"));
+        let kind = self.kind.name();
+        format!("PID {}: {kind} {}{place}", self.pid, self.root.display())
+    }
     pub fn print(&self, io: &mut Io<'_>) -> Result<()> {
         let roots = self.roots.iter().map(|r| (&r.path, r.removed));
         for (path, removed) in std::iter::once((&self.root, false)).chain(roots) {
