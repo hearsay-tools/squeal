@@ -132,7 +132,7 @@ Another package, version, entry point, `.pth` file or source has another key: `a
 
 ## Round 2: the path of the worktree in the container's digest
 
-`probe()` wrote every path of the worktree as `<worktree>` in the whole digest. Stable does so in some inputs only. The two, input by input:
+`probe()` wrote every path of the worktree as `<worktree>` in the whole digest. Stable does so in some inputs only. The two, input by input. This table compares names and paths only. It missed bytes and the state of a file: see "Round 8", which corrects it.
 
 | Input of the environment | Stable | Rust's container digest | A difference that stable refuses and Rust hid |
 |---|---|---|---|
@@ -158,7 +158,7 @@ Stable also replaces a path at the end of a word (`<root>"`, `<root> `), Rust on
 
 **Repair.** When `pyvenv.cfg` or one of the seven variables holds the path of the worktree as the container sees it, their raw text joins the digest. Otherwise the digest is byte for byte what it was.
 
-**Keys that change once**, with one run each after the update: pytest in a container, where
+**Keys that change once** with this round alone (round 8 changes every key of pytest in a container): pytest in a container, where
 
 - the environment lies in the mounted worktree and its `pyvenv.cfg` names it (`python -m venv` on Python 3.11 or later), or
 - one of the seven variables holds a path inside the worktree, for example `PYTHONPATH=/app/src` with `workdir: /app`.
@@ -178,7 +178,88 @@ Measured with real Docker and real release builds, Python 3.12, `keyMode: image-
 
 One worktree with six pytest files in a container and a mounted `python -m venv`: an undo and a branch switch there and back need no run, and after a restart `run --all` finds 6 current and runs 0, before and after the repair alike.
 
-After an update from the build before to the repaired one, `run --all` finds 6 current and runs 0 with an environment inside the image, and with a mounted one that does not name the worktree. With a mounted `python -m venv` it runs all 6 once.
+After an update from the build before to the one of this round, `run --all` finds 6 current and runs 0 with an environment inside the image, and with a mounted one that does not name the worktree. With a mounted `python -m venv` it runs all 6 once.
+
+## Round 8: the bytes, and missing, empty and broken files
+
+A second review of `a08a743a1f` found two wrong passes that stable refuses. The digest held text with one kind of line end (B1), and took an empty `pyvenv.cfg` for a missing one (B2), so the packages of the mounted environment were in no key. The tables above compared which inputs each key names. This one compares what of each input reaches the key. "Rust" is the container's digest at `a08a743a1f`.
+
+| Input | Stable | Rust before | Hid a difference that stable refuses | Now |
+|---|---|---|---|---|
+| line ends in `pyvenv.cfg`, `.pth`, `direct_url.json` | as they are | CRLF and CR as LF | **yes (B1)** | as they are |
+| line ends in the pytest configuration | as they are, and a hashed file | as LF in the digest, as they are as a hashed file | no, the file told them apart | as they are in both |
+| line ends in entry points and in code that a `.pth` file imports | not held | as LF | no | as they are |
+| bytes that are not UTF-8 | all read as one replacement character | the listing failed, so no file ran | no | each its own text |
+| `pyvenv.cfg` missing or empty | two values | one value | **yes** | two values |
+| packages of the mounted environment, `pyvenv.cfg` empty | held | not held | **yes (B2)** | held |
+| the same, pytest only in that environment | runs | the listing failed | no | runs |
+| the same, `pyvenv.cfg` missing | held | not held. A test can still put that folder on its path | not in the probed pairs: the first worktree needed a second run, so its key had gained an input | held |
+| packages of the system, `pyvenv.cfg` without `include-system-site-packages` | not held | not held | no | held, since Python uses them |
+| packages of the system with that setting, Python 3.14 | not held | not held: under `-S` it names the environment only | no | held |
+| `.pth` that is a link to nothing, or empty | one value, **a wrong pass** | the listing failed | no | two values |
+| `direct_url.json` missing or empty | two values | two values | no | same |
+| code of a plugin of the worktree, by its entry point | each entry point | names in lower case, and the last of equal names | **yes**: the code of the other plugin was in no key | each entry point |
+| editable install outside the worktree | nothing runs, except for an empty build stage | runs. Its code is in no key with `build-content` | **yes** | nothing runs, with the same exception |
+| the worktree's path in the pytest configuration | as it is | replaced in the digest, as it is as a hashed file | no | as it is in both |
+| a variable that is unset or empty | two values | two values | no | same |
+| names in site-packages | all but `__pycache__` | the same | no | same |
+| interpreter as a link | its target | its target | no | same |
+
+Each row with **yes** was a wrong pass on real Docker before the repair, and is none after it: B1, B2 and three more. Equal on both sides, and in no key: the content of an environment folder behind a link, the content of a package at the same version, `.egg-info`, a literal `<worktree>` in a text.
+
+**pytest outside a container** has neither fault. Its hash (`squeal-hosts/src/pytest/environment/hash.rs`) reads the same inputs as stable and holds the text as read, and a missing `pyvenv.cfg` as another value than an empty one. It finds the packages also with an empty one. The four cases of the review run there in the same tests, on unchanged code. As on stable, all bytes that are not UTF-8 read as one character.
+
+**Old results.** One under the old digest does not say which of two files it is of. The digest now has a fixed mark, so no container's pytest key is as before. Every pytest file in a container runs once after the update. pytest outside a container and the other runners keep their results.
+
+**A project that ran and now does not.** With an editable install outside the worktree in the image, for example `pip install -e .` in `/src` of the image while the worktree is mounted elsewhere, the betas before ran the tests of the image's copy of the code. Now nothing runs, as on stable, and the message names the package and its folder.
+
+Measured with real Docker and real release builds, Python 3.12, `keyMode: image-id` except where named. The test imports a module of the environment that has another value in the second worktree, at the same version except in B2. Each cell: the exit code of `run --all` in the second worktree, and whether it ran the file. A restart after it changed no cell.
+
+| The second worktree differs in | pytest itself | stable | before | repaired |
+|---|---|---|---|---|
+| nothing | pass | 0, taken over | 0, taken over | 0, taken over |
+| nothing, both with an empty `pyvenv.cfg` | pass | 0, taken over | 0, taken over | 0, taken over |
+| CRLF in `pyvenv.cfg` | fail | 1, ran | **0, taken over** | 1, ran |
+| CRLF in a `.pth` | fail | 1, ran | **0, taken over** | 1, ran |
+| CRLF in `direct_url.json` | fail | 1, ran | **0, taken over** | 1, ran |
+| a version, both `pyvenv.cfg` empty, pytest in the image | fail | 1, ran | **0, taken over** | 1, ran |
+| the same, pytest in the environment only | fail | 1, ran | 3, no listing | 1, ran |
+| `pyvenv.cfg` empty, in the first one missing | fail | 1, ran | **0, taken over** | 1, ran |
+| a version, both `pyvenv.cfg` missing | fail | 1, ran | 1, ran | 1, ran |
+| code of a plugin, `Demo` and `demo` as names | fail | 1, ran | **0, taken over** | 1, ran |
+| a `.pth` that links to nothing | fail | **0, taken over** | 3, no listing | 1, ran |
+| an image with other editable code outside, `build-content` | fail | 3, refused | **0, taken over** | 3, refused |
+| the same with an empty build stage | pass | 0, taken over | 0, taken over | 0, taken over |
+
+With a `.pth` that is not UTF-8, Python 3.12 itself does not start under a UTF-8 locale. Both sides then give no verdict (exit 3), and take nothing over.
+
+An update from the build before to the repaired one, three files: in a container `run --all` runs all 3 once, and the next one runs 0. Outside a container it runs 0.
+
+Each part of the repair was taken away once, and a test of `container/digest.rs` failed each time:
+
+| Removed | Red |
+|---|---|
+| line ends as they are | `the_digest_tells_line_ends_apart` |
+| configuration read as bytes | `the_digest_tells_line_ends_of_the_configuration_apart` |
+| an empty `pyvenv.cfg` counts as present; the packages beside the interpreter; the text of a link to nothing, and reading it; bytes that are not UTF-8 | `the_digest_tells_missing_empty_and_broken_apart` |
+| a missing `pyvenv.cfg` differs from an empty one | `a_missing_pyvenv_cfg_is_not_an_empty_one` |
+| the system's packages without the setting | `a_pyvenv_cfg_without_the_setting_leaves_the_system_in_reach` |
+| each entry point | `each_entry_point_is_a_plugin_of_the_graph` |
+| the configuration names its worktree | `a_variable_that_names_its_worktree_tells_two_apart` |
+| the mark | `every_digest_changed_once` |
+| the refusal of an outside editable; its exception; four of the exception's conditions, one at a time | `an_editable_install_outside_the_worktree_is_refused` |
+
+`an_empty_pyvenv_cfg_is_one_of_a_venv` is red on the base too. The folder of the system on Python 3.14 has no test of its own: the repository's tests take the host's Python. It was read off a real 3.14.11 under `-I -S`.
+## A test file without any test
+
+Not part of this row. One such file beside one that passes, `run --all` twice:
+
+| Runner | stable | Rust |
+|---|---|---|
+| pytest here, pytest in a container, node:test | 0 | **3**, each time, and the file runs again each time |
+| Jest, Vitest | 1, the runner itself reports it as a failure | 1, the same |
+
+It is decided in `squeal-engine/src/outcomes/report.rs`, `if row.results.is_empty() && row.errors.is_empty() && !row.skipped`: a file that completed without a test, an error or a skip is `Missing`. The rule is the same for every runner. Jest and Vitest report an error for such a file, so they do not reach it. With pytest or node:test `run --all` can never exit 0 while such a file is listed. In a container a batch with such files only fails one step earlier: pytest exits 5, and `container/pytest.rs` accepts 0 and 1.
 
 ## What Rust now takes over wrongly, as stable does
 
@@ -193,6 +274,8 @@ For the release notes:
 > - a module outside the worktree that a `.pth` file points to
 > - an environment variable that is not in `env.allowlist`
 > - another build of Python at the same path and with the same version
+>
+> After the update every pytest file in a container runs once, also where nothing changed: the stored results of earlier betas do not show whether two environments differ in line ends or in an empty `pyvenv.cfg`. An image with an editable install outside the worktree is now refused, as in the stable version.
 >
 > `squeal run --all` does not run such tests again, since they count as current. Name the data file in `inputs`, set the variable in `env.allowlist`, or change the test or the package's version. An environment made with `python -m venv` on Python 3.11 or later has its own path in it, so nothing is taken over between two worktrees that each have one, in a container too, unless the container mounts them at one `workdir`. One made with `uv venv` has not. After an install that the key does not show, for example a new version of the project's own editable package, the stored results at that key are not used again until the daemon restarts: that costs runs, never a wrong result.
 
