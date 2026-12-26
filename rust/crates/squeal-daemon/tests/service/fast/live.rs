@@ -247,6 +247,8 @@ mod envelope;
 mod first_beside;
 #[path = "first_dispatch_delivery.rs"]
 mod first_dispatch_delivery;
+#[path = "known_beside.rs"]
+mod known_beside;
 #[path = "moved.rs"]
 mod moved;
 
