@@ -29,17 +29,17 @@ fn container(code: i32, files: &[&str], events: &str) -> RunReport {
 
 #[test]
 fn two_complete_reporters_cannot_certify_exit_two() {
-    let events = r#"{"type":"start"}
-{"type":"start"}
+    let events = r#"{"type":"start","pid":1}
+{"type":"start","pid":2}
 {"type":"collected","items":[{"nodeid":"a.py::a","path":"/repo/a.py"}]}
-{"type":"phase","nodeid":"a.py::a","when":"setup","outcome":"passed"}
-{"type":"phase","nodeid":"a.py::a","when":"setup","outcome":"passed"}
-{"type":"phase","nodeid":"a.py::a","when":"call","outcome":"passed"}
-{"type":"phase","nodeid":"a.py::a","when":"call","outcome":"passed"}
-{"type":"phase","nodeid":"a.py::a","when":"teardown","outcome":"passed"}
-{"type":"phase","nodeid":"a.py::a","when":"teardown","outcome":"passed"}
-{"type":"session","exitstatus":0}
-{"type":"session","exitstatus":0}"#;
+{"type":"phase","pid":1,"nodeid":"a.py::a","when":"setup","outcome":"passed"}
+{"type":"phase","pid":2,"nodeid":"a.py::a","when":"setup","outcome":"passed"}
+{"type":"phase","pid":1,"nodeid":"a.py::a","when":"call","outcome":"passed"}
+{"type":"phase","pid":2,"nodeid":"a.py::a","when":"call","outcome":"passed"}
+{"type":"phase","pid":1,"nodeid":"a.py::a","when":"teardown","outcome":"passed"}
+{"type":"phase","pid":2,"nodeid":"a.py::a","when":"teardown","outcome":"passed"}
+{"type":"session","pid":1,"exitstatus":0}
+{"type":"session","pid":2,"exitstatus":0}"#;
     assert!(container(0, &["a.py"], events).failure.is_none());
     assert!(container(2, &["a.py"], events).failure.is_some());
 }

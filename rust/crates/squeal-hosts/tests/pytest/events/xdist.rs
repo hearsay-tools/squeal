@@ -1,15 +1,16 @@
 use super::{Outcome, batch};
 
-// One worker, one controller. Each writes phases in order to the same log.
+// The first process is the controller. Either process can log a phase first.
 const B: &str = r#"{"nodeid":"b.py::b","path":"/repo/b.py"}"#;
 fn log(sequence: &str) -> String {
     let mut input = format!(
-        r#"{{"type":"start"}}
-{{"type":"start"}}
+        r#"{{"type":"start","pid":1}}
+{{"type":"start","pid":2}}
 {{"type":"collected","items":[{B}]}}
 "#
     );
-    for key in sequence.split_whitespace() {
+    for token in sequence.split_whitespace() {
+        let (key, pid) = token.split_at(1);
         let (when, outcome) = match key {
             "s" | "S" => ("setup", "passed"),
             "r" => ("call", "rerun"),
@@ -19,24 +20,35 @@ fn log(sequence: &str) -> String {
             _ => panic!("{key}"),
         };
         input.push_str(&format!(
-            r#"{{"type":"phase","nodeid":"b.py::b","when":"{when}","outcome":"{outcome}","duration":0.001,"longrepr":"E   {key}"}}
+            r#"{{"type":"phase","pid":{pid},"nodeid":"b.py::b","when":"{when}","outcome":"{outcome}","duration":0.001,"longrepr":"E   {key}"}}
 "#
         ));
     }
     let exit = usize::from(sequence.contains('f'));
-    input.push_str(&format!("{{\"type\":\"session\",\"exitstatus\":{exit}}}\n").repeat(2));
+    for pid in [2, 1] {
+        input.push_str(&format!(
+            "{{\"type\":\"session\",\"pid\":{pid},\"exitstatus\":{exit}}}\n"
+        ));
+    }
     input
 }
 
 #[test]
 fn matching_copies_count_once_with_or_without_a_retry() {
     for (sequence, expected, duration) in [
-        ("s s f t f t", Outcome::Fail, 3),
-        ("s s p p p p p p t t", Outcome::Pass, 5),
-        ("s s p p f f F F t t", Outcome::Fail, 5),
-        ("s s r r t t p p S S p p T T", Outcome::Pass, 7),
-        ("s r s t S r t f S T f T", Outcome::Fail, 6),
-        ("s s r r t S t S p p T T", Outcome::Pass, 6),
+        ("s1 s2 f1 t1 f2 t2", Outcome::Fail, 3),
+        ("s1 s2 p2 p1 p1 p2 p1 p2 t1 t2", Outcome::Pass, 5),
+        ("s1 s2 p2 p1 f1 f2 F1 F2 t1 t2", Outcome::Fail, 5),
+        (
+            "s1 s2 r1 r2 t1 t2 p1 p2 S1 S2 p1 p2 T1 T2",
+            Outcome::Pass,
+            7,
+        ),
+        ("s1 r1 s2 t1 S1 r2 t2 f1 S2 T1 f2 T2", Outcome::Fail, 6),
+        ("s1 s2 r1 r2 t1 S1 t2 S2 p2 p1 T2 T1", Outcome::Pass, 6),
+        // Two zero-duration unittest subtest reports (p) are identical, unlike the outer call (P).
+        ("s1 s2 p2 p2 P2 t2 p1 p1 P1 t1", Outcome::Pass, 5),
+        ("s2 p2 s1 p2 P2 t2 p1 p1 P1 t1", Outcome::Pass, 5),
     ] {
         let report = batch(&log(sequence));
         assert!(report.multiple_reporters);
@@ -50,24 +62,23 @@ fn matching_copies_count_once_with_or_without_a_retry() {
 
 fn no_result(input: &str) {
     let report = batch(input);
-    assert!(
-        report.completed.iter().all(|f| f.results.is_empty()),
-        "{input}"
-    );
+    assert!(report.completed.is_empty(), "{input}");
 }
 
 #[test]
 fn never_piece_a_pass_together_from_disagreeing_or_cut_copies() {
     for sequence in [
-        "s s p p P t p p p t", // disagree on the last call
-        "s s p p P t p P p t", // calls out of order
-        "s s p p t T", // same outcome, different report
-        "s s p t t p", // same fields in a different order
-        "s s r r t t S S f F T T",
-        "s s r r t t S S p f T T",
-        "s r t S p s r t",       // no final teardown in either stream
-        "s s r r t t S S p p T", // only one final teardown
-        "s s t t",               // both missing a call
+        "s1 s2 p1 p2 t1 T2",             // same outcome, different report
+        "s1 s2 p2 p2 P2 t2 p1 P1 p1 t1", // same fields in a different order
+        "s1 s2 r1 r2 t1 t2 S1 S2 f1 F2 T1 T2",
+        "s1 s2 r1 r2 t1 t2 S1 S2 p1 f2 T1 T2",
+        "s1 r1 t1 S1 p1 s2 r2 t2", // no final teardown in either stream
+        "s1 s2 r1 r2 t1 t2 S1 S2 p1 p2 T1", // only one final teardown
+        "s1 s2 t1 t2",             // both missing a call
+        "s1 s2 p1 p1 t2 t2",       // two copies of each phase but neither process finished the item
+        "s1 s1 p1 p1 t1 t1",       // no worker
+        "s1 s3 p1 p3 t1 t3",       // unregistered worker
+        "s1 s2 p1 p2 t1 t2 s1 s2 p1 p2 t1 t2", // no rerun
     ] {
         no_result(&log(sequence));
     }
@@ -75,7 +86,7 @@ fn never_piece_a_pass_together_from_disagreeing_or_cut_copies() {
 
 #[test]
 fn copies_need_a_whole_session_and_one_unique_item() {
-    let input = log("s s p p t t");
+    let input = log("s1 s2 p1 p2 t1 t2");
     no_result(input.trim_end().rsplit_once('\n').unwrap().0);
     let extra = input.replace("b.py::b", "b.py::other");
     let mut stray = input.clone();
@@ -84,26 +95,30 @@ fn copies_need_a_whole_session_and_one_unique_item() {
         stray.push('\n');
     }
     no_result(&stray);
+    // Two distinct phase streams, but the same id twice in the collection.
     no_result(&stray.replace(B, &format!("{B},{B}")));
     no_result(&input.replace(B, r#"{"nodeid":"b.py::other","path":"/repo/b.py"}"#));
     no_result(&format!("{input}{{\"type\":\"collected\",\"items\":[]}}\n"));
-    let failed = log("s s f f t t");
-    no_result(failed.split_once('\n').unwrap().1);
 }
 
 #[test]
-fn identical_unittest_subtests_can_arrive_before_either_copy_of_the_outer_call() {
-    // Two zero-duration subtest reports (p) are identical, unlike the outer call (P).
-    for sequence in [
-        "s s p p P t p p P t",
-        "s s p p p P t p P t",
-        "s p p s p P p P t t",
-        "s p p P t s p p P t",
-    ] {
-        let report = batch(&log(sequence));
-        assert_eq!(report.completed.len(), 2, "{sequence}");
-        let b = &report.completed[1];
-        assert_eq!(b.results[0].outcome, Outcome::Pass);
-        assert_eq!(b.duration_ms, 5);
-    }
+fn only_the_controller_and_one_worker_can_report_an_item() {
+    let input = log("s1 s2 p1 p2 t1 t2");
+    let three = format!(
+        "{{\"type\":\"start\",\"pid\":3}}\n{input}{{\"type\":\"session\",\"pid\":3,\"exitstatus\":0}}\n"
+    );
+    no_result(&three); // two workers, no controller copy
+    no_result(
+        &three
+            .replace("\"phase\",\"pid\":2", "\"phase\",\"pid\":3")
+            .replace("\"phase\",\"pid\":1", "\"phase\",\"pid\":2"),
+    );
+    no_result(
+        &input
+            .replace("\"phase\",\"pid\":2", "\"phase\"")
+            .replace("\"phase\",\"pid\":1", "\"phase\""),
+    );
+    no_result(&input.replace("\"session\",\"pid\":2", "\"session\",\"pid\":1"));
+    no_result(&input.replace("\"start\",\"pid\":2", "\"start\",\"pid\":1"));
+    no_result(&input.replace("{\"type\":\"start\",\"pid\":2}\n", ""));
 }
