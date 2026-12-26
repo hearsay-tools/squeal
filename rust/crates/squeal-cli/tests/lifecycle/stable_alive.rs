@@ -264,7 +264,8 @@ fn a_hook_that_dies_while_it_waits_costs_only_itself() {
     let stable = Stable::new(&r, Does::Leaves(Duration::from_secs(1)));
     let input = object! {
         "hook_event_name" => "SessionStart", "source" => "startup",
-        "session_id" => "dead", "cwd" => r.root.to_str().unwrap()
+        "session_id" => "dead",
+        "cwd" => r.root.to_str().unwrap()
     };
     let path = r.temp.path().join("dead");
     fs::write(&path, to_string(&input)).unwrap();
