@@ -9,8 +9,8 @@ const READS: &str = "reads.test.mjs";
 const OTHER: &str = "other.test.mjs";
 
 /// Another name in the folder makes this one fail in the end. The run stands
-/// still here until `../done`.
-const LIST: &str = "const names=fs.readdirSync('out');fs.writeFileSync('../listed','');
+/// still here until `../done`, and `../listed` has one more dot.
+const LIST: &str = "const names=fs.readdirSync('out');fs.appendFileSync('../listed','.');
 while(!fs.existsSync('../done'))await new Promise(r=>setTimeout(r,10));
 expect(names).not.toContain('bad');expect(n).toBe(1);";
 
@@ -231,8 +231,9 @@ fn an_edit_during_the_run_cancels_it_and_goes_first() {
             b.until(|b| !b.ends().is_empty());
             assert_eq!(b.ends()[0].0, End::Cancelled, "{what}");
             if scratched == DuringItsRun {
-                fs::remove_file(b.t.0.join("listed")).unwrap();
-                b.until(|b| b.t.0.join("listed").exists());
+                // The next run can stand there already. The first one had one
+                // dot, and it has ended.
+                b.until(|b| fs::read(b.t.0.join("listed")).unwrap().len() > 1);
                 make(&b);
                 b.look();
             }
