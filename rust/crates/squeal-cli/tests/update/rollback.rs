@@ -12,7 +12,7 @@ fn install(home: &Path, ts: bool) {
         fs::write(&path, TS).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o751)).unwrap();
     }
-    fixture::release(home, "0.2.0-beta.81");
+    fixture::release(home, "0.2.0-beta.124");
     ok(isolated(home, "sh").arg(root().join("install.sh")).args([
         "--prerelease",
         "--yes",
