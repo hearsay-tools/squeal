@@ -98,12 +98,14 @@ fn fixture(pairs: usize) -> (Inventory, Vec<Vec<u8>>) {
                     path,
                     static_paths: vec![dep],
                     dynamic: vec![],
-                },
+                }
+                .into(),
                 Imports {
                     path: dep,
                     static_paths: vec![],
                     dynamic: vec![],
-                },
+                }
+                .into(),
             ],
         )
         .unwrap();

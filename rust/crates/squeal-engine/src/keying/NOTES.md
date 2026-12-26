@@ -137,6 +137,8 @@ clone, sort or match the text of each place.
   as JSON and compressed once per graph. This holds also for a key that is made
   again in every pass (a glob, `.git`, a remote machine's selection), because
   the graph is compared itself, not taken from a kept key (032-559).
+- `Modules` holds each row of these graphs once for all test files, so a graph
+  is a list of pointers to rows (032-890). A row that no key holds is dropped.
 
 - `Sums` keeps the SHA-1 of a module or runtime input (032-600). It stands in for
   the bytes only while the file has the same mtime, ctime, size and inode **in

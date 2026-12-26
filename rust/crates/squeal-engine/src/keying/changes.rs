@@ -52,14 +52,14 @@ impl Keying {
             else {
                 return false;
             };
-            let walked = |i: &index::Imports| {
+            let walked = |i: &super::Imports| {
                 i.path == p || i.static_paths.contains(&p) || i.dynamic.contains(&p)
             };
             (crate::install::lockfile(name) || environment.files.iter().any(|f| f.0 == name))
                 && name != file.path
                 && !key.declared.contains(&p)
                 && !self.observed_path(ledger, file, p)
-                && (key.imports.as_ref()).is_some_and(|i| !i.iter().any(walked))
+                && (key.imports.as_ref()).is_some_and(|i| !i.iter().any(|i| walked(i)))
         };
         let before = old.into_iter().flat_map(|k| &k.inputs);
         let mut named = key
@@ -90,10 +90,10 @@ impl Keying {
         let Some(key) = index.get(ledger, file) else {
             return false;
         };
-        let walked = |i: &index::Imports| {
+        let walked = |i: &super::Imports| {
             i.path == path || i.static_paths.contains(&path) || i.dynamic.contains(&path)
         };
-        if test == path || key.imports.iter().flat_map(|i| i.iter()).any(walked) {
+        if test == path || key.imports.iter().flat_map(|i| i.iter()).any(|i| walked(i)) {
             return true;
         }
         match self.observed.files.get(&(file.project.clone(), test)) {

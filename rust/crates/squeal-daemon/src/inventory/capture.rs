@@ -9,7 +9,7 @@ use squeal_engine::{
 };
 use squeal_json::{Value, array, to_string};
 use squeal_keys::walk::walk_hash;
-use std::{collections::HashMap, io};
+use std::{collections::HashMap, io, sync::Arc};
 
 fn path(ledger: &Ledger, id: PathId) -> io::Result<&str> {
     str::from_utf8(ledger.paths().require(id)?).map_err(io::Error::other)
@@ -23,7 +23,7 @@ fn names(ledger: &Ledger, ids: &[PathId]) -> io::Result<Value> {
 }
 
 // serializeImports: a JS Map, first insertion position and last value per path.
-pub(super) fn pack(ledger: &Ledger, imports: &[Imports]) -> io::Result<Packed> {
+pub(super) fn pack(ledger: &Ledger, imports: &[Arc<Imports>]) -> io::Result<Packed> {
     let mut positions = HashMap::new();
     let mut rows = Vec::with_capacity(imports.len());
     for entry in imports {

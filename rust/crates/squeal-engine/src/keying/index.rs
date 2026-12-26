@@ -1,4 +1,4 @@
-use super::{Directory, Id, directory, invalid, path};
+use super::{Directory, Id, Imports, directory, invalid, path};
 use crate::{
     listing::Pass,
     outcomes::{Current, Selection},
@@ -14,13 +14,6 @@ use std::{
     io,
     sync::{Arc, OnceLock, Weak},
 };
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Imports {
-    pub path: PathId,
-    pub static_paths: Vec<PathId>,
-    pub dynamic: Vec<PathId>,
-}
 
 /// An import graph as the store keeps it.
 pub struct Packed {
@@ -68,7 +61,7 @@ pub struct ProjectKey {
     pub(super) patch_inodes: BTreeSet<u64>,
     pub(super) patch_unbounded: bool,
     pub roots: Option<Vec<PathId>>,
-    pub imports: Option<Vec<Imports>>,
+    pub imports: Option<Vec<Arc<Imports>>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -96,7 +89,7 @@ pub struct FileKey {
     pub(crate) bare: Option<String>,
     /// Recursive roots with every directory they reach in `listings`.
     pub(crate) trees: Vec<Option<PathId>>,
-    pub imports: Option<Arc<[Imports]>>,
+    pub imports: Option<Arc<[Arc<Imports>]>>,
     pub pack: Pack,
     pub view: Option<String>,
     pub(crate) globs: bool,

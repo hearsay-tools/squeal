@@ -14,10 +14,12 @@ pub(super) fn view(worktree: &str, key: &str, target: &str) -> Inventory {
     let mut ledger = Ledger::default();
     let path = ledger.intern(b"t").unwrap();
     let dep = ledger.intern(target.as_bytes()).unwrap();
-    let row = |path, static_paths, dynamic| Imports {
-        path,
-        static_paths,
-        dynamic,
+    let row = |path, static_paths, dynamic| {
+        std::sync::Arc::new(Imports {
+            path,
+            static_paths,
+            dynamic,
+        })
     };
     let imports = [
         row(path, vec![], vec![]),
