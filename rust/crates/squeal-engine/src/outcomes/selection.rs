@@ -37,6 +37,15 @@ impl Listings {
         moved.map(|(dir, _)| *dir)
     }
 
+    /// The directories that only `now` holds, if it holds all of these as they
+    /// were. None if it does not.
+    fn added(&self, now: &Self) -> Option<Vec<Option<PathId>>> {
+        let old: HashSet<_> = self.reads.iter().collect();
+        let new: HashSet<_> = now.reads.iter().collect();
+        let held = self.trees.iter().all(|dir| now.trees.contains(dir));
+        (held && old.is_subset(&new)).then(|| new.difference(&old).map(|(dir, _)| *dir).collect())
+    }
+
     /// `covers`, for a recursive read: each directory it can reach was
     /// listed at both ends, and all of them the same (032-530).
     pub(super) fn covers_tree(&self, now: &Self, ledger: &Ledger, start: u64, dir: &str) -> bool {
@@ -74,6 +83,13 @@ type Facts = Option<[String; 4]>;
 fn facts(environment: &str, key: &FileKey) -> Facts {
     let facts = [environment, &key.dependencies, &key.runtime, &key.loose];
     Some(facts.map(str::to_owned))
+}
+
+/// What a run read that its key did not hold.
+pub(super) struct Grown {
+    pub files: Vec<PathId>,
+    /// None names the root.
+    pub folders: Vec<Option<PathId>>,
 }
 
 pub struct Selection {
@@ -136,21 +152,36 @@ impl Selection {
         self.git && path == ".git" && row["gitKind"].as_bool() == Some(true)
     }
 
-    /// The files that `now` holds beyond this selection, if the two keys can
-    /// differ only in the files they name. That can be none: a file of the
+    /// What `now` holds beyond this selection, if the two keys can differ only
+    /// in the files and folders they name. That can be nothing: a file of the
     /// project is an input of each test, and a test that reads it names it too.
-    pub(super) fn grown(&self, now: &Current) -> Option<Vec<PathId>> {
-        let same = self.facts.is_some()
-            && self.facts == now.facts
-            && self.listings.reads == now.listings.reads
-            && self.listings.trees == now.listings.trees;
+    pub(super) fn grown(&self, now: &Current) -> Option<Grown> {
+        let same = self.facts.is_some() && self.facts == now.facts;
+        let folders = self.listings.added(&now.listings)?;
         let inputs: HashSet<_> = now.inputs.iter().collect();
         if !same || !self.inputs.iter().all(|p| inputs.contains(p)) {
             return None;
         }
         let held: HashSet<_> = self.inputs.iter().collect();
         let new = now.inputs.iter().filter(|p| !held.contains(p));
-        Some(new.copied().collect())
+        Some(Grown {
+            files: new.copied().collect(),
+            folders,
+        })
+    }
+
+    /// Judge the run as one of the key of `now`. Returns what it was before.
+    pub(super) fn grow(&mut self, now: &Current) -> (Vec<PathId>, Listings) {
+        let listings = Listings {
+            epoch: self.listings.epoch,
+            unmoved: self.listings.unmoved,
+            reads: now.listings.reads.clone(),
+            trees: now.listings.trees.clone(),
+        };
+        (
+            std::mem::replace(&mut self.inputs, now.inputs.clone()),
+            std::mem::replace(&mut self.listings, listings),
+        )
     }
 
     /// All regular and absent file inputs of the key, including the test.
