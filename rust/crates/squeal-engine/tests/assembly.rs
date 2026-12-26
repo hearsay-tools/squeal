@@ -360,6 +360,8 @@ mod python;
 mod python_again;
 #[path = "assembly/python_kit.rs"]
 mod python_kit;
+#[path = "assembly/stopping.rs"]
+mod stopping;
 #[path = "assembly/twice.rs"]
 mod twice;
 use python::python;
