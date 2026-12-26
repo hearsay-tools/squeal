@@ -114,16 +114,18 @@ fn serve(
     asked
 }
 
-/// The rule of 0.1.812, `isNewerVersion`: only a plain and greater version.
+/// The stable's rule, `isNewerVersion`: only a plain and greater version.
 fn answer(mut stream: UnixStream, ping: &Value) -> (String, bool) {
     let mut line = String::new();
     BufReader::new(&stream).read_line(&mut line).unwrap();
     let request = parse(&line).unwrap();
     let kind = request["type"].as_str().unwrap().to_owned();
-    let newer = request["version"].as_str().is_some_and(|v| {
-        let parts: Option<Vec<u32>> = v.split('.').map(|p| p.parse().ok()).collect();
-        parts.is_some_and(|p| p.len() == 3 && p > vec![0, 1, 812])
-    });
+    let plain = |v: &str| -> Option<Vec<u32>> { v.split('.').map(|p| p.parse().ok()).collect() };
+    let own = plain(ping["squealVersion"].as_str().unwrap()).unwrap();
+    let newer = request["version"]
+        .as_str()
+        .and_then(plain)
+        .is_some_and(|p| p.len() == 3 && p > own);
     let reply = match &*kind {
         "ping" => ping.clone(),
         "step-down" => object! {"type"=>"step-down","ok"=>true,"steppingDown"=>newer},
