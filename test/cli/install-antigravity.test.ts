@@ -200,12 +200,12 @@ describe("install.sh with Antigravity", { timeout: 30_000 }, () => {
 
 /*
  * Row 032-447: Squeal keeps an Antigravity version copy only for a plain
- * version (spec 024 D1), so the native 0.2.0-beta.81 installer puts the stable
+ * version (spec 024 D1), so the native 0.2.0-beta.167 installer puts the stable
  * plugin of squeal--v0.1.812 in Antigravity, as it pins Codex (032-440). Only
  * that exact release is pinned; the literals anchor it apart from the tree.
  */
-describe("install.sh 0.2.0-beta.81 with Antigravity (032-447)", { timeout: 30_000 }, () => {
-  const BETA = "0.2.0-beta.81";
+describe("install.sh 0.2.0-beta.167 with Antigravity (032-447)", { timeout: 30_000 }, () => {
+  const BETA = "0.2.0-beta.167";
   const STABLE = "0.1.812";
   const archive = (m: Machine, version: string) =>
     `file://${m.hub}/archive/squeal--v${version}.tar.gz`;
