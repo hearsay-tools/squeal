@@ -49,8 +49,14 @@ console.log(result.env.python);"#,
         t.write("test_sample.py", "def test_sample(): assert False\n");
     }
     same_install(t);
-    let peer = object! {"files"=>array!["test_sample.py"]};
-    let e = with_capacity(t, on_demand(lanes), peer, Some(&o.seat));
+    let mut e = with_capacity(t, on_demand(lanes), machine(), Some(&o.seat));
+    wake(t, &mut e);
+    e
+}
+fn machine() -> Value {
+    object! {"files"=>array!["test_sample.py"]}
+}
+fn wake(t: &Scratch, e: &mut WorktreeEngine) {
     let peer = include_str!("../../peer.cjs");
     let files = "files: config.configFiles ?? [],";
     assert!(peer.contains(files));
@@ -58,7 +64,6 @@ console.log(result.env.python);"#,
     let peer = peer.replace(files, &format!("{files} {env}"));
     fs::write(t.0.join("peer.cjs"), peer).unwrap();
     e.wake_remote(true).unwrap();
-    e
 }
 /// Another selection of the Python here, at the same key.
 fn another_python(t: &Scratch) {
@@ -302,5 +307,33 @@ fn pytest_on_another_machine_takes_no_stored_result() {
     edit(&t, &mut e);
     ran_there(&o.result(&mut e));
     assert!(!asked.load(std::sync::atomic::Ordering::SeqCst));
+    e.shutdown().unwrap();
+}
+
+/// 032-741: the machine is gone at the restart, so the Python here is listed.
+/// The key is the same, but a pass from there does not stand for it.
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn pytest_that_ran_on_another_machine_is_not_current_after_a_restart_without_it() {
+    let t = Scratch::new("py-restart");
+    let mut o = Owner::new(2);
+    let mut e = engine(&t, &o, "all".into());
+    ran_there(&o.result(&mut e));
+    assert!(at_rest(&mut o, &mut e));
+    let seed = crate::start_cut::stored(e);
+    let known = seed.known[0].1.clone();
+    fs::write(t.0.join("fail-pass"), "").unwrap();
+    let mut e = seeded_peer(&t, machine(), Some(&o.seat), t.reg(), seed, |_| {});
+    wake(&t, &mut e);
+    until(|| {
+        assert!(o.step(&mut e).is_none());
+        e.status().files.first().is_some_and(|f| !f.key.is_empty())
+    });
+    let file = e.status().files.remove(0);
+    assert_eq!(file.known.as_ref(), Some(&known));
+    assert_eq!(known.key, Some(file.key));
+    assert!(!file.current);
+    ran_locally(&o.result(&mut e));
+    assert!(at_rest(&mut o, &mut e));
     e.shutdown().unwrap();
 }
