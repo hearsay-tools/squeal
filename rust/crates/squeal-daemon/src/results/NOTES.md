@@ -89,7 +89,8 @@ table: TypeScript and older betas read only the name there. What they write name
 a run without `sets`, and a copy to another key has another digest, so none of these counts and the test runs. A run that was
 refused or cut stores none. An own failure stands too, as in the TypeScript
 daemon, and each change is told once. A run or a retry that somebody asked for
-is not answered from the store. Local pytest does not ask after the start.
+is not answered from the store. Local pytest and containers ask as well
+(032-736).
 
 An import (032-719), by `squeal import` or a stable daemon that fetched it from
 CI, has no run: its rows name `import:<id>` as worktree and run. `imported.rs`
