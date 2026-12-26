@@ -32,7 +32,9 @@ fn rejects_conflicting_options_before_daemon_access() {
 }
 
 mod failed_runner;
+mod linked_outside;
 mod lint_verdict;
+mod nested_absent;
 mod nested_repository;
 mod never_saved;
 mod newer_revision;

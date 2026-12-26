@@ -165,3 +165,18 @@ fn a_kept_graph_keeps_no_mark_of_a_source_that_was_repaired() {
         w.e.shutdown().unwrap();
     }
 }
+
+/// Once such an import cost each test of the project its graph (032-880).
+#[test]
+fn an_import_through_a_link_that_leads_outside_costs_no_other_test_its_result() {
+    let t = project("py-outside");
+    fs::create_dir(t.0.join("out")).unwrap();
+    fs::write(t.0.join("out/mod_x.py"), "N = 1\n").unwrap();
+    std::os::unix::fs::symlink("../out", t.0.join("repo/sub")).unwrap();
+    t.write("test_a.py", "import sub.mod_x\ndef test_it():\n    pass\n");
+    let mut w = Watched::new(WorktreeEngine::start(registration(&t), Seed::default(), 0).unwrap());
+    let others =
+        |w: &Watched| (FILES[1..].iter()).all(|name| w.said(&format!("test_{name}.py")) == [PASS]);
+    w.until("the other results", others);
+    w.e.shutdown().unwrap();
+}

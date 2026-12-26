@@ -119,15 +119,25 @@ fn a_path_that_appears_before_the_next_publication_takes_every_key() {
     }
 }
 
-/// Git says nothing of a nested checkout and no key names the path yet, so
-/// a file that appears there would never be news. Take the keys at once.
+/// Git says nothing of a nested checkout, but the listing looks for a name
+/// there too (032-880). So it takes no key either, and what comes there does.
 #[test]
 #[ignore = "requires SQUEAL_NODE and SQUEAL_PEER_NODE"]
-fn a_path_that_was_not_looked_up_takes_every_key() {
+fn a_look_into_a_nested_checkout_takes_no_key_until_the_path_is_there() {
     let repo = Repo::live(PASS, true);
-    let (mut j, id, _) = learned(&repo, &["nest/new.txt"]);
-    assert!(j.engine().pending_pass_changed());
+    let (mut j, id, key) = learned(&repo, &["nest/new.txt"]);
+    assert!(!j.engine().pending_pass_changed());
     assert!(commit(&mut j).is_empty());
-    assert_eq!(stored(&repo, &id), (None, "stale".into()));
+    drive(&mut j, |j| j.engine().control().ready);
+    assert_eq!(stored(&repo, &id), (Some(key), "current".into()));
+    fs::write(repo.root.join("nest/new.txt"), "now").unwrap();
+    j.engine_mut().reconcile();
+    passes(&mut j);
+    let current = |j: &Journal, path| {
+        let files = j.engine().status().files;
+        files.iter().any(|f| f.file.path == path && f.current)
+    };
+    drive(&mut j, |j| j.engine().control().ready);
+    assert!(current(&j, "y.test.mjs"));
     j.retire().unwrap();
 }

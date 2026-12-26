@@ -14,7 +14,7 @@ const NEWS: &str = concat!(
     "Revision 1: The daemon is stopped by request (`squeal stop`); a hook starts one at the next edit, ",
     "or run `squeal start`; results are as of revision 1. For a manual run across edits, ",
     "`squeal hold -- <command>` holds validation until the command exits.\n\n",
-    "FAIL  [app] x > case\n      PASS -> FAIL, seen by Squeal's run at revision 1, stale\n",
+    "FAIL  [app] x > case\n      PASS -> FAIL, seen by Squeal's run at revision 1, not a saved result\n",
     "      broken 💡\n\nFull output: squeal why '[app] x > case'\n\n",
     "Complexity threshold is now 22: 0 functions over; squeal code lists them.\n\n",
     "Lint: unknown: config failed 💡.\n",

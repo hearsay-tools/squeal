@@ -3,10 +3,10 @@
 use super::repo::Repo;
 use std::{fs, path::Path};
 
-const D: &str = "d.test.mjs";
+pub const D: &str = "d.test.mjs";
 const ALL: [&str; 4] = ["run", "--all", "--wait", "30000"];
 
-fn git(r: &Repo, dir: &Path, args: &[&str]) {
+pub fn git(r: &Repo, dir: &Path, args: &[&str]) {
     let mut cmd = r.cmd("git");
     cmd.args(["-c", "user.name=t", "-c", "user.email=t@example.org"]);
     cmd.args(["-c", "protocol.file.allow=always"]).args(args);
@@ -14,7 +14,7 @@ fn git(r: &Repo, dir: &Path, args: &[&str]) {
     assert!(done.unwrap().success(), "{args:?}");
 }
 #[track_caller]
-fn run(r: &Repo, dir: &Path, code: i32) -> String {
+pub fn run(r: &Repo, dir: &Path, code: i32) -> String {
     let mut cmd = r.cmd(env!("CARGO_BIN_EXE_squeal"));
     let out = cmd.args(ALL).current_dir(dir).output().unwrap();
     let text = String::from_utf8(out.stdout).unwrap();
@@ -136,29 +136,5 @@ fn an_import_from_a_nested_repository_costs_no_other_worktree_its_result() {
     fs::write(two.join(D), &without).unwrap();
     run(&r, &two, 0);
     r.stop();
-    run(&r, &r.root, 0);
-}
-
-/// Only the run names such an import, and a file that comes tells of it.
-#[test]
-#[ignore = "requires pnpm install"]
-fn a_file_that_a_test_looked_for_in_a_nested_repository_comes_and_goes() {
-    let r = Repo::new();
-    r.only_vitest("globals:false", "");
-    fs::create_dir(r.root.join("sub")).unwrap();
-    git(&r, &r.root, &["init", "-q", "sub"]);
-    r.put(D, "import {test} from 'vitest';const n='x.mjs',x=(await import('./sub/'+n).catch(()=>({default:1}))).default;test('nested',()=>{if(x!==1)throw Error('ouch')});");
-    for stopped in [false, true] {
-        run(&r, &r.root, 0);
-        if stopped {
-            r.stop();
-        }
-        r.put("sub/x.mjs", "export default 2;");
-        run(&r, &r.root, 1);
-        if stopped {
-            r.stop();
-        }
-        fs::remove_file(r.root.join("sub/x.mjs")).unwrap();
-    }
     run(&r, &r.root, 0);
 }

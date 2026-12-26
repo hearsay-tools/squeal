@@ -209,7 +209,9 @@ impl Rig {
         assert!(d.prepared.vote && d.missing.is_empty());
         let text = d.prepared.text.unwrap();
         let s = text.as_str().unwrap();
-        assert!(s.contains(words) && s.contains("stale"), "{s}");
+        // A run that left no key has no saved result, so there is none to be stale (032-875).
+        let told = s.contains("stale") || s.contains("not a saved result");
+        assert!(s.contains(words) && told, "{s}");
         let id = self.book.offer(lease, d.prepared.bundle).unwrap();
         self.book
             .verdict(pin, &id, true, 11, by())
