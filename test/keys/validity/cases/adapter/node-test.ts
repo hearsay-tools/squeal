@@ -315,6 +315,34 @@ const TSX_KEYED: Readonly<Record<string, string>> = {
 export const NODE_TEST_RUNS: readonly Case[] = [
   {
     kind: "adapter:node-test",
+    name: "a folder require is recorded after its file (row 032-909)",
+    why: "NODE_TEST_ADAPTER_VERSION 14: the old recorder lost the folder edge when the entry was already loaded, so this test failed. Reading the manifest explicitly and using a trailing slash keeps the keys alike. Old passes without the deciding paths must run once more.",
+    input: {
+      files: {
+        "package.json": PACKAGE,
+        "box/package.json": '{"main":"entry.js"}',
+        "box/entry.js": "module.exports = 1;",
+        "test/both.test.mjs": lines(
+          'import { test } from "node:test";',
+          'import { createRequire } from "node:module";',
+          'import { readFileSync } from "node:fs";',
+          'test("both requests reach the recorder", () => {',
+          "  const require = createRequire(import.meta.url);",
+          '  require("../box/package.json");',
+          '  require("../box/entry.js");',
+          '  const folder = ["..", "box", ""].join("/");',
+          "  require(folder);",
+          '  const graph = process.env.SQUEAL_NODE_TEST_GRAPH + "-" + process.pid + ".ndjson";',
+          '  const edges = readFileSync(graph, "utf8").trim().split("\\n").map(JSON.parse);',
+          '  if (!edges.some(e => e.specifier === folder)) throw Error("lost folder request");',
+          "});",
+        ),
+      },
+      runs: [{ files: ["test/both.test.mjs"] }],
+    },
+  },
+  {
+    kind: "adapter:node-test",
     name: "a computed folder require followed by an incomplete graph line (row 032-909)",
     why: "The deciding manifest and earlier file choices join the observed closure. A partial last line must not lose the completed reads. The result is unchanged.",
     input: {
