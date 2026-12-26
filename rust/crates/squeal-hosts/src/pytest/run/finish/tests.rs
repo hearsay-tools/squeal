@@ -120,6 +120,8 @@ fn exit_five_rejects_partial_or_filtered_skips() {
     }
     let input = format!("{SKIP}\n{END}");
     assert!(container(5, &["a.py", "b.py"], &input).failure.is_some());
+    let filtered = batch(&["a.py".into()], &input.replace("false", "true"));
+    assert!(!filtered.completed[0].is_complete());
 }
 
 #[test]
