@@ -338,9 +338,11 @@ impl Scheduler {
         // The pool hears one refused ask of a turn. Where that was a second
         // look's, no answer comes for the next one: refused as well.
         let (refused, after_looks) = (Cell::new(false), Cell::new(false));
+        let unanswered = Cell::new(false);
         let mut grant = |ask| {
             let offer = grant(ask).filter(|g| !(g.wait && after_looks.get()));
             refused.set(refused.get() || offer.is_none());
+            unanswered.set(offer.is_some_and(|g| g.wait));
             offer
         };
         let mut try_kind = |kind, files: Vec<&Entry>| {
@@ -383,6 +385,10 @@ impl Scheduler {
             let kind = if edit { Kind::Turn } else { Kind::Backlog };
             if let Some(next) = try_kind(kind, looks) {
                 return Some(next);
+            }
+            // An answer takes milliseconds, and a run of older files seconds.
+            if !edit && unanswered.get() {
+                return None;
             }
             after_looks.set(refused.get());
         }

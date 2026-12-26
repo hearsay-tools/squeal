@@ -139,6 +139,22 @@ fn a_refused_one_holds_nothing_back() {
     };
     assert_eq!((t.kind, t.files.len()), (Kind::Edit, 2));
     assert!(t.files.iter().all(|f| f.path >= 100));
+    // No answer yet: older files would take its place for seconds.
+    let mut s = owed();
+    backlog(&mut s, 20, None);
+    let no_answer = || {
+        let mut offer = Grant::local(0);
+        offer.wait = true;
+        Some(offer)
+    };
+    let wait = |_| no_answer();
+    assert!(matches!(s.step(1, wait), Step::Idle(Some(_))));
+    // Nor does an edit wait for that.
+    s.enqueue(1, work(1), Origin::Edit);
+    let Step::Start(t) = s.step(1, wait) else {
+        panic!("an edit waits for the pool")
+    };
+    assert_eq!(t.files[0], work(1).id);
     // The pool takes one ask of a turn, so the next one has no answer.
     let mut s = owed();
     for i in 100..110 {
@@ -147,11 +163,9 @@ fn a_refused_one_holds_nothing_back() {
         s.enqueue(1, w, Origin::Edit);
     }
     let mut asked = 0;
-    let grant = |ask: Ask| {
+    let grant = |_| {
         asked += 1;
-        let mut offer = Grant::local(ask.want);
-        offer.wait = true;
-        (asked > 1).then_some(offer)
+        no_answer().filter(|_| asked > 1)
     };
     let Step::Start(t) = s.step(1, grant) else {
         panic!("older edits wait for the pool")
