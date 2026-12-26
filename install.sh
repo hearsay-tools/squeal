@@ -1180,9 +1180,18 @@ async function nativeStats(pid,common,runtime,unverified) {
 // or, when it is another installation at work in another repository, counts for
 // nothing. What this cannot see throws, and that refuses.
 // The container's id, '' when it has none; undefined for a process beside us.
+// A session's sandbox and a service with a /tmp of its own have a mount
+// namespace too. They are beside us when our root is theirs and each path they
+// were started with is the same file for both.
 function container(pid) {
-  if (!linux || fs.readlinkSync(`/proc/${pid}/ns/mnt`)===fs.readlinkSync('/proc/self/ns/mnt')) return;
-  return text(`/proc/${pid}/cgroup`).match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/)?.[0] ?? '';
+  const proc = '/proc/'+pid;
+  if (!linux || fs.readlinkSync(proc+'/ns/mnt')===fs.readlinkSync('/proc/self/ns/mnt')) return;
+  const paths = ['/',fs.readlinkSync(proc+'/cwd'),...text(proc+'/cmdline').split('\0').filter(a=>isAbsolute(a))];
+  if (paths.every(path=>{
+    const ours = fileAt(path), there = fileAt(proc+'/root'+path);
+    return ours && there ? sameFile(ours,there) : ours===there;
+  })) return;
+  return text(proc+'/cgroup').match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/)?.[0] ?? '';
 }
 const inContainer = id => id ? 'in container '+id.slice(0,12) : 'in another container or sandbox';
 function fileAt(path) {
