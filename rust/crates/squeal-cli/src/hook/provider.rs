@@ -52,8 +52,7 @@ pub(super) struct Client<'a> {
     pub cwd: &'a Path,
     pub origin: Instant,
     pub waiter: Option<handoff::Waiter>,
-    /// Why a session start got no daemon: one of another version, or none
-    /// that could start.
+    /// A version mismatch on a tool call or start, or a startup refusal.
     pub other: Option<String>,
     /// The daemon that hangs beside this call (032-902).
     pub hung: Option<launch::Hung>,
@@ -124,11 +123,22 @@ impl Session {
         let end = request.by().min(Instant::now() + CONNECT);
         Self::connect_at(scratch, &request.call().at.root, end)
     }
+    fn mismatch(scratch: &Scratch, request: &Admission<'_>, e: &std::io::Error) -> Option<String> {
+        let other = socket::OtherVersion::of(e)?;
+        if !hung::speaks(request.call().event) {
+            return None;
+        }
+        let key = plan::key(request.call()).ok()?;
+        waiter_lock::tell_other(scratch, &key, &other.0.incarnation)
+            .ok()?
+            .then(|| other.to_string())
+    }
     /// `connect` for a call that can say that the daemon hangs.
     fn heard(
         scratch: Scratch,
         request: &Admission<'_>,
         hung: &mut Option<launch::Hung>,
+        other: &mut Option<String>,
     ) -> Result<Self> {
         let end = request.by().min(Instant::now() + CONNECT);
         let root = &request.call().at.root;
@@ -137,6 +147,7 @@ impl Session {
         let owner = launch::ensure_live_or_hung(&scratch, end, None, look)
             .map_err(|e| {
                 *hung = launch::Hung::of(&e).cloned();
+                *other = Self::mismatch(&scratch, request, &e);
                 MISS
             })?
             .map_err(|_| MISS)?;
@@ -160,7 +171,11 @@ impl Session {
         let root = &request.call().at.root;
         let mut refused = |e| {
             *hung = launch::Hung::of(&e).cloned();
-            *other = launch::told(&e);
+            *other = if socket::OtherVersion::of(&e).is_some() {
+                Self::mismatch(&scratch, request, &e)
+            } else {
+                launch::told(&e)
+            };
             MISS
         };
         let settings = settings(Path::new(root)).map_err(&mut refused)?;
@@ -413,7 +428,7 @@ impl Client<'_> {
             }
             _ => {
                 let session = if hung::speaks(call.event) {
-                    Session::heard(layout, &request, &mut self.hung)?
+                    Session::heard(layout, &request, &mut self.hung, &mut self.other)?
                 } else {
                     Session::connect(layout, &request)?
                 };
@@ -467,7 +482,9 @@ impl Provider for Client<'_> {
     fn prepare(&mut self, request: Admission<'_>) -> Result<Option<Prepared>> {
         let call = request.call();
         let layout = self.roots.borrow_mut().lookup(call.at).map_err(|e| {
-            self.other = launch::told(&e);
+            if matches!(call.event, Event::Start { .. }) {
+                self.other = launch::told(&e);
+            }
             MISS
         })?;
         // First of all, so that a hook which runs out of time still counts.
@@ -516,6 +533,12 @@ impl Provider for Client<'_> {
         Some(format!("SQUEAL · not running: {why}").into())
     }
     fn daemon_news(&mut self, call: &Call<'_>, answered: bool) -> Option<JsString> {
+        if !answered
+            && !matches!(call.event, Event::Start { .. })
+            && let Some(why) = self.other.take()
+        {
+            return Some(format!("SQUEAL · not running: {why}").into());
+        }
         hung::news(self, call, answered)
     }
     fn end_session(&mut self, input: &Input, locations: &[Location], entry: &Entry) -> Result<()> {

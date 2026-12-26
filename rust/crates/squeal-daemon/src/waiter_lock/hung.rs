@@ -1,7 +1,10 @@
 //! What hooks keep about a daemon that gives no greeting (032-902). Nothing is
 //! written while it greets. `.hung` holds the daemon a consumer was told of.
 //! `.unheard`, one per clone, holds since when it was seen without any work.
-use super::{Key, Scratch, Slot, going::HUNG, going::write};
+use super::{
+    Key, Scratch, Slot,
+    going::{HUNG, OTHER, write},
+};
 use std::{fs, io};
 
 const UNHEARD: &str = "unheard";
@@ -44,4 +47,23 @@ pub fn answers_again(scratch: &Scratch, key: &Key) -> io::Result<bool> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         removed => removed.map(|()| true),
     }
+}
+
+/// A clone served by another version: only the first call per consumer and
+/// daemon incarnation should tell the agent how to stop it.
+pub fn tell_other(scratch: &Scratch, key: &Key, incarnation: &str) -> io::Result<bool> {
+    let id = u128::from_str_radix(incarnation, 16).map_err(|_| io::ErrorKind::InvalidData)?;
+    let mark = ((id >> 64) as i64, id as u64);
+    let slot = Slot::new(scratch, key);
+    let file = slot.open(OTHER)?;
+    match file.try_lock() {
+        Ok(()) => (),
+        Err(fs::TryLockError::WouldBlock) => return Ok(false),
+        Err(fs::TryLockError::Error(e)) => return Err(e),
+    }
+    if slot.read(OTHER).ok().flatten() == Some(mark) {
+        return Ok(false);
+    }
+    write(&file, mark.0, mark.1)?;
+    Ok(true)
 }
