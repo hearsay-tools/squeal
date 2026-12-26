@@ -5,7 +5,9 @@ use super::*;
 use crate::service::unavailable;
 use std::time::Duration;
 
-const READS: u32 = 5;
+/// After an edit the engine publishes several times within half a second. With
+/// five, Stops ended without an answer with a second left (032-917).
+const READS: u32 = 7;
 const PAUSE: Duration = Duration::from_millis(10);
 /// Kept for the offer, the host's output and its vote. A message printed
 /// without a settled vote would be told again at the next batch.
@@ -74,9 +76,9 @@ fn pause(reads: u32, took: Duration, left: Duration) -> Option<Duration> {
 #[test]
 fn rereads_are_few_spaced_and_leave_room_for_the_vote() {
     let ms = Duration::from_millis;
-    let gaps = (1..=5).map(|n| pause(n, ms(20), ms(1800)));
-    let expected = [Some(ms(10)), Some(ms(20)), Some(ms(40)), Some(ms(80)), None];
-    assert!(gaps.eq(expected));
+    let gaps = (1..=7).map(|n| pause(n, ms(20), ms(1800)));
+    let expected = [10, 20, 40, 80, 160, 320].map(|n| Some(ms(n)));
+    assert!(gaps.eq(expected.into_iter().chain([None])));
     assert_eq!(pause(1, ms(20), ms(331)), Some(ms(10)));
     assert_eq!(pause(1, ms(20), ms(330)), None);
     assert_eq!(pause(1, ms(800), ms(1000)), None);

@@ -348,7 +348,7 @@ fn a_peer_publishing_during_the_read_costs_a_second_read_not_the_message() {
 fn a_peer_publishing_during_every_read_leaves_one_message_for_the_first_batch() {
     let p = Pair::new();
     let hook = p.start();
-    let held = [3, 7, 11, 15, 19];
+    let held = [3, 7, 11, 15, 19, 23, 27];
     let mut published = 0;
     // Its key leaves the target's and returns, so every recheck sees a move.
     let (reply, took) = p.run(&hook, &held, |n| {
@@ -357,8 +357,8 @@ fn a_peer_publishing_during_every_read_leaves_one_message_for_the_first_batch() 
     });
     assert!(reply.is_err(), "{published} publications in {took:?}");
     assert!(took < BUDGET + Duration::from_millis(50), "{took:?}");
-    assert!((2..=5).contains(&published), "{published} in {took:?}");
-    assert!(p.calls() <= 5 * READ, "{}", p.calls());
+    assert!((2..=7).contains(&published), "{published} in {took:?}");
+    assert!(p.calls() <= 7 * READ, "{}", p.calls());
     assert_eq!(owed(&p.f, "main"), Some(true));
     told(p.batch());
     p.silent();

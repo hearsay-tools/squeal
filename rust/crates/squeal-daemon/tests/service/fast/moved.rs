@@ -109,7 +109,7 @@ fn a_first_stop_whose_every_read_moves_ends_in_time_and_opens_nothing() {
     BEFORE_CONFIRM.take();
     assert!(reply.is_err());
     assert!(began.elapsed() < Duration::from_millis(1850));
-    assert!((2..=5).contains(&seen.get()), "{}", seen.get());
+    assert!((2..=7).contains(&seen.get()), "{}", seen.get());
     assert!(c.turn("main").is_none());
     // The next Stop is still the first one.
     let (_, id) = block(c.request(delayed(false)));
