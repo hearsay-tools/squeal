@@ -11,6 +11,8 @@ use std::collections::{HashMap, HashSet};
 const KEPT: usize = 256;
 /// As many without a key: each stands until its file is listed otherwise.
 const NEVER: usize = 2048;
+/// `Saving::refusal` begins with it.
+const NOT_SAVED: &str = "no result of it is saved: ";
 
 /// For a published inventory: of each file, whether a key of it is saved, and
 /// why no result ever is. Of a file that it does not list, it says nothing.
@@ -66,6 +68,18 @@ fn rows(tx: &Transaction<'_>, name: &str) -> Result<Vec<Value>> {
         Some(Value::Array(rows)) => rows,
         _ => vec![],
     })
+}
+
+/// Why no result of a file is ever saved, for each file of the worktree.
+pub(crate) fn never(tx: &Transaction<'_>, wt: &str) -> Result<HashMap<TestFileRef, String>> {
+    let rows = rows(tx, &format!("unknown-files:{wt}"))?.into_iter();
+    let rows = rows.filter(|v| v["key"].is_null());
+    let why = |v: Value| {
+        let why = v["reason"].as_str()?;
+        let why = why.strip_prefix(NOT_SAVED).unwrap_or(why).to_owned();
+        Some((TestFileRef::from_json(&v["testFile"])?, why))
+    };
+    Ok(rows.filter_map(why).collect())
 }
 
 fn drop_files(rows: &mut Vec<Value>, files: &HashSet<&TestFileRef>) {

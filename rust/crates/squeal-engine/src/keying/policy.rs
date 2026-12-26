@@ -3,11 +3,12 @@
 use super::{Observation, invalid, names::Name};
 use crate::{listing::Listing, paths::PathId, revision::Ledger};
 use squeal_json::{JsString, Value};
-use squeal_policy::InputMatcher;
+use squeal_policy::{InputMatcher, InputReach};
 use squeal_store::repos::TestFileRef;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     io,
+    sync::Arc,
 };
 
 /// The rules that select each git name. It depends on the globs and the name
@@ -15,18 +16,29 @@ use std::{
 #[derive(Default)]
 pub(super) struct Selection {
     inputs: Option<Value>,
+    /// Where each rule looks for files that git ignores.
+    pub(super) reach: Arc<Vec<InputReach>>,
     rules: HashMap<String, Box<[usize]>>,
     /// The git names of the last key step, if a rule selects from them.
-    listed: Option<Vec<u8>>,
+    listed: Option<(Vec<u8>, usize)>,
     #[cfg(test)]
     pub(super) matched: usize,
 }
 
+/// So many files that git ignores can be inputs by one rule (032-717). With
+/// more, no result of its tests is saved: a pass could not count on them.
+const IGNORED: usize = 10_000;
+
 pub(super) struct Rule {
     tests: Option<InputMatcher>,
     inputs: InputMatcher,
+    reach: InputReach,
 }
 impl Rule {
+    /// Whether it looks into this ignored folder for its files.
+    pub fn reaches(&self, ignored: &str) -> bool {
+        self.reach.names(ignored)
+    }
     pub fn applies(&self, test: &str) -> bool {
         self.tests.as_ref().is_none_or(|m| m.matches(test))
     }
@@ -43,6 +55,8 @@ struct Runtime<'a> {
 pub(super) struct Policy<'a> {
     pub rules: Vec<Rule>,
     selected: Vec<Vec<String>>,
+    /// Why a rule has not all of its files.
+    short: Vec<Option<String>>,
     runtime: Vec<Runtime<'a>>,
     pub observe: bool,
     pub allowlist: BTreeSet<&'a str>,
@@ -56,12 +70,15 @@ fn list(v: &Value) -> io::Result<&[Value]> {
 fn text(v: &Value) -> io::Result<&str> {
     v.as_str().ok_or_else(bad)
 }
-fn matcher(globs: &Value) -> io::Result<InputMatcher> {
-    let globs = list(globs)?
-        .iter()
-        .map(|g| g.as_js_str().ok_or_else(bad))
-        .collect::<io::Result<Vec<&JsString>>>()?;
-    InputMatcher::new(globs).map_err(|_| bad())
+fn globs(globs: &Value) -> io::Result<Vec<&JsString>> {
+    let globs = list(globs)?.iter();
+    globs.map(|g| g.as_js_str().ok_or_else(bad)).collect()
+}
+fn matcher(list: &Value) -> io::Result<InputMatcher> {
+    InputMatcher::new(globs(list)?).map_err(|_| bad())
+}
+fn reach(list: &Value) -> io::Result<InputReach> {
+    InputReach::new(globs(list)?).map_err(|_| bad())
 }
 impl Selection {
     /// Whether the last key step would now read the same names. A new name
@@ -87,35 +104,57 @@ impl<'a> Policy<'a> {
                 rules.push(Rule {
                     tests: Some(InputMatcher::new([name]).map_err(|_| bad())?),
                     inputs: matcher(globs)?,
+                    reach: reach(globs)?,
                 });
             }
         } else if !list(inputs)?.is_empty() {
             rules.push(Rule {
                 tests: None,
                 inputs: matcher(inputs)?,
+                reach: reach(inputs)?,
             });
         }
         let mut selected = vec![vec![]; rules.len()];
+        let mut short = vec![None; rules.len()];
         known.listed = None;
+        if rules.is_empty() {
+            *known = Selection::default();
+        }
         if !rules.is_empty() {
-            let raw = listing.raw_paths()?;
+            let (raw, listed) = listing.raw_paths()?;
             if !raw.is_empty() && !raw.ends_with(&[0]) {
                 return Err(invalid("truncated git names"));
             }
             let mut old = std::mem::take(known);
             if old.inputs.as_ref() != Some(inputs) {
                 old.inputs = Some(inputs.clone());
+                old.reach = Arc::new(rules.iter().map(|r| r.reach.clone()).collect());
                 old.rules.clear();
             }
             known.inputs = old.inputs;
+            known.reach = old.reach;
+            for (name, why) in listing.unread() {
+                for (rule, short) in rules.iter().zip(&mut short) {
+                    if rule.reaches(name) {
+                        *short = Some(format!("`inputs` name an ignored folder, but {why}"));
+                    }
+                }
+            }
+            let mut extra = vec![0; rules.len()];
+            let mut at = 0;
             #[cfg(test)]
             {
                 known.matched = old.matched;
             }
-            for name in raw
-                .split(|&b| b == 0)
-                .filter(|n| !n.is_empty() && !n.ends_with(b"/"))
-            {
+            for name in raw.split(|&b| b == 0) {
+                let ignored = at >= listed;
+                at += name.len() + 1;
+                if name.is_empty() || name.ends_with(b"/") {
+                    continue;
+                }
+                if ignored && short.iter().all(Option::is_some) {
+                    break;
+                }
                 let name = str::from_utf8(name).map_err(io::Error::other)?;
                 let (name, hits) = old.rules.remove_entry(name).unwrap_or_else(|| {
                     #[cfg(test)]
@@ -127,10 +166,20 @@ impl<'a> Policy<'a> {
                 });
                 for &rule in &hits {
                     selected[rule].push(name.clone());
+                    extra[rule] += usize::from(ignored);
+                    if extra[rule] > IGNORED {
+                        let why = "`inputs` name more than 10,000 files that git ignores";
+                        short[rule] = Some(why.into());
+                    }
                 }
                 known.rules.insert(name, hits);
             }
-            known.listed = Some(raw);
+            for (rule, names) in selected.iter_mut().enumerate() {
+                if short[rule].is_some() {
+                    names.truncate(names.len() - extra[rule]);
+                }
+            }
+            known.listed = Some((raw, listed));
         }
         let mut runtime = vec![];
         for r in list(field("runtimeFiles")?)? {
@@ -154,6 +203,7 @@ impl<'a> Policy<'a> {
         Ok(Self {
             rules,
             selected,
+            short,
             runtime,
             allowlist,
             observe: field("observe")?["runtimeInputs"]
@@ -184,6 +234,12 @@ impl<'a> Policy<'a> {
             .zip(selected)
             .filter(move |(r, _)| r.applies(test))
             .flat_map(|(_, names)| names.iter().copied())
+    }
+    /// Why this test has not all of the inputs that it is to have.
+    pub fn short(&self, test: &str) -> Option<String> {
+        let rules = self.rules.iter().zip(&self.short);
+        let mut rules = rules.filter(|(r, _)| r.applies(test));
+        rules.find_map(|(_, why)| why.clone())
     }
     pub fn runtime(&self, file: &TestFileRef) -> BTreeMap<String, bool> {
         let mut selected = BTreeMap::new();

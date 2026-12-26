@@ -104,7 +104,8 @@ pub struct Evidence {
     /// it is damaged. Neither news nor an answer to earlier news until a run.
     pub unproved: bool,
     /// Seen in a run of a file that keeps no result: current at no key, ever.
-    pub unsaved: bool,
+    /// It says why, if that is known.
+    pub unsaved: Option<String>,
     /// Runner recorded for this project in this worktree.
     pub runner: Option<String>,
 }

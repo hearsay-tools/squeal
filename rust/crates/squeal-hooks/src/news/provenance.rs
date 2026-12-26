@@ -128,14 +128,17 @@ impl Entry<'_> {
         line.push_str(&format!("at revision {}", self.observed_at));
         match self.validity {
             Some(Validity::Pending) => line.push_str(&format!(", revision {revision} pending")),
-            Some(Validity::Stale) if self.unsaved() => line.push_str(NOT_SAVED),
-            Some(Validity::Stale) => line.push_str(", stale"),
+            Some(Validity::Stale) => line.push_str(&match self.unsaved() {
+                None => ", stale".into(),
+                Some("") => NOT_SAVED.into(),
+                Some(why) => format!("{NOT_SAVED}: {why}"),
+            }),
             _ => (),
         }
         line
     }
-    fn unsaved(&self) -> bool {
-        self.state.is_some_and(|s| s.evidence.unsaved)
+    fn unsaved(&self) -> Option<&str> {
+        self.state?.evidence.unsaved.as_deref()
     }
     pub(super) fn recovery(&self, revision: i64) -> Option<JsString> {
         let mut parts = vec![];
@@ -144,7 +147,7 @@ impl Entry<'_> {
             Some(Validity::Pending) => parts.push(
                 format!("observed at revision {observed}, revision {revision} pending").into(),
             ),
-            Some(Validity::Stale) if self.unsaved() => {
+            Some(Validity::Stale) if self.unsaved().is_some() => {
                 parts.push(format!("seen at revision {observed}{NOT_SAVED}").into())
             }
             Some(Validity::Stale) => {

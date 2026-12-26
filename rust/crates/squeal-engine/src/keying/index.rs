@@ -305,6 +305,15 @@ impl Index {
         });
         Ok(refs)
     }
+    fn applies(&self, ledger: &Ledger, rule: &super::policy::Rule) -> io::Result<Vec<u32>> {
+        let mut slots = vec![];
+        for ((_, test), slot) in &self.slots {
+            if rule.applies(path(ledger, *test)?) {
+                slots.push(*slot);
+            }
+        }
+        Ok(slots)
+    }
     /// Read before accept; act on the returned delta only after ack. On raw
     /// names the JS session cannot be invalidated exactly: discard it.
     pub fn impact(&self, ledger: &Ledger, pass: &Pass) -> io::Result<Impact> {
@@ -339,6 +348,11 @@ impl Index {
             }
         }
         affected.extend(&listed);
+        for dir in pass.redeclared() {
+            for rule in self.declared.iter().filter(|r| r.reaches(dir)) {
+                affected.extend(self.applies(ledger, rule)?);
+            }
+        }
         let changes = rev.changes().iter().map(|c| {
             (
                 c.path,
@@ -367,11 +381,7 @@ impl Index {
             } else if matches!(kind, Change::Add | Change::Delete) {
                 for rule in &self.declared {
                     if rule.matches(name) {
-                        for ((_, test), slot) in &self.slots {
-                            if rule.applies(path(ledger, *test)?) {
-                                affected.insert(*slot);
-                            }
-                        }
+                        affected.extend(self.applies(ledger, rule)?);
                     }
                 }
             }

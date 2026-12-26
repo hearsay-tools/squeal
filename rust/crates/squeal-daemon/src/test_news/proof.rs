@@ -114,7 +114,8 @@ pub(super) fn verify(
             s.validity = Validity::Pending;
         }
     }
-    for f in files.values() {
+    let mut never = None;
+    for (file, f) in &files {
         if f.known.is_none() {
             for &i in f.states.values() {
                 read.states[i].evidence.unproved = true;
@@ -154,7 +155,15 @@ pub(super) fn verify(
                     });
                     read.producers.insert(i, source.clone());
                 }
-                s.evidence.unsaved = k.key.is_none() && saved.outcome != Outcome::Unknown;
+                if k.key.is_none() && saved.outcome != Outcome::Unknown {
+                    if never.is_none() {
+                        never = Some(crate::results::unresolved::never(tx, wt)?);
+                    }
+                    let why = never.as_ref().and_then(|all| all.get(file));
+                    let why = why.cloned().unwrap_or_default();
+                    b.charge(why.len())?;
+                    s.evidence.unsaved = Some(why);
+                }
                 s.summary.clone_from(&saved.summary);
                 if let (Some(loc), Some(p)) = (&mut s.evidence.location, &saved.location) {
                     loc.path.clone_from(&p.path);

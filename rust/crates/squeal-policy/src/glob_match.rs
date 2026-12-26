@@ -13,7 +13,7 @@ use squeal_json::JsString;
 
 use crate::glob::{Class, Node, class_ranges, compile_input_glob};
 
-const SLASH: u16 = b'/' as u16;
+pub(crate) const SLASH: u16 = b'/' as u16;
 
 /// One glob list compiled: the last glob that matches a path decides (spec 018 D35).
 #[derive(Debug, Clone)]
@@ -61,7 +61,7 @@ enum Step {
 }
 
 #[derive(Debug, Clone)]
-struct Automaton {
+pub(crate) struct Automaton {
     steps: Vec<Step>,
 }
 
@@ -72,14 +72,23 @@ fn not_slash() -> Step {
     })
 }
 
-fn build(nodes: &[Node]) -> Automaton {
+pub(crate) fn build(nodes: &[Node]) -> Automaton {
+    automaton(nodes, false)
+}
+
+/// It ends at each whole-segment `**`: nothing goes past one.
+pub(crate) fn build_near(nodes: &[Node]) -> Automaton {
+    automaton(nodes, true)
+}
+
+fn automaton(nodes: &[Node], near: bool) -> Automaton {
     let mut steps = Vec::new();
-    emit(nodes, &mut steps);
+    emit(nodes, &mut steps, near);
     steps.push(Step::Match);
     Automaton { steps }
 }
 
-fn emit(nodes: &[Node], steps: &mut Vec<Step>) {
+fn emit(nodes: &[Node], steps: &mut Vec<Step>, near: bool) {
     for node in nodes {
         let at = steps.len();
         match node {
@@ -88,6 +97,10 @@ fn emit(nodes: &[Node], steps: &mut Vec<Step>) {
             Node::Segment => {
                 steps.extend([Step::Split(at + 1, at + 3), not_slash(), Step::Jump(at)]);
             }
+            Node::Rest | Node::Dirs if near => steps.push(Step::Class(Class {
+                negated: false,
+                ranges: vec![],
+            })),
             Node::Rest => steps.extend([Step::Any, Step::Split(at, at + 2)]),
             Node::Dirs => steps.extend([
                 Step::Split(at + 1, at + 4),
@@ -108,7 +121,7 @@ fn emit(nodes: &[Node], steps: &mut Vec<Step>) {
                     if !last {
                         steps.push(Step::Split(split + 1, 0));
                     }
-                    emit(alternative, steps);
+                    emit(alternative, steps, near);
                     if !last {
                         jumps.push(steps.len());
                         steps.push(Step::Jump(0));
@@ -126,8 +139,18 @@ fn emit(nodes: &[Node], steps: &mut Vec<Step>) {
 }
 
 impl Automaton {
-    /// Whether the whole of `input` matches: the steps reached after each unit, as a set.
-    fn matches(&self, input: &[u16]) -> bool {
+    /// Whether the whole of `input` matches.
+    pub(crate) fn matches(&self, input: &[u16]) -> bool {
+        (self.read(input).iter()).any(|&pc| matches!(self.steps[pc], Step::Match))
+    }
+
+    /// Whether a longer input can match.
+    pub(crate) fn alive(&self, input: &[u16]) -> bool {
+        (self.read(input).iter()).any(|&pc| !matches!(self.steps[pc], Step::Match))
+    }
+
+    /// The steps reached after each unit, as a set.
+    fn read(&self, input: &[u16]) -> Vec<usize> {
         let mut current = Vec::new();
         let mut seen = vec![usize::MAX; self.steps.len()];
         self.add(&mut current, &mut seen, 0, 0);
@@ -145,13 +168,11 @@ impl Automaton {
                 }
             }
             if next.is_empty() {
-                return false;
+                return next;
             }
             current = next;
         }
         current
-            .iter()
-            .any(|&pc| matches!(self.steps[pc], Step::Match))
     }
 
     /// `pc` and every step it reaches without reading, once per position.

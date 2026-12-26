@@ -1,4 +1,5 @@
 //! Observe git scope and reconcile one native batch. Publish only after ack.
+mod declared;
 mod git;
 mod inspect;
 mod leads;
@@ -66,6 +67,7 @@ pub struct Listing {
     named: BTreeSet<views::Directory>,
     views: views::Views,
     trees: trees::Trees,
+    declared: declared::Declared,
     /// See `Root::moving`.
     moving: bool,
     /// How often `below` went over all files. Diagnostic only.
@@ -84,6 +86,8 @@ pub struct Pass {
     membership: Option<Arc<git::Membership>>,
     revision: Staged,
     observed: trees::Observed,
+    declared: declared::Found,
+    redeclared: Vec<String>,
     rules: Rules,
     names: Arc<scratch::Names>,
     top: Option<top::Top>,
@@ -134,8 +138,14 @@ impl Listing {
     }
 
     /// Declared input membership uses the registration, not any runner's PATH.
-    pub(crate) fn raw_paths(&self) -> io::Result<Vec<u8>> {
-        self.repo.tree()?.raw_paths()
+    /// First what git lists, then what `inputs` name beside it: from there on.
+    pub(crate) fn raw_paths(&self) -> io::Result<(Vec<u8>, usize)> {
+        let mut raw = self.repo.tree()?.raw_paths()?;
+        let listed = raw.len();
+        for name in self.ignored() {
+            raw.extend(name.bytes().chain([0]));
+        }
+        Ok((raw, listed))
     }
 
     pub(crate) fn format(&self) -> squeal_keys::files::ObjectFormat {
@@ -154,6 +164,7 @@ impl Listing {
             named: BTreeSet::new(),
             views: views::Views::new(),
             trees: trees::Trees::default(),
+            declared: Default::default(),
             moving: false,
             searches: Default::default(),
             top: Default::default(),
@@ -347,11 +358,18 @@ impl Listing {
         let mut observed = self.observe_views(&root, ledger, &revision)?;
         let top_moved = self.top_moved(&top);
         observed.name_top(top_moved);
+        let declared = self.observe_declared(&root, ledger, &names.opaque, hints, full)?;
+        let redeclared = self.redeclared(&declared);
+        if !redeclared.is_empty() {
+            observed.first = false;
+            (observed.moved).extend(redeclared.iter().map(|dir| views::listing(dir)));
+        }
         rules.folders = (observed.views.iter())
             .filter(|(dir, read)| {
                 self.named.contains(*dir) && read.as_ref().is_some_and(|r| r.nested())
             })
             .filter_map(|(dir, _)| *dir)
+            .chain(declared::folders(&declared))
             .collect();
         let excluded = &names.opaque;
         let spec = if hints.lost.is_none()
@@ -376,6 +394,8 @@ impl Listing {
             revision,
             rules,
             observed,
+            declared,
+            redeclared,
             names,
             top: Some(top),
             top_moved,
@@ -443,6 +463,7 @@ impl Listing {
             self.topped = Some(self.top.stamp.moved);
         }
         self.names = Some(pass.names);
+        self.declared.found = pass.declared;
         self.full = false;
         Ok(())
     }

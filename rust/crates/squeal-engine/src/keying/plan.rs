@@ -60,7 +60,7 @@ pub(super) struct File<'a> {
     /// One of them was not listed whole, or a read has no proof.
     pub partial: bool,
     /// Why it can keep no result: an input is in a place that git does not
-    /// describe (032-767).
+    /// describe (032-767), or `inputs` name too many (032-717).
     pub outside: Option<String>,
 }
 
@@ -316,7 +316,7 @@ impl<'a> Plan<'a> {
             names.extend(&declared);
             names.sort_unstable();
             names.dedup();
-            names.retain(|&name| !table.package(name));
+            names.retain(|&name| !table.package(name) || listing.ignores(table.text(name)));
             let refused = refused
                 .into_iter()
                 .map(|p| (validate(p.as_bytes()).is_ok(), p))
@@ -343,7 +343,7 @@ impl<'a> Plan<'a> {
                 runtime,
                 refused,
                 partial: outside.is_some() || trees.iter().any(|&dir| !listing.whole(dir)),
-                outside,
+                outside: outside.or_else(|| policy.short(&file.path)),
                 trees,
             });
         }

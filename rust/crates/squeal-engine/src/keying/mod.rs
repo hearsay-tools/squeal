@@ -188,7 +188,7 @@ impl Keying {
             &mut self.marked,
         )?;
         let mut extras = BTreeSet::new();
-        let mut unobserved = false;
+        let mut unobserved = listing.declare(&self.selection.reach);
         let mut answered = false;
         let declared = plan.policy.members(ledger)?;
         for input in plan.inputs(&self.names) {
