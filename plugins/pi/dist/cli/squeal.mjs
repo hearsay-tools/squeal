@@ -35298,7 +35298,13 @@ function finalAttempt(phases) {
   const { start: start2, cleanPrefix } = retryBoundary(phases);
   const attempt2 = phases.slice(start2);
   const setup2 = attempt2.find((p) => p.when === "setup");
-  if (!setup2 || attempt2.at(-1)?.when !== "teardown") return null;
+  if (attempt2.at(-1)?.when !== "teardown") return null;
+  if (!setup2) {
+    const body3 = attempt2.slice(0, -1);
+    const ownCalls = body3.filter((p) => p.when === "call" && !p.subtest);
+    const ownCall = ownCalls[0];
+    return body3.every((p) => p.when === "call") && ownCall !== void 0 && ownCalls.length === 1 && ownCall.outcome === "failed" ? attempt2 : null;
+  }
   if (attempt2.slice(0, -1).some((p) => p !== setup2 && p.when !== "call")) return null;
   const body2 = attempt2.at(-2);
   if (setup2.outcome === "passed" ? body2?.when !== "call" || body2.subtest || body2.outcome === "retried" : attempt2.length !== 2)
