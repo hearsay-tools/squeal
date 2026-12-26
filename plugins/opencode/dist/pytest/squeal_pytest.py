@@ -279,6 +279,8 @@ def pytest_make_collect_report(collector):
             "type": "collect",
             "nodeid": report.nodeid,
             "kind": type(collector).__name__,
+            # Before a plugin can drop items without calling pytest_deselected.
+            "hasItems": any(isinstance(child, pytest.Item) for child in report.result or ()),
             "path": os.path.realpath(collector.path),
             "outcome": report.outcome,
             "longrepr": _text(report.longrepr) if report.outcome != "passed" else None,
