@@ -16,8 +16,12 @@ pub fn parse_events(text: &str) -> impl Iterator<Item = Value> + '_ {
 /// `rerun`. Never borrow its teardown to complete the next attempt.
 pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<&'a [&'a Value]> {
     let attempt = match phases.iter().rposition(|p| p["outcome"] == "rerun") {
-        None if !mirrored => return Some(phases),
+        // Older single-reporter streams can omit setup, even the call.
+        None if !mirrored && phases.len() <= 2 => return Some(phases),
         None => phases,
+        // A raw failure in a discarded attempt is not a failure of the
+        // final attempt, nor can we certify a pass over it.
+        Some(last) if phases[..last].iter().any(|p| p["outcome"] == "failed") => return None,
         Some(last) => match &phases[last + 1..] {
             [p, rest @ ..] if p["when"] == "teardown" => rest,
             rest => rest,
@@ -31,18 +35,20 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
     }) {
         return None;
     }
-    let [setup, calls @ .., _] = attempt else {
-        return None;
-    };
-    // The join still requires a teardown, as for any other test.
-    if setup["when"] != "setup" {
+    let (teardown, body) = attempt.split_last()?;
+    if teardown["when"] != "teardown" {
         return None;
     }
-    match calls {
-        [call] if setup["outcome"] == "passed" && call["when"] == "call" => Some(attempt),
-        [] if setup["outcome"] != "passed" => Some(attempt),
-        _ => None,
+    // Subtests emit calls immediately. With pytest-rerunfailures, setup
+    // is buffered until just before the outer call, otherwise it comes first.
+    let index = body.iter().position(|p| p["when"] == "setup")?;
+    let (before, rest) = body.split_at(index);
+    let (setup, after) = rest.split_first()?;
+    if setup["outcome"] != "passed" {
+        return (body.len() == 1).then_some(attempt);
     }
+    (!after.is_empty() && before.iter().chain(after).all(|p| p["when"] == "call"))
+        .then_some(attempt)
 }
 
 /// xdist logs the same phases at the worker and the controller. No phase

@@ -91,27 +91,27 @@ impl Context<'_> {
             .map_or(0, |(s, _)| s.encode_utf16().count() + 2);
         let full_name = id.slice(start, id.len_utf16());
         let attempt = final_attempt(phases, mirrored)?;
-        let phase = |name: &str| attempt.iter().copied().find(|e| e["when"] == name);
-        let setup = phase("setup");
-        let call = phase("call");
-        let teardown = phase("teardown")?;
+        let setup = attempt.iter().copied().find(|e| e["when"] == "setup");
+        let call = attempt.iter().rev().copied().find(|e| e["when"] == "call");
+        let teardown = attempt.iter().copied().find(|e| e["when"] == "teardown")?;
         let first = setup.or(call).unwrap_or(teardown);
-        let mut outcome = Outcome::Pass;
+        // The last call reports the enclosing test. Earlier calls can add
+        // errors, but a passed or skipped subtest never clears a failure.
         let mut errors = vec![];
-        for event in [setup, call, Some(teardown)].into_iter().flatten() {
-            if event["when"] == "call" && outcome != Outcome::Pass {
-                continue;
-            }
+        for event in attempt {
             match event["outcome"].as_str()? {
-                "failed" => {
-                    outcome = Outcome::Fail;
-                    errors.push(error(event, self.root, self.base, item["name"].as_str()));
-                }
-                "skipped" if event["when"] != "teardown" => outcome = Outcome::Skip,
+                "failed" => errors.push(error(event, self.root, self.base, item["name"].as_str())),
                 "passed" | "skipped" => {}
                 _ => return None,
             }
         }
+        let outcome = if !errors.is_empty() {
+            Outcome::Fail
+        } else if call.or(setup).is_some_and(|e| e["outcome"] == "skipped") {
+            Outcome::Skip
+        } else {
+            Outcome::Pass
+        };
         let location = location(self.root, self.rootdir, &first["location"], 1, Some(file));
         let failure = (!errors.is_empty())
             .then(|| describe_runner_failure(&self.roots, &errors, location.as_ref()));
