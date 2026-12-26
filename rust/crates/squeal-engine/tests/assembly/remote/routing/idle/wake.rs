@@ -201,3 +201,45 @@ fn an_edit_survives_another_tree_holding_the_only_slot() {
     assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_partial_listing_does_not_wake_a_second_time_until_asked() {
+    let t = Scratch::new("partial-wake");
+    let clock = Arc::new(AtomicI64::new(0));
+    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-only"}}"#);
+    t.write("test_sample.py", "def test_case(): assert False\n");
+    let mut e = machine(&t, clock.clone());
+    until(|| {
+        assert!(pump(&mut e, 0).is_none());
+        e.control().ready
+    });
+    clock.store(601, SeqCst);
+    until_in(4, || operations(&t).contains("sleep"));
+    // Node's wake fails. Pytest reaches the guest and publishes alone.
+    fs::write(t.0.join("fail-once"), "").unwrap();
+    e.retry_failed();
+    e.reconcile();
+    until(|| {
+        assert!(pump(&mut e, 1000).is_none());
+        e.control().ready && !e.failed_runners().is_empty()
+    });
+    assert_eq!(e.failed_runners()[0].runner, "node-test");
+    clock.store(1202, SeqCst);
+    until_in(4, || operations(&t).matches("sleep").count() == 2);
+    // The timer must leave the published sibling available while asleep.
+    clock.store(31_000, SeqCst);
+    until(|| {
+        assert!(pump(&mut e, 32_000).is_none());
+        assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\nsleep\n");
+        e.control().ready && e.step(32_000, 33_000).unwrap() > 32_010
+    });
+    assert_eq!(e.failed_runners().len(), 1);
+    e.retry_failed();
+    until(|| {
+        assert!(pump(&mut e, 32_000).is_none());
+        e.control().ready && e.failed_runners().is_empty()
+    });
+    assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\nsleep\nwake\n");
+    e.shutdown().unwrap();
+}

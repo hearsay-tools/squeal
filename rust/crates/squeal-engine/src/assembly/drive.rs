@@ -285,11 +285,16 @@ impl WorktreeEngine {
             }
         }
         self.resume_remote()?;
-        self.poll_gaps();
+        let timed_gap = self.poll_gaps();
+        let permit = self.remote.discovery_permit(timed_gap);
+        // Keep the published siblings ready if the sleeping guest says no.
+        if timed_gap && permit.is_ok() {
+            self.reconcile();
+        }
         self.look_again_at_failures();
         match self.state {
             State::Dirty => {
-                let Ok(retry) = self.remote.discovery_permit() else {
+                let Ok(retry) = permit else {
                     return Ok(wake.min(now.saturating_add(1_000)));
                 };
                 self.learn()?;
@@ -351,8 +356,7 @@ impl WorktreeEngine {
                     };
                     match polled {
                         scan::Poll::NotPlanned(error) => {
-                            self.record_gap(part, &error.to_string());
-                            self.gaps.get_mut(&part).unwrap().unplanned = true;
+                            self.record_unplanned(part, &error.to_string());
                             // The adapter answered. Retiring it would discard the lane's
                             // reconnect deadline and wake the same guest on every poll.
                             if self.restart {

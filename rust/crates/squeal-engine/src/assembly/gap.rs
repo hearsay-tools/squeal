@@ -299,6 +299,14 @@ impl WorktreeEngine {
             .pending()
             .is_some_and(|b| b.run.run_id == f.run)
     }
+    pub(super) fn record_unplanned(&mut self, part: usize, error: &str) {
+        self.record_gap(part, error);
+        let gap = self.gaps.get_mut(&part).unwrap();
+        gap.unplanned = true;
+        // Whether a wake is still owed depends on the whole scan:
+        // another lane may yet reach the guest.
+        gap.asked = false;
+    }
     pub(super) fn record_gap(&mut self, part: usize, error: &str) {
         let now = self.now;
         // The runner says only that it, or a package, is not there.
@@ -396,16 +404,27 @@ impl WorktreeEngine {
     }
 
     /// Drive the retries beside a published inventory, never inside a scan.
-    pub(super) fn poll_gaps(&mut self) {
+    /// True if only a timer on a live adapter asks for discovery.
+    pub(super) fn poll_gaps(&mut self) -> bool {
         if self.gaps.is_empty() || !self.tries_gaps() || self.restart {
-            return;
+            return false;
         }
         let mut listed = false;
+        let mut timed = false;
         for part in self.gaps.keys().copied().collect::<Vec<_>>() {
             // A not-planned reply left the adapter in place. Retry on that
             // lane, never through the local host attempt below.
             if matches!(self.hosts.get(part), Some(Host::Routed(_))) {
-                listed |= self.gaps[&part].due <= self.now;
+                let gap = self.gaps.get_mut(&part).unwrap();
+                if gap.due <= self.now {
+                    if std::mem::take(&mut gap.asked) {
+                        listed = true;
+                    } else {
+                        timed = true;
+                        // Try again later if sleep denies the scan.
+                        gap.due = self.now.saturating_add(RETRY_MS);
+                    }
+                }
                 continue;
             }
             if !matches!(self.hosts.get(part), Some(Host::Failed)) {
@@ -452,6 +471,7 @@ impl WorktreeEngine {
         if listed {
             self.reconcile();
         }
+        timed && !listed
     }
     /// Not beside a first part: the listing after it takes them in.
     fn tries_gaps(&self) -> bool {

@@ -340,10 +340,13 @@ pub fn heals(reason: &Value) -> bool {
 impl Remote {
     /// Only a timed retry needs permission. A sleeping machine denies it;
     /// the owner still services the watcher so a real edit can wake it.
-    pub(super) fn discovery_permit(&self) -> Result<Option<Arc<ListingRetry>>, ()> {
+    pub(super) fn discovery_permit(
+        &self,
+        timed_gap: bool,
+    ) -> Result<Option<Arc<ListingRetry>>, ()> {
         self.handle
             .as_ref()
-            .filter(|_| self.retry_discovery)
+            .filter(|r| self.retry_discovery || timed_gap && !r.wake_failed())
             .map(|r| r.listing_retry().ok_or(()))
             .transpose()
     }

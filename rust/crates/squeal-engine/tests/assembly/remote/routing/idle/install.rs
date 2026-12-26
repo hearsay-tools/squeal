@@ -99,12 +99,8 @@ fn a_change_just_before_sleep_is_seen_on_refresh_before_the_next_tick() {
     e.shutdown().unwrap();
 }
 
-#[test]
-#[ignore = "requires SQUEAL_NODE"]
-fn the_watch_still_checks_local_python_while_node_sleeps() {
-    let t = Scratch::new("install-local");
-    let clock = Arc::new(AtomicI64::new(0));
-    let mut e = with_pool(&t, clock.clone(), single(), |pool| {
+fn local_python(t: &Scratch, clock: Arc<AtomicI64>) -> WorktreeEngine {
+    let mut e = with_pool(t, clock.clone(), single(), |pool| {
         pool.insert("runners", array!["node-test"]);
     });
     // Bind the Node pool first. Adding pytest cannot put the local
@@ -113,7 +109,7 @@ fn the_watch_still_checks_local_python_while_node_sleeps() {
         result(&mut e, 0).files[0].remote.as_deref(),
         Some("cmd:one")
     );
-    crate::python::python(&t);
+    crate::python::python(t);
     t.write("test_sample.py", "def test_sample(): assert True\n");
     t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"pytest":[{"name":"py","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
     e.reconcile();
@@ -124,12 +120,43 @@ fn the_watch_still_checks_local_python_while_node_sleeps() {
         files.len() == 2 && files.iter().all(|f| f.current)
     });
     clock.store(601, SeqCst);
-    until_in(4, || operations(&t).contains("sleep"));
+    until_in(4, || operations(t).contains("sleep"));
+    e
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn the_watch_still_checks_local_python_while_node_sleeps() {
+    let t = Scratch::new("install-local");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = local_python(&t, clock);
     let dist = crate::python::site(&t).join("demo-1.dist-info");
     fs::create_dir(&dist).unwrap();
     fs::write(dist.join("METADATA"), "Name: demo\nVersion: 1\n").unwrap();
     let b = result(&mut e, 31_000);
     assert_eq!(b.files[0].file.project, "py");
     assert_eq!(b.files[0].remote, None);
+    e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_local_listing_does_not_answer_a_failed_node_wake() {
+    let t = Scratch::new("partial-local");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = local_python(&t, clock.clone());
+    fs::write(t.0.join("fail-once"), "").unwrap();
+    t.write("a.test.mjs", "export default 2;");
+    e.reconcile();
+    until(|| {
+        assert!(pump(&mut e, 2000).is_none());
+        e.control().ready && !e.failed_runners().is_empty()
+    });
+    assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
+    clock.store(31_000, SeqCst);
+    let b = result(&mut e, 33_000);
+    assert_eq!(b.files[0].file.project, "app");
+    assert_eq!(b.files[0].remote.as_deref(), Some("cmd:one"));
+    assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\n");
     e.shutdown().unwrap();
 }
