@@ -216,6 +216,61 @@ fn an_edit_during_the_long_read_gets_its_own_first_part() {
     assert_as_fresh(&t, e);
 }
 
+/// An edited test that has not run yet waits beside the first part of a later
+/// edit, whose settings move its key. It is still that edit's run (032-760).
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edited_test_that_waits_beside_a_first_part_keeps_its_place() {
+    let (t, mut e, mut log) = listed("waits");
+    // Nothing starts: the machine is busy.
+    let busy = |e: &mut WorktreeEngine| {
+        e.step_with(0, 1000, |_| None, |_| {}).unwrap();
+        if let Some((token, _)) = e.pending() {
+            e.ack(token).unwrap();
+        }
+    };
+    let phase = |e: &WorktreeEngine| {
+        let files = e.status().files;
+        files.iter().find(|f| f.file.path == test(6)).unwrap().phase
+    };
+    edit(&t, &mut e, "t06.mjs");
+    until(|| {
+        busy(&mut e);
+        e.control().ready && phase(&e) == Some(Phase::Queued)
+    });
+    (CHANGES[4].1)(&t);
+    edit(&t, &mut e, "t05.mjs");
+    until(|| {
+        busy(&mut e);
+        e.partial_inventory()
+    });
+    assert_eq!(
+        e.inventory_files().map(|f| f.path).collect::<Vec<_>>(),
+        [test(5)]
+    );
+    let mut kinds = std::collections::BTreeMap::new();
+    log.until(&mut e, |log, e| {
+        for tier in e.active_tiers() {
+            for f in e.status().files {
+                if f.phase == Some(Phase::Running(tier.id)) {
+                    kinds
+                        .entry(f.file.path)
+                        .or_insert((log.runs.len(), tier.kind));
+                }
+            }
+        }
+        kinds.contains_key(&test(6))
+    });
+    assert_eq!(kinds[&test(5)], (0, squeal_scheduler::Kind::Edit));
+    assert_eq!(
+        kinds[&test(6)],
+        (1, squeal_scheduler::Kind::Edit),
+        "{kinds:?}"
+    );
+    log.rest(&mut e);
+    assert_as_fresh(&t, e);
+}
+
 /// It changes its own input with every run, so it rests (032-585). Its place
 /// is neither lost in the first part nor taken as news after it, and a stop
 /// meanwhile hands it over.
