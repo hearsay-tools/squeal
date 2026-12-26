@@ -173,6 +173,7 @@ struct FailedCheck {
 pub(super) struct Failures<'a> {
     checks: BTreeMap<&'a JsString, FailedCheck>,
     collectors: BTreeMap<&'a str, &'a Value>,
+    unassigned_collector: Option<&'a Value>,
     ambiguous: bool,
 }
 
@@ -188,7 +189,7 @@ impl<'a> Failures<'a> {
     pub fn collector(&mut self, event: &'a Value, owners: &mut Owners<'a>) {
         match owners.owner(event) {
             Some(path) if self.collectors.insert(path, event).is_none() => {}
-            _ => self.ambiguous = true,
+            _ => self.unassigned_collector = Some(event),
         }
     }
 
@@ -239,7 +240,12 @@ impl<'a> Failures<'a> {
         }
     }
 
+    pub fn unmatched_collector(&self) -> Option<&'a Value> {
+        self.unassigned_collector
+            .or_else(|| self.collectors.values().next().copied())
+    }
+
     pub fn unmatched(&self) -> bool {
-        self.ambiguous || !self.checks.is_empty() || !self.collectors.is_empty()
+        self.ambiguous || !self.checks.is_empty() || self.unmatched_collector().is_some()
     }
 }

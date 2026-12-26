@@ -233,10 +233,9 @@ pub(super) fn read_files(
         }
     }
     report.unmatched_failure = failures.unmatched() || !failed_collectors.is_empty();
-    report.collection_failure = failed_collectors.first().map(|event| {
-        let error = context.collection_error(event);
-        error.described.summary
-    });
+    report.collection_failure = failed_collectors
+        .first()
+        .map(|event| context.collection_error(event).described.summary);
     let Some(items) = items else { return report };
     let mirrored = report.multiple_reporters;
     if mirrored {
@@ -349,6 +348,9 @@ pub(super) fn read_files(
             duration_ms,
             file_error: failed.map(|e| context.collection_error(e)),
         });
+    }
+    if let Some(event) = failures.unmatched_collector() {
+        report.collection_failure = Some(context.collection_error(event).described.summary);
     }
     report.unmatched_failure = failures.unmatched();
     if report.unmatched_failure {
