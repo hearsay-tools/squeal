@@ -58,7 +58,8 @@ fn ensure_inner(
     probe: &mut impl FnMut(&Scratch, Instant) -> io::Result<Ping>,
     child: &mut Option<(spawn::Started, File)>,
 ) -> io::Result<Observed> {
-    let deadline = deadline.min(Instant::now() + Duration::from_secs(30));
+    let began = Instant::now();
+    let deadline = deadline.min(began + Duration::from_secs(30));
     loop {
         let mut observed = observe(scratch, deadline, probe)?;
         if observed.is_none()
@@ -100,8 +101,14 @@ fn ensure_inner(
         {
             started.check(|pid| scratch.ended(pid))?;
         }
-        thread::sleep(remaining(deadline)?.min(Duration::from_millis(10)));
+        thread::sleep(remaining(deadline)?.min(pause(began.elapsed())));
     }
+}
+
+/// A healthy daemon is ready within some 20 ms, and a session's start waits
+/// for it. One that takes longer is asked less often.
+fn pause(waited: Duration) -> Duration {
+    Duration::from_millis(if waited.as_millis() < 100 { 2 } else { 10 })
 }
 
 fn available(lock: io::Result<File>) -> io::Result<Option<File>> {
