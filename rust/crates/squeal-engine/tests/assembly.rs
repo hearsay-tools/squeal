@@ -286,6 +286,8 @@ mod globs;
 mod groups;
 #[path = "assembly/ignored_seed.rs"]
 mod ignored_seed;
+#[path = "assembly/kept_edits.rs"]
+mod kept_edits;
 #[path = "assembly/known_reads.rs"]
 mod known_reads;
 #[path = "assembly/lanes.rs"]
