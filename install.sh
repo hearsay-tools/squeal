@@ -1307,6 +1307,8 @@ async function probe(pid, args) {
     if (rust && argv[0] !== rust[1]) return;
     box = container(pid);
     if (box !== undefined && foreign(pid,node ? argv[start] : fs.readlinkSync(proc+'/exe').replace(/ \(deleted\)$/,''))) return;
+    // Its program and socket are the container's: it can only be named.
+    if (box !== undefined && rust && !detached) return {pid,kind,roots:[rawRoot],common:rawRoot,args,box};
   }
   // A plugin update can remove the script while its TS writers still
   // hold the exact Squeal locks checked below.

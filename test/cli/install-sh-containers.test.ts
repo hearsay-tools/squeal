@@ -75,14 +75,15 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
     /** The folder of this machine that the container has at the plugin's path. */
     files: string;
     /** It has a copy of the files and no folder of this machine at all. */
-    alone?: boolean;
+    alone?: boolean | undefined;
     /** Its group, where that is not ours. */
-    group?: number;
+    group?: number | undefined;
     /** The project's path there. */
     app: string;
     /** The folder of this machine there. Without it the container has its own. */
-    mount?: string;
-    daemon: boolean;
+    mount?: string | undefined;
+    /** "native": a daemon of a program named `squeal`, by its command line. */
+    daemon: boolean | "native";
   }
   /**
    * A stable process in a container that Squeal did not start: a command that
@@ -105,9 +106,17 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
     if (alone) expect(docker("cp", files, `${name}:${f.plugin}`).status).toBe(0);
     const entry = join(f.plugin, "dist/cli/squeal.mjs");
     const id = createHash("sha256").update(app).digest("hex").slice(0, 16);
-    const command = daemon
-      ? `exec node '${entry}' daemon '${app}' 3>>'${locks}/${id}.sqlite'`
-      : `exec node '${entry}' hold`;
+    const copy = "cp $(which sh) /usr/local/bin/squeal && chmod 755 /usr/local/bin/squeal";
+    if (daemon === "native") expect(docker("exec", name, "sh", "-c", copy).status).toBe(0);
+    // The shell runs its first argument, a file in the project.
+    const hold = `: > "$LOADED"; until [ -e "$GO" ]; do sleep 0.05; done`;
+    const native = `echo '${hold}' > daemon; exec /usr/local/bin/squeal daemon '${app}'`;
+    const command =
+      daemon === "native"
+        ? native
+        : daemon
+          ? `exec node '${entry}' daemon '${app}' 3>>'${locks}/${id}.sqlite'`
+          : `exec node '${entry}' hold`;
     const inside = await enter(f, name, app, `mkdir -p '${locks}' && ${command}`, { alone, group });
     return { id: made.stdout.trim(), ...inside };
   }
@@ -250,6 +259,23 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
           expect(install(f).status).toBe(0);
         },
       );
+
+  for (const group of [GROUP, 0])
+    it.skipIf(group === 0 && GROUP === 0)(
+      `names a native daemon of a container with a project of this machine and group ${group}`,
+      { timeout: 60_000 },
+      async () => {
+        const f = fixture();
+        const [before, root] = [f.state(), project(f)];
+        const files = copied(f);
+        const box = await beside(f, { files, app: root, mount: root, daemon: "native", group });
+        const refused = install(f);
+        expect(refused.status, refused.stderr).toBe(1);
+        expect(refused.stderr).toContain(`${root} in container ${box.id.slice(0, 12)}`);
+        expect([refused.signals, box.running(), f.state()]).toEqual([[], true, before]);
+        await box.release();
+      },
+    );
 
   const can = (command: string, ...args: string[]) =>
     spawnSync(command, [...args, "true"]).status === 0;
