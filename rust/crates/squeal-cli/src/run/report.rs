@@ -235,7 +235,8 @@ impl Plan {
     }
 }
 
-/// `None`: a later revision landed since the verdict was read at `revision`.
+/// `None`: a later revision or another result landed since the verdict was read
+/// at `revision`.
 pub(super) fn status(io: &Io<'_>, live: &Live, revision: i64) -> io::Result<Option<String>> {
     confirmed_status(
         revision,
@@ -269,8 +270,10 @@ fn confirmed_status(
     if after["revision"] != revision {
         return Ok(None);
     }
+    // The second look at a new failure may begin or end meanwhile (032-904),
+    // and its result can be another verdict: read that one too.
     if !crate::status_wait::same_cut(sample, &after) {
-        return Err(changed());
+        return Ok(None);
     }
     text.ok_or_else(changed).map(Some)
 }

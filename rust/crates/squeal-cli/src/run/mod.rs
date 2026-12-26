@@ -174,7 +174,7 @@ impl Plan {
             if status.is_some() {
                 break;
             }
-            // A later revision landed before the status: judge that one too.
+            // A later revision or result landed before the status: judge that too.
             if live.pause().is_err() {
                 let why = "the deadline passed before the newest revision was read";
                 verdict = Some((why.into(), 3));
