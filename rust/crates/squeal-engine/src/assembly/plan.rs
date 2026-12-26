@@ -139,6 +139,12 @@ impl Inventory {
             _ => self.entries.get(&id)?.outside.as_deref(),
         }
     }
+    /// Whether a result can count at this key. The store keeps no other key,
+    /// and a hook takes nothing from a store that disagrees with the engine:
+    /// both ask here (032-767).
+    pub fn keeps_key(&self, id: FileId, key: &crate::keying::FileKey, tentative: bool) -> bool {
+        self.incomplete(id).is_none() && (tentative || key.unmade.is_empty())
+    }
     /// What its walk leaves open, also a gap that the file's own runs close.
     pub fn gap(&self, id: FileId) -> Option<&host::Gap> {
         self.entries.get(&id)?.gap.as_ref()

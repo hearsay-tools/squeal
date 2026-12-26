@@ -354,15 +354,14 @@ impl<'a> StatusView<'a> {
             let known = e.outcomes.known_by_id(name);
             let phase = e.scheduler.state(id).map(|(_, phase)| phase);
             let keyed = control.ready
-                && e.inventory.incomplete(id).is_none()
                 && !control.quiet
                 && !(stands && e.grown.contains(&id))
                 && (stands || e.inventory.index.as_ref().unwrap().fresh(&e.ledger))
-                && (e.tentative_inventory()
-                    || key.unmade.is_empty()
-                    || known.is_some_and(|k| {
-                        k.remote.is_some() && e.inventory.trusted(id, k, &key.key)
-                    }));
+                && (e.inventory.keeps_key(id, key, e.tentative_inventory())
+                    || e.inventory.incomplete(id).is_none()
+                        && known.is_some_and(|k| {
+                            k.remote.is_some() && e.inventory.trusted(id, k, &key.key)
+                        }));
             let current = keyed
                 && phase == Some(Phase::Settled)
                 && known.is_some_and(|k| e.inventory.trusted(id, k, &key.key));
