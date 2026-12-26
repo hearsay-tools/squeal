@@ -3,6 +3,7 @@ import shutil, signal, sys
 sys.dont_write_bytecode = True   # no __pycache__ in the checkout
 from scenario import *
 import prepare
+from alone import alone
 
 def sampler():
     stop_file = W / 'sampler.stop'; stop_file.unlink(missing_ok=True)
@@ -332,6 +333,8 @@ if __name__ == '__main__':
     try:
         if opt.command == 'run':
             create(); save(); lock.claim(); print('work directory:', W, flush=True); trial()
+            if opt.local and suspects:
+                stop_sessions(); alone()
         if opt.command == 'measure-stable':
             # On the tree of a finished run after its cleanup: a new private guest, the same proofs.
             if lock.owner() or not cli.exists() or mine() or run(A, cli, '--version').strip() != STABLE:

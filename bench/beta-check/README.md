@@ -67,6 +67,8 @@ It uploads the Linux x64 package and the scripts of this folder, nothing else. T
 
 Many of these commands can run at the same time, also beside a check on this host. boat.dev allows 12 starts a minute, 60 an hour and 200 a day.
 
+A `FAIL` in a `no other failure` step can come from a test that also fails without Squeal. At the end the driver stops both daemons and runs each named Vitest file eight times by itself. The counts are under `recorded`, as `<file> without Squeal`. The verdict stays `FAIL`: compare the test names by hand.
+
 ### With a used store
 
 `boat-store.sh` uploads the offline copies once and saves them as one private snapshot. Every check with `--snapshot` then starts from it, with its own copy:
