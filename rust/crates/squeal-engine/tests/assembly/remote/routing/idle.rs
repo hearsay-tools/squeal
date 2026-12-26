@@ -225,9 +225,20 @@ fn a_pytest_edit_on_the_lane_restored_by_a_retry_counts_as_activity() {
     let b = result(&mut e, 2000);
     assert_eq!(b.files[0].file.project, "py");
     assert_eq!(b.files[0].remote.as_deref(), Some("cmd:one"));
-    clock.store(500, SeqCst);
+    let gate = t.0.join("hold-run-test_sample.py");
+    fs::write(&gate, "").unwrap();
     t.write("test_sample.py", "def test_case(): assert True\n");
     e.reconcile();
+    until(|| {
+        pump(&mut e, 3000);
+        fs::read_to_string(t.0.join("calls"))
+            .unwrap()
+            .contains("open test_sample.py")
+    });
+    // Only the run ending on this lane can move the deadline. The edit,
+    // the sibling's planning and the start of the run were at zero.
+    clock.store(500, SeqCst);
+    fs::remove_file(gate).unwrap();
     let edited = result(&mut e, 3000);
     assert_eq!(edited.files[0].file.project, "py");
     assert_eq!(edited.files[0].remote.as_deref(), Some("cmd:one"));

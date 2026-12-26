@@ -256,7 +256,9 @@ fn lost_listing(sibling: bool) {
     fs::write(t.0.join("lose-py-list"), "").unwrap();
     until(|| {
         assert!(pump(&mut e, 2000).is_none());
-        fs::read_to_string(t.0.join("calls")).unwrap().contains("lost pytest listing")
+        fs::read_to_string(t.0.join("calls"))
+            .unwrap()
+            .contains("lost pytest listing")
             && e.step(2000, 3000).unwrap() > 2010
     });
     clock.store(601, SeqCst);
