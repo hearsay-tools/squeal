@@ -101,3 +101,28 @@ fn a_run_without_an_answer_leaves_nothing_either() {
         assert!(!alive(&pid.into()));
     }
 }
+
+/// The stop kills the host's group. A test's server in a group of its own is
+/// ended as one that its run left, and only then does the stop judge.
+#[test]
+fn a_stop_beside_a_run_is_no_error_for_a_detached_child_that_it_ended() {
+    for trap in ["", "trap '' TERM; "] {
+        let mark = marks(HostRunner::Jest).run(&object! {"runId" => "one"});
+        let body = format!(
+            r#"
+            {VARIABLE}='{}' /usr/bin/setsid /bin/sh -c "{trap}/bin/sleep 60; :" </dev/null >/dev/null 2>&1 &
+            read -r a; /bin/sleep 0.1; printf '%s{{"ev":"fileEnded","run":%s,"testFile":{{}}}}\n' "$marker" $!
+            read -r b; read -r c
+            "#,
+            mark.value()
+        );
+        let mut client = leaves(marks(HostRunner::Jest), &mark, "", &body);
+        let _call = run(&mut client, "one");
+        let Event::FileEnded { run: pid, .. } = client.events().recv_timeout(WAIT).unwrap() else {
+            panic!()
+        };
+        assert!(alive(&pid.into()));
+        client.shutdown(SHORT).unwrap();
+        assert!(!alive(&pid.into()));
+    }
+}
