@@ -97,3 +97,32 @@ fn a_first_stop_answers_while_the_engine_looks_at_an_edit() {
 fn a_registered_stop_answers_while_the_engine_looks_at_an_edit() {
     stops_while_the_engine_looks(true);
 }
+
+/// After an edit the engine publishes several times within half a second. Such a
+/// Stop used up its five reads with more than a second left (032-917).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_stop_that_needs_a_sixth_read_answers() {
+    fn looks(n: usize, seen: Rc<Cell<usize>>) {
+        BEFORE_FRESH.set(Some(Box::new(move || {
+            seen.set(n);
+            LOOKING.set(n < 6);
+            looks(n + 1, seen);
+        })));
+    }
+    let c = Case::new(Harness::Codex, REQUIRED, RED);
+    c.open("main");
+    let seen = Rc::new(Cell::new(0));
+    looks(1, seen.clone());
+    let reply = call(&c.f, &c.id, {
+        let mut hook = delayed(false);
+        hook.harness = c.who;
+        hook
+    });
+    assert!(BEFORE_FRESH.take().is_some() && !LOOKING.take());
+    let reply = reply.unwrap_or_else(|e| panic!("{e:?} at read {}", seen.get()));
+    let (text, _) = block(reply);
+    assert!(text.contains("sq run suite --wait"), "{text}");
+    assert!(seen.get() >= 6, "{}", seen.get());
+    assert_eq!(c.turn("main").unwrap().0.holds, 1);
+}
