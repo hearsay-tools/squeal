@@ -177,3 +177,90 @@ fn silent_pi_handoff_is_held_and_cannot_clear_a_successors_debt() {
         assert_eq!(state(s, &f.settings), (false, None));
     }
 }
+
+/// Fails, and once more after the test lets it go on. `end` says how then.
+fn twice(end: &str) -> String {
+    format!(
+        r#"import test from 'node:test';
+import {{existsSync,writeFileSync}} from 'node:fs';
+import {{tmpdir}} from 'node:os';
+import {{setTimeout}} from 'node:timers/promises';
+test('works',async()=>{{
+ const dir=tmpdir();
+ if(!existsSync(dir+'/first')){{writeFileSync(dir+'/first','');throw Error('broke')}}
+ const by=Date.now()+15000;
+ while(!existsSync(dir+'/go')){{if(Date.now()>by)throw Error('test gate');await setTimeout(10)}}
+ {end}
+}});"#
+    )
+}
+
+/// The hook of an edit, with the second result saved while it reads, `slow` after
+/// that. Also whether it read again.
+fn beside_the_second_result(
+    then: &str,
+    slow: Duration,
+    budget: Duration,
+) -> (Fixture, String, Result<Reply, Refusal>, bool) {
+    use crate::hook_read::BEFORE_FRESH;
+    let mut f = Fixture::new();
+    configure(&mut f.settings);
+    let id = f.register();
+    let h = ready(&f.service, &f.settings, &id);
+    open(&f.service, &f.settings);
+    change(&f, &h, &twice(then));
+    let open = |h: &Handle| h.hook_status(end()).unwrap().looks_again;
+    assert!(open(&h), "the second run is open");
+    let go = h.temp().join("go");
+    BEFORE_FRESH.set(Some(Box::new(move || {
+        fs::write(go, "").unwrap();
+        wait(|| !open(&h));
+        thread::sleep(slow);
+        BEFORE_FRESH.set(Some(Box::new(|| ())));
+    })));
+    let request = Request::Hook {
+        root: f.settings.root.clone(),
+        registration: id.clone(),
+        hook: before(&f.settings, Harness::ClaudeCode, "Edit", None),
+    };
+    let reply = f.service.dispatch(request, Instant::now() + budget);
+    let again = BEFORE_FRESH.take().is_none();
+    let reply = reply.map(|v| Reply::decode(&v).unwrap());
+    (f, id, reply, again)
+}
+
+/// 032-954: a new failure runs once more by itself (032-904), and its second
+/// result is saved while the hook of an edit reads. The edit does not go through
+/// for that, and a failure that the second result took back holds none.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn the_second_result_of_a_failure_beside_an_edit_costs_no_denial() {
+    let budget = Duration::from_secs(8);
+    for (then, fails) in [("throw Error('broke')", true), ("", false)] {
+        let (f, id, reply, again) = beside_the_second_result(then, Duration::ZERO, budget);
+        let Reply::Answer { report, answer, .. } = reply.expect("an answer") else {
+            panic!("expected an answer")
+        };
+        assert!(again);
+        if !fails {
+            assert!(matches!((report, answer), (None, Answer::Silent)));
+            continue;
+        }
+        let Answer::Deny(text) = answer else {
+            panic!("the edit went through")
+        };
+        assert!(text.as_str().unwrap().contains("works"));
+        vote(&f, &id, report.unwrap(), true).unwrap();
+        assert_eq!(owed(&f), []);
+    }
+}
+
+/// The edit waits meanwhile. Nothing is lost: the failure stays owed.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_slow_read_beside_an_edit_is_not_made_again() {
+    let (slow, budget) = (Duration::from_millis(400), Duration::from_millis(1800));
+    let (f, _, reply, again) = beside_the_second_result("throw Error('broke')", slow, budget);
+    assert!(reply.is_err() && !again);
+    assert_eq!(owed(&f), [PassToFail]);
+}

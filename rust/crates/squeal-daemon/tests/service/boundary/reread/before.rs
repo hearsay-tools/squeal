@@ -148,6 +148,121 @@ fn a_regression_beside_the_question_is_told_by_the_next_hook() {
     }
 }
 
+fn before_each_comparison(reached: mpsc::Sender<()>, gone: mpsc::Receiver<()>) {
+    BEFORE_CONFIRM.set(Some(Box::new(move || {
+        reached.send(()).unwrap();
+        gone.recv().unwrap();
+        before_each_comparison(reached, gone);
+    })));
+}
+
+/// The hook of an edit, with `during(n)` before the last comparison of read `n`.
+fn beside(p: &Pair, during: impl Fn(usize)) -> Result<Reply, Refusal> {
+    let (reached, reaches) = mpsc::channel::<()>();
+    let (go, gone) = mpsc::channel::<()>();
+    thread::scope(|scope| {
+        let hook = scope.spawn(move || {
+            before_each_comparison(reached, gone);
+            let request = Request::Hook {
+                registration: p.id.clone(),
+                root: p.f.settings.root.clone(),
+                hook: edit("main"),
+            };
+            // Not the time of a hook: a slow machine has none for a second read.
+            let reply = p.f.service.dispatch(request, end());
+            BEFORE_CONFIRM.take();
+            reply.map(|v| Reply::decode(&v).unwrap())
+        });
+        for (i, ()) in reaches.into_iter().enumerate() {
+            during(i);
+            go.send(()).unwrap();
+        }
+        hook.join().unwrap()
+    })
+}
+
+/// A session that has not heard of the regression.
+fn unheard() -> Pair {
+    let p = Pair::new();
+    fixed(&p);
+    assert!(news(p.batch()).unwrap().contains("FAIL -> PASS"));
+    run(&p.f, &p.id, FAIL);
+    p
+}
+
+/// The denial of an edit, which the agent has now heard.
+#[track_caller]
+fn heard(p: &Pair, reply: Reply) -> String {
+    let (report, text) = denied(reply).expect("the regression");
+    vote(&p.f, &p.id, &edit("main"), report, true);
+    text
+}
+
+/// 032-958: the engine publishes while the hook reads, as when the failed file
+/// has run once more. Refused, the edit went through and nothing was said.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn publications_during_the_read_hide_no_regression_from_an_edit() {
+    for n in [1, usize::MAX] {
+        let p = unheard();
+        // Its key leaves the target's and returns: each time a move.
+        let publish = |i| p.publish(if i % 2 == 0 { i + 1 } else { 0 });
+        let text = match beside(&p, |i| {
+            if i < n {
+                publish(i)
+            }
+        }) {
+            Ok(reply) => heard(&p, reply),
+            // No time is left for another read. The next hook has it.
+            Err(_) if n > 1 => p.before("main").0.expect("the regression"),
+            Err(e) => panic!("{e:?} after one publication"),
+        };
+        assert!(text.contains("denied this Edit call"), "{text}");
+        assert!(text.contains("PASS -> FAIL"), "{text}");
+        assert_eq!(p.before("main"), (None, 0));
+        p.silent();
+    }
+}
+
+/// The last comparison refuses with Busy: the engine has not published what
+/// moved. The same holds while the second run of a failed file starts or ends.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_write_during_the_read_hides_no_regression_from_an_edit() {
+    let p = unheard();
+    let file = p.f.settings.root.join("x.test.mjs");
+    let reply = beside(&p, |i| {
+        if i == 0 {
+            fs::write(&file, format!("{FAIL}// later")).unwrap();
+        }
+    });
+    let text = heard(&p, reply.unwrap_or_else(|e| panic!("{e:?} after a write")));
+    assert!(text.contains("denied this Edit call"), "{text}");
+    assert!(text.contains("PASS -> FAIL"), "{text}");
+    assert_eq!(p.before("main").0, None);
+}
+
+/// Also when the engine has not published the last write and what is recorded
+/// answers.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_pass_that_lands_during_the_read_holds_no_edit() {
+    for write in [false, true] {
+        let p = unheard();
+        let file = p.f.settings.root.join("x.test.mjs");
+        let reply = beside(&p, |i| {
+            if i == 0 {
+                run(&p.f, &p.id, PASS);
+                if write {
+                    fs::write(&file, format!("{PASS}// later")).unwrap();
+                }
+            }
+        });
+        let reply = reply.unwrap_or_else(|e| panic!("{e:?} after a pass, {write}"));
+        assert!(denied(reply).is_none(), "{write}");
+    }
+}
+
 /// An engine that cannot answer now holds no edit back.
 #[test]
 #[ignore = "requires paired Node executables"]
