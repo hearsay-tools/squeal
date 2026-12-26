@@ -10,7 +10,7 @@ use squeal_keys::js::{compare_utf16, sort_utf16};
 use squeal_store::repos::TestFileRef;
 use squeal_wire::runner::Closure;
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, hash_map::Entry},
     io,
 };
 
@@ -44,6 +44,32 @@ pub(super) struct Reads {
     pub modules: BTreeSet<PathId>,
     pub directories: Directories,
 }
+/// The folders below each folder that is read with all below it. A search goes
+/// over every file, and many tests read the same folder (032-763). For one key
+/// step only: the ledger's files must not change meanwhile.
+pub(super) struct Folders<'a> {
+    listing: &'a Listing,
+    found: HashMap<Directory, Vec<Directory>>,
+}
+impl<'a> Folders<'a> {
+    pub fn new(listing: &'a Listing) -> Self {
+        Self {
+            listing,
+            found: HashMap::new(),
+        }
+    }
+    /// With `dir` itself.
+    fn below(&mut self, ledger: &mut Ledger, dir: Directory) -> io::Result<&[Directory]> {
+        if let Entry::Vacant(new) = self.found.entry(dir) {
+            let name = dir.map(|id| path(ledger, id)).transpose()?.unwrap_or("");
+            let markers = self.listing.below(ledger, name)?;
+            let ids = markers.iter().map(|m| intern_marker(ledger, m));
+            new.insert(ids.collect::<io::Result<_>>()?);
+        }
+        Ok(&self.found[&dir])
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Directories {
     named: BTreeSet<Directory>,
@@ -78,13 +104,11 @@ impl Directories {
     pub fn expand(
         &mut self,
         ledger: &mut Ledger,
-        listing: &Listing,
+        folders: &mut Folders<'_>,
         mut added: impl FnMut(Directory),
     ) -> io::Result<()> {
         for &dir in &self.recursive {
-            let name = dir.map(|id| path(ledger, id)).transpose()?.unwrap_or("");
-            for marker in listing.below(ledger, name)? {
-                let id = intern_marker(ledger, &marker)?;
+            for &id in folders.below(ledger, dir)? {
                 if self.named.insert(id) {
                     added(id);
                 }
@@ -250,9 +274,9 @@ impl Keying {
 }
 
 impl Module {
-    pub fn expand(&mut self, ledger: &mut Ledger, listing: &Listing) -> io::Result<()> {
+    pub fn expand(&mut self, ledger: &mut Ledger, folders: &mut Folders<'_>) -> io::Result<()> {
         self.dirs
-            .expand(ledger, listing, |id| self.pending.push(id))
+            .expand(ledger, folders, |id| self.pending.push(id))
     }
     pub fn markers(&self, ledger: &Ledger) -> io::Result<Vec<String>> {
         self.dirs.markers(ledger)
@@ -263,7 +287,7 @@ impl Observed {
     pub fn see_globs(
         &mut self,
         ledger: &mut Ledger,
-        listing: &Listing,
+        folders: &mut Folders<'_>,
         closures: &[Closure],
     ) -> io::Result<BTreeSet<Id>> {
         let mut reported = BTreeSet::new();
@@ -284,7 +308,7 @@ impl Observed {
         }
         // Expand each report once, even if its module is absent from this walk.
         for id in &reported {
-            self.globs.get_mut(id).unwrap().expand(ledger, listing)?;
+            self.globs.get_mut(id).unwrap().expand(ledger, folders)?;
         }
         Ok(reported)
     }

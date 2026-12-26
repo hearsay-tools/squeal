@@ -2,7 +2,7 @@
 use super::{
     Directory, Imports, Observation, Producer, invalid,
     names::{Marks, Name, Names, normal},
-    observed::Observed,
+    observed::{Folders, Observed},
     path,
     policy::{Policy, Selection},
 };
@@ -175,7 +175,8 @@ impl<'a> Plan<'a> {
         if let Some((name, _)) = producers.first_key_value() {
             return Err(invalid(format!("no environment for producer {name}")));
         }
-        let mut expanded = observed.see_globs(ledger, listing, read.closures)?;
+        let mut folders = Folders::new(listing);
+        let mut expanded = observed.see_globs(ledger, &mut folders, read.closures)?;
         // The module of each glob, by the name that a closure has for it.
         let mut globs = HashMap::<String, Vec<(Name, PathId)>>::new();
         for (project, module) in observed.globs.keys() {
@@ -249,7 +250,7 @@ impl<'a> Plan<'a> {
                 let id = (file.project.clone(), module);
                 if let Some(glob) = observed.globs.get_mut(&id) {
                     if expanded.insert(id) {
-                        glob.expand(ledger, listing)?;
+                        glob.expand(ledger, &mut folders)?;
                     }
                     for marker in glob.markers(ledger)? {
                         extra.push(table.add(&marker)?);
@@ -275,7 +276,7 @@ impl<'a> Plan<'a> {
                 let mut added = vec![];
                 let expanded = reads
                     .directories
-                    .expand(ledger, listing, |id| added.push(id));
+                    .expand(ledger, &mut folders, |id| added.push(id));
                 // Keep additions even if expanding a later root failed: they are already named.
                 if !added.is_empty() {
                     observed.expansions.entry(reader).or_default().extend(added);
