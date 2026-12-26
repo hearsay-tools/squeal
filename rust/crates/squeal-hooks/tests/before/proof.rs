@@ -223,6 +223,48 @@ fn ambiguous_or_incomplete_inventory_never_proves_a_selection() {
     }
 }
 
+/// Row 032-899: Vitest matches a filter from the project's root or `test.dir`, which the
+/// listing does not say. It can be any folder that all of the files share.
+#[test]
+fn a_filter_that_selects_more_from_a_shared_folder_proves_nothing() {
+    let select = |paths: &[&str], filters: &[&str]| {
+        let files: Vec<_> = paths.iter().map(|p| file(p)).collect();
+        let listing = Listing {
+            files: &files,
+            configured: &[],
+            omitted: Some(0),
+            vitest_excludes: false,
+            matching: &Ordinary,
+        };
+        let filters = filters.iter().map(|f| f.to_string()).collect();
+        resolve(&Command::Vitest(filters), "/repo", &listing)
+    };
+    let app = ["app/T/a.ts", "app/x/t/a.ts", "app/app.ts"];
+    // From `app` these are `t/a.ts` and `t`, which other files hold too.
+    assert_eq!(select(&app, &["app/T/a.ts"]), None);
+    assert_eq!(select(&app, &["/repo/app/t/a.ts"]), None);
+    assert_eq!(select(&app, &["./app/t"]), None);
+    // From a deeper shared folder.
+    assert_eq!(
+        select(&["p/app/a.ts", "p/app/x/a.ts"], &["p/app/a.ts"]),
+        None
+    );
+    // The same files from each folder.
+    assert_eq!(select(&app, &["app/x/t/a.ts"]), Some(vec![1]));
+    assert_eq!(select(&app, &["t/a.ts"]), Some(vec![0, 1]));
+    assert_eq!(select(&app, &["app"]), Some(vec![0, 1, 2]));
+    assert_eq!(select(&app, &["app/"]), Some(vec![0, 1, 2]));
+    // Another filter selects the file that the first one leaves out.
+    assert_eq!(select(&app, &["app/t/a.ts", "app/x"]), Some(vec![0, 1]));
+    // No folder holds them all, so only the worktree can be the root.
+    let two = ["app/t/a.ts", "app/x/t/a.ts", "lib/b.ts"];
+    assert_eq!(select(&two, &["app/t/a.ts"]), Some(vec![0]));
+    assert_eq!(
+        select(&["apps/t/a.ts", "app/x/t/a.ts"], &["app/x/t/a.ts"]),
+        Some(vec![1])
+    );
+}
+
 #[test]
 fn edit_peek_and_ordinary_calls_have_different_immediate_effects() {
     let edit = event("apply_patch", "vitest run");
