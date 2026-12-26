@@ -3,7 +3,7 @@ import type { CheckError, RunOutcome } from "../../../core/types/check.js";
 import type { TestFileRef } from "../../../core/types/keys.js";
 import type { CheckRunResult, FileLevelError } from "../../../core/types/runner.js";
 import { identify, type ReportedTest } from "../identity.js";
-import { stderrError, toCheckError } from "./errors.js";
+import { signalError, stderrError, toCheckError } from "./errors.js";
 import type { TestEvent, TestEventData } from "./events.js";
 
 /** One test file's process: what Squeal passed and what its reporter wrote. */
@@ -129,8 +129,8 @@ function ownFailure(event: TestEvent): boolean {
 }
 
 /**
- * Failures of suites, which are not checks (a `describe` callback that
- * throws); then the file's stderr, where Node and tsx print load failures,
+ * The signal that ended the process, which nothing else tells; failures of
+ * suites, which are not checks (a `describe` callback that throws); then the file's stderr, where Node and tsx print load failures,
  * which have no suite; the wrapper's generic error when there is nothing else.
  */
 function fileErrors(
@@ -144,6 +144,7 @@ function fileErrors(
     .map((e) => e.data.message ?? "")
     .join("");
   const errors = [
+    signalError(wrapper?.data.details?.error),
     ...reported
       .filter((r) => r.suite && ownFailure(r.event))
       .map((r) => toCheckError(r.event.data.details?.error, paths)),

@@ -209,6 +209,9 @@ Nobody can tell if it was a process of the run:
   refused one. Its reason names the memory.
 - A failed file runs once more at once. The second result counts, whatever the
   counter does then. A real failure on a machine with regular ends costs one run.
+- `node --test` reports a file whose own process was ended as failed, and names
+  the signal. With SIGKILL such a file is one without a result. If the counter
+  did not move, the file has failed: it may have ended itself.
 - A pass stays.
 
 Known limits: a program such as earlyoom, and a run on another machine, are not

@@ -98,6 +98,17 @@ function assertionDiff(cause: Cause): string | null {
 }
 
 /**
+ * The process of a file was ended by a signal, which Node calls only "test
+ * failed". The engine reads the code: the kernel sends SIGKILL when the memory
+ * runs out (row 032-891).
+ */
+export function signalError(error: SerializedTestError | undefined): CheckError | null {
+  if (typeof error?.signal !== "string") return null;
+  const message = `the test process was ended by ${error.signal}`;
+  return { name: "Error", message, stack: null, location: null, diff: null, code: error.signal };
+}
+
+/**
  * The `CheckError` of a file that failed with no failing check, built from
  * its stderr, where the syntax error or the module-not-found stack lives
  * (research, runner-api 6). The message is the first error line, joined to
