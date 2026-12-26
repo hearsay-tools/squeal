@@ -86,6 +86,16 @@ fn next_turn(c: &Case, slow: &Hook, owed: bool) {
     }
 }
 
+/// Lets the threads that hold the state go, also when a call panics. Else a
+/// failed test would hang.
+struct Release;
+
+impl Drop for Release {
+    fn drop(&mut self) {
+        drop((PIN_ENTER.take(), PIN_WAIT.take()));
+    }
+}
+
 /// Runs `call` while Slow's RecordWait lies in the queue of a store that does
 /// not write. The store goes on when `call` waits for its turn or gave up.
 fn during_record<T>(c: &Case, slow: &Hook, stamp: Stamp, call: impl FnOnce() -> T) -> T {
@@ -99,8 +109,9 @@ fn during_record<T>(c: &Case, slow: &Hook, stamp: Stamp, call: impl FnOnce() -> 
             release.send(()).unwrap();
         });
         PIN_WAIT.set(Some(waiting));
+        let free = Release;
         let result = call();
-        drop(PIN_WAIT.take());
+        drop(free);
         pending_slow(slow.join().unwrap());
         result
     })
@@ -183,6 +194,7 @@ fn beside<T>(c: &Case, bound: bool, call: impl FnOnce() -> T) -> T {
             };
             c.f.service.lifecycle.live_requester(end(), work).unwrap();
         });
+        let _free = Release;
         let moment = move || {
             go.send(()).unwrap();
             held.recv().unwrap();
@@ -193,9 +205,7 @@ fn beside<T>(c: &Case, bound: bool, call: impl FnOnce() -> T) -> T {
         } else {
             moment();
         }
-        let result = call();
-        drop((PIN_ENTER.take(), PIN_WAIT.take()));
-        result
+        call()
     })
 }
 
@@ -209,9 +219,8 @@ fn during_change<T>(c: &Case, call: impl FnOnce() -> T) -> T {
             let _ = waiting.recv();
             registry.lock().unwrap().release_change();
         });
+        let _free = Release;
         PIN_WAIT.set(Some(wait));
-        let result = call();
-        drop(PIN_WAIT.take());
-        result
+        call()
     })
 }
