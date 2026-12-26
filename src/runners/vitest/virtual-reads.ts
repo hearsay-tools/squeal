@@ -4,6 +4,7 @@ import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
 import type { AbsolutePath } from "../../core/types/common.js";
 import type { TestFileRef } from "../../core/types/keys.js";
 import { resolutionBases, resolutionCandidates } from "./graph.js";
+import type { ImportReads } from "./runtime-imports.js";
 import { type Environment, environments, isUrlOf, sourceOf, virtualModules } from "./sources.js";
 import { cachedTransform } from "./stale.js";
 import { listedTestFiles } from "./unlisted.js";
@@ -100,11 +101,14 @@ function modulesAbove(environment: Environment, id: string): Node[] {
 }
 
 /** `into` with everything `more` has. */
-export function withLooked(into: Looked, more: Looked): Looked {
+export function withLooked(
+  into: Map<AbsolutePath, ImportReads>,
+  more: Looked,
+): Map<AbsolutePath, ImportReads> {
   for (const [file, paths] of more) {
-    const all = into.get(file) ?? new Set();
+    const all = into.get(file) ?? { paths: new Set(), modules: new Set() };
     into.set(file, all);
-    for (const path of paths) all.add(path);
+    for (const path of paths) all.paths.add(path);
   }
   return into;
 }

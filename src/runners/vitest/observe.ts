@@ -16,6 +16,7 @@ import {
   unobservedEnv,
 } from "../observe/runtime.js";
 import { ownNodeOptions } from "../process/recorders.js";
+import type { ImportReads } from "./runtime-imports.js";
 
 /**
  * The suffix an observing instance's adapter version carries, so its
@@ -126,17 +127,18 @@ export class VitestObserver {
 
   /**
    * What the run's completed files were observed to read; `undefined` when not
-   * observing. `looked`: what else each of them found missing (row 032-609).
+   * observing. `imported`: what else each of them read through imports (rows 032-609, 032-621).
    */
   take(
     completed: readonly TestFileRef[],
-    looked: ReadonlyMap<AbsolutePath, ReadonlySet<AbsolutePath>> = new Map(),
+    imported: ReadonlyMap<AbsolutePath, ImportReads> = new Map(),
   ): ObservedInputs[] | undefined {
     if (this.#out === null) return undefined;
     const recorded = takeRecorded(this.#out);
-    for (const [file, paths] of looked) {
+    for (const [file, { paths, modules }] of imported) {
       const entry = recordedFile(recorded, file);
       for (const path of paths) entry.paths.add(path);
+      for (const path of modules) entry.modules.add(path);
     }
     return observedInputs(recorded, completed, this.paths);
   }

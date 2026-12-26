@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { Assertions } from "./assertions.js";
 import { readForm } from "./facts.js";
-import { plans } from "./plan.js";
+import { type Plan, plans } from "./plan.js";
 import { accepted } from "./verdicts.js";
 
-/** Never trust the caller for the matrix, expected outcomes, or list of permitted failures. */
-export function judge(raw: unknown) {
-  const expected = plans();
+/** Never trust the facts for the matrix, expected outcomes, or list of permitted failures. */
+export function judge(raw: unknown, expected: readonly Plan[] = plans()) {
   assert(Array.isArray(raw), "expected an array of forms");
   assert.equal(raw.length, expected.length, "wrong form count");
   const forms = expected.map(({ id, scenario, pack, steps, tests, known }, i) => {

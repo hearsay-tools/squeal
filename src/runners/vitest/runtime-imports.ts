@@ -1,0 +1,140 @@
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import type { DevEnvironment } from "vite";
+import type { TestProject, Vitest } from "vitest/node";
+import type { WorktreePaths } from "../../core/fs/worktree-paths.js";
+import type { AbsolutePath } from "../../core/types/common.js";
+import type { TestFileRef } from "../../core/types/keys.js";
+import { ComputedImports } from "./computed-imports.js";
+import { resolutionCandidates } from "./graph.js";
+import { resolveExtensions } from "./project.js";
+import { fileOfUrl } from "./urls.js";
+
+/** What a worker asks for a module: the same function in every project that shares a server. */
+type Fetcher = (
+  url: string,
+  importer: string | undefined,
+  environment: DevEnvironment,
+  ...rest: unknown[]
+) => Promise<unknown>;
+
+interface Failed {
+  /** Every path that would have resolved it, or the one file that is there and did not load. */
+  readonly paths: readonly AbsolutePath[];
+  readonly importer: string | undefined;
+  readonly environment: DevEnvironment;
+}
+
+/** Files that some imports of a run looked for or loaded, and every file above those imports. */
+interface Asked {
+  readonly paths: Iterable<AbsolutePath>;
+  readonly loaded: boolean;
+  readonly above: ReadonlySet<AbsolutePath>;
+}
+
+/** What a test file read through imports that no transform names. */
+export interface ImportReads {
+  readonly paths: Set<AbsolutePath>;
+  /** Of `paths`, those it loaded. */
+  readonly modules: Set<AbsolutePath>;
+}
+
+/**
+ * Row 032-609: the imports of a run that found no file. A specifier that the
+ * test computes stands in no transform, so no closure names its missing
+ * target, and the worker asks Vite for it, so the recorder sees no read
+ * either. Without its paths the pass of a test that expects the import to
+ * fail stays when the file appears. Row 032-621: nor does anything name the
+ * file such an import did find (`ComputedImports`).
+ */
+export class RuntimeImports {
+  readonly #wrappers = new WeakMap<Fetcher, Fetcher>();
+  readonly #ours = new WeakSet<Fetcher>();
+  readonly #computed = new ComputedImports();
+  #failed: Failed[] = [];
+
+  constructor(private readonly paths: WorktreePaths) {}
+
+  /** Before each run: a project server can come later. A Vitest without this function is left alone. */
+  attach(vitest: Vitest): void {
+    this.#failed = [];
+    this.#computed.clear();
+    for (const project of vitest.projects) {
+      const owner = project as TestProject & { _fetcher?: Fetcher };
+      const fetch = owner._fetcher;
+      if (typeof fetch !== "function" || this.#ours.has(fetch)) continue;
+      const wrapper = this.#wrappers.get(fetch) ?? this.#watch(fetch, project);
+      this.#wrappers.set(fetch, wrapper);
+      this.#ours.add(wrapper);
+      owner._fetcher = wrapper;
+    }
+  }
+
+  #watch(fetch: Fetcher, project: TestProject): Fetcher {
+    const { root } = project.config;
+    const extensions = resolveExtensions(project);
+    return async (url, importer, environment, ...rest) => {
+      let served: { readonly id?: string };
+      try {
+        served = (await fetch(url, importer, environment, ...rest)) as typeof served;
+      } catch (error) {
+        const paths = this.#targets(url, root).flatMap((target) =>
+          // A file that is there failed for what it holds.
+          isFile(target) ? [target] : resolutionCandidates(target, extensions),
+        );
+        if (paths.length > 0) this.#failed.push({ paths, importer, environment });
+        throw error;
+      }
+      // None for an external module, which Node loads where the recorder sees it, nor for one
+      // that the worker holds: this run asked for it before.
+      if (importer !== undefined && served.id !== undefined) {
+        this.#computed.note(served.id, importer, environment);
+      }
+      return served;
+    };
+  }
+
+  /** The runner made a relative URL absolute. It can start at the disk's root or at the project's. */
+  #targets(url: string, root: string): AbsolutePath[] {
+    const path = fileOfUrl(url);
+    if (path === null) return [];
+    const named = path.startsWith(`${root}/`) ? [path] : [path, join(root, path)];
+    return named.filter((target) => this.paths.isProjectFile(target));
+  }
+
+  /**
+   * After a run, while its instance still holds the module graph: what each
+   * file of `completed` that reaches an importer read through it. An import
+   * that no file reaches (a setup file's) counts for all of them.
+   */
+  take(): (completed: readonly TestFileRef[]) => Map<AbsolutePath, ImportReads> {
+    const asked: Asked[] = [
+      ...this.#failed.map(({ paths, importer, environment }) => ({
+        paths,
+        loaded: false,
+        above: this.#computed.above(importer, environment),
+      })),
+      ...this.#computed.take().map(({ files, above }) => ({ paths: files, loaded: true, above })),
+    ];
+    this.#failed = [];
+    this.#computed.clear();
+    return (completed) => {
+      const reads = new Map<AbsolutePath, ImportReads>();
+      const files = completed.map((file) => this.paths.toAbsolute(file.path));
+      for (const { paths, loaded, above } of asked) {
+        const reaching = files.filter((file) => above.has(file));
+        for (const file of reaching.length > 0 ? reaching : files) {
+          const read = reads.get(file) ?? { paths: new Set(), modules: new Set() };
+          reads.set(file, read);
+          for (const path of paths) {
+            read.paths.add(path);
+            if (loaded) read.modules.add(path);
+          }
+        }
+      }
+      return reads;
+    };
+  }
+}
+
+const isFile = (path: AbsolutePath) => statSync(path, { throwIfNoEntry: false })?.isFile() === true;

@@ -54,7 +54,6 @@ import {
 import { closeEmptied } from "./empty-closed.js";
 import { environmentGraph, projectEnvironment } from "./environment.js";
 import { exclusion } from "./exclude.js";
-import { FailedImports } from "./failed-imports.js";
 import { Gate, type Hold } from "./gate.js";
 import { moduleGlobs } from "./glob-listing.js";
 import { fileImports, importClosure, missingCandidates } from "./graph.js";
@@ -77,6 +76,7 @@ import { createSquealReporter, RunCollector } from "./reporter.js";
 import { resolutionInputs } from "./resolution-inputs.js";
 import { compareRefs, enumeratedChecks } from "./results.js";
 import { abandon, buildReport, execute, unattributedErrors, writeRunLog } from "./run.js";
+import { RuntimeImports } from "./runtime-imports.js";
 import { invalidateStale, SourceStamps } from "./sources.js";
 import { invalidateStructural } from "./stale.js";
 import { closeRejected, startupFailure, withStartup } from "./startup.js";
@@ -164,7 +164,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
   readonly #note: (text: string) => void;
   readonly #optimizer: (projects: readonly string[]) => void;
   readonly #observer: VitestObserver;
-  readonly #failedImports: FailedImports;
+  readonly #runtimeImports: RuntimeImports;
   readonly #childEnv: Readonly<Record<string, string>>;
   readonly #exclude: () => readonly string[];
   readonly #excludeFiles: () => readonly string[];
@@ -240,7 +240,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
     this.#hints = hints;
     this.#note = note;
     this.#observer = new VitestObserver(paths, observe);
-    this.#failedImports = new FailedImports(paths);
+    this.#runtimeImports = new RuntimeImports(paths);
   }
 
   /** Spec 001 D4: `createVitest('test', { root, watch: false, ... })`, then `standalone()`. */
@@ -727,7 +727,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
         const started = performance.now();
         this.#collector = collector;
         this.#running = true;
-        this.#failedImports.attach(vitest);
+        if (this.#observer.active) this.#runtimeImports.attach(vitest);
         try {
           let execution = await execute(
             vitest,
@@ -739,6 +739,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
           );
           // Spec 015 D8: taken before a close below empties the instance (review 0.1.295 B3).
           const batches = coverage === null ? [] : coverage.take(vitest);
+          const imported = this.#runtimeImports.take();
           // Task 001-146: bytes the run read that moved since; the files that may have run them.
           const ran = await this.#invalidateStale(vitest, loadedSince);
           const moved = [...new Set([...ran, ...unsure])].sort();
@@ -796,7 +797,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
           );
           const observed = this.#observer.take(
             built.completedFiles,
-            withLooked(this.#failedImports.take(built.completedFiles), declared),
+            withLooked(imported(built.completedFiles), declared),
           );
           // A warm-up's reads are what the recorder saw, ignored paths too, of every completed
           // file (tasks 001-307, 001-312).

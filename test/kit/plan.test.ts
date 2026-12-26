@@ -179,30 +179,35 @@ function fact(plan: Plan, op: Operation) {
       };
   }
 }
-const sample = () =>
-  all.map((p) => ({ id: p.id, errors: [], steps: p.steps.map((op) => fact(p, op)) }));
+const sample = (of: readonly Plan[]) =>
+  of.map((p) => ({ id: p.id, errors: [], steps: p.steps.map((op) => fact(p, op)) }));
 
-it("accepts exactly the matrix with only the documented gaps", () => {
-  const result = judge(sample());
+/** The matrix with one listed gap: no pack has one since 032-621. */
+const gapped = all.map((p) =>
+  p.id === "vitest/K4" ? { ...p, known: { spec: "a listed gap", fails: ["step 2 edit"] } } : p,
+);
+
+it("accepts the matrix without a gap, and a listed gap that fails as listed", () => {
+  const result = judge(sample(all));
   expect(result.accepted).toBe(true);
-  expect(result.forms.filter((f) => f.verdict === "PASS")).toHaveLength(66);
-  expect(result.forms.filter((f) => f.verdict === "KNOWN").map((f) => f.id)).toEqual([
-    "vitest/K4",
-    "vitest/K5",
-    "vitest/K10",
+  expect(result.forms.filter((f) => f.verdict === "PASS")).toHaveLength(69);
+  const listed = judge(sample(gapped), gapped);
+  expect(listed.accepted).toBe(true);
+  expect(listed.forms.filter((f) => f.verdict !== "PASS").map((f) => [f.id, f.verdict])).toEqual([
+    ["vitest/K4", "KNOWN"],
   ]);
 });
 
 function replay(id: string, at: number, change: (raw: unknown) => unknown) {
-  const facts = sample().map((f) =>
+  const facts = sample(gapped).map((f) =>
     f.id !== id ? f : { ...f, steps: f.steps.map((s) => (s.at !== at ? s : change(s))) },
   );
-  const result = judge(facts);
+  const result = judge(facts, gapped);
   return result.forms.find((f) => f.id === id)?.verdict;
 }
 
 it("rejects unexpected passes, unlisted failures, missing or surplus evidence and cleanup errors", () => {
-  const facts = sample();
+  const facts = sample(all);
   expect(() => judge(facts.slice(1))).toThrow(/form count/);
   expect(() => judge([...facts].reverse())).toThrow(/expected form/);
   expect(() => judge(facts.map((f) => ({ ...f, steps: f.steps.slice(1) })))).toThrow(/step count/);
@@ -280,18 +285,18 @@ it("distinguishes reach from direct, including package lookup and stored marks",
   ).toBe("FAIL");
 });
 
-it("writes portable plans and rejects a closed gap through the CLI", () => {
+it("writes portable plans and rejects a failed form through the CLI", () => {
   const root = mkdtempSync(join(tmpdir(), "kit-plan-"));
   try {
     const file = join(root, "kit.json");
     expect(main(["--export", file], () => {})).toBe(0);
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(all);
-    const facts = sample();
+    const facts = sample(all);
     writeFileSync(file, JSON.stringify(facts));
     expect(main(["--judge", file], () => {})).toBe(0);
     const step = facts.find((f) => f.id === "vitest/K5")?.steps[3];
     if (!step || !("readers" in step)) throw new Error("missing edit");
-    for (const r of step.readers) r.held = true;
+    if ("sameStat" in step) for (const r of step.readers) r.affected = "none";
     writeFileSync(file, JSON.stringify(facts));
     expect(main(["--judge", file], () => {})).toBe(1);
   } finally {

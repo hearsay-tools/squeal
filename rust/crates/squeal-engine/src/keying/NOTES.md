@@ -207,9 +207,13 @@ still not seen.
 
 An import that found no file is a read of every path that would resolve it. For
 a specifier the test computes, the Vitest adapter says so
-(`src/runners/vitest/failed-imports.ts`): no transform names it, and Vite looks
-for it where no recorder sees. A computed import that did find its file is known
-from the coverage only, so not with coverage off.
+(`src/runners/vitest/runtime-imports.ts`): no transform names it, and Vite looks
+for it where no recorder sees. A computed import that found its file is a load of
+the file and of all that it imports (032-621, `computed-imports.ts`): Vite's
+graph has no edge from the importer. A test file has it when it reaches the
+importer in that graph. Coverage says the same more exactly, when it is on.
+With `isolate: false` a file's computed import of a module that its worker
+already holds asks Vite for nothing and is still not seen.
 
 ## Observed hard links (032-51, Wave 5 R4 B1)
 

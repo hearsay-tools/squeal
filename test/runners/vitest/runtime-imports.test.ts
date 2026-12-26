@@ -1,0 +1,140 @@
+import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { createVitestAdapter } from "../../../src/runners/vitest/index.js";
+import { openFixture, ref, SLOW } from "./helpers.js";
+
+/*
+ * Row 032-609: a test that expects an import to fail read the absence of a
+ * file. Nothing says so when the test computes the specifier: Vite resolves it
+ * in the runner's process, where no recorder looks.
+ */
+
+const INSTALLS = ["vitest", "vitest-4.1"];
+
+/** What a computed import of `specifier` (code) finds. */
+const fails = (specifier: string) =>
+  `import(/* @vite-ignore */ ${specifier}).then(() => "found", () => "missing")`;
+const expecting = (value: string, head = "") =>
+  `import { expect, it } from "vitest"; ${head} it("finds none", async () => { expect(await ${value}).toBe("missing"); });`;
+
+const FILES = {
+  "vitest.config.ts": 'export default { test: { include: ["*.test.ts"] } };',
+  "relative.test.ts": expecting(fails('[".", "src", "value.ts"].join("/")')),
+  "absolute.test.ts": expecting(fails('[import.meta.dirname, "src", "value"].join("/")')),
+  "url.test.ts": expecting(fails('new URL("./src/value.ts", import.meta.url).href')),
+  "root.test.ts": expecting(fails('["", "src", "value.ts"].join("/")')),
+  "src/look.ts": `export const look = () => ${fails('[".", "value.ts"].join("/")')};`,
+  "through.test.ts": expecting("look()", 'import { look } from "./src/look";'),
+  "src/broken.ts": "export const broken = ;",
+  "broken.test.ts": expecting(fails('[".", "src", "broken.ts"].join("/")')),
+  "plain.test.ts": expecting('"missing"'),
+};
+
+describe.each(INSTALLS)("%s: an import that finds no file (032-609)", SLOW, (install) => {
+  it("is a read of every path that would resolve it, by the test that asked", async () => {
+    const fx = await openFixture("basic", FILES, (root) => {
+      const installed = realpathSync(join(import.meta.dirname, "../../../node_modules", install));
+      mkdirSync(join(root, "node_modules"), { recursive: true });
+      symlinkSync(installed, join(root, "node_modules/vitest"));
+      return createVitestAdapter({ root, observe: () => true });
+    });
+    const files = Object.keys(FILES).filter((path) => path.endsWith(".test.ts"));
+    const report = await fx.adapter.run(
+      files.map((path) => ref(path)),
+      fx.runOptions(),
+    );
+    expect(report.results.map((r) => r.outcome)).toEqual(files.map(() => "pass"));
+    const looked = (path: string) => {
+      const seen = report.observed?.find((o) => o.testFile.path === path);
+      return seen?.paths.filter((p) => p.startsWith("src/value")) ?? [];
+    };
+    for (const path of ["relative.test.ts", "url.test.ts", "root.test.ts", "through.test.ts"]) {
+      expect.soft(looked(path), path).toContain("src/value.ts");
+    }
+    expect
+      .soft(looked("absolute.test.ts"))
+      .toEqual(expect.arrayContaining(["src/value", "src/value.ts", "src/value/index.ts"]));
+    expect.soft(looked("plain.test.ts")).toEqual([]);
+    // It is there, and failed for what it holds.
+    expect.soft(looked("broken.test.ts")).toEqual([]);
+    // The file itself is a read: the test sees another outcome once it is repaired (032-621).
+    const broken = report.observed?.find((o) => o.testFile.path === "broken.test.ts");
+    expect(broken?.paths.filter((p) => p.startsWith("src/broken"))).toEqual(["src/broken.ts"]);
+  });
+});
+
+/*
+ * Row 032-621: no transform names the file that a computed import finds, and
+ * the worker gets its code from Vite. With coverage off nothing else says so.
+ */
+
+const loads = (specifier: string, head = "") =>
+  `import { expect, it } from "vitest"; ${head} it("loads", async () => { expect((await import(/* @vite-ignore */ ${specifier})).value).toBe(1); });`;
+
+const LOADED = {
+  "relative.test.ts": loads('[".", "lib", "value.ts"].join("/")'),
+  "short.test.ts": loads('[".", "lib", "value"].join("/")'),
+  "alias.test.ts": loads('["~lib", "value"].join("/")'),
+  "query.test.ts": loads('[".", "lib", "value.ts?fresh"].join("/")'),
+  "helper.ts":
+    'export const load = () => import(/* @vite-ignore */ [".", "lib", "value"].join("/"));',
+  "through.test.ts":
+    'import { expect, it } from "vitest"; import { load } from "./helper"; it("loads", async () => { expect((await load()).value).toBe(1); });',
+  "nested.test.ts": loads('[".", "nested.ts"].join("/")'),
+  "nested.ts": `export const { value } = await import(/* @vite-ignore */ [".", "lib", "value"].join("/"));`,
+  "actual.test.ts":
+    'import { expect, it, vi } from "vitest"; it("loads", async () => { expect((await vi.importActual("./lib/value")).value).toBe(1); });',
+  // The worker holds the module when the second import asks.
+  "held.test.ts":
+    'import { expect, it, vi } from "vitest"; it("loads", async () => { const name = "./lib/value"; expect((await import(/* @vite-ignore */ name)).value).toBe(1); expect((await vi.importActual(name)).value).toBe(1); });',
+  "lib/value.ts": 'export { value } from "./deep";',
+  "lib/deep.ts": "export const value = 1;",
+  "named.test.ts":
+    'import { expect, it } from "vitest"; import { value } from "./named"; it("loads", async () => { expect((await import("./named")).value).toBe(value); });',
+  "named.ts": "export const value = 2;",
+  "plain.test.ts":
+    'import { expect, it } from "vitest"; it("adds", () => { expect(1 + 1).toBe(2); });',
+};
+
+describe.each(INSTALLS)("%s: an import that finds its file by a computed name", SLOW, (install) => {
+  // Without isolation a file's load of a module that the worker holds asks nothing, so nothing
+  // names it. Vitest orders the files by its last run: here the order stays as written.
+  it.each([true, false])("is a load by the test that asked, isolate %s", async (isolate) => {
+    const tests = Object.keys(LOADED).filter((path) => path.endsWith(".test.ts"));
+    const files = {
+      "vitest.config.ts": `import { basename } from "node:path"; import { BaseSequencer } from "vitest/node"; const order = ${JSON.stringify(tests)}; const at = (f) => order.indexOf(basename(f.moduleId)); class Written extends BaseSequencer { async sort(files) { return [...files].sort((a, b) => at(a) - at(b)); } } export default { resolve: { alias: { "~lib": import.meta.dirname + "/lib" } }, test: { isolate: ${isolate}, maxWorkers: ${isolate ? 4 : 1}, sequence: { sequencer: Written }, include: ["*.test.ts"] } };`,
+      ...LOADED,
+    };
+    const fx = await openFixture("basic", files, (root) => {
+      const installed = realpathSync(join(import.meta.dirname, "../../../node_modules", install));
+      mkdirSync(join(root, "node_modules"), { recursive: true });
+      symlinkSync(installed, join(root, "node_modules/vitest"));
+      return createVitestAdapter({ root, observe: () => true });
+    });
+    // The second run finds every module transformed already.
+    for (const round of ["first", "again"]) {
+      const report = await fx.adapter.run(
+        tests.map((path) => ref(path)),
+        fx.runOptions(),
+      );
+      expect(report.results.map((r) => [r.outcome, r.errors])).toEqual(
+        tests.map(() => ["pass", []]),
+      );
+      const loaded = (path: string) => {
+        const seen = report.observed?.find((o) => o.testFile.path === path);
+        const read = seen?.paths.filter((p) => !p.endsWith(".snap")) ?? [];
+        expect.soft(seen?.modules ?? [], path).toEqual(read);
+        return seen?.modules ?? [];
+      };
+      const both = ["lib/deep.ts", "lib/value.ts"];
+      for (const name of ["relative", "short", "alias", "query", "through", "actual", "held"]) {
+        expect.soft(loaded(`${name}.test.ts`), `${name}, ${round}`).toEqual(both);
+      }
+      expect.soft(loaded("nested.test.ts"), round).toEqual([...both, "nested.ts"]);
+      // Its transform names the file, so its closure holds it.
+      expect.soft(loaded("named.test.ts"), round).toEqual([]);
+      expect.soft(loaded("plain.test.ts"), round).toEqual([]);
+    }
+  });
+});
