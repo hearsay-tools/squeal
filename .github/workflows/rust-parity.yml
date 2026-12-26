@@ -53,8 +53,8 @@ jobs:
   # The parity cases of test/contracts/cli/ against the binary built here. Each case
   # runs TypeScript's `main()` in process and `$SQUEAL_BIN`, and compares stdout bytes and the
   # exit code; a case `test/contracts/binary-gaps.ts` lists for `rust` must fail only its lines.
-  cli-and-engine:
-    name: CLI parity and engine
+  cli:
+    name: CLI parity
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -62,7 +62,7 @@ jobs:
         name: Toolchain from rust-toolchain.toml
         working-directory: rust
         run: rustup toolchain install && rustc --version
-      # rust.yml writes this cache. All six parity shards are readers.
+      # rust.yml writes this cache. All jobs here are readers.
       - &cargo-cache
         name: Restore the cargo registry and rust/target
         uses: actions/cache/restore@v4
@@ -151,26 +151,6 @@ jobs:
             PATH="${runtime%/*}:$PATH" cargo test --locked -j 2 -p squeal-cli \
               --test cli -- status_wait::readers:: run::rests:: --ignored --test-threads=1
           done
-      - &uv
-        uses: astral-sh/setup-uv@v10.3.0
-        with:
-          version: "0.12.2"
-          enable-cache: true
-      - &pythons
-        name: Pythons for the pytest fixtures
-        run: uv python install 3.10 3.13
-      - name: Engine host tests and live worktrees on both Node versions
-        working-directory: rust
-        timeout-minutes: 25
-        run: |
-          dev=$(command -v node)
-          engine() {
-            SQUEAL_NODE="$1" SQUEAL_PEER_NODE="$2" cargo test --locked -j 2 -p squeal-engine \
-              --test assembly --test keying --test outcomes --test live \
-              --test terminal --test peer -- --ignored --test-threads=2
-          }
-          engine "$FLOOR_NODE" "$dev"
-          engine "$dev" "$FLOOR_NODE"
       - name: Lint the development daemon and process tests
         working-directory: rust
         run: cargo clippy --locked -j 2 -p squeal-daemon --features dev-harness --all-targets -- -D warnings
@@ -187,8 +167,14 @@ jobs:
       - *install
       - *remember-floor
       - *dev
-      - *uv
-      - *pythons
+      - &uv
+        uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.12.2"
+          enable-cache: true
+      - &pythons
+        name: Pythons for the pytest fixtures
+        run: uv python install 3.10 3.13
       - *cli
       - name: Rust kit K1-K10 (69 forms on both Node versions)
         working-directory: rust
@@ -257,6 +243,34 @@ jobs:
             --test daemon_service --test hook_protocol -- --ignored --test-threads=1 \
             --skip launch::process::real_scope_ --skip dev_hook::pair::respond --skip kit:: \
             "${part[@]}"
+
+  engine:
+    name: Engine host tests (${{ matrix.pair }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: [floor-first, dev-first]
+    steps:
+      - uses: actions/checkout@v4
+      - *toolchain
+      - *cargo-cache
+      - *pnpm
+      - *floor
+      - *install
+      - *remember-floor
+      - *dev
+      - *uv
+      - *pythons
+      - *cli
+      - *select-pair
+      - name: Engine host tests and live worktrees
+        working-directory: rust
+        timeout-minutes: 25
+        run: |
+          cargo test --locked -j 2 -p squeal-engine \
+            --test assembly --test keying --test outcomes --test live \
+            --test terminal --test peer -- --ignored --test-threads=2
 
   hook-processes:
     name: Native hook processes (${{ matrix.pair }})
