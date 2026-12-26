@@ -26,6 +26,7 @@ import { VITEST_INCLUDE_SOURCE } from "./adapter/vitest-include-source.js";
 import { VITEST_LEADS } from "./adapter/vitest-leads.js";
 import { VITEST_LEFT_OUT } from "./adapter/vitest-left-out.js";
 import { VITEST_LINKED_MODULES } from "./adapter/vitest-linked-modules.js";
+import { VITEST_PUBLIC_FILES } from "./adapter/vitest-public-files.js";
 import { VITEST_RECLOSURE } from "./adapter/vitest-reclosure.js";
 import { VITEST_RELATED } from "./adapter/vitest-related.js";
 import { VITEST_REQUIRED_FOLDER } from "./adapter/vitest-required-folder.js";
@@ -161,6 +162,7 @@ export const CASES: readonly Case[] = [
   ...VITEST_RECLOSURE,
   ...VITEST_TSCONFIG,
   ...VITEST_INCLUDE_SOURCE,
+  ...VITEST_PUBLIC_FILES,
   ...VITEST_RELATED,
   ...VITEST_LEFT_OUT,
   ...VITEST_LINKED_MODULES,

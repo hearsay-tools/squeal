@@ -73,6 +73,7 @@ import {
   resolveExtensions,
   snapshotPath,
 } from "./project.js";
+import { invalidatePublic } from "./public-files.js";
 import { createSquealReporter, RunCollector } from "./reporter.js";
 import { resolutionInputs } from "./resolution-inputs.js";
 import { compareRefs, enumeratedChecks } from "./results.js";
@@ -533,6 +534,7 @@ export class VitestAdapter implements Omit<RunnerAdapter, "traits"> {
         await this.#sources.stale(vitest);
       }
       for (const p of abs) vitest.invalidateFile(p.abs);
+      await invalidatePublic(vitest, abs);
       const edited = await invalidateStructural(vitest, abs, this.#asked, this.#note);
       // Task 001-146: a file read between a revert and its restore is named by no revision.
       await this.#invalidateStale(vitest);
