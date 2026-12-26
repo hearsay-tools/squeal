@@ -409,7 +409,10 @@ impl WorktreeEngine {
             let attempt = match gap.attempt.take() {
                 Some(attempt) => attempt,
                 None if gap.due > self.now => continue,
-                None => match self.config.attempt(&self.reg, part, &self.remote, gap.asked) {
+                None => match self
+                    .config
+                    .attempt(&self.reg, part, &self.remote, gap.asked)
+                {
                     Ok(None) => {
                         gap.due = self.now.saturating_add(RETRY_MS);
                         continue;
