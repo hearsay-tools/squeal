@@ -73,10 +73,16 @@ function namesHash(names) {
  * 032-910. A listing of the worktree itself goes out as the names, and an
  * entry that comes or goes there as `./<name>`: the reader leaves out those
  * that git ignores (`withheld/evidence.rs`), which this process cannot know.
+ * A folder's name ends in `/`, since a rule can be for folders alone.
  */
-const namesOf = (rel, names) =>
-  rel === "" ? `n:${JSON.stringify([...names].sort())}` : namesHash(names);
-const entered = (rel) => (rel.includes("/") ? parentListing(rel) : `./${rel}`);
+const top = (name, folder) => (folder ? `${name}/` : name);
+const topsOf = (entries) =>
+  `n:${JSON.stringify(entries.map((entry) => top(entry.name, entry.isDirectory())).sort())}`;
+/** `folder`: what it is; `undefined` when unknown, so it counts as both. */
+const entered = (rel, folder) => {
+  if (rel.includes("/")) return [parentListing(rel)];
+  return (folder === undefined ? [false, true] : [folder]).map((is) => `./${top(rel, is)}`);
+};
 
 /** The `fs` functions as they were before `evidence-hooks.cjs` wrapped them. */
 function originals() {
@@ -391,6 +397,21 @@ function createEvidence(settings) {
       return !MISSING.has(error?.code);
     }
   };
+  /** Whether `abs` is a folder now, no link to one; `undefined` when nothing is there. As `exists`. */
+  const isFolder = (abs) => {
+    try {
+      original.readlinkSync(abs);
+      return false;
+    } catch (error) {
+      if (MISSING.has(error?.code)) return undefined;
+    }
+    try {
+      original.realpath(`${abs}${path.sep}`);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   /** `p` read. */
   const read = (p) => {
     try {
@@ -413,16 +434,21 @@ function createEvidence(settings) {
       try {
         entries = recursive
           ? original.readdirSync(abs, { recursive: true, withFileTypes: true })
-          : original.readdirSync(abs);
+          : original.readdirSync(abs, { withFileTypes: rel === "" });
       } catch (error) {
         if (MISSING.has(error?.code)) out.evidence(listing(rel), ABSENT_LISTING);
         return;
       }
-      if (!recursive) return out.evidence(listing(rel), namesOf(rel, entries));
+      if (rel === "") {
+        const here = (entry) => (entry.parentPath ?? entry.path) === abs;
+        out.evidence(listing(rel), topsOf(recursive ? entries.filter(here) : entries));
+        if (!recursive) return;
+      }
+      if (!recursive) return out.evidence(listing(rel), namesHash(entries));
       for (const [dir, names] of namesBelow(entries, abs)) {
         const at =
           `${dir}${path.sep}` === paths.root ? "" : paths.kept(dir) ? paths.relative(dir) : null;
-        if (at !== null) out.evidence(listing(at), namesOf(at, names));
+        if (at) out.evidence(listing(at), namesHash(names));
       }
     } catch {}
   };
@@ -430,33 +456,42 @@ function createEvidence(settings) {
    * `abs` written; its directory's listing too when `abs` does not exist yet
    * or the call is `structural` (a create, delete or rename). `tree`: all
    * below `abs` too. `parents`: each missing directory above, as `mkdir -p`
-   * makes.
+   * makes. `folder`: what the call makes of `abs`; what it is now counts too.
    */
-  const mark = (abs, { structural = false, tree = false, parents = false }) => {
+  const mark = (abs, { structural = false, tree = false, parents = false, folder }) => {
     try {
       const rel = paths.scoped(abs);
       if (rel === null || rel === "") return;
       const exact = [];
       const trees = [];
       (tree ? trees : exact).push(rel);
-      if (structural || !exists(paths.absolute(rel))) exact.push(entered(rel));
+      const is = isFolder(paths.absolute(rel));
+      if (is !== undefined && structural) exact.push(...entered(rel, is));
+      if (is === undefined || (structural && folder !== undefined && folder !== is)) {
+        exact.push(...entered(rel, structural ? folder : false));
+      }
       for (let at = rel.lastIndexOf("/"); parents && at > 0; at = rel.lastIndexOf("/", at - 1)) {
         const above = rel.slice(0, at);
         if (exists(paths.absolute(above))) break;
         trees.push(above);
-        exact.push(entered(above));
+        exact.push(...entered(above, true));
       }
       out.written(exact, trees);
     } catch {}
   };
   /**
    * `p` written, and the path it reaches through symbolic links (`mark`);
-   * with `how.entry`, through the links above it only.
+   * with `how.entry`, through the links above it only. `how.like`: `p`
+   * becomes what is there.
    */
   const write = (p, how = {}) => {
     try {
       const abs = paths.toPath(p);
       if (abs === null) return;
+      if (how.like !== undefined) {
+        const like = paths.toPath(how.like);
+        how = { ...how, folder: like === null ? undefined : isFolder(like) };
+      }
       mark(abs, how);
       const real = paths.reached(abs, how.entry !== true);
       if (real !== abs) mark(real, how);
@@ -473,7 +508,7 @@ function createEvidence(settings) {
   const entering = (prefix) => {
     try {
       const rel = paths.scoped(`${prefix}XXXXXX`);
-      if (rel !== null && rel !== "") out.written([entered(rel)], []);
+      if (rel !== null && rel !== "") out.written(entered(rel, true), []);
     } catch {}
   };
   /** The kept path a read-only open of `p` reads, links followed, for `through`; else `null`. */
@@ -532,7 +567,7 @@ function createEvidence(settings) {
   const made = (p) => {
     try {
       const rel = paths.scoped(p);
-      if (rel !== null && rel !== "") out.written([entered(rel)], [rel]);
+      if (rel !== null && rel !== "") out.written(entered(rel, true), [rel]);
     } catch {}
   };
   /** `fn` on the clock, and a line of its own when the clock is due one (`DUE_MS`). */

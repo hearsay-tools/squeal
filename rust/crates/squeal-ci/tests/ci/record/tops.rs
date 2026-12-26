@@ -1,8 +1,12 @@
 //! 032-910. A test that lists the checkout itself, in one command with a test
 //! that makes and removes entries there.
 use super::*;
+use root_entries::{Act, ENTRIES, IGNORED};
 use squeal_ci::{codec::read_bundle, select};
 use squeal_json::parse;
+
+#[path = "../../../../squeal-engine/tests/assembly/root_entries.rs"]
+mod root_entries;
 
 const LISTS: &str = "import { test } from 'vitest'; import fs from 'node:fs';
 const wait = () => new Promise((r) => setTimeout(r, 30));
@@ -47,7 +51,10 @@ impl Job {
         fs::create_dir(&root).unwrap();
         let put = |name: &str, text: &str| fs::write(root.join(name), text).unwrap();
         put("package.json", r#"{"private":true,"type":"module"}"#);
-        put(".gitignore", "tmp-*/\n/out\nnode_modules\n");
+        put(".gitignore", &format!("{IGNORED}/out\nnode_modules\n"));
+        put("kept", "");
+        fs::create_dir(root.join("src")).unwrap();
+        put("src/x", "");
         put("lists.test.mjs", LISTS);
         put(
             "makes.test.mjs",
@@ -62,6 +69,7 @@ test('makes', async () => {{ for (let i = 0; i < 2; i++) {{ {makes} }} }});"
         git(&root, &["commit", "-qm", "fixture"]);
         // What a checkout has before its tests, and a commit has not.
         fs::create_dir(root.join("out")).unwrap();
+        fs::create_dir(root.join("tmp-stands")).unwrap();
         fs::create_dir(root.join("node_modules")).unwrap();
         let link = std::os::unix::fs::symlink::<PathBuf, PathBuf>;
         link(
@@ -131,16 +139,37 @@ fn names_that_git_ignores_leave_the_result_in_the_export() {
 }
 
 #[test]
-fn a_name_that_git_does_not_ignore_leaves_it_out() {
-    if !alone("a_name_that_git_does_not_ignore_leaves_it_out") {
+fn an_entry_that_git_does_not_ignore_leaves_it_out() {
+    if !alone("an_entry_that_git_does_not_ignore_leaves_it_out") {
         return;
     }
-    for made in [
-        "fs.writeFileSync('made.txt', ''); await wait(); fs.rmSync('made.txt');",
-        "const d = fs.mkdtempSync('made-'); await wait(); fs.rmdirSync(d);",
-    ] {
-        let (files, err) = Job::new(made).exported();
-        assert_eq!(files, ["makes.test.mjs"], "{err}");
-        assert!(err.contains("other content, or none, for ./"), "{err}");
+    let mut wrong = vec![];
+    // `extra` would be no input of the commit in any case.
+    for (name, act, want) in ENTRIES.into_iter().filter(|e| e.0 != "extra") {
+        let made = match act {
+            Act::File => {
+                format!("fs.writeFileSync('{name}', ''); await wait(); fs.rmSync('{name}');")
+            }
+            Act::Folder => format!("fs.mkdirSync('{name}'); await wait(); fs.rmdirSync('{name}');"),
+            Act::Away => format!(
+                "fs.renameSync('{name}', '../aside'); await wait(); fs.renameSync('../aside', '{name}');"
+            ),
+        };
+        let (files, err) = Job::new(&made).exported();
+        assert!(files.contains(&"makes.test.mjs".to_owned()), "{err}");
+        let kept = files.len() == 2;
+        assert_eq!(
+            !kept,
+            err.contains("other content, or none, for ./"),
+            "{err}"
+        );
+        if kept != want {
+            wrong.push((name, act, want));
+        }
     }
+    // Git cannot be asked for the folder where a link is now.
+    let linked = "fs.rmSync('tmp-1', { force: true }); fs.mkdirSync('tmp-1'); await wait(); \
+                  fs.rmdirSync('tmp-1'); fs.symlinkSync('src', 'tmp-1');";
+    assert_eq!(Job::new(linked).exported().0, ["makes.test.mjs"]);
+    assert!(wrong.is_empty(), "(name, act, wanted): {wrong:?}");
 }

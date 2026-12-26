@@ -72,18 +72,28 @@ pub fn root(cwd: &Path) -> Result<std::path::PathBuf, String> {
     git(cwd, &["rev-parse", "--show-toplevel"]).map(Into::into)
 }
 /// 032-910. Of the names of entries in the checkout itself, those that git
-/// ignores. A folder that holds a tracked file is not among them. An entry
-/// that is gone has no kind, so it is asked for as a folder too.
+/// ignores. A folder that holds a tracked file is not among them. A folder's
+/// name ends in `/`, also in the answer: a rule can be for folders alone.
 pub fn ignored_tops(root: &Path, names: &[String]) -> Result<HashSet<String>, String> {
+    // Git looks at the disk: it takes a file for the folder that is there now,
+    // and refuses a folder where a link is.
+    let unlike = |name: &str| {
+        let bare = name.trim_end_matches('/');
+        let now = root.join(bare).symlink_metadata();
+        now.is_ok_and(|m| {
+            if name == bare {
+                m.is_dir()
+            } else {
+                m.is_symlink()
+            }
+        })
+    };
     let mut input = vec![];
-    for name in names.iter().filter(|n| *n != ".git") {
-        for end in [&b"\0"[..], b"/\0"] {
+    for name in names {
+        if name.trim_end_matches('/') != ".git" && !unlike(name) {
             input.extend_from_slice(b"./");
             input.extend_from_slice(name.as_bytes());
-            input.extend_from_slice(end);
-            if root.join(name).symlink_metadata().is_ok() {
-                break;
-            }
+            input.push(0);
         }
     }
     if input.is_empty() {
@@ -97,8 +107,15 @@ pub fn ignored_tops(root: &Path, names: &[String]) -> Result<HashSet<String>, St
     let answer = answer.success()?;
     let found = byte_names(&answer).into_iter().filter_map(text_name);
     Ok(found
-        .map(|s| s.trim_start_matches("./").trim_end_matches('/').to_owned())
+        .filter_map(|s| s.strip_prefix("./").map(str::to_owned))
         .collect())
+}
+/// Those that git does not ignore, as a listing names them, and not `.git`,
+/// which every checkout has.
+pub fn kept_tops(names: Vec<String>, ignored: &HashSet<String>) -> Vec<String> {
+    let kept = names.into_iter().filter(|n| !ignored.contains(n));
+    let bare = kept.map(|n| n.trim_end_matches('/').to_owned());
+    bare.filter(|n| n != ".git").collect()
 }
 fn ls(root: &Path, opts: &[&str], asked: &[String]) -> Result<Vec<u8>, String> {
     let mut args = vec!["--literal-pathspecs", "ls-files", "-z"];
