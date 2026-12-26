@@ -33,6 +33,7 @@ fn rejects_conflicting_options_before_daemon_access() {
 
 mod failed_runner;
 mod lint_verdict;
+mod never_saved;
 mod newer_revision;
 mod owed;
 mod owed_selection;
