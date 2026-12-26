@@ -79,13 +79,6 @@ impl Report {
             "fileErrors"=>squeal_json::array![],"results"=>squeal_json::array![]
         }
     }
-    pub fn interrupted(end: RunEnd, failure: String) -> Self {
-        Self {
-            end,
-            failure: Some(failure.into()),
-            ..Self::default()
-        }
-    }
     pub fn pytest(r: RunReport) -> Self {
         let mut report = Self {
             end: r.end,
@@ -103,13 +96,7 @@ impl Report {
         report.files(&r.project, r.session, r.completed, r.duration_ms as f64);
         report
     }
-    pub fn files(
-        &mut self,
-        project: &str,
-        session: Vec<String>,
-        completed: Vec<FileReport>,
-        ms: f64,
-    ) {
+    fn files(&mut self, project: &str, session: Vec<String>, completed: Vec<FileReport>, ms: f64) {
         self.duration = ms;
         if !session.is_empty() {
             self.environment
@@ -117,12 +104,7 @@ impl Report {
         }
         for f in completed {
             let file = TestFileRef::new(project, &f.path);
-            if f.empty_collection
-                || !f.results.is_empty()
-                || f.file_error.is_some()
-                || f.skipped.is_some()
-                || f.focused.is_some()
-            {
+            if f.is_complete() {
                 self.completed(&file, f.duration_ms as f64);
             }
             if let Some(o) = f.observed {

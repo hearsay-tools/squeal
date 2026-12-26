@@ -46,6 +46,17 @@ pub struct FileReport {
     pub observed: Option<Observed>,
     pub focused: Option<Focused>,
 }
+impl FileReport {
+    /// A reported observation can outlive a filter or a cut. It does not
+    /// by itself prove the file finished.
+    pub fn is_complete(&self) -> bool {
+        self.empty_collection
+            || !self.results.is_empty()
+            || self.file_error.is_some()
+            || self.skipped.is_some()
+            || self.focused.is_some()
+    }
+}
 #[derive(Debug, Default)]
 pub struct BatchReport {
     pub completed: Vec<FileReport>,

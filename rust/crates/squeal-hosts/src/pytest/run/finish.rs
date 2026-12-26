@@ -1,4 +1,4 @@
-use super::{BatchExit, BatchReport, Outcome, RunEnd, RunReport, command};
+use super::{BatchExit, BatchReport, FileReport, Outcome, RunEnd, RunReport, command};
 use crate::{
     identity::NativeIdentity,
     process::{group::Signal, pool::UnitExit},
@@ -38,7 +38,43 @@ pub(super) fn read_stream(mut file: File) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&data).into_owned())
 }
 
+pub(super) enum Source<'a> {
+    Local(&'a BTreeMap<String, Vec<String>>),
+    Container,
+}
+
 impl RunReport {
+    /// One wrapper-confirmed payload or a stream frozen before stopping Docker.
+    /// The interrupted client's exit is not an exit of pytest.
+    pub fn container(
+        project: &str,
+        parsed: BatchReport,
+        files: Vec<String>,
+        result: &crate::container::ContainerReport,
+        timeout_ms: u64,
+    ) -> io::Result<Self> {
+        let mut report = Self::new(project);
+        let unit = UnitExit {
+            exit: if result.expired || result.cancelled {
+                Default::default()
+            } else {
+                result.exit.clone().unwrap_or_default()
+            },
+            // No signal was sent to pytest. Only the pre-cut prefix was read.
+            signalled: false,
+        };
+        let total = files.len();
+        let unfinished = report.merge(parsed, &unit, files, &result.stderr, Source::Container)?;
+        report.finish(
+            result.cancelled,
+            result.expired,
+            Some(timeout_ms),
+            total,
+            unfinished.into_iter().collect(),
+        );
+        Ok(report)
+    }
+
     pub(super) fn new(project: &str) -> Self {
         Self {
             project: project.into(),
@@ -71,11 +107,11 @@ impl RunReport {
     }
     pub(super) fn merge(
         &mut self,
-        parsed: BatchReport,
+        mut parsed: BatchReport,
         unit: &UnitExit,
         files: Vec<String>,
         stderr: &Path,
-        checks: &BTreeMap<String, Vec<String>>,
+        source: Source<'_>,
     ) -> io::Result<Option<String>> {
         let exit = &unit.exit;
         let index = self.batches.len();
@@ -89,29 +125,50 @@ impl RunReport {
             self.notes.push(note.clone());
             self.failure = Some(note);
         }
-        if exit.code == Some(5) && files.iter().any(|file| !checks.contains_key(file)) {
+        if exit.code == Some(5)
+            && let Source::Local(checks) = source
+            && files.iter().any(|file| !checks.contains_key(file))
+        {
             self.notes.push(format!(
                 "pytest project {:?} collected nothing in {}.",
                 self.project,
                 files.join(", ")
             ));
         }
-        // Local pytest runs without xdist. A second reporter is unexpected.
-        if parsed.unmatched_failure || parsed.multiple_reporters {
+        let failed = parsed.completed.iter().any(|file| {
+            file.file_error.is_some() || file.results.iter().any(|r| r.outcome == Outcome::Fail)
+        });
+        // Exit 1 without a reported failure on an apparently complete stream
+        // (e.g. truncated in place) cannot certify a pass.
+        let lost_failure = exit.code == Some(1) && parsed.completed.len() == files.len() && !failed;
+        // A filtered collection can still report observations. Count only
+        // actual completions when naming the files left by an interrupted run.
+        if !parsed.session_finished {
+            parsed.completed.retain(FileReport::is_complete);
+        }
+        // Local pytest runs without xdist. Docker can only combine reporters
+        // on a whole run; no event identifies its worker. Exit 5 also covers
+        // deselection, so require a proven empty collection for every file.
+        let container = matches!(source, Source::Container);
+        let whole = parsed.session_finished
+            && parsed.completed.len() == files.len()
+            && match (exit.code, failed) {
+                (Some(0), false) | (Some(1), true) => true,
+                (Some(5), false) => parsed.completed.iter().all(|f| f.empty_collection),
+                _ => false,
+            };
+        if parsed.unmatched_failure
+            || (parsed.multiple_reporters && !(container && whole))
+            || (container && exit.code == Some(5) && !whole)
+        {
             self.failure.get_or_insert_with(|| {
                 format!(
-                    "pytest: conflicting file identities or an unassigned failure in {}",
-                    files.join(", ")
+                    "pytest: incomplete or unattributed report for {} (exit {:?})",
+                    files.join(", "),
+                    exit.code
                 )
             });
         }
-        // Exit 1 means tests failed. An apparently complete stream with no
-        // failure evidence (e.g. truncated in place) cannot certify a pass.
-        let lost_failure = exit.code == Some(1)
-            && parsed.completed.len() == files.len()
-            && !parsed.completed.iter().any(|file| {
-                file.file_error.is_some() || file.results.iter().any(|r| r.outcome == Outcome::Fail)
-            });
         // A handler may keep emitting after TERM. Only the default termination
         // preserves proof that the completed items preceded our signal.
         let trusted = !lost_failure

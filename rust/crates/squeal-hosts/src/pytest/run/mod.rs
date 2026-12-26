@@ -207,7 +207,13 @@ pub fn run_pytest(
         };
         let parsed = reports.remove(&i).expect("started batch ended")?;
         let stderr = dir.join(format!("stderr-{i}.log"));
-        if let Some(reason) = report.merge(parsed, unit, ids, &stderr, &opts.checks)? {
+        if let Some(reason) = report.merge(
+            parsed,
+            unit,
+            ids,
+            &stderr,
+            finish::Source::Local(&opts.checks),
+        )? {
             unfinished.push(reason);
         }
     }

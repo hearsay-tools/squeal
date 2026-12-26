@@ -245,11 +245,11 @@ fn passed(place: Place, tests: usize) -> Option<Said<'static>> {
 
 #[path = "contract/cut.rs"]
 mod cut;
+#[path = "contract/exit.rs"]
+mod exit;
 #[path = "contract/lost.rs"]
 mod lost;
 #[path = "contract/shutdown.rs"]
 mod shutdown;
 #[path = "contract/slot.rs"]
 mod slot;
-#[path = "contract/exit.rs"]
-mod exit;

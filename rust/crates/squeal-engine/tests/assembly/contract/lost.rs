@@ -149,7 +149,10 @@ fn pytest_unassigned_failure_or_refusal_invalidates_even_finished_files() {
 fn container_exit_one_with_no_failure_after_all_teardowns_is_a_crash() {
     let (t, reg) = Bed::project(Container, r#"{"timeoutMs":null}"#, 5);
     t.write("test_b.py", "def test_b(): pass\n");
-    t.write("conftest.py", "import os\ndef pytest_sessionfinish(session, exitstatus): os._exit(1)\n");
+    t.write(
+        "conftest.py",
+        "import os\ndef pytest_sessionfinish(session, exitstatus): os._exit(1)\n",
+    );
     let mut bed = Bed::start(Container, (t, reg), Seed::default());
     let run = bed.ended("test_b.py");
     assert_eq!(run.committed.end, End::Crashed, "{:?}", run.committed);

@@ -231,7 +231,13 @@ fn docker_success_without_report_is_not_a_pass() {
     inventory(&mut e, |_| {});
     let batch = result(&mut e, 0);
     assert_eq!(batch.end, End::Crashed);
-    assert!(batch.failure.unwrap().to_string_lossy().contains("exit code 0"));
+    assert!(
+        batch
+            .failure
+            .unwrap()
+            .to_string_lossy()
+            .contains("exit code 0")
+    );
     assert!(batch.files[0].states.is_empty());
     assert!(!e.status().files[0].current);
     fs::remove_file(t.0.join("empty")).unwrap();

@@ -3,7 +3,7 @@
 use super::*;
 use squeal_hosts::pytest::{
     Project,
-    run::{Outcome, RunEnd, read_batch},
+    run::{BatchReport, RunReport, read_batch},
 };
 use std::{io::Read, sync::OnceLock, time::Instant};
 
@@ -63,6 +63,8 @@ for k in ('SQUEAL_PYTEST_FILE','SQUEAL_PYTEST_CHECKS'): os.environ.pop(k,None)
 os.environ.update(SQUEAL_PYTEST_ROOT=root,SQUEAL_PYTEST_EVENTS=logs+'/events',
     PYTHONDONTWRITEBYTECODE="1",PYTHONPYCACHEPREFIX=logs+'/bytecode',PWD=os.getcwd(),
     PYTHONPATH=os.pathsep.join(filter(None,(os.getenv('PYTHONPATH'),runtime))))
+# Exit 86 belongs to the probe only before we hand off to project code.
+with open(logs+'/launched', 'x'): pass
 os.execv(sys.executable,[sys.executable,'-m','pytest','-p','squeal_pytest',
     '--continue-on-collection-errors',*sys.argv[6:]])
 "#;
@@ -174,8 +176,8 @@ pub(super) fn run(
     };
     // An interrupted Docker client's own exit code says nothing about pytest.
     let cut = result.cancelled || result.expired;
-    let code = result.exit.as_ref().filter(|_| !cut).and_then(|e| e.code);
-    if code == Some(86) {
+    let launched = logs.join("launched").try_exists()?;
+    if !cut && !launched && result.exit.as_ref().and_then(|e| e.code) == Some(86) {
         return Ok(report::Report::rekey(
             &job.files,
             "in-image Python environment changed".into(),
@@ -197,83 +199,20 @@ pub(super) fn run(
     if stream.len() > 64 << 20 {
         return Err(io::Error::other("container pytest event limit exceeded"));
     }
-    let parsed = read_batch(
-        root,
-        &rootdir,
-        tree.temp(),
-        &logs.join("base"),
-        &files,
-        &Default::default(),
-        &stream,
-    );
-    let mut report = report::Report::default();
-    let invalid = || {
-        format!(
-            "{}: incomplete or unattributed pytest report (exit {code:?}): {:?}",
-            result.remote, result.failure
+    let parsed = if launched {
+        read_batch(
+            root,
+            &rootdir,
+            tree.temp(),
+            &logs.join("base"),
+            &files,
+            &Default::default(),
+            &stream,
         )
+    } else {
+        BatchReport::default()
     };
-    let missing = files
-        .iter()
-        .filter(|path| !parsed.completed.iter().any(|f| f.path == **path))
-        .cloned()
-        .collect::<Vec<_>>();
-    let failed = parsed.completed.iter().any(|file| {
-        file.file_error.is_some() || file.results.iter().any(|r| r.outcome == Outcome::Fail)
-    });
-    let whole = parsed.session_finished
-        && missing.is_empty()
-        && match (code, failed) {
-            (Some(0), false) | (Some(1), true) => true,
-            // Exit 5 also covers deselection. Require proof for every file.
-            (Some(5), false) => parsed.completed.iter().all(|f| f.empty_collection),
-            _ => false,
-        };
-    // Keep the existing whole-report checks for xdist. A partial stream
-    // cannot tell which worker completed a file or finished a session.
-    if parsed.unmatched_failure
-        || (parsed.multiple_reporters && !whole)
-        || !parsed.refused.is_empty()
-        || matches!(code, Some(3 | 4))
-        || (code == Some(5) && !whole)
-    {
-        return Ok(report::Report::interrupted(RunEnd::Crashed, invalid()).finish());
-    }
-    if result.expired {
-        report = report::Report::interrupted(
-            RunEnd::TimedOut,
-            format!(
-                "deadline of {} ms passed with {} of {} test files unfinished",
-                job.timeout,
-                missing.len(),
-                files.len()
-            ),
-        );
-    } else if let Some(code @ 1..) = code
-        && !parsed.session_finished
-        && !missing.is_empty()
-    {
-        // The wrapper confirmed a non-zero payload exit, not a lost host.
-        let end = if parsed.completed.is_empty() {
-            RunEnd::Crashed
-        } else {
-            RunEnd::Completed
-        };
-        report = report::Report::interrupted(
-            end,
-            format!(
-                "pytest ended without a complete report for {} (exit code {code})",
-                missing.join(", ")
-            ),
-        );
-    } else if !result.cancelled && !whole {
-        return Err(io::Error::other(invalid()));
-    }
-    report.files(
-        &p.name,
-        parsed.session,
-        parsed.completed,
-        start.elapsed().as_secs_f64() * 1000.,
-    );
-    Ok(report.finish())
+    let mut run = RunReport::container(&p.name, parsed, files, &result, job.timeout)?;
+    run.duration_ms = start.elapsed().as_millis() as u64;
+    Ok(report::Report::pytest(run).finish())
 }
