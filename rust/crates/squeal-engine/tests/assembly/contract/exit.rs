@@ -124,6 +124,9 @@ squeal_pytest._write = mirror
     let run = bed.ended("test_b.py");
     assert_eq!(run.committed.end, End::Completed, "{:?}", run.committed);
     assert_eq!(said(&run, "test_a.py"), passed(Container, 1));
-    assert_eq!(said(&run, "test_b.py"), Some((Decision::Accepted, vec![Outcome::Fail], Container.name())));
+    assert_eq!(
+        said(&run, "test_b.py"),
+        Some((Decision::Accepted, vec![Outcome::Fail], Container.name()))
+    );
     bed.shutdown(&[]);
 }

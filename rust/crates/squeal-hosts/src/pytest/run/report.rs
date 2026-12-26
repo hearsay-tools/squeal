@@ -63,7 +63,7 @@ pub struct BatchReport {
     /// Conflicting file identities or a failure without a unique reported owner.
     pub unmatched_failure: bool,
     /// A reason to show even when a failed collector has no unique owner.
-    pub collection_failure: Option<String>,
+    pub collection_failure: Option<JsString>,
     pub session_finished: bool,
     /// Only a whole container run can certify results from multiple processes.
     pub multiple_reporters: bool,
@@ -235,7 +235,7 @@ pub(super) fn read_files(
     report.unmatched_failure = failures.unmatched() || !failed_collectors.is_empty();
     report.collection_failure = failed_collectors.first().map(|event| {
         let error = context.collection_error(event);
-        error.described.summary.to_string_lossy()
+        error.described.summary
     });
     let Some(items) = items else { return report };
     let mirrored = report.multiple_reporters;

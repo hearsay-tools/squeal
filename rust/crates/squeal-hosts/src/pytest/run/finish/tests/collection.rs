@@ -65,14 +65,25 @@ fn collection_copies_need_all_and_only_the_workers_in_their_lifetimes() {
         reports(ERROR, &third().replace("\"pid\":3,", ""), true),
         reports(ERROR, &third().replace("\"pid\":3", "\"pid\":4"), true),
         reports(ERROR, &format!("{}\n{}", third(), third()), true),
-        reports(ERROR, &format!("{}\n{}", third(), third().replace("\"pid\":3", "\"pid\":1")), true),
-        input.replace(start, "").replace(end, &format!("{start}\n{end}")),
-        input.replace(end, "").replace(start, &format!("{start}\n{end}")),
+        reports(
+            ERROR,
+            &format!("{}\n{}", third(), third().replace("\"pid\":3", "\"pid\":1")),
+            true,
+        ),
+        input
+            .replace(start, "")
+            .replace(end, &format!("{start}\n{end}")),
+        input
+            .replace(end, "")
+            .replace(start, &format!("{start}\n{end}")),
         input.replace(end, ""),
         input.replace(PHASES, ""),
         input.replace("\"teardown\"", "\"call\""),
     ] {
-        assert!(container(1, &["b.py", "a.py"], &events).failure.is_some(), "{events}");
+        assert!(
+            container(1, &["b.py", "a.py"], &events).failure.is_some(),
+            "{events}"
+        );
     }
 }
 

@@ -169,7 +169,7 @@ impl RunReport {
                 );
                 if let Some(error) = parsed.collection_failure {
                     reason.push_str(": ");
-                    reason.push_str(&error);
+                    reason.push_str(&error.to_string_lossy());
                 }
                 reason
             });
