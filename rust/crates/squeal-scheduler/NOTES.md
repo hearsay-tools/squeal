@@ -128,6 +128,13 @@ and `finish`, in any order of ending.
   beside a named batch, or beside a tier that is **hung**: no file ended for
   far longer than its files take, at least 60 s (`hung_at`). `Idle` names
   that moment. Never beside a slot runner, a group, a cut run or a second one.
+- Difference (032-777): beside a hung tier the stable starts four files at a
+  time without a permit, also of the background, so one file that hangs in a
+  first pass slows its whole lane until the deadline. Here work nobody waits
+  for goes there as an ordinary background tier with a grant, and as the
+  stable's four when the pool refuses. An edit cuts both, as it cuts any
+  background tier. What hung goes last from then on (`cut`): of an unknown
+  time, it counted as quick and would hang in the edit's run too.
 - A slot runner (node:test one file, Jest and pytest a few) has up to
   `tier_size` backlog slots open, here and on a remote machine counted
   together (032-602; before, one here). Each slot here has a grant of its own,

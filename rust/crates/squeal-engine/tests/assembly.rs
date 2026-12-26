@@ -264,6 +264,8 @@ fn directory_only_pass_bars_even_a_reverted_listing() {
     e.shutdown().unwrap();
 }
 
+#[path = "assembly/beside_hung.rs"]
+mod beside_hung;
 #[path = "assembly/beyond_boundary.rs"]
 mod beyond_boundary;
 #[path = "assembly/cancel.rs"]

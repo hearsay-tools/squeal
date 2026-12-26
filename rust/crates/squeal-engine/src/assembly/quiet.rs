@@ -229,7 +229,7 @@ impl WorktreeEngine {
         let earlier = |a: Option<u64>, b: Option<u64>| a.into_iter().chain(b).min();
         let mut next = self.scheduler.step(self.now, &mut ask);
         if let Step::Idle(wake) = next {
-            next = match self.scheduler.start_beside(self.now) {
+            next = match self.scheduler.start_beside(self.now, &mut ask) {
                 Step::Idle(at) => Step::Idle(earlier(wake, at)),
                 step => step,
             };

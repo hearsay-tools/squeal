@@ -115,6 +115,7 @@ impl Scheduler {
         if f.tier.kind == Kind::Backlog && matches!(reason, Cancel::Backlog | Cancel::Superseded) {
             self.quiet.cancelled(now, f.tier.lane);
         }
+        f.hung = f.hung_at().is_some_and(|at| at <= now);
         f.cancelled = Some(reason);
     }
 
@@ -247,7 +248,8 @@ impl Scheduler {
                 entry.batch = None;
             } else {
                 entry.lost_starts = entry.lost_starts.saturating_add(1);
-                entry.cut |= f.cancelled == Some(Cancel::Yield);
+                // What hung would hang in the run of the edit that cut it too.
+                entry.cut |= f.cancelled == Some(Cancel::Yield) || f.hung;
                 entry.work.here |= end == End::Returned;
             }
         }
