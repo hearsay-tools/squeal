@@ -310,6 +310,28 @@ impl Admission {
         }
     }
 
+    /// Only `files` files of `tier` still run: it returns the permits above
+    /// that, and other tiers can have them (TS `executeTier`, row 011-97).
+    /// One stays up to the ack. A slow tier's workers are no files.
+    pub fn tail(&self, tier: RunId, files: usize) {
+        let mut guard = self.pool.state.lock().unwrap();
+        let state = &mut *guard;
+        let slot = state.slots.get_mut(&self.owner).unwrap();
+        let keep = files.max(1);
+        let Some(charge) = slot.tiers.get_mut(&tier).filter(|c| c.local > keep) else {
+            return;
+        };
+        charge.local = keep;
+        if let Some(b) = &mut state.bridge {
+            b.sync(self.owner, Some(tier), keep, None);
+            if !b.holds(self.owner, tier) {
+                b.touch();
+            }
+        }
+        drop(guard);
+        self.pool.rouse();
+    }
+
     /// This registration's lanes wait for quiet with `files` backlog files
     /// (TS `expectBacklog`); 0 ends it. Memory only: the agent states it.
     pub fn expect_backlog(&self, files: usize) {

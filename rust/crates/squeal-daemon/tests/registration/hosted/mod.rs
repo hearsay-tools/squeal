@@ -9,6 +9,8 @@ mod gate;
 mod joined;
 #[path = "startup.rs"]
 mod startup;
+#[path = "tail.rs"]
+mod tail;
 
 use crate::daemon::host_pool::runtime::{CpuSource, Options, Platform, Runtime};
 use crate::daemon::host_pool::thread::Health;

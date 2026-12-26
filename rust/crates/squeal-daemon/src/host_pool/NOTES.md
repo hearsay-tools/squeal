@@ -141,8 +141,9 @@ stay counted.
 CPU sampling (364 `CloneCpu`; its split per root reaches this driver as the
 injected `TreeCpu`/`HostCpu`), settings resolution, the thread and its
 cadence (2 s recheck, 10 s refresh), clone queue eligibility (H2), claim vs
-expiry (365), remote return (361), tail shrink per ended file and the lint
-permit. Status rows: `registration/drive/host_wait.rs`.
+expiry (365), remote return (361) and the lint permit. The step says which
+files of a run ended (`Admission::tail`, 032-777), so its permits come back
+here as a shrink. Status rows: `registration/drive/host_wait.rs`.
 
 ## Limits
 

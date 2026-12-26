@@ -157,5 +157,5 @@ that would close that window.
 ## Not here
 
 The thread and its cadence; mapping `Admission::root()` at registration;
-settings (372); remote return policy (361); tail shrink per ended file; the
+settings (372); remote return policy (361); the
 lint permit and D18 pool-wait publication.
