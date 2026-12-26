@@ -9,18 +9,20 @@ use std::rc::Rc;
 
 /// Runs until the test makes `go` in its temporary directory.
 const GATE: &str = r#"import test from 'node:test';
-import {existsSync,writeFileSync} from 'node:fs';
+import {existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {setTimeout} from 'node:timers/promises';
 test('gate',async()=>{
- const dir=tmpdir();writeFileSync(dir+'/starts','');
+ const dir=tmpdir();
  const end=Date.now()+15000;
  while(!existsSync(dir+'/go')){if(Date.now()>end)throw Error('test gate');await setTimeout(10)}
 });"#;
 
+/// Starts the run and returns once a Stop can see it, not once its Node is up:
+/// that took a busy machine a second, and it is the Stop's time.
 fn running(h: &Handle) {
     assert_eq!(h.request_groups(&["suite"], end()).unwrap(), 1);
-    wait(|| h.last().is_ok_and(|o| o.running && !o.pending) && h.temp().join("starts").exists());
+    wait(|| h.last().is_ok_and(|o| o.running && !o.pending));
 }
 
 /// Calls `f` before each last comparison, with its number.
