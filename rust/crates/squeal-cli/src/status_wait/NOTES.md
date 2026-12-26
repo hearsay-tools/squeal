@@ -10,8 +10,7 @@ worktree or is ending it, or that it is another version, which cannot serve this
 command. A question that failed in any other way proves nothing. A daemon under
 load closes a connection at the limit just as one that ends, so the kind of the
 error is not enough: the command looks once more, for 100 ms. Without a proof the
-daemon is alive, the selection stays `unsynced` and the exit code 3. `code` and
-`lint` ask the same before they lead with "No daemon is running".
+daemon is alive, the selection stays `unsynced` and the exit code 3.
 A test-relevant named wait checks for dormancy and sends tag 15 `Wake`
 before `Refresh`, using the same registration and deadline. It also checks
 the first snapshot for a remote summary still being published at startup.

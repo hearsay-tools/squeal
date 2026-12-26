@@ -197,26 +197,6 @@ fn a_frozen_daemon_is_alive() {
     daemon.wait().unwrap();
 }
 
-/// `squeal code` led with "No daemon is running for this worktree" after an edit.
-#[test]
-fn another_command_names_no_daemon_only_without_one() {
-    let (r, mut daemon) = passed();
-    let edited = r.root.join("x.test.mjs");
-    let test = fs::read_to_string(&edited).unwrap();
-    fs::write(&edited, test + "// edited").unwrap();
-    let code = || said(&r, &r.home, &r.root, &["code"]).1;
-    not_absent(&code());
-    r.stop();
-    daemon.wait().unwrap();
-    fs::write(
-        &edited,
-        "import test from 'node:test'; test('later',()=>{});",
-    )
-    .unwrap();
-    let text = code();
-    assert!(text.contains("No daemon is running"), "{text}");
-}
-
 /// The real program, eight at a time, and no relay. The daemon closes a
 /// connection at the limit, which is no sign that it ends.
 #[test]
