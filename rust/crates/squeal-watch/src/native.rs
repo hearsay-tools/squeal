@@ -231,12 +231,20 @@ impl Watch {
         (batch.reconcile || !batch.paths.is_empty()).then_some(batch)
     }
 
+    /// All that is there now. The kernel's queue holds 16,384 events or what
+    /// the user has set, a read some hundreds of them.
     fn pump(&mut self) {
-        if let Some(native) = &mut self.native
-            && let Err(e) = native.pump(&mut self.feed)
-        {
-            self.feed.report_loss(Loss::Watch(e));
+        let Some(native) = &mut self.native else {
+            return;
+        };
+        for _ in 0..256 {
+            match native.pump(&mut self.feed) {
+                Ok(true) => (),
+                Ok(false) => return,
+                Err(e) => return self.feed.report_loss(Loss::Watch(e)),
+            }
         }
+        self.feed.entries.lost = true;
     }
 
     /// Since the last call, up to now, whether or not a batch has them.

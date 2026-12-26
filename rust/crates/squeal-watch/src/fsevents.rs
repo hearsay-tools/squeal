@@ -225,16 +225,14 @@ impl Native {
         Ok(())
     }
 
-    pub fn pump(&mut self, feed: &mut Feed) -> io::Result<()> {
+    /// It names no entry of the root (`Feed::entered`): the system tells of a
+    /// change later, so nobody can say that these are all.
+    pub fn pump(&mut self, feed: &mut Feed) -> io::Result<bool> {
         if self.inbox.lost.swap(false, Ordering::AcqRel) {
             feed.report_loss(Loss::Dropped);
         }
         for path in self.rx.try_iter().take(MAX_HINTS) {
             feed.hint(feed.now, &path);
-            // The flags are of all that happened to it lately, so not used.
-            if path.components().count() == 1 {
-                feed.entered(&path, None);
-            }
         }
         if !self.links.is_empty() {
             let zero = libc::timespec {
@@ -266,6 +264,6 @@ impl Native {
                 }
             }
         }
-        Ok(())
+        Ok(false)
     }
 }

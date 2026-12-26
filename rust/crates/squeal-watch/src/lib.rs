@@ -44,7 +44,7 @@ pub struct Entries {
     pub lost: bool,
 }
 
-/// What came or went under one name. Both: either, or nobody knows.
+/// What came or went under one name.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Kinds {
     pub file: bool,
@@ -115,16 +115,16 @@ impl Feed {
         }
     }
 
-    /// An entry of the root itself came or went. No `folder`: unknown.
-    pub fn entered(&mut self, name: &Path, folder: Option<bool>) {
+    /// An entry of the root itself came or went.
+    pub fn entered(&mut self, name: &Path, folder: bool) {
         let known = &mut self.entries.names;
         if known.len() == MAX_HINTS && !known.contains_key(name) {
             self.entries.lost = true;
             return;
         }
         let kinds = known.entry(name.to_owned()).or_default();
-        kinds.file |= folder != Some(true);
-        kinds.folder |= folder != Some(false);
+        kinds.file |= !folder;
+        kinds.folder |= folder;
     }
 
     pub fn report_loss(&mut self, reason: Loss) {

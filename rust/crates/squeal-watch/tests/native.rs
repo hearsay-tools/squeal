@@ -270,7 +270,6 @@ fn inode_replacement_rejects_stale_observations_and_rearms_after_update() {
     live.until(&["name"]);
 }
 
-// FSEvents tells no kind, and later.
 #[cfg(target_os = "linux")]
 #[test]
 fn entries_of_the_root_are_told_with_their_kind_also_where_nothing_is_watched() {
@@ -307,4 +306,24 @@ fn entries_of_the_root_are_told_with_their_kind_also_where_nothing_is_watched() 
     );
     live.watch.lose_entries();
     assert!(live.watch.entries().lost);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn entries_of_the_root_are_all_told_behind_a_burst_of_others() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    fs::write(root.join("file"), "").unwrap();
+    let mut live = Live::start(root, WatchSpec::default());
+    live.watch.entries();
+    // More than one read of the queue.
+    for _ in 0..1_000 {
+        fs::write(root.join("other"), "").unwrap();
+        fs::remove_file(root.join("other")).unwrap();
+    }
+    fs::rename(root.join("file"), root.join("aside")).unwrap();
+    fs::rename(root.join("aside"), root.join("file")).unwrap();
+    let came = live.watch.entries();
+    let names: Vec<_> = came.names.keys().map(|n| n.to_str().unwrap()).collect();
+    assert_eq!((names, came.lost), (vec!["aside", "file", "other"], false));
 }
