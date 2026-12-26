@@ -5,7 +5,9 @@
 // appends or truncates through it (review wave 12d, B3). Each wrapper records,
 // then calls the original with the caller's own arguments.
 "use strict";
+const crypto = require("node:crypto");
 const fs = require("node:fs");
+const path = require("node:path");
 
 const { O_RDONLY, O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND, O_EXCL } = fs.constants;
 const O_ACCMODE = 3;
@@ -55,6 +57,14 @@ const after = (result, see) =>
       })
     : result;
 
+const replace = (target, name, make) => {
+  const original = target?.[name];
+  if (typeof original !== "function") return;
+  const wrapped = make(original);
+  Object.defineProperties(wrapped, Object.getOwnPropertyDescriptors(original));
+  target[name] = wrapped;
+};
+
 /**
  * Wraps `fs` and `fs.promises` for `api`: `scoped(p)` the absolute path of a
  * recordable `p`, or `null`; `record(kind, abs)` with kind `f` read, `s` asked
@@ -82,13 +92,6 @@ function wrapFs(api) {
     }
   };
 
-  const replace = (target, name, make) => {
-    const original = target?.[name];
-    if (typeof original !== "function") return;
-    const wrapped = make(original);
-    Object.defineProperties(wrapped, Object.getOwnPropertyDescriptors(original));
-    target[name] = wrapped;
-  };
   const wrap = (target, name, kind, index = 0) =>
     replace(
       target,
@@ -280,4 +283,41 @@ function wrapFs(api) {
   for (const name of ["close", "closeSync"]) forget(fs, name);
 }
 
-module.exports = { wrapFs };
+/** Beyond it a new value is not known as random, so its paths are inputs. */
+const VALUES = 10_000;
+
+/**
+ * Row 032-784: which paths hold a value that this process got from `crypto.randomUUID`. No later run
+ * asks for such a path. A fixed name that only looks like one comes from elsewhere, as does what a
+ * mock of `randomUUID` returns. The first eight characters are enough (`randomUUID().slice(0, 8)`).
+ * Gives `abs` up to its first random part after `from`, or null.
+ */
+function watchRandom() {
+  const known = new Set();
+  for (const target of [crypto, Object.getPrototypeOf(crypto.webcrypto)]) {
+    replace(
+      target,
+      "randomUUID",
+      (original) =>
+        function (...args) {
+          const value = original.apply(this, args);
+          if (known.size < VALUES) known.add(value.slice(0, 8));
+          return value;
+        },
+    );
+  }
+  return (abs, from) => {
+    if (known.size === 0) return null;
+    for (const { 0: text, index } of abs
+      .toLowerCase()
+      .slice(from)
+      .matchAll(/[0-9a-f]{8,}/g)) {
+      if (!known.has(text.slice(0, 8))) continue;
+      const end = abs.indexOf(path.sep, from + index);
+      return end === -1 ? abs : abs.slice(0, end);
+    }
+    return null;
+  };
+}
+
+module.exports = { watchRandom, wrapFs };

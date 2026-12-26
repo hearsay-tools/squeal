@@ -1,21 +1,29 @@
 //! Validate local ownership before merging observations into the next selection.
 use super::*;
 use crate::listing::Scratch;
+use std::collections::BTreeSet;
 
 /// The row as evidence of inputs: without the paths that are the run's own,
-/// but with those that the next run asks for again.
+/// but with what must stay absent for them (`Own::input`).
 fn without(row: &Value, scratch: &Scratch) -> Value {
     let own = TestFileRef::from_json(&row["testFile"]).and_then(|f| scratch.files.get(&f));
     let (Some(own), Some(fields)) = (own, row.as_object()) else {
         return row.clone();
     };
-    let kept = |v: &&Value| {
-        let own = v.as_str().and_then(|p| own.get(p));
-        own.is_none_or(|own| own.again)
-    };
+    let kept = |v: &&Value| !v.as_str().is_some_and(|p| own.contains_key(p));
+    let inputs: BTreeSet<_> = own
+        .values()
+        .filter_map(|own| own.input.as_deref())
+        .collect();
     let fields = fields.iter().map(|(name, v)| {
         let v = match v.as_array() {
-            Some(paths) => Value::from(paths.iter().filter(kept).cloned().collect::<Vec<_>>()),
+            Some(paths) => {
+                let mut paths: Vec<_> = paths.iter().filter(kept).cloned().collect();
+                if name == "paths" {
+                    paths.extend(inputs.iter().map(|&p| Value::from(p)));
+                }
+                Value::from(paths)
+            }
             None => v.clone(),
         };
         (name, v)
@@ -270,21 +278,13 @@ impl WorktreeEngine {
                 matches!(&**runner, "node-test" | "pytest")
             })
         };
-        let rows = v["observed"].as_array().map_or(&[][..], Vec::as_slice);
-        let launch = f.launch.as_ref();
-        let mut scratch = launch
-            .and_then(|l| self.listing.scratch(&self.ledger, l, rows, loads).ok())
-            .unwrap_or_default();
-        let root = &scratch.root;
-        for row in rows {
-            if let Some(file) = TestFileRef::from_json(&row["testFile"])
-                && let Some(own) = scratch.files.get_mut(&file)
-            {
-                let gone = |p: &str| crate::listing::gone(root, Path::new(p));
-                self.keying
-                    .return_names(&self.ledger, &file, row, own, gone);
-            }
-        }
+        let scratch = match (&f.launch, v["observed"].as_array()) {
+            (Some(launch), Some(rows)) => self
+                .listing
+                .scratch(&self.ledger, launch, rows, loads)
+                .unwrap_or_default(),
+            _ => Scratch::default(),
+        };
         let others = before.iter_mut().chain(after);
         for launch in others.filter_map(|f| f.launch.as_mut()) {
             launch.share(&scratch);

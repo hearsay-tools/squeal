@@ -4,7 +4,6 @@ mod identity;
 mod index;
 mod names;
 mod observed;
-mod own_names;
 mod plan;
 mod policy;
 mod reads;
@@ -53,7 +52,6 @@ pub struct Keying {
     /// An environment or a walk names a listing that `waiting` asked for.
     answered: bool,
     observed: Observed,
-    unproved: own_names::Unproved,
     names: names::Names,
     selection: policy::Selection,
     /// How often this made an index. Diagnostic only.
