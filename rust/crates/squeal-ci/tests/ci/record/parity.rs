@@ -322,3 +322,70 @@ test('box', () => { if (require(['.', 'box'].join('/')) !== 1) throw Error('wron
     assert!(to_string(file).contains("box/package.json"), "{file:?}");
     assert_eq!(rs["testFiles"][0]["observed"], file["observed"]);
 }
+
+#[test]
+fn absent_folder_candidates_are_evidence_not_missing_reads() {
+    if !isolated("absent_folder_candidates_are_evidence_not_missing_reads") {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, cmd) = checkout(tmp.path(), false);
+    fs::create_dir(root.join("lib")).unwrap();
+    fs::write(root.join("lib/index.js"), "export const value = 1;").unwrap();
+    fs::write(
+        root.join("a.test.mjs"),
+        r#"import test from 'node:test';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+test('index', () => { if (require('./lib').value !== 1) throw Error('wrong entry'); });"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("plain.test.mjs"),
+        "import test from 'node:test'; test('plain',()=>{});",
+    )
+    .unwrap();
+    let [ts, rs] = record(&root, &cmd);
+    for part in [&ts, &rs] {
+        for path in ["lib.js", "lib.json", "lib.node", "lib/package.json"] {
+            assert_eq!(part["evidence"].get(path), Some(&Value::Null), "{path}");
+        }
+    }
+    // An older part with no evidence of absence still proves only the plain test.
+    let mut old = rs.as_object().unwrap().clone();
+    let mut evidence = squeal_json::Object::new();
+    for (path, value) in rs["evidence"].as_object().unwrap().iter() {
+        if !value.is_null() {
+            evidence.insert(path.clone(), value.clone());
+        }
+    }
+    old.insert("evidence", evidence);
+    squeal_ci::parts::write_part(&root.join("../old"), &old.into()).unwrap();
+    exports(&root, "../old", "Exported 1 test file, 2 results");
+    for dir in ["../ts", "../rs"] {
+        exports(&root, dir, "Exported 2 test files, 4 results");
+    }
+    let select = |base: &str| {
+        let argv = args(&[
+            "--base",
+            base,
+            "--export",
+            "../results.gz",
+            "--runner",
+            "node-test",
+        ]);
+        let (code, out, err) = squeal_ci::select::run_cli(&argv, &root);
+        assert_eq!(code, 0, "{err}");
+        parse(&out).unwrap()["projects"][0].clone()
+    };
+    assert_eq!(
+        select("HEAD")["kept"],
+        squeal_json::array!["a.test.mjs", "plain.test.mjs"]
+    );
+    fs::write(root.join("lib.js"), "export const value = 2;").unwrap();
+    git(&root, &["add", "lib.js"]);
+    git(&root, &["commit", "-qm", "shadow the folder"]);
+    let changed = select("HEAD~");
+    assert_eq!(changed["kept"], squeal_json::array!["plain.test.mjs"]);
+    assert_eq!(changed["selected"][0]["path"], "a.test.mjs");
+}
