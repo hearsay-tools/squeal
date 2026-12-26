@@ -102,7 +102,8 @@ if (graphed) {
           hideCoverage();
         }
       }
-      const key = `${parent}\n${resolved.url}`;
+      // A file and its folder can resolve to the same URL with different inputs (032-909).
+      const key = `${parent}\n${resolved.url}\n${specifier}`;
       if (!seen.has(key)) {
         seen.add(key);
         const edge = { parent, url: resolved.url, specifier, ...(preload && { preload }) };

@@ -6153,9 +6153,9 @@ async function waitForSsh(target, options) {
   const deadline = Date.now() + deadlineMs;
   let lastResult;
   let lastDiagnostic;
-  const expired = (attempts) => new Error(
+  const expired = (attempts2) => new Error(
     sshFailure(
-      `SSH to ${target.destination} did not answer within ${deadlineMs} ms (${attempts} attempts)`,
+      `SSH to ${target.destination} did not answer within ${deadlineMs} ms (${attempts2} attempts)`,
       lastDiagnostic ?? lastResult
     )
   );
@@ -8541,19 +8541,19 @@ function apiOf2(settings, env, timing) {
 function jitterMs(jitter) {
   return jitter.min + Math.floor(Math.random() * Math.max(0, jitter.max - jitter.min));
 }
-async function retrying(attempts, jitter, run5, signal) {
+async function retrying(attempts2, jitter, run5, signal) {
   for (let attempt = 1; ; attempt++) {
     try {
       return await run5();
     } catch (error) {
-      if (attempt >= attempts || !isRetryableRace(error) || signal?.aborted === true) throw error;
+      if (attempt >= attempts2 || !isRetryableRace(error) || signal?.aborted === true) throw error;
       await pause(jitterMs(jitter), signal);
     }
   }
 }
-function powerTask(api, state, timing, action, form, signal, attempts = timing.configRetries) {
+function powerTask(api, state, timing, action, form, signal, attempts2 = timing.configRetries) {
   return retrying(
-    attempts,
+    attempts2,
     timing.retryJitter,
     async () => {
       signal?.throwIfAborted();
