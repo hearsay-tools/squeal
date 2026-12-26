@@ -19,6 +19,7 @@ use crate::{
 use squeal_json::Value;
 use std::fs::File;
 use std::io::{self, ErrorKind};
+use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -50,6 +51,23 @@ enum Observed {
     Starting(Ping),
 }
 
+// Installed hooks and their detached daemon both run versions/<version>/bin/squeal.
+// The updater keeps that directory on rollback but removes the current link.
+// Standalone binaries have no selection to follow.
+pub(crate) fn selected(program: &Path) -> bool {
+    let Some(versions) = program.ancestors().nth(3) else {
+        return true;
+    };
+    if !program.ends_with("bin/squeal") || !versions.ends_with("versions") {
+        return true;
+    }
+    let current = versions.with_file_name("current");
+    current
+        .join("bin/squeal")
+        .canonicalize()
+        .is_ok_and(|bin| bin == program)
+}
+
 fn ensure_inner(
     scratch: &Scratch,
     launch: &Launch,
@@ -72,6 +90,11 @@ fn ensure_inner(
             if observed.is_none()
                 && let Some(lifetime) = available(guard::lifetime(scratch))?
             {
+                // A hook of the previous release may have waited for an update
+                // to drop this claim. Only the selected binary can launch now.
+                if !selected(&launch.program) {
+                    return Err(ErrorKind::WouldBlock.into());
+                }
                 // Hold the launch claim through readiness. Only the lifetime
                 // descriptor crosses exec, so even launcher death is safe.
                 *child = Some((launch.start(lifetime, deadline)?, claim));
@@ -380,6 +403,10 @@ fn live(
     let deadline = deadline.min(Instant::now() + Duration::from_secs(30));
     let probe = &mut |scratch: &Scratch, end| crate::socket::ping_or(scratch, end, ungreeted);
     let ready = match ensure_inner(scratch, &launch, deadline, handoff, probe, &mut child) {
+        // An old hook must not tell the user to stop the newly selected daemon.
+        Err(e) if OtherVersion::of(&e).is_some() && !selected(&launch.program) => {
+            return Err(ErrorKind::WouldBlock.into());
+        }
         Err(e) if e.kind() == ErrorKind::TimedOut && Instant::now() >= deadline => {
             if let Some((started, _)) = child {
                 started.check(|pid| scratch.ended(pid))?;

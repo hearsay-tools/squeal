@@ -472,6 +472,12 @@ fn serve_layout(
     } else {
         ServerGuard::acquire(&scratch)?
     };
+    let executable = std::env::current_exe()?;
+    if !crate::launch::selected(&executable) {
+        return Err(io::Error::other(
+            "this Squeal installation is no longer selected",
+        ));
+    }
     let controls = allocator::controls().map_err(|_| io::Error::other("allocator controls"))?;
     if controls.dirty_decay_ms != 1000 || controls.background_thread != cfg!(target_os = "linux") {
         return Err(io::Error::other("allocator settings"));
@@ -530,7 +536,7 @@ fn serve_layout(
                 || server.deleted()
                 || scratch.moved()
                 || service.registry.lock().unwrap().lost_temp();
-            if stays_away(&mut away, gone) {
+            if stays_away(&mut away, gone) || !crate::launch::selected(&executable) {
                 service.registry.lock().unwrap().stop();
                 break;
             }
