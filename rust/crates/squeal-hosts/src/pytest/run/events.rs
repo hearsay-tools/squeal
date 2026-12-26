@@ -101,7 +101,7 @@ struct FailedCheck {
     items: usize,
 }
 
-/// Outstanding failures, consumed only as their file and checks are published.
+/// Outstanding failures, consumed only when their unique owner is known.
 /// Neither an exit code nor a different file's failure can discharge one.
 #[derive(Default)]
 pub(super) struct Failures<'a> {
@@ -138,6 +138,13 @@ impl<'a> Failures<'a> {
         let owner = owners.owner(item);
         self.ambiguous |= owner.is_none();
         owner
+    }
+
+    /// No result is published for this file, including its failed phases.
+    pub fn unfinished(&mut self, id: &JsString) {
+        if self.checks.get(id).is_some_and(|check| check.items == 1) {
+            self.checks.remove(id);
+        }
     }
 
     pub fn report_phases(&mut self, id: &JsString, errors: usize) -> bool {

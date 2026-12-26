@@ -244,13 +244,15 @@ pub(super) fn read_files(
         if owners.incomplete(path) {
             continue;
         }
-        let Some(mut results) = assigned
-            .remove(path.as_str())
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(id, item, reports)| Some((id, context.join(item, file, reports)?)))
+        let own = assigned.remove(path.as_str()).unwrap_or_default();
+        let Some(mut results) = own
+            .iter()
+            .map(|(id, item, reports)| Some((*id, context.join(item, file, reports)?)))
             .collect::<Option<Vec<_>>>()
         else {
+            for (id, _, _) in own {
+                failures.unfinished(id);
+            }
             continue;
         };
         let empty = results.is_empty();

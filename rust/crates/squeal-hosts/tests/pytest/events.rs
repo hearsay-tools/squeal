@@ -133,7 +133,10 @@ fn a_failure_in_an_unfinished_file_still_needs_one_owner() {
     for (items, unmatched) in [
         ("", true),
         (r#",{"nodeid":"b.py::b","path":"/repo/b.py"}"#, false),
-        (r#",{"nodeid":"b.py::b","path":"/repo/b.py"},{"nodeid":"b.py::b","path":"/repo/b.py"}"#, true),
+        (
+            r#",{"nodeid":"b.py::b","path":"/repo/b.py"},{"nodeid":"b.py::b","path":"/repo/b.py"}"#,
+            true,
+        ),
     ] {
         let report = batch(&format!(
             r#"{{"type":"collected","items":[{{"nodeid":"a.py::a","path":"/repo/a.py"}}{items}]}}

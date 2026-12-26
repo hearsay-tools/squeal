@@ -170,7 +170,8 @@ fn pytest_failure_in_an_unfinished_file_does_not_cost_another_file() {
     for place in [Pytest, Container] {
         for end in [End::Completed, End::TimedOut, End::Cancelled] {
             let (t, reg) = Bed::project(place, r#"{"timeoutMs":3000}"#, 5);
-            let body = python_file(&t, "b").replace("test_ends(): pass", "test_ends(): assert False");
+            let body =
+                python_file(&t, "b").replace("test_ends(): pass", "test_ends(): assert False");
             t.write("test_b.py", &body);
             let mut bed = Bed::start(place, (t, reg), Seed::default());
             let pid = bed.running("b");
