@@ -328,6 +328,8 @@ mod open_modules;
 mod overtaken;
 #[path = "assembly/owed.rs"]
 mod owed;
+#[path = "assembly/own_names.rs"]
+mod own_names;
 #[path = "assembly/own_tests.rs"]
 mod own_tests;
 #[path = "assembly/policy.rs"]
