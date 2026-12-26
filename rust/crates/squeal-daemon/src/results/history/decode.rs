@@ -5,13 +5,7 @@ pub(super) fn decode(r: &Row<'_>) -> Result<State> {
         "file" => Check::File,
         _ => return Err(Error::InvalidQuery),
     };
-    let outcome = match r.get::<_, String>(3)?.as_str() {
-        "pass" => Outcome::Pass,
-        "fail" => Outcome::Fail,
-        "skip" => Outcome::Skip,
-        "unknown" => Outcome::Unknown,
-        _ => return Err(Error::InvalidQuery),
-    };
+    let outcome = outcome(&r.get::<_, String>(3)?)?;
     let location = match r.get::<_, Option<String>>(5)? {
         Some(path) => Some(SourceLocation {
             path: path.into(),
@@ -28,6 +22,17 @@ pub(super) fn decode(r: &Row<'_>) -> Result<State> {
         location,
         summary: js(8)?,
         fingerprint: js(9)?,
+    })
+}
+
+/// `write::outcome`, read back.
+pub(in crate::results) fn outcome(text: &str) -> Result<Outcome> {
+    Ok(match text {
+        "pass" => Outcome::Pass,
+        "fail" => Outcome::Fail,
+        "skip" => Outcome::Skip,
+        "unknown" => Outcome::Unknown,
+        _ => return Err(Error::InvalidQuery),
     })
 }
 

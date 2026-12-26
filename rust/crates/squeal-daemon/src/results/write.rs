@@ -1,8 +1,8 @@
 use super::*;
 use rusqlite::{Error, OptionalExtension, Statement};
-use squeal_engine::outcomes::Kind;
+use squeal_engine::outcomes::{Kind, transitions};
 use squeal_json::JsString;
-use squeal_keys::failure::SourceLocation;
+use squeal_keys::{failure::SourceLocation, volatile::TempRoots};
 use std::borrow::Cow;
 
 pub(super) fn text(value: &Option<JsString>) -> Option<Cow<'_, str>> {
@@ -49,6 +49,7 @@ pub(super) struct Writer<'a> {
     find: Statement<'a>,
     failure: Statement<'a>,
     result: Statement<'a>,
+    stored: Statement<'a>,
     transition: Statement<'a>,
 }
 
@@ -73,6 +74,9 @@ impl<'a> Writer<'a> {
                  location_line,location_column,fingerprint,failure_id,worktree_id,revision,
                  commit_sha,dirty,run_id,recorded_at,last_used_at)
                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            )?,
+            stored: tx.prepare(
+                "SELECT outcome,fingerprint FROM known_states WHERE worktree_id=? AND check_id=?",
             )?,
             transition: tx.prepare(
                 "INSERT INTO transitions(worktree_id,check_id,kind,from_outcome,to_outcome,
@@ -139,6 +143,35 @@ impl<'a> Writer<'a> {
             params![wt, f.project, f.path, to_string(&Value::from(order))],
         )?;
         Ok(())
+    }
+
+    /// A step from nothing is of a check that the engine did not know. The
+    /// store can still know it: a start leaves out what it cannot prove. The
+    /// step is then from what is stored, and the same failure is none (032-962).
+    fn stored_step(
+        &mut self,
+        wt: &str,
+        f: &TestFileRef,
+        at: i64,
+        t: &Transition,
+    ) -> Result<Option<Transition>> {
+        let state = |outcome, fingerprint| State {
+            check: t.check.clone(),
+            outcome,
+            fingerprint,
+            duration_ms: None,
+            location: None,
+            summary: None,
+        };
+        let id = self.ensure(f, &t.check, at)?;
+        let mut rows = self.stored.query(params![wt, id])?;
+        let Some(r) = rows.next()? else {
+            return Ok(Some(t.clone()));
+        };
+        let fingerprint = r.get::<_, Option<String>>(1)?.map(JsString::from);
+        let before = state(history::outcome(&r.get::<_, String>(0)?)?, fingerprint);
+        let next = state(t.to, t.to_fingerprint.clone());
+        Ok(transitions(&[before], &[next], &TempRoots::new(&["/tmp"])).pop())
     }
 
     /// At this revision and time of the worktree that is told.
@@ -218,6 +251,14 @@ impl<'a> Writer<'a> {
                 self.result(b, c, id, actual, s)?;
             }
         }
+        // Before the states are written.
+        let mut steps = vec![];
+        for t in &c.transitions {
+            steps.extend(match t.from {
+                Some(_) => Some(t.clone()),
+                None => self.stored_step(&p.worktree, f, b.at, t)?,
+            });
+        }
         let mut ids = HashMap::new();
         for s in &c.states {
             let id = self.ensure(f, &s.check, b.at)?;
@@ -255,7 +296,7 @@ impl<'a> Writer<'a> {
         let order: Vec<_> = c.states.iter().map(|s| ids[&s.check]).collect();
         Self::retire(tx, &p.worktree, f, &order)?;
         history::save(&mut self.evidence, &mut self.witness, b, c, &order)?;
-        for t in &c.transitions {
+        for t in &steps {
             let id = *ids.get(&t.check).ok_or(Error::QueryReturnedNoRows)?;
             notes.push(self.append((&p.worktree, b.revision, b.at), f, id, t)?);
         }
