@@ -32,15 +32,20 @@ fn running(pid: i64, since: SystemTime) -> bool {
         return false;
     }
     let out = std::process::Command::new("ps")
-        .args(["-o", "etime=", "-p", &pid.to_string()])
+        .args(["-o", "stat=", "-o", "etime=", "-p", &pid.to_string()])
         .output();
     let text = out.map_or_else(
         |_| String::new(),
         |out| String::from_utf8_lossy(&out.stdout).into_owned(),
     );
+    // Nothing reaps a killed process in a container without an init.
+    if text.trim().starts_with('Z') {
+        return false;
+    }
     let started = || {
         let units = [1, 60, 3600, 86400];
-        let parts = text.trim().rsplit(['-', ':']).zip(units);
+        let time = text.split_whitespace().nth(1)?;
+        let parts = time.rsplit(['-', ':']).zip(units);
         let seconds = parts.map(|(n, unit)| Some(n.parse::<u64>().ok()? * unit));
         SystemTime::now().checked_sub(Duration::from_secs(seconds.sum::<Option<u64>>()?))
     };
@@ -162,5 +167,27 @@ impl Paths {
         // Only an empty one: a folder of Pi or OpenCode means that it is installed.
         let _ = fs::remove_dir(parent);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn only_a_living_writer_holds_its_record() {
+        let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+        let pid = i64::from(child.id());
+        let now = SystemTime::now();
+        assert!(running(pid, now));
+        // A later process with the same number.
+        assert!(!running(pid, now - Duration::from_secs(30)));
+        // Killed, and nothing has reaped it.
+        child.kill().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!running(pid, now));
+        child.wait().unwrap();
+        assert!(!running(pid, now));
     }
 }
