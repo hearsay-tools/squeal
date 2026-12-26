@@ -128,8 +128,8 @@ describe("the pytest adapter's comparison (row 011-48)", () => {
       // A teardown error read as a pass: a stored outcome changes under one key.
       const teardown = edited(
         RUNTIME,
-        '"when": report.when,\n            "outcome": report.outcome,',
-        '"when": report.when,\n            "outcome": "passed" if report.when == "teardown" else report.outcome,',
+        '"when": report.when,\n            # pytest 9 and pytest-subtests respectively. Both also log the enclosing call.\n            **({"subtest": True} if type(report).__name__ in ("SubtestReport", "SubTestReport") else {}),\n            "outcome": report.outcome,',
+        '"when": report.when,\n            # pytest 9 and pytest-subtests respectively. Both also log the enclosing call.\n            **({"subtest": True} if type(report).__name__ in ("SubtestReport", "SubTestReport") else {}),\n            "outcome": "passed" if report.when == "teardown" else report.outcome,',
       );
       const raise = edited(VERSION, 'PYTEST_ADAPTER_VERSION = "', 'PYTEST_ADAPTER_VERSION = "1');
       const result = await compare({ ...teardown, ...raise }, OUTCOMES);

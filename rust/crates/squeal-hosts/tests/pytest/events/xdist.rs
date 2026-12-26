@@ -63,6 +63,47 @@ fn matching_copies_count_once_with_or_without_a_retry() {
     }
 }
 
+fn flaky_log(first_teardown: &str, final_call: &str) -> String {
+    let mut input = format!(
+        r#"{{"type":"start","pid":1}}
+{{"type":"start","pid":2}}
+{{"type":"collected","items":[{B}]}}
+"#
+    );
+    for pid in [1, 2] {
+        input.push_str(&format!(
+            r#"{{"type":"phase","pid":{pid},"nodeid":"b.py::b","when":"setup","outcome":"passed","duration":0.001}}
+{{"type":"phase","pid":{pid},"nodeid":"b.py::b","when":"call","outcome":"passed","subtest":true,"duration":0.001}}
+{{"type":"phase","pid":{pid},"nodeid":"b.py::b","when":"teardown","outcome":"{first_teardown}","duration":0.001}}
+{{"type":"phase","pid":{pid},"nodeid":"b.py::b","when":"setup","outcome":"passed","duration":0.001}}
+{{"type":"phase","pid":{pid},"nodeid":"b.py::b","when":"call","outcome":"{final_call}","duration":0.001}}
+{{"type":"phase","pid":{pid},"nodeid":"b.py::b","when":"teardown","outcome":"passed","duration":0.001}}
+"#
+        ));
+    }
+    let exit = usize::from(final_call == "failed");
+    input.push_str(&format!(
+        "{{\"type\":\"session\",\"pid\":1,\"exitstatus\":{exit}}}\n{{\"type\":\"session\",\"pid\":2,\"exitstatus\":{exit}}}\n"
+    ));
+    input
+}
+
+#[test]
+fn mirrored_flaky_teardown_failure_keeps_the_final_failure() {
+    let report = batch(&flaky_log("failed", "failed"));
+    assert!(!report.unmatched_failure);
+    let result = &report.completed[1].results[0];
+    assert_eq!(result.outcome, Outcome::Fail);
+    assert_eq!(result.errors.len(), 1);
+}
+
+#[test]
+fn mirrored_flaky_passing_subtests_keep_a_passing_batch() {
+    let report = batch(&flaky_log("passed", "passed"));
+    assert!(!report.unmatched_failure);
+    assert_eq!(report.completed[1].results[0].outcome, Outcome::Pass);
+}
+
 fn no_result(input: &str) {
     let report = batch(input);
     assert!(
