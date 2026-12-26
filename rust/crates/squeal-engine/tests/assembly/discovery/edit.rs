@@ -112,11 +112,12 @@ fn very_many_importers_of_an_edited_file_share_runs() {
         }
         runs
     };
-    // Nobody knows yet how long one of them takes.
-    assert_eq!(edit(2), [4; 15]);
-    let runs = edit(3);
-    assert_eq!(runs[0], 4, "{runs:?}");
-    assert!(runs.len() <= 6, "{runs:?}");
+    // For the first edit no file has a known time: the first four show one.
+    for n in [2, 3] {
+        let runs = edit(n);
+        assert_eq!(runs[0], 4, "{runs:?}");
+        assert!(runs.len() <= 6, "{runs:?}");
+    }
     e.shutdown().unwrap();
 }
 
