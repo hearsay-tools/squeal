@@ -20,7 +20,7 @@ pub(super) struct Gap {
     /// The retry listed, and the next discovery scans it with the others.
     pub(super) recovering: bool,
     /// A sibling published these edits without this part. Only its eventual
-    /// listing can say which of them name one of its tests.
+    /// listing can say which tests depend on them.
     edits: HashSet<PathId>,
 }
 
@@ -364,7 +364,8 @@ impl WorktreeEngine {
                 let edits = &mut self.gaps.get_mut(&part).unwrap().edits;
                 edits.extend(self.changed.iter().filter(|p| !self.earlier.contains(p)));
             } else {
-                let gap = self.gaps.remove(&part).unwrap();
+                let mut gap = self.gaps.remove(&part).unwrap();
+                gap.edits.extend(&self.changed);
                 back.insert(part as u32, gap.edits);
             }
         }

@@ -28,7 +28,10 @@ fn first_listing(sleep: bool, edit: Option<&str>) {
     let t = Scratch::new("owed-pytest-edit");
     t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"pytest":[{"name":"py","include":["test_sample.py","test_other.py"]}],"baseline":{"onStart":"lookup-only"}}"#);
     t.write("lib.py", "def f(): return True\n");
-    t.write("test_sample.py", "from lib import f\ndef test_case(): assert f()\n");
+    t.write(
+        "test_sample.py",
+        "from lib import f\ndef test_case(): assert f()\n",
+    );
     t.write("test_other.py", "def test_other(): assert True\n");
     let denial = t.0.join("fail-py-list");
     fs::write(&denial, "").unwrap();
