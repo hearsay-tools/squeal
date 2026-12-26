@@ -37,6 +37,7 @@ fn two_complete_reporters_cannot_certify_exit_two() {
 {"type":"phase","pid":1,"nodeid":"a.py::a","when":"call","outcome":"passed"}
 {"type":"phase","pid":2,"nodeid":"a.py::a","when":"call","outcome":"passed"}
 {"type":"phase","pid":1,"nodeid":"a.py::a","when":"teardown","outcome":"passed"}
+{"type":"phase","pid":2,"nodeid":"a.py::a","when":"call","outcome":"passed"}
 {"type":"phase","pid":2,"nodeid":"a.py::a","when":"teardown","outcome":"passed"}
 {"type":"session","pid":1,"exitstatus":0}
 {"type":"session","pid":2,"exitstatus":0}"#;
@@ -50,6 +51,7 @@ fn unfinished_file_does_not_discharge_its_directory_failure() {
         &["a.py".into(), "tests/b.py".into()],
         r#"{"type":"collect","path":"/repo/tests","nodeid":"tests","outcome":"failed"}
 {"type":"collected","items":[{"nodeid":"a.py::a","path":"/repo/a.py"},{"nodeid":"tests/b.py::b","path":"/repo/tests/b.py"}]}
+{"type":"phase","nodeid":"a.py::a","when":"call","outcome":"passed"}
 {"type":"phase","nodeid":"a.py::a","when":"teardown","outcome":"passed"}"#,
     );
     assert!(report.unmatched_failure);
@@ -97,6 +99,7 @@ fn exit_five_rejects_partial_or_filtered_skips() {
         format!(
             r#"{SKIP}
 {{"type":"collected","items":[{{"nodeid":"a.py::a","path":"/repo/a.py"}}]}}
+{{"type":"phase","nodeid":"a.py::a","when":"call","outcome":"passed"}}
 {{"type":"phase","nodeid":"a.py::a","when":"teardown","outcome":"passed"}}
 {{"type":"session","exitstatus":5}}"#
         ),

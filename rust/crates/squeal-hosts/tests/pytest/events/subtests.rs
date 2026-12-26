@@ -135,3 +135,40 @@ fn flaky_cannot_hide_a_failure_or_malformed_attempt_behind_a_pass() {
         assert_eq!(report.completed[0].path, "a.py");
     }
 }
+
+#[test]
+fn a_killed_flaky_retry_cannot_pass_on_a_teardown_without_a_call() {
+    for sequence in [
+        "teardown:passed",
+        "setup:passed teardown:passed",
+        "teardown:passed setup:passed",
+        "setup:passed teardown:passed setup:passed",
+        "teardown:passed setup:passed teardown:passed",
+    ] {
+        let report = retried(sequence);
+        assert_eq!(report.completed.len(), 1, "{sequence}");
+        assert_eq!(report.completed[0].path, "a.py");
+    }
+}
+
+#[test]
+fn pytest_retry_shares_setup_and_teardown_but_needs_a_final_call() {
+    for (outcome, expected) in [("passed", Outcome::Pass), ("failed", Outcome::Fail)] {
+        let report = retried(&format!(
+            "setup:passed call:retried call:{outcome} teardown:passed"
+        ));
+        assert_eq!(report.completed.len(), 2);
+        assert!(!report.unmatched_failure);
+        assert_eq!(report.completed[1].results[0].outcome, expected);
+    }
+    for sequence in [
+        "setup:passed call:retried teardown:passed",
+        "setup:passed call:retried call:passed",
+        "setup:retried call:passed teardown:passed",
+        "call:retried setup:passed call:passed teardown:passed",
+        "setup:passed call:passed teardown:retried",
+        "call:retried teardown:passed",
+    ] {
+        assert_eq!(retried(sequence).completed.len(), 1, "{sequence}");
+    }
+}

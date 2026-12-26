@@ -141,6 +141,7 @@ fn a_failure_in_an_unfinished_file_still_needs_one_owner() {
     ] {
         let report = batch(&format!(
             r#"{{"type":"collected","items":[{{"nodeid":"a.py::a","path":"/repo/a.py"}}{items}]}}
+{{"type":"phase","nodeid":"a.py::a","when":"call","outcome":"passed"}}
 {{"type":"phase","nodeid":"a.py::a","when":"teardown","outcome":"passed"}}
 {{"type":"phase","nodeid":"b.py::b","when":"call","outcome":"failed"}}"#,
         ));
@@ -167,6 +168,7 @@ fn a_collector_failure_can_belong_to_an_unfinished_file() {
         let report = batch(&format!(
             r#"{event}
 {{"type":"collected","items":[{{"nodeid":"a.py::a","path":"/repo/a.py"}},{{"nodeid":"b.py::b","path":"/repo/b.py"}}]}}
+{{"type":"phase","nodeid":"a.py::a","when":"call","outcome":"passed"}}
 {{"type":"phase","nodeid":"a.py::a","when":"teardown","outcome":"passed"}}"#,
         ));
         assert_eq!(report.unmatched_failure, unmatched, "{event}");
@@ -180,6 +182,7 @@ fn a_collector_failure_can_belong_to_an_unfinished_file() {
 fn retried(sequence: &str) -> squeal_hosts::pytest::run::BatchReport {
     let mut input = String::from(
         r#"{"type":"collected","items":[{"nodeid":"a.py::a","path":"/repo/a.py"},{"nodeid":"b.py::b","path":"/repo/b.py"}]}
+{"type":"phase","nodeid":"a.py::a","when":"call","outcome":"passed"}
 {"type":"phase","nodeid":"a.py::a","when":"teardown","outcome":"passed"}
 "#,
     );
