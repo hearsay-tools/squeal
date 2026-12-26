@@ -7,9 +7,10 @@ if not profile.is_file():
     die('no remote.json: this host has no Proxmox profile', NOT_STARTED)
 live = json.loads(profile.read_text())
 found = [x['providerConfig'] for x in live['pools'].values()
-        if x['provider'] == 'proxmox' and x['providerConfig']['guestType'] == 'lxc']
+        if x['provider'] == 'proxmox' and x['providerConfig']['guestType'] == 'lxc'
+        and x['providerConfig']['proxyEnv'] == 'SQUEAL_PROXY']         # a second host has its own proxy
 if len(found) != 1:
-    die('remote.json must hold exactly one Proxmox LXC profile', NOT_STARTED)
+    die('remote.json must hold exactly one Proxmox LXC profile behind SQUEAL_PROXY', NOT_STARTED)
 c = found[0]
 c['sshKeyPath'] = os.path.expanduser(c['sshKeyPath'])
 url = urllib.parse.urlsplit(c['apiUrl'])
