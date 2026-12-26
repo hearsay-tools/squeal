@@ -8,6 +8,7 @@ mod manager;
 mod preflight;
 mod runner;
 mod verified;
+mod wrapper;
 
 pub use batch::{Batch, ContainerReport};
 pub use consent::ConsentSettings;

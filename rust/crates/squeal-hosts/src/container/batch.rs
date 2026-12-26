@@ -5,6 +5,7 @@ use crate::process::{
     group::ProcessExit,
 };
 use squeal_json::JsString;
+use squeal_wire::leftovers::Mark;
 use std::{
     collections::BTreeMap,
     path::{Component, Path, PathBuf},
@@ -18,6 +19,8 @@ pub struct Batch {
     pub files: Vec<PathBuf>,
     /// Per-run isolation variables only. Other env comes from the admitted target.
     pub slots: BTreeMap<String, String>,
+    /// Of a run of tests: what they leave running ends with it.
+    pub mark: Option<Mark>,
     pub stdout: PathBuf,
     pub stderr: PathBuf,
     pub timeout_ms: u64,
@@ -37,6 +40,7 @@ impl Batch {
             args: vec![],
             files: vec![],
             slots: BTreeMap::new(),
+            mark: None,
             stdout,
             stderr,
             timeout_ms,
