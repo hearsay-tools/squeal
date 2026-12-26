@@ -16,9 +16,10 @@ fn failed(t: &Scratch, clock: Arc<AtomicI64>, js: bool) -> WorktreeEngine {
 }
 
 fn failed_at(e: &mut WorktreeEngine, now: u64) {
+    let before = e.listing_failures();
     until(|| {
         assert!(pump(e, now).is_none());
-        e.step(now, 1000 + now as i64).unwrap() >= now + 1000 && e.control().problem.is_some()
+        e.listing_failures() > before
     });
 }
 
