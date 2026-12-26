@@ -4,10 +4,12 @@ mod inspect;
 mod scratch;
 mod still;
 mod subscription;
+mod top;
 mod trees;
 mod views;
 pub(crate) use scratch::{Launch, Own, Scratch, Unmoved, gone};
 use subscription::Synced;
+pub use top::Stamp;
 
 use crate::{
     paths::PathId,
@@ -62,6 +64,10 @@ pub struct Listing {
     moving: bool,
     /// How often `below` went over all files. Diagnostic only.
     searches: std::cell::Cell<u64>,
+    /// From the last look, accepted or not.
+    top: top::Top,
+    /// Up to which `Stamp::moved` the keys know the names, once one needs them.
+    topped: Option<u64>,
     /// From the last pass, accepted or not. None after a failed one.
     names: Option<Arc<scratch::Names>>,
 }
@@ -74,6 +80,8 @@ pub struct Pass {
     observed: trees::Observed,
     rules: Rules,
     names: Arc<scratch::Names>,
+    top: Option<top::Top>,
+    top_moved: bool,
     /// Exact inputs recorded as absent for their place alone, not looked up.
     unseen: Vec<PathId>,
 }
@@ -130,6 +138,8 @@ impl Listing {
             trees: trees::Trees::default(),
             moving: false,
             searches: Default::default(),
+            top: Default::default(),
+            topped: None,
             names: None,
         })
     }
@@ -298,6 +308,7 @@ impl Listing {
             members: membership.clone(),
             opaque: std::mem::take(&mut status.excluded),
         });
+        let top = self.look_top(&root, &membership, &status.ignored, hints, watch)?;
         let batch = Batch {
             trigger,
             created_at,
@@ -306,7 +317,9 @@ impl Listing {
         };
         let mut source = Disk::listed(&self.repo.root, &root.fd, self.repo.format, || created_at)?;
         let revision = ledger.stage_inspected(&mut source, batch, &inspected)?;
-        let observed = self.observe_views(&root, ledger, &revision)?;
+        let mut observed = self.observe_views(&root, ledger, &revision)?;
+        let top_moved = self.top_moved(&top);
+        observed.name_top(top_moved);
         walk.verify(&root)?;
         root.verify(&self.repo.root)?;
         if let Some(spec) = spec {
@@ -319,6 +332,8 @@ impl Listing {
             rules,
             observed,
             names,
+            top: Some(top),
+            top_moved,
             unseen,
         })
     }
@@ -376,6 +391,12 @@ impl Listing {
         self.rules = pass.rules;
         self.views = pass.observed.views;
         self.trees = pass.observed.trees;
+        if let Some(top) = pass.top {
+            self.top = top;
+        }
+        if pass.top_moved {
+            self.topped = Some(self.top.stamp.moved);
+        }
         self.full = false;
         Ok(())
     }

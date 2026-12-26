@@ -355,7 +355,11 @@ impl WorktreeEngine {
         if let Some(impact) = &mut impact
             && !pass.revision().changes().iter().any(added)
         {
-            let modules = self.keying.globbing(&self.ledger, pass.moved())?;
+            let (_, whole) = pass.tops();
+            let moved = pass.moved().iter().filter(|name| whole || *name != "./");
+            let modules = self
+                .keying
+                .globbing(&self.ledger, &moved.cloned().collect::<Vec<_>>())?;
             let edited = modules.into_iter().map(|path| InvalidatedPath {
                 path,
                 kind: squeal_wire::runner::Change::Change,

@@ -265,6 +265,9 @@ impl<'a> Report<'a> {
             ("", changed.into_iter().chain(listed).collect())
         };
         let reason = match (rest.runs, reason) {
+            (runs, _) if rest.names => format!(
+                "files or folders came or went in the worktree's root, which this test lists, during {runs} runs in a row"
+            ),
             (runs, "") => format!("inputs changed during {runs} runs in a row"),
             (runs, what) => format!("{runs} runs in a row {what}"),
         };
@@ -280,6 +283,7 @@ impl<'a> Report<'a> {
                 let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
                 format!("next run not before {h:02}:{m:02}:{s:02} UTC")
             }
+            Next::Names => "it runs again after an edit, or when you ask".to_owned(),
             Next::Group { name, commit } => {
                 let moment = if *commit {
                     "at the next commit or "

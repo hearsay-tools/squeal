@@ -182,7 +182,9 @@ impl Keying {
         let declared = plan.policy.members(ledger)?;
         for input in plan.inputs(&self.names) {
             let name = self.names.text(input);
-            if self.names.listing(input) {
+            if self.names.is_top(input) {
+                listing.name_top();
+            } else if self.names.listing(input) {
                 // What a tree reaches is observed as long as it is there.
                 if !listing.followed(ledger, name) && listing.name(ledger, name)? {
                     unobserved = true;

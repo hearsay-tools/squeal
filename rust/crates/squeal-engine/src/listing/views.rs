@@ -289,7 +289,7 @@ fn observe(root: &Root, rel: &Path) -> io::Result<(Read, Entries)> {
 }
 
 /// The `listing-read.ts` JSON framing makes even delimiter bytes unambiguous.
-fn proof(entries: &[(Vec<u8>, FileType)]) -> ViewRead {
+pub(super) fn proof(entries: &[(Vec<u8>, FileType)]) -> ViewRead {
     let mut encoded = String::from(r#"["d",["#);
     for (i, (name, ty)) in entries.iter().enumerate() {
         let kind = match ty {

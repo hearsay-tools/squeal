@@ -47,12 +47,16 @@ impl Listing {
     ) -> io::Result<Pass> {
         let mut synced = self.synced.take();
         self.names = None;
-        let pass = self
+        let mut pass = self
             .observe(ledger, watch, hints, now, created_at, &mut synced)
             .inspect_err(|_| watch.request_reconcile())?;
         // Leave no proof on any error, including a failed update.
         self.synced = synced;
         self.names = Some(pass.names.clone());
+        // No write rests on it, and a run is judged by the last look.
+        if let Some(top) = pass.top.take() {
+            self.top = top;
+        }
         Ok(pass)
     }
 

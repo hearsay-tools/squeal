@@ -113,6 +113,8 @@ pub(super) struct Membership {
     registration: Arc<()>,
     owner: Arc<()>,
     pub ids: Vec<PathId>,
+    /// The entries of the worktree itself that hold or are one of them.
+    pub tops: BTreeSet<Vec<u8>>,
 }
 
 impl super::Listing {
@@ -159,6 +161,7 @@ impl super::Listing {
             .collect::<io::Result<Vec<_>>>()?;
         ids.sort_unstable();
         ids.dedup();
+        let tops = records(&paths)?.map(super::top::part).collect();
         Ok((
             status,
             Arc::new(Membership {
@@ -167,6 +170,7 @@ impl super::Listing {
                 registration: self.registration.clone(),
                 owner: ledger.owner().clone(),
                 ids,
+                tops,
             }),
         ))
     }
@@ -181,6 +185,8 @@ impl Membership {
 pub(super) struct Status {
     pub head: Option<String>,
     pub excluded: BTreeSet<PathBuf>,
+    /// Entries of the worktree itself that git ignores.
+    pub ignored: BTreeSet<Vec<u8>>,
     dirty: bool,
     unmerged: Vec<Vec<u8>>,
 }
@@ -213,6 +219,7 @@ impl Status {
     fn parse(raw: &[u8]) -> io::Result<Self> {
         let mut oid = None;
         let mut excluded = BTreeSet::new();
+        let mut ignored = BTreeSet::new();
         let mut dirty = false;
         let mut unmerged = vec![];
         for entry in records(raw)? {
@@ -235,6 +242,9 @@ impl Status {
                 {
                     let name = name.strip_suffix(b"/").unwrap_or(name);
                     validate(name)?;
+                    if entry[0] == b'!' && !name.contains(&b'/') {
+                        ignored.insert(name.to_vec());
+                    }
                     excluded.insert(path(name).to_owned());
                 }
                 [b'u', b' ', ..] => {
@@ -253,6 +263,7 @@ impl Status {
         Ok(Self {
             head: oid.ok_or_else(invalid)?,
             excluded,
+            ignored,
             dirty,
             unmerged,
         })

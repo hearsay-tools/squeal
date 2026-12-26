@@ -47,7 +47,8 @@ impl WorktreeEngine {
             }
             let mut selection = index
                 .selection(&self.ledger, &file)
-                .ok_or_else(|| io::Error::other("expired selection"))?;
+                .ok_or_else(|| io::Error::other("expired selection"))?
+                .with_top(self.listing.top());
             selection.allow_empty = allow_empty;
             selected.push(match &remote {
                 Some(name) => selection.on_remote(name),

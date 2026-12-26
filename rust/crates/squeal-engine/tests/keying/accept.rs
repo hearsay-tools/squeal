@@ -21,7 +21,8 @@ fn run(t: &mut Fixture, report: &Value, proof: &str) -> Decision {
     let selection = if proof == "not selected" {
         Selection::new(f.clone(), &selected.key, selected.inputs.clone())
     } else {
-        before.selection(&t.ledger, &f).unwrap()
+        let selection = before.selection(&t.ledger, &f).unwrap();
+        selection.with_top(t.listing.top())
     };
     outcomes
         .start(1, "run", &t.ledger, vec![selection])
@@ -58,7 +59,8 @@ fn run(t: &mut Fixture, report: &Value, proof: &str) -> Decision {
                 } else if proof == "not rechecked" {
                     Some(Current::local(t.key(&after, "a")))
                 } else {
-                    after.current(&t.ledger, r)
+                    let current = after.current(&t.ledger, r)?;
+                    Some(current.with_top(t.listing.top()))
                 }
             },
         )

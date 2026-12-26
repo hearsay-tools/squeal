@@ -148,7 +148,8 @@ impl WorktreeEngine {
             // the edit reaches it, but it does not load that file.
             let mut lists = false;
             if let Some(key) = old {
-                lists = key.listings.iter().any(|(dir, _)| folders.contains(dir));
+                lists =
+                    key.top.is_some() || key.listings.iter().any(|(dir, _)| folders.contains(dir));
                 for path in key.inputs.iter().filter(|p| self.changed.contains(p)) {
                     held.insert(*path);
                     if self.reads(key, f, *path) {

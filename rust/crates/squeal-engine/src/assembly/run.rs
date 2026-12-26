@@ -60,6 +60,7 @@ impl WorktreeEngine {
 
     /// `unmoved`: a full pass since the run found nothing to accept.
     pub(super) fn finish_after(&mut self, at: i64, unmoved: bool) -> io::Result<()> {
+        self.note_names();
         let f = self.flights.first().unwrap();
         // Even a cancelled tier can carry whole files. Discovery can
         // replace the listing host, but cannot attest a different producer.
@@ -78,6 +79,7 @@ impl WorktreeEngine {
             let rest = Rest {
                 runs: rest.runs,
                 next: match rest.wait_ms {
+                    Some(_) if rest.names => Next::Names,
                     Some(ms) => Next::At(at.saturating_add(ms as i64)),
                     None => {
                         let group = &self.config.facts.groups()[inv.owner(id)];
@@ -88,6 +90,7 @@ impl WorktreeEngine {
                     }
                 },
                 listings: key.map(|key| key.listings.clone()).unwrap_or_default(),
+                names: rest.names,
             };
             Some((file.clone(), rest))
         });
@@ -116,7 +119,11 @@ impl WorktreeEngine {
                 // Another choice of tests is due at any key.
                 let settled = f.settled(f.machines.contains_key(file));
                 let chosen = settled.is(inv.selection(&file.project));
-                let of_key = |current: Current| if chosen { current } else { current.exact() };
+                let top = self.listing.top();
+                let of_key = |current: Current| {
+                    let current = current.with_top(top);
+                    if chosen { current } else { current.exact() }
+                };
                 let index = inv.index.as_ref()?;
                 if let Some(machine) = f.machines.get(file) {
                     return index
@@ -151,6 +158,11 @@ impl WorktreeEngine {
         self.looks.last = 0;
         self.submit()
     }
+    pub(super) fn note_names(&mut self) {
+        let top = self.listing.top();
+        self.scheduler.note_names(top.names.as_ref(), top.moved);
+    }
+
     pub(super) fn accept_results(&mut self) -> io::Result<()> {
         if let Err(e) = self.reap_finished() {
             self.last_loss = Some(format!("retirement: {e}"));
