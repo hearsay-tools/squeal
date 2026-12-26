@@ -1,6 +1,6 @@
 # Second opinion: 032-736 container repair
 
-**BLOCKED at `a3ab9477c62229eaf5958cc1447c395f7e04d24f`. One proven blocker: an unreadable inactive site stops discovery.** The imported sibling now runs. See the [third repair](#third-repair-2026-12-26).
+**PASS at `ee1de081086b1706a7a19f2678b70853c9f32c05`. No open blockers.** See the [fourth repair](#fourth-repair-2026-12-26) for restored access and the shared limit on loading a known filename.
 
 ## First repair, 2026-12-26
 
@@ -214,3 +214,49 @@ I hand-edited pip's `direct_url.json` in the active site, leaving its `.pth` poi
 | Same encoded slash, changed image | same error | 0/1 | 0/0 shared | 0/0 shared |
 
 Except for the unchanged image, I used the `build-content` tag replacement above. Both CLIs named `/opt/outside` in each refusal. Both failed under force on the last row. This confirms Round 10's known shared wrong pass, not another blocker. I did not repeat the random URL comparison, mutation runs or full suites. No other finding in this delta.
+
+## Fourth repair, 2026-12-26
+
+Reviewed `a3ab9477c62229eaf5958cc1447c395f7e04d24f..ee1de081086b1706a7a19f2678b70853c9f32c05`. The whole range `a08a743a1f..ee1de08108` passes the agreed review bar: no remaining new wrong pass or project stopped that stable runs in the cases checked.
+
+### Verification
+
+- Before each group on boat.dev, `export GIT_NO_REPLACE_OBJECTS=1; git rev-parse HEAD; git status --short`: `ee1de081086b1706a7a19f2678b70853c9f32c05`, no paths. Clean again at the end. `cd rust; cargo fmt --check; cargo build --locked --release -p squeal-cli; target/release/squeal --version`: exit 0, `0.2.0-beta.81`. `grep -aq 'def optional(self, base)' target/release/squeal`: exit 0. Same stable bundle, `--version`: `0.1.812`.
+- `SQUEAL_NODE=$(which node) cargo test --release --locked -p squeal-engine --test assembly -- container::digest --include-ignored --test-threads=2`: 20 passed, 0 failed, 0 ignored, 582 filtered out. Both `closed` tests ran as uid 1000, not root.
+- Separate checkout of the head: `pnpm install --frozen-lockfile && pnpm run lint && pnpm run typecheck && pnpm run build`: exit 0, 5,594 files, 3 warnings, 2 infos. Same six generated files changed in that checkout. No TypeScript change in the range.
+- `gh run list --commit ee1de081086b1706a7a19f2678b70853c9f32c05 --json workflowName,status,conclusion,databaseId`: `[]`. Local `squeal checks`: 0 files. Two `squeal status --wait 60000` calls on the three changed Rust-tree paths timed out after 60.1 s and 60.2 s, revision 6 on the findings branch. No candidate CI or affected verdict claimed. No full suites.
+
+### 1. Private leftover closed
+
+Fresh Docker pairs, direct pytest as 1000:1000, same uv marker naming 3.12 and one-file checkpoints as in the third repair. With only B's unused 3.11 site `700 root`, and again with its parent also `000`, direct A/B passed. Stable ran A and shared B. **Rust ran A and B, both passed.** A second `sq run --all --wait 60000` in B and another after stopping both daemons and starting B each gave `1 already current, 0 run now` on both CLIs. Total rows in `runs` stayed at two for Rust, one for stable.
+
+### 2. Restoring access and mode 711
+
+Keep `hook.pth` pointing at `../../python3.11/site-packages`. In B put `flavour.py` with `value=2` and `flavour-2.dist-info` there before closing the folder. The test allows `ModuleNotFoundError` from `import flavour`, otherwise checks `flavour.value == 1`. For the two 711 pairs A had value and version 1 under the same permissions as B. Otherwise A lacked the sibling. I checked `os.access`, `sys.path`, `importlib.util.find_spec` and `import flavour` with the mounted interpreter as 1000:1000. I changed only the indicated mode in B to 755 and immediately ran `sq run --all --wait 60000` in the same daemon, before direct pytest or another import.
+
+| Restricted folder | Import before opening | Rust B before | Rust B after `chmod 755` | Stable B at the failure |
+|---|---|---|---|---|
+| `site-packages` 700 root | not found | ran, 0 | ran, 1 | shared, 0; forced 1 |
+| `python3.11` 000, site readable | not found | ran, 0 | ran, 1 | shared, 0; forced 1 |
+| `site-packages` 711 root | on `sys.path`, not found | shared, 0 | ran, 1 | shared, 0; forced 1 |
+| `python3.11` 711 root, site readable | imported in A and B | ran, 1 | already readable, no change | shared, 0; forced 1 |
+
+Direct pytest agreed with Rust throughout. Repeating B before opening ran zero. Each opening produced `0 already current, 1 run now`, adding one Rust run. The parent only needs traversal permission for the known `site-packages` child. The ordinary Python 3.12 finder needed to list the site itself.
+
+**Proven shared limit, not a blocker.** `probe.py:85-94,293-294` and Round 11 say Python imports nothing from an unlistable folder. That holds for the ordinary import above, not for a plugin loader given a filename. With `site-packages` 711 root and normal readable files, I repeated the version and value change using this hand-written loader in the test:
+
+```py
+root = next(pathlib.Path(p) for p in sys.path if p.endswith('/python3.11/site-packages'))
+spec = importlib.util.spec_from_file_location('flavour', root / 'flavour.py')
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+assert m.value == 1
+```
+
+Direct A passed, B failed with `assert 2 == 1`. **Both CLIs shared A's pass twice in B** and failed under `--force`. Neither detected the change. Qualify the claim as ordinary module discovery, not inability to read a known file. This is a custom loader, not a claim about pip or uv.
+
+### 3. Controls
+
+Equal healthy environments, R1, R2 and the empty build stage all passed directly. Both CLIs shared B in each. All four B1 pairs and B2 exited 0/1 directly and on both CLIs. Rust retained the byte-reading B1 and B2 failures after restart with zero new runs and failed again under force.
+
+For the active-site control, B had `include-system-site-packages = true`, `version_info = 3.12.3` and the **3.12** site mode 000. Direct pytest passed using the image install. Rust correctly stopped with exit 3, `probe:282`, `listing:81`, `PermissionError: [Errno 13] Permission denied`. Stable returned 0 but said `start-failed`, `0 test files, 0 already current, 0 run now`, also after restart with force. It did not run B. No further finding. I did not verify Python 3.14, other interpreters or the author's mutations.
