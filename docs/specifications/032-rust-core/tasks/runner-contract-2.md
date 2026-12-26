@@ -34,6 +34,11 @@ Use /worker. Claude Opus, medium. It starts when the take-over chain, 736, 696, 
 | 5 | `remote/dormant/mod.rs:146-150` | `At::dormant_listing` | one container or pytest project still stops the dormant listing for all |
 | 6 | `complete.rs:65-70` | `takes_stored_results`, `missing_imports_block_reuse` | last and alone, after the chain and 736, because both change its answer |
 
+From the [review of 743](../reviews/runner-contract-743.md), for this row:
+
+- `closure_names_imports` is asked by no line of any slice, so the comment in `host/facts.rs` that says when the marks go is not true for it. Correct the comment.
+- `squeal-cli/src/status_wait/wake.rs` has its own list `["nodeTest", "pytest"]`, the same question as `wake_globs`. It is in another crate and in the inventory (set C); leave it.
+
 ## Rules for both
 
 - **One commit for each line of the table.** Each can be taken back alone.
