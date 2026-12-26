@@ -16,6 +16,7 @@ pub use tree::clean_head;
 use crate::{
     consumers::{Pin, Slot},
     context::{External, Status},
+    hook_read::Moved,
     registration::evidence::Evidence,
     settlement, test_news,
 };
@@ -117,9 +118,12 @@ fn project<'a>(
     {
         return Err(Error::InvalidQuery);
     }
+    // An edit recorded between the engine's answer and this read (032-917).
+    if i.engine.is_some_and(|e| e.revision != snap.revision) {
+        return Err(Moved::sql("the store has another revision"));
+    }
     if let Some(e) = i.engine
-        && (e.revision != snap.revision
-            || *e.policy() != policy.loaded
+        && (*e.policy() != policy.loaded
             || (e.fresh
                 && (!e.ready
                     || e.quiet

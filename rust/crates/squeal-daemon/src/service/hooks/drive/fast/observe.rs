@@ -139,6 +139,23 @@ pub(super) fn grace(
     step: &Step<'_>,
     state: &mut FastState,
 ) -> Result<Option<stop::Pending>> {
+    let mut reads = 0;
+    loop {
+        reads += 1;
+        let began = Instant::now();
+        match look(ctx, owner, step, state) {
+            Ok(wait) => return Ok(wait),
+            Err(miss) => reread::again(ctx, miss, reads, began)?,
+        }
+    }
+}
+
+fn look(
+    ctx: &Live<'_>,
+    owner: &hook_read::Owner<'_>,
+    step: &Step<'_>,
+    state: &mut FastState,
+) -> std::result::Result<Option<stop::Pending>, Miss> {
     use squeal_scheduler::Phase;
     let clock = step.entry().clock;
     let machine = &mut state.machine;
@@ -164,15 +181,16 @@ pub(super) fn grace(
         || engine.loaded() != ext.policy()
         || engine.registration != ctx.engine()?.incarnation()
     {
-        return Err(Refusal::Conflict);
+        return Err(Refusal::Conflict.into());
     }
     let (pending, held) = writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
         if !original.current(tx, &ctx.key)? {
             return Ok(None);
         }
         let status = ext.absent_status(tx, &ctx.key)?;
+        // An edit recorded between the two reads (032-917).
         if engine.revision != status.revision {
-            return Err(rusqlite::Error::InvalidQuery);
+            return Err(hook_read::Moved::sql("the store has another revision"));
         }
         let (stored, _) = stop_facts::stored_pending(&status.raw)?;
         // An inspection has no keyed/current proof. A file phase alone
@@ -194,7 +212,7 @@ pub(super) fn grace(
             !status.header.holds.is_empty(),
         )))
     })
-    .map_err(unavailable)?
+    .map_err(miss)?
     .ok_or(Refusal::Conflict)?;
     hook_read::check_policy(ctx.env.root(), ext.policy()).map_err(unavailable)?;
     ctx.recheck()?;
