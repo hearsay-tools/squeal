@@ -217,7 +217,7 @@ pub(super) fn read_files(
                     .flatten()
                     .filter_map(Value::as_str)
                 {
-                    deselected.insert(id.split("::").next().unwrap());
+                    deselected.insert(resolve(rootdir, id.split("::").next().unwrap()));
                 }
             }
             Some("focused") => counts = &event["files"],
@@ -291,11 +291,12 @@ pub(super) fn read_files(
             && collectors
                 .clone()
                 .all(|e| e["hasItems"].as_bool() == Some(false));
+        let logical = root.join(file);
         let module = collectors.find(|e| {
             e["nodeid"].as_str().is_some_and(|id| {
                 !id.contains("::")
-                    && !deselected.contains(id)
-                    && resolve(rootdir, id) == root.join(file)
+                    && !deselected.contains(&logical)
+                    && resolve(rootdir, id) == logical
             })
         });
         let skipped = module
