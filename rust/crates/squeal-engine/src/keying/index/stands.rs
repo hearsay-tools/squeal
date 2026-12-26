@@ -4,6 +4,7 @@ use super::*;
 use crate::{
     install::{DiskInstall, lockfile},
     keying::Observation,
+    listing::Listing,
     revision::Content,
 };
 use squeal_keys::packages::{InstallSource, installed_dependencies};
@@ -24,14 +25,16 @@ impl Index {
     /// `read` is what made this index, and the caller has just compared the
     /// ledger with the disk. What is left is what `build` reads beside the
     /// ledger: `.git`, the install, and the paths that the ledger holds as
-    /// absent, which may only be outside git's scope. `Keying::stands` has the
-    /// git names. False when in doubt.
+    /// absent, which may only be outside git's scope, or a directory that
+    /// `listing` knows of. `Keying::stands` has the git names. False when in
+    /// doubt.
     pub(in crate::keying) fn stands(
         &self,
         ledger: &Ledger,
-        root: &Path,
+        listing: &Listing,
         read: &Observation<'_>,
     ) -> io::Result<bool> {
+        let root = listing.root();
         if !self.fresh(ledger) || self.git != git_kind(root) {
             return Ok(false);
         }
@@ -43,7 +46,8 @@ impl Index {
                 // `installs_stand` compares it (032-603).
                 Content::Absent => {
                     let path = path(ledger, id)?;
-                    !lockfile(path) && source.modified(path)?.is_some()
+                    let there = !lockfile(path) && source.modified(path)?.is_some();
+                    there != listing.stands(id) || there && !source.is_directory(path)?
                 }
                 Content::Unknown => true,
             };

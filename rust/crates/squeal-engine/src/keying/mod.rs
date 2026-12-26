@@ -138,7 +138,7 @@ impl Keying {
         listing: &Listing,
         read: &Observation<'_>,
     ) -> io::Result<bool> {
-        Ok(self.selection.stands(listing)? && index.stands(ledger, listing.root(), read)?)
+        Ok(self.selection.stands(listing)? && index.stands(ledger, listing, read)?)
     }
 
     /// None means register then run a full Listing pass and await its acknowledgement.
