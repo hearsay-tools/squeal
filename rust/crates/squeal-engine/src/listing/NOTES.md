@@ -245,7 +245,8 @@ do not refuse the run that read them:
   git does not ignore, for example `--dir=/tmp/x` taken for a path. The folder
   that lacks its topmost part must have the same times and inode at both ends.
   That proves it for the whole run, whoever writes. A folder that changed less
-  than 50 ms before the launch proves nothing.
+  than 50 ms before the launch proves nothing, nor does one on a disk that
+  counts whole seconds.
 
 **Still refused, on purpose:**
 
