@@ -148,7 +148,12 @@ impl Bed {
 fn a_run_that_read_a_new_file_is_not_run_again() {
     for first in [true, false] {
         // Every test depends on the second one already, by its project.
-        for (from, now, next) in [("facts.txt", "1", "2"), ("package.json", MODULE, MODULE_2)] {
+        // The last one is never there while the test runs (032-784).
+        for (from, now, next) in [
+            ("facts.txt", "1", "2"),
+            ("package.json", MODULE, MODULE_2),
+            ("gone.txt", "none", "2"),
+        ] {
             let mut b = Bed::new(&format!("once{first}{from}"), first, from);
             let files = b.e.status().files;
             let sent = files.iter().find(|f| f.file.path == OWN).unwrap();
@@ -157,7 +162,8 @@ fn a_run_that_read_a_new_file_is_not_run_again() {
             assert_eq!(b.seen(), [format!("1{now}")]);
             b.stands();
             // Not under the key it was sent with: the file it read counts now.
-            assert_ne!(sent.key, b.batches[0].files[0].key);
+            let same = sent.key == b.batches[0].files[0].key;
+            assert_eq!(same, now == "none", "{from}");
             b.t.write(from, next);
             b.e.reconcile();
             b.until(|b| b.decisions().len() == 2);
@@ -229,9 +235,17 @@ fn changes(first: bool) {
             |b| fs::remove_file(b.t.0.join("repo/facts.txt")).unwrap(),
             "1none",
         ),
-        // Nobody can say what these were before the run.
-        ("nothing, never there", "gone.txt", |_| (), "1none"),
         ("it comes", "gone.txt", |b| put(b, "gone.txt", "1"), "11"),
+        (
+            "it comes and goes",
+            "gone.txt",
+            |b| {
+                put(b, "gone.txt", "1");
+                fs::remove_file(b.t.0.join("repo/gone.txt")).unwrap();
+            },
+            "1none",
+        ),
+        // Nobody can say what this was before the run.
         ("nothing, ignored", "out/facts.txt", |_| (), "11"),
     ];
     for (n, (what, from, change, last)) in cases.into_iter().enumerate() {
