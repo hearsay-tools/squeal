@@ -81,3 +81,77 @@ fn pytest_native_fallback() {
     assert!(!e.status().files[0].current);
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn routed_pytest_listing_retry_stays_on_the_machine() {
+    let t = Scratch::new("pyretry");
+    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"pytest":[{"name":"py","python":"./forbidden","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    t.write("test_sample.py", "def test_case(): assert False\n");
+    script(
+        &t.0.join("repo/forbidden"),
+        ": > \"$HOME/local-python\";exit 1",
+    );
+    let mut e = setup(
+        &t,
+        lane("box", "not-run"),
+        object! {"files"=>array!["a.test.mjs","test_sample.py"],"mixedPython"=>true},
+    );
+    e.wake_remote(true).unwrap();
+    until(|| {
+        pump(&mut e, 0);
+        let files = e.status().files;
+        files.len() == 2 && files.iter().all(|f| f.current)
+    });
+    let denied = t.0.join("fail-py-list");
+    fs::write(&denied, "").unwrap();
+    t.write("test_sample.py", "def test_case(): assert True\n");
+    e.reconcile();
+    let mut now = 1000;
+    until(|| {
+        now += 50;
+        assert!(pump(&mut e, now).is_none());
+        assert!(!t.0.join("local-python").exists());
+        for failed in e.failed_runners() {
+            assert!(
+                failed.reason.contains("pytest listing denied"),
+                "{failed:?}"
+            );
+        }
+        fs::read_to_string(t.0.join("calls"))
+            .unwrap()
+            .matches("failed pytest listing")
+            .count()
+            >= 2
+            && e.listing_failure().is_some()
+    });
+    assert!(
+        e.listing_failure()
+            .unwrap()
+            .0
+            .contains("pytest listing denied")
+    );
+    assert!(
+        !e.status()
+            .files
+            .iter()
+            .find(|f| f.file.project == "py")
+            .unwrap()
+            .current
+    );
+    fs::remove_file(denied).unwrap();
+    e.retry_failed();
+    let mut batch = None;
+    until(|| {
+        now += 50;
+        batch = pump(&mut e, now);
+        batch.is_some()
+    });
+    let b = batch.unwrap();
+    assert!(e.listing_failure().is_none());
+    assert_eq!(b.files[0].decision, Decision::Accepted);
+    assert_eq!(b.files[0].file.project, "py");
+    assert_eq!(b.files[0].remote.as_deref(), Some("box"));
+    assert!(!t.0.join("local-python").exists());
+    e.shutdown().unwrap();
+}
