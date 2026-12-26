@@ -279,35 +279,34 @@ pub(super) fn read_files(
             continue;
         };
         let empty = results.is_empty();
-        // A class can skip while a sibling returns items that a hook then drops.
-        // Only the module itself can prove the file empty or skip the file.
+        // A class skip does not prove that the file is empty. First require
+        // the module report and rule out filtered items at every depth.
+        let logical = root.join(file);
         let mut collectors = collects
             .iter()
             .copied()
             .filter(|e| e["path"] == path.as_str());
         let no_items = empty
-            && collectors
-                .clone()
-                .all(|e| e["hasItems"].as_bool() == Some(false));
-        let logical = root.join(file);
-        let module = collectors.find(|e| {
-            e["nodeid"].as_str().is_some_and(|id| {
-                !id.contains("::")
-                    && !deselected.contains(&logical)
-                    && resolve(rootdir, id) == logical
+            && !deselected.contains(&logical)
+            && collectors.clone().all(|e| {
+                e["hasItems"].as_bool() == Some(false)
+                    && e["nodeid"].as_str().is_some_and(|id| {
+                        resolve(rootdir, id.split("::").next().unwrap()) == logical
+                    })
             })
-        });
-        let skipped = module
-            .filter(|e| no_items && e["outcome"] == "skipped")
+            && collectors.clone().any(|e| {
+                e["nodeid"].as_str().is_some_and(|id| !id.contains("::"))
+                    && matches!(e["outcome"].as_str(), Some("passed" | "skipped"))
+            });
+        let skipped = collectors
+            .find(|e| no_items && e["outcome"] == "skipped")
             .map(|e| {
                 e["longrepr"]
                     .as_js_str()
                     .cloned()
                     .unwrap_or_else(|| "skipped".into())
             });
-        let empty_collection = no_items
-            && finished_collection
-            && (skipped.is_some() || module.is_some_and(|e| e["outcome"] == "passed"));
+        let empty_collection = no_items && finished_collection;
         let focused = checks.get(file).map(|texts| {
             results.retain(|(_, r)| {
                 texts
