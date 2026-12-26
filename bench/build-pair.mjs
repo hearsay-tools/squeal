@@ -29,11 +29,14 @@ export function buildPair(o, plugins) {
       encoding: "utf8",
     }).trim();
   const version = JSON.parse(readFileSync(join(source, "package.json"))).version;
+  // A stable release beside a beta: the Rust leg then runs with the beta's own plugin.
+  const dir = o["rust-plugin"] ? resolve(o["rust-plugin"]) : ts.dir;
+  const own = JSON.parse(readFileSync(join(dir, "package.json"))).version;
   if (
     !rustc.startsWith("rustc 1.100.1 ") ||
     !cargo.startsWith("cargo 1.100.1 ") ||
-    version !== ts.version ||
-    probe(join(ts.dir, "bin/squeal")) !== version
+    version !== own ||
+    probe(join(ts.dir, "bin/squeal")) !== ts.version
   )
     throw Error(`paired version mismatch: ${version}, ${ts.version}, ${rustc}, ${cargo}`);
   const target = /^host: (.+)$/m.exec(rustc)[1];
@@ -55,7 +58,7 @@ export function buildPair(o, plugins) {
     launcherSha256: digest(join(ts.dir, "bin/squeal")),
   });
   plugins.push({
-    dir: ts.dir,
+    dir,
     version,
     backend: "rust",
     label: `rust-${sha.slice(0, 12)}`,

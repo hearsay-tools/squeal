@@ -236,6 +236,8 @@ function options(args) {
       rust: { type: "string" },
       archive: { type: "string" },
       "ts-sha": { type: "string" },
+      // The plugin of the Rust tree, when it is of another version than the TS plugin.
+      "rust-plugin": { type: "string" },
       deadline: { type: "string" },
       "post-stop-idle": { type: "boolean" },
       profile: { type: "string", default: "default" },
