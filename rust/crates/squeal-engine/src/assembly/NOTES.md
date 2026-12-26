@@ -458,6 +458,11 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   Vitest host needs up to 6.5 s to kill workers. A stop has 2 s, also when
   the run was cut before. A run that takes longer costs its host and a
   listing of every test file (032-776).
+- **Times.** A file that has no time of its own in this worktree gets that of
+  its newest result in any worktree of the clone (`times.rs`, 032-777), looked
+  up once. It orders files that wait for the same reason and limits a batch by
+  its budget. It moves no file between an edit and the background, and is no
+  result. A file that nobody ever ran counts 0 in the budget and comes last.
 - **Capacity.** Every tier has its own charge from start to ack, a clean
   backlog slot only to the end of its run
   (`squeal-scheduler/src/capacity/NOTES.md`). An edit tier is unleased.
