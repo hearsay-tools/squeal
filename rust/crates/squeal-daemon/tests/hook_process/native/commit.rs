@@ -108,10 +108,10 @@ fn stalled_report_does_not_hold_a_tool_call_or_drop_the_report() {
 }
 
 /// 032-742: no hook waits for the listing after a switch. The report comes with
-/// the next hook of the session, also when that only reads or ends the turn.
+/// a later hook of the session, also when that only reads or ends the turn.
 #[test]
 #[ignore = "needs both explicit Node pins and Linux subreaper"]
-fn the_report_after_a_switch_comes_with_the_next_hook() {
+fn the_report_after_a_switch_comes_with_a_later_hook() {
     use std::os::unix::fs::PermissionsExt;
     for (entry, name) in [("post-tool-batch", "PostToolBatch"), ("stop", "Stop")] {
         fixture::with_clone(|pair| {
@@ -173,8 +173,15 @@ fn the_report_after_a_switch_comes_with_the_next_hook() {
                 "cwd" => pair.roots[0].name(),
                 "tool_calls" => array![object! {"tool_name" => "Read"}]
             };
-            let out = pair.native(0, ClaudeCode, entry, payload, Capture);
-            let said = out.finish().out.unwrap();
+            // The engine may still close its run, on Node 22 nearly always. No
+            // hook waits for a commit report alone (032-716): it says nothing,
+            // and one of the next hooks brings the report.
+            let mut said = String::new();
+            crate::poll::until(Instant::now() + Duration::from_secs(10), 20, || {
+                let out = pair.native(0, ClaudeCode, entry, payload.clone(), Capture);
+                said = out.finish().out.unwrap();
+                !said.is_empty()
+            });
             assert!(
                 said.contains(&format!("Commit {}:", &head[..7])),
                 "{name}: {said}"
