@@ -16,6 +16,7 @@ use std::{
     process::Command,
 };
 
+mod asked;
 mod pruned;
 #[path = "../../../squeal-engine/tests/assembly/python.rs"]
 mod python;
