@@ -1,0 +1,74 @@
+name: Runner try (branch only)
+
+# Commands of bench/runners/try.json on another commit, while the code is written.
+on:
+  push:
+    branches: ["cez/60735288-speed-bench"]
+    paths: ["bench/runners/try.json"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+env:
+  GIT_NO_REPLACE_OBJECTS: "1"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      ref: ${{ steps.read.outputs.ref }}
+      run: ${{ steps.read.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: |
+          echo "ref=$(jq -r .ref bench/runners/try.json)" >> "$GITHUB_OUTPUT"
+          echo "run=$(jq -c .run bench/runners/try.json)" >> "$GITHUB_OUTPUT"
+  try:
+    name: ${{ matrix.part.name }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.run) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          persist-credentials: false
+      - working-directory: rust
+        run: rustup toolchain install && rustc --version
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.12.2"
+          enable-cache: true
+      - name: ${{ matrix.part.name }}
+        working-directory: rust
+        shell: bash
+        env:
+          COMMANDS: ${{ matrix.part.cmd }}
+        run: |
+          export SQUEAL_NODE=$(command -v node)
+          bash -euo pipefail -c "$COMMANDS"

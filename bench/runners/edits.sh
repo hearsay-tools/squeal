@@ -9,6 +9,23 @@ shift 2
 if [[ $leg != docker-* ]]; then export LOCAL=1; fi
 runner=${leg#docker-}
 mkdir -p results
+# <name>:<environment words>, e.g. "plain-0:PLAIN=1,PAUSE=0". One worktree for each.
+if [ -n "${VARIANTS:-}" ]; then
+  for round in $(seq 1 "$rounds"); do
+    for v in $VARIANTS; do
+      for label in "$@"; do
+        install=/home/user/$label
+        [ "$label" = stable ] && install=/home/user/stable/plugins/claude-code
+        out=results/edits-$leg-${v%%:*}-$label-r$round.json
+        mapfile -t words < <(tr , '\n' <<<"${v#*:}")
+        env VARIANT="${v%%:*}" "${words[@]}" timeout 600 node in/edits.mjs "$label" "$install" "$runner" 30 1 20 "$out" | cut -c1-330
+        node in/phases.mjs "$runner-1-$label${LOCAL:+-l}-${v%%:*}" "$out" || true
+        pkill -f '/home/user/work/' || true
+      done
+    done
+  done
+  exit 0
+fi
 for round in $(seq 1 "$rounds"); do
   labels=("$@")
   [ $((round % 2)) -eq 0 ] && mapfile -t labels < <(printf '%s\n' "$@" | tac)

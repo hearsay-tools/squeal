@@ -4,6 +4,7 @@ name: Runner speed (branch only)
 on:
   push:
     branches: ["cez/60735288-speed-bench"]
+    paths: ["bench/runners/speed.json"]
   workflow_dispatch:
 
 permissions:
@@ -27,6 +28,7 @@ jobs:
       limit: ${{ steps.read.outputs.limit }}
       edits: ${{ steps.read.outputs.edits }}
       rounds: ${{ steps.read.outputs.rounds }}
+      variants: ${{ steps.read.outputs.variants }}
     steps:
       - uses: actions/checkout@v4
       - id: read
@@ -38,6 +40,7 @@ jobs:
             echo "limit=$(jq -c .limit $f)"
             echo "edits=$(jq -c .edits $f)"
             echo "rounds=$(jq .rounds $f)"
+            echo "variants=$(jq -r '.variants // [] | join(" ")' $f)"
           } >> "$GITHUB_OUTPUT"
   build:
     needs: plan
@@ -149,7 +152,9 @@ jobs:
             [ "$l" = beta ] || { mkdir -p "$l"; tar xzf "$GITHUB_WORKSPACE/bundles/$l.tar.gz" -C "$l"; }
           done
           lscpu | grep -E '^(Model name|CPU\(s\)):'
-      - run: HOME=/home/user bash /home/user/in/edits.sh ${{ matrix.leg }} ${{ needs.plan.outputs.rounds }} stable ${{ needs.plan.outputs.labels }} | tee /home/user/results/edits.txt
+      - env:
+          VARIANTS: ${{ needs.plan.outputs.variants }}
+        run: HOME=/home/user bash /home/user/in/edits.sh ${{ matrix.leg }} ${{ needs.plan.outputs.rounds }} stable ${{ needs.plan.outputs.labels }} | tee /home/user/results/edits.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
