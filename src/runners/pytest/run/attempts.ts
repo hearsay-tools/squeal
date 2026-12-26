@@ -14,9 +14,11 @@ function finalAttempt(phases: Stream): Stream | null {
   if (!setup) {
     const body = attempt.slice(0, -1);
     const ownCalls = body.filter((p) => p.when === "call" && !p.subtest);
+    const ownCall = ownCalls[0];
     return body.every((p) => p.when === "call")
+        && ownCall !== undefined
         && ownCalls.length === 1
-        && ownCalls[0].outcome === "failed"
+        && ownCall.outcome === "failed"
       ? attempt
       : null;
   }
