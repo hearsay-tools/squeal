@@ -13,7 +13,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const STABLE: &str = "0.1.812";
+/// Older than this Squeal, also in a checkout that carries the stable version.
+const STABLE: &str = "0.1.811";
 
 /// What a stand-in for the stable's daemon does with a step-down.
 #[derive(Clone, Copy, PartialEq)]
