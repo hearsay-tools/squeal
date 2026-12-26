@@ -161,7 +161,9 @@ fn two_worktrees_that_read_something_new_together_keep_their_own_news() {
 }
 
 /// Of two files with news, only the one that grew waits for its new key, also
-/// when it grows between a hook's read and its last comparison.
+/// when it grows between a hook's read and its last comparison. The hooks have
+/// more than their shipping time. One that runs short of it tells what is
+/// recorded, also of the file that grew: "workspace not confirmed", "stale".
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_file_that_grew_does_not_hold_back_the_news_of_another() {
@@ -183,16 +185,16 @@ fn a_file_that_grew_does_not_hold_back_the_news_of_another() {
             told::beside(&f, &t, grow).0
         } else {
             grow();
-            t.batch(&f)
+            t.held_batch(&f)
         };
         let text = told(news, FAILED, a);
         // The header names edited files too.
         assert!(!text.contains("[app] b"), "during: {during}, {text}");
         // Its old result is no news, and this is not silence.
-        t.batch(&f).unwrap_err();
+        t.held_batch(&f).unwrap_err();
         t.release("testFiles");
         t.settled(&f, b, "fail");
-        assert!(!told(t.batch(&f), FAILED, "[app] b").contains("[app] a"));
+        assert!(!told(t.held_batch(&f), FAILED, "[app] b").contains("[app] a"));
         t.silent(&f);
     }
 }
