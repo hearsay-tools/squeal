@@ -130,3 +130,55 @@ describe("node:test's recorder: directory creates and removes (016 D4)", () => {
     expect(closure?.direct).toEqual([]);
   });
 });
+
+describe("node:test's recorder: computed folder requires (032-909)", () => {
+  it("keeps the manifest and earlier file candidates, even after loading the entry directly", () => {
+    const { root, graphs } = record({
+      "main.mjs": [
+        'import { createRequire } from "node:module";',
+        'import { resolve } from "node:path";',
+        'import { symlinkSync } from "node:fs";',
+        "const require = createRequire(import.meta.url);",
+        'require("./box/nested/box.js");',
+        'require([".", "box"].join("/"));',
+        'require(resolve("empty"));',
+        'symlinkSync("empty", "link", "dir");',
+        'require("./link/");',
+        'require("./up/in/ask");',
+        'require("./plain"); require("./plain.js");',
+      ].join("\n"),
+      "box/nested/box.js": "",
+      "box/package.json": '{"main":"nested/box.js"}',
+      "empty/index.js": "",
+      "up/in/ask.js": 'require("..");',
+      "up/index.js": "",
+      "plain.js": "",
+      "plain/index.js": "",
+    });
+    const closure = observedClosure(
+      { project: "", path: "main.mjs" },
+      join(root, "main.mjs"),
+      graphs,
+      new Set(),
+      new WorktreePaths(root),
+    );
+    expect(closure?.paths).toEqual([
+      "box.js",
+      "box.json",
+      "box.node",
+      "box/nested/box.js",
+      "box/package.json",
+      "empty.js",
+      "empty.json",
+      "empty.node",
+      "empty/index.js",
+      "empty/package.json",
+      "link/package.json",
+      "main.mjs",
+      "plain.js",
+      "up/in/ask.js",
+      "up/index.js",
+      "up/package.json",
+    ]);
+  });
+});
