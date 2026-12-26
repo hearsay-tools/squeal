@@ -120,6 +120,8 @@ fn project(f: &Fixture, served: bool) -> (live::Repo<'_>, PathBuf) {
     let repo = live::Repo::new(f.home(), "app");
     if served {
         ok(repo.stable().arg("start"));
+        // The update refuses while the list of daemons still changes.
+        repo.wait_for_store();
     }
     (repo, f.home().join("app"))
 }
@@ -150,6 +152,38 @@ fn passes_over_a_daemon_of_another_installation_at_an_equal_path() {
     assert!(done.status.success(), "{done:?}");
     assert!(other.running() && !alive(&f));
     other.release();
+}
+
+/// A session's sandbox and a systemd service with a `/tmp` of its own have a
+/// mount namespace, but the disk of this machine.
+#[test]
+fn stops_a_daemon_in_a_mount_namespace_with_this_disk() {
+    let sandboxes = [
+        &["unshare", "-Um"][..],
+        &["bwrap", "--bind", "/", "/", "--dev", "/dev"],
+    ];
+    for sandbox in sandboxes {
+        let run = |args: &[&str]| {
+            let mut cmd = Command::new(sandbox[0]);
+            cmd.args(&sandbox[1..]).args(args);
+            cmd
+        };
+        if !run(&["true"]).status().is_ok_and(|s| s.success()) {
+            eprintln!("skipped: {sandbox:?}");
+            continue;
+        }
+        let f = Fixture::new();
+        let (repo, _) = project(&f, false);
+        let stable = repo.stable();
+        let mut start = repo.cmd(sandbox[0]);
+        start.args(&sandbox[1..]).arg(stable.get_program());
+        ok(start.args(stable.get_args()).arg("start"));
+        repo.wait_for_store();
+        assert!(alive(&f));
+        let (done, _) = f.update(&["--yes"]);
+        assert!(done.status.success(), "{sandbox:?}: {done:?}");
+        assert!(!alive(&f));
+    }
 }
 
 /// `ours`: the container has the files of this installation, or else the

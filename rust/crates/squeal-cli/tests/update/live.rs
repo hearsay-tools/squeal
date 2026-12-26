@@ -78,7 +78,7 @@ impl<'a> Repo<'a> {
         );
         assert_eq!(fs::read_to_string(self.home.join("runs")).unwrap(), "1");
     }
-    fn wait_for_store(&self) {
+    pub(super) fn wait_for_store(&self) {
         // The first result can be written locally before the shared writer is ready.
         let id = squeal_store::layout::worktree_id_for(&self.root.join(".git")).unwrap();
         let socket = self.home.join(format!("run/squeal-code-{id}.sock"));
