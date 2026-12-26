@@ -32,6 +32,9 @@ fn log(sequence: &str) -> String {
 fn matching_copies_count_once_with_or_without_a_retry() {
     for (sequence, expected, duration) in [
         ("s s f t f t", Outcome::Fail, 3),
+        ("s s p p p p p p t t", Outcome::Pass, 5),
+        ("s s p p f f F F t t", Outcome::Fail, 5),
+        ("s s r r t t p p S S p p T T", Outcome::Pass, 7),
         ("s r s t S r t f S T f T", Outcome::Fail, 6),
         ("s s r r t S t S p p T T", Outcome::Pass, 6),
     ] {

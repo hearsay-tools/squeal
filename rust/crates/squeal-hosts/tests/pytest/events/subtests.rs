@@ -1,0 +1,89 @@
+use super::{Outcome, retried};
+
+// With --reruns the plugin buffers the ordinary setup, call and teardown.
+// The subtests report immediately, before that setup reaches the log.
+const RETRY: &str = "call:passed setup:passed call:rerun teardown:passed";
+
+#[test]
+fn subtests_can_precede_the_buffered_setup_of_the_last_attempt() {
+    for (calls, expected) in [
+        (
+            "call:passed call:passed setup:passed call:passed",
+            Outcome::Pass,
+        ),
+        ("call:passed setup:passed call:skipped", Outcome::Skip),
+        ("call:failed setup:passed call:passed", Outcome::Fail),
+    ] {
+        let report = retried(&format!("{RETRY} {calls} teardown:passed"));
+        assert!(!report.unmatched_failure);
+        assert_eq!(report.completed.len(), 2, "{calls}");
+        let result = &report.completed[1].results[0];
+        assert_eq!(result.outcome, expected);
+        if expected == Outcome::Fail {
+            assert_eq!(result.errors[0]["message"], "phase 4");
+        }
+    }
+}
+
+#[test]
+fn repeated_calls_keep_each_failure_even_beside_skips_or_an_outer_pass() {
+    for (sequence, messages) in [
+        (
+            "setup:passed call:passed call:failed call:skipped call:passed teardown:passed",
+            vec!["phase 2"],
+        ),
+        (
+            "setup:passed call:failed call:skipped call:failed teardown:failed",
+            vec!["phase 1", "phase 3", "[teardown] phase 4"],
+        ),
+        (
+            "setup:passed call:skipped call:failed teardown:passed",
+            vec!["phase 2"],
+        ),
+        (
+            "call:failed setup:passed call:failed teardown:passed",
+            vec!["phase 0", "phase 2"],
+        ),
+    ] {
+        let report = retried(sequence);
+        assert!(!report.unmatched_failure, "{sequence}");
+        assert_eq!(report.completed.len(), 2);
+        assert_eq!(report.completed[0].results[0].outcome, Outcome::Pass);
+        let result = &report.completed[1].results[0];
+        assert_eq!(result.outcome, Outcome::Fail);
+        assert_eq!(result.errors.len(), messages.len());
+        for (error, message) in result.errors.iter().zip(messages) {
+            assert_eq!(error["message"], message);
+        }
+    }
+}
+
+#[test]
+fn subtests_require_exactly_one_setup_an_outer_call_and_final_teardown() {
+    for partial in [
+        "call:passed call:passed teardown:passed",
+        "call:passed setup:passed teardown:passed",
+        "call:passed setup:skipped teardown:passed",
+        "setup:passed call:passed setup:passed call:passed teardown:passed",
+        "setup:passed call:passed teardown:passed call:passed teardown:passed",
+        "setup:passed call:passed call:passed teardown:passed call:passed",
+        "call:passed setup:passed call:passed",
+        "setup:passed call:passed call:unknown teardown:passed",
+    ] {
+        for prefix in ["", RETRY] {
+            let report = retried(&format!("{prefix} {partial}"));
+            assert_eq!(report.completed.len(), 1, "{prefix} {partial}");
+            assert_eq!(report.completed[0].path, "a.py");
+        }
+    }
+}
+
+#[test]
+fn a_failed_subtest_before_rerun_withholds_only_its_file() {
+    let report = retried(
+        "call:failed setup:passed call:rerun teardown:passed call:passed setup:passed call:passed teardown:passed",
+    );
+    assert!(!report.unmatched_failure);
+    assert_eq!(report.completed.len(), 1);
+    assert_eq!(report.completed[0].path, "a.py");
+}

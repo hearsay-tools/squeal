@@ -283,3 +283,5 @@ fn rerun_needs_a_fresh_complete_attempt_with_known_outcomes() {
 }
 
 mod xdist;
+
+mod subtests;
