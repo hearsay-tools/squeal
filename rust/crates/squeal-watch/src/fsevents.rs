@@ -163,6 +163,11 @@ impl Native {
         None
     }
 
+    /// A stream is for the whole tree.
+    pub fn refused(&self) -> bool {
+        false
+    }
+
     pub fn new(path: &Path, _: &Rules) -> io::Result<Self> {
         let root = Root::open(path)?;
         let (tx, rx) = mpsc::sync_channel(MAX_HINTS);

@@ -129,5 +129,12 @@ pub(super) fn served(
     };
     let text = text::format_status(&result, &opts).map_err(|e| format!("status: {e:?}"))?;
     write!(io.stdout, "{}", text.to_string_lossy())?;
+    // The short status only counts the notes. This one is for the user, who
+    // can raise the limit (032-916).
+    let notes = result.get("daemonNotes").and_then(Value::as_array);
+    let limits = (notes.into_iter().flatten()).filter(|n| crate::status_wait::look::is_limit(n));
+    for text in limits.filter_map(|n| n["text"].as_str()) {
+        writeln!(io.stdout, "\n{text}")?;
+    }
     Ok(0)
 }

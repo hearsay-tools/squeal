@@ -53,6 +53,7 @@ use squeal_json::{Value, object};
 use squeal_keys::volatile::TempRoots;
 use squeal_scheduler::{FileId, Origin, Phase, Placement, Scheduler};
 use squeal_store::repos::TestFileRef;
+pub use squeal_watch::Limit as WatchLimit;
 use squeal_watch::Watch;
 pub use squeal_wire::runner::CancelCause;
 use squeal_wire::runner::{InvalidatedPath, Session};

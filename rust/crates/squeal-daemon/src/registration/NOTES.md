@@ -110,7 +110,13 @@ used. The owner writes them as stable does:
 - one note of topic `capacity:pool`, deleted when the pool works again. A
   pool that fails now and then writes it at most every 10 s.
 
-One write at a time, polled and never waited for, except the last one. The
+- one note of topic `watch-limit` (032-916, `drive/watch_limit.rs`): the
+  system refuses a file watch, and which limit to raise. An owner that starts
+  so writes it before it answers, because `squeal start` prints it. Deleted
+  when a later try gets the watch and at the end of the owner.
+
+One write at a time, polled and never waited for, except the last one and the
+`watch-limit` note of a start. The
 jobs are `settlement` jobs: they touch only `meta`, so they must not make
 the writer forget what it knows of the worktree. Not shown: the wait of one
 returning remote run (stable's `run:<id>` entries, 026-94).
@@ -193,7 +199,8 @@ idle daemon. An owner with nothing under way sleeps up to 1 s instead, in
 - the bell: each request, each answer of the pool, a stop, each finished job
   of the Main and Code writers whichever worktree gave it, and the end of an
   analysis pass or worker. Change first, then ring;
-- input on the watch's inotify descriptor;
+- input on the watch's inotify descriptor. At a limit of the system there may
+  be none: then `Command::Look` brings what a hook knows of (below);
 - the end of a runner (`WorktreeEngine::rest`);
 - the next known moment: watch debounce, held file or full pass, planner wake,
   statement of the catch-up, capacity retry, runner backoff, runner idle exit,
@@ -209,6 +216,12 @@ in `tests/registration/rests.rs` fail on a change that only the timer finds.
 One look has no event, so at rest it can be 1 s late (25 ms before): a
 replaced Node executable of a `nodeTest` project. An owner never rests with a
 remote lane, in a commit checkout, or on macOS, whose watch has no descriptor.
+
+While the system refuses a watch, the hook of each tool that is not read-only
+and of each prompt calls `Handle::look_for_edits`. It posts `Look` and does not
+wait: the engine looks at all files at once, and a later hook has the results.
+Otherwise the short path of a hook, which reads the store alone, would tell an
+edit up to 30 s late (032-916). It costs one atomic read without a limit.
 
 `quiet_after: Duration` measures settled time. Ready, nonrunning engines
 without a refresh are idle. In this development service, with no harness

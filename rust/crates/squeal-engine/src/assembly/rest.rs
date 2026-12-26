@@ -29,7 +29,11 @@ impl WorktreeEngine {
         if !still {
             return None;
         }
-        let mut inputs = vec![self.watch.input()?];
+        let mut inputs = Vec::with_capacity(1 + self.hosts.len());
+        // Without a watcher only the passes tell, and `due` says when.
+        if !self.watch.blind() {
+            inputs.push(self.watch.input()?);
+        }
         for host in &self.hosts {
             match host {
                 Host::Js(h) => inputs.push(h.ended()),

@@ -35,6 +35,16 @@
    backend drop or error requests re-registration on that update. Registration
    precedes replacement; failure leaves the old watch in place, returns an
    error and requests reconciliation. Back off on persistent failures.
+7. At a limit of the system (032-916) `start` and `update` are no error.
+   `limit()` says which: `Watchers` (EMFILE, ENFILE) watches nothing,
+   `Folders` (ENOSPC) a part of the tree. The full passes find the rest, and
+   `lost` stays None, so no runner starts again. The first full pass at least
+   30 s after the refusal tries again, then after 60, 120 and 240 s: a try for
+   a large tree walks all its folders. A try gives the old part back first, as
+   does an `update` whose second subscription does not fit beside the old one.
+   Whoever knows of a possible edit calls `look_soon()`: a full pass now, but
+   at most one a second. Without a limit it does nothing. `blind()` has no
+   `input()`, and a caller sleeps until `due()`.
 
 `WatchSpec` takes relative `excluded` and `extra_files` sets and a `hard_links`
 map from **each** in-scope alias of a multiply-linked regular file to its
@@ -53,8 +63,8 @@ OS registration. It is not a fallback backend.
 - Linux registers inotify through `/proc/self/fd` on no-follow descriptors.
   One nonblocking read of up to 16 KiB per drain. Directory scans are on the
   owner, not a callback. Registration permits 2,000,000 dirents and refresh
-  65,536 per drain. Unsupported dirent types, missing procfs, watch limits and
-  I/O errors surface rather than switching to polling. Local filesystem calls
+  65,536 per drain. Unsupported dirent types, missing procfs and I/O errors
+  surface rather than switching to polling. Local filesystem calls
   have work bounds, not a wall-clock guarantee against a stalled filesystem.
 - macOS uses a file-level FSEvents stream on a serial dispatch queue. It needs
   a UTF-8 root. The callback copies at most 4,096 names to a bounded 4,096-slot

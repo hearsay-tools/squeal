@@ -1,34 +1,69 @@
-use super::{Batch, Feed, Loss, Rules, WatchSpec, backend::Native};
+use super::{Batch, Feed, Loss, RECONCILE, Rules, WatchSpec, backend::Native};
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags};
 use rustix::io::Errno;
 use std::io;
 use std::os::fd::{BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
+/// What the system has no more of for this user or process (032-916).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limit {
+    /// Inotify instances or open files (EMFILE, ENFILE): nothing is watched.
+    Watchers,
+    /// Inotify watches (ENOSPC): a part of the tree is watched.
+    Folders,
+}
+
+impl Limit {
+    fn of(next: &io::Result<Native>) -> Option<Self> {
+        match next {
+            Ok(native) => native.refused().then_some(Self::Folders),
+            Err(e) => match Errno::from_io_error(e)? {
+                Errno::MFILE | Errno::NFILE => Some(Self::Watchers),
+                _ => None,
+            },
+        }
+    }
+}
+
+/// The longest pause between two tries for what the system refused.
+const RETRY: u64 = 8 * RECONCILE;
+
 pub struct Watch {
     root: PathBuf,
+    /// None: a commit tree, or no watcher since `limit`.
     native: Option<Native>,
+    /// Until this ends, the full passes find what no watch tells.
+    limit: Option<Limit>,
+    /// The next try, and the pause after it.
+    again: u64,
+    pause: u64,
     feed: Feed,
     pump: u64,
     rearm: bool,
 }
 
 impl Watch {
-    /// Register before the first full observation. No polling fallback on error.
+    /// Register before the first full observation. At a limit of the system the
+    /// full passes go on alone (032-916). Any other error ends the start.
     pub fn start(root: &Path, spec: WatchSpec, now: u64) -> io::Result<Self> {
         if !root.is_absolute() {
             return Err(io::Error::other("watch root must be absolute"));
         }
         let root = root.canonicalize()?;
         let feed = Feed::new(now, spec)?;
-        let native = subscribe(&root, &feed.spec)?;
-        Ok(Self {
+        let mut watch = Self {
             root,
-            native: Some(native),
+            native: None,
+            limit: None,
+            again: 0,
+            pause: RECONCILE,
             feed,
             pump: now,
             rearm: false,
-        })
+        };
+        watch.attach()?;
+        Ok(watch)
     }
 
     /// A commit tree needs the initial and explicit full passes (including
@@ -37,6 +72,9 @@ impl Watch {
         Ok(Self {
             root: root.canonicalize()?,
             native: None,
+            limit: None,
+            again: 0,
+            pause: RECONCILE,
             feed: Feed::new(now, spec)?,
             pump: u64::MAX,
             rearm: false,
@@ -49,18 +87,74 @@ impl Watch {
         self.rearm
     }
 
+    /// What the system refuses now. The answers stay right, but an edit that
+    /// nobody names is found by a full pass only.
+    pub fn limit(&self) -> Option<Limit> {
+        self.limit
+    }
+
+    /// Nothing is watched: there is no [`Self::input`] to wait for, and only
+    /// [`Self::due`] brings something.
+    pub fn blind(&self) -> bool {
+        self.limit.is_some() && self.native.is_none()
+    }
+
+    /// Somebody may have changed a file that no watch tells about. Then the
+    /// next full pass comes now, but at least a second after the last one.
+    pub fn look_soon(&mut self) {
+        if self.limit.is_some() {
+            let soon = self.feed.full.saturating_sub(RECONCILE - 1_000);
+            self.feed.full = self.feed.full.min(soon.max(self.feed.now));
+        }
+    }
+
     /// Register the replacement first. On error the old subscription is still live.
     pub fn update(&mut self, spec: WatchSpec) -> io::Result<()> {
         let spec = Rules::new(spec).inspect_err(|_| self.request_reconcile())?;
         if self.rearm || self.feed.spec != spec {
             self.request_reconcile();
-            if self.native.is_some() {
-                self.native = Some(subscribe(&self.root, &spec)?);
+            let old = std::mem::replace(&mut self.feed.spec, spec);
+            if (self.native.is_some() || self.limit.is_some())
+                && let Err(e) = self.attach()
+            {
+                self.feed.spec = old;
+                return Err(e);
             }
             self.rearm = false;
             self.feed.pending.clear();
+            let spec = &self.feed.spec;
             self.feed.temps.retain(|p, _| spec.includes(p));
-            self.feed.spec = spec;
+        }
+        Ok(())
+    }
+
+    /// Two subscriptions at once can be more than the system has left, and a
+    /// part of the tree holds what the whole one needs. Then the old one goes
+    /// first. A full pass must follow: nobody tells what changes in between.
+    fn attach(&mut self) -> io::Result<()> {
+        if self.limit.is_some() {
+            self.native = None;
+        }
+        let mut next = subscribe(&self.root, &self.feed.spec);
+        let mut limit = Limit::of(&next);
+        if limit.is_some() && self.native.take().is_some() {
+            drop(next);
+            next = subscribe(&self.root, &self.feed.spec);
+            // Another error now is for the next try to tell.
+            limit = Limit::of(&next).or(limit.filter(|_| next.is_err()));
+        }
+        if limit.or(self.limit).is_some() {
+            self.again = self.feed.now.saturating_add(self.pause);
+            self.pause = (2 * self.pause).min(RETRY);
+        }
+        match next {
+            Ok(native) => self.native = Some(native),
+            Err(e) if limit.is_none() => return Err(e),
+            Err(_) => (),
+        }
+        self.limit = limit;
+        if limit.is_none() {
+            self.pause = RECONCILE;
         }
         Ok(())
     }
@@ -83,14 +177,29 @@ impl Watch {
 
     pub fn drain(&mut self, now: u64) -> Option<Batch> {
         self.feed.now = self.feed.now.max(now);
+        // Before the look at everything, which finds what came until now.
+        if self.limit.is_some() && self.feed.now >= self.feed.full.max(self.again) {
+            let _ = self.attach(); // the pass itself reports a lost folder
+        }
         let Some(native) = &mut self.native else {
-            let batch = self.feed.drain(now)?;
-            self.feed.full = u64::MAX;
+            self.pump = u64::MAX;
+            let mut batch = self.feed.drain(now)?;
+            if self.limit.is_none() {
+                self.feed.full = u64::MAX; // a commit tree
+            } else if !batch.paths.is_empty() {
+                // A temporary file that stayed. Only a pass knows its folders.
+                batch.reconcile = true;
+                batch.paths.clear();
+            }
             return Some(batch);
         };
         self.pump = self.feed.now.saturating_add(25);
         if let Err(e) = native.pump(&mut self.feed) {
             self.feed.report_loss(Loss::Watch(e));
+        }
+        if native.refused() && self.limit.is_none() {
+            self.limit = Some(Limit::Folders);
+            self.again = self.feed.now.saturating_add(self.pause);
         }
         let mut batch = self.feed.drain(now)?;
         // A marker may appear after we queued the hint. Check once per unique

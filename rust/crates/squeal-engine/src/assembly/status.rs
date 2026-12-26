@@ -161,6 +161,14 @@ impl WorktreeEngine {
             && !self.held()
             && self.hosts.iter().all(|h| h.healthy())
     }
+    /// Why an edit can wait for a full pass, when the system refuses watches.
+    pub fn watch_limit(&self) -> Option<WatchLimit> {
+        self.watch.limit()
+    }
+    /// A tool may have changed a file. Only at such a limit is that news.
+    pub fn look_soon(&mut self) {
+        self.watch.look_soon();
+    }
     pub fn control(&self) -> Control<'_> {
         let pending = self.pending().is_some();
         let (failed_runners, retrying) = self.gap_counts();

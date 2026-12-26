@@ -48,6 +48,9 @@ fn untimed(args: &[String], io: &mut Io<'_>) -> Option<u8> {
     let all_notes = has("--notes");
     let full = all_notes || has("--full");
     let cwd = io.cwd.clone();
+    if let Some(why) = crate::status_wait::look::unseen(&cwd) {
+        let _ = writeln!(io.stderr, "squeal status: {why}");
+    }
     let daemon = crate::status_wait::daemon(&cwd);
     if daemon.busy {
         let e = crate::serving::busy();

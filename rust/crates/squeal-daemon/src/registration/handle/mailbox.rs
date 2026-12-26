@@ -127,6 +127,9 @@ impl Mailbox {
     pub fn stop(&self) {
         self.shared.stopped.get_or_init(Instant::now);
     }
+    pub fn unwatched(&self, yes: bool) {
+        self.shared.unwatched.store(yes, Ordering::Relaxed);
+    }
     pub fn publish(&self, o: Observation) {
         *self.shared.last.lock().unwrap() = Some(o);
     }

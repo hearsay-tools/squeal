@@ -200,5 +200,7 @@ mod backend;
 #[cfg(target_os = "macos")]
 #[path = "fsevents.rs"]
 mod backend;
+#[cfg(all(test, target_os = "linux"))]
+mod limits;
 mod native;
-pub use native::Watch;
+pub use native::{Limit, Watch};

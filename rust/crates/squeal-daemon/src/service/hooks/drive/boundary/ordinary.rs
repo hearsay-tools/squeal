@@ -41,6 +41,12 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     {
         took::part(Part::Head, || engine.sync_on_head_move(ctx.deadline));
     }
+    if (edited || event == context::Event::Prompt)
+        && ctx.history.is_none()
+        && let Ok(engine) = ctx.engine()
+    {
+        engine.look_for_edits();
+    }
     let head = began.elapsed();
     if let Some(history) = &ctx.history {
         // Existing prompts never ensure. Tools and missing interactive prompts

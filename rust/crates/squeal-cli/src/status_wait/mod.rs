@@ -31,6 +31,7 @@ mod decision;
 mod details;
 mod focus;
 pub(crate) mod live;
+pub(crate) mod look;
 mod move_up;
 mod named;
 mod pace;

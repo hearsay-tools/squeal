@@ -13,6 +13,11 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+use super::limits::{add_watch, init};
+#[cfg(not(test))]
+use inotify::{add_watch, init};
+
 pub(super) struct Native {
     pub root: Root,
     path: PathBuf,
@@ -21,6 +26,8 @@ pub(super) struct Native {
     names: BTreeMap<u32, Vec<PathBuf>>,
     /// Folders of `names` behind a link. Only exact inputs in them are news.
     behind: BTreeSet<PathBuf>,
+    /// The user has no watch left (ENOSPC): `names` is a part of the tree.
+    refused: bool,
 }
 
 impl Native {
@@ -33,19 +40,24 @@ impl Native {
         let mut native = Self {
             root: Root::open(path)?,
             path: path.to_owned(),
-            fd: inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?,
+            fd: init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?,
             names: BTreeMap::new(),
             behind: BTreeSet::new(),
+            refused: false,
         };
         native.add_tree(PathBuf::new(), spec, &mut 2_000_000)?;
         Ok(native)
+    }
+
+    pub fn refused(&self) -> bool {
+        self.refused
     }
 
     fn register(&mut self, path: &Path, file: &OwnedFd, mask: Mask) -> io::Result<()> {
         // inotify has no add_watch_at. Follow only the kernel link to the
         // descriptor just opened with NOFOLLOW, never the worktree name.
         let pinned = format!("/proc/self/fd/{}", file.as_raw_fd());
-        let wd = inotify::add_watch(
+        let wd = match add_watch(
             &self.fd,
             pinned,
             mask | Mask::MODIFY
@@ -53,8 +65,13 @@ impl Native {
                 | Mask::CLOSE_WRITE
                 | Mask::DELETE_SELF
                 | Mask::MOVE_SELF,
-        )
-        .map_err(|e| io::Error::other(format!("inotify {}: {e}", path.display())))?;
+        ) {
+            Err(Errno::NOSPC) => {
+                self.refused = true;
+                return Ok(());
+            }
+            wd => wd.map_err(|e| io::Error::other(format!("inotify {}: {e}", path.display())))?,
+        };
         let names = self
             .names
             .entry(u32::try_from(wd).map_err(io::Error::other)?)
@@ -90,6 +107,9 @@ impl Native {
     fn add_tree(&mut self, start: PathBuf, spec: &Rules, budget: &mut usize) -> io::Result<()> {
         let mut todo = vec![start];
         while let Some(path) = todo.pop() {
+            if self.refused {
+                break; // no more of them: full passes look at the rest
+            }
             if !path.as_os_str().is_empty() && !spec.includes(&path) && !spec.extra_below(&path) {
                 continue;
             }

@@ -9,6 +9,8 @@ mod deadline;
 #[cfg(target_os = "linux")]
 mod hung;
 #[cfg(target_os = "linux")]
+mod no_watcher;
+#[cfg(target_os = "linux")]
 mod peer_start;
 pub(crate) mod remote;
 mod remote_walk;

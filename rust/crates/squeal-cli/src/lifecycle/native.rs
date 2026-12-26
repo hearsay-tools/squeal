@@ -426,7 +426,9 @@ fn serve(repo: &Repo, s: &Scratch, owner: &Pong, ours: &mut bool, end: Instant) 
                 match ask(s, owner, &request, end)? {
                     Ok(_) => return Ok(registration),
                     Err(Refusal::Busy) => busy = true,
-                    Err(Refusal::Unavailable) => (),
+                    // Its engine ended since the last answer. The record says
+                    // why, or the next turn registers again (032-916).
+                    Err(Refusal::Unavailable | Refusal::NotRegistered) => (),
                     Err(why) => return Err(format!("status: {why:?}").into()),
                 }
             } else {

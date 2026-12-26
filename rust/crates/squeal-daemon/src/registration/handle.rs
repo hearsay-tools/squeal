@@ -48,6 +48,8 @@ pub(super) enum Command {
     Inspect,
     Groups(groups::Groups),
     Nudge,
+    /// A tool may have changed a file, and the watch does not see all of them.
+    Look,
     Evidence,
     /// Without `compare` the caller takes the publication as it is and ends
     /// with a full `Confirm` (032-549).
@@ -105,6 +107,8 @@ struct Shared {
     last: Mutex<Option<Observation>>,
     /// How long a comparison with the disk takes, in ms: `mailbox::counted`.
     compared: AtomicU64,
+    /// The system refuses a watch (032-916): a hook has to ask for a look.
+    unwatched: AtomicBool,
     /// The last tool or prompt hook ended in its final comparison.
     late: AtomicBool,
     /// Edits that no hook could judge yet: `Handle::edit`.
@@ -162,6 +166,7 @@ impl Handle {
         let shared = Arc::new(Shared {
             bell,
             seen: Default::default(),
+            unwatched: AtomicBool::new(false),
             stopped: Default::default(),
             last: Default::default(),
             compared: Default::default(),
@@ -348,6 +353,14 @@ impl Handle {
                 |seen| moved(seen),
             )
             .unwrap();
+    }
+    /// The hook of a tool or a prompt. Where the watch sees each edit this
+    /// does nothing. It never waits: the results come with a later hook.
+    pub(crate) fn look_for_edits(&self) {
+        if self.0.shared.unwatched.load(Ordering::Relaxed) {
+            let end = Instant::now() + Duration::from_secs(2);
+            let _ = self.ask(Command::Look, end, false);
+        }
     }
     pub fn refresh(&self, files: bool, deadline: Instant) -> io::Result<Snapshot> {
         self.call(Command::Refresh(files), deadline)

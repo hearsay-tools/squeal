@@ -125,6 +125,15 @@ Squeal does not cover tests of a build output it does not produce, such as an en
 
 `vitest.exclude` lists worktree-relative globs of Vitest files Squeal never lists, runs, keys, or counts. `squeal status`, `squeal setup --check`, and `squeal checks` name them as not covered. For `nodeTest` or `pytest` entries, use each entry's own `exclude`.
 
+## File watcher limits on Linux
+
+Squeal takes one inotify instance for each worktree and one watch for each folder, and Linux limits both per user, together with your editor and other tools. At the limit Squeal still finds each edit, but one that no agent hook or `squeal` command reports can take up to 30 s; `squeal start` and `squeal status --full` then name the limit to raise:
+
+```sh
+sudo sysctl fs.inotify.max_user_instances=1024   # no worktree watcher left (EMFILE)
+sudo sysctl fs.inotify.max_user_watches=524288   # no folder watch left (ENOSPC)
+```
+
 ## Removing a worktree
 
 Each worktree runs its own background daemon. Before deleting a worktree, stop its daemon so nothing holds open files in that directory:

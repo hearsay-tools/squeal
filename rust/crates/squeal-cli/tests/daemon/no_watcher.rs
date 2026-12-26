@@ -1,0 +1,156 @@
+//! 032-916: the system refuses a file watcher. The kernel refuses the call to
+//! the processes of one test (seccomp), so no other program loses anything.
+use super::*;
+use std::os::unix::process::CommandExt;
+
+/// `call` fails with `errno` in this program and all that it starts.
+#[allow(unsafe_code)]
+fn refuse(cmd: &mut Command, call: libc::c_long, errno: i32) {
+    let op = |code: u32, jf: u8, k: u32| libc::sock_filter {
+        code: code as u16,
+        jt: 0,
+        jf,
+        k,
+    };
+    let mut filter = [
+        op(libc::BPF_LD | libc::BPF_W | libc::BPF_ABS, 0, 0), // the number of the call
+        op(libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K, 1, call as u32),
+        op(libc::BPF_RET, 0, libc::SECCOMP_RET_ERRNO | errno as u32),
+        op(libc::BPF_RET, 0, libc::SECCOMP_RET_ALLOW),
+    ];
+    let set = move || {
+        let program = libc::sock_fprog {
+            len: filter.len() as u16,
+            filter: filter.as_mut_ptr(),
+        };
+        // SAFETY: two calls into the kernel, which copies the live filter.
+        let set = unsafe {
+            libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0
+                && libc::prctl(
+                    libc::PR_SET_SECCOMP,
+                    libc::SECCOMP_MODE_FILTER,
+                    &raw const program,
+                ) == 0
+        };
+        match set {
+            true => Ok(()),
+            false => Err(std::io::Error::last_os_error()),
+        }
+    };
+    // SAFETY: `set` allocates nothing and takes no lock.
+    unsafe { cmd.pre_exec(set) };
+}
+
+fn project() -> Repo {
+    let repo = Repo::new();
+    let config =
+        r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}],"coverage":{"enabled":false}}"#;
+    fs::write(repo.root.join("squeal.config.json"), config).unwrap();
+    write(&repo, "");
+    for args in [
+        &["add", "."][..],
+        &[
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@example.org",
+            "commit",
+            "-qm",
+            "x",
+        ],
+    ] {
+        assert!(repo.command("git").args(args).status().unwrap().success());
+    }
+    repo
+}
+
+/// As an editor does it: nobody tells Squeal.
+fn write(repo: &Repo, body: &str) {
+    let text = format!("import test from 'node:test'; test('a',()=>{{{body}}});");
+    fs::write(repo.root.join("a.test.mjs"), text).unwrap();
+}
+
+/// The exit code and all that it says.
+fn say(cmd: &mut Command, args: &[&str]) -> (Option<i32>, String) {
+    let out = cmd.args(args).output().unwrap();
+    let text = [out.stdout, out.stderr].concat();
+    (out.status.code(), String::from_utf8(text).unwrap())
+}
+
+#[test]
+fn a_worktree_without_a_file_watcher_still_answers_and_names_the_limit() {
+    for (call, errno, limit) in [
+        (libc::SYS_inotify_init1, libc::EMFILE, "max_user_instances"),
+        (
+            libc::SYS_inotify_add_watch,
+            libc::ENOSPC,
+            "max_user_watches",
+        ),
+    ] {
+        let repo = project();
+        let mut start = repo.cli();
+        refuse(&mut start, call, errno);
+        let (code, text) = say(&mut start, &["start"]);
+        assert_eq!(code, Some(0), "{limit}: {text}");
+        assert_eq!(text.matches(limit).count(), 1, "{limit}: {text}");
+
+        // The next pass over all files comes after 30 s.
+        let asked = ["status", "--wait", "20000", "a.test.mjs"];
+        let (code, text) = say(&mut repo.cli(), &asked);
+        assert_eq!(code, Some(0), "{limit}: {text}");
+        write(&repo, "throw Error('broken')");
+        let (code, text) = say(&mut repo.cli(), &asked);
+        assert_eq!(code, Some(1), "{limit}: {text}");
+        assert!(text.contains("FAIL") && text.contains("broken"), "{text}");
+        // A status without a file looks as well, before it calls one current.
+        write(&repo, "throw Error('again')");
+        let (_, text) = say(&mut repo.cli(), &["status"]);
+        let old = text.contains("broken") && text.contains(", current");
+        assert!(!old, "{limit}: {text}");
+        let (_, text) = say(&mut repo.cli(), &["status", "--full"]);
+        assert_eq!(text.matches(limit).count(), 1, "{limit}: {text}");
+
+        // The next daemon gets its watcher.
+        assert_eq!(say(&mut repo.cli(), &["stop"]).0, Some(0));
+        let (code, text) = say(&mut repo.cli(), &["start"]);
+        assert_eq!(code, Some(0), "{limit}: {text}");
+        assert!(!text.contains(limit), "{limit}: {text}");
+    }
+}
+
+#[test]
+fn without_a_file_watcher_a_tool_hook_brings_the_edit_to_the_engine() {
+    let repo = project();
+    let mut start = repo.cli();
+    refuse(&mut start, libc::SYS_inotify_init1, libc::EMFILE);
+    assert_eq!(say(&mut start, &["start"]).0, Some(0));
+    let asked = ["status", "--wait", "20000", "a.test.mjs"];
+    assert_eq!(say(&mut repo.cli(), &asked).0, Some(0));
+    repo.hook("claude-code", "session-start", "SessionStart");
+    // With nothing left to tell, a hook reads the store and asks no engine.
+    repo.hook("claude-code", "post-tool-batch", "PostToolBatch");
+    write(&repo, "throw Error('broken')");
+    // The next pass over all files comes after 30 s.
+    let by = Instant::now() + Duration::from_secs(20);
+    loop {
+        let news = repo.hook("claude-code", "post-tool-batch", "PostToolBatch");
+        if news.contains("broken") {
+            break;
+        }
+        assert!(Instant::now() < by, "no hook told it");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+#[test]
+fn a_start_whose_engine_ends_says_why() {
+    let repo = project();
+    let mut start = repo.cli();
+    refuse(&mut start, libc::SYS_inotify_init1, libc::EACCES);
+    let (code, text) = say(&mut start, &["start"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("engine stopped with an error: Permission denied"),
+        "{text}"
+    );
+}

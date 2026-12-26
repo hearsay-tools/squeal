@@ -8,6 +8,7 @@ use crate::{
     writer::{Job, Priority},
 };
 use rusqlite::Transaction;
+use squeal_engine::assembly::WatchLimit;
 use squeal_json::{Object, Value, object, to_string};
 use squeal_scheduler::{
     Allocation,
@@ -33,6 +34,8 @@ struct Lane {
 pub(super) struct Desk {
     lanes: BTreeMap<String, Lane>,
     trouble: Option<Arc<str>>,
+    /// What the system refuses to watch, and what the store shows (032-916).
+    limit: (Option<WatchLimit>, Option<Option<WatchLimit>>),
     /// The lanes that the store shows, and when it was written.
     row: (Vec<String>, u64),
     /// The trouble that it shows, and when the last one was written.
@@ -45,10 +48,27 @@ pub(super) struct Desk {
 
 impl Desk {
     /// What the worktree's last owner left is checked at once.
-    pub fn new(at: i64) -> Self {
+    pub fn new(owner: &Owner, e: &WorktreeEngine, at: i64) -> Self {
+        let mut desk = Self::empty(at);
+        // `squeal start` reads the notes as soon as this worktree answers.
+        if let Some(limit) = e.watch_limit()
+            && let Some(job) = say(
+                &owner.id,
+                watch_limit::TOPIC,
+                Some(watch_limit::text(limit)),
+            )
+        {
+            wait(job, owner);
+            desk.limit = (Some(limit), Some(Some(limit)));
+        }
+        desk
+    }
+
+    fn empty(at: i64) -> Self {
         Self {
             lanes: BTreeMap::new(),
             trouble: None,
+            limit: (None, None),
             row: (vec![String::new()], 0),
             note: (Some("".into()), None),
             started: at,
@@ -80,6 +100,7 @@ impl Desk {
             .collect::<Vec<_>>();
         self.turn(asked, &running, planned && !decision.started, clock);
         self.trouble = decision.trouble;
+        self.limit.0 = e.watch_limit();
     }
 
     /// `asked`: the denied asks. `running`: each open tier's lane, and whether
@@ -119,6 +140,7 @@ impl Desk {
             && self.lanes.is_empty()
             && self.row.0.is_empty()
             && self.trouble == self.note.0
+            && self.limit.1 == Some(self.limit.0)
     }
 
     /// At most one write is under way.
@@ -148,6 +170,10 @@ impl Desk {
             self.row = (names, now);
             return Some(put(id, row));
         }
+        if self.limit.1 != Some(self.limit.0) {
+            self.limit.1 = Some(self.limit.0);
+            return say(id, watch_limit::TOPIC, self.limit.0.map(watch_limit::text));
+        }
         // A pool that fails now and then must not write at each turn: the
         // note goes at once and comes back after the pause.
         let quiet = self.trouble.is_none() || self.note.1.is_none_or(old);
@@ -158,17 +184,31 @@ impl Desk {
         if self.trouble.is_some() {
             self.note.1 = Some(now);
         }
-        say(id, self.trouble.as_deref())
+        let text = self.trouble.as_ref().map(|why| {
+            format!(
+                "Squeal cannot share test slots with your other repositories: {why}. \
+                 Until it can, background tests keep to this repository's own limit."
+            )
+        });
+        say(id, TOPIC, text)
     }
 
     /// The owner ends, and its lanes with it.
     pub fn stop(self, owner: &Owner) {
         if self.job.is_some() || !self.row.0.is_empty() {
-            let end = Request::new(put(&owner.id, String::new()).settlement());
-            if let Err(e) = end.wait(&owner.pool.writer) {
-                eprintln!("capacity status: {e}");
-            }
+            wait(put(&owner.id, String::new()), owner);
         }
+        if let Some(Some(_)) = self.limit.1
+            && let Some(job) = say(&owner.id, watch_limit::TOPIC, None)
+        {
+            wait(job, owner);
+        }
+    }
+}
+
+fn wait(job: Job<()>, owner: &Owner) {
+    if let Err(e) = Request::new(job.settlement()).wait(&owner.pool.writer) {
+        eprintln!("capacity status: {e}");
     }
 }
 
@@ -194,16 +234,12 @@ fn put(id: &str, row: String) -> Job<()> {
     write(id, move |tx| notes::set(tx, &key, &row))
 }
 
-fn say(id: &str, why: Option<&str>) -> Option<Job<()>> {
-    let Some(why) = why else {
+fn say(id: &str, topic: &'static str, text: Option<String>) -> Option<Job<()>> {
+    let Some(text) = text else {
         let own = id.to_owned();
-        return Some(write(id, move |tx| notes::clear(tx, &own, TOPIC)));
+        return Some(write(id, move |tx| notes::clear(tx, &own, topic)));
     };
-    let text = format!(
-        "Squeal cannot share test slots with your other repositories: {why}. \
-         Until it can, background tests keep to this repository's own limit."
-    );
-    let job = notes::add(id, &text, Some(TOPIC), None, None);
+    let job = notes::add(id, &text, Some(topic), None, None);
     job.inspect_err(|e| eprintln!("capacity status: {e}")).ok()
 }
 
@@ -233,7 +269,7 @@ mod tests {
 
     #[test]
     fn each_lane_waits_until_its_own_grant() {
-        let mut desk = Desk::new(0);
+        let mut desk = Desk::empty(0);
         let both = || vec![(lane("jest"), GATE), (lane("vitest"), GATE)];
         desk.turn(both(), &[], true, (0, 0));
         assert_eq!(waiting(&desk), ["jest", "vitest"]);
@@ -253,7 +289,7 @@ mod tests {
 
     #[test]
     fn an_unanswered_ask_ends_no_wait_behind_it() {
-        let mut desk = Desk::new(0);
+        let mut desk = Desk::empty(0);
         desk.turn(vec![(lane("slow:jest"), GATE)], &[], true, (0, 0));
         desk.turn(vec![(lane("jest"), None)], &[], true, (1, 1));
         assert_eq!(waiting(&desk), ["slow:jest"]);

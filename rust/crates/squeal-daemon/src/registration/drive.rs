@@ -16,6 +16,7 @@ mod quiet;
 mod refresh;
 mod rest;
 mod retries;
+mod watch_limit;
 use super::*;
 use crate::journal::Progress;
 use crate::socket::Explicit;
@@ -95,7 +96,7 @@ impl Owner {
     ) -> io::Result<()> {
         let mut driver = Driver::default();
         if self.pool.host.is_some() {
-            driver.host = Some(host_wait::Desk::new(epoch()?));
+            driver.host = Some(host_wait::Desk::new(self, j.engine(), epoch()?));
             admission.on_answer(self.mail.alarm());
         }
         if self.pool.scratch.is_live() {
@@ -208,6 +209,7 @@ impl Owner {
             }
             j.log_loss();
             let now = self.pool.now();
+            self.mail.unwatched(j.engine().watch_limit().is_some());
             self.mail
                 .publish(driver.counters.observe(j.engine().control(), now));
             #[cfg(test)]
@@ -470,6 +472,10 @@ impl Driver {
                     self.active(e);
                     Response::Queued(queued)
                 }),
+            Command::Look => {
+                e.look_soon();
+                Ok(Response::Queued(0))
+            }
             Command::Nudge => {
                 self.turns.forget(e);
                 analysis.nudge();
