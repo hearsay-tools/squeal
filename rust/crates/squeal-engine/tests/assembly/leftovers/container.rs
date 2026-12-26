@@ -29,19 +29,51 @@ fn a_child_of_pytest() {
 fn a_detached_child_of_pytest() {
     pytest(true);
 }
-#[test]
-#[ignore = "requires SQUEAL_NODE inside the fake container only"]
-fn a_detached_child_of_node_test() {
-    let t = Scratch::new("left-box-node");
-    t.write("a.test.mjs", &js(NODE, true, ""));
-    let project =
-        r#""nodeTest":[{"name":"app","include":["**/*.test.mjs"],"container":"backend"}]"#;
+/// The runner host stays in the container as well, and Jest's worker with it.
+fn javascript(t: &Scratch, project: &str) {
     t.write("squeal.config.json", &config(project));
     let native = t.reg();
     let node = native.env.session_node().unwrap();
     let bin = node.parent().unwrap().to_str().unwrap();
     fs::write(t.0.join("js"), format!("{bin}\n")).unwrap();
-    let reg = docker(&t);
-    allow(&t, true);
-    ends_with_its_run(&t, reg);
+    let reg = docker(t);
+    allow(t, true);
+    ends_with_its_run(t, reg);
+}
+fn node(detached: bool) {
+    let t = Scratch::new("left-box-node");
+    t.write("a.test.mjs", &js(NODE, detached, ""));
+    javascript(
+        &t,
+        r#""nodeTest":[{"name":"app","include":["**/*.test.mjs"],"container":"backend"}]"#,
+    );
+}
+fn jest(detached: bool) {
+    let t = Scratch::new("left-box-jest");
+    jest_files(&t, detached);
+    javascript(
+        &t,
+        r#""jest":[{"name":"kit","config":"jest.config.js","container":"backend"}]"#,
+    );
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE inside the fake container only"]
+fn a_child_of_node_test() {
+    node(false);
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE inside the fake container only"]
+fn a_detached_child_of_node_test() {
+    node(true);
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_child_of_jest() {
+    jest(false);
+}
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_detached_child_of_jest() {
+    jest(true);
 }
