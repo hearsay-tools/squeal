@@ -275,8 +275,8 @@ pub(super) fn read_files(
         else {
             // Discharge only a collector of this exact path, never a parent.
             failures.report_collector(path, false);
-            for (id, _, _) in own {
-                failures.unfinished(id);
+            for (id, _, reports) in own {
+                failures.unfinished(id, reports);
             }
             continue;
         };

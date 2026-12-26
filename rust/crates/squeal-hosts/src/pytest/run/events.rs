@@ -234,7 +234,15 @@ impl<'a> Failures<'a> {
     }
 
     /// No result is published for this file, including its failed phases.
-    pub fn unfinished(&mut self, id: &JsString) {
+    pub fn unfinished(&mut self, id: &JsString, reports: &[&Value]) {
+        // Multiple calls ending in teardown but without a setup cannot
+        // establish that a failed call was part of the same attempt.
+        if reports.len() > 2
+            && reports.last().is_some_and(|p| p["when"] == "teardown")
+            && !reports.iter().any(|p| p["when"] == "setup")
+        {
+            return;
+        }
         if self.checks.get(id).is_some_and(|check| check.items == 1) {
             self.checks.remove(id);
         }
