@@ -29,6 +29,7 @@ pub struct DockerCall<'a> {
     pub timeout_ms: u64,
     pub cancel: Option<&'a AtomicBool>,
     pub nice: u8,
+    pub before_signal: Option<&'a dyn Fn(&ProcessCommand)>,
 }
 
 pub trait DockerCli: Sync {
@@ -45,6 +46,7 @@ impl DockerCli for RealDocker {
             &ProcessPoolOptions {
                 timeout_ms: Some(call.timeout_ms),
                 cancel: call.cancel,
+                before_signal: call.before_signal,
                 kill_grace_ms: 250,
                 ..Default::default()
             },
@@ -130,6 +132,10 @@ impl Session<'_, '_> {
             command: ProcessCommand::new("docker", args, &batch.stdout, &batch.stderr),
             timeout_ms: batch.timeout_ms,
             cancel: self.cancel,
+            before_signal: batch
+                .before_signal
+                .as_deref()
+                .map(|f| f as &dyn Fn(&ProcessCommand)),
             nice: self.host.nice,
         });
         self.confirm_exit(&report, &status)?;
@@ -242,6 +248,7 @@ impl Session<'_, '_> {
             command: cmd,
             timeout_ms: self.host.probe_timeout_ms,
             cancel,
+            before_signal: None,
             nice: self.host.nice,
         });
         if report.cancelled {

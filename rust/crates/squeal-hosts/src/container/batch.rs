@@ -1,7 +1,7 @@
 //! One command with an optional batch of worktree-relative test file arguments.
 use super::{ContainerKey, Refusal, State, docker::Session, key::SLOTS};
 use crate::process::{
-    command::{CommandReport, HostOutcome},
+    command::{CommandReport, HostOutcome, ProcessCommand},
     group::ProcessExit,
 };
 use squeal_json::JsString;
@@ -9,6 +9,8 @@ use std::{
     collections::BTreeMap,
     path::{Component, Path, PathBuf},
 };
+
+type BeforeSignal = dyn Fn(&ProcessCommand) + Send + Sync;
 
 pub struct Batch {
     pub command: String,
@@ -19,6 +21,8 @@ pub struct Batch {
     pub stdout: PathBuf,
     pub stderr: PathBuf,
     pub timeout_ms: u64,
+    /// Freeze evidence before stopping the Docker client, not after container cleanup.
+    pub before_signal: Option<Box<BeforeSignal>>,
 }
 
 impl Batch {
@@ -36,6 +40,7 @@ impl Batch {
             stdout,
             stderr,
             timeout_ms,
+            before_signal: None,
         }
     }
 }
