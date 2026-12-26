@@ -74,6 +74,7 @@ impl External {
         facts.process = self.process.clone();
         facts.head = self.head.clone();
         facts.scanned = self.live.started.filter(|_| self.live.scanned);
+        facts.engine = self.live.started;
         let mark = h.registration_mark(spawned.as_ref());
         facts.liveness = (!mark.is_null()).then_some(mark);
         recorded::marks(&capture.header, &mut facts)?;

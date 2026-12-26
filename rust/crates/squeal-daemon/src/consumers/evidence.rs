@@ -172,9 +172,12 @@ pub(super) fn take_up(
     let said = back.is_some_and(|v| v["said"].as_bool() == Some(true));
     // A subagent whose start this is has changed nothing. One that comes back
     // is what it was, and of one that is found at work nobody knows (032-900).
+    let new = facts
+        .engine
+        .filter(|_| at_start && key.0.agent_id != "main");
     let reader = match back {
         Some(v) => v.get("reader").cloned(),
-        None => (at_start && key.0.agent_id != "main").then(|| Object::new().into()),
+        None => new.map(|engine| object! {"engine"=>engine}),
     };
     Slot::Reader.write(tx, key, reader)?;
     Slot::Edits.write(tx, key, Some(object! {"since"=>since,"said"=>said}))

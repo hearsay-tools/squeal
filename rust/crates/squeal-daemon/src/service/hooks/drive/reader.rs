@@ -4,7 +4,9 @@
 //! what it missed first: nothing of that was marked as told.
 //!
 //! `Slot::Reader` exists only while a subagent has changed nothing. Without it
-//! today's rules hold: for a main agent, and after any doubt. A tool that is
+//! today's rules hold: for a main agent, and after any doubt. It counts only
+//! while the engine runs that was there at the start: what happened while none
+//! watched, or under another version, nobody here knows. A tool that is
 //! known to edit ends it at once. A tool that is not known to only read, a
 //! command too, ends it when the worktree changed between the start of the call
 //! and `SEEN_MS` after its end. Who made the change is not known: beside another
@@ -27,8 +29,10 @@ const SETTLES: Duration = Duration::from_millis(300);
 const ENDS: Duration = Duration::from_millis(1000);
 
 /// The calls that may have changed something, since the first that is open.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Calls {
+    /// The start of the engine that has watched all of them.
+    engine: i64,
     /// The revision before them. None: there are none.
     from: Option<i64>,
     /// The revision before the last calls of any kind. Of hooks that start at
@@ -40,16 +44,17 @@ struct Calls {
 }
 
 impl Calls {
-    fn decode(v: &Value) -> Self {
-        Self {
+    fn decode(v: &Value) -> Option<Self> {
+        Some(Self {
+            engine: v["engine"].as_i64()?,
             from: v["from"].as_i64(),
             seen: v["seen"].as_i64(),
             open: v["open"].as_i64().unwrap_or(0),
             ended: v["ended"].as_i64(),
-        }
+        })
     }
     fn encode(self) -> Value {
-        object! {"from"=>self.from,"seen"=>self.seen,"open"=>self.open,"ended"=>self.ended}
+        object! {"engine"=>self.engine,"from"=>self.from,"seen"=>self.seen,"open"=>self.open,"ended"=>self.ended}
     }
 }
 
@@ -65,9 +70,15 @@ impl Reader {
     fn read(
         tx: &Transaction<'_>,
         c: &consumers::Pin,
+        engine: i64,
         acted: bool,
     ) -> rusqlite::Result<Option<Self>> {
-        let Some(mut calls) = c.read(tx, Slot::Reader)?.stored().map(Calls::decode) else {
+        let row = c.read(tx, Slot::Reader)?;
+        let Some(mut calls) = row
+            .stored()
+            .and_then(Calls::decode)
+            .filter(|calls| calls.engine == engine)
+        else {
             return Ok(None);
         };
         if acted {
@@ -92,17 +103,19 @@ impl Reader {
     }
 }
 
-fn subagent<'a>(ctx: &'a Live<'_>) -> Option<&'a consumers::Pin> {
+/// With the start of the engine that watches it.
+fn subagent<'a>(ctx: &'a Live<'_>) -> Option<(&'a consumers::Pin, i64)> {
     let (c, _) = ctx.pins.as_ref()?;
-    (c.key().identity().agent_id != "main").then_some(c)
+    let engine = ctx.engine_source().ok()?.started;
+    (c.key().identity().agent_id != "main").then_some((c, engine))
 }
 
 fn load(ctx: &Live<'_>, acted: bool) -> Result<Option<Reader>> {
-    let Some(c) = subagent(ctx) else {
+    let Some((c, engine)) = subagent(ctx) else {
         return Ok(None);
     };
     writer::snapshot(ctx.scratch, StoreKind::Main, |tx| {
-        Reader::read(tx, c, acted)
+        Reader::read(tx, c, engine, acted)
     })
     .map_err(unavailable)
 }
@@ -116,25 +129,17 @@ fn step(
     acted: bool,
     next: impl Fn(Reader) -> Option<Calls> + Send + 'static,
 ) -> Result<bool> {
-    let Some(c) = subagent(ctx).cloned() else {
+    let Some((c, engine)) = subagent(ctx) else {
         return Ok(false);
     };
+    let c = c.clone();
     ctx.fence.check(ctx.deadline)?;
-    let guard = ctx
-        .history
-        .is_some()
-        .then(|| ctx.main_guard())
-        .transpose()?;
     let at = now()?;
     let kept = ctx.book.beside(ctx.deadline, move |tx| {
-        let old = match &guard {
-            Some(g) => !g.revalidate(tx)?,
-            None => false,
-        };
-        if old || !c.current(tx)? {
+        if !c.current(tx)? {
             return Ok(None);
         }
-        let Some(reader) = Reader::read(tx, &c, acted)? else {
+        let Some(reader) = Reader::read(tx, &c, engine, acted)? else {
             return Ok(Some(false));
         };
         let next = next(reader);
@@ -188,13 +193,11 @@ pub(super) fn hears(ctx: &Live<'_>, h: Harness, acted: bool) -> Result<bool> {
     if acted && !reader.changed {
         settle(ctx, SETTLES, true);
     }
-    let blind = ctx.history.is_some();
     let at = now()?;
     let kept = step(ctx, acted, move |r| {
         let mut calls = r.calls;
-        // Without a daemon nobody sees a change, and without any hook before
-        // the call nobody knows what was there.
-        if r.changed || acted && (blind || calls.from.is_none()) {
+        // Without any hook before the call nobody knows what was there.
+        if r.changed || acted && calls.from.is_none() {
             return None;
         }
         if acted {

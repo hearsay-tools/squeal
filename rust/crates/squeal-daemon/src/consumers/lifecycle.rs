@@ -19,6 +19,8 @@ pub struct Facts {
     pub harness: Harness,
     pub process: Option<ProcessId>,
     pub scanned: Option<i64>,
+    /// The start of the engine that watches now, scanned or not.
+    pub engine: Option<i64>,
     pub head: Option<JsString>,
     pub liveness: Option<Value>,
     pub slow_tier: Option<JsString>,
@@ -34,6 +36,7 @@ impl Facts {
             harness,
             process: None,
             scanned: None,
+            engine: None,
             head: None,
             liveness: None,
             slow_tier: None,
