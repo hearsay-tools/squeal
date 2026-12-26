@@ -261,6 +261,8 @@ pub(super) fn read_files(
             .map(|(id, item, reports)| Some((*id, context.join(item, file, reports)?)))
             .collect::<Option<Vec<_>>>()
         else {
+            // Discharge only a collector of this exact path, never a parent.
+            failures.report_collector(path, false);
             for (id, _, _) in own {
                 failures.unfinished(id);
             }

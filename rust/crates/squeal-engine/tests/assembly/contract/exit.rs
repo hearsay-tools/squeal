@@ -75,11 +75,14 @@ fn container_exit_at_shutdown_keeps_both_finished_files() {
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
 fn container_exit_without_the_launch_marker_never_certifies_results() {
     let (t, reg) = Bed::project(Container, r#"{"timeoutMs":null}"#, 5);
-    t.write("test_b.py", r#"import os
+    t.write(
+        "test_b.py",
+        r#"import os
 from pathlib import Path
 def test_b():
     Path(os.environ['SQUEAL_PYTEST_EVENTS']).with_name('launched').unlink()
-"#);
+"#,
+    );
     let mut bed = Bed::start(Container, (t, reg), Seed::default());
     let run = bed.ended("test_b.py");
     assert_eq!(run.committed.end, End::Crashed);
