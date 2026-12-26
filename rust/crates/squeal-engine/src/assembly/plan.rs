@@ -252,10 +252,11 @@ impl WorktreeEngine {
         }
         for (id, file) in self.inventory.files(&self.ledger).collect::<Vec<_>>() {
             if !next.entries.contains_key(&id) {
-                self.scheduler.forget(id);
                 if held.covers(&file.project) {
+                    self.scheduler.unlist(id);
                     kept.push((file.project, self.ledger.intern(file.path.as_bytes())?));
                 } else {
+                    self.scheduler.forget(id);
                     self.outcomes.forget(&self.ledger, &file)?;
                 }
             }
@@ -270,9 +271,8 @@ impl WorktreeEngine {
         let mut edits = Vec::new();
         for (id, file) in next.files(&self.ledger) {
             // Nothing of a runner's first listing is news, also when it failed at start.
-            let baseline = baseline
-                || (back.contains(&next.entries[&id].part)
-                    && self.outcomes.known(&self.ledger, &file).is_none());
+            let back = back.contains(&next.entries[&id].part);
+            let baseline = baseline || (back && self.outcomes.known(&self.ledger, &file).is_none());
             let key = next
                 .index
                 .as_ref()
@@ -321,7 +321,9 @@ impl WorktreeEngine {
                 // The first part queued it for an edit that is told by now, and
                 // its own run moved the key. The entry must not keep the old one.
                 let follows = self.inventory.partial && moved && self.scheduler.state(id).is_some();
-                if baseline && !warm && !edited && !owed && !follows {
+                // Its runner failed, or the settings changed, before its result.
+                let waited = self.scheduler.waits_unlisted(id);
+                if baseline && !warm && !edited && !owed && !follows && !waited {
                     continue;
                 }
                 if owed {
@@ -337,10 +339,11 @@ impl WorktreeEngine {
                     continue;
                 }
                 // Without any change, the key moved by what a run read or wrote:
-                // nobody waits for that (032-760).
+                // nobody waits for that (032-760). An edit made while its runner
+                // had failed is seen only now that the file is listed again.
                 let origin = if baseline && edited {
                     self.first_edit_of(&key.inputs, late, &mut work)
-                } else if (baseline && !follows) || (self.changed.is_empty() && !owed) {
+                } else if (baseline && !follows) || (self.changed.is_empty() && !owed && !back) {
                     Origin::Backlog
                 } else {
                     Origin::Edit

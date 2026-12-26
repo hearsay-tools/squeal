@@ -98,6 +98,28 @@ fn it_goes_first_under_new_settings() {
 }
 
 #[test]
+fn it_goes_first_when_its_runner_lists_it_again() {
+    let mut s = new();
+    s.enqueue(0, work(0, 1), Origin::Edit);
+    s.unlist(EDITED);
+    assert!(s.state(EDITED).is_none());
+    assert!(s.waits_unlisted(EDITED));
+    s.enqueue(3, work(0, 1), Origin::Backlog);
+    assert!(!s.waits_unlisted(EDITED));
+    assert_eq!(first(&mut s, 3), AT_ONCE);
+
+    // Nobody waits for a file that is gone, or for one in the background.
+    let mut s = new();
+    s.enqueue(0, work(0, 1), Origin::Edit);
+    s.unlist(EDITED);
+    s.forget(EDITED);
+    assert!(!s.waits_unlisted(EDITED));
+    s.enqueue(0, work(0, 1), Origin::Backlog);
+    s.unlist(EDITED);
+    assert!(!s.waits_unlisted(EDITED));
+}
+
+#[test]
 fn it_keeps_its_place_among_other_edits() {
     // Its run is overtaken, or lost, by a move of its key.
     for lost in [false, true] {
@@ -148,6 +170,9 @@ fn catch_up_stays_catch_up_and_a_told_result_is_the_end() {
 
     let (mut s, t) = runs(Origin::Edit, 0);
     assert!(s.finish(t.id, End::Completed, [(EDITED, Report::Accepted)]));
+    s.enqueue(1, work(0, 2), Origin::Backlog);
+    s.unlist(EDITED);
+    assert!(!s.waits_unlisted(EDITED));
     s.enqueue(1, work(0, 2), Origin::Backlog);
     assert_eq!(first(&mut s, 1).0, Kind::Backlog);
 }

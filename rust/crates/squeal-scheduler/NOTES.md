@@ -43,6 +43,10 @@ poll for jumps of the calendar. No sleep is needed in a test.
    A key that moved without an edit is `Backlog` too (032-760): what its run
    read, or what another test wrote into a folder that it lists. It cancels no
    run in the background, also not the one it is in, and extends no wait.
+   A file keeps the origin and the rank of its edit until its result is told
+   (`Accepted` or `cached`), whatever moves its key: also when it is queued,
+   runs, rests, or its run was lost. `number_after` takes it over for new
+   settings, `unlist` for a file whose runner has failed (`kept.rs`).
    `Work.older` says that it changed before the daemon started. It waits
    behind newer work of its origin. While newer edits keep coming it takes part
    in the fair turn, one tier of five, and shares that with newer catch-up

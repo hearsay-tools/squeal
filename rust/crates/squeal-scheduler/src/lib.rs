@@ -4,6 +4,7 @@
 mod asked;
 pub mod capacity;
 mod groups;
+mod kept;
 pub use groups::{Group, Moment};
 mod beside;
 mod plan;
@@ -307,6 +308,8 @@ pub struct Scheduler {
     turns: Turns,
     before_start: Option<(RunId, Turns)>,
     waits: BTreeMap<FileId, (u64, u64)>,
+    /// Files without an entry whose edit still has no result.
+    unlisted: BTreeMap<FileId, Origin>,
     quiet: queue::Quiet,
     groups: BTreeMap<u32, groups::GroupState>,
     hold: Option<u64>,
@@ -325,6 +328,7 @@ impl Scheduler {
             turns: Turns::default(),
             before_start: None,
             waits: BTreeMap::new(),
+            unlisted: BTreeMap::new(),
             quiet: queue::Quiet::default(),
             groups: BTreeMap::new(),
             hold: None,
@@ -332,12 +336,6 @@ impl Scheduler {
             dormant: false,
             revision_at: None,
         }
-    }
-
-    /// This one takes the place of `old`. A run that ended there can still wait
-    /// for its save, so no run here gets the same id (032-602).
-    pub fn number_after(&mut self, old: &Self) {
-        self.seq = self.seq.max(old.seq);
     }
 
     fn sequence(&mut self) -> u64 {

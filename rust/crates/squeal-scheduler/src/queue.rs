@@ -175,6 +175,7 @@ impl Scheduler {
     pub fn forget(&mut self, id: FileId) {
         self.files.remove(&id);
         self.waits.remove(&id);
+        self.unlisted.remove(&id);
     }
 
     /// Seed a trusted result or consume a store hit. A forced request cannot be met by a hit.
@@ -191,6 +192,7 @@ impl Scheduler {
         }
         let id = work.id;
         self.waits.remove(&id);
+        self.unlisted.remove(&id);
         self.files
             .insert(id, Entry::new(work, 0, Origin::Backlog, Phase::Settled));
         true
@@ -221,10 +223,15 @@ impl Scheduler {
         let mut was_catch_up = false;
         if let Some(old) = old {
             let same = old.work.key == entry.work.key;
+            if old.phase != Phase::Settled {
+                origin = origin.min(old.origin);
+                entry.keep(old, news);
+            }
             // Without a run of the file somebody else moved the key: an edit.
             if !same && open && !entry.work.forced && !entry.work.edited {
                 entry.carry(old, asked);
                 if entry.rest.is_some() {
+                    entry.origin = origin.kept();
                     self.files.insert(entry.work.id, entry);
                     return;
                 }
@@ -232,9 +239,6 @@ impl Scheduler {
             if old.phase == Phase::Queued {
                 entry.seq = old.seq;
                 was_catch_up = old.origin == Origin::CatchUp;
-                entry.by_edit |= old.by_edit;
-                origin = origin.min(old.origin);
-                entry.work.priority = entry.work.priority.min(old.work.priority);
                 entry.work.forced |= old.work.forced;
                 if same {
                     entry.cap = old.cap;
@@ -251,23 +255,16 @@ impl Scheduler {
                 // this observation too, so a delayed older rekey cannot win.
                 old.work.revision = entry.work.revision;
                 return;
-            } else if matches!(old.phase, Phase::Running(_))
-                && (old.origin == Origin::Edit || !news)
-            {
-                // An edit still waits for this result: its run was overtaken.
-                origin = origin.min(old.origin);
             }
             entry.batch = old.batch;
+        } else if let Some(left) = self.unlisted.remove(&entry.work.id) {
+            origin = origin.min(left);
         }
         // Neither wait for quiet is about a key that moved by itself.
         if news {
             self.quiet.queued(now, &entry.work, origin, was_catch_up);
         }
-        entry.origin = if origin == Origin::EditCatchUp {
-            Origin::CatchUp
-        } else {
-            origin
-        };
+        entry.origin = origin.kept();
         if let Some((rank, end)) = self.waits.remove(&entry.work.id)
             && now < end
         {
