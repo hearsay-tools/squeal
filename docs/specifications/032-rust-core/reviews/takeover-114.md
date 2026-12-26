@@ -1,6 +1,6 @@
-FAIL 27ffc9d2c032f8760bf10f273f40fe07e2b95db2
+PASS c9e1dd0650a0f26aa3e3ec8f6b0647abe64ad080
 
-Part 1 below judges 27ffc9d2c0. The second part, at the end, judges the repair 3b48db7107: also FAIL, on row 764 alone; the repair itself is right.
+This verdict is for the whole chain, `2de515c3ef..c9e1dd0650`; its grounds are in the third part, at the end. The first part judges 27ffc9d2c0: FAIL, sets that are not whole. The second part judges 3b48db7107: that is repaired, FAIL on row 764 alone. The third part judges c9e1dd0650: row 764 is repaired too.
 
 # Review: results that are taken over (032-649, 655, 657, 663, 651)
 
@@ -248,3 +248,105 @@ The daemon's tests on this commit, Node 26 with 22.19 as the other Node: `regist
 - The benchmark. The records make each run's row longer and are decoded on a look-up; I did not measure the cost for hundreds of files.
 - Released 0.1.812 at the same key: not possible, see above. A later stable with these adapter versions: only as the TypeScript daemon of this commit.
 - A store used for weeks and 8 real days; lookup-only `onStart`; full suites. No CI run was read.
+
+# Third part: the repair of row 764
+
+PASS c9e1dd0650a0f26aa3e3ec8f6b0647abe64ad080
+
+Range `3b48db7107..c9e1dd0650`, three commits; the repair is `c9e1dd0650`. No blocker, one should-fix.
+
+- **Row 764 is closed.** A worktree whose runs the clean-up took runs those files again, once, and tells every new failure and every fix once.
+- **No wrong result** in any run of this part.
+- **One should-fix:** a second clean-up at the same state is not repaired. The files stay stale. It is shown as stale, and new failures are still told.
+
+## Should-fix (proven): the second clean-up at one state leaves the files stale
+
+Steps, with one other worktree and with two (`twice.py`):
+
+1. The other worktree and main have the same state, each with runs of its own.
+2. Main: `squeal run --all --force`, then stable's clean-up. The other worktree loses its runs, runs all 5 files again and is current. Right.
+3. Change nothing. Repeat step 2.
+4. The other worktree has no runs again, and now nothing runs. `squeal status` says "Known failures: 0; not current: 5 of 5 test files (5 stale)" and stays so.
+
+| what I did then | does it help? |
+|---|---|
+| waited 30 s with status and hooks, or 20 s with nothing | no |
+| `squeal status --wait` | no, it returns at once with exit 0 |
+| a new session | no; it says "0 of 5 test files are current" and shows both failures as stale |
+| `squeal run --all` | no: exit 3, "has no verdict: 5 test files without a current result" |
+| an edit of one source file | only for the files that this edit affects |
+| a restart of the daemon | yes, all files are current again |
+| an edit between the two clean-ups | then it does not happen |
+
+**No failure is lost there.** In that state I broke two sources and repaired them, once with an old session and once with a new one, with one other worktree and with two: 16 of 16 failures and fixes told once.
+
+Cause, from the code and the last line of the table: `lost_runs` (`squeal-engine/src/assembly/learn.rs:164`) calls `owe`, and that keeps an entry that exists (`assembly/owed.rs:86`, `or_insert`). The first loss left `Debt::Queued` at this key. Only the publication of a new inventory removes it (`settle_owed`, `plan.rs:348`), and without an edit there is none. So the second loss is not owed.
+
+Fix: `lost_runs` replaces the entry with `Debt::Inherited`. As a red test: a second clean-up in `a_result_whose_run_the_clean_up_took_runs_again`. I did not build this fix.
+
+Why it does not block: no result is wrong, no stale file is shown as passed, and no news is lost. With the default `store.retentionDays` of 7 both losses need runs older than 7 days, in a worktree that did not change in between and whose daemon lives on. A size limit (`store.maxSizeMb`, off by default) can make it more frequent; not measured.
+
+`3b48db7107`, the TypeScript daemon of that commit and stable 0.1.812 keep saying "current" in these steps, with no run left for that worktree.
+
+## Row 764
+
+`silent.py`, 24 changes of a source, each a failure or a fix, Vitest and node:test, an old and a new session:
+
+| build | the runs were taken | the runs stayed |
+|---|---|---|
+| this commit | 24 of 24 told once, no stale file | 24 of 24 |
+| 3b48db7107 | 8 of 24, 16 silent, 5 steps with stale files | 24 of 24 |
+| stable 0.1.812 | 24 of 24 | not run |
+
+## The clean-up in other moments
+
+`gone.py`: three worktrees, a green, a red and a slow file for each runner.
+
+| case | rounds | runs taken | result |
+|---|---|---|---|
+| two worktrees lose their runs in one clean-up | 3 | 90 | 54 files ran again, none more than once; 132 comparisons, 0 wrong, 0 stale |
+| the clean-up at a random moment of a run, twice per round, while the files change | 8 | 187 | 297 comparisons, 0 wrong; every fix told once; 1 stale worktree at the end |
+
+The stale worktree in the second line is the one that did not change in all 8 rounds: the should-fix above. `integrity_check` says "ok" in both.
+
+**Nothing runs without end.** After each case I asked all three worktrees for 12 s with status and hooks: 0 new runs. In the worktree that lost its runs three times, each loss gave at most one run per file.
+
+## The earlier repairs still hold
+
+- Sets that lost rows: stable's clean-up took one failing test (4 of 4 ran again) or two in another worktree's set (2 of 2). By hand, each of the 8 cuts in the own set: 2 of 2 ran again; whole sets were taken over. 0 wrong.
+- Sessions with branch switches, the seeds of the second part:
+
+| session | steps | comparisons | own taken (failures) | other's taken (failures) | ran | wrong |
+|---|---|---|---|---|---|---|
+| seed 21, Node 26.13 | 25 | 865 | 21 (6) | 29 (0) | 30 | 0 |
+| seed 31, Node 26.13 | 30 | 1,046 | 15 (6) | 25 (0) | 53 | 0 |
+| seed 41, Node 26.13 | 30 | 1,016 | 21 (6) | 17 (0) | 5 | 0 |
+| seed 34, Node 22.19 | 25 | 898 | 11 (1) | 26 (0) | 19 | 0 |
+
+News: 0 missing, 0 twice, 0 wrong.
+
+## The test that fails now and then
+
+`a_stop_does_not_end_on_a_refusal`, the two commits in turn, in the debug test build, on 8 vCPU:
+
+| at once | 3b48db7107 | c9e1dd0650 | time of one run |
+|---|---|---|---|
+| 4 | 0 of 40 failed | 0 of 40 | 7.1 to 9.4 s |
+| 8 | 0 of 40 | 0 of 40 | 6.4 to 7.9 s |
+| 6, beside a clean build of the CLI and daemon tests | 0 of 40 | 0 of 40 | 7.0 to 12.9 s |
+
+I could not reproduce the failure: 0 of 120 on each commit, so with 95% certainty at most about 3 in 100 in this setup. The author's 1 of 36 and 4 of 36, under more load, are too few to tell the commits apart (Fisher, two-sided: p = 0.36). So nothing shows that this commit makes it worse, and nothing rules it out for a heavily loaded machine.
+
+## Build and checks
+
+Built from the commit on the same sandbox. All 2,861 files under `rust/` had the blob ids of the commit. sha256 of `/proc/<pid>/exe`, the same at the start and end of each run: `57a040893739723de36be93426a5c7ecb5820ab5adb8f8ba74d1e1706657b0bc`. Stamped beta.122 to run beside the others.
+
+On this commit, Node 26 with 22.19 as the other Node: `registration::` 93 of 93 (with the new test), `results::` 26 of 26. `cargo fmt --check` is clean. `cargo clippy` of the engine, daemon and remote crates, all targets and features, warnings denied, is clean too. The two new tests in `squeal-cli` (`status_wait::pruned`) pass. They first failed here with "no worktree Node executable": with a build folder outside the checkout the daemon does not find the JavaScript bundle. That is my setup, not the commit.
+
+## Not tested in this part
+
+- CI: no run exists for this commit. The full suite must pass on the exact commit that lands.
+- The cost of the new question to the store (which runs are gone) for hundreds of files. It is asked at each forced refresh; the list is kept until a result changes.
+- A real 7 days: the clean-up's clock was moved 8 days on.
+- `onStart: lookup-only` in my own runs; the author's test covers it for node:test.
+- macOS, containers, Jest, pytest, a remote runner, the benchmark.
