@@ -121,3 +121,40 @@ fn vitest_server_past_deadline() {
 fn vitest_server_in_another_group_past_deadline() {
     vitest_server(6000, true);
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn vitest_shutdown_accepts_a_child_left_by_a_healthy_host() {
+    let t = Scratch::new("sleep");
+    discovery::install(&t);
+    t.write(
+        "squeal.config.json",
+        r#"{"coverage":{"enabled":false},"baseline":{"onStart":"lookup-then-run-missing"}}"#,
+    );
+    t.write("a.test.mjs", "import {it} from 'vitest'; it('a',()=>{});");
+    t.write(
+        "vitest.config.mjs",
+        "export default {test:{include:['a.test.mjs'],globalSetup:['./boot.mjs']}};",
+    );
+    t.write(
+        "boot.mjs",
+        r#"import {spawn} from 'node:child_process';
+import {writeFileSync} from 'node:fs';
+export default function() {
+  const child = spawn('/bin/sleep', ['30'], {stdio:'ignore'});
+  child.unref();
+  writeFileSync('../sleep', String(child.pid));
+}"#,
+    );
+    let mut e = WorktreeEngine::start(t.reg(), Seed::default(), 0).unwrap();
+    result(&mut e, 0);
+    let pid = fs::read_to_string(t.0.join("sleep"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(alive(pid));
+    let stopped = e.shutdown();
+    let left = signal(pid, "-KILL");
+    assert!(left, "a healthy host owns its own teardown");
+    stopped.unwrap();
+}
