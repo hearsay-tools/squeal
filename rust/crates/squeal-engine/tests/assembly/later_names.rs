@@ -1,6 +1,6 @@
 //! 032-784, 032-787. What a test found missing, or asked of a `.git`, can come
 //! or change later. Then the old result says nothing about the next run.
-use super::scratch::{saves, start};
+use super::scratch::{project, saves, start};
 use super::*;
 
 /// The clock runs: what the watch heard is looked at once it is quiet.
@@ -221,4 +221,78 @@ fn a_name_that_appears_while_no_daemon_runs_ends_the_old_result() {
             e.shutdown().unwrap();
         }
     }
+}
+
+/// A store of the release before: its recorder has the number before, and its
+/// engine forgot what a test asked for in the folders it made. What came there
+/// since can only be found by a run, so the new number must ask for one.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_pass_of_the_recorder_before_runs_again_after_the_upgrade() {
+    let t = Scratch::new("later-upgrade");
+    let dist =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../plugins/claude-code/dist");
+    let old = t.0.join("old");
+    let copied = Command::new("cp").arg("-r").args([&dist, &old]).status();
+    assert!(copied.unwrap().success());
+    let cli = old.join("cli/squeal.mjs");
+    let text = fs::read_to_string(&cli).unwrap();
+    let line = |text: &str| {
+        let at = text.find("RECORDER_VERSION = \"").unwrap() + "RECORDER_VERSION = \"".len();
+        at..at + text[at..].find('"').unwrap()
+    };
+    let at = line(&text);
+    let before = text[at.clone()].parse::<u32>().unwrap() - 1;
+    let mut text = text;
+    text.replace_range(at, &before.to_string());
+    fs::write(&cli, text).unwrap();
+    let reg = |cli: Option<&PathBuf>, name: &str| {
+        let mut reg = match cli {
+            Some(cli) => t.reg_cli("/usr/bin/git".into(), cli.clone()),
+            None => t.reg(),
+        };
+        reg.incarnation = name.into();
+        reg
+    };
+
+    let body = "for(const d of ['tmp/one','tmp/two']){fs.mkdirSync(d,{recursive:true});\
+if(fs.existsSync(d+'/bad'))throw Error('found');fs.rmSync(d,{recursive:true})}";
+    project(&t, "tmp/\n", &[], &["tmp/old"], body);
+    let mut e = WorktreeEngine::start(reg(Some(&cli), "old"), Seed::default(), 0).unwrap();
+    let mut learned = None;
+    until(|| {
+        e.step(0, 1000).unwrap();
+        let Some((id, write)) = e.pending() else {
+            return false;
+        };
+        let done = matches!(write, Write::Results(r) if r.files[0].decision == Decision::Accepted);
+        learned = e.learned().cloned().or(learned.take());
+        e.ack(id).unwrap();
+        done
+    });
+    let mut seed = super::owed::seed_of(&e, true);
+    e.shutdown().unwrap();
+    // Names of another folder stand for those that it forgot.
+    let learned = learned.unwrap().to_string();
+    assert!(learned.contains("\"tmp/two"), "{learned}");
+    let learned = squeal_json::parse(&learned.replace("\"tmp/", "\"gone/")).unwrap();
+    seed.observed = Some(learned);
+
+    fs::create_dir(t.0.join("repo/tmp/two")).unwrap();
+    t.write("tmp/two/bad", "");
+    // Under the old number the pass stays, and is wrong.
+    let mut e = WorktreeEngine::start(reg(Some(&cli), "same"), seed.clone(), 0).unwrap();
+    until(|| {
+        assert!(pump(&mut e, 0).is_none());
+        e.status().ready
+    });
+    assert!(e.status().files[0].current);
+    e.shutdown().unwrap();
+    let mut e = WorktreeEngine::start(reg(None, "new"), seed, 0).unwrap();
+    let start = Instant::now();
+    while next(&mut e, start).files[0].decision != Decision::Accepted {}
+    let file = &e.status().files[0];
+    let states = &file.known.as_ref().unwrap().states;
+    assert!(file.current && states[0].outcome == Outcome::Fail);
+    e.shutdown().unwrap();
 }
