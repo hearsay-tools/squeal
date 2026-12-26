@@ -231,29 +231,46 @@ fn stored((file, key): &(TestFileRef, String)) -> (TestFileRef, Known) {
     (file.clone(), known)
 }
 
-/// A listing for a machine that sleeps, made here.
+/// A listing for a machine that sleeps, made here. One part that has none
+/// leaves all of them without.
 #[test]
 fn dormant_listing() {
     each(|at| {
-        let home = Home::new();
-        home.configure(at, "");
-        home.git(&["add", "-A"]);
-        home.git(&["commit", "-qm", "one"]);
-        let reg = home.registration(at, true);
-        let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
-        super::remote::bind(&home, &mut e, "all", "match-local");
-        let start = std::time::Instant::now();
-        // Whether it is tried shows at once. What it finds takes a runner.
-        let limit = Duration::from_secs(if at.dormant_listing() { 30 } else { 1 });
-        while !e.tentative_inventory() && start.elapsed() < limit {
-            e.step(start.elapsed().as_millis() as u64, 1).unwrap();
-            if let Some((token, _)) = e.pending() {
-                e.ack(token).unwrap();
-            }
-            std::thread::sleep(Duration::from_millis(2));
+        let own = matches!(at.runner, Some(Kind::Vitest | Kind::NodeTest))
+            && at.place != Place::Container;
+        assert_eq!(at.dormant_listing(), own, "{at:?}");
+        if let Some(kind) = at.runner {
+            let js = matches!(kind, Kind::Vitest | Kind::NodeTest);
+            assert_eq!(runner(kind).dormant_listing, js, "{at:?}");
         }
-        assert!(e.remote().unwrap().dormant(), "{at:?}");
-        assert_eq!(e.tentative_inventory(), at.dormant_listing(), "{at:?}");
-        let _ = e.shutdown();
+        for beside in [false, true] {
+            let home = Home::new();
+            // Its own runner says no, so no list of its files may be asked for.
+            let jest = r#""jest":[{"name":"q","config":"jest.config.js"}],"#;
+            let more = beside && at.runner != Some(Kind::Jest);
+            if more {
+                home.write("project-jest", "q");
+            }
+            home.configure(at, if more { jest } else { "" });
+            home.git(&["add", "-A"]);
+            home.git(&["commit", "-qm", "one"]);
+            let reg = home.registration(at, true);
+            let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+            super::remote::bind(&home, &mut e, "all", "match-local");
+            let start = std::time::Instant::now();
+            let lists = own && !beside;
+            // Whether it is tried shows at once. What it finds takes a runner.
+            let limit = Duration::from_secs(if lists { 30 } else { 1 });
+            while !e.tentative_inventory() && start.elapsed() < limit {
+                e.step(start.elapsed().as_millis() as u64, 1).unwrap();
+                if let Some((token, _)) = e.pending() {
+                    e.ack(token).unwrap();
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert!(e.remote().unwrap().dormant(), "{at:?}");
+            assert_eq!(e.tentative_inventory(), lists, "{at:?}, {beside}");
+            let _ = e.shutdown();
+        }
     });
 }

@@ -7,7 +7,6 @@ use squeal_keys::packages::installed_dependencies;
 use squeal_remote::{
     dormant::stack_dormant_machine, registry::verified_reader, settings::EnvironmentMode,
 };
-use squeal_wire::HostRunner;
 use std::{thread, time::SystemTime};
 
 type Walks =
@@ -143,11 +142,7 @@ impl WorktreeEngine {
         let d = &mut self.remote.lookup;
         if std::mem::take(&mut d.enabled)
             && self.inventory.index.is_none()
-            && self
-                .config
-                .hosts
-                .iter()
-                .all(|s| matches!(s, Spec::Js(HostRunner::Vitest | HostRunner::NodeTest, _)))
+            && (self.config.hosts.iter()).all(|s| s.at().dormant_listing())
             && squeal_policy::keying_deferred(&self.config.loaded.policy) == Ok(false)
         {
             d.revision = self.ledger.number();
