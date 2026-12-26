@@ -52,11 +52,11 @@
       "mode": 420
     },
     "dist/ci/evidence-hooks.cjs": {
-      "sha256": "aa95857996e8afdc4647ca3d9dee265c02506529bca1efdecfe1f0b7d1145eb5",
+      "sha256": "cca116cff16d35c3a5cb7e5f84b7925bb9f4be931eac954dc8f4923c14e04209",
       "mode": 420
     },
     "dist/ci/evidence.cjs": {
-      "sha256": "6cb6a013ea1965c7b5b4e50d7f6c1d8dd8dc6583b7f888865cf2cfab6bce9bda",
+      "sha256": "0d037b0a5f95a2572a7335dea1b5e1c9cb9ef04ed5c758c9b2f87a896da0c476",
       "mode": 420
     },
     "dist/ci/hidden.cjs": {
@@ -120,7 +120,7 @@
       "mode": 493
     },
     "dist/cli/squeal.mjs": {
-      "sha256": "a4777f1af32833e2cd172ac2b7c4b7deea31ac575eaaffdde8f2615ab3b4ccb3",
+      "sha256": "63d54c6ea2a753c6f322212540422a7ccecb7ba7dd2579a875af7e56ff2002ce",
       "mode": 493
     },
     "dist/cli/store-relay.mjs": {
@@ -156,7 +156,7 @@
       "mode": 420
     },
     "dist/node-test/recorder.cjs": {
-      "sha256": "e3b45ee45c9f195c0605210054adc88a1ca0a3f2269921115dafb0a0fccf8a50",
+      "sha256": "68c1b950570d2ab4ebaa110e64aa486acfe8cb93dd5aa4395bde30fda9835eb4",
       "mode": 420
     },
     "dist/node-test/reporter.mjs": {
@@ -172,7 +172,7 @@
       "mode": 420
     },
     "dist/observe/recorder.cjs": {
-      "sha256": "d96b37c8305abf2c33b9b10bf1fe666267c8f9ca30d593c5dc02361436e283ff",
+      "sha256": "170362e3c689f6f40fff34adc6cfae95e170745a838540ef90418d66c60a24d3",
       "mode": 420
     },
     "dist/observe/spawn.cjs": {
@@ -192,7 +192,7 @@
       "mode": 420
     },
     "dist/pytest/squeal_pytest.py": {
-      "sha256": "d98ca21b9f0f89279ea805087bff2cc28fd0e5e878e82bda935cb0dad9c8b141",
+      "sha256": "dd3e9ba04d3d5e61d28edb2883d156444bcf7b00fc27f1ed77dc69267b7b30ef",
       "mode": 420
     },
     "dist/pytest/tree-sitter-python.wasm": {
