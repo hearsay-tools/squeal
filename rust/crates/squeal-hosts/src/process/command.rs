@@ -66,6 +66,8 @@ pub struct CommandReport {
 pub struct GenericProcessHost<'a> {
     worktree: &'a WorktreeEnv,
     roots: TempRoots,
+    /// Instead of the worktree.
+    pub cwd: Option<&'a Path>,
     pub nice: u8,
     pub idle_io: bool,
 }
@@ -82,6 +84,7 @@ impl<'a> GenericProcessHost<'a> {
         Self {
             worktree,
             roots,
+            cwd: None,
             nice: super::DEFAULT_NICE,
             idle_io: false,
         }
@@ -97,6 +100,9 @@ impl<'a> GenericProcessHost<'a> {
             let mut group =
                 GroupProcessOptions::new(self.worktree, &cmd.command, &cmd.stdout, &cmd.stderr);
             group.args.clone_from(&cmd.args);
+            if let Some(cwd) = self.cwd {
+                group.cwd = cwd.into();
+            }
             group.nice = self.nice;
             group.idle_io = self.idle_io;
             start_with_logs(&group, |stdout, stderr| {

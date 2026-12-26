@@ -45,6 +45,10 @@ impl DockerCli for RealDocker {
     fn invoke(&self, call: DockerCall<'_>) -> CommandReport {
         let mut host = GenericProcessHost::new(call.worktree);
         host.nice = call.nice;
+        // Docker needs no folder, and the removal of a worktree takes its own.
+        if !call.worktree.root().is_dir() {
+            host.cwd = Some(call.worktree.temp());
+        }
         host.run(
             &call.command,
             &ProcessPoolOptions {

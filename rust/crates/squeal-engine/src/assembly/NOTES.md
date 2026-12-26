@@ -117,6 +117,10 @@ There is no store connection, socket, shared capacity manager or runtime here.
   has only such batches until its worker ends; a note in status says so. Both
   ways check the exact handshake and root stat. Docker success alone proves no
   results.
+  A container is removed by its engine, also when the worktree is gone: Docker
+  then starts in Squeal's temp folder. What a killed daemon left goes at the next
+  launch in this clone, if git no longer has the worktree's folder that the
+  container's label names and no living process owns it (032-980).
   Re-admit after a slow completion inventory write, then compare fresh keys.
   A container that passed all five checks is asked one question before each
   further command: the same start of the same container (`StartedAt`, as a

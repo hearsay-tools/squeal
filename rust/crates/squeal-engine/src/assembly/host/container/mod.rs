@@ -64,10 +64,15 @@ fn refused(e: Refusal) -> io::Error {
 
 // A linked worktree's .git file is not the common directory. Ask its git
 // with the registration environment; never search the daemon's cwd or PATH.
-fn common_dir(tree: &WorktreeEnv, dir: &Path, stop: &AtomicBool) -> io::Result<PathBuf> {
+fn git_dirs(tree: &WorktreeEnv, dir: &Path, stop: &AtomicBool) -> io::Result<(PathBuf, PathBuf)> {
     let cmd = ProcessCommand::new(
         tree.git(),
-        ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        [
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+            "--git-dir",
+        ],
         dir.join("git.out"),
         dir.join("git.err"),
     );
@@ -82,12 +87,16 @@ fn common_dir(tree: &WorktreeEnv, dir: &Path, stop: &AtomicBool) -> io::Result<P
     );
     if report.outcome != HostOutcome::Pass {
         return Err(io::Error::other(format!(
-            "git common dir: {:?}",
+            "git directories: {:?}",
             report.outcome
         )));
     }
-    let path = fs::read_to_string(cmd.stdout)?;
-    Ok(path.strip_suffix('\n').unwrap_or(&path).into())
+    let said = fs::read_to_string(cmd.stdout)?;
+    let mut lines = said.lines();
+    match (lines.next(), lines.next(), lines.next()) {
+        (Some(common), Some(own), None) => Ok((common.into(), own.into())),
+        _ => Err(io::Error::other("git named no two directories")),
+    }
 }
 
 impl Target {
@@ -110,12 +119,14 @@ impl Target {
                 .ok_or_else(|| io::Error::other("missing JS bundle directory"))?
                 .to_owned()
         };
+        let (common_dir, git_dir) = git_dirs(tree, dir, &self.stop)?;
         let opts = ContainerOptions {
             worktree_id: squeal_keys::files::worktree_id(text(tree.root())?),
             target: target.clone(),
             runner: self.kind.as_str().into(),
             project: python::string(&self.project["name"])?,
-            common_dir: common_dir(tree, dir, &self.stop)?,
+            common_dir,
+            git_dir,
             bundle,
             cache,
             log_root,
