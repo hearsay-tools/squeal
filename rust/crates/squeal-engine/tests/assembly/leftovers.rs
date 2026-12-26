@@ -134,10 +134,13 @@ fn jest_project(t: &Scratch, more: &str) {
     t.write("jest.config.js", &config);
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
 }
+fn jest_files(t: &Scratch, detached: bool) {
+    jest_project(t, "");
+    t.write("a.test.js", &js("", detached, ""));
+}
 fn jest(detached: bool) {
     let t = Scratch::new("left-jest");
-    jest_project(&t, "");
-    t.write("a.test.js", &js("", detached, ""));
+    jest_files(&t, detached);
     ends_with_its_run(&t, t.reg());
 }
 fn pytest_file(t: &Scratch, detached: bool) {
