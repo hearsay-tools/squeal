@@ -243,6 +243,8 @@ impl Case {
 mod child;
 #[path = "envelope.rs"]
 mod envelope;
+#[path = "first_beside.rs"]
+mod first_beside;
 #[path = "first_dispatch_delivery.rs"]
 mod first_dispatch_delivery;
 #[path = "moved.rs"]
