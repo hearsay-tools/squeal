@@ -138,8 +138,8 @@ impl Header {
             forget_rest,
             ..Default::default()
         };
-        let merge = self.hold_changes(d, &b, &mut result)?;
-        if b.stop && !b.transitions && !merge && !(live.is_some() && self.acts_at_stop()) {
+        let act = self.hold_changes(d, &b, &mut result)?;
+        if b.stop && !b.transitions && !act && !(live.is_some() && self.acts_at_stop()) {
             return Ok(Changes {
                 forget_rest,
                 ..Default::default()

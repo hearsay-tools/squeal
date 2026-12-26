@@ -189,12 +189,16 @@ impl External {
         }
         let mut h = states::header::read_header(s, &input, &states, &keys, &held, &self.order)
             .map_err(store)?;
-        let holds = if row.is_some() {
+        let mut holds = if row.is_some() {
             states::read_holds(s, id, self.live.started, self.at, self).map_err(store)?
         } else {
             vec![]
         };
-        let hold_ids = self.ids(&holds)?;
+        let mut hold_ids = self.ids(&holds)?;
+        if let Some((id, hold)) = self.settings_hold() {
+            holds.push(hold);
+            hold_ids.push(id);
+        }
         let mut extra = squeal_json::Object::new();
         // Registration and recorded Stop need context on both headers.
         let fields = if matches!(basis, Basis::Registration) {
@@ -262,6 +266,20 @@ impl External {
             phase_override,
             capture,
         })
+    }
+
+    /// No engine runs a test with settings that do not load. The reason is
+    /// part of the id, so another one is told too.
+    fn settings_hold(&self) -> Option<(J, Value)> {
+        let problems = squeal_policy::status::config_problems(&self.loaded)?;
+        let mut reason = problems[0].clone();
+        if problems.len() > 1 {
+            let more = squeal_text::words::plural((problems.len() - 1) as f64, "more problem");
+            reason.push_str(&format!(" (and {more})"));
+        }
+        let id = squeal_keys::digest::sha256_text(&reason.to_string_lossy());
+        let hold = object! {"cause"=>"settings","reason"=>reason};
+        Some((squeal_text::js!["settings:", id], hold))
     }
 
     fn ids(&self, holds: &[Value]) -> Result<Vec<J>> {

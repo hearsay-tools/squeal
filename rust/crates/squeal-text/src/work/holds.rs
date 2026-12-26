@@ -40,6 +40,15 @@ pub fn merge_end_text(path_count: f64) -> String {
     format!("Resolve {them} and `git add` {them}, or abort.")
 }
 
+/// `squeal.config.json does not load: "runner" must be an object, got "nodeTest"`.
+pub fn settings_text(reason: &JsString) -> JsString {
+    js!["squeal.config.json does not load: ", reason]
+}
+
+pub fn settings_hint(command: &JsString) -> JsString {
+    js!["`", command, " setup --check` names each problem."]
+}
+
 /// `commandText(hold)`: ``for `npm run gate` (pid 4242)``.
 fn command_text(hold: &CommandHold) -> JsString {
     let pid = hold
@@ -84,13 +93,20 @@ fn end_hint(hold: &CommandHold, command: &JsString) -> JsString {
 
 /// `holdLine(hold, command)`: one hold's `On hold:` line.
 pub fn hold_line(hold: &Hold, command: &JsString, zone: &dyn Zone) -> JsString {
-    let since = time_text(hold.since(), zone);
     match hold {
+        Hold::Settings { reason } => js![
+            "On hold: ",
+            settings_text(reason),
+            "; no test runs until it loads. ",
+            settings_hint(command)
+        ],
         Hold::Merge {
-            paths, path_count, ..
+            since,
+            paths,
+            path_count,
         } => js![
             "On hold: unresolved merge since ",
-            since,
+            time_text(*since, zone),
             ", ",
             listed_text(paths, *path_count),
             "; no test runs until git lists none. ",
@@ -101,7 +117,7 @@ pub fn hold_line(hold: &Hold, command: &JsString, zone: &dyn Zone) -> JsString {
                 "On hold: `",
                 command,
                 " hold` since ",
-                since,
+                time_text(c.since, zone),
                 ", ",
                 command_text(c),
                 placed_text(c)
@@ -145,5 +161,6 @@ pub fn on_hold_text(hold: &Hold) -> JsString {
             " unmerged)"
         ],
         Hold::Command(c) => js!["on hold ", command_text(c), " until it exits"],
+        Hold::Settings { .. } => "on hold until squeal.config.json loads".into(),
     }
 }

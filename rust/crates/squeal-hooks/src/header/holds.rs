@@ -6,7 +6,7 @@ use squeal_text::{
     js,
     js::num,
     words::plural,
-    work::holds::unmerged_paths_text,
+    work::holds::{settings_hint, settings_text, unmerged_paths_text},
     zone::time_text,
 };
 use std::collections::HashSet;
@@ -45,11 +45,17 @@ fn start(hold: &Hold, d: &Display) -> J {
             d.command,
             " start` ends the hold."
         ],
+        Hold::Settings { reason } => js![
+            settings_text(reason),
+            ". Edits are recorded and not run until it loads; ",
+            settings_hint(d.command)
+        ],
     }
 }
 fn ended(e: &Value) -> Option<J> {
     match e["cause"].as_str()? {
         "merge" => Some("git lists no unmerged path".into()),
+        "settings" => Some("squeal.config.json loads".into()),
         "command" => {
             let p = match e.get("pid") {
                 None | Some(Value::Null) => None,
@@ -83,6 +89,7 @@ impl Header {
                 .map(|(id, h)| {
                     let e = match h {
                         Hold::Merge { .. } => object! {"cause"=>"merge"},
+                        Hold::Settings { .. } => object! {"cause"=>"settings"},
                         Hold::Command(c) => {
                             object! {"cause"=>"command","command"=>&c.command,"pid"=>c.pid}
                         }
@@ -93,12 +100,19 @@ impl Header {
         ))
     }
 
+    /// Its hold names the reason, so nothing else repeats it.
+    pub(super) fn settings_held(&self) -> bool {
+        let mut holds = self.holds.iter();
+        holds.any(|h| matches!(h, Hold::Settings { .. }))
+    }
+
     fn remaining(&self) -> J {
         let Some(first) = self.holds.first() else {
             return ".".into();
         };
         let name = match first {
             Hold::Merge { .. } => J::from("for the unresolved merge"),
+            Hold::Settings { .. } => "until squeal.config.json loads".into(),
             Hold::Command(c) => js!["for `", c.command, "`", pid(c.pid)],
         };
         let more = if self.holds.len() > 1 {
@@ -127,7 +141,9 @@ impl Header {
         for prior in b.prior_holds.as_array().into_iter().flatten() {
             if let (Some(id), Some(text)) = (prior["id"].as_js_str(), ended(&prior["ended"])) {
                 told.insert(id);
-                if !ids.contains(id) {
+                // Another reason is not the end of this hold.
+                let unloaded = self.settings_held() && prior["ended"]["cause"] == "settings";
+                if !ids.contains(id) && !unloaded {
                     ends.push(text)
                 }
             }
@@ -162,12 +178,12 @@ impl Header {
             };
             out.hold_lines.push(line);
         }
-        let mut merge = false;
+        let mut now = false;
         for (id, h) in b.hold_ids.iter().zip(&self.holds) {
             if told.contains(id) {
                 continue;
             }
-            merge |= matches!(h, Hold::Merge { .. });
+            now |= matches!(h, Hold::Merge { .. } | Hold::Settings { .. });
             out.hold_lines.push(js![
                 "SQUEAL · validation on hold at revision ",
                 rev,
@@ -178,6 +194,6 @@ impl Header {
         if !out.hold_lines.is_empty() {
             out.holds = Some(mark)
         }
-        Ok(merge)
+        Ok(now)
     }
 }

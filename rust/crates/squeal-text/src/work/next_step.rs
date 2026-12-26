@@ -254,6 +254,7 @@ pub fn next_step(s: &Standing, named: bool, zone: &dyn Zone) -> Result<NextStep,
             match hold {
                 Hold::Merge { .. } => none("none of Squeal's commands advances {it}"),
                 Hold::Command(_) => command("start", "{command} ends the hold"),
+                Hold::Settings { .. } => command("setup --check", "{command} names each problem"),
             },
         ),
         Standing::RemoteUnbound { reason } => same(js!["queued, not started: ", reason], none("")),

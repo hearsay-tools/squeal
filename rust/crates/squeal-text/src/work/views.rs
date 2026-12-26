@@ -21,6 +21,11 @@ pub enum Hold {
         path_count: f64,
     },
     Command(CommandHold),
+    /// `squeal.config.json` does not load, so no engine can run a test (032-908). Only the hooks
+    /// say it as a hold; status has its config problem line.
+    Settings {
+        reason: JsString,
+    },
 }
 
 /// `StatusHold` with `cause: "command"`.
@@ -40,6 +45,10 @@ pub struct CommandHold {
 impl Hold {
     pub fn decode(value: &Value, what: &str) -> Decoded<Self> {
         let f = Fields::of(value, what)?;
+        if value["cause"] == "settings" {
+            let reason = f.req("reason", text)?;
+            return Ok(Hold::Settings { reason });
+        }
         let causes = [("merge", true), ("command", false)];
         if f.req("cause", |v, w| one_of(v, w, &causes))? {
             // `revision` is part of the type; no text reads it, but a wrong type still fails.
@@ -61,13 +70,6 @@ impl Hold {
             remote: f.opt("placement", |v, w| one_of(v, w, &placements))?,
             remote_machine_id: f.opt("remoteMachineId", text)?,
         }))
-    }
-
-    pub fn since(&self) -> f64 {
-        match self {
-            Hold::Merge { since, .. } => *since,
-            Hold::Command(c) => c.since,
-        }
     }
 }
 

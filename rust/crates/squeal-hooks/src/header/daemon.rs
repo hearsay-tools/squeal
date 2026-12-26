@@ -174,7 +174,9 @@ impl Header {
                     ]);
                 }
             }
-            let why = if let Some(failed) = &self.failed {
+            let why = if self.settings_held() {
+                "Squeal has no results in this worktree yet.".into()
+            } else if let Some(failed) = &self.failed {
                 js![
                     "Test files are not listed: ",
                     failed,
