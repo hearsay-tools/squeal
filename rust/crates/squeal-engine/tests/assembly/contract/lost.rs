@@ -172,3 +172,32 @@ fn container_contradictory_exit_is_not_a_partial_pass() {
         bed.shutdown(&[]);
     }
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn container_accepts_only_whole_multi_reporter_runs() {
+    for (ending, expected) in [
+        ("pass", End::Completed),
+        // A worker's session record does not finish another worker's test.
+        (
+            "squeal_pytest._write({'type':'session','exitstatus':0}); os._exit(1)",
+            End::Crashed,
+        ),
+    ] {
+        let (t, reg) = Bed::project(Container, r#"{"timeoutMs":null}"#, 5);
+        t.write(
+            "test_b.py",
+            &format!(
+                r#"import os, squeal_pytest
+squeal_pytest._write({{'type':'start','pid':999}})
+def test_b(): {ending}
+"#
+            ),
+        );
+        let mut bed = Bed::start(Container, (t, reg), Seed::default());
+        let run = bed.ended("test_b.py");
+        assert_eq!(run.committed.end, expected, "{:?}", run.committed);
+        assert_eq!(bed.current("test_a.py"), expected == End::Completed);
+        bed.shutdown(&[]);
+    }
+}
