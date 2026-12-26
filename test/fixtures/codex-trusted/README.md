@@ -1,0 +1,11 @@
+# What Codex users have approved
+
+Codex trusts a hook by its exact command and, for a plugin's hooks, by a hash of every file in the plugin's folder. After any change it skips the hooks without a word until the user approves them again (032-949).
+
+These are the files that `install.sh` and `squeal update` write there, byte for byte, with `<native>` for the native installation's folder and `<event>` for the hook. The tests of both installers read them from here.
+
+**A change of these files makes every Codex user approve all ten hooks again.** When that is wanted, change it here, in `install.sh` (`codexForwarder`, `codexLauncher`, `hooks`) and in `rust/crates/squeal-cli/src/update/` (`harness.rs`, `install.rs`), and say so in the release notes.
+
+- `forwarder.mjs`: the plugin's ten `dist/<event>.mjs`.
+- `squeal-launcher`: the plugin's `bin/squeal-launcher`.
+- `hooks.json`: Codex's own `hooks.json`, where the plugin is not installed.

@@ -1,0 +1,3 @@
+#!/bin/sh
+# squeal-launcher format 11
+exec '<native>/current/bin/squeal' "$@"

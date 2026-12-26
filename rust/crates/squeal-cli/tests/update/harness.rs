@@ -22,6 +22,7 @@ fn switches_installed_wrappers_then_restores_original_bytes() {
         ),
         (claude.join("hooks/run"), "ts run"),
         (codex.join("dist/stop.mjs"), "ts stop"),
+        (codex.join("bin/squeal-launcher"), launchers::SPLIT),
         (
             home.join("codex/plugins/data/squeal-hearsay/bin/squeal"),
             launchers::SPLIT,
@@ -55,8 +56,25 @@ fn switches_installed_wrappers_then_restores_original_bytes() {
         ok(isolated(home, "node").arg(&originals[2].0)),
         "native hook codex stop\n"
     );
-    assert_eq!(ok(&mut isolated(home, &originals[3].0)), "native\n");
+    assert_eq!(ok(&mut isolated(home, &originals[4].0)), "native\n");
     assert_eq!(ok(&mut isolated(home, agy)), "native\n");
+    // Codex skips the hooks after any change here; see the fixture's README.
+    let native = home.join("native").display().to_string();
+    for (path, trusted) in [
+        (
+            &originals[2].0,
+            include_str!("../../../../../test/fixtures/codex-trusted/forwarder.mjs"),
+        ),
+        (
+            &originals[3].0,
+            include_str!("../../../../../test/fixtures/codex-trusted/squeal-launcher"),
+        ),
+    ] {
+        let trusted = trusted
+            .replace("<native>", &native)
+            .replace("<event>", "stop");
+        assert_eq!(fs::read_to_string(path).unwrap(), trusted);
+    }
     for h in ["pi", "opencode"] {
         let dir = data.join(h).join("current");
         assert_eq!(dir.read_link().unwrap(), Path::new("0.2.0"));

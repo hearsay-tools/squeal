@@ -207,7 +207,6 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
   it("explains a missing native mount at session start only", { timeout: 60_000 }, () => {
     const f = fixture();
     cpSync("plugins/claude-code/bin", join(f.plugin, "bin"), { recursive: true });
-    cpSync("plugins/codex/dist/session-start.mjs", join(f.codex, "dist/session-start.mjs"));
     const done = f.install({}, [...ARGS, "--antigravity"]);
     expect(done.status, done.stderr).toBe(0);
     const box = docker(
@@ -217,8 +216,6 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
       "--pull=never",
       "-v",
       `${f.plugin}:/plugin:ro`,
-      "-v",
-      `${f.codex}:/codex:ro`,
       "--entrypoint=sleep",
       NODE_IMAGE as string,
       "60",
@@ -243,7 +240,6 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
       hook("env", "CLAUDE_PLUGIN_ROOT=/plugin", "sh", "-c", declared[event][0].hooks[0].command);
     for (const result of [
       hook("/plugin/hooks/run", "node", "dist/session-start.mjs"),
-      hook("node", "/codex/dist/session-start.mjs"),
       fresh("SessionStart"),
     ]) {
       expect(JSON.parse(result)).toEqual({
@@ -254,7 +250,6 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
       });
     }
     expect(hook("/plugin/hooks/run", "node", "dist/waiter.mjs")).toBe("");
-    expect(hook("node", "/codex/dist/stop-slow.mjs")).toBe("");
     expect(fresh("Stop")).toBe("");
     expect(fresh("SubagentStart")).toBe("");
     const agy = JSON.parse(
