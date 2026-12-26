@@ -2,7 +2,6 @@ import { join, resolve } from "node:path";
 
 import type { Pack } from "../driver.js";
 import { isTest, type Module, type Written } from "../scenarios/types.js";
-import type { Gap } from "../verdicts.js";
 
 /*
  * Vitest's pack (spec 016 D1): TypeScript modules under `src/`, tests
@@ -17,23 +16,6 @@ const STARTED = (holds: string) => `new URL("../${holds}.started", import.meta.u
 /** What a startup hook shares with every test. */
 const SHARED = "(globalThis as { kitValue?: number }).kitValue";
 const HOLD = "await new Promise((done) => setTimeout(done, 600_000))";
-
-/** 011 C12, observed runtime inputs, "Not seen, and left to `inputs`". */
-const C12: Gap = {
-  spec: "011 C12: not seen, and left to `inputs`: Vitest's own process (a computed `import()` Vite loads)",
-  fails: ["step 2 edit"],
-};
-
-/**
- * K10: a computed `import()` is C12's gap, as in K4. A child process's
- * imports put the file in `direct` in b and after the restart: the
- * recorder marks what a process the test started loaded (016 D4, row
- * 016-22).
- */
-const K10: Gap = {
-  spec: C12.spec,
-  fails: ["step 4 holds", "step 6 edit", "step 10 holds", "step 12 edit"],
-};
 
 function test(module: Extract<Written, { kind: "test" }>, of: (name: string) => Module): string {
   const from = of(module.from);
@@ -131,7 +113,6 @@ function baseAt(repo: string): Pack {
       const { createVitestAdapter } = await import("../../../src/runners/vitest/index.js");
       return createVitestAdapter({ root, observe: () => true });
     },
-    known: { K4: C12, K5: C12, K10 },
   };
 }
 export function vitestPack(repo: string): Pack {

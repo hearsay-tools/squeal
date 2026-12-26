@@ -171,7 +171,6 @@ fn journal_matrix() {
     assert_eq!(score["accepted"], Value::Bool(true));
     let forms = score["forms"].as_array().unwrap();
     assert_eq!(forms.len(), ids.len());
-    let mut known = 0;
     for (form, id) in forms.iter().zip(ids) {
         assert_eq!(form["id"], id.as_str());
         // The judge owns assertion semantics. Pin coverage too: deleting a
@@ -185,20 +184,9 @@ fn journal_matrix() {
             other => panic!("unknown scenario: {other}"),
         };
         assert_eq!(array(&form["lines"]).len(), count, "{id}");
-        if matches!(id.as_str(), "vitest/K4" | "vitest/K5" | "vitest/K10") {
-            assert!(form["known"].as_str().unwrap().starts_with("011 C12:"));
-            assert_eq!(form["verdict"], "KNOWN", "{form}");
-            known += 1;
-        } else {
-            assert_eq!(form["verdict"], "PASS", "{form}");
-        }
+        assert_eq!(form["verdict"], "PASS", "{form}");
     }
-    let pass = forms.len() - known;
-    assert_eq!((pass, known), (66, 3));
-    writeln!(
-        std::io::stderr(),
-        "K1-K10: {pass} PASS, {known} KNOWN (Vitest K4/K5/K10, 011 C12), 0 FAIL, 0 UNEXPECTED PASS"
-    )
-    .unwrap();
+    assert_eq!(forms.len(), 69);
+    writeln!(std::io::stderr(), "K1-K10: 69 PASS, no listed gap").unwrap();
     scratch.close().unwrap();
 }
