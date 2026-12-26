@@ -236,6 +236,34 @@ fn a_told_failure_is_new_again_only_after_a_pass_that_is_newer() {
     }
 }
 
+/// Where no hook could prove that the check was gone, nobody was told of that.
+#[test]
+fn a_told_failure_whose_check_was_gone_since_is_a_new_one() {
+    let mut x = state("x", Fail, Some("A"));
+    x.history = vec![History {
+        from: None,
+        to: x.seen.clone(),
+        kind: FirstSeenFail,
+        at: 9,
+    }];
+    let told = |outcome, fp: Option<&str>| View {
+        check: x.check.clone(),
+        seen: Observation {
+            outcome,
+            fingerprint: fp.map(Into::into),
+        },
+        told_at: 3,
+    };
+    let mut view = [told(Fail, Some("A"))];
+    let (news, patch) = prepare(&view, &[x.clone()], false);
+    assert_eq!(news, [FirstSeenFail]);
+    // Told now, with its last step, so the next read has no step of it.
+    assert_eq!(patch.writes[0].told_at, 9);
+    view[0] = patch.writes[0].clone();
+    x.history.clear();
+    assert!(prepare(&view, &[x], false).0.is_empty());
+}
+
 #[test]
 fn only_an_unrestricted_silent_first_pass_can_advance_the_mark() {
     let roots = TempRoots::new(&["/fixture/tmp"]);

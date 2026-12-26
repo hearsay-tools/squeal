@@ -107,6 +107,25 @@ fn a_failure_after_a_fix_that_never_counted_as_told_is_told_once() {
     p.silent();
 }
 
+/// The edit takes the failing test away, and puts it back (032-962).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_failure_whose_test_was_gone_unseen_is_told_once() {
+    let p = Pair::new();
+    let hook = p.start();
+    let (report, _) = told(call(&p.f, &p.id, hook.clone()).unwrap());
+    vote(&p.f, &p.id, &hook, report, true);
+    run(&p.f, &p.id, FAIL);
+    assert!(news(p.batch()).unwrap().contains("PASS -> FAIL"));
+    for _ in 0..2 {
+        run(&p.f, &p.id, &PASS.replace("works", "another"));
+        run(&p.f, &p.id, FAIL);
+        let text = news(p.batch()).expect("never told");
+        assert!(text.contains("failed"), "{text}");
+        p.silent();
+    }
+}
+
 impl Pair {
     /// Prints the news and ends right after its vote, which the daemon got in
     /// time. Another job holds the store until the hook is gone.
