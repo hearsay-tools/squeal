@@ -7,7 +7,7 @@ fn asleep(t: &Scratch, clock: &AtomicI64, times: usize) {
     until_in(4, || operations(t).matches("sleep").count() == times);
 }
 
-fn configured(t: &Scratch, runners: &str) {
+pub(super) fn configured(t: &Scratch, runners: &str) {
     let node = object! {"name"=>"app","include"=>array!["a.test.mjs"]};
     let py = object! {"name"=>"py","include"=>array!["test_sample.py"]};
     let baseline = object! {"onStart"=>"lookup-only"};
@@ -20,7 +20,7 @@ fn configured(t: &Scratch, runners: &str) {
     t.write("squeal.config.json", &to_string(&settings));
 }
 
-fn edit(t: &Scratch, runners: &str, n: usize) {
+pub(super) fn edit(t: &Scratch, runners: &str, n: usize) {
     if runners == "node" {
         t.write("a.test.mjs", &format!("export default {n};"));
     } else {
@@ -47,7 +47,7 @@ fn booting(t: &Scratch, clock: &Arc<AtomicI64>, runners: &str, gate: &str) -> Wo
     e
 }
 
-fn ran_once(e: &mut WorktreeEngine, now: u64) {
+pub(super) fn ran_once(e: &mut WorktreeEngine, now: u64) {
     let mut ran = vec![];
     until(|| {
         if let Some(b) = pump(e, now) {

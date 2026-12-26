@@ -71,8 +71,13 @@ fn seeded_peer(
         &ssh,
         r#"cd "$HOME" || exit 1
 for cmd; do :; done
+echo ssh >> ssh-tries
+while [ -f hold-ssh ]; do /bin/sleep 0.02; done
+if [ -f no-ssh ]; then echo 'Connection refused' >&2; exit 255; fi
+if [ -f no-node ]; then echo 'node: not found' >&2; exit 127; fi
 case "$cmd" in
  *' runner-host '*)
+   if [ -f no-runner ]; then exit 1; fi
    if [ -x ./delay ]; then ./delay | node peer.cjs; else exec node peer.cjs; fi;;
  *) PATH="$PATH:/bin:/usr/bin" exec sh -c "$cmd";;
 esac"#,

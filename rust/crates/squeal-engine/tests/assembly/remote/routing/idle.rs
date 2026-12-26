@@ -300,3 +300,6 @@ mod demand;
 
 #[path = "idle/boot.rs"]
 mod boot;
+
+#[path = "idle/owed.rs"]
+mod owed;
