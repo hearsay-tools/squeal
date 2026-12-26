@@ -561,4 +561,5 @@ fn patching_replays_identical_digest_including_revision_and_told_only_rows() {
 
 mod images;
 mod kept;
+mod opening;
 mod witnesses;

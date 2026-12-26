@@ -1,6 +1,7 @@
 //! One bounded, successful news projection per Main epoch. Never cache an
 //! effect, the observation time, consumer authority or any external probes.
 use super::{images::Images, *};
+use crate::consumers::Key;
 #[cfg(test)]
 use crate::writer::steps;
 use squeal_states::counted::Counts;
@@ -80,12 +81,13 @@ pub(crate) fn project(
     }
     let wt = &pin.key().identity().worktree_id;
     let (prior, mut read) = if let Some(e) = &epoch {
-        let base = e.base(tx, pin)?;
+        let base = e.base(tx, pin.key())?;
         let projection = project_rows(tx, pin, proof, Some(&base), marked);
         e.images.fitted(wt, projection.is_ok());
         projection?
     } else {
-        project_rows(tx, pin, proof, None, marked)?
+        let base = Registering::base(tx, pin.key())?;
+        project_rows(tx, pin, proof, base.as_ref(), marked)?
     };
     if let Some(epoch) = &epoch {
         read.guard.epoch = Arc::downgrade(epoch);
@@ -169,7 +171,7 @@ pub(crate) fn decode_beside(scratch: &crate::scratch::Scratch, pin: &Pin) {
         #[cfg(test)]
         DECODING.set(run);
         crate::writer::snapshot(&scratch, squeal_store::StoreKind::Main, |tx| {
-            decode(tx, &pin)
+            decode(tx, pin.key())
         })
     };
     let _ = std::thread::Builder::new()
@@ -178,8 +180,8 @@ pub(crate) fn decode_beside(scratch: &crate::scratch::Scratch, pin: &Pin) {
 }
 
 #[cfg(feature = "daemon-allocator")]
-pub(super) fn decode(tx: &Transaction<'_>, pin: &Pin) -> Result<()> {
-    let wt = &pin.key().identity().worktree_id;
+pub(super) fn decode(tx: &Transaction<'_>, key: &Key) -> Result<()> {
+    let wt = &key.identity().worktree_id;
     let Some(epoch) = crate::writer::epoch(tx) else {
         return Ok(());
     };
@@ -192,7 +194,7 @@ pub(super) fn decode(tx: &Transaction<'_>, pin: &Pin) -> Result<()> {
         run();
     }
     if kept.is_none() {
-        let base = Arc::new(Base::load(tx, pin, None)?);
+        let base = Arc::new(Base::load(tx, key, None)?);
         epoch.images.keep(wt, epoch.commit, &base);
     }
     if epoch.context.get().is_none() {
@@ -281,7 +283,7 @@ pub(super) fn digest(tx: &Transaction<'_>, guard: &Guard) -> Result<[u8; 32]> {
         return Ok(read);
     }
     let base = crate::writer::epoch(tx)
-        .map(|e| e.base(tx, pin))
+        .map(|e| e.base(tx, pin.key()))
         .transpose()?;
     proof::digest(tx, pin, base.as_deref(), marked)
 }
@@ -334,6 +336,79 @@ fn project_rows(
     proof::verify(tx, wt, &mut read, &mut budget, proof, base)?;
     read.guard.digest = budget.finish();
     Ok((prior, read))
+}
+
+/// What a registration needs of its worktree's results, read in its own
+/// transaction before it writes anything. The epoch is not to be used after the
+/// first write, and a registration writes no result (`Effect::no_result`), so
+/// its reads use these rows and the next hook finds them kept (032-1018).
+pub(crate) struct Registering {
+    worktree: String,
+    facts: crate::context::Inventory,
+    /// None: the time for the proof was over.
+    base: Option<Arc<Base>>,
+}
+thread_local! {
+    static REGISTERING: std::cell::RefCell<Option<Registering>> = const { std::cell::RefCell::new(None) };
+}
+
+impl Registering {
+    /// None without an epoch. The registration then reads for itself.
+    pub(crate) fn read(
+        tx: &Transaction<'_>,
+        key: &Key,
+        by: Option<Instant>,
+    ) -> Result<Option<Self>> {
+        let Some(epoch) = crate::writer::epoch(tx) else {
+            return Ok(None);
+        };
+        let worktree = key.identity().worktree_id.clone();
+        // First: it waits for a decode beside it, which also counts.
+        let base = budget::within(by, || epoch.base(tx, key))?;
+        let store = squeal_store::Snapshot::borrowed(tx, squeal_store::StoreKind::Main);
+        let facts = epoch.facts(&store, &worktree)?;
+        Ok(Some(Self {
+            worktree,
+            facts,
+            base,
+        }))
+    }
+
+    /// Only around the registration, in the transaction that read this.
+    pub(crate) fn during<T>(ahead: Option<Self>, register: impl FnOnce() -> T) -> T {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                REGISTERING.take();
+            }
+        }
+        REGISTERING.set(ahead);
+        let _reset = Reset;
+        register()
+    }
+
+    pub(crate) fn facts(worktree: &str) -> Option<crate::context::Inventory> {
+        REGISTERING.with_borrow(|a| {
+            let ahead = a.as_ref().filter(|a| a.worktree == worktree)?;
+            Some(ahead.facts.clone())
+        })
+    }
+
+    /// For the consumer as it is now in `tx`: only its own rows are read again.
+    fn base(tx: &Transaction<'_>, key: &Key) -> Result<Option<Base>> {
+        let base = REGISTERING.with_borrow(|a| {
+            let ahead = a.as_ref();
+            let ahead = ahead.filter(|a| a.worktree == key.identity().worktree_id)?;
+            ahead.base.clone()
+        });
+        let seed = base.map(|base| Seed {
+            revision: base.revision,
+            base,
+            dirty: HashSet::new(),
+        });
+        seed.map(|seed| Base::load(tx, key, Some(&seed)))
+            .transpose()
+    }
 }
 
 impl Epoch {
@@ -424,14 +499,15 @@ impl Epoch {
         Ok(Some((prior, cached)))
     }
 
-    fn base(&self, tx: &Transaction<'_>, pin: &Pin) -> Result<Arc<Base>> {
-        if let Some(base) = self.base.get().filter(|base| base.pin == *pin) {
+    fn base(&self, tx: &Transaction<'_>, key: &Key) -> Result<Arc<Base>> {
+        // One commit holds one generation of a consumer.
+        if let Some(base) = self.base.get().filter(|base| base.key == *key) {
             return Ok(base.clone());
         }
-        let wt = &pin.key().identity().worktree_id;
+        let wt = &key.identity().worktree_id;
         let base = Arc::new(Base::load(
             tx,
-            pin,
+            key,
             self.images.seed(wt, self.commit).as_ref(),
         )?);
         // Its rows are what this snapshot holds, also when the proof of the
@@ -541,7 +617,7 @@ thread_local! {
 
 /// One immutable worktree image, as one consumer read it.
 pub(super) struct Base {
-    pin: Pin,
+    key: Key,
     pub records: records::Records,
     pub witnesses: Vec<Arc<Witness>>,
     pub revision: Option<i64>,
@@ -564,7 +640,7 @@ impl Base {
     /// Only these files, and the checks that are gone.
     fn of(tx: &Transaction<'_>, pin: &Pin, files: &HashSet<TestFileRef>) -> Result<Self> {
         let nothing = Self {
-            pin: pin.clone(),
+            key: pin.key().clone(),
             records: vec![],
             witnesses: vec![],
             revision: None,
@@ -577,12 +653,12 @@ impl Base {
             dirty: files.clone(),
             revision: None,
         };
-        Self::load(tx, pin, Some(&seed))
+        Self::load(tx, pin.key(), Some(&seed))
     }
 
-    fn load(tx: &Transaction<'_>, pin: &Pin, seed: Option<&Seed>) -> Result<Self> {
-        let wt = &pin.key().identity().worktree_id;
-        let records = records::load(tx, pin, seed)?;
+    fn load(tx: &Transaction<'_>, key: &Key, seed: Option<&Seed>) -> Result<Self> {
+        let wt = &key.identity().worktree_id;
+        let records = records::load(tx, key, seed)?;
         let mut witnesses = vec![];
         let mut limit = crate::sql_budget::SqlBudget::guard(FILES);
         let revision = seed.and_then(|s| s.revision);
@@ -622,7 +698,7 @@ impl Base {
             return Err(Error::InvalidQuery);
         }
         Ok(Self {
-            pin: pin.clone(),
+            key: key.clone(),
             records,
             witnesses,
             revision,
@@ -634,7 +710,7 @@ impl Base {
 
     #[cfg(test)]
     pub fn sized(tx: &Transaction<'_>, pin: &Pin, checks: usize) -> Result<Self> {
-        let mut base = Self::load(tx, pin, None)?;
+        let mut base = Self::load(tx, pin.key(), None)?;
         base.records = vec![base.records[0].clone(); checks];
         Ok(base)
     }

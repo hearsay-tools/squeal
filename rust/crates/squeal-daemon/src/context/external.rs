@@ -277,7 +277,10 @@ pub(crate) fn facts(s: &Snapshot<'_>, id: &str) -> Result<Inventory> {
 }
 pub(crate) fn inventory(tx: &Transaction<'_>, s: &Snapshot<'_>, id: &str) -> Result<Inventory> {
     let Some(e) = crate::writer::epoch(tx) else {
-        return facts(s, id);
+        return match crate::test_news::cache::Registering::facts(id) {
+            Some(rows) => Ok(rows),
+            None => facts(s, id),
+        };
     };
     let admitted = e.admitted(id);
     if let Some((root, rows)) = e.context.get().filter(|_| admitted)

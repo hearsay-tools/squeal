@@ -5,12 +5,17 @@ use crate::{
     consumers::{self, Absence, Facts, Key, Opened, Pin, Slot},
     socket::Refusal,
     surfaces::StopSides,
-    writer::{self, Job, Priority},
+    test_news::cache::Registering,
+    writer::{self, Effect, Job, Priority},
 };
 use rusqlite::{Result as Sql, Transaction};
 use squeal_hooks::{Harness, Hook, Lifecycle, Origin};
 use squeal_store::StoreKind;
-use std::{path::Path, time::Instant};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 
 /// The provider has already gathered external facts. Both callbacks run in
 /// the same short main transaction as the view seed. No waits or I/O.
@@ -18,6 +23,10 @@ pub trait Seed: Send + 'static {
     type Data: Send + 'static;
     fn read(&self, tx: &Transaction<'_>, key: &Key) -> Sql<(Facts, Self::Data)>;
     fn save(&self, tx: &Transaction<'_>, opened: &Opened, data: &Self::Data) -> Sql<()>;
+    /// When what `save` proves has no use any more.
+    fn by(&self) -> Option<Instant> {
+        None
+    }
 }
 
 pub enum Open<'a> {
@@ -314,14 +323,27 @@ impl Owner {
             let previous = old.clone();
             #[cfg(test)]
             let hold = self.hold.lock().unwrap().take();
-            let job = Job::new(wt, Priority::Edit, move |tx| {
-                let result = mode.register(tx, &key, previous.as_ref(), &seed, forget)?;
+            let (wanted, by) = (key.clone(), seed.by());
+            let read: Arc<Mutex<Option<Registering>>> = Arc::default();
+            let ahead = read.clone();
+            let guard = move |tx: &Transaction<'_>| {
+                // Without it the registration reads for itself, and fails there.
+                *read.lock().unwrap() = Registering::read(tx, &wanted, by).unwrap_or(None);
+                Ok(None)
+            };
+            let job = Job::guarded(wt, Priority::Edit, guard, move |tx| {
+                let ahead = ahead.lock().unwrap().take();
+                let result = Registering::during(ahead, || {
+                    mode.register(tx, &key, previous.as_ref(), &seed, forget)
+                })?;
                 #[cfg(test)]
                 if hold.as_ref().is_some_and(|h| !h.recv().unwrap()) {
                     return Err(rusqlite::Error::InvalidQuery);
                 }
                 Ok(result)
-            });
+            })
+            // Consumer rows and records of what was told alone.
+            .declared(Effect::no_result);
             let Some(result) = self.persist(&self.main, job, end)? else {
                 if let Some(pin) = old {
                     fence.bind(&pin)?;

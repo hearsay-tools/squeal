@@ -91,8 +91,12 @@ pub(super) const SELECT: &str =
     LEFT JOIN state_born b ON b.worktree_id=?1 AND b.check_id=i.id
     ORDER BY c.project,c.test_path,c.kind,c.full_name";
 
-pub(super) fn load(tx: &Transaction<'_>, pin: &Pin, seed: Option<&cache::Seed>) -> Result<Records> {
-    let c = pin.key().identity();
+pub(super) fn load(
+    tx: &Transaction<'_>,
+    key: &crate::consumers::Key,
+    seed: Option<&cache::Seed>,
+) -> Result<Records> {
+    let c = key.identity();
     let wt = &c.worktree_id;
     let mut limit = SqlBudget::guard(2 * CHECKS);
     let mut result = Vec::new();
