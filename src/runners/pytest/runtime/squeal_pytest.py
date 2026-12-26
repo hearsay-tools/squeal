@@ -280,6 +280,7 @@ def pytest_make_collect_report(collector):
     _write(
         {
             "type": "collect",
+            "pid": _getpid(),
             "nodeid": report.nodeid,
             "kind": type(collector).__name__,
             # Before a plugin can drop items without calling pytest_deselected.
