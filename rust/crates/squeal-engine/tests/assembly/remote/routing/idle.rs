@@ -214,3 +214,27 @@ fn sleep_and_a_retry_cannot_both_claim_an_idle_machine() {
     assert!(machine.listing_retry().is_none());
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_pytest_edit_on_the_lane_restored_by_a_retry_counts_as_activity() {
+    let t = Scratch::new("restored-pytest");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = idle(&t, clock.clone());
+    fs::remove_file(t.0.join("fail-py-list")).unwrap();
+    let b = result(&mut e, 2000);
+    assert_eq!(b.files[0].file.project, "py");
+    assert_eq!(b.files[0].remote.as_deref(), Some("cmd:one"));
+    clock.store(500, SeqCst);
+    t.write("test_sample.py", "def test_case(): assert True\n");
+    e.reconcile();
+    let edited = result(&mut e, 3000);
+    assert_eq!(edited.files[0].file.project, "py");
+    assert_eq!(edited.files[0].remote.as_deref(), Some("cmd:one"));
+    clock.store(1099, SeqCst);
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(operations(&t), "acquire\n");
+    clock.store(1101, SeqCst);
+    until_in(4, || operations(&t).contains("sleep"));
+    e.shutdown().unwrap();
+}

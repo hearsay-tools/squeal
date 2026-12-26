@@ -326,6 +326,13 @@ fn a_run_sharing_a_listing_lane_still_counts_as_activity() {
     clock.store(601, SeqCst);
     drop(permit);
     std::thread::sleep(std::time::Duration::from_millis(800));
-    assert!(!remote.summary().contains("sleeping"));
+    let slept = || fs::read_to_string(env.home().join("calls")).unwrap().contains("sleep");
+    assert!(!slept());
+    clock.store(1101, SeqCst);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    while !slept() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     remote.close_with(|| r.close()).unwrap();
 }
