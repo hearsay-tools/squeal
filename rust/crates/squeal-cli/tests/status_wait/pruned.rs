@@ -94,14 +94,18 @@ impl Repo {
     }
 }
 
-fn told_after_the_clean_up(runner: &str) {
+fn put(root: &Path, name: &str, text: &str) {
+    fs::write(root.join(name), text).unwrap();
+}
+
+/// The main worktree and another one, at one state.
+fn bed(runner: &str) -> (Repo, Repo) {
     let main = Repo::new();
     let lane = match runner {
         "vitest" => "",
         _ => r#""nodeTest":[{"name":"app","include":["**/*.test.mjs"]}],"#,
     };
     let rest = r#""coverage":{"enabled":false},"complexity":{"enabled":false}"#;
-    let put = |root: &Path, name: &str, text: &str| fs::write(root.join(name), text).unwrap();
     put(
         &main.root,
         "squeal.config.json",
@@ -125,11 +129,11 @@ fn told_after_the_clean_up(runner: &str) {
     main.git(&["add", "-A"]);
     main.git(&["commit", "-qm", "tests"]);
     let peer = main.peer();
+    (main, peer)
+}
 
-    let mut child = main.start();
-    peer.run(&["run", "--all", "--force", "--wait"], 0);
-    peer.begin("old");
-    peer.after_tools("old");
+/// `main` runs the same state, and the clean-up takes the runs of `peer`.
+fn cleaned(main: &Repo, peer: &Repo) {
     let id = squeal_store::layout::worktree_id_for(&peer.root).unwrap();
     let runs = format!("SELECT count(*) FROM runs WHERE worktree_id='{id}'");
     assert!(main.count(&runs) > 0);
@@ -140,6 +144,15 @@ fn told_after_the_clean_up(runner: &str) {
     let out = main.cmd("node").args(args).output().unwrap();
     assert!(out.status.success(), "{out:?}");
     assert_eq!(main.count(&runs), 0);
+}
+
+fn told_after_the_clean_up(runner: &str) {
+    let (main, peer) = bed(runner);
+    let mut child = main.start();
+    peer.run(&["run", "--all", "--force", "--wait"], 0);
+    peer.begin("old");
+    peer.after_tools("old");
+    cleaned(&main, &peer);
 
     peer.begin("new");
     peer.begin("at the end");
@@ -161,4 +174,23 @@ fn hooks_tell_node_tests_after_the_clean_up_took_the_runs() {
 #[test]
 fn hooks_tell_vitest_after_the_clean_up_took_the_runs() {
     told_after_the_clean_up("vitest");
+}
+
+/// The state stays the same, so what the first clean-up owed is of this key.
+#[test]
+fn each_clean_up_at_one_state_is_answered() {
+    for runner in ["node:test", "vitest"] {
+        let (main, peer) = bed(runner);
+        let mut child = main.start();
+        peer.run(&["run", "--all", "--force", "--wait"], 0);
+        for round in 0..3 {
+            cleaned(&main, &peer);
+            peer.run(&["run", "--all", "--wait"], 0);
+            let s = peer.status(&[], 0);
+            let current = s["testFileCounts"]["current"].as_i64();
+            assert_eq!(current, Some(2), "{runner} {round}: {s:?}");
+        }
+        main.stop();
+        assert!(child.wait().unwrap().success());
+    }
 }
