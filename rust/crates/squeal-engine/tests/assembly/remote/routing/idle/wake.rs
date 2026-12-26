@@ -64,6 +64,14 @@ fn retry(demand: Demand) {
             assert!(pump(&mut e, 1000).is_none());
             operations(&t).contains("wake") && e.control().problem.is_some()
         });
+        // A scan that lists the other runner despite the first refusal
+        // may see the same outage on both lanes, once each.
+        let denied = operations(&t);
+        assert!(
+            denied == "acquire\nsleep\nwake\n"
+                || runners == "both" && denied == "acquire\nsleep\nwake\nwake\n",
+            "{denied:?}"
+        );
         fs::remove_file(denial).unwrap();
         clock.store(31_000, SeqCst);
         // No new user input. Allow both discovery and lane backoff to expire.
@@ -87,7 +95,7 @@ fn retry(demand: Demand) {
             }
             !ran.is_empty() && e.control().ready && e.unfinished().next().is_none()
         });
-        assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\n");
+        assert_eq!(operations(&t), format!("{denied}wake\n"));
         let both = runners == "both" && matches!(demand, Demand::All);
         assert_eq!(ran.len(), if both { 2 } else { 1 });
         assert!(!e.remote().unwrap().wake_failed());
