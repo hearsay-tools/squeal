@@ -257,6 +257,12 @@ impl Step<'_> {
         }
         let root = self.mode.environment().root();
         self.scratch.validate_root(root)?;
+        #[cfg(test)]
+        if self.facts.is_some()
+            && let Some(run) = super::BEFORE_SIDES.take()
+        {
+            run();
+        }
         if let Some(f) = &self.facts
             && !f.recheck_sides(
                 self.scratch,
@@ -267,7 +273,7 @@ impl Step<'_> {
                     .ok_or(io::ErrorKind::InvalidInput)?,
             )?
         {
-            return Err(io::Error::other("Stop side evidence changed"));
+            return Err(io::Error::other(Moved("Stop side evidence changed")));
         }
         if let Some(old) = self.existing
             && g.external.existing(self.scratch, &g.pin, g.end)? != *old

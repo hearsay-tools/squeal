@@ -149,7 +149,10 @@ impl Opening<'_> {
             fence,
             request.end,
             |sides| {
-                let evidence = sides.decision_evidence(scratch, command)?;
+                // An analysis recorded a result since the plan (032-878).
+                let evidence = sides
+                    .decision_evidence(scratch, command)
+                    .inspect_err(|r| evidence_moved = *r == Refusal::Conflict)?;
                 let seed = plan
                     .recheck(now()?, || {
                         sample().map_err(|_| io::ErrorKind::NotConnected.into())

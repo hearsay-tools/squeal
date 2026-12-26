@@ -169,6 +169,10 @@ thread_local! {
     pub(crate) static BEFORE_LOOK: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// Before a hook asks the engine about the files of its message.
     pub(crate) static BEFORE_QUESTION: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// Before a Stop reads the code and lint facts of its answer again.
+    pub(crate) static BEFORE_SIDES: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    /// The next sample of the engine meets one that looks at an edit.
+    pub(crate) static LOOKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// After the read of a hook whose engine did not answer.
     pub(crate) static AFTER_UNANSWERED: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
@@ -296,6 +300,9 @@ impl Request<'_> {
             Ok(value) => value,
             Err(refusal) => return Ok(Err(refusal)),
         };
+        if cut.is_some() && !matches!(plan, Plan::News(_) | Plan::Told(_)) && presence.looking() {
+            return Err(io::Error::other(Moved("the engine looks at an edit")));
+        }
         let mut pending = None;
         let (main, mut fresh, external) = match cut {
             Some((owner, cut, standalone)) => {

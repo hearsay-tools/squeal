@@ -191,13 +191,18 @@ pub struct StopEvidence {
 
 impl StopSides<'_> {
     /// Call last before submission. The returned data matches both original
-    /// seeds, including their producer reads. Never refresh a moved plan.
+    /// seeds, including their producer reads. Never refresh a moved plan: it
+    /// is a Conflict, and the caller can start over from a new one.
     pub fn decision_evidence(
         &self,
         scratch: &Scratch,
         command: &str,
     ) -> std::result::Result<StopEvidence, Refusal> {
         self.render(command)?;
+        #[cfg(test)]
+        if let Some(run) = crate::hook_read::BEFORE_SIDES.take() {
+            run();
+        }
         let check = |plan: &Option<Guarded>| {
             if Instant::now() >= self.end {
                 return Err(Refusal::Unavailable);

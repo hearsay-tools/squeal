@@ -111,7 +111,10 @@ fn live_start(p: &Presence) -> io::Result<i64> {
                 && p.header.stopping().is_none()
                 && p.edit_down.is_none()
         })
-        .ok_or_else(|| io::ErrorKind::InvalidData.into())
+        .ok_or_else(|| match p.looking() {
+            true => io::Error::other(Moved("the engine looks at an edit")),
+            false => io::ErrorKind::InvalidData.into(),
+        })
 }
 
 impl FirstPlan<'_> {

@@ -247,6 +247,9 @@ mod envelope;
 mod first_dispatch_delivery;
 #[path = "moved.rs"]
 mod moved;
+
+#[path = "moved_sides.rs"]
+mod moved_sides;
 #[path = "races.rs"]
 mod races;
 #[path = "sides.rs"]
