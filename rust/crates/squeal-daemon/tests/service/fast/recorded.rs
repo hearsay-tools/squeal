@@ -176,6 +176,7 @@ fn private_blocked_child_clears_the_original_mark_only_after_accepted_news() {
         socket::native::{Prior, Reply as Native},
     };
     let mut c = recorded("child", RED);
+    c.changed();
     let scratch = c.f.service.scratch.clone();
     let settings = c.f.settings.clone();
     let _dir = std::mem::replace(&mut c.f._tmp, tempfile::tempdir().unwrap());

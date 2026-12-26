@@ -92,6 +92,11 @@ async function messages() {
   assert.equal(await message("leaf"), header);
   assert.equal(await message(), header);
   assert.deepEqual(lookups, ["chat"]);
+  // 032-900: "leaf" edits, and "reads" changes nothing.
+  await event("session.created", { info: { id: "reads", parentID: "chat" } });
+  assert.equal(await message("reads"), header);
+  const edit = { sessionID: "leaf", tool: "edit" };
+  await hooks["tool.execute.before"](edit, { args: { filePath: "helper.mjs" } });
   const system = [];
   await hooks["experimental.chat.system.transform"]({}, { system });
   assert.deepEqual(system, [primer]);
@@ -116,6 +121,8 @@ Squeal does not cover typecheck, build, or test suites it is not configured for.
   await before(".");
   await before(".");
   await cut("registered");
+  assert.equal(await after("reads"), "done");
+  assert.equal(await message("reads"), null);
   assert.equal(await after("leaf"), `done\n\n${failure}`);
   assert.equal(await message(), failure);
   assert.equal(await after(), "done");

@@ -233,6 +233,9 @@ impl Case {
     /// Its turn stays as `open` left it.
     fn editor(&self, agent: &str) {
         self.open(agent);
+        self.changed();
+    }
+    fn changed(&self) {
         let mut ticket = self.f.service.writers[0]
             .submit(writer::Job::new("editor", writer::Priority::Edit, |tx| {
                 tx.execute("DELETE FROM meta WHERE key GLOB 'reader:*'", [])

@@ -132,6 +132,11 @@ fn only_the_second_same_ms_leave_can_offer_and_neither_call_remarks() {
     };
     let scratch = d.scratch.clone();
     d.shutdown();
+    // It has changed something, so it is held with its news (032-900).
+    let db = rusqlite::Connection::open(scratch.database(StoreKind::Main).unwrap()).unwrap();
+    let rows = db.execute("DELETE FROM meta WHERE key GLOB 'reader:*'", []);
+    assert_eq!(rows.unwrap(), 1);
+    drop(db);
     let at = now();
     let old = prelude(&scratch, &root, "child", at);
     let latest = prelude(&scratch, &root, "child", at);
