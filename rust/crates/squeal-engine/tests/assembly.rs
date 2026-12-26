@@ -1,4 +1,4 @@
-use squeal_engine::assembly::{Registration, Seed, WorktreeEngine, Write};
+use squeal_engine::assembly::{Registration, Saving, Seed, WorktreeEngine, Write};
 use squeal_worktree::WorktreeEnv;
 use std::{
     fs,
@@ -334,6 +334,8 @@ mod missed_names;
 mod moved_keys;
 #[path = "assembly/moving_folder.rs"]
 mod moving_folder;
+#[path = "assembly/nested_repository.rs"]
+mod nested_repository;
 #[path = "assembly/nice.rs"]
 mod nice;
 #[path = "assembly/open_modules.rs"]

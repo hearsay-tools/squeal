@@ -250,3 +250,42 @@ fn its_own_failure_and_fix_are_told_once_and_kept_as_no_result() {
     }
     news(&f, &[&t, &session(&t, "new")], "beside it");
 }
+
+/// The file there changes, no other one. `d` fails and passes again with it.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_failure_by_a_file_of_a_nested_repository_is_told() {
+    let reads = r#""graph":{"sub/x.mjs":["d.test.mjs"]}"#;
+    let (f, mut t) = begun_with(reads, "sub", |sub| {
+        repo::git(sub, &["init", "-q"]);
+    });
+    let entry = format!("  [app] {D}");
+    all(&f, &t, &[B, D], false, "listed");
+    t.silent(&f);
+    assert!(keyed(&f, &t));
+    assert_eq!(stored(&f, &t), (true, None, None));
+    let turned = |t: &Tree, fail: bool, text: &str| {
+        super::told::fails(t, if fail { &[D] } else { &[] });
+        fs::write(
+            t.root.join("sub/x.mjs"),
+            format!("export default 1;// {text}"),
+        )
+        .unwrap();
+        t.settled(&f, D, if fail { "fail" } else { "pass" });
+    };
+    turned(&t, true, "broken");
+    told(t.batch(&f), FAILED, &entry);
+    t.silent(&f);
+    turned(&t, false, "repaired");
+    told(t.batch(&f), FIXED, &entry);
+    // While no engine looks.
+    f.service.unregister(&t.root, &t.id, end()).unwrap();
+    super::told::fails(&t, &[D]);
+    fs::write(t.root.join("sub/x.mjs"), "export default 2;").unwrap();
+    t.id = f.register();
+    t.settled(&f, D, "fail");
+    told(t.batch(&f), FAILED, &entry);
+    turned(&t, false, "at last");
+    told(t.batch(&f), FIXED, &entry);
+    t.silent(&f);
+}
