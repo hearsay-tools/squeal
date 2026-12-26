@@ -278,6 +278,24 @@ impl Client {
 
     /// Wait for the close reply, then at most another `timeout` for the process.
     pub fn close(mut self, timeout: Duration) -> Result<(), ClientError> {
+        self.try_close(timeout)
+    }
+
+    /// Retiring a local host needs proof of exit even if Close timed out.
+    /// Leave room in the worker's budget for both waits and the final reap.
+    pub(crate) fn shutdown(mut self, budget: Duration) -> Result<(), ClientError> {
+        if budget.is_zero() {
+            return self.channel.stop();
+        }
+        match self.try_close(budget / 3) {
+            Err(ClientError::Lost {
+                timed_out: true, ..
+            }) => self.channel.stop(),
+            result => result,
+        }
+    }
+
+    fn try_close(&mut self, timeout: Duration) -> Result<(), ClientError> {
         self.channel
             .request(Method::Close, vec![], timeout)?
             .wait()?;

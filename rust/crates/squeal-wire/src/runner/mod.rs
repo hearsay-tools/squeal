@@ -185,6 +185,10 @@ impl Session {
     pub fn close(self, timeout: Duration) -> Result<(), ClientError> {
         self.client.close(timeout)
     }
+
+    pub fn shutdown(self, budget: Duration) -> Result<(), ClientError> {
+        self.client.shutdown(budget)
+    }
 }
 
 fn records(value: Value) -> Result<Vec<Value>, WireError> {

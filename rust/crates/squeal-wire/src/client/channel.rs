@@ -33,8 +33,9 @@ impl Channel {
         std::thread::Builder::new()
             .name("runner-host".into())
             .spawn(move || {
-                host.run(input, terminal);
-                let _ = finished.send(());
+                if host.run(input, terminal) {
+                    let _ = finished.send(());
+                }
             })?;
         Ok((
             Self {
@@ -115,11 +116,16 @@ impl Channel {
             _ => Ok(()),
         }
     }
+    pub fn stop(&self) -> Result<(), ClientError> {
+        let _ = self.wake.shutdown(std::net::Shutdown::Both);
+        self.done
+            .recv_timeout(Duration::from_secs(1))
+            .map_err(|_| ClientError::Invalid("could not confirm host exit".into()))
+    }
 }
 
 impl Drop for Channel {
     fn drop(&mut self) {
-        let _ = self.wake.shutdown(std::net::Shutdown::Both);
-        let _ = self.done.recv_timeout(Duration::from_secs(1));
+        let _ = self.stop();
     }
 }

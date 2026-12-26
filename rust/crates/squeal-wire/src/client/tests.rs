@@ -164,6 +164,34 @@ fn close_is_bounded_even_after_ack_and_settles_pending() {
 }
 
 #[test]
+fn shutdown_after_a_close_reply_still_loses_unanswered_calls() {
+    let mut client = peer(
+        r#"
+        read -r a; read -r b
+        send '{"id":3,"r":true}'
+        exec /bin/sleep 5
+    "#,
+    );
+    let run = client.request(Method::Run, vec![], WAIT).unwrap();
+    client.shutdown(Duration::from_secs(1)).unwrap();
+    assert!(matches!(
+        run.wait(),
+        Err(ClientError::Lost {
+            timed_out: true,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_close_timeout_without_confirmation_of_exit_is_an_error() {
+    let mut client = peer("exec /bin/sleep 5");
+    // As when the pump had to hand a still-live child to the reaper.
+    client.channel.done = mpsc::channel().1;
+    assert!(client.shutdown(SHORT).is_err());
+}
+
+#[test]
 fn a_reply_before_a_bad_line_is_final() {
     let mut client = peer(
         r#"

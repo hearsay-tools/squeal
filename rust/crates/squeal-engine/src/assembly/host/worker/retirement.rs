@@ -175,12 +175,8 @@ fn retire(host: Host, budget: Duration, abort: bool) -> io::Result<Worker> {
             Ok(h.worker)
         }
         Host::Js(h) => Worker::start(move |_, _| {
-            if abort {
-                drop(h);
-                Ok(())
-            } else {
-                h.close(budget).map_err(io::Error::other)
-            }
+            h.shutdown(if abort { Duration::ZERO } else { budget })
+                .map_err(io::Error::other)
         }),
     }
 }

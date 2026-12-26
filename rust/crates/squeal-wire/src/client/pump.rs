@@ -80,7 +80,8 @@ impl Host {
         Ok(host)
     }
 
-    pub fn run(mut self, input: Receiver<Outbound>, end: End) {
+    /// True only when this thread has observed the child's exit.
+    pub fn run(mut self, input: Receiver<Outbound>, end: End) -> bool {
         let reason = match self.drive(&input, &end) {
             Ok(()) => ClientError::Closed,
             Err(ClientError::Invalid(reason)) => self.lost(reason, false),
@@ -91,6 +92,7 @@ impl Host {
         let _ = end.set(reason);
         self.pending.clear();
         drop(input);
+        self.finish()
     }
 
     fn lost(&self, reason: impl Into<squeal_json::JsString>, timed_out: bool) -> ClientError {
@@ -281,18 +283,29 @@ impl Host {
         }
         Ok(())
     }
+
+    fn finish(&mut self) -> bool {
+        let Some(mut child) = self.child.take() else {
+            return false;
+        };
+        if self.status.is_some() {
+            return true;
+        }
+        // SIGKILL, never the CLI collector's unbounded SIGTERM wait.
+        let _ = child.kill();
+        match reap(child, DRAIN) {
+            Ok(waiter) => waiter.is_none(),
+            Err(error) => {
+                eprintln!("runner host: cannot start reaper: {error}");
+                false
+            }
+        }
+    }
 }
 
 impl Drop for Host {
     fn drop(&mut self) {
-        if self.status.is_none() {
-            // SIGKILL, never the CLI collector's unbounded SIGTERM wait.
-            let mut child = self.child.take().unwrap();
-            let _ = child.kill();
-            if let Err(error) = reap(child, DRAIN) {
-                eprintln!("runner host: cannot start reaper: {error}");
-            }
-        }
+        self.finish();
     }
 }
 
