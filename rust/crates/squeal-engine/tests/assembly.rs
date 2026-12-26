@@ -272,6 +272,8 @@ mod cancel;
 mod edit_first;
 #[path = "assembly/failed_runner.rs"]
 mod failed_runner;
+#[path = "assembly/first_ignored.rs"]
+mod first_ignored;
 #[path = "assembly/first_part.rs"]
 mod first_part;
 #[path = "assembly/first_run.rs"]

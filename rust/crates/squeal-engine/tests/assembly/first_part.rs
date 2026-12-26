@@ -9,15 +9,15 @@ use std::sync::{Arc, Mutex};
 
 /// What an engine published and ran since its start, in order.
 #[derive(Default)]
-struct Log {
+pub(super) struct Log {
     /// Whether the inventory was a first part, and its files.
-    lists: Vec<(bool, Vec<String>)>,
-    runs: Vec<Vec<String>>,
+    pub(super) lists: Vec<(bool, Vec<String>)>,
+    pub(super) runs: Vec<Vec<String>>,
     /// The engine's time goes on from here. It stands still without this.
     clock: Option<Instant>,
 }
 impl Log {
-    fn step(&mut self, e: &mut WorktreeEngine) {
+    pub(super) fn step(&mut self, e: &mut WorktreeEngine) {
         let now = self.clock.map_or(0, failed_runner::clock);
         e.step(now, 1000 + now as i64).unwrap();
         if let Some((token, write)) = e.pending() {
@@ -44,7 +44,7 @@ impl Log {
         }
     }
     #[track_caller]
-    fn until(
+    pub(super) fn until(
         &mut self,
         e: &mut WorktreeEngine,
         mut done: impl FnMut(&Self, &WorktreeEngine) -> bool,
@@ -66,7 +66,7 @@ impl Log {
     }
     /// Until every file is listed and nothing runs or waits.
     #[track_caller]
-    fn rest(&mut self, e: &mut WorktreeEngine) {
+    pub(super) fn rest(&mut self, e: &mut WorktreeEngine) {
         self.until(e, |_, e| {
             let s = e.status();
             s.ready && !s.running && s.files.iter().all(|f| f.phase != Some(Phase::Queued))
@@ -75,7 +75,7 @@ impl Log {
     fn ran(&self) -> BTreeSet<&str> {
         self.runs.iter().flatten().map(String::as_str).collect()
     }
-    fn first_parts(&self) -> Vec<&[String]> {
+    pub(super) fn first_parts(&self) -> Vec<&[String]> {
         let parts = self.lists.iter().filter(|l| l.0);
         let mut parts: Vec<_> = parts.map(|l| l.1.as_slice()).collect();
         parts.dedup();
@@ -91,14 +91,14 @@ fn names(files: &BTreeSet<String>) -> BTreeSet<&str> {
 }
 
 /// Each source has the name of its test.
-fn stopped(name: &str, moved: usize) -> (Scratch, Seed) {
+pub(super) fn stopped(name: &str, moved: usize) -> (Scratch, Seed) {
     let (t, seed) = stopped_with(name, moved, "t");
     fs::remove_file(t.0.join("repo/a.test.mjs")).unwrap();
     (t, seed)
 }
 
 /// A runner with more than three test files is a long listing here.
-fn restart(t: &Scratch, seed: Seed) -> WorktreeEngine {
+pub(super) fn restart(t: &Scratch, seed: Seed) -> WorktreeEngine {
     let mut reg = t.reg();
     reg.incarnation = "restart".into();
     reg.whole_listing = 3;
@@ -106,12 +106,12 @@ fn restart(t: &Scratch, seed: Seed) -> WorktreeEngine {
 }
 
 /// This test runs until `release`.
-fn blocked(t: &Scratch, n: usize) {
+pub(super) fn blocked(t: &Scratch, n: usize) {
     let text =
         format!("import './t{n:02}.mjs';{BLOCK}").replace("import n from './n.mjs';", "const n=1;");
     t.write(&test(n), &text);
 }
-fn release(t: &Scratch) {
+pub(super) fn release(t: &Scratch) {
     fs::write(t.0.join("tmp/done"), "").unwrap();
 }
 
