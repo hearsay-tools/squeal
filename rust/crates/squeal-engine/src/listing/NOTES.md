@@ -206,15 +206,30 @@ were read keep their proof.
 say that the run made each ignored name below it: `mkdir -p tmp` reports `tmp`
 too. A run that only did not find `tmp/bad` depends on it. So a name of rule A
 is accepted, and also learned as an absent input (`Own::again`): the file that
-appears later moves the key. Two kinds are not learned:
+appears later moves the key. Three kinds are not learned:
 
 - A name that was loaded (`modules`), or any name of node:test and pytest,
   which report only what they have loaded. It was there, so the run made it.
 - A name below a folder that `mkdtemp` named (`temporary` in the report). No
   later run asks for it.
+- A name with a random part made in another way (`randomUUID`, the time, the
+  pid), below a folder that the run made itself. The report does not say that a
+  name is random. One run cannot show it, two can (`keying/own_names.rs`):
+  a name that the last run asked for too is learned. From one run alone the 8
+  shortest new names are learned, and the 8 shortest folders it looked for. A
+  test that holds 8 names which nothing has and which the present run did not
+  ask for has random ones: then nothing more is learned from one run.
 
-A name made unique in another way (pid, `Math.random`) is learned. It costs one
-absent input for each accepted run, no more.
+A folder that was looked for is learned as a listing. That moves the key, so
+the run is refused, once for each test file. One such folder that the present
+run did not ask for is enough to stop it. Before, each run brought new names
+and the next one was refused for them, without end: about 400 of this
+repository's 2,921 test files had no result.
+
+Known limit: a test that looks for more than 8 fixed names in a folder that it
+makes itself, and has run only once. If another program makes that folder with
+one of the other names, the old result stays until the test runs again. The
+last names are in memory only, so a restart counts as a first run.
 
 **`.git` (032-787).** The key has `.git` only by kind: file, folder, missing.
 So a run that asked for more is refused. `gitKind: true` in the report says
