@@ -26,6 +26,7 @@ fn expected_event(entry: &str, calls: &[Value]) -> Event {
             tool: op["call"]["toolName"].as_js_str().unwrap().clone(),
             command: op["call"]["command"].as_js_str().cloned(),
             cwd: op["call"]["cwd"].as_js_str().unwrap().clone(),
+            stays: false,
         },
         "open" => match (entry, calls[1]["op"].as_str().unwrap()) {
             ("post-tool-batch", "deliver") => Event::PostToolBatch {

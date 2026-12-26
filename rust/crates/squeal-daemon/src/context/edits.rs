@@ -195,9 +195,10 @@ impl Read<'_> {
 
 /// Did somebody change the worktree after revision `from`, and by `until`? An
 /// engine that still looks at the files for the first time records it as its
-/// start.
+/// start. What changed while a subagent was away counts too: its last command
+/// may have gone on.
 pub(crate) fn changed(tx: &Transaction<'_>, pin: &Pin, from: i64, until: i64) -> Result<bool> {
-    let Some(n) = earliest(tx, pin, from, true)? else {
+    let Some(n) = earliest(tx, pin, from, false)? else {
         return Ok(false);
     };
     let at = created(tx, &pin.key().identity().worktree_id, n)?;
@@ -206,17 +207,17 @@ pub(crate) fn changed(tx: &Transaction<'_>, pin: &Pin, from: i64, until: i64) ->
 
 /// The first own edit after `since`.
 pub(super) fn first(tx: &Transaction<'_>, pin: &Pin, since: i64) -> Result<Option<i64>> {
-    earliest(tx, pin, since, false)
+    earliest(tx, pin, since, true)
 }
 
-fn earliest(tx: &Transaction<'_>, pin: &Pin, since: i64, starts: bool) -> Result<Option<i64>> {
+fn earliest(tx: &Transaction<'_>, pin: &Pin, since: i64, own: bool) -> Result<Option<i64>> {
     let c = pin.key().identity();
     let reg = repos::registration(&Snapshot::borrowed(tx, StoreKind::Main), c)
         .map_err(store)?
         .ok_or(Error::InvalidQuery)?;
     let mut first = None;
     paths::range(tx, &c.worktree_id, since, |n, start, c| {
-        if (starts || !start) && c["ignored"].as_bool() != Some(true) && !paths::away(&reg, n) {
+        if c["ignored"].as_bool() != Some(true) && !(own && (start || paths::away(&reg, n))) {
             first.get_or_insert(n);
         }
         Ok(())

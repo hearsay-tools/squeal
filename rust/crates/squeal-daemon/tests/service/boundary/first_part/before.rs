@@ -9,6 +9,7 @@ impl Repo {
             tool: "Edit".into(),
             command: None,
             cwd: "/".into(),
+            stays: false,
         };
         let hook = event(Harness::ClaudeCode, "main", None, tool);
         match call(&self.f, &self.id, hook.clone()).unwrap() {

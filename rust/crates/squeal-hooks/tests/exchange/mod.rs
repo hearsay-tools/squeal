@@ -88,7 +88,7 @@ fn all_entry_families_round_trip_through_d9() {
         (
             "claude-code",
             "child",
-            r#"[["subagentStart",null],["subagentStop",false,true],["before","Edit",null,"/w"]]"#,
+            r#"[["subagentStart",null],["subagentStop",false,true],["before","Edit",null,"/w"],["before","Bash","x","/w",true]]"#,
         ),
         (
             "codex",
@@ -204,6 +204,7 @@ fn field_and_encoded_size_limits_apply_in_both_directions() {
             tool: "bash".into(),
             command: Some(s.into()),
             cwd: "/w".into(),
+            stays: false,
         };
         assert_eq!(call.encode(), Err(Error::TooLarge));
     }

@@ -35,6 +35,7 @@ fn denial_requires_install_and_both_guards_at_spend() {
         tool: "Bash".into(),
         command: Some(format!("{node} --test x.test.mjs").into()),
         cwd: ".".into(),
+        stays: false,
     };
     let request = || Command {
         session: &repo.root,

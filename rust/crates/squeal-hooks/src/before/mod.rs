@@ -58,7 +58,10 @@ pub fn plan<'a>(
     policy: Policy,
     source: Option<Resolved<'a>>,
 ) -> Plan<'a> {
-    let Event::Before { tool, command, cwd } = event else {
+    let Event::Before {
+        tool, command, cwd, ..
+    } = event
+    else {
         return Plan::Skip;
     };
     let traits = harness.traits();

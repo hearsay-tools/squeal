@@ -32,6 +32,7 @@ fn begins_an_edit(f: &Fixture, id: &str, session: Option<&str>) {
         tool: "Edit".into(),
         command: None,
         cwd: "/".into(),
+        stays: false,
     };
     let mut hook = event(Harness::ClaudeCode, "main", None, tool);
     if let Some(session) = session {

@@ -248,3 +248,26 @@ fn a_negative_slice_must_still_run_only_once() {
     // JS counts negative room from the end. Cutting the cut would change it again.
     assert!(stop_for_wire(Harness::Codex, &command, raw.clone()) == raw);
 }
+
+#[test]
+fn a_command_in_the_background_is_named() {
+    for (background, stays) in [
+        (Value::Null, false),
+        (false.into(), false),
+        (true.into(), true),
+    ] {
+        let input = squeal_json::to_string(&object! {
+            "cwd" => "/repo", "session_id" => "s", "hook_event_name" => "PreToolUse",
+            "tool_name" => "Bash",
+            "tool_input" => object! {"command"=>"sleep 9", "run_in_background"=>background},
+        });
+        let options = Options::new(Harness::ClaudeCode, "squeal".into(), |_| None);
+        let mut f = Fixture {
+            reply: Some(Value::Null),
+            ..Fixture::default()
+        };
+        assert_eq!(run("pre-tool-use", &input, &options, &mut f), 0);
+        let named = |e: &Event| matches!(e, Event::Before { stays: s, .. } if *s == stays);
+        assert!(f.events.len() == 1 && named(&f.events[0]));
+    }
+}

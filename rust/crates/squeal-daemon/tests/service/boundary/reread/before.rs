@@ -10,6 +10,7 @@ fn edit(agent: &str) -> Hook {
         tool: "Edit".into(),
         command: None,
         cwd: "/".into(),
+        stays: false,
     };
     event(Harness::ClaudeCode, agent, None, tool)
 }

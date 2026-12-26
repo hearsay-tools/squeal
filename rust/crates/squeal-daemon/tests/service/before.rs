@@ -14,6 +14,7 @@ fn before(settings: &Settings, harness: Harness, tool: &str, command: Option<&st
         tool: tool.into(),
         command: command.map(Into::into),
         cwd: settings.root.to_str().unwrap().into(),
+        stays: false,
     };
     call
 }

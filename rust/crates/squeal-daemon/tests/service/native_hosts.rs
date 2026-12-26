@@ -143,6 +143,7 @@ fn before(d: &Daemon, id: &str, agent: &str, g: &Generation) -> Answer {
             tool: "Bash".into(),
             command: Some("pytest test_sample.py".into()),
             cwd: d.root.to_str().unwrap().into(),
+            stays: false,
         },
     );
     let v = call(

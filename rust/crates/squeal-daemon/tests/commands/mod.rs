@@ -56,6 +56,7 @@ fn event(cwd: &str, s: &str) -> Event {
         tool: "Bash".into(),
         command: Some(s.into()),
         cwd: cwd.into(),
+        stays: false,
     }
 }
 fn end() -> Instant {

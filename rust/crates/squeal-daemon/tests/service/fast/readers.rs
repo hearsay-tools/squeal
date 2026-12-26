@@ -15,7 +15,7 @@ impl Case {
         c
     }
     /// Registers the agent. It hears its start message and nothing else.
-    fn starts(&self, agent: &str) {
+    fn starts(&self, agent: &str) -> String {
         let g = self.open(agent);
         let mut hook = prepare(agent, Some(g));
         self.event(
@@ -25,7 +25,7 @@ impl Case {
                 _ => Event::SubagentStart { source: None },
             },
         );
-        assert!(self.says(hook).is_some());
+        self.says(hook).expect("its start message")
     }
     fn event(&self, hook: &mut Hook, event: Event) {
         let Action::Prepare(p) = &mut hook.action else {
@@ -63,10 +63,19 @@ impl Case {
         self.says(hook)
     }
     fn before(&self, agent: &str, tool: &str) -> Option<String> {
+        self.calls(agent, tool, false)
+    }
+    fn calls(&self, agent: &str, tool: &str, stays: bool) -> Option<String> {
         let cwd = self.f.settings.root.to_str().unwrap().into();
         let command = (tool == "Bash").then(|| "true".into());
         let tool = tool.into();
-        self.hear(agent, Event::Before { tool, command, cwd })
+        let event = Event::Before {
+            tool,
+            command,
+            cwd,
+            stays,
+        };
+        self.hear(agent, event)
     }
     fn after(&self, agent: &str, edited: bool) -> Option<String> {
         let event = match self.who {
@@ -110,6 +119,11 @@ impl Case {
                 && file["known"]["fail"] == i64::from(fails)
         });
     }
+}
+
+fn held(text: Option<String>) {
+    let text = text.expect("the known failure");
+    assert!(text.contains(NAME), "{text}");
 }
 
 fn failure(text: Option<String>) {
@@ -236,6 +250,54 @@ fn a_subagent_that_goes_on_is_what_it_was() {
     assert_eq!(c.reads("reader"), None);
     failure(c.reads("editor"));
     assert_eq!(c.stops("reader"), None);
+}
+
+/// A command that it left running writes after its end, and it comes back.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_change_of_its_last_command_after_its_end_counts() {
+    for (who, start) in [
+        (Harness::ClaudeCode, true),
+        (Harness::ClaudeCode, false),
+        (Harness::Codex, true),
+        (Harness::Codex, false),
+    ] {
+        let c = Case::readers(who, BLOCKS);
+        c.starts("child");
+        c.starts("looks");
+        assert_eq!(c.before("looks", "Bash"), None);
+        assert_eq!(c.after("looks", true), None);
+        std::thread::sleep(Duration::from_millis(2100));
+        assert_eq!(c.before("child", "Bash"), None);
+        assert_eq!(c.after("child", true), None);
+        for agent in ["child", "looks"] {
+            assert_eq!(c.stops(agent), None);
+        }
+        std::thread::sleep(Duration::from_millis(1100));
+        c.ran("broken by the command", true);
+        for agent in ["child", "looks"] {
+            // The message at its return, or that of its next call, names it.
+            let told = start.then(|| c.starts(agent));
+            failure(told.or_else(|| c.reads(agent)));
+            assert_eq!(c.reads(agent), None);
+        }
+        held(c.stops("child"));
+        assert_eq!(c.stops("looks"), None);
+    }
+}
+
+/// Nobody knows when a command in the background writes.
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_command_in_the_background_ends_the_silence() {
+    let c = Case::readers(Harness::ClaudeCode, BLOCKS);
+    c.starts("child");
+    assert_eq!(c.calls("child", "Bash", true), None);
+    assert_eq!(c.after("child", true), None);
+    std::thread::sleep(Duration::from_millis(2500));
+    c.ran("broken by the command", true);
+    failure(c.reads("child"));
+    held(c.stops("child"));
 }
 
 /// Codex names no tool after a call, so each one is looked at like a command.

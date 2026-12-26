@@ -38,6 +38,7 @@ fn unchanged_hook_passes() {
                 tool: "Edit".into(),
                 command: None,
                 cwd: c.f.settings.root.to_str().unwrap().into(),
+                stays: false,
             },
             0,
         ),

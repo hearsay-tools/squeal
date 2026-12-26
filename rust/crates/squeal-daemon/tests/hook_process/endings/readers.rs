@@ -12,7 +12,9 @@ fn event(pair: &Pair<'_>, agent: &str, name: &str) -> squeal_json::Object {
 }
 
 fn call(pair: &Pair<'_>, h: Harness, agent: &str, tool: &str, change: impl FnOnce()) -> String {
-    let input = object! {"command"=>"true", "file_path"=>"helper.mjs"};
+    // Only Claude Code names a command that it leaves running.
+    let input = object! {"command"=>"true", "file_path"=>"helper.mjs",
+    "run_in_background"=>agent == "later" && h == ClaudeCode};
     let mut before = event(pair, agent, "PreToolUse");
     before.insert("tool_name", tool);
     before.insert("tool_input", input);
@@ -84,9 +86,16 @@ fn readers(h: Harness, edit: &str) {
         fs::write(config, orig.replacen('{', policy, 1)).unwrap();
         let d = empty_start(pair);
         register(pair, h);
-        for agent in ["reads", "edits", "shell", "one", "two", "three"] {
+        let agents = ["reads", "edits", "shell", "one", "two", "three"];
+        for agent in agents.into_iter().chain(["later", "last"]) {
             starts(pair, h, agent);
         }
+        if h == ClaudeCode {
+            assert_eq!(call(pair, h, "later", "Bash", || ()), "");
+            std::thread::sleep(std::time::Duration::from_millis(2100));
+        }
+        assert_eq!(call(pair, h, "last", "Bash", || ()), "");
+        assert_eq!(stops(pair, h, "last"), "");
         let broken = || {
             pair.roots[0].edit("broken", "by a command");
             pair.produced(&d, 0, 1, 1);
@@ -107,7 +116,12 @@ fn readers(h: Harness, edit: &str) {
         }
         let told = call(pair, h, "edits", edit, || ());
         assert!(told.contains("FAIL"), "{told}");
-        for agent in ["edits", "shell"] {
+        // The last command of one wrote after its end, and it comes back.
+        starts(pair, h, "last");
+        let told = call(pair, h, "later", "Read", || ());
+        assert_eq!(told.contains("FAIL"), h == ClaudeCode, "{told}");
+        let later = (h == ClaudeCode).then_some("later");
+        for agent in ["edits", "shell", "last"].into_iter().chain(later) {
             assert!(stops(pair, h, agent).contains(r#""decision":"block""#));
             assert!(is_there(pair, agent));
         }

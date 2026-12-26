@@ -27,11 +27,14 @@ impl Event {
             (Antigravity, ("preInvocation", [first])) => PreInvocation {
                 first: flag(first)?,
             },
-            (_, ("before", [name, c, dir])) => {
+            (_, ("before", [name, c, dir, rest @ ..]))
+                if matches!(rest, [] | [Value::Bool(true)]) =>
+            {
                 let tool = text(name, 1024)?;
                 let traits = h.traits();
                 let shell = tool == traits.shell_tool;
                 if (!shell && !c.is_null())
+                    || (!shell && !rest.is_empty())
                     || (h == Pi && !shell && !traits.edit_tools.iter().any(|name| tool == *name))
                 {
                     return Err(Invalid);
@@ -40,6 +43,7 @@ impl Event {
                     tool,
                     command: optional(c, |s| text(s, 128 * 1024))?,
                     cwd: nonempty(dir, 4096)?,
+                    stays: !rest.is_empty(),
                 }
             }
             (ClaudeCode, ("postToolBatch", [edited])) => PostToolBatch {
@@ -112,7 +116,19 @@ impl Event {
             SubagentStart { source } => array!["subagentStart", source.as_ref()],
             Prompt { interactive } => array!["prompt", *interactive],
             PreInvocation { first } => array!["preInvocation", *first],
-            Before { tool, command, cwd } => array!["before", tool, command.as_ref(), cwd],
+            Before {
+                tool,
+                command,
+                cwd,
+                stays,
+            } => {
+                let command = command.as_ref();
+                if *stays {
+                    array!["before", tool, command, cwd, true]
+                } else {
+                    array!["before", tool, command, cwd]
+                }
+            }
             PostToolBatch { edited } => array!["postToolBatch", *edited],
             PostToolUse => array!["postToolUse"],
             Stop { active, guarded } => array!["stop", *active, *guarded],

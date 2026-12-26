@@ -116,6 +116,7 @@ fn before_an_edit(f: &Fixture, t: &Tree) {
         tool: "Edit".into(),
         command: None,
         cwd: "/".into(),
+        stays: false,
     };
     let mut hook = event(Harness::ClaudeCode, "main", None, tool);
     hook.session = t.session.as_str().into();

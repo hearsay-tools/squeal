@@ -52,7 +52,10 @@ fn wire(f: &Fixture, h: &str, input: Value) -> JsString {
                 let Action::Prepare(p) = hook.action else {
                     panic!()
                 };
-                let Event::Before { tool, command, cwd } = p.event else {
+                let Event::Before {
+                    tool, command, cwd, ..
+                } = p.event
+                else {
                     panic!()
                 };
                 assert!(tool == hook.harness.traits().shell_tool);

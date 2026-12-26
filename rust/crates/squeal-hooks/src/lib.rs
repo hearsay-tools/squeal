@@ -89,6 +89,8 @@ pub enum Event {
         tool: JsString,
         command: Option<JsString>,
         cwd: JsString,
+        /// A command that goes on after the call.
+        stays: bool,
     },
     PostToolBatch {
         edited: bool,

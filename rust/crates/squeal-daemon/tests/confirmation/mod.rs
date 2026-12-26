@@ -56,6 +56,7 @@ fn denial(listing: bool) {
         tool: "Bash".into(),
         command: Some(format!("{node} --test x.test.mjs").into()),
         cwd: ".".into(),
+        stays: false,
     };
     let request = Command {
         session: &repo.root,

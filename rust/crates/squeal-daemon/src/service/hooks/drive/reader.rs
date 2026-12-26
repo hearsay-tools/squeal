@@ -7,7 +7,8 @@
 //! today's rules hold: for a main agent, and after any doubt. It counts only
 //! while the engine runs that was there at the start: what happened while none
 //! watched, or under another version, nobody here knows. A tool that is
-//! known to edit ends it at once. A tool that is not known to only read, a
+//! known to edit ends it at once, and so does a command that is started to go on
+//! in the background. A tool that is not known to only read, a
 //! command too, ends it when the worktree changed between the start of the call
 //! and `SEEN_MS` after its end. Who made the change is not known: beside another
 //! agent's edit a reader can hear more than it should, never less.
@@ -153,13 +154,19 @@ fn step(
     kept.map_err(refusal)?.ok_or(Refusal::Conflict)
 }
 
-/// Before a call. A tool that edits does nothing else.
-pub(super) fn before(ctx: &Live<'_>, tool: &squeal_json::JsString, h: Harness) -> Result<()> {
+/// Before a call. A tool that edits does nothing else. `stays`: a command that
+/// goes on after the call may write at any time.
+pub(super) fn before(
+    ctx: &Live<'_>,
+    tool: &squeal_json::JsString,
+    stays: bool,
+    h: Harness,
+) -> Result<()> {
     let Some(reader) = load(ctx, false)? else {
         return Ok(());
     };
     let traits = h.traits();
-    let edits = traits.edit_tools.iter().any(|name| tool == *name);
+    let edits = stays || traits.edit_tools.iter().any(|name| tool == *name);
     let reads = traits.read_only_tools.iter().any(|name| tool == *name);
     let known = reader.calls.open > 0 || reader.calls.seen == Some(reader.latest);
     if reads && known && !reader.changed {

@@ -73,6 +73,7 @@ impl Entry {
                 tool: std::mem::take(&mut p.tool),
                 command: p.command.take(),
                 cwd: p.tool_cwd.take().unwrap_or_else(|| p.cwd.clone()),
+                stays: p.stays,
             },
             Self::Batch => Event::PostToolBatch { edited: p.edited },
             Self::Post => Event::PostToolUse,

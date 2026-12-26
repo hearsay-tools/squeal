@@ -10,6 +10,7 @@ fn event(tool: &str, command: &str) -> Event {
         tool: tool.into(),
         command: Some(command.into()),
         cwd: "/alias".into(),
+        stays: false,
     }
 }
 fn file(path: &str) -> TestFileRef {
