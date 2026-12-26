@@ -27,7 +27,7 @@ fn fixture(wait_ms: u32, test: &str) -> Fixture {
     f
 }
 
-fn live(harness: Harness, wait_ms: u32, test: &str) -> Case {
+pub(super) fn live(harness: Harness, wait_ms: u32, test: &str) -> Case {
     let case = Case::new(fixture(wait_ms, test), harness);
     case.event(|ctx| {
         let proof = ctx.engine().unwrap().evidence(end()).unwrap();
@@ -36,7 +36,8 @@ fn live(harness: Harness, wait_ms: u32, test: &str) -> Case {
     case
 }
 
-const RED: &str = "import test from 'node:test'; test('owed',()=>{throw Error('wrong')});";
+pub(super) const RED: &str =
+    "import test from 'node:test'; test('owed',()=>{throw Error('wrong')});";
 
 #[test]
 #[ignore = "requires paired Node executables"]

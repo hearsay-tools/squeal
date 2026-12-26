@@ -222,3 +222,60 @@ pub(super) fn during_fast_end(c: Case, start: impl FnOnce(&Case) -> Result<Reply
     c.send(Action::Cancel(id)).unwrap();
     assert_free(&c);
 }
+
+#[test]
+#[ignore = "requires paired Node executables"]
+fn live_fast_stop_waits_for_slow_to_finish_recording() {
+    use crate::lifecycle::PIN_WAIT;
+    for harness in [Harness::ClaudeCode, Harness::Codex] {
+        let c = live::live(harness, 10000, live::RED);
+        c.write(Write::Prompt);
+        c.event(|ctx| {
+            let h = ctx.engine().unwrap();
+            h.request_groups(&["suite"], end()).unwrap();
+            wait(|| h.last().is_ok_and(|o| o.notifications > 0 && !o.running));
+        });
+        let prior = Prior::Expected(expected(&c));
+        let mut fast = direct(&c);
+        let Action::Prepare(p) = &mut fast.action else {
+            unreachable!()
+        };
+        p.event = Event::Stop {
+            guarded: false,
+            active: false,
+        };
+        let (waiting, notice) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let release = scope.spawn(|| c.f.stall()).join().unwrap();
+            let slow = scope.spawn(|| pending(start(&c)));
+            c.event(|ctx| {
+                let pin = &ctx.pins.as_ref().unwrap().1;
+                wait(|| {
+                    c.f.service.writers[0].stats().depth > 0
+                        && matches!(ctx.book.quiescent(pin), Err(receipts::Error::Busy))
+                });
+            });
+            // Release RecordWait only when Fast waits or has given up.
+            scope.spawn(move || {
+                let _ = notice.recv_timeout(Duration::from_secs(3));
+                release.send(()).unwrap();
+            });
+            PIN_WAIT.set(Some(waiting));
+            let answer = admit(&c, prior, fast);
+            drop(PIN_WAIT.take());
+            let token = slow.join().unwrap();
+            let Reply::Answer {
+                answer: Answer::Block(text) | Answer::Context(text),
+                report: Some(report),
+                ..
+            } = answer.expect("Fast lost to RecordWait")
+            else {
+                panic!("expected a failure report")
+            };
+            assert!(text.as_str().unwrap().contains("owed"));
+            c.vote(report, true);
+            let next = pending(c.send(Action::Poll(token)).unwrap());
+            c.send(Action::Cancel(next)).unwrap();
+        });
+    }
+}
