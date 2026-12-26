@@ -6,6 +6,8 @@ use crate::consumers::TurnStamp;
 pub struct HistoryAccess<'a>(pub(in crate::service) &'a Service);
 
 pub enum HistoryRequest<'a> {
+    /// One registered Fast or Slow step, released before Git and delays.
+    StopStep,
     /// A stamp is a compare condition, not authority to restore a receipt.
     Prepare(Option<&'a TurnStamp>),
     /// Poll, cancel and vote must address the book that issued their token.
@@ -110,7 +112,9 @@ impl HistoryAccess<'_> {
     ) -> Result<T> {
         let service = self.0;
         service.validate(settings)?;
+        let step = matches!(request, HistoryRequest::StopStep);
         let (epoch, stamp) = match (&hook.action, request) {
+            (Action::Prepare(_), HistoryRequest::StopStep) => (required_epoch, None),
             (
                 Action::Prepare(_) | Action::PrepareHanded(_) | Action::PrepareKept(_),
                 HistoryRequest::Prepare(stamp),
@@ -134,7 +138,21 @@ impl HistoryAccess<'_> {
             end,
         )?;
         let source = Active::History(history.clone());
-        let (pins, changes) = service.lifecycle.exclusive(end, || {
+        // Codex starts both halves together. Take turns for one history
+        // step, not across a delay, a Git probe or the wait for Fast's End.
+        // Otherwise either bind, comparison or RecordWait can lose to Busy.
+        let paired = step
+            && hook.harness == Harness::Codex
+            && matches!(
+                &hook.action, Action::Prepare(p) if matches!(p.event,
+                    Event::Stop { guarded: false, .. } | Event::StopSlow { guarded: false })
+            );
+        let _step = paired
+            .then(|| {
+                crate::service::in_turn(end, || history.stop.try_lock().map_err(|_| Refusal::Busy))
+            })
+            .transpose()?;
+        let bind_once = || {
             let pins = bind(
                 &service.scratch,
                 &history.book,
@@ -145,7 +163,12 @@ impl HistoryAccess<'_> {
                 end,
             )?;
             Ok((pins, history.changes.now(&key)))
-        })?;
+        };
+        let (pins, changes) = if paired {
+            service.lifecycle.live_requester(end, bind_once)
+        } else {
+            service.lifecycle.exclusive(end, bind_once)
+        }?;
         hook_registration::before_engine(&service.scratch, settings, |env| {
             let fence =
                 LiveFence::driver(service, &source, &key, hook.harness, pins.as_ref(), changes);

@@ -106,7 +106,7 @@ impl Service {
                 js,
                 settings,
                 hook,
-                HistoryRequest::Prepare(None),
+                HistoryRequest::StopStep,
                 epoch.as_deref(),
                 end,
                 |h| {

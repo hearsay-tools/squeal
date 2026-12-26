@@ -77,6 +77,7 @@ pub(super) struct Engine {
 
 /// The session authority is common, but history never has an engine handle.
 pub(super) struct Binding {
+    stop: std::sync::Mutex<()>,
     pub settings: Settings,
     pub book: Book,
     route: Route,
@@ -159,6 +160,7 @@ impl Binding {
             settings,
             route,
             book,
+            stop: Default::default(),
             changes: Epochs([const { AtomicU64::new(0) }; 256]),
         }
     }

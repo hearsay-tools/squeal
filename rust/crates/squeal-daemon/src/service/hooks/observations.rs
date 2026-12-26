@@ -242,7 +242,7 @@ impl Service {
             let result = HistoryAccess(self).admit_with(
                 settings,
                 &hook,
-                HistoryRequest::Prepare(None),
+                HistoryRequest::StopStep,
                 None,
                 end,
                 |history| {
