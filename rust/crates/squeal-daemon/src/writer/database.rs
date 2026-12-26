@@ -377,11 +377,7 @@ fn snapshot_with<T>(
         // the callback or COMMIT cannot get back into the retry path.
         let (stage, error) = match store.connect(OpenFlags::SQLITE_OPEN_READ_ONLY) {
             Err(error) => ("connect", error),
-            Ok(mut db) => match {
-                #[cfg(test)]
-                steps::count(&mut db);
-                halting(&mut db, halt.take()).and_then(|()| store.pin(&mut db))
-            } {
+            Ok(mut db) => match halting(&mut db, halt.take()).and_then(|()| store.pin(&mut db)) {
                 Err(failure) => failure,
                 Ok(tx) => {
                     if let Some(end) = deadline
@@ -419,6 +415,8 @@ type Halt = Box<dyn Fn() -> bool + Send>;
 const STEPS: i32 = 100;
 
 fn halting(db: &mut Connection, halt: Option<Halt>) -> Result<(), (&'static str, io::Error)> {
+    #[cfg(test)]
+    steps::count(db);
     if let Some(halt) = halt {
         db.progress_handler(STEPS, Some(halt))
             .map_err(|e| ("connect", io::Error::other(e)))?;
