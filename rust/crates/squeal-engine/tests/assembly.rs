@@ -320,6 +320,8 @@ mod lost_root;
 mod lost_temp;
 #[path = "assembly/many_names.rs"]
 mod many_names;
+#[path = "assembly/missed_names.rs"]
+mod missed_names;
 #[path = "assembly/moved_keys.rs"]
 mod moved_keys;
 #[path = "assembly/moving_folder.rs"]
@@ -332,6 +334,8 @@ mod open_modules;
 mod overtaken;
 #[path = "assembly/owed.rs"]
 mod owed;
+#[path = "assembly/own_folders.rs"]
+mod own_folders;
 #[path = "assembly/own_names.rs"]
 mod own_names;
 #[path = "assembly/own_tests.rs"]

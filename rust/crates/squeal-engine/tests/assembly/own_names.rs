@@ -25,7 +25,7 @@ if(fs.readFileSync(d+'/own','utf8')!=='1')throw Error('own');",
 
 /// Each run is stored at the first go, also one of a test file that has changed.
 /// It teaches no more than `inputs` names or folders of its own.
-fn stores(t: &Scratch, e: &mut WorktreeEngine, inputs: usize) {
+pub(super) fn stores(t: &Scratch, e: &mut WorktreeEngine, inputs: usize) {
     for n in 0..4 {
         let (mut batch, mut own, mut seen) = (None, 0, String::new());
         until(|| {
@@ -45,8 +45,10 @@ fn stores(t: &Scratch, e: &mut WorktreeEngine, inputs: usize) {
 }
 
 fn edit(t: &Scratch, e: &mut WorktreeEngine, n: usize) {
-    let text = fs::read_to_string(t.0.join("repo/a.test.mjs")).unwrap();
-    t.write("a.test.mjs", &format!("{text}//{n}\n"));
+    let mut names = ["a.test.mjs", "a.test.cjs"].into_iter();
+    let name = names.find(|name| t.0.join("repo").join(name).exists());
+    let text = fs::read_to_string(t.0.join("repo").join(name.unwrap())).unwrap();
+    t.write(name.unwrap(), &format!("{text}//{n}\n"));
     e.reconcile();
 }
 
