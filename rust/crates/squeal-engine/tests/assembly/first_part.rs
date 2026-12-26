@@ -102,9 +102,12 @@ pub(super) fn stopped(name: &str, moved: usize) -> (Scratch, Seed) {
 
 /// A runner with more than three test files is a long listing here.
 pub(super) fn restart(t: &Scratch, seed: Seed) -> WorktreeEngine {
+    restart_over(t, seed, 3)
+}
+pub(super) fn restart_over(t: &Scratch, seed: Seed, over: usize) -> WorktreeEngine {
     let mut reg = t.reg();
     reg.incarnation = "restart".into();
-    reg.whole_listing = 3;
+    reg.whole_listing = over;
     WorktreeEngine::start(reg, seed, 0).unwrap()
 }
 
