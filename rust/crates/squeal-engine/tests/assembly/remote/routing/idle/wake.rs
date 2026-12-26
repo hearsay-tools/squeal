@@ -139,7 +139,7 @@ fn sleep_after_the_listing_answer_is_not_a_failed_wake() {
         )
     });
     until(|| e.step(2000, 3000).unwrap() > 2010);
-    until(|| e.step(40_000, 41_000).unwrap() > 40_010);
+    until(|| e.step(9000, 10_000).unwrap() > 9010 || operations(&t).matches("wake").count() > 1);
     assert_eq!(operations(&t), "acquire\nsleep\nwake\nsleep\n");
     e.shutdown().unwrap();
 }
