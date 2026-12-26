@@ -270,7 +270,8 @@ fn a_test_cannot_change_the_reporter_pid_by_mocking_os_getpid() {
     let (_dir, w) = tree();
     let r = w.root();
     harness(r);
-    let env = read_environment(&w, &Project::default()).unwrap();
+    let project = Project::default();
+    let env = read_environment(&w, &project).unwrap();
     for replacement in ["lambda: 42", "iter([1, 2]).__next__"] {
         write(
             r,
