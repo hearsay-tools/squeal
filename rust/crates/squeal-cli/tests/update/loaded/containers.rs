@@ -174,7 +174,7 @@ fn project(f: &Fixture, served: bool) -> (live::Repo<'_>, PathBuf) {
     if served {
         ok(repo.stable().arg("start"));
         // The update refuses while the list of daemons still changes.
-        repo.wait_for_store();
+        repo.wait_for_store(|| repo.stable());
     }
     (repo, f.home().join("app"))
 }
@@ -245,11 +245,14 @@ fn stops_a_daemon_in_a_mount_namespace_with_this_disk() {
         }
         let f = Fixture::new();
         let (repo, _) = project(&f, false);
-        let stable = repo.stable();
-        let mut start = repo.cmd(sandbox[0]);
-        start.args(&sandbox[1..]).arg(stable.get_program());
-        ok(start.args(stable.get_args()).arg("start"));
-        repo.wait_for_store();
+        let stable = || {
+            let (plain, mut cmd) = (repo.stable(), repo.cmd(sandbox[0]));
+            cmd.args(&sandbox[1..]).arg(plain.get_program());
+            cmd.args(plain.get_args());
+            cmd
+        };
+        ok(stable().arg("start"));
+        repo.wait_for_store(stable);
         assert!(alive(&f));
         let (done, _) = f.update(&["--yes"]);
         assert!(done.status.success(), "{sandbox:?}: {done:?}");

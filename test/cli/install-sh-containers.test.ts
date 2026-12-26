@@ -11,7 +11,6 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
@@ -21,6 +20,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { docker, NODE_IMAGE } from "../helpers/docker.js";
+import { storeProcessServes } from "../helpers/store-process.js";
 import { fixture, VERSION } from "./install-loaded-fixture.js";
 
 const [USER, GROUP] = [process.getuid?.(), process.getgid?.()];
@@ -55,14 +55,13 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
     return root;
   }
   /** Starts the real stable daemon there, in place of the entry that only holds. */
-  async function start(f: Fixture, root: string, sandbox: readonly string[] = ["env"]) {
+  function start(f: Fixture, root: string, sandbox: readonly string[] = ["env"]) {
     cpSync(join(f.plugin, "dist/cli/squeal.mjs"), join(f.plugin, "dist/held.mjs"));
     cpSync(resolve("plugins/claude-code/dist"), join(f.plugin, "dist"), { recursive: true });
-    const [command, ...args] = sandbox as [string, ...string[]];
-    run(f, root, command, ...args, "node", join(f.plugin, "dist/cli/squeal.mjs"), "start");
+    const stable = [...sandbox, "node", join(f.plugin, "dist/cli/squeal.mjs")] as const;
+    run(f, root, stable[0] as string, ...stable.slice(1), "start");
     // It comes a moment later, and the installer refuses while the list changes.
-    const served = () => readdirSync(f.env.XDG_RUNTIME_DIR as string);
-    await until("stored", () => served().some((name) => name.startsWith("squeal-code-")));
+    expect(storeProcessServes(stable, root, f.env)).toBe(true);
   }
   /** Another copy of the plugin, which a container has at the plugin's path. */
   const copied = (f: Fixture) => {
@@ -217,7 +216,7 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
     expect([alone.signals, box.running()]).toEqual([[], true]);
     expect(alone.stderr).not.toContain("TS daemon");
     expect(f.rollback().status).toBe(0);
-    await start(f, root);
+    start(f, root);
     const done = install(f);
     expect(done.status, done.stderr).toBe(0);
     expect(done.signals.map((line) => line.split(" ")[0])).not.toContain("container");
@@ -314,7 +313,7 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
       },
       async () => {
         const f = fixture();
-        await start(f, project(f), sandbox);
+        start(f, project(f), sandbox);
         const done = install(f);
         expect(done.status, done.stderr).toBe(0);
         expect(done.stderr.match(/TS daemon/g)).toHaveLength(1);
@@ -367,7 +366,7 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
     mkdirSync(config, { recursive: true });
     const allow = { [root]: { enabled: true, targets: "all" } };
     writeFileSync(join(config, "containers.json"), JSON.stringify({ allow }));
-    await start(f, root);
+    start(f, root);
     const hosts = () => {
       const rows = spawnSync("ps", ["-ww", "-eo", "args="], { encoding: "utf8" }).stdout;
       const own = rows.split("\n").filter((row) => row.includes(f.plugin));

@@ -78,16 +78,33 @@ impl<'a> Repo<'a> {
         );
         assert_eq!(fs::read_to_string(self.home.join("runs")).unwrap(), "1");
     }
-    pub(super) fn wait_for_store(&self) {
-        // The first result can be written locally before the shared writer is ready.
-        let id = squeal_store::layout::worktree_id_for(&self.root.join(".git")).unwrap();
+    /// The daemon's first write starts the store process. Before the next one
+    /// the daemon takes the store's lock for a moment, to see whether it is
+    /// free, and a store process that comes just then ends. An idle project
+    /// has no later write that starts another, so this does it with `stable`.
+    /// Beside one that serves it ends by itself.
+    pub(super) fn wait_for_store(&self, stable: impl Fn() -> Command) {
+        let git = self.root.join(".git");
+        let id = squeal_store::layout::worktree_id_for(&git).unwrap();
         let socket = self.home.join(format!("run/squeal-code-{id}.sock"));
-        let end = Instant::now() + Duration::from_secs(10);
+        let end = Instant::now() + Duration::from_secs(20);
+        let mut next = Instant::now() + Duration::from_secs(3);
         while !socket.exists() {
-            assert!(
-                Instant::now() < end,
-                "store process did not bind {socket:?}"
-            );
+            let now = Instant::now();
+            assert!(now < end, "store process did not bind {socket:?}");
+            if now > next {
+                next = now + Duration::from_secs(3);
+                let stable = stable();
+                // No child of the test, which would keep a zombie of it.
+                ok(self
+                    .cmd("sh")
+                    .args(["-c", "\"$@\" </dev/null >/dev/null 2>&1 &", "sh"])
+                    .arg(stable.get_program())
+                    .args(stable.get_args())
+                    .arg("store-process")
+                    .arg(&git)
+                    .args(["--store", "code"]));
+            }
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -289,7 +306,7 @@ fn stopped_after_plugin_removal(installer: bool) {
     fixture::release(home, if installer { "0.2.0-beta.81" } else { "0.2.0" });
     ok(ts().arg("start"));
     repo.pass(&mut ts());
-    repo.wait_for_store();
+    repo.wait_for_store(ts);
     fs::rename(&dist, home.join("dist.old")).unwrap();
     let check = || ok(repo.cmd(BIN).args(["update", "--check"]));
     let report = check();
@@ -447,7 +464,7 @@ pub(super) fn start_writers(home: &Path) -> Repo<'_> {
     if has_packer() {
         ok(repo.ts().arg("start"));
         repo.pass(&mut repo.ts());
-        repo.wait_for_store();
+        repo.wait_for_store(|| repo.ts());
     }
     repo
 }
