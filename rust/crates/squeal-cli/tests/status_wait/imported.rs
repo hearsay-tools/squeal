@@ -279,13 +279,65 @@ fn what_a_failed_run_left_of_an_import_is_no_result() {
     }
 }
 
+const CUT: &str =
+    "DELETE FROM results WHERE check_id=(SELECT id FROM checks WHERE full_name='green')";
+
 /// The clean-up can take only the failure of a set. The rest reads as a pass.
+/// Of a set without a record, such as stable's, no one can tell.
 #[test]
-fn a_set_that_lost_a_row_is_not_exported() {
-    let (r, file) = donor("");
+fn a_set_that_is_not_known_to_be_whole_is_not_exported() {
+    let no_record = r#"UPDATE runs SET test_files=replace(test_files,'"sets"','"x"')"#;
+    for change in [CUT, no_record] {
+        let (r, file) = donor("");
+        fs::remove_file(&file).unwrap();
+        assert_eq!(r.store().execute(change, []).unwrap(), 1);
+        r.run(&["export", "--out", file.to_str().unwrap()], 1);
+        assert!(!file.exists(), "{change}");
+    }
+}
+
+/// The TypeScript export looks at no record, so the cut set reads as a pass.
+#[test]
+fn an_export_that_did_not_check_its_sets_gives_no_result() {
+    let (from, file) = donor("");
+    assert_eq!(from.store().execute(CUT, []).unwrap(), 1);
+    from.stable(&["export", "--out", file.to_str().unwrap()]);
+    let r = clone(&from.root);
+    r.run(&["import", file.to_str().unwrap()], 0);
+    let mut child = r.start();
+    r.has_none("a cut set");
+    r.run(&["run", "--all", "--wait"], 0);
+    assert_eq!(r.state(), ("current".into(), String::new()));
+    r.stop();
+    assert!(child.wait().unwrap().success());
+}
+
+/// A clone passes on what it was given, but not what is left of it.
+#[test]
+fn an_import_is_exported_again_while_it_is_whole() {
+    let (from, file) = donor("");
+    let second = clone(&from.root);
+    second.run(&["import", file.to_str().unwrap()], 0);
+    let mut child = second.start();
+    assert_eq!(second.state().0, "current");
+    second.stop();
+    assert!(child.wait().unwrap().success());
     fs::remove_file(&file).unwrap();
-    let gone = "DELETE FROM results WHERE check_id=(SELECT id FROM checks WHERE full_name='green')";
-    assert_eq!(r.store().execute(gone, []).unwrap(), 1);
-    r.run(&["export", "--out", file.to_str().unwrap()], 1);
+    second.run(&["export", "--out", file.to_str().unwrap()], 0);
+
+    let r = clone(&from.root);
+    r.run(&["import", file.to_str().unwrap()], 0);
+    let mut child = r.start();
+    let (state, origin) = r.state();
+    assert_eq!(state, "current");
+    assert!(origin.starts_with("import:"), "{origin}");
+    assert_eq!(r.count(RUNS), 0);
+    r.stop();
+    assert!(child.wait().unwrap().success());
+
+    fs::remove_file(&file).unwrap();
+    let gone = "DELETE FROM results WHERE check_id IN (SELECT id FROM checks WHERE kind='file')";
+    assert_eq!(second.store().execute(gone, []).unwrap(), 1);
+    second.run(&["export", "--out", file.to_str().unwrap()], 1);
     assert!(!file.exists());
 }
