@@ -306,6 +306,8 @@ mod lanes;
 mod later_names;
 #[path = "assembly/left_out.rs"]
 mod left_out;
+#[path = "assembly/leftovers.rs"]
+mod leftovers;
 #[path = "assembly/linked_modules.rs"]
 mod linked_modules;
 #[path = "assembly/linked_python.rs"]
