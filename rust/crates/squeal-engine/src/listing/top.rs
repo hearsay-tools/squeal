@@ -110,7 +110,8 @@ impl Listing {
         // read. Only the watch can tell, and it must tell all: the times of the
         // folder move with each such entry.
         let came = watch.entries();
-        let mut moved = came.lost || (times != old.times && came.names.is_empty());
+        let all = !came.names.is_empty() && !came.more;
+        let mut moved = came.lost || (times != old.times && !all);
         let mut went = Names::new();
         for (name, kinds) in &came.names {
             let name = name.as_os_str().as_bytes();
