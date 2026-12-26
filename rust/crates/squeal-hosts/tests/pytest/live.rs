@@ -130,6 +130,40 @@ fn no_node_live_hooks_observation_fail_recovery_and_bounded_argv() {
     assert_eq!(kept(), 0);
 }
 
+/// 032-880. `sub` leads outside the project. No name that the test asked by is needed.
+#[test]
+fn a_module_behind_a_link_that_leads_outside_is_told_by_its_real_path() {
+    let (_dir, w) = tree();
+    let r = w.root();
+    harness(r);
+    let out = r.with_extension("out");
+    fs::create_dir(&out).unwrap();
+    for name in ["x", "child"] {
+        fs::write(out.join(format!("{name}.py")), "x = 1\n").unwrap();
+    }
+    std::os::unix::fs::symlink(&out, r.join("sub")).unwrap();
+    let load = "import importlib\nassert importlib.import_module('sub.'+'x').x == 1\n";
+    write(r, "test_a.py", load);
+    let child = "import subprocess, sys\nsubprocess.run([sys.executable,'-c','import sub.child'],check=True)\n";
+    write(r, "test_b.py", child);
+    write(r, "test_c.py", "import helper\n");
+    let project = Project::default();
+    let env = read_environment(&w, &project).unwrap();
+    let files = ["test_a.py", "test_b.py", "test_c.py"].map(String::from);
+    let run = run_pytest(&env, &files, &RunOptions::default()).unwrap();
+    let real = |name: &str| vec![out.join(name).to_str().unwrap().to_owned()];
+    for (path, outside) in [
+        ("test_a.py", real("x.py")),
+        ("test_b.py", real("child.py")),
+        ("test_c.py", vec![]),
+    ] {
+        let file = run.completed.iter().find(|f| f.path == path).unwrap();
+        assert_eq!(file.results[0].outcome, Outcome::Pass, "{path}");
+        assert_eq!(file.observed.as_ref().unwrap().outside, outside, "{path}");
+    }
+    fs::remove_dir_all(out).unwrap();
+}
+
 #[test]
 fn live_cancel_keeps_only_completed_files_and_never_starts_next_batch() {
     let (_dir, w) = tree();

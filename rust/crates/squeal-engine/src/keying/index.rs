@@ -92,7 +92,7 @@ pub struct FileKey {
     /// Recursive roots with every directory they reach in `listings`.
     pub(crate) trees: Vec<Option<PathId>>,
     /// Why it can keep no result, though its walk is whole (032-767).
-    pub(crate) outside: Option<String>,
+    pub outside: Option<String>,
     pub imports: Option<Arc<[Arc<Imports>]>>,
     pub pack: Pack,
     pub view: Option<String>,

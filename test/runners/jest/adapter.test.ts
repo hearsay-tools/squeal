@@ -184,6 +184,25 @@ describe.each(JEST_MAJORS)("the Jest %i adapter (spec 028 D6)", (major) => {
     },
   );
 
+  it("tells of a module behind a link that leads outside, by its real path (032-880)", async () => {
+    const root = worktree(major);
+    const outside = `${root}-outside`;
+    mkdirSync(join(outside, "pkg/lib"), { recursive: true });
+    writeFileSync(join(outside, "pkg/package.json"), '{ "main": "lib/value.js" }\n');
+    const value = join(outside, "pkg/lib/value.js");
+    writeFileSync(value, "module.exports = 2;\n");
+    symlinkSync(outside, join(root, "sub"));
+    writeFileSync(
+      join(root, OTHER.path),
+      'const n = "pkg"; const v = require("../sub/" + n);\ntest("other", () => expect(v).toBe(2));\n',
+    );
+    const report = await runAll(await createJestAdapter(PROJECT, { root }), root, 1);
+    expect(report.results.every((r) => r.outcome === "pass")).toBe(true);
+    const seen = (path: string) => report.observed?.find((o) => o.testFile.path === path)?.outside;
+    expect(seen(OTHER.path)).toEqual([value]);
+    expect(seen(SUM.path)).toBeUndefined();
+  }, 240_000);
+
   it("answers the same from a runner host", SLOW, async () => {
     const root = worktree(major);
     const here = await createJestAdapter(PROJECT, { root });

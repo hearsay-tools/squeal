@@ -97,6 +97,7 @@ describe("a node:test warm-up's recorder a test cannot tell is there (task 001-3
         preloadPaths: [],
         direct: [child],
         written: [],
+        outside: [],
       },
     ]);
   });

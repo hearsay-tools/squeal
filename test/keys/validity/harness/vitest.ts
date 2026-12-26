@@ -11,7 +11,7 @@ import { VitestAdapter } from "../../../../src/runners/vitest/adapter.js";
 import { loadVitest, type VitestNode } from "../../../../src/runners/vitest/load.js";
 import type { CaseOutput, VitestInput } from "../case.js";
 import { selectedOf, storedOf } from "./reported.js";
-import { goneLogDir, tell, until, writeTree } from "./shared.js";
+import { goneLogDir, linkOutside, tell, until, writeTree } from "./shared.js";
 import { closuresClosed, closuresTogether } from "./together.js";
 
 /*
@@ -317,6 +317,7 @@ export async function vitestCase(input: VitestInput, scratch: string): Promise<C
   installVitest(root, input.install);
   linkInstall(root, scratch, input.linkedInstall);
   linkPackages(root, scratch, input.linkedPackages);
+  linkOutside(root, scratch, input.linkedOutside);
   const exclude = input.exclude ?? [];
   const heard = new Set<string>();
   const hook = fileStartedOf(input);

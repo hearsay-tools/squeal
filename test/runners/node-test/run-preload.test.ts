@@ -99,6 +99,7 @@ describe("the recorder runs before every preload (task 003-28)", () => {
         // the runner process's graph holds only preloads: no process the test started
         direct: [],
         written: [],
+        outside: [],
       },
     ]);
     // The runner process and the test file's child each wrote a graph.

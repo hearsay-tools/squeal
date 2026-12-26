@@ -361,6 +361,7 @@ describe("runNodeTest", () => {
         ],
         direct: [],
         written: [],
+        outside: [],
       },
     ]);
   });
@@ -390,6 +391,7 @@ describe("runNodeTest", () => {
           preloadPaths: ["reference/scripts/lib/marker.mjs", "reference/scripts/preload.mjs"],
           direct: [],
           written: [],
+          outside: [],
         },
       ]);
     },

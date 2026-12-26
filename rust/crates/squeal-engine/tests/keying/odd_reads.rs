@@ -177,3 +177,104 @@ fn a_read_in_another_checkout_is_an_input_by_its_content() {
         assert_eq!(keys.len(), moves, "{read}: {keys:?}");
     }
 }
+
+/// 032-880. A runner names a module by its real path. Behind a link of the
+/// project nothing tells of an edit there, so its test keeps no result. In a
+/// project without such a link the same file costs nothing.
+#[test]
+fn a_module_behind_a_link_that_leads_outside_keeps_no_result() {
+    let load = |t: &mut Fixture, path: &std::path::Path| {
+        let outside = array![path.to_str().unwrap()];
+        let row = object! {
+            "testFile"=>file("a").json(), "paths"=>array![], "directories"=>array![], "outside"=>outside
+        };
+        let report = object! {"observed"=>array![row]};
+        t.keying.learn(&mut t.ledger, &report).unwrap();
+    };
+    let (mut t, before) = pair();
+    let root = fs::canonicalize(t.env.root()).unwrap();
+    let place = root.with_extension("outside");
+    for dir in ["out", "else", "linked"] {
+        fs::create_dir_all(place.join(dir)).unwrap();
+        fs::write(place.join(dir).join("x.js"), "1").unwrap();
+    }
+    fs::write(place.join("linked/package.json"), r#"{"name":"linked"}"#).unwrap();
+    load(&mut t, &place.join("out/x.js"));
+    let plain = t.index();
+    assert_eq!(t.key(&before, "a"), t.key(&plain, "a"));
+    std::os::unix::fs::symlink(place.join("out"), t.env.root().join("sub")).unwrap();
+    t.pass();
+    let index = t.index();
+    let why = row(&t, &index).outside.as_deref().unwrap();
+    assert!(
+        why.ends_with("/out/x.js, a file behind the link sub"),
+        "{why}"
+    );
+    assert_eq!(row(&t, &index).view, None);
+    let other = index.get(&t.ledger, &file("b")).unwrap();
+    assert!(other.outside.is_none() && other.view.is_some());
+    // Another link can lead on from there, which no list of the project names.
+    drop(t);
+    let (mut t, _) = pair();
+    std::os::unix::fs::symlink(place.join("out"), t.env.root().join("sub")).unwrap();
+    let modules = t.env.root().join("node_modules");
+    fs::create_dir(&modules).unwrap();
+    std::os::unix::fs::symlink(place.join("linked"), modules.join("linked")).unwrap();
+    t.pass();
+    load(&mut t, &place.join("linked/x.js"));
+    load(&mut t, &std::env::temp_dir().join("made-by-the-test.js"));
+    let index = t.index();
+    assert_eq!(row(&t, &index).outside, None);
+    load(&mut t, &place.join("else/x.js"));
+    let index = t.index();
+    let why = row(&t, &index).outside.as_deref().unwrap();
+    assert!(
+        why.ends_with("/else/x.js, a file outside the project"),
+        "{why}"
+    );
+    fs::remove_dir_all(place).unwrap();
+}
+
+/// 032-880. A result from before that row can rest on a file in such a place
+/// that its run did not name, so these projects run each test once more. No
+/// other project may lose a key.
+#[test]
+fn only_a_checkout_or_a_link_that_leads_outside_marks_the_keys_and_once() {
+    use std::os::unix::fs::symlink;
+    let git = |t: &Fixture, dir: &str| {
+        t.write(&format!("{dir}/file"), dir);
+        t.write(&format!("{dir}/.git/HEAD"), "ref: refs/heads/main\n");
+        fs::create_dir_all(t.env.root().join(dir).join(".git/objects")).unwrap();
+        fs::create_dir_all(t.env.root().join(dir).join(".git/refs")).unwrap();
+    };
+    let (mut t, before) = pair();
+    let same = |t: &mut Fixture, index: &Index| {
+        t.pass();
+        let now = t.index();
+        let same = ["a", "b"].map(|test| t.key(index, test) == t.key(&now, test));
+        assert_eq!(same[0], same[1]);
+        same[0]
+    };
+    git(&t, "node_modules/dependency");
+    t.write("in/x", "1");
+    symlink("in", t.env.root().join("inside")).unwrap();
+    symlink("nowhere", t.env.root().join("broken")).unwrap();
+    t.write("tree/.git", "gitdir: /elsewhere/.git/worktrees/tree\n");
+    assert!(same(&mut t, &before));
+    git(&t, "nest");
+    assert!(!same(&mut t, &before));
+    let marked = t.index();
+    git(&t, "second");
+    assert!(same(&mut t, &marked));
+    for dir in ["nest", "second"] {
+        fs::remove_dir_all(t.env.root().join(dir)).unwrap();
+    }
+    assert!(same(&mut t, &marked));
+    let marked = t.key(&marked, "a");
+    drop(t);
+    let (mut t, before) = pair();
+    symlink("/", t.env.root().join("sub")).unwrap();
+    assert!(!same(&mut t, &before));
+    let linked = t.index();
+    assert_eq!(marked, t.key(&linked, "a"));
+}

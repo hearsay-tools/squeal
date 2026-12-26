@@ -453,6 +453,8 @@ export interface VitestInput {
   readonly linkedInstall?: Readonly<Record<string, string>>;
   /** Row 032-613: packages outside the worktree, each behind its own link in `node_modules`. */
   readonly linkedPackages?: Readonly<Record<string, string>>;
+  /** Row 032-880: the files of a folder outside the worktree, which is `sub` in it by a link (`linkOutside`). */
+  readonly linkedOutside?: Readonly<Record<string, string>>;
   /** Row 032-580: after `closuresAfter`, the test files each of these paths affects, as an output. */
   readonly affected?: readonly string[];
 }

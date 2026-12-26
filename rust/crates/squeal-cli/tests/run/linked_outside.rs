@@ -56,8 +56,44 @@ fn one_test_alone(vitest: bool, option: &str) {
         r.stop();
     }
 }
+/// The first run of a new daemon is the one that tells of the file. Then no
+/// listing was due, as it read nothing else that was new.
+fn from_the_first_run(vitest: bool) {
+    let r = Repo::new();
+    let out = r.root.with_file_name("out");
+    fs::create_dir(&out).unwrap();
+    fs::write(out.join("x.mjs"), "export default 1;").unwrap();
+    if vitest {
+        r.only_vitest("globals:false", "");
+    } else {
+        let config = r#"{"nodeTest":[{"name":"app","include":["*.test.mjs"]}]}"#;
+        r.put("squeal.config.json", config);
+    }
+    symlink("../out", r.root.join("sub")).unwrap();
+    let from = if vitest { "vitest" } else { "node:test" };
+    let body = "test('linked',()=>{if(x!==1)throw Error('ouch')});";
+    let text = format!("import {{test}} from '{from}';{}{body}", LOADS[0]);
+    r.put("a.test.mjs", &text);
+    r.cli(&["run", "--all", "--wait", "30000"], 3);
+    r.cli(&["status", "--wait", "5000", "a.test.mjs"], 3);
+}
+#[test]
+fn a_link_that_leads_outside_costs_the_test_its_result_from_the_first_run() {
+    from_the_first_run(false);
+}
+#[test]
+#[ignore = "requires pnpm install"]
+fn vitest_a_link_that_leads_outside_costs_the_test_its_result_from_the_first_run() {
+    from_the_first_run(true);
+}
+
+#[test]
+fn a_link_that_leads_outside_costs_the_test_that_uses_it_alone() {
+    one_test_alone(false, "");
+}
 #[test]
 #[ignore = "requires pnpm install"]
 fn vitest_a_link_that_leads_outside_costs_the_test_that_uses_it_alone() {
+    one_test_alone(true, "");
     one_test_alone(true, "resolve:{preserveSymlinks:true},");
 }
