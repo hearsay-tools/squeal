@@ -79,6 +79,26 @@ impl Repo {
     pub(super) fn db(&self) -> rusqlite::Connection {
         rusqlite::Connection::open(self.root.join(".git/squeal/store.sqlite")).unwrap()
     }
+    /// The folder has Vitest in place of the tests of the fixture.
+    pub(super) fn only_vitest(&self, test: &str, more: &str) {
+        for file in fs::read_dir(&self.root).unwrap().map(|f| f.unwrap().path()) {
+            if file.to_str().unwrap().ends_with(".test.mjs") {
+                fs::remove_file(file).unwrap();
+            }
+        }
+        self.put("squeal.config.json", "{}");
+        self.put("package.json", r#"{"type":"module"}"#);
+        self.put(".gitignore", "node_modules/\n");
+        let config = format!("export default {{{more}test:{{{test},include:['*.test.mjs']}}}};");
+        self.put("vitest.config.mjs", &config);
+        let modules = self.root.join("node_modules");
+        fs::create_dir_all(&modules).unwrap();
+        for name in ["vitest", "@vitest"] {
+            let real = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../node_modules/");
+            let real = fs::canonicalize(format!("{real}{name}")).unwrap();
+            std::os::unix::fs::symlink(real, modules.join(name)).unwrap();
+        }
+    }
     pub(super) fn stop(&self) {
         let end = Instant::now() + Duration::from_secs(8);
         if let Ok(layout) = Scratch::open_live_in(&self.root, Some(self.home.clone()))

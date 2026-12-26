@@ -220,7 +220,8 @@ impl Tree {
     }
 
     /// `a` passes, and the consumer has heard so.
-    pub fn introduce(&self, f: &Fixture) {
+    /// The text of its start.
+    pub fn introduce(&self, f: &Fixture) -> String {
         wait(|| self.status(f)["observation"]["ready"].as_bool() == Some(true));
         self.request(f, "a.test.mjs");
         self.settled(f, "a.test.mjs", "pass");
@@ -234,12 +235,14 @@ impl Tree {
         let reply = self.hook(f, &hook);
         let Ok(Reply::Answer {
             report: Some(report),
+            answer: Answer::Context(text),
             ..
         }) = reply
         else {
             panic!("expected the primer: {:?}", reply.err())
         };
         self.accept(f, &hook, report);
+        text.as_str().unwrap().into()
     }
 
     /// With the shipping budget of one hook.
