@@ -64,10 +64,19 @@ function withoutCi(): NodeJS.ProcessEnv {
  * environment. Under CI, `CI` and `GITHUB_ACTIONS` would then reach the
  * remote Vitest, whose run ends `crashed`, so the remote command runs without
  * them, as it would over `ssh`.
+ *
+ * The remote machine also has a permit pool of its own (spec 021 D18). In this
+ * machine's, its background runs wait as long as others hold background
+ * permits and the CPUs are busy, as when Squeal itself runs this file among
+ * many (row 032-777): each test then ended at its timeout.
  */
-function withoutCiSsh(ssh: string): string {
-  const path = `${ssh}-without-ci`;
-  writeFileSync(path, `#!/bin/sh\nexec env -u CI -u GITHUB_ACTIONS ${JSON.stringify(ssh)} "$@"\n`);
+function asRemote(ssh: string): string {
+  const path = `${ssh}-as-remote`;
+  const runtime = mkdtempSync(join(scratch, "runtime-"));
+  writeFileSync(
+    path,
+    `#!/bin/sh\nexec env -u CI -u GITHUB_ACTIONS XDG_RUNTIME_DIR=${JSON.stringify(runtime)} ${JSON.stringify(ssh)} "$@"\n`,
+  );
   chmodSync(path, 0o755);
   return path;
 }
@@ -94,7 +103,7 @@ async function lane(whenLost: WhenLost) {
   git("commit", "-qm", "fixture");
   const home = join(scratchDir, `remote-home-${randomUUID()}`);
   onTestFinished(() => rmSync(home, { recursive: true, force: true }));
-  const ssh = withoutCiSsh(fakeSsh(join(home, ".bin"), home));
+  const ssh = asRemote(fakeSsh(join(home, ".bin"), home));
   const options = { childEnv: {} };
   const local = await startHostProxy({
     channel: spawnRunnerHost(
