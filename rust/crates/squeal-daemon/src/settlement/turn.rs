@@ -30,6 +30,11 @@ pub enum Action {
         next: stop::Idle,
     },
     Seen(i64),
+    /// Resume, and what is known of a subagent's changes. None: it made one.
+    Reader {
+        at: i64,
+        next: Option<squeal_json::Value>,
+    },
     CountHold {
         holds: u64,
     },
@@ -332,6 +337,14 @@ impl Action {
                 } else {
                     Err(Error::Stale)
                 });
+            }
+            Self::Reader { at, next } => {
+                c.touch(tx, *at, false)?;
+                patches.push(match next {
+                    Some(v) => c.patch(tx, Change::Reader(v.clone()))?,
+                    None => c.read(tx, Slot::Reader)?.clear(),
+                });
+                take = Some(Take::Resume);
             }
             Self::End { idle, at_revision } => {
                 if at_revision.is_some() && *at_revision != idle.revision {

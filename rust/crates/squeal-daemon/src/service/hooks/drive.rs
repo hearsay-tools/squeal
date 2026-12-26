@@ -5,6 +5,7 @@ mod clock;
 mod effects;
 pub(in crate::service) mod fast;
 mod idle;
+mod reader;
 mod reread;
 mod slow;
 mod step;

@@ -87,6 +87,9 @@ pub(super) fn park(tx: &Transaction<'_>, key: &Key, at: i64) -> Result<()> {
     if let Some(n) = edits["since"].as_i64() {
         item.insert("editsSince", n);
     }
+    if let Some(reader) = Slot::Reader.get(tx, key)? {
+        item.insert("reader", reader);
+    }
     let name = key.meta(PARKED);
     let mut parked = retained(&all(tx, &name)?, at);
     parked.insert(key.slot(), item);
@@ -167,6 +170,13 @@ pub(super) fn take_up(
         .and_then(|v| v["editsSince"].as_i64())
         .unwrap_or(revision);
     let said = back.is_some_and(|v| v["said"].as_bool() == Some(true));
+    // A subagent whose start this is has changed nothing. One that comes back
+    // is what it was, and of one that is found at work nobody knows (032-900).
+    let reader = match back {
+        Some(v) => v.get("reader").cloned(),
+        None => (at_start && key.0.agent_id != "main").then(|| Object::new().into()),
+    };
+    Slot::Reader.write(tx, key, reader)?;
     Slot::Edits.write(tx, key, Some(object! {"since"=>since,"said"=>said}))
 }
 

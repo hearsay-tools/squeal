@@ -156,6 +156,9 @@ pub(super) fn run(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
             Event::SubagentStop { fork: false, .. }
         )
     {
+        if reader::ends_unheard(ctx)? {
+            return reader::end(ctx);
+        }
         let stamp = child::mark(ctx)?;
         return ctx.fast_after_leave(step, stamp);
     }

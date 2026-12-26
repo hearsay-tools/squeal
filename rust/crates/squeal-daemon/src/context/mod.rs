@@ -17,6 +17,7 @@ mod warning;
 use crate::registration::evidence::Evidence;
 pub use confirmation::Confirmed;
 pub use delivery::{Delivery, Event, Report};
+pub(crate) use edits::changed;
 pub(crate) use external::Inventory;
 pub use external::{External, Presence};
 #[cfg(test)]

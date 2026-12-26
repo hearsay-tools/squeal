@@ -54,6 +54,7 @@ fn drive_step(
     let Event::Before { tool, command, cwd } = &step.prepare().event else {
         return Err(Refusal::Invalid);
     };
+    reader::before(ctx, tool, h)?;
     let traits = h.traits();
     let edit = traits.edit_tools.iter().any(|name| tool == *name);
     if edit {

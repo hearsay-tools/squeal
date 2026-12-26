@@ -168,6 +168,16 @@ pub(in crate::service) fn run(
         ctx.recheck()?;
         Ok(leave)
     })?;
+    if matches!(p.event, Event::SubagentStop { fork: false, .. })
+        && progress.is_none()
+        && reader::ends_unheard(ctx)?
+    {
+        return if win() {
+            reader::end(ctx).map(Break)
+        } else {
+            Err(Refusal::Conflict)
+        };
+    }
     if matches!(p.event, Event::SubagentStop { fork: true, .. }) {
         // enter unregisters a fork immediately, without a reservation.
         if progress.is_some() || !win() {

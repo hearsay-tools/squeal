@@ -111,6 +111,9 @@ pub(super) fn run(ctx: &mut Live<'_>, step: Step<'_>) -> Result<Reply> {
     if saved {
         return step.collect(ctx, None, true);
     }
+    if !reader::hears(ctx, harness, edited)? {
+        return plain(ctx, step.answer(None, None));
+    }
     news(ctx, step, event, edited, head)
 }
 

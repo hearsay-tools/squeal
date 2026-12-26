@@ -24,7 +24,7 @@ slots! {
     Turn => "turn:", Process => "harness-process:", Version => "consumer-version:",
     Edits => "edits:", Late => "edits-late:", Uncovered => "uncovered-told:",
     RegistrationOwed => "registration-owed:", StopWait => "stop-wait:",
-    Leaving => "leaving:", TestCommandDenied => "test-command-denied:",
+    Leaving => "leaving:", Reader => "reader:", TestCommandDenied => "test-command-denied:",
 }
 impl Slot {
     pub(super) fn get(self, tx: &Transaction<'_>, key: &Key) -> Result<Option<Value>> {
@@ -253,6 +253,7 @@ pub enum Change {
     Leaving(i64),
     StopWait(Harness),
     Deny(i64),
+    Reader(Value),
     Turn(super::Turn),
 }
 impl Pin {
@@ -290,6 +291,7 @@ impl Pin {
                 object! {"registeredAt"=>self.registered_at,h.name()=>crate::VERSION},
             ),
             Change::Deny(n) => (Slot::TestCommandDenied, n.into()),
+            Change::Reader(v) => (Slot::Reader, v),
             Change::Turn(turn) => (Slot::Turn, turn.encode()),
         };
         let prior = self.read(tx, slot)?;

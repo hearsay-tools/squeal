@@ -193,6 +193,15 @@ impl Read<'_> {
     }
 }
 
+/// Did somebody change the worktree after revision `from`, and by `until`?
+pub(crate) fn changed(tx: &Transaction<'_>, pin: &Pin, from: i64, until: i64) -> Result<bool> {
+    let Some(n) = first(tx, pin, from)? else {
+        return Ok(false);
+    };
+    let at = created(tx, &pin.key().identity().worktree_id, n)?;
+    Ok(at.is_none_or(|at| at <= until as f64))
+}
+
 /// The first own edit after `since`.
 pub(super) fn first(tx: &Transaction<'_>, pin: &Pin, since: i64) -> Result<Option<i64>> {
     let c = pin.key().identity();
