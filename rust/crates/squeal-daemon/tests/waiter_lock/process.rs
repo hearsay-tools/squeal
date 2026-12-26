@@ -105,7 +105,7 @@ fn one_waiter_across_registration_and_sweep_then_death_and_expiry() {
         compete(Path::new(&root), &env::var("WAITER_TEST_INDEX").unwrap());
         return;
     }
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = serial();
     let (tmp, scratch) = fixture();
     let root = tmp.path().canonicalize().unwrap();
     git(
@@ -198,7 +198,7 @@ fn one_waiter_across_registration_and_sweep_then_death_and_expiry() {
 
 #[test]
 fn offline_end_tries_again_under_exclusion_and_spares_a_new_holder() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = serial();
     let (tmp, scratch) = fixture();
     let root = tmp.path().canonicalize().unwrap();
     let k = key(&root);

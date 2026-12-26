@@ -161,10 +161,11 @@ fn a_removed_linked_worktree_is_named_and_retired_with_its_clone() {
     let (clone, live, gone, launcher) = removed_sibling(home);
     let store = clone.main.join(".git/squeal");
     let files = || {
-        let mut v: Vec<_> = fs::read_dir(&store)
+        let names = fs::read_dir(&store)
             .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
+            .map(|e| e.unwrap().file_name());
+        // A daemon on a slow disk makes this one, for its log.
+        let mut v: Vec<_> = names.filter(|name| name != "logs").collect();
         v.sort();
         v
     };

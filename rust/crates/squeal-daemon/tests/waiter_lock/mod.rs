@@ -7,7 +7,7 @@ use squeal_store::layout::worktree_id_of_real_path;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 // Other fixture forks must not inherit a just-released flock before exec.
-use crate::CHILDREN as SERIAL;
+use crate::alone as serial;
 
 use crate::common::git;
 
@@ -31,7 +31,7 @@ fn key(root: &Path) -> Key {
 
 #[test]
 fn grace_precedes_the_first_store_and_cleanup_spares_the_holder() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = serial();
     let (tmp, scratch) = fixture();
     let k = key(&tmp.path().canonicalize().unwrap());
     assert_eq!(state(&scratch, &k).unwrap(), State::Absent);
@@ -56,7 +56,7 @@ mod process;
 fn untrusted_files_and_late_scratch_changes_never_admit_or_remove_a_waiter() {
     use squeal_keys::digest::sha256_hex;
     use std::os::unix::fs::symlink;
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = serial();
     let (tmp, scratch) = fixture();
     let root = tmp.path().canonicalize().unwrap();
     let wt = worktree_id_of_real_path(root.to_str().unwrap());
@@ -118,7 +118,7 @@ fn untrusted_files_and_late_scratch_changes_never_admit_or_remove_a_waiter() {
 
 #[test]
 fn late_cleanup_spares_the_successor_and_keys_include_session_and_agent() {
-    let _serial = SERIAL.lock().unwrap();
+    let _serial = serial();
     let (tmp, scratch) = fixture();
     let root = tmp.path().canonicalize().unwrap();
     let k = key(&root);
@@ -161,7 +161,7 @@ mod handoff {
 
     #[test]
     fn only_a_matching_contender_can_take_a_notice_once() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = serial();
         let (dir, s) = fixture();
         let k = key(&dir.path().canonicalize().unwrap());
         let holder = acquire(&s, &k).unwrap().unwrap();
@@ -187,7 +187,7 @@ mod handoff {
 
     #[test]
     fn intervening_winner_or_marker_removal_invalidates_the_notice() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = serial();
         let (dir, s) = fixture();
         let k = key(&dir.path().canonicalize().unwrap());
         for depart in [false, true] {
@@ -210,7 +210,7 @@ mod handoff {
 
     #[test]
     fn unsafe_notice_is_neither_a_grant_nor_a_write_target() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = serial();
         let (dir, s) = fixture();
         let k = key(&dir.path().canonicalize().unwrap());
         let holder = acquire(&s, &k).unwrap().unwrap();
@@ -234,7 +234,7 @@ mod handoff {
     /// if it never had a waiter.
     #[test]
     fn a_going_mark_proves_only_later_work_and_leaves_with_the_session() {
-        let _serial = SERIAL.lock().unwrap();
+        let _serial = serial();
         let (dir, s) = fixture();
         let k = key(&dir.path().canonicalize().unwrap());
         let path = notice(&s, &k).with_extension("going");

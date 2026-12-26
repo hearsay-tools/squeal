@@ -69,7 +69,7 @@ impl Waiter {
     pub(super) fn resume(mut self) -> Output {
         self.signal(libc::SIGCONT);
         waiter_barrier(|| self.0.as_mut().unwrap().try_wait().unwrap().is_some());
-        self.0.take().unwrap().wait_with_output().unwrap()
+        output(self.0.take().unwrap())
     }
 }
 
@@ -127,7 +127,7 @@ while [ ! -e "${0%/*}/done" ] && [ "$i" -lt 100 ]; do /bin/sleep 0.02; i=$((i+1)
     silent(first.resume());
     busy();
     fs::write(f.file.with_file_name("done"), []).unwrap();
-    silent(opening.wait_with_output().unwrap());
+    silent(output(opening));
     assert!(!f.marker("admitted") && !f.marker("voted") && !f.marker("probed"));
     assert_eq!(f.debt("main"), Some(debt));
     cleanup(&f);

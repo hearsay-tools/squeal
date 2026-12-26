@@ -86,7 +86,7 @@ fn no_replay_or_prepare_after_lost_open_or_changed_owner() {
                 }
             }
         }
-        silent(child.wait_with_output().unwrap());
+        silent(output(child));
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock

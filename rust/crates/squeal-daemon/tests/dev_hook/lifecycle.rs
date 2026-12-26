@@ -52,7 +52,7 @@ while [ ! -e "${0%/*}/done" ] && [ "$i" -lt 100 ]; do /bin/sleep 0.02; i=$((i+1)
     let debt = f.debt("main").unwrap();
     assert!(debt.1 && child.try_wait().unwrap().is_none());
     fs::write(f.file.with_file_name("done"), []).unwrap();
-    silent(child.wait_with_output().unwrap());
+    silent(output(child));
     fs::remove_file(f.file.with_file_name("launched")).unwrap();
     fs::remove_file(f.file.with_file_name("preflight")).unwrap();
     silent(f.run("codex", "user-prompt-submit", event(&f.root, "")));

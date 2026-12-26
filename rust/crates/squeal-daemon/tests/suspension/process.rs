@@ -65,7 +65,8 @@ fn command(f: &Fixture) -> Command {
     cmd
 }
 
-struct Blocked(Child);
+/// A hook and the line of its log that is not read to its end yet.
+struct Blocked(Child, Vec<u8>);
 impl Drop for Blocked {
     fn drop(&mut self) {
         if self.0.try_wait().unwrap().is_none() {
@@ -76,7 +77,7 @@ impl Drop for Blocked {
 }
 impl Blocked {
     fn start(f: &Fixture) -> Self {
-        let mut b = Self(command(f).stderr(Stdio::piped()).spawn().unwrap());
+        let mut b = Self(command(f).stderr(Stdio::piped()).spawn().unwrap(), vec![]);
         fcntl_setfl(b.0.stderr.as_ref().unwrap(), OFlags::NONBLOCK).unwrap();
         b.read(1);
         assert!(b.0.try_wait().unwrap().is_none());
@@ -98,8 +99,18 @@ impl Blocked {
             match self.0.stderr.as_mut().unwrap().read(&mut buf[..n]) {
                 Ok(0) => panic!("lost output"),
                 Ok(n) => {
-                    assert!(buf[..n].iter().all(|&b| b == b'x'));
-                    left -= n;
+                    for &byte in &buf[..n] {
+                        // What a slow disk writes to the log is a line of its own.
+                        if self.1.is_empty() && byte == b'x' {
+                            left -= 1;
+                            continue;
+                        }
+                        self.1.push(byte);
+                        if byte == b'\n' {
+                            assert_eq!(crate::said::said(&self.1), "");
+                            self.1.clear();
+                        }
+                    }
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                     thread::sleep(Duration::from_millis(1))

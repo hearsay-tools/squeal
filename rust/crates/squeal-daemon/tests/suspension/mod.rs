@@ -9,7 +9,7 @@ use std::{
 };
 
 // A fork in another test can inherit a lifetime descriptor until exec.
-use crate::CHILDREN as SERIAL;
+use crate::alone as serial;
 
 fn end() -> Instant {
     Instant::now() + Duration::from_secs(5)
@@ -24,7 +24,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let serial = serial();
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();

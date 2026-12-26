@@ -627,7 +627,9 @@ fn held_vote(pair: &Pair<'_>, pin: &Pin, before: &Paid) {
     let out = cli.wait_with_output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
-    assert_eq!(reader.read(&mut [0]).unwrap(), 0);
+    let mut rest = Vec::new();
+    reader.read_to_end(&mut rest).unwrap();
+    assert_eq!(crate::said::said(&rest), "");
     assert!(!witness.try_exists().unwrap());
     accepted(pair, pin, before);
 }

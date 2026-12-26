@@ -49,8 +49,6 @@ use crate::common::git;
 mod seed;
 use seed::repo;
 
-use crate::CHILDREN;
-
 #[cfg(target_os = "linux")]
 mod children;
 #[cfg(target_os = "linux")]

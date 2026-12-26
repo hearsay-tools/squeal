@@ -19,6 +19,7 @@ pub fn executable(name: &str) -> PathBuf {
 }
 
 pub use crate::common::git;
+use crate::said::said;
 
 pub enum Sink {
     Capture,
@@ -47,20 +48,6 @@ fn capture(mut f: File) -> String {
     f.take(2_097_153).read_to_string(&mut s).unwrap();
     assert!(s.len() <= 2_097_152, "capture limit exceeded");
     s
-}
-
-/// What a hook said on stderr. A development layout has no log file, so what a
-/// slow disk writes to the log comes out there too (`src/scratch/slow.rs`).
-fn said(f: File) -> String {
-    let slow = |line: &str| {
-        line.strip_prefix("squeal daemon: ").is_some_and(|l| {
-            ["long write: ", "long clean-up: ", "slow start: "]
-                .iter()
-                .any(|p| l.starts_with(p))
-        })
-    };
-    let all = capture(f);
-    all.split_inclusive('\n').filter(|l| !slow(l)).collect()
 }
 
 impl Call {
@@ -133,7 +120,7 @@ impl Call {
                 return Output {
                     code: exit.code().expect("command signaled"),
                     out: self.out.map(capture),
-                    err: said(self.err),
+                    err: said(capture(self.err).as_bytes()),
                 };
             }
             if Instant::now() >= self.deadline {

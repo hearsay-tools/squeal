@@ -177,7 +177,7 @@ fn stale(s: &Scratch, d: &Server, a: &Root, owners: &Path) {
 #[test]
 #[ignore = "requires both Node pins, committed bundle and Linux subreaper"]
 fn linked_worktrees_survive_owner_loss() {
-    let _exclusive = super::CHILDREN.lock().unwrap();
+    let _exclusive = crate::alone();
     let tmp = super::repo();
     let [mut a, mut b] = linked_short_exit(tmp.path());
     let live = a.path.join(".git/squeal");

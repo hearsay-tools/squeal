@@ -32,7 +32,7 @@ impl Handler for Calls {
 
 #[test]
 fn join_the_registered_successor() {
-    let _exclusive = super::CHILDREN.lock().unwrap();
+    let _exclusive = crate::alone();
     let vectors = squeal_json::parse(include_str!(
         "../../../../../test/contracts/start-handoff/cases.json"
     ))

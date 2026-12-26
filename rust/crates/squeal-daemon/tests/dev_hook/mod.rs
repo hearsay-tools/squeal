@@ -20,13 +20,7 @@ use std::{
 
 // Do not fork another test's process with an open stub writer (ETXTBSY)
 // or a lifetime lock that is meant to drop before the next owner binds.
-use crate::CHILDREN as SERIAL;
-
-// Like suspension, keep excluding concurrent forks after an unrelated
-// panic. This lock guards no shared fixture data. Each clone is fresh.
-fn serial() -> MutexGuard<'static, ()> {
-    SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
+use crate::alone as serial;
 
 #[test]
 fn invalid_entry_is_inert() {
@@ -132,7 +126,7 @@ impl Fixture {
         child
     }
     fn run(&self, h: &str, name: &str, payload: Value) -> Output {
-        self.spawn(h, name, payload).wait_with_output().unwrap()
+        output(self.spawn(h, name, payload))
     }
     fn key(&self, agent: &str) -> Key {
         Key::new(
@@ -168,6 +162,12 @@ fn event(cwd: &Path, source: &str) -> Value {
         "hook_event_name" => "SessionStart",
         "source" => source
     }
+}
+/// Of a hook that has ended, with what it said itself on stderr.
+fn output(child: Child) -> Output {
+    let mut out = child.wait_with_output().unwrap();
+    out.stderr = crate::said::said(&out.stderr).into_bytes();
+    out
 }
 fn silent(out: Output) {
     assert!(
