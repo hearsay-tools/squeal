@@ -16,7 +16,7 @@ pub(super) struct Channel {
     queue: mpsc::Sender<pump::Outbound>,
     wake: UnixStream,
     pub end: End,
-    pub done: mpsc::Receiver<()>,
+    pub done: mpsc::Receiver<Result<(), String>>,
 }
 
 impl Channel {
@@ -33,9 +33,7 @@ impl Channel {
         std::thread::Builder::new()
             .name("runner-host".into())
             .spawn(move || {
-                if host.run(input, terminal) {
-                    let _ = finished.send(());
-                }
+                let _ = finished.send(host.run(input, terminal));
             })?;
         Ok((
             Self {
@@ -116,16 +114,17 @@ impl Channel {
             _ => Ok(()),
         }
     }
-    pub fn stop(&self) -> Result<(), ClientError> {
+    pub fn stop(&self, limit: Duration) -> Result<(), ClientError> {
         let _ = self.wake.shutdown(std::net::Shutdown::Both);
         self.done
-            .recv_timeout(Duration::from_secs(1))
-            .map_err(|_| ClientError::Invalid("could not confirm host exit".into()))
+            .recv_timeout(limit)
+            .unwrap_or_else(|_| Err("could not confirm host exit".into()))
+            .map_err(ClientError::Invalid)
     }
 }
 
 impl Drop for Channel {
     fn drop(&mut self) {
-        let _ = self.stop();
+        let _ = self.stop(Duration::from_secs(1));
     }
 }

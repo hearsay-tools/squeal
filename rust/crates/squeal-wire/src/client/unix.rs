@@ -59,12 +59,22 @@ pub(super) fn descendants(leader: i32, budget: Duration) -> Option<Vec<i32>> {
 #[cfg(target_os = "linux")]
 fn children(pid: i32, pids: &mut Vec<i32>) -> Option<()> {
     use std::fs;
-    let tasks = fs::read_dir(format!("/proc/{pid}/task")).ok()?;
+    // One that has just ended has no children: they are init's by now.
+    let ended = |e: &io::Error| {
+        e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ESRCH)
+    };
+    let tasks = match fs::read_dir(format!("/proc/{pid}/task")) {
+        Err(e) if ended(&e) => return Some(()),
+        other => other.ok()?,
+    };
     for task in tasks {
-        let task_path = task.ok()?.path();
+        let task_path = match task {
+            Err(e) if ended(&e) => break,
+            other => other.ok()?.path(),
+        };
         let file = task_path.join("children");
         let contents = match fs::read_to_string(file) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound && !task_path.exists() => continue,
+            Err(e) if ended(&e) && !task_path.exists() => continue,
             other => other.ok()?,
         };
         for child in contents.split_whitespace() {
@@ -121,17 +131,63 @@ pub(super) fn leftover(host: i64) -> Option<String> {
     ))
 }
 
+/// The first that still runs. A dead one does not.
+pub(super) fn left_of(tree: &[i32]) -> Option<String> {
+    let pid = *tree.iter().find(|&&pid| !gone(pid) && !dead(pid))?;
+    Some(format!("PID {pid} ({:?})", name(pid).unwrap_or_default()))
+}
+
+pub(super) fn left_of_group(group: i32) -> Option<String> {
+    if gone(-group) {
+        return None;
+    }
+    match member(group) {
+        Some((pid, name)) => Some(format!("PID {pid} ({name:?})")),
+        // Linux lists every member, so the rest are dead ones.
+        None if std::path::Path::new("/proc/self/stat").exists() => None,
+        None => Some(format!("a process of group {group}")),
+    }
+}
+
+/// Every thread has begun to exit: it runs no more code and will be gone when
+/// the kernel has freed its memory, or when init has collected it.
+#[cfg(target_os = "linux")]
+fn dead(pid: i32) -> bool {
+    const PF_EXITING: u32 = 4;
+    let exiting = |stat: &str| {
+        // The name in parentheses can hold anything. After it: state, 5 ids, flags.
+        let flags = stat.rsplit(')').next()?.split_whitespace().nth(6)?;
+        Some(flags.parse::<u32>().ok()? & PF_EXITING != 0)
+    };
+    std::fs::read_dir(format!("/proc/{pid}/task")).is_ok_and(|mut tasks| {
+        tasks.all(|task| {
+            task.and_then(|t| std::fs::read_to_string(t.path().join("stat")))
+                .is_ok_and(|stat| exiting(&stat) == Some(true))
+        })
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn dead(_: i32) -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn name(pid: i32) -> Option<String> {
+    let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+    Some(name.trim_end().to_owned())
+}
+
 #[cfg(target_os = "linux")]
 fn member(group: i32) -> Option<(i32, String)> {
     std::fs::read_dir("/proc").ok()?.find_map(|entry| {
         let entry = entry.ok()?;
         let pid = entry.file_name().to_str()?.parse().ok()?;
         // SAFETY: query only. The leader has already been reaped.
-        if unsafe { libc::getpgid(pid) } != group {
+        if unsafe { libc::getpgid(pid) } != group || dead(pid) {
             return None;
         }
-        let name = std::fs::read_to_string(entry.path().join("comm")).ok()?;
-        Some((pid, name.trim_end().to_owned()))
+        Some((pid, name(pid)?))
     })
 }
 
@@ -140,23 +196,29 @@ fn member(group: i32) -> Option<(i32, String)> {
     const PROC_PGRP_ONLY: u32 = 2;
     let mut pids = [0i32; 16];
     let size = std::mem::size_of_val(&pids) as i32;
+    // SAFETY: the writable buffer spans the byte count passed to libproc.
+    let n = unsafe {
+        libc::proc_listpids(PROC_PGRP_ONLY, group as u32, pids.as_mut_ptr().cast(), size)
+    };
+    (n > 0)
+        .then_some(pids[0])
+        .and_then(|pid| Some((pid, name(pid)?)))
+}
+
+#[cfg(target_os = "macos")]
+fn name(pid: i32) -> Option<String> {
     let mut name = [0u8; 256];
-    // SAFETY: both writable buffers span the byte counts passed to libproc.
-    unsafe {
-        if libc::proc_listpids(PROC_PGRP_ONLY, group as u32, pids.as_mut_ptr().cast(), size) <= 0 {
-            return None;
-        }
-        let n = libc::proc_name(pids[0], name.as_mut_ptr().cast(), name.len() as u32);
-        (n > 0).then(|| {
-            (
-                pids[0],
-                String::from_utf8_lossy(&name[..n as usize]).into_owned(),
-            )
-        })
-    }
+    // SAFETY: the writable buffer spans the byte count passed to libproc.
+    let n = unsafe { libc::proc_name(pid, name.as_mut_ptr().cast(), name.len() as u32) };
+    (n > 0).then(|| String::from_utf8_lossy(&name[..n as usize]).into_owned())
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn member(_: i32) -> Option<(i32, String)> {
+    None
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn name(_: i32) -> Option<String> {
     None
 }

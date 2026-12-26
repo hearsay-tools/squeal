@@ -29,6 +29,8 @@ use crate::{
 use squeal_json::{JsString, Value};
 
 pub const BUNDLE_VERSION: &str = env!("SQUEAL_VERSION");
+/// The most that a stop takes after the close deadline: `pump::EXIT` and margin.
+pub const AFTER_CLOSE: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ClientError {
@@ -285,12 +287,12 @@ impl Client {
     /// The reply and exit share a deadline. Reaping starts after it.
     pub(crate) fn shutdown(mut self, budget: Duration) -> Result<Option<String>, ClientError> {
         if budget.is_zero() {
-            return self.channel.stop().map(|()| None);
+            return self.channel.stop(AFTER_CLOSE).map(|()| None);
         }
         match self.try_close(budget, Some(Instant::now())) {
             Err(ClientError::Lost {
                 timed_out: true, ..
-            }) => self.channel.stop().map(|()| None),
+            }) => self.channel.stop(AFTER_CLOSE).map(|()| None),
             Ok(()) => Ok(unix::leftover(self.started.host.pid)),
             Err(e) => Err(e),
         }
@@ -302,7 +304,8 @@ impl Client {
             .wait()?;
         let left = start.map_or(timeout, |s| timeout.saturating_sub(s.elapsed()));
         match self.channel.done.recv_timeout(left) {
-            Ok(()) => match self.lost() {
+            Ok(Err(left)) => Err(ClientError::Invalid(left)),
+            Ok(Ok(())) => match self.lost() {
                 Some(ClientError::Closed) => Ok(()),
                 other => Err(other.cloned().unwrap_or(ClientError::Closed)),
             },

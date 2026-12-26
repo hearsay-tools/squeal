@@ -22,10 +22,13 @@ error or exit loses all outstanding calls. One poll loop owns the child and
 all three pipes. Each turn services bounded chunks, even under continuous
 output. After exit it allows at most 200 ms to drain inherited pipes. Close
 has one deadline for the reply, then the same budget for exit. On loss or
-drop the pump kills the direct child and polls for reaping for up to 200 ms.
+drop the pump kills the group, polls for reaping for up to 200 ms and then for
+up to 2 s until every member has at least begun to exit (032-993): the kernel
+frees a large heap first. A child in a group of its own is not killed and gets
+200 ms. An error names what still runs.
 A child that has still not exited goes to a background waiter without its pipes.
 Neither the caller's final reply guard nor drop waits more than one extra
-second for the pump. The client does not own detached test process groups.
+second for the pump, and a stop no more than `AFTER_CLOSE`. The client does not own detached test process groups.
 
 From `rust/`, `cargo test --locked -p squeal-wire` exercises the scripted
 peer without Node. `SQUEAL_NODE=$(command -v node) cargo test --locked

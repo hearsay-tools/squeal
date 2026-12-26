@@ -63,7 +63,7 @@ fn crossing(publish: bool, expired: bool) {
         if expired { earliest } else { now }
     }));
     let (_queue, input) = mpsc::channel();
-    host.run(input, end.clone());
+    host.run(input, end.clone()).unwrap();
     assert_eq!(final_reply.wait().unwrap(), 1);
     let loss = other.wait().unwrap_err();
     assert_eq!(due.wait().unwrap_err(), loss);

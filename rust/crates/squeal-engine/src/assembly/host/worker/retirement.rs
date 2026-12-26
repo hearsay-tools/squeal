@@ -150,9 +150,9 @@ fn drain_workers(
         return Ok(());
     }
     // A local JS host can use the whole close deadline for teardown. Only
-    // then can the pump kill its group and confirm exit.
+    // then can the pump kill its group and wait until nothing is left.
     let budget = if workers.iter().any(|w| w.reap_group) {
-        budget.saturating_add(Duration::from_millis(500))
+        budget.saturating_add(squeal_wire::AFTER_CLOSE)
     } else {
         budget
     };
@@ -189,10 +189,13 @@ fn retire(host: Host, reg: &Registration, abort: bool) -> io::Result<Worker> {
             };
             let log = reg.log_host.clone();
             let mut worker = Worker::start(move |_, _| {
-                if let Some(note) = h.shutdown(budget).map_err(io::Error::other)? {
-                    log(&note);
+                let ended = h.shutdown(budget).map_err(io::Error::other);
+                match &ended {
+                    Ok(None) => (),
+                    Ok(Some(note)) => log(note),
+                    Err(error) => log(&format!("stop: {error}")),
                 }
-                Ok(())
+                ended.map(drop)
             })?;
             worker.reap_group = true;
             Ok(worker)

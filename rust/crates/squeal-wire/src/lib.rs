@@ -3,7 +3,7 @@
 //! Correlate a [`Message::Reply`] by id before reading its value as [`HostStarted`].
 
 mod client;
-pub use client::{BUNDLE_VERSION, Call, Cancel, Client, ClientError, Launch};
+pub use client::{AFTER_CLOSE, BUNDLE_VERSION, Call, Cancel, Client, ClientError, Launch};
 
 mod frame;
 pub mod memory;

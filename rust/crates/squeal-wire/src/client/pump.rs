@@ -15,6 +15,8 @@ use super::{ClientError, End, Event, Message, Method, Reply, unix};
 use crate::LineReader;
 
 const DRAIN: Duration = Duration::from_millis(200);
+/// For what was killed and has not begun to exit.
+const EXIT: Duration = Duration::from_secs(2);
 // channel.ts keeps the last 2,000 UTF-16 units. Bound the raw bytes too,
 // leaving room for a partial multibyte character at the start of the buffer.
 const TAIL: usize = 2_000;
@@ -82,8 +84,8 @@ impl Host {
         Ok(host)
     }
 
-    /// True only when this thread has observed the child's exit.
-    pub fn run(mut self, input: Receiver<Outbound>, end: End) -> bool {
+    /// An error names what still runs, or says why nobody can know.
+    pub fn run(mut self, input: Receiver<Outbound>, end: End) -> Result<(), String> {
         let reason = match self.drive(&input, &end) {
             Ok(()) => ClientError::Closed,
             Err(ClientError::Invalid(reason)) => self.lost(reason, false),
@@ -286,14 +288,14 @@ impl Host {
         Ok(())
     }
 
-    fn finish(&mut self) -> bool {
+    fn finish(&mut self) -> Result<(), String> {
         let Some(mut child) = self.child.take() else {
-            return false;
+            return Ok(());
         };
         // A successful Close is the runner's own teardown. An ordinary
         // child it leaves behind is diagnostic, not a failed forced stop.
         if self.closing && self.status.is_some_and(|s| s.success()) {
-            return true;
+            return Ok(());
         }
         let group = child.id() as i32;
         let mut tree = Some(Vec::new());
@@ -301,32 +303,36 @@ impl Host {
             tree = unix::descendants(group, DRAIN);
             unix::kill_group(&child);
             let _ = child.kill();
-            match reap(child, DRAIN) {
-                Ok(None) => (),
-                Ok(Some(_)) => return false,
-                Err(error) => {
-                    eprintln!("runner host: cannot start reaper: {error}");
-                    return false;
-                }
+            // The kernel first frees its memory: more than 0.2 s for a Vitest
+            // host of 1.5 GB, and seconds beside load. The reaper collects it.
+            if let Err(error) = reap(child, DRAIN) {
+                return Err(format!("runner host {group}: no reaper: {error}"));
             }
         }
-        let Some(tree) = tree else { return false };
-        let start = Instant::now();
-        // Init can take a moment to reap orphaned group members.
-        while !unix::gone(-group) || !tree.iter().copied().all(unix::gone) {
-            if start.elapsed() >= DRAIN {
-                return false;
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-        true
+        let Some(tree) = tree else {
+            return Err(format!("runner host {group}: cannot read its processes"));
+        };
+        until_none(Instant::now() + EXIT, || unix::left_of_group(group))
+            // In its own group: the kill did not reach it.
+            .and_then(|()| until_none(Instant::now() + DRAIN, || unix::left_of(&tree)))
+            .map_err(|left| format!("runner host {group} stopped leaving {left}"))
     }
 }
 
 impl Drop for Host {
     fn drop(&mut self) {
-        self.finish();
+        let _ = self.finish();
     }
+}
+
+fn until_none(end: Instant, left: impl Fn() -> Option<String>) -> Result<(), String> {
+    while let Some(left) = left() {
+        if Instant::now() >= end {
+            return Err(left);
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    Ok(())
 }
 
 // A child in kernel I/O can outlive even SIGKILL. Only hand off the child,
