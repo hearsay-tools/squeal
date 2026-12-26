@@ -316,6 +316,8 @@ mod look_again;
 mod lost_root;
 #[path = "assembly/lost_temp.rs"]
 mod lost_temp;
+#[path = "assembly/many_names.rs"]
+mod many_names;
 #[path = "assembly/moved_keys.rs"]
 mod moved_keys;
 #[path = "assembly/moving_folder.rs"]
