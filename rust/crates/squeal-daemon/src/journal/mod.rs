@@ -75,7 +75,7 @@ impl Journal {
     pub fn start(
         scratch: &Scratch,
         writer: &Writer,
-        reg: Registration,
+        mut reg: Registration,
         now: u64,
         at: i64,
     ) -> io::Result<Self> {
@@ -154,6 +154,8 @@ impl Journal {
         // The checkout of a commit is made again after a stop. Only a run that
         // a command asks for since then counts, and it would join this one.
         let looks = if reg.commit_tree { vec![] } else { looks };
+        let (log, worktree) = (scratch.clone(), id.clone());
+        reg.log_host = Arc::new(move |text| log.log(&worktree, text));
         let mut engine = WorktreeEngine::start(reg, seed, now)?;
         engine.restore_inherited(inherited)?;
         engine.owe(owed);

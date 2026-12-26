@@ -283,15 +283,16 @@ impl Client {
 
     /// Retiring a local host needs proof of exit even if Close timed out.
     /// The reply and exit share a deadline. Reaping starts after it.
-    pub(crate) fn shutdown(mut self, budget: Duration) -> Result<(), ClientError> {
+    pub(crate) fn shutdown(mut self, budget: Duration) -> Result<Option<String>, ClientError> {
         if budget.is_zero() {
-            return self.channel.stop();
+            return self.channel.stop().map(|()| None);
         }
         match self.try_close(budget, Some(Instant::now())) {
             Err(ClientError::Lost {
                 timed_out: true, ..
-            }) => self.channel.stop(),
-            result => result,
+            }) => self.channel.stop().map(|()| None),
+            Ok(()) => Ok(unix::leftover(self.started.host.pid)),
+            Err(e) => Err(e),
         }
     }
 

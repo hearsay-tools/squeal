@@ -19,7 +19,7 @@ impl WorktreeEngine {
             let abort = self.scan.stalled(part)
                 || (self.problem.is_some() || runs.any(Flight::lost_or_not_started))
                     && !host.healthy();
-            let mut worker = match retire(host, self.reg.close_timeout, abort) {
+            let mut worker = match retire(host, &self.reg, abort) {
                 Ok(worker) => worker,
                 Err(e) => {
                     result = Err(e);
@@ -47,7 +47,7 @@ impl WorktreeEngine {
         logs: Option<&logs::RunLogs>,
     ) -> io::Result<()> {
         let lost = !host.healthy();
-        let mut worker = retire(host, self.reg.close_timeout, lost)?;
+        let mut worker = retire(host, &self.reg, lost)?;
         worker.writers = logs.iter().map(|l| l.path.clone()).collect();
         worker.stop();
         self.retiring.push(worker);
@@ -61,7 +61,7 @@ impl WorktreeEngine {
         stalled: bool,
     ) -> io::Result<Worker> {
         let abort = stalled || !host.healthy();
-        let mut worker = retire(host, self.reg.close_timeout, abort)?;
+        let mut worker = retire(host, &self.reg, abort)?;
         worker.stop();
         Ok(worker)
     }
@@ -173,7 +173,7 @@ fn drain_workers(
         .map_err(|e| io::Error::new(io::ErrorKind::TimedOut, format!("host shutdown: {e}")))?
 }
 
-fn retire(host: Host, budget: Duration, abort: bool) -> io::Result<Worker> {
+fn retire(host: Host, reg: &Registration, abort: bool) -> io::Result<Worker> {
     match host {
         Host::Pytest(w) | Host::Process(w) | Host::Container(w) => Ok(w),
         Host::Failed => Worker::start(|_, _| Ok(())),
@@ -182,9 +182,17 @@ fn retire(host: Host, budget: Duration, abort: bool) -> io::Result<Worker> {
             Ok(h.worker)
         }
         Host::Js(h) => {
+            let budget = if abort {
+                Duration::ZERO
+            } else {
+                reg.close_timeout
+            };
+            let log = reg.log_host.clone();
             let mut worker = Worker::start(move |_, _| {
-                h.shutdown(if abort { Duration::ZERO } else { budget })
-                    .map_err(io::Error::other)
+                if let Some(note) = h.shutdown(budget).map_err(io::Error::other)? {
+                    log(&note);
+                }
+                Ok(())
             })?;
             worker.reap_group = true;
             Ok(worker)

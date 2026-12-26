@@ -108,3 +108,55 @@ pub(super) fn gone(pid: i32) -> bool {
         libc::kill(pid, 0) == -1 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
     }
 }
+
+/// Best effort after a clean exit. Name one survivor without logging arguments.
+pub(super) fn leftover(host: i64) -> Option<String> {
+    let group = i32::try_from(host).ok()?;
+    if group <= 1 || gone(-group) {
+        return None;
+    }
+    let (pid, command) = member(group)?;
+    Some(format!(
+        "runner host {host} exited leaving PID {pid} ({command:?})"
+    ))
+}
+
+#[cfg(target_os = "linux")]
+fn member(group: i32) -> Option<(i32, String)> {
+    std::fs::read_dir("/proc").ok()?.find_map(|entry| {
+        let entry = entry.ok()?;
+        let pid = entry.file_name().to_str()?.parse().ok()?;
+        // SAFETY: query only. The leader has already been reaped.
+        if unsafe { libc::getpgid(pid) } != group {
+            return None;
+        }
+        let name = std::fs::read_to_string(entry.path().join("comm")).ok()?;
+        Some((pid, name.trim_end().to_owned()))
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn member(group: i32) -> Option<(i32, String)> {
+    const PROC_PGRP_ONLY: u32 = 2;
+    let mut pids = [0i32; 16];
+    let size = std::mem::size_of_val(&pids) as i32;
+    let mut name = [0u8; 256];
+    // SAFETY: both writable buffers span the byte counts passed to libproc.
+    unsafe {
+        if libc::proc_listpids(PROC_PGRP_ONLY, group as u32, pids.as_mut_ptr().cast(), size) <= 0 {
+            return None;
+        }
+        let n = libc::proc_name(pids[0], name.as_mut_ptr().cast(), name.len() as u32);
+        (n > 0).then(|| {
+            (
+                pids[0],
+                String::from_utf8_lossy(&name[..n as usize]).into_owned(),
+            )
+        })
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn member(_: i32) -> Option<(i32, String)> {
+    None
+}

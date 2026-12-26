@@ -186,7 +186,8 @@ impl Session {
         self.client.close(timeout)
     }
 
-    pub fn shutdown(self, budget: Duration) -> Result<(), ClientError> {
+    /// A clean exit can leave a child to report in the worktree log.
+    pub fn shutdown(self, budget: Duration) -> Result<Option<String>, ClientError> {
         self.client.shutdown(budget)
     }
 }

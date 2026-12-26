@@ -289,6 +289,11 @@ impl Host {
         let Some(mut child) = self.child.take() else {
             return false;
         };
+        // A successful Close is the runner's own teardown. An ordinary
+        // child it leaves behind is diagnostic, not a failed forced stop.
+        if self.closing && self.status.is_some_and(|s| s.success()) {
+            return true;
+        }
         let group = child.id() as i32;
         let mut tree = Some(Vec::new());
         if self.status.is_none() {
