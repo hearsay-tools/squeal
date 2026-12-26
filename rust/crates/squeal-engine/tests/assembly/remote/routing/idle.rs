@@ -74,27 +74,46 @@ fn listing_retry_does_not_postpone_idle_sleep() {
     e.shutdown().unwrap();
 }
 
-#[test]
-#[ignore = "requires SQUEAL_NODE"]
-fn sleeping_machine_waits_for_a_request_before_retrying() {
+fn sleeping_machine(repaired: bool) {
     let t = Scratch::new("asleep-retry");
     let clock = Arc::new(AtomicI64::new(0));
     let mut e = idle(&t, clock.clone());
     clock.store(601, SeqCst);
     until_in(4, || operations(&t).contains("sleep"));
-    fs::remove_file(t.0.join("fail-py-list")).unwrap();
-    let now = 180_000;
+    let repair = || fs::remove_file(t.0.join("fail-py-list")).unwrap();
+    if repaired {
+        repair();
+    }
+    let mut now = 180_000;
     until(|| {
         assert!(pump(&mut e, now).is_none());
         assert_eq!(operations(&t), "acquire\nsleep\n");
         e.step(now, 1000 + now as i64).unwrap() > now + 10
     });
     e.retry_failed();
+    if !repaired {
+        until(|| e.step(now, 1000 + now as i64).unwrap() > now + 10);
+        assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
+        repair();
+        now += 40_000;
+    }
     let b = result(&mut e, now);
     assert_eq!(b.files[0].file.project, "py");
     assert_eq!(b.files[0].remote.as_deref(), Some("cmd:one"));
     assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
     e.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn sleeping_machine_waits_for_a_request_before_retrying() {
+    sleeping_machine(true);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn waking_for_a_request_reopens_automatic_retries() {
+    sleeping_machine(false);
 }
 
 #[test]
@@ -164,4 +183,26 @@ fn request_while_connecting_counts_as_activity() {
 #[ignore = "requires SQUEAL_NODE"]
 fn request_while_listing_counts_as_activity() {
     request_during("testFiles");
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn sleep_and_a_retry_cannot_both_claim_an_idle_machine() {
+    use squeal_remote::machine_share::SleepOutcome;
+    let t = Scratch::new("racing-retry");
+    let e = idle(&t, Arc::default());
+    let machine = e.remote().unwrap();
+    // The permit is the only barrier before the first lane joins.
+    let permit = machine.listing_retry().unwrap();
+    assert!(matches!(
+        machine.sleep_remote().unwrap(),
+        SleepOutcome::Busy { .. }
+    ));
+    drop(permit);
+    assert!(matches!(
+        machine.sleep_remote().unwrap(),
+        SleepOutcome::Slept { .. }
+    ));
+    assert!(machine.listing_retry().is_none());
+    e.shutdown().unwrap();
 }
