@@ -239,13 +239,18 @@ fn a_pytest_edit_on_the_lane_restored_by_a_retry_counts_as_activity() {
     // the sibling's planning and the start of the run were at zero.
     clock.store(500, SeqCst);
     fs::remove_file(gate).unwrap();
-    let edited = result(&mut e, 3000);
-    assert_eq!(edited.files[0].file.project, "py");
-    assert_eq!(edited.files[0].remote.as_deref(), Some("cmd:one"));
+    // Stop before node:test also touches the machine to prove the run.
+    until(|| {
+        assert!(pump(&mut e, 3000).is_none());
+        e.control().settling
+    });
     clock.store(1099, SeqCst);
     std::thread::sleep(Duration::from_millis(800));
     assert_eq!(operations(&t), "acquire\n");
-    clock.store(1101, SeqCst);
+    let edited = result(&mut e, 3000);
+    assert_eq!(edited.files[0].file.project, "py");
+    assert_eq!(edited.files[0].remote.as_deref(), Some("cmd:one"));
+    clock.store(1700, SeqCst);
     until_in(4, || operations(&t).contains("sleep"));
     e.shutdown().unwrap();
 }
