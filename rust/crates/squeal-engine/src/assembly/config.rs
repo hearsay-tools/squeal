@@ -238,12 +238,7 @@ impl Config {
         };
         // A missing session and a failed listing both retry through the
         // same lane as first discovery. Its policy alone can choose local.
-        match self.start_with(
-            reg,
-            id,
-            Some(remote),
-            retry.as_ref(),
-        )? {
+        match self.start_with(reg, id, Some(remote), retry.as_ref())? {
             Host::Routed(host) => host::Attempt::routed(host, remote, reg.call_timeout, retry),
             host => host::Attempt::native(host, reg.call_timeout),
         }

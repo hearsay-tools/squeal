@@ -39,7 +39,13 @@ fn timed_discovery_does_not_postpone_idle_sleep() {
     let mut e = failed(&t, clock.clone(), false);
     clock.store(500, SeqCst);
     failed_at(&mut e, 2000);
-    assert_eq!(fs::read_to_string(t.0.join("calls")).unwrap().matches("failed pytest listing").count(), 2);
+    assert_eq!(
+        fs::read_to_string(t.0.join("calls"))
+            .unwrap()
+            .matches("failed pytest listing")
+            .count(),
+        2
+    );
     clock.store(601, SeqCst);
     until_in(4, || operations(&t).contains("sleep"));
     assert_eq!(operations(&t), "acquire\nsleep\n");
@@ -163,10 +169,13 @@ fn reconnect_of_a_retained_lane_does_not_buy_another_idle_period() {
     let t = Scratch::new("solo-retained");
     let clock = Arc::new(AtomicI64::new(0));
     t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"baseline":{"onStart":"lookup-only"}}"#);
-    script(&t.0.join("delay"), r#"while IFS= read -r line; do
+    script(
+        &t.0.join("delay"),
+        r#"while IFS= read -r line; do
   case "$line" in *'"testFiles"'*) if [ -f lose ]; then exit 255; fi;; esac
   printf '%s\n' "$line"
-done"#);
+done"#,
+    );
     let mut e = machine(&t, clock.clone());
     fs::write(t.0.join("lose"), "").unwrap();
     until(|| {

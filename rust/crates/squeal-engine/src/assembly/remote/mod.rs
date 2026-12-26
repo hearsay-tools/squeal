@@ -339,8 +339,11 @@ impl Remote {
     /// Only a timed retry needs permission. A sleeping machine denies it;
     /// the owner still services the watcher so a real edit can wake it.
     pub(super) fn discovery_permit(&self) -> Result<Option<Arc<ListingRetry>>, ()> {
-        self.handle.as_ref().filter(|_| self.retry_discovery)
-            .map(|r| r.listing_retry().ok_or(())).transpose()
+        self.handle
+            .as_ref()
+            .filter(|_| self.retry_discovery)
+            .map(|r| r.listing_retry().ok_or(()))
+            .transpose()
     }
     pub(super) fn remember(&mut self, report: Option<&Value>, batch: &ResultBatch) {
         let recover = report.and_then(|r| r.get("notRun")).is_some_and(heals);
