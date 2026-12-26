@@ -125,6 +125,12 @@ pub fn plan<'a>(input: &Snapshot<'a>, keep: Option<&dyn Fn(&Entry<'_>) -> bool>)
             }
             continue;
         }
+        // The check was gone since, and no hook could prove that: its failure
+        // is a new one (032-962).
+        let returned = seen.outcome == Outcome::Fail
+            && transition(roots, before, seen).is_none()
+            && state.history.iter().any(|h| h.from.is_none());
+        let before = before.filter(|_| !returned);
         let prior = if seen.outcome != Outcome::Fail {
             None
         } else if before.is_none_or(|b| b.outcome == Outcome::Unknown) {

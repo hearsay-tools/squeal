@@ -28,8 +28,9 @@ let effects = p.patch;
   first. Load for failures never told or told unknown. For a failing check
   told as anything else load only what is newer than its `told_at`: a pass
   there, also one before a skip, makes the same failure new, told or not
-  (032-576, not in TS). A write's `told_at` is never older than the failure
-  it tells. Supply the active baseline set's fingerprint, not a guess from
+  (032-576, not in TS). So does a failure from nothing there: its check was
+  gone and no hook could prove that (032-962, not in TS). A write's `told_at`
+  is never older than the failure it tells. Supply the active baseline set's fingerprint, not a guess from
   an id. New fingerprints belong to the D14 producer (`Node24_21`).
   `same_fingerprint` renormalizes only to compare. Writes and retirements
   retain the original JS units.

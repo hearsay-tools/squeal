@@ -259,9 +259,52 @@ fn a_told_failure_whose_check_was_gone_since_is_a_new_one() {
     assert_eq!(news, [FirstSeenFail]);
     // Told now, with its last step, so the next read has no step of it.
     assert_eq!(patch.writes[0].told_at, 9);
+    // Skipped now, or not proved: what was told stays.
+    let mut other = x.clone();
+    other.seen = Observation::new(Skip);
+    assert_eq!(prepare(&view, &[other], false), (vec![], Patch::default()));
+    let mut other = x.clone();
+    other.evidence.unproved = true;
+    assert_eq!(prepare(&view, &[other], false), (vec![], Patch::default()));
     view[0] = patch.writes[0].clone();
     x.history.clear();
-    assert!(prepare(&view, &[x], false).0.is_empty());
+    assert_eq!(prepare(&view, &[x], false), (vec![], Patch::default()));
+}
+
+/// After the return it passed and failed, or it failed with another text.
+#[test]
+fn a_returned_failure_is_told_as_what_happened_last() {
+    let step = |from, kind, to: Option<&str>, at| History {
+        from,
+        to: match to {
+            Some(fp) => state("x", Fail, Some(fp)).seen,
+            None => Observation::new(Pass),
+        },
+        kind,
+        at,
+    };
+    let view = [View {
+        check: state("x", Fail, None).check,
+        seen: state("x", Fail, Some("A")).seen,
+        told_at: 3,
+    }];
+    let back = step(None, FirstSeenFail, Some("A"), 9);
+    for (history, expected) in [
+        (
+            vec![
+                back.clone(),
+                step(Some(Fail), FailToPass, None, 10),
+                step(Some(Pass), PassToFail, Some("A"), 11),
+            ],
+            PassToFail,
+        ),
+        (vec![step(None, FirstSeenFail, Some("B"), 9)], FailChanged),
+    ] {
+        let mut x = state("x", Fail, None);
+        x.seen = history.last().unwrap().to.clone();
+        x.history = history;
+        assert_eq!(prepare(&view, &[x], false).0, [expected]);
+    }
 }
 
 #[test]
