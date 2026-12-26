@@ -127,8 +127,9 @@ fn a_hook_without_a_place_waits_for_one() {
     let server = Server::bind(&scratch, &lock, slow.clone()).unwrap();
     server.ready();
     let owner = ping(&scratch, soon()).unwrap();
-    assert_eq!(answered(&scratch, &owner, &hook, 80), 80);
-    assert!(slow.most() < 80, "{} at once", slow.most());
+    // Fewer than the 64 connections that a server keeps before their request is there.
+    assert_eq!(answered(&scratch, &owner, &hook, 60), 60);
+    assert!(slow.most() < 60, "{} at once", slow.most());
     server.close().unwrap();
 }
 
