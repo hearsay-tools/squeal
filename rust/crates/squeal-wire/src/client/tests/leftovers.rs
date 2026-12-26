@@ -14,11 +14,13 @@ fn marks(runner: HostRunner) -> Marks {
     };
     Marks::of(&launch, runner).unwrap()
 }
-/// Answers each run with the pid of a process that carries `mark`.
+/// Answers each run with the pid of a process that carries `mark`. A new child
+/// has no mark of its own up to its last exec, so `is` waits for that.
 fn leaves(marks: Marks, mark: &Mark, trap: &str, body: &str) -> Client {
     let mut client = peer(&format!(
         r#"
-        leave() {{ {VARIABLE}='{}' /bin/sh -c "{trap}exec /bin/sleep 60" </dev/null >/dev/null 2>&1 & }}
+        is() {{ until /usr/bin/grep -qs "^$1" /proc/${{2:-$!}}/cmdline; do /bin/sleep 0.01; done; }}
+        leave() {{ {VARIABLE}='{}' /bin/sh -c "{trap}exec /bin/sleep 60" </dev/null >/dev/null 2>&1 & is /bin/sleep; }}
         {body}
         "#,
         mark.value()
@@ -34,9 +36,9 @@ fn run(client: &mut Client, id: &str) -> Call {
         .request_run(squeal_json::array![], options, WAIT)
         .unwrap()
 }
+/// A killed process that only frees its memory is ended, as for the stop.
 fn alive(pid: &Value) -> bool {
-    let path = format!("/proc/{}/stat", pid.as_i64().unwrap());
-    std::fs::read_to_string(path).is_ok_and(|s| !s.contains(") Z"))
+    unix::left_of(&[pid.as_i64().unwrap() as i32]).is_some()
 }
 
 #[test]
@@ -44,7 +46,7 @@ fn other_calls_go_on_while_a_deaf_process_ends() {
     let marks = marks(HostRunner::NodeTest);
     let mark = marks.run(&object! {"runId" => "one"});
     let body = r#"
-        read -r a; leave; /bin/sleep 0.1; send "{\"id\":2,\"r\":$!}"
+        read -r a; leave; send "{\"id\":2,\"r\":$!}"
         read -r b; send '{"id":3,"r":[]}'
         read -r tail
     "#;
@@ -113,7 +115,8 @@ fn a_stop_beside_a_run_is_no_error_for_a_detached_child_that_it_ended() {
         let body = format!(
             r#"
             {VARIABLE}='{}' /usr/bin/setsid /bin/sh -c "{trap}/bin/sleep 60; :" </dev/null >/dev/null 2>&1 &
-            read -r a; /bin/sleep 0.1; printf '%s{{"ev":"fileEnded","run":%s,"testFile":{{}}}}\n' "$marker" $!
+            until [ "$its" ]; do read -r its </proc/$!/task/$!/children; done; is /bin/sleep $its
+            read -r a; printf '%s{{"ev":"fileEnded","run":%s,"testFile":{{}}}}\n' "$marker" $!
             read -r b; read -r c
             "#,
             mark.value()
