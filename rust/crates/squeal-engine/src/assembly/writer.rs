@@ -160,6 +160,7 @@ impl WorktreeEngine {
         for (f, k) in rows {
             let path = self.ledger.intern(f.path.as_bytes())?;
             self.outcomes.seed(&self.ledger, &f, k)?;
+            self.restored.insert((f.project.clone(), path));
             self.seeded.push((f.project, path));
         }
         Ok(())

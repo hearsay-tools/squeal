@@ -201,6 +201,8 @@ pub struct WorktreeEngine {
     keying: Keying,
     outcomes: Outcomes,
     seeded: Vec<(String, PathId)>,
+    /// The files whose result the start brought back (`plan/evidence.rs`).
+    restored: HashSet<(String, PathId)>,
     /// Unfinished work owed across a restart (032-394, `owed.rs`).
     owed: HashMap<TestFileRef, owed::Debt>,
     /// To look up in the store with the next keys, moved or not (`learn.rs`).
@@ -339,6 +341,7 @@ impl WorktreeEngine {
             ledger,
             keying,
             outcomes,
+            restored: seeded.iter().cloned().collect(),
             seeded,
             owed: HashMap::new(),
             look: HashSet::new(),
