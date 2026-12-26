@@ -7,6 +7,7 @@ use super::{
 };
 use crate::process::{
     command::{CommandReport, GenericProcessHost, HostOutcome, ProcessCommand},
+    group::{GroupProcess, piped, spawn_stdio},
     pool::ProcessPoolOptions,
 };
 use squeal_worktree::WorktreeEnv;
@@ -16,6 +17,7 @@ use std::{
     io,
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
+    process::Stdio,
     sync::atomic::AtomicBool,
 };
 
@@ -32,6 +34,10 @@ pub struct DockerCall<'a> {
 
 pub trait DockerCli: Sync {
     fn invoke(&self, call: DockerCall<'_>) -> CommandReport;
+    /// A command that goes on, with its input and output piped here.
+    fn open(&self, _tree: &WorktreeEnv, _args: Vec<String>) -> io::Result<GroupProcess> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }
 
 pub struct RealDocker;
@@ -49,6 +55,9 @@ impl DockerCli for RealDocker {
                 ..Default::default()
             },
         )
+    }
+    fn open(&self, tree: &WorktreeEnv, args: Vec<String>) -> io::Result<GroupProcess> {
+        spawn_stdio(piped(tree, "docker", args)?.stderr(Stdio::null()))
     }
 }
 

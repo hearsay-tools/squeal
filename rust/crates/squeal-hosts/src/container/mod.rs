@@ -8,6 +8,7 @@ mod key;
 mod manager;
 mod preflight;
 mod runner;
+mod shell;
 mod verified;
 mod wrapper;
 

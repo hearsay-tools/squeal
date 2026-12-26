@@ -176,24 +176,33 @@ impl Session<'_, '_> {
     }
 
     /// Asked anew for each key: the packages where the key names them, and the
-    /// Node of a JS host, whose version it gets later.
-    pub fn contents(&self, id: &str, command: &str) -> Result<Contents, Refusal> {
+    /// Node of a JS host, whose version it gets later. Empty: nothing to ask.
+    pub fn contents_script(&self, command: &str) -> String {
         let listed = self.target.config["keyMode"] != "image-id";
-        let script = match (command == "node", listed) {
-            (false, false) => return Ok(Contents::default()),
-            (true, false) => FILE.to_owned(),
-            (false, true) => PACKAGES.to_owned(),
-            (true, true) => format!("{FILE}{PACKAGES}"),
-        };
-        let said = self.inside(id, &["sh", "-c", &script, "squeal", command])?;
+        let file = if command == "node" { FILE } else { "" };
+        format!("{file}{}", if listed { PACKAGES } else { "" })
+    }
+
+    pub fn contents_said(&self, said: &str, command: &str) -> Contents {
+        let listed = self.target.config["keyMode"] != "image-id";
         let (program, rest) = match command {
-            "node" => said.split_once('\n').unwrap_or((&said, "")),
-            _ => ("", said.as_str()),
+            "node" => said.split_once('\n').unwrap_or((said, "")),
+            _ => ("", said),
         };
-        Ok(Contents {
+        Contents {
             packages: listed.then(|| packages(rest)),
             program: Some(program.trim().to_owned()).filter(|p| !p.is_empty()),
-        })
+        }
+    }
+
+    /// With a command of its own in the container.
+    pub fn contents(&self, id: &str, command: &str) -> Result<Contents, Refusal> {
+        let script = self.contents_script(command);
+        if script.is_empty() {
+            return Ok(Contents::default());
+        }
+        let said = self.inside(id, &["sh", "-c", &script, "squeal", command])?;
+        Ok(self.contents_said(&said, command))
     }
 
     pub fn key(&self, image: &ImageInfo, contents: &Contents) -> Result<ContainerKey, Refusal> {

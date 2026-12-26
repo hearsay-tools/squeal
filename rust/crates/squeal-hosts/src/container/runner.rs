@@ -2,7 +2,7 @@ use super::{
     Batch, ContainerReport, DockerCli, Ready, RealDocker, Refusal, State,
     consent::{Target, admit},
     docker::Session,
-    verified::Verified,
+    verified::{Look, Lost, Verified},
 };
 use crate::process::command::HostOutcome;
 use squeal_worktree::WorktreeEnv;
@@ -59,6 +59,7 @@ pub struct ContainerRunner<'a> {
     // Selection outlives a refused start or a container torn down after a timeout.
     selected: Option<(Target, Ready)>,
     pub(super) verified: Option<Verified>,
+    pub(super) lost: Lost,
     pub probe_timeout_ms: u64,
     pub nice: u8,
 }
@@ -74,6 +75,7 @@ impl<'a> ContainerRunner<'a> {
             retiring: false,
             selected: None,
             verified: None,
+            lost: Lost::default(),
             probe_timeout_ms: 15_000,
             nice: 10,
         }
@@ -103,7 +105,7 @@ impl<'a> ContainerRunner<'a> {
         command: &str,
         cancel: Option<&AtomicBool>,
     ) -> Result<Ready, Refusal> {
-        let (target, ready) = self.prepare(command, cancel)?;
+        let (target, ready) = self.prepare(command, cancel, Look::Full)?;
         self.selected = Some((target, ready.clone()));
         Ok(ready)
     }
@@ -112,11 +114,12 @@ impl<'a> ContainerRunner<'a> {
         &mut self,
         command: &str,
         cancel: Option<&AtomicBool>,
+        look: Look,
     ) -> Result<(Target, Ready), Refusal> {
         if self.retiring {
             self.close()?;
         }
-        let result = self.open(command, cancel);
+        let result = self.open(command, cancel, look);
         if let Err(mut e) = result {
             if let Err(cleanup) = self.close() {
                 e.append_cleanup(cleanup)
@@ -130,12 +133,13 @@ impl<'a> ContainerRunner<'a> {
         &mut self,
         command: &str,
         cancel: Option<&AtomicBool>,
+        look: Look,
     ) -> Result<(Target, Ready), Refusal> {
         let target = admit(self.env, &self.opts)?;
         if self.live.as_ref().is_some_and(|(t, _)| t != &target) {
             self.close()?;
         }
-        if let Some(ready) = self.still_verified(&target, command, cancel)? {
+        if let Some(ready) = self.still_verified(&target, command, cancel, look)? {
             return Ok((target, ready));
         }
         self.verified = None;
@@ -178,8 +182,9 @@ impl<'a> ContainerRunner<'a> {
         &mut self,
         command: &str,
         cancel: Option<&AtomicBool>,
+        look: Look,
     ) -> Result<(Target, Ready), Refusal> {
-        let (target, ready) = self.prepare(command, cancel)?;
+        let (target, ready) = self.prepare(command, cancel, look)?;
         let (old, before) = self
             .selected
             .get_or_insert_with(|| (target.clone(), ready.clone()));
@@ -206,7 +211,7 @@ impl<'a> ContainerRunner<'a> {
         batch: &Batch,
         cancel: Option<&AtomicBool>,
     ) -> Result<ContainerReport, Refusal> {
-        let (target, ready) = self.unmoved(&batch.command, cancel)?;
+        let (target, ready) = self.unmoved(&batch.command, cancel, Look::Full)?;
         let session = Session {
             host: self,
             target: &target,
