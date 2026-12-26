@@ -30,7 +30,7 @@ fn a_detached_child_of_pytest() {
     pytest(true);
 }
 /// The runner host stays in the container as well, and Jest's worker with it.
-fn javascript(t: &Scratch, project: &str) {
+fn javascript(t: &Scratch, project: &str) -> Registration {
     t.write("squeal.config.json", &config(project));
     let native = t.reg();
     let node = native.env.session_node().unwrap();
@@ -38,23 +38,32 @@ fn javascript(t: &Scratch, project: &str) {
     fs::write(t.0.join("js"), format!("{bin}\n")).unwrap();
     let reg = docker(t);
     allow(t, true);
-    ends_with_its_run(t, reg);
+    reg
 }
 fn node(detached: bool) {
     let t = Scratch::new("left-box-node");
     t.write("a.test.mjs", &js(NODE, detached, ""));
-    javascript(
+    let reg = javascript(
         &t,
         r#""nodeTest":[{"name":"app","include":["**/*.test.mjs"],"container":"backend"}]"#,
     );
+    ends_with_its_run(&t, reg);
 }
+const JEST: &str = r#""jest":[{"name":"kit","config":"jest.config.js","container":"backend"}]"#;
 fn jest(detached: bool) {
     let t = Scratch::new("left-box-jest");
     jest_files(&t, detached);
-    javascript(
-        &t,
-        r#""jest":[{"name":"kit","config":"jest.config.js","container":"backend"}]"#,
-    );
+    let reg = javascript(&t, JEST);
+    ends_with_its_run(&t, reg);
+}
+/// The worker there needs its transformer's service for the next edit too.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_service_of_jests_transformer() {
+    let t = Scratch::new("needed-box-jest");
+    needed::jest_files(&t, true);
+    let reg = javascript(&t, JEST);
+    needed::edits_stay_right(&t, reg, "a.test.js");
 }
 
 #[test]
