@@ -59,11 +59,17 @@ jobs:
   measure:
     needs: [refs, build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        files: [500, 2000]
+        coverage: ["on", "off"]
+        what:
+          - { run: start, files: 100, seed: 1 }
+          - { run: start, files: 500, seed: 1 }
+          - { run: start, files: 2000, seed: 1 }
+          - { run: edits, files: 2000, seed: 1 }
+          - { run: edits, files: 2000, seed: 2 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -83,14 +89,15 @@ jobs:
           chmod +x legs/*/squeal legs/*/plugin/bin/* legs/*/plugin/hooks/run 2>/dev/null || true
           args=()
           while read -r name _; do args+=(--rust "$name=legs/leg-$name/squeal=legs/leg-$name/plugin"); done < bench/speed-start/refs
-          node bench/speed-start/start.mjs --files ${{ matrix.files }} --out "$RUNNER_TEMP/out" --stable stable/plugins/claude-code "${args[@]}"
+          [ ${{ matrix.what.run }} = edits ] && args+=(--seed ${{ matrix.what.seed }})
+          node bench/speed-start/${{ matrix.what.run }}.mjs --coverage ${{ matrix.coverage }} --files ${{ matrix.what.files }} --out "$RUNNER_TEMP/out" --stable stable/plugins/claude-code "${args[@]}"
       - if: always()
         run: |
           mkdir -p up && sudo chown -R "$USER" "$RUNNER_TEMP/out"
-          cp "$RUNNER_TEMP"/out/*.gz "$RUNNER_TEMP"/out/rows.json up/ || true
+          cp -r "$RUNNER_TEMP"/out/{*.gz,rows.json,*.jsonl,logs-*} up/ 2>/dev/null || true
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: start-${{ matrix.files }}
+          name: ${{ matrix.what.run }}-${{ matrix.what.files }}-${{ matrix.what.seed }}-cov-${{ matrix.coverage }}
           path: up
           retention-days: 7

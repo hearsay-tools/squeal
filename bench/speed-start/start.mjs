@@ -14,6 +14,8 @@ const { values: o } = parseArgs({
     rust: { type: "string", multiple: true, default: [] },
     rounds: { type: "string", default: "2" },
     calls: { type: "string", default: "8" },
+    coverage: { type: "string", default: "on" },
+    profile: { type: "boolean", default: false },
   },
 });
 const files = Number(o.files);
@@ -34,6 +36,7 @@ const must = async (cmd, args, opts) => {
   return r;
 };
 await must(NODE, [join(import.meta.dirname, "../gen-project.mjs"), template, String(files)]);
+if (o.coverage === "off") writeFileSync(join(template, "squeal.config.json"), '{"coverage":{"enabled":false}}\n');
 await must("pnpm", ["install", "--silent"], { cwd: template });
 await must("git", ["init", "-q", "-b", "main"], { cwd: template });
 await must("git", ["add", "-A"], { cwd: template });
@@ -93,7 +96,7 @@ async function settled(leg) {
       const f = s.testFileCounts;
       const c = s.code?.coverage;
       last = { f, pending: s.code?.pending, c };
-      if (f?.current === files && !f.pending && !f.stale && !f.unknown && s.code.pending === 0 && c?.waitingForRuns === 0 && c.waitingForRecords === 0) return;
+      if (f?.current === files && !f.pending && !f.stale && !f.unknown && (o.coverage === "off" || (s.code.pending === 0 && c?.waitingForRuns === 0 && c.waitingForRecords === 0))) return;
     } catch {}
     await sleep(1000);
   }
@@ -145,14 +148,14 @@ for (const leg of legs) {
   }
   for (let i = 0; i < 5; i++) say({ leg: leg.name, kind: "version", ms: (await cli(leg, ["--version"])).ms });
   // The copy made every index entry stale, so git reads each file again. A user's clone is fresh.
-  if (leg.bin) await profile(leg, "stale");
+  if (leg.bin && o.profile) await profile(leg, "stale");
   await must("git", ["update-index", "-q", "--refresh"], { cwd: leg.root });
   await quiet();
   for (let n = 0; n < 15; n++) {
     say({ leg: leg.name, kind: "fresh-index", n, ...(await hook(leg)) });
     await sleep(600);
   }
-  if (leg.bin) await profile(leg, "fresh");
+  if (leg.bin && o.profile) await profile(leg, "fresh");
   await cli(leg, ["stop"]);
 }
 writeFileSync(join(out, "rows.json"), JSON.stringify(rows, null, 1));
@@ -163,7 +166,7 @@ for (const leg of legs) {
   const s = rows.filter((r) => r.leg === leg.name && r.kind === "start");
   const a = s.filter((r) => r.n === 0).map((r) => r.ms);
   const b = s.filter((r) => r.n > 0).map((r) => r.ms);
-  table.push(`| ${files} ${leg.name} | ${q(a, 0.5)?.toFixed(0)} | ${q(a, 1)?.toFixed(0)} | ${q(b, 0.5)?.toFixed(0)} | ${q(b, 1)?.toFixed(0)} | ${a.length}+${b.length} | ${q(fr(leg), 0.5)?.toFixed(0)} |`);
+  table.push(`| ${files} cov ${o.coverage} ${leg.name} | ${q(a, 0.5)?.toFixed(0)} | ${q(a, 1)?.toFixed(0)} | ${q(b, 0.5)?.toFixed(0)} | ${q(b, 1)?.toFixed(0)} | ${a.length}+${b.length} | ${q(fr(leg), 0.5)?.toFixed(0)} |`);
 }
 console.log(table.join("\n"));
 if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, `${table.join("\n")}\n`, { flag: "a" });
