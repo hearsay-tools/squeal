@@ -34,8 +34,8 @@ describe("the Codex runtime version a routine build uses", () => {
   });
 
   it("keeps the committed stable runtime on a native 0.2.0-beta.N root", () => {
-    expect(codexRuntimeVersion("0.2.0-beta.81", treeWith(manifest("0.1.812")))).toBe("0.1.812");
-    expect(codexRuntimeVersion("0.2.0-beta.81", treeWith(manifest("0.1.900")))).toBe("0.1.900");
+    expect(codexRuntimeVersion("0.2.0-beta.170", treeWith(manifest("0.1.812")))).toBe("0.1.812");
+    expect(codexRuntimeVersion("0.2.0-beta.170", treeWith(manifest("0.1.900")))).toBe("0.1.900");
   });
 
   it.each([
@@ -45,7 +45,7 @@ describe("the Codex runtime version a routine build uses", () => {
     "0.2.1-beta.1",
     "0.3.0-beta.1",
     "1.0.0-beta.1",
-    "0.2.0-beta.81+x",
+    "0.2.0-beta.170+x",
     "",
     "v0.1.812",
   ])("fails on the root %j, neither plain nor a native prerelease", (root) => {
@@ -57,11 +57,11 @@ describe("the Codex runtime version a routine build uses", () => {
   it.each([
     ["no runtime.json", null],
     ["unreadable JSON", "{"],
-    ["a prerelease runtime", manifest("0.2.0-beta.81")],
+    ["a prerelease runtime", manifest("0.2.0-beta.170")],
     ["no version", manifest(undefined)],
     ["a numeric version", manifest(812)],
   ])("fails on a native prerelease root when the committed tree has %s", (_, text) => {
-    expect(() => codexRuntimeVersion("0.2.0-beta.81", treeWith(text))).toThrow(
+    expect(() => codexRuntimeVersion("0.2.0-beta.170", treeWith(text))).toThrow(
       /git checkout -- plugins\/codex-runtime/,
     );
   });

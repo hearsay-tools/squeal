@@ -52,7 +52,7 @@ describe.skipIf(!CODEX_AVAILABLE)("real fixed-plugin installer provisioning (002
       const root = (
         JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as { version: string }
       ).version;
-      if (root === "0.2.0-beta.81") {
+      if (root === "0.2.0-beta.170") {
         // Row 032-440: the native stamp keeps the installer at the root version and pins Codex
         // to the stable runtime its fixed adapter runs, the committed one.
         expect(source).toContain(`SQUEAL_VERSION=${root}\n`);
