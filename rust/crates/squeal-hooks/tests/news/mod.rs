@@ -393,9 +393,10 @@ fn a_newer_run_and_a_different_key_cannot_supply_retry_evidence() {
         ("old", "next", (false, None)),
     ] {
         x.evidence.current_run = Some(run.into());
-        x.evidence.current_key = Some(key.into());
-        // Also where no engine confirms the result, as in stable (032-904).
+        // Also where no engine confirms the result (032-904).
         for fresh in [true, false] {
+            x.evidence.current_key = fresh.then(|| key.into());
+            x.evidence.result_key = Some(key.into());
             assert_eq!(read(&x, fresh), expected, "{run} {key} {fresh}");
         }
     }

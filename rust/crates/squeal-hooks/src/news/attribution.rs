@@ -140,8 +140,10 @@ impl State {
     ) -> Facts<'_> {
         let e = &self.evidence;
         let mut f = Facts::default();
-        if fresh
-            && let Some(key) = &e.current_key
+        // The note is of two runs at one key. That holds for a result of this key
+        // also where no engine confirms that it is the current one.
+        let key = if fresh { &e.current_key } else { &e.result_key };
+        if let Some(key) = key
             && let Some(note) = &e.flaky
             && note.key == *key
         {

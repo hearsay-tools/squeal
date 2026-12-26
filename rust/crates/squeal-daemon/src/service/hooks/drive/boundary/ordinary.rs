@@ -195,6 +195,9 @@ fn tell(
             Asked::Fixes(before) => {
                 path.doubt = Some("news of tests");
                 ctx.owner.read_again(&ctx.key.identity().worktree_id);
+                if let Some(news) = confirmed(ctx, &step, (event, edited), path) {
+                    return settle(ctx, step, lease, news, path);
+                }
                 if let Some(news) = passes(ctx, &step, before)? {
                     return settle(ctx, step, lease, news, path);
                 }
@@ -335,8 +338,26 @@ pub(super) fn settle(
     }
 }
 
-/// Only for the hook of an edit, which the engine would take in before it
-/// answers. Without one its answer is quick and says more. None: ask it.
+/// The news as the engine proves them, where it does so soon. For a hook that
+/// does not say whether the call edited a file: Codex names a read the same as
+/// an edit. After a read nothing has moved, and the fix is not "stale"
+/// (032-926). The hook of a known edit does not ask.
+fn confirmed(
+    ctx: &mut Live<'_>,
+    step: &Step<'_>,
+    asked: (context::Event, bool),
+    path: &mut trace::Path,
+) -> Option<News> {
+    let event = &step.prepare().event;
+    if !matches!(event, Event::PostToolUse | Event::PreInvocation { .. }) {
+        return None;
+    }
+    let news = read(ctx, step, asked, Compare::Soon, path).ok();
+    news.filter(|(delta, guard)| delta.prepared.vote && !guard.holds_back())
+}
+
+/// Only for the hook of an edit, which the engine takes in before it answers,
+/// and not in time. None: ask it with all the time of the hook.
 fn passes(
     ctx: &Live<'_>,
     step: &Step<'_>,
