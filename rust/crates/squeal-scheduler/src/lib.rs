@@ -75,6 +75,9 @@ pub struct Work {
     /// Its code or configuration changed: somebody edited it, whatever else
     /// moved the key. Its refused runs are counted from zero.
     pub edited: bool,
+    /// The key without the names in the worktree itself, if it has them. When
+    /// only those moved, nobody has edited anything (`note_names`).
+    pub bare: Option<String>,
     pub duration_ms: Option<u64>,
     /// Background route for backlog tiers and turns.
     pub placement: Placement,
@@ -114,6 +117,7 @@ impl Work {
             forced: false,
             second: false,
             edited: false,
+            bare: None,
             duration_ms: None,
             placement: Placement::Local,
             promoted_placement: Placement::Local,
@@ -126,6 +130,12 @@ impl Work {
             older: false,
             many: false,
         }
+    }
+
+    /// Do these two keys differ in names in the worktree itself at most?
+    fn same_but_names(&self, other: &Self) -> bool {
+        let bare = |w: &Self| w.bare.clone().unwrap_or_else(|| w.key.clone());
+        (self.bare.is_some() || other.bare.is_some()) && bare(self) == bare(other)
     }
 
     fn width(&self, grant: usize) -> usize {
@@ -278,6 +288,10 @@ struct Entry {
     cap: usize,
     /// Runs refused in a row, whatever key each selected.
     refused: u32,
+    /// Only names in the worktree itself moved during the last of them.
+    by_names: bool,
+    /// Those names at the start of each.
+    tried: Vec<std::sync::Arc<str>>,
     rest: Option<rest::Rest>,
     batch: Option<u64>,
     cut: bool,
@@ -306,6 +320,8 @@ struct Flight {
     hung: bool,
     ended: BTreeSet<FileId>,
     selected: BTreeMap<FileId, Work>,
+    /// The names in the worktree itself when it started.
+    names: rest::Names,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -337,6 +353,7 @@ pub struct Scheduler {
     asks_idle: std::cell::Cell<bool>,
     dormant: bool,
     revision_at: Option<u64>,
+    names: rest::Names,
 }
 
 impl Scheduler {
@@ -345,6 +362,7 @@ impl Scheduler {
             policy,
             seq: 0,
             files: BTreeMap::new(),
+            names: Default::default(),
             flights: BTreeMap::new(),
             turns: Turns::default(),
             shown: BTreeMap::new(),

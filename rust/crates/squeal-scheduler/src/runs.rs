@@ -239,8 +239,9 @@ impl Scheduler {
             .filter(|id| !results.contains_key(id))
             .count();
         let silent = f.silent(end);
-        for id in f.tier.files {
+        for &id in &f.tier.files {
             let asked = (self.files.get(&id)).is_some_and(|e| self.asked_only(&e.work));
+            let names = (self.files.get(&id)).and_then(|e| self.names_moved(&f, &e.work));
             let Some(entry) = self.files.get_mut(&id) else {
                 continue;
             };
@@ -249,7 +250,7 @@ impl Scheduler {
             }
             let refused = results.get(&id) == Some(&Report::Unstable);
             if refused && end != End::NotStarted {
-                entry.refuse(asked);
+                entry.refuse(asked, names.as_ref());
             }
             entry.phase = match results.get(&id) {
                 _ if end == End::NotStarted => Phase::Queued,

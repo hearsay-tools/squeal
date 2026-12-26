@@ -4,6 +4,14 @@
 //! each time longer. That can delay an edit, but not lose it.
 use super::*;
 use queue::Wake;
+use std::sync::Arc;
+
+/// The names in the worktree itself, and which look last found them moved.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(super) struct Names {
+    text: Arc<str>,
+    moved: u64,
+}
 
 /// So many refused runs in a row follow each other at once.
 const AT_ONCE: u32 = 3;
@@ -29,6 +37,9 @@ pub struct Resting {
     /// From the end of this run to the start of the next. None in a manual or
     /// commit group: the file runs when somebody asks again.
     pub wait_ms: Option<u64>,
+    /// It waits for other names in the worktree itself, or for an edit: at
+    /// these it has had its runs.
+    pub names: bool,
 }
 
 fn wait_ms(refused: u32) -> u64 {
@@ -38,9 +49,14 @@ fn wait_ms(refused: u32) -> u64 {
 
 impl Entry {
     /// One more refused run. The next one follows at once or after a rest, and
-    /// does not follow a rest by itself if it was `asked` for.
-    pub(super) fn refuse(&mut self, asked: bool) {
+    /// does not follow a rest by itself if it was `asked` for. `names`: only
+    /// those moved during the run, which began at these.
+    pub(super) fn refuse(&mut self, asked: bool, names: Option<&Arc<str>>) {
         self.refused = self.refused.saturating_add(1);
+        self.by_names = names.is_some();
+        if let Some(names) = names.filter(|n| !self.tried.contains(n)) {
+            self.tried.push(names.clone());
+        }
         if self.refused >= AT_ONCE {
             self.phase = Phase::Unknown;
             self.rest = Some(if asked { Rest::Asked } else { Rest::Due });
@@ -70,15 +86,23 @@ impl Entry {
     pub(super) fn wake(&mut self) {
         self.end_rest();
         self.refused = 0;
+        self.by_names = false;
+        self.tried.clear();
+    }
+
+    pub(super) fn count_on(&mut self, old: &Entry) {
+        self.refused = old.refused;
+        self.by_names = old.by_names;
+        self.tried.clone_from(&old.tried);
     }
 
     /// The key moved during a run of `old`. That run cannot be accepted, and
     /// nothing tells whether it moved the key itself.
-    pub(super) fn carry(&mut self, old: &Entry, asked: bool) {
-        self.refused = old.refused;
+    pub(super) fn carry(&mut self, old: &Entry, asked: bool, names: Option<&Arc<str>>) {
+        self.count_on(old);
         self.rest = old.rest;
         match old.phase {
-            Phase::Running(_) => self.refuse(asked),
+            Phase::Running(_) => self.refuse(asked, names),
             Phase::Unknown if old.rest.is_some() => self.phase = Phase::Unknown,
             _ => (),
         }
@@ -92,6 +116,31 @@ impl Scheduler {
             let moment = self.groups.get(&g).map(|g| g.policy.moment);
             matches!(moment, Some(Moment::Manual | Moment::Commit))
         })
+    }
+
+    /// Call it before a step, `enqueue` and `finish`: the names that a test
+    /// finds in the worktree itself, and which look last found them moved.
+    pub fn note_names(&mut self, text: Option<&Arc<str>>, moved: u64) {
+        if self.names.moved != moved {
+            let text = text.cloned().unwrap_or_default();
+            self.names = Names { text, moved };
+        }
+    }
+
+    /// The names at the start of this run, if nothing else of the key of its
+    /// file can have moved since.
+    pub(super) fn names_moved(&self, f: &Flight, now: &Work) -> Option<Arc<str>> {
+        let sent = f.selected.get(&now.id)?;
+        let only = f.names.moved != self.names.moved && now.same_but_names(sent);
+        only.then(|| f.names.text.clone())
+    }
+
+    /// `names_moved` for the run of this file that is open.
+    pub(super) fn moved_names(&self, now: &Work) -> Option<Arc<str>> {
+        let Phase::Running(run) = self.files.get(&now.id)?.phase else {
+            return None;
+        };
+        self.names_moved(self.flights.get(&run)?, now)
     }
 
     /// Its runs were refused, and none is open or queued now.
@@ -111,8 +160,14 @@ impl Scheduler {
             }
             _ => return None,
         };
+        let flight = self.flights.get(&run)?;
+        let names = match entry.phase {
+            Phase::Running(_) => self.names_moved(flight, &entry.work).is_some(),
+            _ => entry.by_names,
+        };
         (runs >= AT_ONCE).then(|| Resting {
             runs,
+            names,
             wait_ms: (!self.asked_only(&entry.work)).then(|| wait_ms(runs)),
         })
     }
@@ -136,7 +191,13 @@ impl Scheduler {
                 Rest::Until(at) => at,
                 Rest::Asked => continue,
             };
-            if until <= now {
+            // Two tests that both leave names there for a while would run each
+            // other for ever. While others run, nothing says who made them.
+            let had = entry.by_names
+                && (!self.flights.is_empty() || entry.tried.contains(&self.names.text));
+            if until <= now && had {
+                entry.rest = Some(Rest::Until(until));
+            } else if until <= now {
                 entry.rested();
             } else {
                 entry.rest = Some(Rest::Until(until));
