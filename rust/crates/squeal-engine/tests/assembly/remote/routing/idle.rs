@@ -16,10 +16,14 @@ fn idle(t: &Scratch, clock: Arc<AtomicI64>) -> WorktreeEngine {
 }
 
 fn machine(t: &Scratch, clock: Arc<AtomicI64>) -> WorktreeEngine {
-    machine_files(t, clock, array!["a.test.mjs", "test_sample.py"])
+    machine_with(
+        t,
+        clock,
+        object! {"files"=>array!["a.test.mjs","test_sample.py"],"mixedPython"=>true},
+    )
 }
 
-fn machine_files(t: &Scratch, clock: Arc<AtomicI64>, files: Value) -> WorktreeEngine {
+fn machine_with(t: &Scratch, clock: Arc<AtomicI64>, peer: Value) -> WorktreeEngine {
     let provider = t.0.join("provider");
     script(
         &provider,
@@ -41,15 +45,9 @@ if [ "$1" = acquire ]; then echo '{"v":1,"id":"one","destination":"box","sleepOn
         "pools"=>object!{"guests"=>pool}
     };
     fs::write(config.join("pools.json"), to_string(&settings)).unwrap();
-    let e = with_peer(
-        t,
-        object! {"files"=>files,"mixedPython"=>true},
-        None,
-        t.reg(),
-        |o| {
-            o.now = Arc::new(move || clock.load(SeqCst));
-        },
-    );
+    let e = with_peer(t, peer, None, t.reg(), |o| {
+        o.now = Arc::new(move || clock.load(SeqCst));
+    });
     e.remote().unwrap().wake();
     e
 }
