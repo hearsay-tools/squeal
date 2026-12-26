@@ -201,11 +201,18 @@ impl WorktreeEngine {
     /// Discovery starts a part again unless only that runner is failed: then
     /// its retry runs beside the others, which never wait for it.
     pub(super) fn starts_failed(&self, part: usize) -> bool {
+        let starts_with_machine = || {
+            let place = self.config.hosts[part].at().place;
+            self.remote.handle.is_some()
+                && place
+                    .with_machine(self.remote.python)
+                    .facts()
+                    .starts_with_machine
+        };
         self.barred.contains(&part)
             || self.gaps.contains_key(&part)
                 && self.gaps.len() < self.config.hosts.len()
-                && !(self.remote.handle.is_some()
-                    && matches!(self.config.hosts[part], Spec::Js(..)))
+                && !starts_with_machine()
     }
 
     /// Record why this part has no listing. True when the others can go on

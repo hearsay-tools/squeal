@@ -3,7 +3,6 @@ use super::{Slot, StartupReads};
 
 /// Where a runner's tests run, by the form of its host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(test), expect(dead_code))]
 pub(in crate::assembly) enum Place {
     JsHere,
     JsRouted,
@@ -98,6 +97,16 @@ pub(in crate::assembly) struct PlaceFacts {
 }
 
 impl Place {
+    /// Before a retry there is no live host to ask. Use the place the
+    /// configured machine will start, even while it cannot be reached.
+    pub(in crate::assembly) fn with_machine(self, python: bool) -> Self {
+        match self {
+            Self::JsHere => Self::JsRouted,
+            Self::PytestHere if python => Self::PytestRouted,
+            other => other,
+        }
+    }
+
     pub fn facts(self) -> PlaceFacts {
         match self {
             Self::JsHere => PlaceFacts {
@@ -167,7 +176,7 @@ impl Place {
                 cancel: Cancel::StopHandedOff,
                 producer_proof: ProducerProof::Lane,
                 loss_owner: LossOwner::Lane,
-                starts_with_machine: false,
+                starts_with_machine: true,
                 keeps_walks: false,
                 partial_listing: false,
                 exclusive: false,
