@@ -49,24 +49,45 @@ fn complete_attempt<'a>(
         && last["outcome"] != "retried"
         && before.iter().all(|p| p["outcome"] != "retried")
         && before.iter().chain(after).all(|p| p["when"] == "call"))
-        .then_some(attempt)
+    .then_some(attempt)
 }
 
-fn discarded_attempt(attempt: &[&Value]) -> bool {
+fn discarded_attempt(attempt: &[&Value], mirrored: bool) -> bool {
     let Some((teardown, body)) = attempt.split_last() else {
         return false;
     };
-    if teardown["when"] != "teardown"
-        || !teardown["outcome"]
-            .as_str()
-            .is_some_and(|o| matches!(o, "passed" | "skipped" | "failed"))
+    if teardown["when"] != "teardown" {
+        return false;
+    }
+    if mirrored {
+        return teardown["outcome"] == "passed"
+            && body.iter().enumerate().all(|(i, p)| {
+                p["when"] == if i == 0 { "setup" } else { "call" }
+                    && p["outcome"]
+                        .as_str()
+                        .is_some_and(|o| matches!(o, "passed" | "skipped" | "failed" | "rerun"))
+            });
+    }
+    let Some(teardown_outcome) = teardown["outcome"].as_str() else {
+        return false;
+    };
+    if !matches!(teardown_outcome, "passed" | "skipped" | "failed")
+        || (teardown_outcome == "skipped" && !body.iter().any(|p| p["outcome"] == "failed"))
     {
         return false;
     }
-    // Subtests are reported before pytest-rerunfailures flushes the ordinary
-    // setup/call pair. They are still part of the discarded attempt.
+    // flaky may finish an attempt after setup, or after a subtest call, without
+    // reporting the outer call. A bare teardown is also a complete discarded
+    // attempt. Any leading subtest calls belong to that same attempt.
     let Some(setup) = body.iter().position(|p| p["when"] == "setup") else {
-        return false;
+        return body.is_empty()
+            || body.iter().all(|p| {
+                p["when"] == "call"
+                    && p["subtest"].as_bool() == Some(true)
+                    && p["outcome"]
+                        .as_str()
+                        .is_some_and(|o| matches!(o, "passed" | "skipped" | "failed" | "rerun"))
+            });
     };
     body[..setup].iter().all(|p| {
         p["when"] == "call"
@@ -75,9 +96,9 @@ fn discarded_attempt(attempt: &[&Value]) -> bool {
                 .is_some_and(|o| matches!(o, "passed" | "skipped" | "failed" | "rerun"))
     }) && body[setup..].iter().enumerate().all(|(i, p)| {
         p["when"] == if i == 0 { "setup" } else { "call" }
-            && p["outcome"].as_str().is_some_and(|o| {
-                matches!(o, "passed" | "skipped" | "failed" | "rerun")
-            })
+            && p["outcome"]
+                .as_str()
+                .is_some_and(|o| matches!(o, "passed" | "skipped" | "failed" | "rerun"))
     })
 }
 
@@ -86,7 +107,8 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
         Some("passed" | "skipped" | "failed" | "rerun") => true,
         Some("retried") => p["when"] == "call",
         _ => false,
-    }) || phases.last().is_none_or(|p| p["when"] != "teardown") {
+    }) || phases.last().is_none_or(|p| p["when"] != "teardown")
+    {
         return None;
     }
     let start = if let Some(last) = phases.iter().rposition(|p| p["outcome"] == "rerun") {
@@ -102,7 +124,7 @@ pub(super) fn final_attempt<'a>(phases: &'a [&Value], mirrored: bool) -> Option<
         let mut start = 0;
         for (index, phase) in phases.iter().enumerate() {
             if phase["when"] == "teardown" && index + 1 < phases.len() {
-                if !discarded_attempt(&phases[start..=index]) {
+                if !discarded_attempt(&phases[start..=index], mirrored) {
                     return None;
                 }
                 start = index + 1;

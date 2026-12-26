@@ -7,7 +7,7 @@ const RETRY: &str = "call:passed setup:passed call:rerun teardown:passed";
 #[test]
 fn retry_subtests_keep_a_final_failure_but_never_hide_one() {
     let failed = retried(
-        "sub:failed setup:passed call:rerun teardown:passed sub:failed setup:passed call:failed teardown:passed",
+        "sub:call:failed setup:passed call:rerun teardown:passed sub:call:failed setup:passed call:failed teardown:passed",
     );
     assert!(!failed.unmatched_failure);
     assert_eq!(failed.completed.len(), 2);
@@ -15,10 +15,12 @@ fn retry_subtests_keep_a_final_failure_but_never_hide_one() {
     assert_eq!(failed.completed[1].results[0].errors.len(), 2);
 
     let hidden = retried(
-        "sub:failed setup:passed call:rerun teardown:passed sub:failed setup:passed call:passed teardown:passed",
+        "sub:call:failed setup:passed call:rerun teardown:passed sub:call:failed setup:passed call:passed teardown:passed",
     );
     assert!(!hidden.unmatched_failure);
-    assert_eq!(hidden.completed.len(), 1);
+    assert_eq!(hidden.completed.len(), 2);
+    assert_eq!(hidden.completed[1].results[0].outcome, Outcome::Fail);
+    assert_eq!(hidden.completed[1].results[0].errors.len(), 1);
 }
 
 #[test]
@@ -153,6 +155,22 @@ fn flaky_cannot_hide_a_failure_or_malformed_attempt_behind_a_pass() {
         assert_eq!(report.completed.len(), 1, "{previous}");
         assert_eq!(report.completed[0].path, "a.py");
     }
+}
+
+#[test]
+fn flaky_teardown_failure_is_retained_or_blocks_a_later_pass() {
+    let failed = retried(
+        "setup:passed call:passed teardown:failed setup:passed call:failed teardown:passed",
+    );
+    assert!(!failed.unmatched_failure);
+    assert_eq!(failed.completed.len(), 2);
+    assert_eq!(failed.completed[1].results[0].outcome, Outcome::Fail);
+
+    let hidden = retried(
+        "setup:passed call:passed teardown:failed setup:passed call:passed teardown:passed",
+    );
+    assert!(!hidden.unmatched_failure);
+    assert_eq!(hidden.completed.len(), 1);
 }
 
 #[test]
