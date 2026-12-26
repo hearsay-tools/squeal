@@ -23,15 +23,7 @@ fn paired_stop(hook: &Hook) -> bool {
 }
 
 pub(super) fn stop_turn(gate: &Mutex<()>, end: Instant) -> Result<MutexGuard<'_, ()>> {
-    crate::service::in_turn(end, || {
-        gate.try_lock().map_err(|_| {
-            #[cfg(test)]
-            if let Some(waiting) = crate::lifecycle::PIN_WAIT.take() {
-                waiting.send(()).unwrap();
-            }
-            Refusal::Busy
-        })
-    })
+    crate::service::in_turn(end, || gate.try_lock().map_err(|_| Refusal::Busy))
 }
 
 impl Service {

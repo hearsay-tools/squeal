@@ -284,6 +284,10 @@ pub(in crate::service) fn record(
     clock: Clock,
     active: impl Fn() -> bool + Send + 'static,
 ) -> Result<(SlowWait, consumers::TurnStamp)> {
+    #[cfg(test)]
+    if let Some(probe) = crate::lifecycle::PIN_ENTER.take() {
+        probe();
+    }
     ctx.owner.exclusive(ctx.deadline, || {
         ctx.recheck()?;
         let (consumer, pin) = ctx.pins.as_ref().ok_or(Refusal::Conflict)?;

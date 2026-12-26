@@ -170,6 +170,8 @@ fn expired_entry_does_not_record_and_policy_movement_spends_the_poll() {
 
 #[path = "arrival.rs"]
 mod arrival;
+#[path = "resting.rs"]
+mod resting;
 
 #[test]
 #[ignore = "requires paired Node executables"]
