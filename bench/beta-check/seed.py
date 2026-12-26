@@ -57,4 +57,7 @@ def place(src):
         if n == 'store':
             note['runs'] = c.execute('select count(*) from runs').fetchone()[0]; note['worktrees'] = c.execute('select count(*) from worktrees').fetchone()[0]
         c.execute('commit'); c.execute('pragma journal_mode=' + mode_was); c.close()
+    # A store of long use is on the disk. A copy still in memory makes the first commits of the beta wait for its gigabytes.
+    for n in ('store', 'code', 'lint'):
+        fd = os.open(G / f'{n}.sqlite', os.O_RDONLY); os.fsync(fd); os.close(fd)
     return note
