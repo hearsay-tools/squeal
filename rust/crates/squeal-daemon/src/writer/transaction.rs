@@ -209,14 +209,15 @@ impl Worker<'_> {
     }
 
     /// The last connection to a store puts its write-ahead log into its file.
+    /// For the main store that is the one of the fence.
     pub fn close(self) -> io::Result<()> {
-        let Some(db) = self.db else { return Ok(()) };
         let start = Instant::now();
-        let closed = db.close().map_err(|(_, e)| io::Error::other(e));
+        let closed = self.db.map_or(Ok(()), Connection::close);
+        drop(self.fence);
         let part = format!("closing {}", self.store.kind.file_name());
         let scratch = &self.store.scratch;
         scratch.log_stop(None, &part, start.elapsed());
-        closed
+        closed.map_err(|(_, e)| io::Error::other(e))
     }
 }
 
