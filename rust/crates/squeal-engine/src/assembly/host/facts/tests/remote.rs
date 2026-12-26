@@ -1,6 +1,9 @@
 //! A machine that is configured and never answers.
 use super::bed::*;
-use crate::assembly::{host::facts::*, *};
+use crate::assembly::{
+    host::{Host, facts::*},
+    *,
+};
 use squeal_policy::Kind;
 use std::fs;
 
@@ -111,5 +114,31 @@ fn wake_globs() {
         assert_eq!(woken, wakes, "{at:?}");
         // A container that is not there may give an error of its own.
         let _ = e.shutdown();
+    });
+}
+
+/// A machine that takes one runner has a lane for that runner alone.
+#[test]
+fn the_lane_of_each_js_runner() {
+    each(|at| {
+        let own = match (at.place, at.runner) {
+            (Place::JsRouted, Some(Kind::Vitest)) => "vitest",
+            (Place::JsRouted, Some(Kind::NodeTest)) => "node-test",
+            (Place::JsRouted, Some(Kind::Jest)) => "jest",
+            _ => return,
+        };
+        for taken in ["vitest", "node-test", "pytest", "jest"] {
+            let home = Home::new();
+            home.configure(at, "");
+            let reg = home.registration(at, true);
+            let mut e = WorktreeEngine::start(reg, Seed::default(), 0).unwrap();
+            bind(&home, &mut e, taken, "remote-key");
+            let Some(Host::Routed(host)) = e.remote.prepared.get(&0) else {
+                panic!("{at:?}")
+            };
+            let lane = host.runner.lane().is_some();
+            assert_eq!(lane, taken == own, "{at:?}, {taken}");
+            e.shutdown().unwrap();
+        }
     });
 }
