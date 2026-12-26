@@ -84,8 +84,13 @@ including guarded Stop, Interrupt, EndTurn and Wait.
   subagent takes its own up again.
 - Three doors: `reader::before` in `before.rs`, `reader::hears` in
   `boundary/ordinary.rs`, `reader::ends_unheard` at the end. The last is in
-  `fast_after_leave` and in `fast/history.rs`, not in `fast::run`: a real
-  SubagentStop is marked by its hook process and enters through `native.rs`.
+  `fast_after_leave`, not in `fast::run`: a real SubagentStop is marked by its
+  hook process and enters through `native.rs`.
+- The entry names the engine that ran at the SubagentStart, by its start time.
+  It counts only while that engine runs: one build has then watched the whole
+  time. After a restart, under another version, or at an end that no engine
+  sees, today's rules hold and nobody has to undo anything. The changes that an
+  engine finds as it starts count as changes (`context::changed`).
 - A silent answer marks nothing as told, so the first edit brings all of it,
   each item in its latest state. It counts as contact.
 - Claude Code starts the PreToolUse hooks of calls that run at once together.
