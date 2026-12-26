@@ -2217,7 +2217,26 @@ function opencode_add(link) {
   check(file || !stat(names[0]),'no parseable OpenCode config in '+dir);
   config(file || names[0],null,add=>add('plugin',[entry]));
 }
-const launcherScript = regular(`#!/bin/sh\n# squeal-launcher format 11\nexec ${quote(exe)} "$@"\n`,0o755);
+// 032-949: a container can mount the plugin without the native installation.
+// Never run the old TypeScript code against a switched store. Claude's
+// cached SubagentStart command also names session-start.mjs.
+const missingNative = `SQUEAL · The native program is missing. Mount ${home.replace(/[\r\n]/g,' ')} at the same path or install Squeal in the container.`;
+const missingHook = agy => JSON.stringify(agy ? {injectSteps:[{systemMessage:{systemMessage:missingNative}}]} :
+  {hookSpecificOutput:{hookEventName:'SessionStart',additionalContext:missingNative}});
+const nativeExec = `[ -x ${quote(exe)} ] && exec ${quote(exe)} "$@"
+if [ "$1" != hook ]; then
+  printf '%s\\n' ${quote(missingNative)} >&2
+  exit 1
+fi
+[ "$3" = session-start ] || exit 0
+case "$2" in
+  claude-code|codex)
+    if [ "$2" = claude-code ] && [ ! -t 0 ] && grep -q '"SubagentStart"'; then exit 0; fi
+    printf '%s\\n' ${quote(missingHook(false))} ;;
+  antigravity) printf '%s\\n' ${quote(missingHook(true))} ;;
+esac
+`;
+const launcherScript = regular(`#!/bin/sh\n# squeal-launcher format 11\n${nativeExec}`,0o755);
 function recognizedLauncher(bytes) {
   if (bytes.includes(0)) return false;
   // Match history.rs: marked launchers can exceed 8 KiB. Decode only
@@ -2272,11 +2291,15 @@ function codexForwarder(dir,event) {
   const before = snapshot(path);
   if (!before) return;
   // Match update/harness.rs, including its JSON-quoted executable path.
-  const code = `import { spawnSync } from 'node:child_process';
-process.exitCode = spawnSync(${JSON.stringify(exe)}, ['hook','codex','${event}'], {stdio:'inherit'}).status ?? 1;
+  const spawn = `spawnSync(${JSON.stringify(exe)}, ['hook','codex','${event}'], {stdio:'inherit'})`;
+  const header = `import { spawnSync } from 'node:child_process';\n`;
+  const previous = `${header}process.exitCode = ${spawn}.status ?? 1;\n`;
+  const missing = event==='session-start' ? `console.log(${JSON.stringify(missingHook(false))});` : '';
+  const code = `${header}const result = ${spawn};
+if (result.error?.code === 'ENOENT') { ${missing} } else process.exitCode = result.status ?? 1;
 `;
   const source = before.file && content(before);
-  manage(path,regular(code),source && (source===code || codexAdapter(source,event)),before);
+  manage(path,regular(code),source && (source===code || source===previous || codexAdapter(source,event)),before);
 }
 // A Claude session keeps the hook commands it loaded at start, each one
 // <plugin>/hooks/run node ... /dist/<event>.mjs, so a new hooks.json alone
@@ -2300,10 +2323,10 @@ function claudeRunner(dir) {
 [ "$#" -gt 0 ] || exit 0
 for arg do :; done
 case "$arg" in
-  *.mjs) event=\${arg##*/}; exec ${quote(exe)} hook claude-code "\${event%.mjs}" ;;
+  *.mjs) event=\${arg##*/}; set -- hook claude-code "\${event%.mjs}" ;;
   *) exit 0 ;;
 esac
-`,0o755),true,before);
+${nativeExec}`,0o755),true,before);
 }
 function hooks(name,version) {
   const wrapper = join(home,'hooks',name);
@@ -2324,7 +2347,9 @@ function hooks(name,version) {
     declarations[event] = commands.map(action=>{
       const timeout = ['stop-slow','waiter'].includes(action) ? 3600 :
         agy && event==='PreToolUse' ? 5 : !claude && ['Interrupt','SessionEnd'].includes(event) ? 3 : 2;
-      const handler = {command:quote(wrapper)+' '+action,timeout};
+      const warn = event==='SessionStart' && action==='session-start' ? `printf '%s\\n' ${quote(missingHook(agy))}; ` : '';
+      const guard = `if [ ! -x ${quote(wrapper)} ]; then ${warn}exit 0; fi; `;
+      const handler = {command:guard+quote(wrapper)+' '+action,timeout};
       if (agy) {
         if (event!=='PreToolUse') return handler;
         const matcher = 'write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|run_command';

@@ -154,7 +154,10 @@ fn commit(changes: &[Change], at: usize, gate: impl FnOnce() -> Result<()>) -> R
 }
 
 pub(super) fn quote(path: &Path) -> String {
-    format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
+    shell_quote(&path.to_string_lossy())
+}
+fn shell_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
 }
 pub(super) fn launcher_status(path: &Path) -> Result<&'static str> {
     match Node::read_with(path, history::sample)? {
@@ -164,10 +167,55 @@ pub(super) fn launcher_status(path: &Path) -> Result<&'static str> {
     }
 }
 impl Paths {
-    pub(super) fn launcher_script(&self) -> Node {
+    fn missing_native(&self) -> String {
+        let dir = self.native.to_string_lossy().replace(['\r', '\n'], " ");
+        format!(
+            "SQUEAL · The native program is missing. Mount {dir} at the same path or install Squeal in the container."
+        )
+    }
+
+    pub(super) fn missing_hook(&self, agy: bool) -> String {
+        let message = self.missing_native();
+        let output = if agy {
+            object! {"injectSteps" => vec![object! {"systemMessage" => object! {"systemMessage" => message}}]}
+        } else {
+            object! {"hookSpecificOutput" => object! {"hookEventName" => "SessionStart", "additionalContext" => message}}
+        };
+        to_string(&output)
+    }
+
+    // A container can mount the plugin without the native installation.
+    // Never run the old TypeScript code against a switched store. Claude's
+    // cached SubagentStart command also names session-start.mjs.
+    pub(super) fn native_exec(&self) -> String {
         let bin = quote(&self.native.join("current/bin/squeal"));
+        format!(
+            r#"[ -x {bin} ] && exec {bin} "$@"
+if [ "$1" != hook ]; then
+  printf '%s\n' {} >&2
+  exit 1
+fi
+[ "$3" = session-start ] || exit 0
+case "$2" in
+  claude-code|codex)
+    if [ "$2" = claude-code ] && [ ! -t 0 ] && grep -q '"SubagentStart"'; then exit 0; fi
+    printf '%s\n' {} ;;
+  antigravity) printf '%s\n' {} ;;
+esac
+"#,
+            shell_quote(&self.missing_native()),
+            shell_quote(&self.missing_hook(false)),
+            shell_quote(&self.missing_hook(true))
+        )
+    }
+
+    pub(super) fn launcher_script(&self) -> Node {
         File(
-            format!("#!/bin/sh\n# squeal-launcher format 11\nexec {bin} \"$@\"\n").into_bytes(),
+            format!(
+                "#!/bin/sh\n# squeal-launcher format 11\n{}",
+                self.native_exec()
+            )
+            .into_bytes(),
             0o755,
         )
     }

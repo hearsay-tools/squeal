@@ -21,7 +21,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { docker, NODE_IMAGE } from "../helpers/docker.js";
 import { storeProcessServes } from "../helpers/store-process.js";
-import { fixture, VERSION } from "./install-loaded-fixture.js";
+import { ARGS, fixture, VERSION } from "./install-loaded-fixture.js";
 
 const [USER, GROUP] = [process.getuid?.(), process.getgid?.()];
 
@@ -203,6 +203,67 @@ describe.skipIf(process.platform !== "linux" || NODE_IMAGE === undefined)("conta
         expect([refused.signals, box.running(), f.state()]).toEqual([[], true, before]);
         await box.release();
       });
+
+  it("explains a missing native mount at session start only", { timeout: 60_000 }, () => {
+    const f = fixture();
+    cpSync("plugins/claude-code/bin", join(f.plugin, "bin"), { recursive: true });
+    cpSync("plugins/codex/dist/session-start.mjs", join(f.codex, "dist/session-start.mjs"));
+    const done = f.install({}, [...ARGS, "--antigravity"]);
+    expect(done.status, done.stderr).toBe(0);
+    const box = docker(
+      "run",
+      "-d",
+      "--rm",
+      "--pull=never",
+      "-v",
+      `${f.plugin}:/plugin:ro`,
+      "-v",
+      `${f.codex}:/codex:ro`,
+      "--entrypoint=sleep",
+      NODE_IMAGE as string,
+      "60",
+    );
+    expect(box.status, box.stderr).toBe(0);
+    const id = box.stdout.trim();
+    onTestFinished(() => void docker("rm", "-f", id));
+    const inside = (...args: string[]) => docker("exec", id, ...args);
+    const action = /mount .*same path.*install Squeal in the container/i;
+    for (const name of ["squeal", "squeal-launcher"]) {
+      const cli = inside(`/plugin/bin/${name}`, "--version");
+      expect([cli.status, cli.stdout, cli.stderr.trim().split("\n").length]).toEqual([1, "", 1]);
+      expect(cli.stderr).toMatch(action);
+    }
+    const hook = (...args: string[]) => {
+      const result = inside(...args);
+      expect([result.status, result.stderr]).toEqual([0, ""]);
+      return result.stdout;
+    };
+    const declared = JSON.parse(readFileSync(join(f.plugin, "hooks/hooks.json"), "utf8")).hooks;
+    const fresh = (event: string) =>
+      hook("env", "CLAUDE_PLUGIN_ROOT=/plugin", "sh", "-c", declared[event][0].hooks[0].command);
+    for (const result of [
+      hook("/plugin/hooks/run", "node", "dist/session-start.mjs"),
+      hook("node", "/codex/dist/session-start.mjs"),
+      fresh("SessionStart"),
+    ]) {
+      expect(JSON.parse(result)).toEqual({
+        hookSpecificOutput: {
+          hookEventName: "SessionStart",
+          additionalContext: expect.stringMatching(action),
+        },
+      });
+    }
+    expect(hook("/plugin/hooks/run", "node", "dist/waiter.mjs")).toBe("");
+    expect(hook("node", "/codex/dist/stop-slow.mjs")).toBe("");
+    expect(fresh("Stop")).toBe("");
+    expect(fresh("SubagentStart")).toBe("");
+    const agy = JSON.parse(
+      readFileSync(join(f.home, ".gemini/config/plugins/squeal/hooks.json"), "utf8"),
+    ).squeal;
+    const start = hook("sh", "-c", agy.SessionStart[0].command);
+    expect(JSON.parse(start).injectSteps[0].systemMessage.systemMessage).toMatch(action);
+    expect(hook("sh", "-c", agy.PreInvocation[0].command)).toBe("");
+  });
 
   it("leaves another installation in its own project alone", { timeout: 60_000 }, async () => {
     const f = fixture();

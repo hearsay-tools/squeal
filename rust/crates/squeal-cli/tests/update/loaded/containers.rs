@@ -391,3 +391,45 @@ fn stops_a_daemon_beside_us_that_another_group_hides() {
     assert!(done.status.success(), "{done:?}");
     assert!(!alive(&f));
 }
+
+#[test]
+fn explains_a_missing_native_mount_at_session_start_only() {
+    let Some(image) = image() else { return };
+    let f = Fixture::new();
+    fs::write(f.codex.join("dist/session-start.mjs"), HELD).unwrap();
+    let (out, _) = f.update(&["--yes"]);
+    assert!(out.status.success(), "{out:?}");
+    let result = Command::new("docker")
+        .args(["run", "--rm", "--pull=never"])
+        .args(["-v", &format!("{}:/plugin:ro", f.plugin.display())])
+        .args(["-v", &format!("{}:/codex:ro", f.codex.display())])
+        .args(["-v", &format!("{}/bin:/cli:ro", f.home().display())])
+        .args(["--entrypoint=sh", &image, "-ec", r#"
+            /cli/squeal start && exit 1 || test "$?" = 1
+            /plugin/hooks/run node dist/session-start.mjs </dev/null
+            echo '{"hook_event_name":"SubagentStart"}' | /plugin/hooks/run node dist/session-start.mjs
+            /plugin/hooks/run node dist/waiter.mjs
+            node /codex/dist/session-start.mjs
+            node /codex/dist/stop-slow.mjs
+        "#]).output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let stderr = text(&result.stderr);
+    assert_eq!(stderr.lines().count(), 1);
+    assert!(
+        stderr.contains("install Squeal in the container"),
+        "{stderr}"
+    );
+    let stdout = text(&result.stdout);
+    assert_eq!(stdout.lines().count(), 2, "{stdout}");
+    for line in stdout.lines() {
+        let msg = squeal_json::parse(line).unwrap();
+        let hook = &msg["hookSpecificOutput"];
+        assert_eq!(hook["hookEventName"].as_str(), Some("SessionStart"));
+        assert!(
+            hook["additionalContext"]
+                .as_str()
+                .unwrap()
+                .contains("same path")
+        );
+    }
+}

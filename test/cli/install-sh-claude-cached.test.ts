@@ -43,16 +43,16 @@ const v630 = current
 const v230 = `${guard}exec "$@"\n`;
 const shipped = { "0.1.230": v230, "0.1.630": v630, "0.1.812": current };
 
-function nativeRunner(exe: string) {
-  const quoted = `'${exe.replaceAll("'", "'\\''")}'`;
+function nativeRunner(home: string) {
+  const launch = contents(join(home, "bin/squeal")).split("\n").slice(2).join("\n");
   return `${guard}# Native hook
 [ "$#" -gt 0 ] || exit 0
 for arg do :; done
 case "$arg" in
-  *.mjs) event=\${arg##*/}; exec ${quoted} hook claude-code "\${event%.mjs}" ;;
+  *.mjs) event=\${arg##*/}; set -- hook claude-code "\${event%.mjs}" ;;
   *) exit 0 ;;
 esac
-`;
+${launch}`;
 }
 
 function fixture() {
@@ -127,8 +127,7 @@ function fixture() {
     join(plugins, "installed_plugins.json"),
     JSON.stringify({ version: 2, plugins: { "squeal@hearsay": [{ installPath: registered }] } }),
   );
-  const exe = join(env.SQUEAL_NATIVE_HOME, "current/bin/squeal");
-  return { home, env, pack, run, rust, roots, exe };
+  return { home, env, pack, run, rust, roots };
 }
 
 // Replays a command exactly as the session cached it, with a hook payload on
@@ -166,7 +165,7 @@ it("pins the three shipped runners, which share one guard", () => {
 it("routes every cached runner command to the native hook and rolls back byte for byte", {
   timeout: 30000,
 }, () => {
-  const { home, env, pack, run, roots, exe } = fixture();
+  const { home, env, pack, run, roots } = fixture();
   pack("0.2.0-beta.1");
   run("--prerelease", "--version", "0.2.0-beta.1", "--yes", "--claude");
   const repo = join(home, "repo");
@@ -176,7 +175,7 @@ it("routes every cached runner command to the native hook and rolls back byte fo
   writeFileSync(join(repo, "squeal.config.json"), "{}");
   for (const root of roots.keys()) {
     const runner = join(root, "hooks/run");
-    expect(contents(runner)).toBe(nativeRunner(exe));
+    expect(contents(runner)).toBe(nativeRunner(home));
     expect(mode(runner)).toBe(0o755);
     const node = ["node", "--disable-warning=ExperimentalWarning"];
     for (const event of ["session-start", "user-prompt-submit", "stop", "waiter"])
@@ -201,7 +200,7 @@ it("routes every cached runner command to the native hook and rolls back byte fo
   pack("0.2.0-beta.2");
   run("--prerelease", "--version", "0.2.0-beta.2", "--yes", "--claude");
   for (const root of roots.keys())
-    expect(contents(join(root, "hooks/run"))).toBe(nativeRunner(exe));
+    expect(contents(join(root, "hooks/run"))).toBe(nativeRunner(home));
   run("--rollback", "--yes");
   expectOriginals(roots);
 });
@@ -238,19 +237,19 @@ it.skipIf(!existsSync(native))(
   "keeps the runners consistent across the Rust updater and both cross-rollbacks",
   { timeout: 60000 },
   () => {
-    const { env, pack, run, rust, roots, exe } = fixture();
+    const { home, env, pack, run, rust, roots } = fixture();
     pack("0.2.0-beta.1");
     run("--prerelease", "--version", "0.2.0-beta.1", "--yes", "--claude");
     pack("0.2.0-beta.2");
     rust("--prerelease", "--version", "0.2.0-beta.2", "--yes");
     for (const root of roots.keys())
-      expect(contents(join(root, "hooks/run"))).toBe(nativeRunner(exe));
+      expect(contents(join(root, "hooks/run"))).toBe(nativeRunner(home));
     rust("--rollback", "--yes");
     expectOriginals(roots);
     expect(existsSync(join(env.SQUEAL_NATIVE_HOME, "current"))).toBe(false);
     rust("--prerelease", "--version", "0.2.0-beta.2", "--yes");
     for (const [root, body] of roots)
-      if (body !== v230) expect(contents(join(root, "hooks/run"))).toBe(nativeRunner(exe));
+      if (body !== v230) expect(contents(join(root, "hooks/run"))).toBe(nativeRunner(home));
     run("--rollback", "--yes");
     expectOriginals(roots);
   },

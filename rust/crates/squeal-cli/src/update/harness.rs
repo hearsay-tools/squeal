@@ -7,7 +7,6 @@ use super::{
         Node::{File, Link},
         Plan,
         Target::{Launcher, Write},
-        quote,
     },
     variable,
 };
@@ -156,11 +155,11 @@ impl Paths {
 [ "$#" -gt 0 ] || exit 0
 for arg do :; done
 case "$arg" in
-  *.mjs) event=${{arg##*/}}; exec {} hook {harness} "${{event%.mjs}}" ;;
+  *.mjs) event=${{arg##*/}}; set -- hook {harness} "${{event%.mjs}}" ;;
   *) exit 0 ;;
 esac
-"#,
-                quote(&binary)
+{}"#,
+                self.native_exec()
             );
             plan.insert(run, Write(File(script.into_bytes(), 0o755)));
         }
@@ -182,8 +181,16 @@ esac
             ] {
                 let file = dir.join(format!("dist/{event}.mjs"));
                 if file.try_exists()? {
+                    let missing = if event == "session-start" {
+                        format!(
+                            "console.log({});",
+                            to_string(&Value::from(self.missing_hook(false)))
+                        )
+                    } else {
+                        String::new()
+                    };
                     let code = format!(
-                        "import {{ spawnSync }} from 'node:child_process';\nprocess.exitCode = spawnSync({exe}, ['hook','codex','{event}'], {{stdio:'inherit'}}).status ?? 1;\n"
+                        "import {{ spawnSync }} from 'node:child_process';\nconst result = spawnSync({exe}, ['hook','codex','{event}'], {{stdio:'inherit'}});\nif (result.error?.code === 'ENOENT') {{ {missing} }} else process.exitCode = result.status ?? 1;\n"
                     );
                     plan.insert(file, Write(File(code.into_bytes(), 0o644)));
                 }

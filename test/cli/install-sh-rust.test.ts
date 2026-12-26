@@ -229,12 +229,21 @@ function codexCache(home: string) {
   return { hooks, dist };
 }
 
-function rustForwarder(current: string, event: string) {
+function rustForwarder(current: string, event: string, previous = false) {
   const exe = JSON.stringify(join(current, "bin/squeal"));
-  return (
-    "import { spawnSync } from 'node:child_process';\n" +
-    `process.exitCode = spawnSync(${exe}, ['hook','codex','${event}'], {stdio:'inherit'}).status ?? 1;\n`
-  );
+  const header = "import { spawnSync } from 'node:child_process';\n";
+  const run = `spawnSync(${exe}, ['hook','codex','${event}'], {stdio:'inherit'})`;
+  if (previous) return `${header}process.exitCode = ${run}.status ?? 1;\n`;
+  const message = JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "SessionStart",
+      additionalContext: `SQUEAL · The native program is missing. Mount ${dirname(current)} at the same path or install Squeal in the container.`,
+    },
+  });
+  const warn = event === "session-start" ? `console.log(${JSON.stringify(message)});` : "";
+  return `${header}const result = ${run};
+if (result.error?.code === 'ENOENT') { ${warn} } else process.exitCode = result.status ?? 1;
+`;
 }
 
 // beta.2 wrote the same wrapper declarations into the plugin manifest that a
@@ -355,11 +364,11 @@ it("accepts a Rust Codex forwarder without filling in missing adapters", () => {
   const { home, env, pack, run } = fixture();
   const { dist } = codexCache(home);
   const stop = join(dist, "stop.mjs");
-  const forwarder = rustForwarder(join(env.SQUEAL_NATIVE_HOME, "current"), "stop");
-  writeFileSync(stop, forwarder);
+  const current = join(env.SQUEAL_NATIVE_HOME, "current");
+  writeFileSync(stop, rustForwarder(current, "stop", true));
   pack(version);
   run(...beta, "--codex");
-  expect(contents(stop)).toBe(forwarder);
+  expect(contents(stop)).toBe(rustForwarder(current, "stop"));
   expect(readdirSync(dist)).toEqual(["stop.mjs"]);
   expect(existsSync(join(home, ".codex/hooks.json"))).toBe(false);
 });
