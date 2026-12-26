@@ -215,6 +215,18 @@ Use the same instant for eligibility and `waitedMs`, after checking the local st
 - **Known Vitest minimum (032-376, decision 19219).** Keep [026-33](../026-tiered-and-cloud-execution/tasks/wave-13.md). If a leased multi-file tier needs two workers but the execution host or project can never grant more than one, take one permit and submit the batch intact. Vitest can still run two processes. If two permits can fit but only one is free, wait for two. Neither a background budget nor a fair share is a permanent cap. This does not change foreground exceptions, explicit group limits or the lazy first return without a local width table.
 - **Personal capacity settings (032-403, decision 25924).** Honor valid regular personal settings files that 0.1.812 accepts, including files over 1 MiB and values nested more than 1,000 levels deep. Do not lose a host limit, repository limit or background share because another field is large or deep. Honor equivalent numeric spellings. If Rust cannot safely process the file, or it is a pipe or device, explain the problem and refuse affected work rather than guessing a limit. Keep stable's handling of missing files, ordinary read errors and malformed data. This concerns the user's `config.json`, not project policy or Git config. See [the reader comparison](research/beta-5-r6-capacity-inputs.md).
 
+### Finish line for the stable Rust version
+
+Accepted by the human on 2026-12-26 ("This list looks good"). The stable Rust version is ready to be released, when the human asks for it, once all five hold:
+
+1. The changes that were already built on 2026-12-26 are in a beta, or dropped with a reason.
+2. Every runner takes at most 1.1 times the time of the current stable, shown in one full run of the benchmark.
+3. One independent review has read everything that is not on main.
+4. macOS works: the packages install, take over from stable and roll back, and the tests pass there.
+5. The human has used it for a week without a new serious fault.
+
+Until then only serious faults of normal use are repaired: a wrong test result, a message that never comes, damage to files or machines, a rollback that fails. Every other find is a board row for after this release.
+
 ## Testing
 
 - Wave 0: the contract files regenerate identically (`test/contracts/**/*.test.ts`), and a deliberate edit of one key input fails the Vitest drift test; the `Rust` job runs green on all three runners on the scaffold; a push touching only `rust/` starts no TypeScript run; with `SQUEAL_BIN` pointing at the TypeScript bundle, the parity harness passes against itself.

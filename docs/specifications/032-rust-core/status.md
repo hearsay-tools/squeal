@@ -330,6 +330,7 @@ None in flight: `91cf3136` (011-497, 011-498 released in 0.1.798 and 0.1.799), `
 - 2026-12-22, the human (task `8e974372`, decision 68546): “Yes, add deadline”. [D15](spec.md#d15-which-differences-matter-2026-12-13) adds `deadline` for an otherwise decisive late Rust named wait. Keep the actual evidence and return no verdict, exit 3. [512](tasks/beta-7.md#decision-68546-late-verdict) does not change `unsynced`, the time budget or stable TypeScript.
 
 - 2026-12-22, the human (task `8e974372`, decision 73344): “Publish candidate 9 (590d00a501) as beta.7, opt-in, Linux only. No more fixes go into beta.7.” [D15](spec.md#d15-which-differences-matter-2026-12-13) records the new beta criteria and [522](tasks/beta-7.md#decision-73344-frozen-linux-beta7) the required Cezar check and disclosures. On failure stop, on pass publish without asking again. Start beta.8 from candidate 10 only after publication.
+- 2026-12-26, the human (task `60735288`): accepted the [finish line for the stable Rust version](spec.md#finish-line-for-the-stable-rust-version), asked where speed is still missed and for a test on macOS now, and wants fewer, larger betas ([process.md](../../process.md) step 6d). Rows 983, 1007, 1011, 1016 and 1019 wait until after that release.
 
 ## Open questions
 
