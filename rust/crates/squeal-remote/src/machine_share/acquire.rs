@@ -104,7 +104,7 @@ impl Owner<'_> {
         }
         Ok(claim)
     }
-    pub fn reach(&mut self) -> Result<Machine> {
+    pub fn reach(&mut self, retry: bool) -> Result<Machine> {
         if self.ended() {
             return Err(ENDING.into());
         }
@@ -156,7 +156,10 @@ impl Owner<'_> {
         if self.ended() {
             return Err(ENDING.into());
         }
-        self.shared.last.store((self.o.now)(), Ordering::Release);
+        if !retry {
+            self.shared.retries.lock().unwrap().get_or_insert_default();
+            self.shared.last.store((self.o.now)(), Ordering::Release);
+        }
         Ok(self.publish(true).expect("reached machine"))
     }
     fn register_fresh(

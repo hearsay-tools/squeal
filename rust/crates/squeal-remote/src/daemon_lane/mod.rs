@@ -180,6 +180,12 @@ impl DaemonRemote {
             Self::Stack(r) => r.reach_now(),
         }
     }
+    pub fn listing_retry(&self) -> Option<Arc<machine_share::ListingRetry>> {
+        machine_share::ListingRetry::begin(match self {
+            Self::Legacy(p) => Some(p.share.clone()),
+            Self::Stack(r) => r.remote().map(|p| p.share.clone()),
+        })
+    }
     pub fn sleep_remote(&self) -> Result<SleepOutcome> {
         match self {
             Self::Legacy(p) => p.share().sleep(),

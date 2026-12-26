@@ -30,7 +30,7 @@ use crate::{
 pub use git::GitLease;
 pub use options::*;
 use owner::Owner;
-pub use sleep::{LaneRegistration, SharedLane, SleepOutcome, exec_busy_text};
+pub use sleep::{LaneRegistration, ListingRetry, SharedLane, SleepOutcome, exec_busy_text};
 use squeal_json::JsString;
 use squeal_worktree::WorktreeEnv;
 use std::{
@@ -58,6 +58,8 @@ const ENDING: &str = "the daemon's exit released the remote machine";
 struct Shared {
     current: Mutex<Option<Machine>>,
     last: AtomicI64,
+    // None from sleep until a real request reaches the machine again.
+    retries: Mutex<Option<usize>>,
     exit: Arc<AtomicBool>,
     removing: AtomicBool,
     tokens: Mutex<Vec<JsString>>,
@@ -100,6 +102,7 @@ impl SharedMachine {
         let shared = Arc::new(Shared {
             current: Mutex::default(),
             last: AtomicI64::new(now()),
+            retries: Mutex::new(Some(0)),
             exit: Arc::default(),
             removing: AtomicBool::new(false),
             tokens: Mutex::default(),
@@ -192,6 +195,9 @@ impl SharedMachine {
     }
     /// Concurrent callers observe the same failed attempt too, not a series of acquires.
     pub fn reach_machine(&self) -> Result<Machine> {
+        self.connect_machine(false)
+    }
+    pub(crate) fn connect_machine(&self, retry: bool) -> Result<Machine> {
         if self.ending() {
             return Err(ENDING.into());
         }
@@ -206,7 +212,7 @@ impl SharedMachine {
                     f
                 })
         };
-        let result = flight.get_or_init(|| self.call(|o| o.reach()));
+        let result = flight.get_or_init(|| self.call(move |o| o.reach(retry)));
         if self.ending() {
             return Err(ENDING.into());
         }

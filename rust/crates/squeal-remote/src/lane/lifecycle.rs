@@ -57,7 +57,9 @@ impl Lane {
         self.closed.load(Acquire) || self.o.share.as_ref().is_some_and(|s| s.ending())
     }
     pub(super) fn touch(&self) {
-        if let Some(s) = &self.o.share {
+        if self.o.retry.strong_count() == 0
+            && let Some(s) = &self.o.share
+        {
             s.activity()
         }
     }

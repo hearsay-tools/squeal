@@ -13,6 +13,7 @@ pub(super) struct Gap {
     reason: String,
     delay: u64,
     due: u64,
+    asked: bool,
     pub(super) attempt: Option<Attempt>,
     /// The session that failed, until it has ended.
     pub(super) old: Option<Worker>,
@@ -186,6 +187,7 @@ impl WorktreeEngine {
     pub fn retry_failed(&mut self) {
         let now = self.now;
         for gap in self.gaps.values_mut().filter(|g| g.attempt.is_none()) {
+            gap.asked = true;
             gap.due = gap.due.min(now);
         }
         self.retry_at = self.retry_at.min(self.retry_from);
@@ -289,6 +291,7 @@ impl WorktreeEngine {
                 reason: String::new(),
                 delay: RETRY_MS,
                 due: 0,
+                asked: false,
                 attempt: None,
                 old: None,
                 recovering: false,
@@ -381,8 +384,17 @@ impl WorktreeEngine {
             let attempt = match gap.attempt.take() {
                 Some(attempt) => attempt,
                 None if gap.due > self.now => continue,
-                None => match self.config.attempt(&self.reg, part, &self.remote) {
-                    Ok(attempt) => attempt,
+                None => match self.config.attempt(
+                    &self.reg,
+                    part,
+                    &self.remote,
+                    std::mem::take(&mut gap.asked),
+                ) {
+                    Ok(None) => {
+                        gap.due = self.now.saturating_add(RETRY_MS);
+                        continue;
+                    }
+                    Ok(Some(attempt)) => attempt,
                     Err(e) => {
                         self.record_gap(part, &e.to_string());
                         continue;

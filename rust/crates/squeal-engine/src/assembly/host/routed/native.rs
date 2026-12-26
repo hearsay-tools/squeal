@@ -20,6 +20,7 @@ impl Routed {
         policy: Value,
         remote: &Remote,
         nice: u8,
+        retry: Weak<squeal_remote::machine_share::ListingRetry>,
     ) -> io::Result<Host> {
         let Host::Pytest(worker) = Host::native(reg, Spec::Pytest(project.clone()), &policy, nice)?
         else {
@@ -32,6 +33,7 @@ impl Routed {
             options,
             Arc::new(move || policy.clone()),
         );
+        spec.retry = retry;
         let mut probe = spec.clone();
         probe.per_pass = true;
         let native = Arc::new(Native {

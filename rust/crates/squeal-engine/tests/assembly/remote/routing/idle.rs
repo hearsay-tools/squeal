@@ -96,3 +96,34 @@ fn sleeping_machine_waits_for_a_request_before_retrying() {
     assert_eq!(operations(&t), "acquire\nsleep\nwake\n");
     e.shutdown().unwrap();
 }
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn idle_deadline_passes_during_a_retry() {
+    let t = Scratch::new("busy-retry");
+    let clock = Arc::new(AtomicI64::new(0));
+    let mut e = idle(&t, clock.clone());
+    let hold = t.0.join("hold-testFiles");
+    fs::write(&hold, "").unwrap();
+    until(|| {
+        pump(&mut e, 2000);
+        fs::read_to_string(t.0.join("calls"))
+            .unwrap()
+            .contains("held testFiles")
+    });
+    clock.store(601, SeqCst);
+    // The timer cannot close a lane halfway through the listing. It must
+    // sleep once that call finishes, without waiting another idle period.
+    let sleep = e.remote().unwrap().sleep_remote().unwrap();
+    fs::remove_file(hold).unwrap();
+    assert!(matches!(
+        sleep,
+        squeal_remote::machine_share::SleepOutcome::Busy { .. }
+    ));
+    until_in(4, || {
+        pump(&mut e, 2000);
+        operations(&t).contains("sleep")
+    });
+    assert_eq!(operations(&t), "acquire\nsleep\n");
+    e.shutdown().unwrap();
+}
