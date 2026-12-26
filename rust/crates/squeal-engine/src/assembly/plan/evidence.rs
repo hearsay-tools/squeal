@@ -92,7 +92,9 @@ impl Inventory {
 impl WorktreeEngine {
     /// A result that the start brought back stands at the key of this list, as
     /// one of another worktree does. Never where the daemon before still owed
-    /// a run: it may have seen the install change at this key.
+    /// a run in the store: it may have seen the install change at this key. An
+    /// orderly stop writes the whole queue there. A kill leaves only the files
+    /// that were running, and loses the ones that only waited in the queue.
     /// A run here that has replaced it since is as good: `Installs` refuses it
     /// where the install moved at its key.
     pub(in crate::assembly) fn keep_restored(&mut self, next: &mut Inventory) {
@@ -101,8 +103,9 @@ impl WorktreeEngine {
                 self.restored.remove(&(file.project.clone(), path));
             }
         }
-        // Without a local selection there is nothing to attach. A first part and
-        // a dormant list never hold such a file, and a failed runner holds none.
+        // Only for the cost: without a local selection there is nothing to attach,
+        // so later lists need not look at the file. A first part and a dormant
+        // list never hold a pytest file, and a failed runner holds none.
         (self.restored).retain(|f| next.listed(f).is_none() || next.selection(&f.0).is_some());
         let index = next.index.as_ref().unwrap();
         let stands = |f: &(String, PathId)| {
