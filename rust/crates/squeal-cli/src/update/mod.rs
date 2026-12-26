@@ -202,7 +202,7 @@ fn execute(options: Options, io: &mut Io<'_>) -> Result<()> {
     paths.switch(
         bundle.as_ref(),
         plan,
-        || host.stop(&list),
+        || host.stop(&list, io),
         || {
             stable
                 .as_ref()

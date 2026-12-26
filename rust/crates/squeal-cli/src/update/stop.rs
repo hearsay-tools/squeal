@@ -25,7 +25,20 @@ impl Host {
             .get(pid)
             .is_some_and(|r| r.start_ticks == p.ticks && r.state.as_ref().is_none_or(|s| s != "Z")))
     }
-    pub fn stop(&self, listed: &[Active]) -> Result<Guards> {
+    pub fn stop(&self, listed: &[Active], io: &mut super::Io<'_>) -> Result<Guards> {
+        // Claim every native launch before stopping anyone. Otherwise the next
+        // hook can replace a departing daemon before we even see its exit.
+        let mut guards = Guards::default();
+        let mut launches = BTreeSet::new();
+        let by = Instant::now() + Duration::from_secs(20);
+        let mut told = false;
+        for p in listed.iter().filter(|p| p.kind == Kind::Native) {
+            if launches.insert(&p.common) {
+                let path = p.scratch()?.launch_lock()?;
+                guards.native.push(claim(&path, by, &mut told, io.stdout)?);
+            }
+        }
+        // The inventory may have changed while waiting for the launchers.
         if self.discover()? != listed {
             return Err("daemon inventory changed; check again".into());
         }
@@ -53,9 +66,8 @@ impl Host {
                 thread::sleep(Duration::from_millis(40));
             }
         }
-        let mut guards = Guards::default();
         for common in clones {
-            guards.flush(&common.join("squeal"))?;
+            guards.flush(&common.join("squeal"), launches.contains(common))?;
         }
         if !self.discover()?.is_empty() {
             return Err("a daemon started during cutover; retry".into());
@@ -109,13 +121,48 @@ fn legacy(p: &Active) -> Result<()> {
     Ok(())
 }
 
+fn open_lock(path: &Path) -> io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+}
+
+fn claim(path: &Path, by: Instant, told: &mut bool, out: &mut dyn io::Write) -> Result<fs::File> {
+    let file = open_lock(path)?;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(fs::TryLockError::Error(e)) => return Err(e.into()),
+            Err(fs::TryLockError::WouldBlock) => (),
+        }
+        if !*told {
+            writeln!(
+                out,
+                "Waiting up to 20 s for Squeal to finish launching daemons"
+            )?;
+            out.flush()?;
+            *told = true;
+        }
+        if Instant::now() >= by {
+            return Err(format!(
+                "{} is busy. Close the sessions using this repository and retry. Nothing changed.",
+                path.display()
+            )
+            .into());
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Guards {
     native: Vec<fs::File>,
     legacy: Vec<Connection>,
 }
 impl Guards {
-    fn flush(&mut self, dir: &Path) -> Result<()> {
+    fn flush(&mut self, dir: &Path, claimed: bool) -> Result<()> {
         if dir.canonicalize()? != dir
             || dir.symlink_metadata()?.uid() != squeal_presence::host::uid()
         {
@@ -123,12 +170,11 @@ impl Guards {
         }
         for name in ["daemon-launch.lock", "daemon-lifetime.lock"] {
             let path = dir.join(name);
+            if claimed && name == "daemon-launch.lock" {
+                continue;
+            }
             if path.try_exists()? {
-                let file = fs::OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                    .open(path)?;
+                let file = open_lock(&path)?;
                 file.try_lock()?;
                 self.native.push(file);
             }
