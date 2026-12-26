@@ -213,14 +213,26 @@ pub(super) fn run(
             result.remote, result.failure
         )
     };
-    if parsed.unmatched_failure || !parsed.refused.is_empty() || matches!(code, Some(3 | 4)) {
-        return Ok(report::Report::interrupted(RunEnd::Crashed, invalid()).finish());
-    }
     let missing = files
         .iter()
         .filter(|path| !parsed.completed.iter().any(|f| f.path == **path))
         .cloned()
         .collect::<Vec<_>>();
+    let failed = parsed.completed.iter().any(|file| {
+        file.file_error.is_some() || file.results.iter().any(|r| r.outcome == Outcome::Fail)
+    });
+    let whole = parsed.session_finished
+        && missing.is_empty()
+        && matches!((code, failed), (Some(0), false) | (Some(1), true));
+    // Keep the existing whole-report checks for xdist. A partial stream
+    // cannot tell which worker completed a file or finished a session.
+    if parsed.unmatched_failure
+        || (parsed.multiple_reporters && !whole)
+        || !parsed.refused.is_empty()
+        || matches!(code, Some(3 | 4))
+    {
+        return Ok(report::Report::interrupted(RunEnd::Crashed, invalid()).finish());
+    }
     if result.expired {
         report = report::Report::interrupted(
             RunEnd::TimedOut,
@@ -248,16 +260,8 @@ pub(super) fn run(
                 missing.join(", ")
             ),
         );
-    } else if !result.cancelled {
-        let failed = parsed.completed.iter().any(|file| {
-            file.file_error.is_some() || file.results.iter().any(|r| r.outcome == Outcome::Fail)
-        });
-        if !parsed.session_finished
-            || !missing.is_empty()
-            || !matches!((code, failed), (Some(0), false) | (Some(1), true))
-        {
-            return Err(io::Error::other(invalid()));
-        }
+    } else if !result.cancelled && !whole {
+        return Err(io::Error::other(invalid()));
     }
     report.files(
         &p.name,

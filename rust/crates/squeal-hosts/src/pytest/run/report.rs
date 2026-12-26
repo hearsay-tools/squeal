@@ -52,6 +52,8 @@ pub struct BatchReport {
     /// Conflicting file identities or a failure without a unique reported owner.
     pub unmatched_failure: bool,
     pub session_finished: bool,
+    /// A worker's events have no id to join its collection to its teardowns.
+    pub multiple_reporters: bool,
     pub session: Vec<String>,
     pub refused: Vec<String>,
     pub address_ids: Vec<JsString>,
@@ -176,12 +178,7 @@ pub(super) fn read_files(
                 report.session_finished = true;
                 finished_collection = matches!(event["exitstatus"].as_i64(), Some(0 | 1 | 5));
             }
-            // Events carry no worker id. Never join one reporter's collection
-            // to another's teardown (for example, two xdist workers).
-            Some("start") if started => {
-                report.unmatched_failure = true;
-                return report;
-            }
+            Some("start") if started => report.multiple_reporters = true,
             Some("start") => started = true,
             Some("refused") => report.refused.extend(
                 event["flags"]

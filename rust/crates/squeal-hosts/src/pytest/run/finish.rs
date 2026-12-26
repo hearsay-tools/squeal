@@ -96,7 +96,8 @@ impl RunReport {
                 files.join(", ")
             ));
         }
-        if parsed.unmatched_failure {
+        // Local pytest runs without xdist. A second reporter is unexpected.
+        if parsed.unmatched_failure || parsed.multiple_reporters {
             self.failure.get_or_insert_with(|| {
                 format!(
                     "pytest: conflicting file identities or an unassigned failure in {}",
