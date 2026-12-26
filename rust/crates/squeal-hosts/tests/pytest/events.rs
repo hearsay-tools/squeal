@@ -114,3 +114,16 @@ fn a_nested_collector_can_have_items_even_if_the_module_has_none() {
     );
     assert!(!report.completed[0].empty_collection);
 }
+
+#[test]
+fn a_cut_teardown_after_a_passing_call_is_not_a_pass() {
+    let report = batch(
+        r#"{"type":"collected","items":[{"nodeid":"a.py::a","path":"/repo/a.py"},{"nodeid":"b.py::b","path":"/repo/b.py"}]}
+{"type":"phase","nodeid":"a.py::a","when":"call","outcome":"passed"}
+{"type":"phase","nodeid":"a.py::a","when":"teardown","outcome":"passed"}
+{"type":"phase","nodeid":"b.py::b","when":"call","outcome":"passed"}
+{"type":"phase","nodeid":"b.py::b","when":"teardown","outcome":"fai"#,
+    );
+    assert_eq!(report.completed.len(), 1);
+    assert_eq!(report.completed[0].path, "a.py");
+}
