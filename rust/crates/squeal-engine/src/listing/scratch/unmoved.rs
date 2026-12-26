@@ -13,6 +13,8 @@ impl Stamp {
         Ok(Self::new(&fs::fstat(fd)?))
     }
 
+    // The nanoseconds are unsigned on Linux and an i64 on macOS.
+    #[allow(clippy::unnecessary_cast)]
     fn new(s: &fs::Stat) -> Self {
         Self([
             s.st_dev as i64,
