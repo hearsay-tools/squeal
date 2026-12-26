@@ -28,7 +28,7 @@ fn known(name: &str, reads: &[(usize, &str)]) -> (Scratch, Seed) {
             "directories"=>array![]
         });
     }
-    let observed = object! {"observed"=>squeal_json::Value::Array(observed.into())};
+    let observed = object! {"observed"=>squeal_json::Value::Array(observed)};
     seed.observed = Some(observed.clone());
     let mut e = WorktreeEngine::start(t.reg(), seed, 0).unwrap();
     let mut exact = None;
