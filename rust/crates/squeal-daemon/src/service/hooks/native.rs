@@ -5,6 +5,7 @@ use super::*;
 use crate::service::preflight::Launch;
 use crate::socket::native::{Operation, Prior, Reply as NativeReply, Route as Target};
 use squeal_hooks::{Event, Reply as HookReply};
+use std::sync::{Mutex, MutexGuard};
 
 enum Compared {
     Quiet(Option<consumers::LeaveStamp>),
@@ -13,6 +14,24 @@ enum Compared {
 
 fn first_slow(hook: &Hook) -> bool {
     matches!(&hook.action, Action::Prepare(p) if matches!(p.event, Event::StopSlow { guarded: false }))
+}
+
+fn paired_stop(hook: &Hook) -> bool {
+    matches!(hook.harness, Harness::ClaudeCode | Harness::Codex)
+        && matches!(&hook.action, Action::Prepare(p) if matches!(p.event,
+            Event::Stop { guarded: false, .. } | Event::StopSlow { guarded: false }))
+}
+
+fn stop_turn(gate: &Mutex<()>, end: Instant) -> Result<MutexGuard<'_, ()>> {
+    crate::service::in_turn(end, || {
+        gate.try_lock().map_err(|_| {
+            #[cfg(test)]
+            if let Some(waiting) = crate::lifecycle::PIN_WAIT.take() {
+                waiting.send(()).unwrap();
+            }
+            Refusal::Busy
+        })
+    })
 }
 
 impl Service {
@@ -47,6 +66,19 @@ impl Service {
                     .unwrap()
                     .active(&settings.root, id, end)?;
                 self.drive_engine(engine, Some(settings), hook, Some(prior), end, |ctx| {
+                    // Slow's RecordWait can refuse Fast at either comparison or
+                    // claim (032-934). Take turns for this consumer's first step
+                    // only, never across a parked wait, output or a vote.
+                    let stop = match &ctx.pins {
+                        Some((_, pin)) if paired_stop(hook) => {
+                            Some(ctx.book.stop_step(pin).map_err(refusal)?)
+                        }
+                        _ => None,
+                    };
+                    let _step = stop
+                        .as_deref()
+                        .map(|gate| stop_turn(gate, end))
+                        .transpose()?;
                     let reply = ctx.admit_native(hook, prior)?;
                     ctx.encode_engine(hook, id, reply, encode)
                 })

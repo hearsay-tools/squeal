@@ -75,6 +75,8 @@ struct Slot<E, P> {
     vote: Weak<AtomicBool>,
     /// The last contact that its hook did not wait for (032-624).
     contact: Option<Ticket<bool>>,
+    #[cfg(feature = "daemon-allocator")]
+    stop: Arc<Mutex<()>>,
 }
 
 impl<E, P> Slot<E, P> {
@@ -95,6 +97,8 @@ impl<E, P> Slot<E, P> {
             offered: false,
             vote: Weak::new(),
             contact: None,
+            #[cfg(feature = "daemon-allocator")]
+            stop: Default::default(),
         }
     }
 }
@@ -208,6 +212,8 @@ impl<E, P> Authority<E, P> {
             offered: false,
             vote: Weak::new(),
             contact: None,
+            #[cfg(feature = "daemon-allocator")]
+            stop: Default::default(),
         };
         let next = fresh.pin.clone();
         let _old = self.with_slot(pin, |slot| {
@@ -262,6 +268,12 @@ impl<E, P> Authority<E, P> {
     #[cfg(feature = "daemon-allocator")]
     pub(crate) fn current(&self, pin: &Pin) -> Result<(), Error> {
         self.access(pin, |_| Ok(()))
+    }
+
+    /// Take the live Stop pair's turn outside the receipt lock.
+    #[cfg(feature = "daemon-allocator")]
+    pub(crate) fn stop_step(&self, pin: &Pin) -> Result<Arc<Mutex<()>>, Error> {
+        self.access(pin, |slot| Ok(slot.stop.clone()))
     }
 
     /// After comparing durable evidence, reject a rotated pin or a writer
