@@ -59,98 +59,116 @@ fn process_lost_process_costs_only_its_own_run() {
 #[test]
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
 fn pytest_finished_files_still_need_their_inputs() {
-    let (t, reg) = Bed::project(Pytest, r#"{"timeoutMs":null}"#, 5);
-    t.write(
-        "test_a.py",
-        "import helper\ndef test_a(): assert helper.ok\n",
-    );
-    t.write("helper.py", "ok = True\n");
-    let mut bed = Bed::start(Pytest, (t, reg), Seed::default());
-    let pid = bed.running("b");
-    bed.t.write("helper.py", "ok = False\n");
-    assert!(signal(pid, "-KILL"));
-    let run = bed.ended("test_b.py");
-    let file = run
-        .file(&squeal_store::repos::TestFileRef::new("py", "test_a.py"))
-        .unwrap();
-    assert!(
-        file.completed && file.observed.contains(&"helper.py"),
-        "{file:?}"
-    );
-    assert!(said(&run, "test_a.py").unwrap().1.is_empty());
-    assert!(!bed.current("test_a.py"));
-    bed.shutdown(&[pid]);
+    for place in [Pytest, Container] {
+        let (t, reg) = Bed::project(place, r#"{"timeoutMs":null}"#, 5);
+        t.write(
+            "test_a.py",
+            "import helper\ndef test_a(): assert helper.ok\n",
+        );
+        t.write("helper.py", "ok = True\n");
+        let mut bed = Bed::start(place, (t, reg), Seed::default());
+        let pid = bed.running("b");
+        bed.t.write("helper.py", "ok = False\n");
+        assert!(signal(pid, "-KILL"));
+        let run = bed.ended("test_b.py");
+        let file = run
+            .file(&squeal_store::repos::TestFileRef::new("py", "test_a.py"))
+            .unwrap();
+        assert!(
+            file.completed && file.observed.contains(&"helper.py"),
+            "{file:?}"
+        );
+        assert!(said(&run, "test_a.py").unwrap().1.is_empty());
+        assert!(!bed.current("test_a.py"));
+        bed.shutdown(&[pid]);
+    }
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
 fn pytest_dies_in_fixture_teardown() {
-    for scope in ["module", "session"] {
-        let (t, reg) = Bed::project(Pytest, r#"{"timeoutMs":null}"#, 5);
-        t.write("test_b.py", "def test_b(): pass\n");
-        t.write(
-            "conftest.py",
-            &format!(
-                r#"import os, pytest
+    for place in [Pytest, Container] {
+        for scope in ["module", "session"] {
+            let (t, reg) = Bed::project(place, r#"{"timeoutMs":null}"#, 5);
+            t.write("test_b.py", "def test_b(): pass\n");
+            t.write(
+                "conftest.py",
+                &format!(
+                    r#"import os, pytest
 @pytest.fixture(scope='{scope}', autouse=True)
 def dies():
     yield
     os._exit(17)
 "#
-            ),
-        );
-        let mut bed = Bed::start(Pytest, (t, reg), Seed::default());
-        let run = bed.ended("test_b.py");
-        let reason = run.committed.failure.as_ref().unwrap().to_string_lossy();
-        assert!(reason.contains("exit code 17"), "{reason}");
-        assert!(said(&run, "test_b.py").unwrap().1.is_empty());
-        // Module teardown is part of A's last test; session teardown is part of B's.
-        let expected = if scope == "module" {
-            nothing(Decision::Unknown)
-        } else {
-            passed(Pytest, 1)
-        };
-        assert_eq!(said(&run, "test_a.py"), expected, "{scope}");
-        bed.shutdown(&[]);
+                ),
+            );
+            let mut bed = Bed::start(place, (t, reg), Seed::default());
+            let run = bed.ended("test_b.py");
+            let reason = run.committed.failure.as_ref().unwrap().to_string_lossy();
+            assert!(reason.contains("exit code 17"), "{reason}");
+            assert!(said(&run, "test_b.py").unwrap().1.is_empty());
+            // Module teardown is part of A's last test; session teardown is part of B's.
+            let expected = if scope == "module" {
+                nothing(Decision::Unknown)
+            } else {
+                passed(place, 1)
+            };
+            assert_eq!(said(&run, "test_a.py"), expected, "{scope}");
+            bed.shutdown(&[]);
+        }
     }
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
 fn pytest_unassigned_failure_or_refusal_invalidates_even_finished_files() {
-    for event in [
-        r#"{'type':'collect','outcome':'failed','path':'/elsewhere'}"#,
-        r#"{'type':'refused','flags':['--lf']}"#,
-    ] {
-        let (t, reg) = Bed::project(Pytest, r#"{"timeoutMs":null}"#, 5);
-        t.write("test_b.py", &format!("import os, squeal_pytest\ndef test_b():\n    squeal_pytest._write({event})\n    os._exit(17)\n"));
-        let mut bed = Bed::start(Pytest, (t, reg), Seed::default());
-        let run = bed.ended("test_b.py");
-        assert_eq!(run.committed.end, End::Crashed, "{:?}", run.committed);
-        assert_eq!(said(&run, "test_a.py"), nothing(Decision::Unknown));
-        bed.shutdown(&[]);
+    for place in [Pytest, Container] {
+        for (event, code) in [
+            ("{'type':'start','pid':999}", 17), // another reporter, e.g. xdist
+            (
+                "{'type':'collect','outcome':'failed','path':'/elsewhere'}",
+                17,
+            ),
+            ("{'type':'refused','flags':['--lf']}", 17),
+            ("{}", 3),
+            ("{}", 4),
+        ] {
+            let (t, reg) = Bed::project(place, r#"{"timeoutMs":null}"#, 5);
+            t.write("test_b.py", &format!("import os, squeal_pytest\ndef test_b():\n    squeal_pytest._write({event})\n    os._exit({code})\n"));
+            let mut bed = Bed::start(place, (t, reg), Seed::default());
+            let run = bed.ended("test_b.py");
+            assert_eq!(run.committed.end, End::Crashed, "{:?}", run.committed);
+            assert_eq!(said(&run, "test_a.py"), nothing(Decision::Unknown));
+            bed.shutdown(&[]);
+        }
     }
 }
 
 #[test]
 #[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
-fn container_rejects_an_ambiguous_stream_or_runner_error() {
-    for (event, code) in [
-        ("{'type':'start','pid':999}", 17), // another reporter, e.g. xdist
+fn container_contradictory_exit_is_not_a_partial_pass() {
+    for (test, conftest) in [
+        // B is unfinished but the reporter claims the session finished.
         (
-            "{'type':'collect','outcome':'failed','path':'/elsewhere'}",
-            17,
+            "squeal_pytest._write({'type':'session','exitstatus':1}); os._exit(1)",
+            "",
         ),
-        ("{'type':'refused','flags':['--lf']}", 17),
-        ("{}", 3),
-        ("{}", 4),
+        // All tests passed, yet pytest claims a test failure.
+        (
+            "pass",
+            "import os\ndef pytest_sessionfinish(session, exitstatus): os._exit(1)\n",
+        ),
     ] {
         let (t, reg) = Bed::project(Container, r#"{"timeoutMs":null}"#, 5);
-        t.write("test_b.py", &format!("import os, squeal_pytest\ndef test_b():\n    squeal_pytest._write({event})\n    os._exit({code})\n"));
+        t.write(
+            "test_b.py",
+            &format!("import os, squeal_pytest\ndef test_b(): {test}\n"),
+        );
+        t.write("conftest.py", conftest);
         let mut bed = Bed::start(Container, (t, reg), Seed::default());
         let run = bed.ended("test_b.py");
-        assert_eq!(run.committed.end, End::Crashed, "{:?}", run.committed);
-        assert_eq!(said(&run, "test_a.py"), nothing(Decision::Unknown));
+        assert_eq!(run.committed.end, End::Lost, "{:?}", run.committed);
+        assert!(!bed.current("test_a.py"));
         bed.shutdown(&[]);
     }
 }

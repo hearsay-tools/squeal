@@ -80,6 +80,12 @@ fn pytest_deadline_keeps_only_the_finished_file() {
         let project = Bed::project(place, r#"{"timeoutMs":3000}"#, 5);
         let mut bed = Bed::start(place, project, Seed::default());
         let pid = bed.running("b");
+        // Let the host reach its own time limit before an engine step can
+        // turn this into a cancellation by the outer tier deadline.
+        until(|| {
+            std::thread::sleep(Duration::from_millis(50));
+            !alive(pid)
+        });
         let run = bed.ended("test_b.py");
         assert_eq!(run.committed.end, End::TimedOut, "{:?}", run.committed);
         assert_eq!(said(&run, "test_a.py"), passed(place, 1));
@@ -117,6 +123,7 @@ signal.signal(signal.SIGTERM, lambda *_: (AT / 'hold-b').unlink())
 
 def pytest_sessionfinish(session, exitstatus):
     Path({}).touch()
+    session.exitstatus = 4  # this exit is also after the cut
 "#,
             squeal_json::Value::from(t.0.join("late").to_str().unwrap())
         ),
@@ -129,4 +136,22 @@ def pytest_sessionfinish(session, exitstatus):
     assert_eq!(said(&run, "test_b.py"), nothing(Decision::Cancelled));
     assert_eq!(said(&run, "test_a.py"), passed(Container, 1));
     bed.shutdown(&[pid]);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE, pnpm install and uv Python 3.13"]
+fn pytest_deadline_after_the_last_teardown_keeps_both_files() {
+    let (t, reg) = Bed::project(Pytest, r#"{"timeoutMs":3000}"#, 5);
+    t.write("test_b.py", "def test_b(): pass\n");
+    t.write(
+        "conftest.py",
+        "import time\ndef pytest_sessionfinish(session, exitstatus): time.sleep(60)\n",
+    );
+    let mut bed = Bed::start(Pytest, (t, reg), Seed::default());
+    let run = bed.ended("test_b.py");
+    assert_eq!(run.committed.end, End::TimedOut, "{:?}", run.committed);
+    for file in ["test_a.py", "test_b.py"] {
+        assert_eq!(said(&run, file), passed(Pytest, 1));
+    }
+    bed.shutdown(&[]);
 }
