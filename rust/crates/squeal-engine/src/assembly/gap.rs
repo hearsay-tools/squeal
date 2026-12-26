@@ -185,6 +185,15 @@ impl WorktreeEngine {
 
     /// Try the failed runners again now, not at their next backoff.
     pub fn retry_failed(&mut self) {
+        // A request can arrive either during the backoff or in the scan
+        // itself. In both cases the next lane call is ordinary activity.
+        if let Some(retry) = self.scan.retry.take() {
+            retry.activity();
+        } else if std::mem::take(&mut self.remote.retry_discovery)
+            && let Some(retry) = self.remote().and_then(|r| r.listing_retry())
+        {
+            retry.activity();
+        }
         let now = self.now;
         for gap in self.gaps.values_mut() {
             match &gap.attempt {

@@ -58,6 +58,7 @@ impl Routed {
         options: Value,
         policy: Value,
         remote: &Remote,
+        retry: std::sync::Weak<squeal_remote::machine_share::ListingRetry>,
     ) -> io::Result<Host> {
         let pid = Arc::new(AtomicI64::new(std::process::id().into()));
         let (send, events) = mpsc::channel();
@@ -87,6 +88,7 @@ impl Routed {
             options,
             Arc::new(move || policy.clone()),
         );
+        spec.retry = retry;
         spec.event = Arc::new(move |event| {
             let _ = send.send(event.clone());
         });

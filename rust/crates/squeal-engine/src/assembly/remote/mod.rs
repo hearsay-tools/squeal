@@ -29,6 +29,7 @@ pub(super) struct Remote {
     pub handoff: Option<Handoff>,
     resume: Arc<AtomicBool>,
     pub retry: HashSet<TestFileRef>,
+    pub retry_discovery: bool,
     pub owed: Vec<(Vec<TestFileRef>, u64)>,
     pub listing: Option<ListingFailure>,
     checked: Option<u64>,

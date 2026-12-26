@@ -138,7 +138,7 @@ impl Config {
         self.start_with(reg, id, remote, Weak::new())
     }
 
-    fn start_with(
+    pub(super) fn start_with(
         &self,
         reg: &Registration,
         id: usize,
@@ -177,6 +177,7 @@ impl Config {
                 options.clone(),
                 self.policy.clone(),
                 remote,
+                retry,
             );
         }
         Session::start(
