@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
@@ -21,6 +21,7 @@ import type { StatusSnapshot } from "../../src/core/types/status.js";
 import { copyJestRuntime } from "../../src/harness/build.js";
 import { daemonSuite, diagnose, type FixtureRepo, spawnCli, waitReady } from "../daemon/helpers.js";
 import { runMissingConfig } from "../helpers/baseline.js";
+import { DOCKER, docker, imageId, NODE_IMAGE } from "../helpers/docker.js";
 import { findPython, pythonEnv } from "../helpers/pytest-env.js";
 import { buildPluginDist } from "./spec-026-build.js";
 
@@ -307,34 +308,6 @@ describe("spec 027 stage 2 end to end, no Docker (row 027-07)", { timeout: 300_0
   });
 });
 
-const docker = (...args: string[]) =>
-  spawnSync("docker", args, { encoding: "utf8", timeout: 30_000 });
-const DOCKER = docker("info", "--format", "{{.ServerVersion}}").status === 0;
-const imageId = (ref: string) => {
-  const r = docker("image", "inspect", "--format", "{{.Id}}", "--", ref);
-  return r.status === 0 ? r.stdout.trim() : null;
-};
-
-/**
- * An already-local image with Node 22.19 or later: `SQUEAL_TEST_NODE_IMAGE`,
- * else one whose `NODE_VERSION` says so. Never pulled.
- */
-function localNodeImage(): string | undefined {
-  if (!DOCKER) return undefined;
-  const named = process.env.SQUEAL_TEST_NODE_IMAGE;
-  if (named !== undefined && named !== "") return imageId(named) === null ? undefined : named;
-  const listed = docker("images", "--format", "{{.Repository}}:{{.Tag}}");
-  return listed.stdout
-    .split("\n")
-    .filter((ref) => ref !== "" && !ref.includes("<none>"))
-    .find((ref) => {
-      const env = docker("image", "inspect", "--format", "{{json .Config.Env}}", "--", ref);
-      const found = /"NODE_VERSION=v?(\d+)\.(\d+)/.exec(env.stdout);
-      const [major, minor] = [Number(found?.[1]), Number(found?.[2])];
-      return found !== null && (major > 22 || (major === 22 && minor >= 19));
-    });
-}
-const NODE_IMAGE = localNodeImage();
 /** A local image with a shell and no Node, for the refusal. */
 const NO_NODE = DOCKER
   ? ["debian:bookworm-slim", "ubuntu:24.04"].find((ref) => imageId(ref) !== null)
