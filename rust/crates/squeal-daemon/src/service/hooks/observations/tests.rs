@@ -254,9 +254,18 @@ fn checked_out_cancel_and_same_ms_end_both_defeat_peer_hold() {
 
 #[test]
 fn stopped_pair_waits_for_the_other_requester() {
+    stopped_pair(Harness::Codex);
+}
+
+#[test]
+fn claude_code_stopped_pair_waits_for_the_other_requester() {
+    stopped_pair(Harness::ClaudeCode);
+}
+
+fn stopped_pair(harness: Harness) {
     use crate::lifecycle::PIN_WAIT;
     use std::sync::mpsc::channel;
-    let c = required(Harness::Codex);
+    let c = required(harness);
     let (hook, stamp) = peer(&c);
     let owner = &c.f.service.lifecycle;
     let (start, started) = channel();
