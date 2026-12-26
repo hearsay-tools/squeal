@@ -41,7 +41,11 @@ export function observedInputs(
   const isDirectory = (abs: AbsolutePath) => {
     let known = directories.get(abs);
     if (known === undefined) {
-      known = statSync(abs, { throwIfNoEntry: false })?.isDirectory() === true;
+      try {
+        known = statSync(abs, { throwIfNoEntry: false })?.isDirectory() === true;
+      } catch {
+        known = false; // a link that nobody can follow
+      }
       directories.set(abs, known);
     }
     return known;

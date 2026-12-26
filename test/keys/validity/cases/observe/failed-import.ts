@@ -47,6 +47,19 @@ export const FAILED_IMPORTS: readonly Case[] = [
   },
   {
     kind: "observe",
+    name: "a required folder beside a link that nobody can follow",
+    why: "032-886: Node skips the link; its name and the names after it are reads",
+    input: {
+      files: {
+        "src/box/index.js": "",
+        "test/folder.test.js": "// the test file the script works for\n",
+      },
+      testFile: "test/folder.test.js",
+      script: 'require("node:fs").symlinkSync("box.js", "src/box.js"); require("./src/box");',
+    },
+  },
+  {
+    kind: "observe",
     name: "a required folder that mkdtemp made",
     why: "032-886: the recorder also tells which names of a load were missing and which are random; the paths, listings and directories written are kept as before",
     input: {

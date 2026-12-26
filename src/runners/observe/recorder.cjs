@@ -339,7 +339,13 @@ function install(settings) {
     const file = current();
     const random = seen.get(file)?.n.has(asked) === true;
     for (const name of [path.join(asked, "package.json"), ...beside]) {
-      record(statSync(name, { throwIfNoEntry: false }) === undefined ? "a" : "f", name);
+      let kind = "f";
+      try {
+        if (statSync(name, { throwIfNoEntry: false }) === undefined) kind = "a";
+      } catch {
+        // a link that nobody can follow: Node goes on to the next name too
+      }
+      record(kind, name);
       if (random) add(file, "n", name);
     }
   };
