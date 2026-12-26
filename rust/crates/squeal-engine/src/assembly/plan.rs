@@ -292,7 +292,6 @@ impl WorktreeEngine {
             self.first.queue = self.scheduler.set_aside(|id| next.contains(id));
         }
         let warm = self.config.facts.baseline_on_start() == "lookup-then-run-missing";
-        let late = baseline && self.earlier.catches_up(next.index.as_ref().unwrap());
         let moved_late = self.moves.late(next.index.as_ref().unwrap());
         let mut edits = Vec::new();
         self.read_times(&next);
@@ -334,13 +333,17 @@ impl WorktreeEngine {
                 {
                     self.scheduler.forget(id);
                 }
-                let mut edits_of = key.inputs.iter().filter(|p| self.changed.contains(p));
-                let edited = edits_of.clone().next().is_some();
+                let ran = self.outcomes.known(&self.ledger, &file).map(|k| &k.run);
+                let ran = ran.and_then(|r| (r.worktree == self.worktree).then_some(r.revision));
+                let edits_of = (key.inputs.iter())
+                    .filter(|p| self.changed.contains(p) && self.earlier.is_reason(p, owed, ran));
+                let edits_of: Vec<PathId> = edits_of.copied().collect();
+                let edited = !edits_of.is_empty();
                 let index = next.index.as_ref().unwrap();
                 let is_code = |&p: &PathId| {
                     !self.first.told(&p) && self.keying.is_code(&self.ledger, &file, index, p)
                 };
-                work.edited = edits_of.any(is_code);
+                work.edited = edits_of.iter().any(is_code);
                 // The first part queued it for an edit that is told by now, and
                 // its own run moved the key. The entry must not keep the old one.
                 let follows = self.inventory.partial && moved && self.scheduler.state(id).is_some();
@@ -363,18 +366,11 @@ impl WorktreeEngine {
                     self.scheduler.enqueue(self.now, work, Origin::Backlog);
                     continue;
                 }
-                if baseline && edited && alone {
-                    work.older = self.is_older(&key.inputs);
-                    let late = late && work.older;
-                    edits.push((file, work, late));
-                    continue;
-                }
-                if !baseline && moved && !self.changed.is_empty() && alone {
-                    let late = moved_late.as_ref().is_some_and(|late| {
-                        let of = key.inputs.iter().filter(|p| self.changed.contains(p));
-                        self.moves
-                            .catches_up(late, &of.copied().collect::<Vec<_>>())
-                    });
+                if alone && (baseline && edited || !baseline && moved && !self.changed.is_empty()) {
+                    work.older = baseline && self.is_older(&key.inputs);
+                    let late = moved_late
+                        .as_ref()
+                        .is_some_and(|late| self.moves.catches_up(late, &edits_of));
                     edits.push((file, work, late));
                     continue;
                 }
@@ -391,6 +387,9 @@ impl WorktreeEngine {
                     Origin::Edit
                 };
                 self.scheduler.enqueue(self.now, work, origin);
+                if owed && !edited {
+                    self.scheduler.left_waiting(id);
+                }
             }
         }
         self.enqueue_edits(&mut next, edits);

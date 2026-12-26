@@ -456,9 +456,7 @@ impl WorktreeEngine {
             self.first.note_edit(changes());
             let first = self.ledger.head().is_none();
             self.earlier.note(first, changes());
-            if !first {
-                self.moves.note(changes());
-            }
+            self.moves.note(changes());
         }
         self.listing.accept(&mut self.ledger, batch.pass)?;
         if numbered {

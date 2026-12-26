@@ -340,6 +340,8 @@ mod scratch;
 mod start_cut;
 #[path = "assembly/times.rs"]
 mod times;
+#[path = "assembly/unanswered.rs"]
+mod unanswered;
 
 #[test]
 #[ignore = "requires SQUEAL_NODE"]

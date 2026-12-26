@@ -271,6 +271,8 @@ struct Entry {
     rest: Option<rest::Rest>,
     batch: Option<u64>,
     cut: bool,
+    /// The last daemon left it waiting. It can be what hung there.
+    left: bool,
     /// An edit has queued it, and not only a key that moved by itself.
     by_edit: bool,
     requested: bool,

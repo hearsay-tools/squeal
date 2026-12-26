@@ -116,7 +116,7 @@ impl Journal {
             results::copy_legacy(writer, &id)?;
             start.done("copying the results of the stable release");
         }
-        let (mut seed, unproved, cursor, stamp, owed) = main_snapshot(scratch, |tx| {
+        let (mut seed, unproved, cursor, stamp, owed, unanswered) = main_snapshot(scratch, |tx| {
             let ledger = ledger::load(tx, &id)?;
             let shared = inventory::load(tx)?;
             let (known, unproved) = results::load_with(tx, &id)?;
@@ -128,12 +128,15 @@ impl Journal {
                 observed: shared.observed,
                 globs: shared.globs,
             };
+            let owed = owed::load(tx, &id)?;
+            let unanswered = ledger::unanswered::load(tx, &id, !owed.is_empty())?;
             Ok((
                 seed,
                 unproved,
                 ledger.cursor,
                 shared.stamp,
-                owed::load(tx, &id)?,
+                owed,
+                unanswered,
             ))
         })?;
         start.done("reading what is recorded");
@@ -153,6 +156,7 @@ impl Journal {
         let mut engine = WorktreeEngine::start(reg, seed, now)?;
         engine.restore_inherited(inherited)?;
         engine.owe(owed);
+        engine.unanswered(unanswered)?;
         let mut journal = Self {
             scratch: scratch.clone(),
             writer: writer.clone(),

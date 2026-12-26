@@ -6,29 +6,46 @@ use super::*;
 /// catch-up and no edit (TS `CATCH_UP_KEYED_PATHS`, 011-22).
 const CATCH_UP_PATHS: usize = 10;
 
+/// A revision that the last daemon recorded and whose tests have not all run
+/// (032-783). The files are as it saw them, so no pass finds a change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unanswered {
+    pub revision: i64,
+    /// An inventory followed it. It is a reason only for work that is owed.
+    pub listed: bool,
+    pub paths: Vec<Vec<u8>>,
+}
+
 /// Paths that the pass of the start changed, and no pass after it.
 #[derive(Default)]
-pub(super) struct Earlier(HashSet<PathId>);
+pub(super) struct Earlier {
+    paths: HashSet<PathId>,
+    /// Those of a revision that an inventory followed, and the last such.
+    listed: HashMap<PathId, i64>,
+}
 
 impl Earlier {
     /// `first`: nothing was observed before this pass.
     pub fn note(&mut self, first: bool, changes: impl Iterator<Item = PathId>) {
-        if first {
-            self.0.extend(changes);
-        } else {
-            for path in changes {
-                self.0.remove(&path);
+        for path in changes {
+            self.listed.remove(&path);
+            if first {
+                self.paths.insert(path);
+            } else {
+                self.paths.remove(&path);
             }
         }
     }
     pub fn contains(&self, path: &PathId) -> bool {
-        self.0.contains(path)
+        self.paths.contains(path)
     }
     pub fn clear(&mut self) {
-        self.0.clear();
+        *self = Self::default();
     }
-    pub fn catches_up(&self, index: &Index) -> bool {
-        many(&self.0, index)
+    /// Whether this change is a reason to run a file whose last run here was at
+    /// the revision `ran`.
+    pub fn is_reason(&self, path: &PathId, owed: bool, ran: Option<i64>) -> bool {
+        (self.listed.get(path)).is_none_or(|&at| owed && ran.is_none_or(|ran| ran < at))
     }
 }
 
@@ -42,8 +59,8 @@ fn many(changes: &HashSet<PathId>, index: &Index) -> bool {
     inputs.any(|p| changes.contains(p) && keyed.insert(*p) && keyed.len() == CATCH_UP_PATHS)
 }
 
-/// What each revision since the last list changed, while the daemon runs: a
-/// checkout or a pull is no edit (032-734). Whether its paths are of keys shows
+/// What each revision since the last list changed, the start's own among them:
+/// a checkout or a pull is no edit (032-734). Whether its paths are of keys shows
 /// in the next list, which can hold files that it added.
 #[derive(Default)]
 pub(super) struct Moves {
@@ -79,10 +96,31 @@ impl Moves {
 }
 
 impl WorktreeEngine {
+    /// Before the first step, the oldest first.
+    pub fn unanswered(&mut self, revisions: Vec<Unanswered>) -> io::Result<()> {
+        for Unanswered {
+            revision,
+            listed,
+            paths,
+        } in revisions
+        {
+            let paths = paths.iter().map(|p| self.ledger.intern(p));
+            let paths = paths.collect::<io::Result<Vec<_>>>()?;
+            let changes = || paths.iter().copied();
+            self.changed.extend(changes());
+            self.first.note_edit(changes());
+            self.earlier.note(true, changes());
+            self.moves.note(changes());
+            if listed {
+                self.earlier.listed.extend(changes().map(|p| (p, revision)));
+            }
+        }
+        Ok(())
+    }
     /// Whether a file that a first inventory finds with changed inputs waits
     /// behind what an edit made now reaches, also when that is catch-up.
     pub(super) fn is_older(&self, inputs: &[PathId]) -> bool {
         let mut changed = inputs.iter().filter(|p| self.changed.contains(p));
-        changed.all(|p| self.earlier.0.contains(p))
+        changed.all(|p| self.earlier.contains(p))
     }
 }

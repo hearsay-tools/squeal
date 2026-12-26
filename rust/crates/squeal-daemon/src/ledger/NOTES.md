@@ -81,3 +81,12 @@ From `rust/`: `SQUEAL_NODE=<absolute node> ~/.cargo/bin/cargo test --locked
 The bundled host case observes two quiet intervals without replacement, then
 restarts from committed SQLite evidence and sees the ignored add at revision 1.
 It uses in-memory D5 with real git and engine, not 61's queue or a process kill.
+
+## Revisions for the next start (032-783)
+
+`unanswered::load` reads the newest revisions (100, or 4 MiB of changes) with
+the marker `refined.<worktree>` in the start snapshot. A number above the marker
+has no inventory. The others are read only when a row was left `queued` or
+`running`. No row or marker is written for this, and a store that a stable
+daemon left is read the same way. Without a readable marker every revision
+counts as listed, as in the stable's `isRefined`.

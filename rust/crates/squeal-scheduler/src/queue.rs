@@ -249,6 +249,7 @@ impl Scheduler {
                     entry.commit_asked = old.commit_asked;
                     entry.ready_at = old.ready_at;
                     entry.cut = old.cut;
+                    entry.left = old.left;
                     entry.work.here = old.work.here;
                 }
             } else if same && !entry.work.forced && old.phase != Phase::Unknown {
@@ -275,6 +276,16 @@ impl Scheduler {
     }
 }
 
+impl Scheduler {
+    /// Queued at a start, for no edit: it takes no place in an edit's run, whose
+    /// results would wait for it.
+    pub fn left_waiting(&mut self, id: FileId) {
+        if let Some(entry) = self.files.get_mut(&id) {
+            entry.left = true;
+        }
+    }
+}
+
 impl Entry {
     fn new(work: Work, seq: u64, origin: Origin, phase: Phase) -> Self {
         Self {
@@ -287,6 +298,7 @@ impl Entry {
             rest: None,
             batch: None,
             cut: false,
+            left: false,
             by_edit: false,
             requested: false,
             lost_starts: 0,
