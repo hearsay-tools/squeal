@@ -7,6 +7,7 @@ use super::{
     policy::{Policy, Selection},
 };
 use crate::{
+    install::Boundary,
     listing::Listing,
     paths::{PathId, validate},
     revision::{Content, Ledger},
@@ -50,6 +51,9 @@ pub(super) struct File<'a> {
     pub trees: Vec<Directory>,
     /// One of them was not listed whole, or a read has no proof.
     pub partial: bool,
+    /// Why it can keep no result: an input is in a place that git does not
+    /// describe (032-767).
+    pub outside: Option<String>,
 }
 
 // Watch potential replacements as well as today's lock, including nearer
@@ -323,6 +327,7 @@ impl<'a> Plan<'a> {
                 runtime,
                 refused,
                 partial: trees.iter().any(|&dir| !listing.whole(dir)),
+                outside: None,
                 trees,
             });
         }
@@ -368,9 +373,32 @@ impl File<'_> {
 impl Project<'_> {
     /// Leave out each read in `unproved`, and each file that has the literal
     /// name of a refused one. Neither is known to stay as it is, so no result
-    /// of its test counts (`File::partial`). Another unproved input is an error.
-    pub fn withhold(&mut self, ledger: &Ledger, table: &Names, unproved: &Marks) -> io::Result<()> {
+    /// of its test counts (`File::partial`). Another unproved input is an
+    /// error, for it can have come since the listing. Not one `beyond` a
+    /// boundary: to list again tells no more of it, so it costs the results of
+    /// its own tests, and the others keep theirs.
+    pub fn withhold(
+        &mut self,
+        ledger: &Ledger,
+        table: &Names,
+        unproved: &Marks,
+        beyond: &BTreeMap<Name, Boundary>,
+    ) -> io::Result<()> {
+        let place = |p: Name| Some((table.text(p), beyond.get(&p)?));
+        // The other shared paths are graph metadata, which is in no key.
+        let files = self.runner.files.iter();
+        let shared = files.filter_map(|p| table.find(p)).find_map(place);
+        let shared = shared.map(|(text, b)| format!("its project reads {text}, a file {b}"));
         for file in &mut self.files {
+            let test = file.closure.test_file.path.as_str();
+            let why = |p, (text, boundary): (&str, _)| match text {
+                _ if text == test => format!("it is a file {boundary}"),
+                _ if file.needs(table, p) => format!("it imports {text}, a file {boundary}"),
+                _ => format!("it reads {text}, a file {boundary}"),
+            };
+            let own = (file.paths.iter()).find_map(|&p| Some(why(p, place(p)?)));
+            file.outside = own.or_else(|| shared.clone());
+            file.partial |= file.outside.is_some();
             for (name, watched) in file.refused.iter_mut().filter(|(_, watched)| *watched) {
                 let id = ledger.paths().lookup(name.as_bytes());
                 *watched = id.is_some_and(|id| ledger.hash(id) == Content::Absent);
@@ -378,12 +406,16 @@ impl Project<'_> {
             }
             if file.paths.iter().any(|&p| unproved.contains(p)) {
                 let mut paths = std::mem::take(&mut file.paths);
-                paths.retain(|&p| !unproved.contains(p) || file.needs(table, p));
+                // A file stays an input, held as absent. A listing has no such value.
+                let stays =
+                    |p| file.needs(table, p) && !(table.listing(p) && beyond.contains_key(&p));
+                paths.retain(|&p| !unproved.contains(p) || stays(p));
                 file.paths = paths;
                 file.partial = true;
             }
         }
-        match (self.inputs(table).into_iter()).find(|&p| unproved.contains(p)) {
+        let unknown = |&p: &Name| unproved.contains(p) && place(p).is_none();
+        match self.inputs(table).into_iter().find(unknown) {
             Some(p) => Err(invalid(format!("unproved input {}", table.text(p)))),
             None => Ok(()),
         }

@@ -18,14 +18,16 @@ pub(in crate::keying) fn build(
     let git = index.observe_git(listing.root());
     let mut checked = BTreeSet::new();
     let mut unproved = names.marks();
+    let (mut beyond, mut boundaries) = (HashSet::new(), BTreeMap::new());
     for (name, mut project_plan) in plan.projects {
-        let inputs = Inputs {
+        let mut inputs = Inputs {
             ledger,
             listing,
             names,
             facts: names.each(),
             git,
             sums: &sums,
+            beyond: std::mem::take(&mut beyond),
         };
         let source = DiskInstall::new(listing.root())?;
         // 52 drops old members at scope boundaries. That is not proof of
@@ -46,9 +48,15 @@ pub(in crate::keying) fn build(
             };
             if !known {
                 unproved.insert(name);
+                if let Some(boundary) = source.boundary(p)? {
+                    boundaries.insert(name, boundary);
+                    if !p.ends_with('/') {
+                        inputs.beyond.insert(inputs.id(p)?);
+                    }
+                }
             }
         }
-        project_plan.withhold(ledger, names, &unproved)?;
+        project_plan.withhold(ledger, names, &unproved, &boundaries)?;
         let Project {
             source: host,
             producer,
@@ -184,6 +192,7 @@ pub(in crate::keying) fn build(
         // Q2: lazy scans can suppress disk failures and still return a digest.
         // Nothing escapes this attempt before every source passes finish().
         drop(keys);
+        beyond = inputs.beyond;
         let paths = source.finish_patches()?;
         let mut intern = |p: std::path::PathBuf| ledger.intern(p.as_os_str().as_encoded_bytes());
         project.patch_components = paths
@@ -200,6 +209,7 @@ pub(in crate::keying) fn build(
             .collect::<io::Result<_>>()?;
         index.projects.insert(name, project);
     }
+    index.beyond = beyond;
     next.graphs = graphs;
     sums.retain(|id| matches!(ledger.hash(id), Content::Present(_)));
     next.sums = sums;

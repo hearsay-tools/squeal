@@ -10,7 +10,7 @@ use squeal_keys::{environment::EnvironmentRecord, js::compare_utf16};
 use squeal_store::repos::TestFileRef;
 use squeal_wire::runner::{Change, InvalidatedPath};
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     io,
     sync::{Arc, OnceLock, Weak},
 };
@@ -88,6 +88,8 @@ pub struct FileKey {
     pub listings: Vec<(Option<PathId>, String)>,
     /// Recursive roots with every directory they reach in `listings`.
     pub(crate) trees: Vec<Option<PathId>>,
+    /// Why it can keep no result, though its walk is whole (032-767).
+    pub(crate) outside: Option<String>,
     pub imports: Option<Arc<[Imports]>>,
     pub pack: Pack,
     pub view: Option<String>,
@@ -181,6 +183,8 @@ pub struct Index {
     pub(super) declared: Vec<super::policy::Rule>,
     /// `.git` is a directory. The ledger does not hold it.
     git: Option<bool>,
+    /// Inputs that are known to be there, though the ledger has them absent.
+    pub(super) beyond: HashSet<PathId>,
 }
 
 impl Index {
@@ -199,6 +203,7 @@ impl Index {
             epoch,
             declared,
             git: None,
+            beyond: HashSet::new(),
             projects: HashMap::new(),
             files: vec![],
             slots: HashMap::new(),
@@ -245,9 +250,9 @@ impl Index {
     pub(crate) fn is_current(&self, ledger: &Ledger, key: &FileKey) -> bool {
         self.fresh(ledger) && key.unmade.is_empty()
     }
-    /// Whether a published key takes this path as an input.
-    pub(crate) fn reads(&self, id: PathId) -> bool {
-        self.readers.contains_key(&id)
+    /// Whether a published key rests on the absence of this path.
+    pub(crate) fn misses(&self, id: PathId) -> bool {
+        self.readers.contains_key(&id) && !self.beyond.contains(&id)
     }
     pub(crate) fn fresh(&self, ledger: &Ledger) -> bool {
         self.live.upgrade().is_some() && ledger.epoch() == self.epoch

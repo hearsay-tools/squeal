@@ -53,6 +53,10 @@ impl Inputs<'_> {
     ) -> io::Result<()> {
         for (row, ids) in reported.iter().flatten().zip(imports.iter().flatten()) {
             let id = ids.path;
+            // No key rests on it, so its bytes need no proof.
+            if self.beyond.contains(&id) {
+                continue;
+            }
             if let std::collections::hash_map::Entry::Vacant(slot) = hashes.entry(id) {
                 slot.insert(self.verify(source, &row.path)?);
             }

@@ -60,7 +60,10 @@ impl WorktreeEngine {
                 let incomplete = self.inventory.incomplete(id);
                 let (reason, ran) = match (&batch.failure, incomplete) {
                     (Some(failure), _) => (failure.clone(), false),
-                    (_, Some(why)) => (not_saved(why).into(), batch.end == End::Completed),
+                    (_, Some(why)) => (
+                        not_saved(why, self.inventory.gap(id).is_some()).into(),
+                        batch.end == End::Completed,
+                    ),
                     _ => plain(batch.end, file.decision),
                 };
                 Unresolved {
@@ -75,8 +78,13 @@ impl WorktreeEngine {
     }
 }
 
-fn not_saved(why: &str) -> String {
-    format!("no result of it is saved, as not all of its imports are known: {why}")
+fn not_saved(why: &str, open: bool) -> String {
+    let unknown = if open {
+        ", as not all of its imports are known"
+    } else {
+        ""
+    };
+    format!("no result of it is saved{unknown}: {why}")
 }
 
 /// The run gave no words of its own.

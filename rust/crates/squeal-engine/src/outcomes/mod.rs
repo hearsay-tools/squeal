@@ -131,7 +131,7 @@ impl Outcomes {
         let mut seen = HashSet::new();
         for s in &files {
             let valid = id(ledger, &s.file).is_some_and(|id| {
-                matches!(ledger.hash(id.1), Content::Present(_))
+                (s.outside || matches!(ledger.hash(id.1), Content::Present(_)))
                     && s.inputs.contains(&id.1)
                     && seen.insert(id)
             });

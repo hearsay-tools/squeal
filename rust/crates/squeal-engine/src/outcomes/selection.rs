@@ -78,6 +78,8 @@ pub struct Selection {
     pub(super) inputs: Vec<PathId>,
     facts: Facts,
     pub(super) remote: Option<String>,
+    /// It can keep no result, and its own file need not be in the ledger.
+    pub(super) outside: bool,
     pub(super) listings: Listings,
     /// Reported paths the run made itself, and has removed: never an input.
     pub(super) scratch: HashSet<String>,
@@ -123,6 +125,7 @@ impl Selection {
             inputs,
             facts: None,
             remote: None,
+            outside: false,
             listings: Listings::default(),
             scratch: HashSet::new(),
             left: HashMap::new(),
@@ -132,6 +135,7 @@ impl Selection {
     pub(crate) fn with_key(mut self, epoch: u64, environment: &str, key: &FileKey) -> Self {
         self.listings = Listings::of(epoch, key);
         self.facts = facts(environment, key);
+        self.outside = key.outside.is_some();
         self
     }
 

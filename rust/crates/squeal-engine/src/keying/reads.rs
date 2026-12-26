@@ -29,7 +29,7 @@ use memo::Graphs;
 pub(super) use memo::Memo;
 use std::{
     cell::Cell,
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     io,
     sync::Arc,
 };
@@ -44,6 +44,8 @@ struct Inputs<'a> {
     /// speak of the same moment.
     git: Option<bool>,
     sums: &'a Sums,
+    /// Files on disk that git does not describe.
+    beyond: HashSet<PathId>,
 }
 /// One name of a closure in this pass.
 struct Fact {
@@ -255,6 +257,7 @@ impl Inputs<'_> {
             loose,
             listings,
             trees: vec![],
+            outside: file.outside,
             imports,
             pack: Default::default(),
             view,

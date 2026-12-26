@@ -184,6 +184,7 @@ fn a_key_takes_the_git_kind_that_is_compared_later() -> io::Result<()> {
     let read = |git| {
         let facts = Names::each(&names);
         Inputs {
+            beyond: Default::default(),
             ledger: &ledger,
             listing: &listing,
             names: &names,

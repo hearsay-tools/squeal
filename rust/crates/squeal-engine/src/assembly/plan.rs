@@ -23,6 +23,8 @@ struct Entry {
     path: PathId,
     owner: u32,
     gap: Option<host::Gap>,
+    /// `FileKey::outside`.
+    outside: Option<String>,
     settled: Settled,
 }
 impl Inventory {
@@ -80,6 +82,7 @@ impl Inventory {
                         .map(|e| e.settled.clone())
                         .unwrap_or_default(),
                     gap: scan.incomplete.get(f).cloned(),
+                    outside: (next.index.as_ref()).and_then(|i| i.get(ledger, f)?.outside.clone()),
                     part: scan.parts[&f.project],
                     path,
                     owner: slot(
@@ -131,12 +134,12 @@ impl Inventory {
     }
     /// Why this file can keep no result.
     pub fn incomplete(&self, id: FileId) -> Option<&str> {
-        match self.gap(id)? {
-            host::Gap::Unverified(reason) => Some(reason),
-            host::Gap::Learned(_) => None,
+        match self.gap(id) {
+            Some(host::Gap::Unverified(reason)) => Some(reason),
+            _ => self.entries.get(&id)?.outside.as_deref(),
         }
     }
-    /// Also a gap that the file's own runs close.
+    /// What its walk leaves open, also a gap that the file's own runs close.
     pub fn gap(&self, id: FileId) -> Option<&host::Gap> {
         self.entries.get(&id)?.gap.as_ref()
     }

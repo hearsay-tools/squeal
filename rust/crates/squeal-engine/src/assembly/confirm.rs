@@ -143,7 +143,7 @@ impl WorktreeEngine {
         let mut inputs = pass
             .unseen()
             .iter()
-            .filter(|id| index.reads(**id))
+            .filter(|id| index.misses(**id))
             .peekable();
         if inputs.peek().is_none() {
             return Ok(false);

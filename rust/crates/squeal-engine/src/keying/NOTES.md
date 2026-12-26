@@ -115,7 +115,13 @@ observations or within unobserved ignored paths.
   `partial`: no saved result matches and `covered` accepts no run. An absent
   one in another checkout is looked at only when keys are made: nothing
   watches there. A walk's or a project's own input with no proof stays an
-  error.
+  error, for the next listing can name it.
+- 032-767. Not one in a nested repository or behind a linked folder
+  (`install/boundary.rs`): git never lists it, so an error there listed again
+  without end and no test of the project had a result. It stays an input, held
+  as absent, and `FileKey::outside` says why the test keeps no result.
+  `Index::beyond` holds these paths, or each look would find one that
+  "appeared" and take every key back.
 - Ordinary Cargo tests replay all 14 installed `corpusKey` vectors using
   physical install trees and the corpus's synthetic source hashes. From
   `rust/`, `SQUEAL_NODE=$(command -v node) ~/.cargo/bin/cargo test --locked

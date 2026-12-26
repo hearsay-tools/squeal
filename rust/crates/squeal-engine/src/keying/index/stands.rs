@@ -39,6 +39,8 @@ impl Index {
         for &id in self.readers.keys() {
             let moved = match ledger.hash(id) {
                 Content::Present(_) => false,
+                // Known to be there when the keys were made (032-767).
+                Content::Absent if self.beyond.contains(&id) => false,
                 // The ledger holds a lockfile behind a link as absent, and
                 // `installs_stand` compares it (032-603).
                 Content::Absent => {
