@@ -1,6 +1,6 @@
-PASS c9e1dd0650a0f26aa3e3ec8f6b0647abe64ad080
+PASS c6aa7710afe4b3c8c7832fe55576a39994a0b567
 
-This verdict is for the whole chain, `2de515c3ef..c9e1dd0650`; its grounds are in the third part, at the end. The first part judges 27ffc9d2c0: FAIL, sets that are not whole. The second part judges 3b48db7107: that is repaired, FAIL on row 764 alone. The third part judges c9e1dd0650: row 764 is repaired too.
+This verdict is for the whole chain, `2de515c3ef..c6aa7710af`; its grounds are in the third and the fourth part. **One condition before the next stable release:** see "A cut export" in the fourth part. The first part judges 27ffc9d2c0: FAIL, sets that are not whole. The second part judges 3b48db7107: that is repaired, FAIL on row 764 alone. The third part judges c9e1dd0650: PASS, row 764 is repaired too. The fourth part judges c6aa7710af: PASS, imports (row 719) and the second clean-up.
 
 # Review: results that are taken over (032-649, 655, 657, 663, 651)
 
@@ -350,3 +350,81 @@ On this commit, Node 26 with 22.19 as the other Node: `registration::` 93 of 93 
 - A real 7 days: the clean-up's clock was moved 8 days on.
 - `onStart: lookup-only` in my own runs; the author's test covers it for node:test.
 - macOS, containers, Jest, pytest, a remote runner, the benchmark.
+
+# Fourth part: imports (row 719) and the second clean-up (row 764)
+
+PASS c6aa7710afe4b3c8c7832fe55576a39994a0b567
+
+Range `c9e1dd0650..c6aa7710af`. Asked for blockers only: a result that is wrong for the worktree, a lost or doubled message, runs without end. No blocker, one should-fix with a date: before a stable with the adapter versions of this line is released.
+
+## The second clean-up (`0cb9137ff4`, `c6aa7710af`)
+
+The should-fix of the third part is closed.
+
+- `twice.py`, with one and with two other worktrees: three clean-ups at one state, each took all runs of these worktrees, and after each every file was current again. On c9e1dd0650 the second one left them stale.
+- `gone.py again`: 6 clean-ups at one state, 108 files ran again, at most once per loss. Then 12 s of status and hooks: 0 new runs. 231 comparisons, 0 wrong.
+- `gone.py during`, 4 rounds, and `together`, 2 rounds: 264 comparisons, 0 wrong, 0 stale, every fix told once.
+- `silent.py`: 24 of 24 failures and fixes told once.
+
+## Imported results (row 719)
+
+**Sessions (`imports.py`).** Another clone runs 10 states and exports each. Here two worktrees go through these and other states, Vitest and node:test. An export comes in before a change, up to 1.5 s after it, or later; between them forced runs, stable's clean-up and restarts.
+
+| sessions | steps | comparisons | imports | files current by an import | clean-ups | restarts | wrong | news missing, twice or wrong | runs in 12 s at the end |
+|---|---|---|---|---|---|---|---|---|---|
+| 6 on Node 26.13, 2 on 22.19 | 188 | 4,888 | 140 | 82 | 29 | 17 | 0 | 0 | 0 |
+
+**What a failed run leaves of an import (`leftover.py`).** A file outside the project makes the test fail at a key that the import calls a pass, and the test then has other names. 7 rounds, 63 looks, Node 26.13 and 22.19:
+
+- An import is taken over without a run (28 of 28 files), in both worktrees.
+- After a failing run at that key no remainder of the import counted as a pass: not after a change of state, not after a clean-up, not after a restart.
+- 6 times a file did show the import's pass while the outside file was there. The clean-up had then taken every row at that key, the export came in a second time and wrote its whole set, and the worktree took that whole. Nothing in the key names the outside file, so this is what an import means, not a fault.
+- Control: the TypeScript daemon of 3b48db7107 shows passes of the import beside the failed run, already right after that run. This commit is stricter.
+
+## A cut export (proven, new with row 719; a should-fix, needed before the next stable)
+
+**Question: an export that stable writes from a store that lost a failure row says pass. Can it bring a wrong pass into a beta?** Yes, but no released build can write one that this beta takes. It is new with 719.
+
+Steps (`cutexport.py`): a file with `one` and a failing `two`; stable's own clean-up takes the row of `two`, as in blocker 1; the exporter comes back to that state and exports; another clone at the same commit imports.
+
+| exporter | the export has the cut file | c6aa7710af | c9e1dd0650 |
+|---|---|---|---|
+| released stable 0.1.812, cut by the clean-up | yes, 2 files | runs them, right | not run |
+| the same, cut by hand, import before a start | yes, 2 files | runs them, right | runs them, right |
+| the same, cut by hand, import beside a daemon | yes, 2 files | runs them, right | not run |
+| beta.115's commit, 2de515c3ef, cut by the clean-up | no, they ran again first | right | not run |
+| this commit, cut by hand | no, left out | right | not run |
+| the TypeScript daemon of this line, cut by the clean-up | yes, 1 file | **1 wrong pass, the file did not run** | runs it, right |
+| the same, cut by hand, before a start and beside a daemon | yes, 2 files | **2 wrong passes each** | runs them, right (before a start) |
+| c9e1dd0650, cut by hand | yes, 2 files | **2 wrong passes** | not run |
+
+Why released stable does no harm: the adapter version is part of the key, and the import says so: "adapter version 3+observe.7 in the export, 4+observe.8 here". Re-keying asks for equal adapter versions too. This protection ends with the first stable that has the adapter versions of this line; its TypeScript already has them. c9e1dd0650 was never released.
+
+This repository's CI is not affected, by its workflow file: it exports with `squeal ci export --parts`, from the recorded parts of the run, not from a store that a clean-up can touch. I did not run that path.
+
+0.1.812 has the same fault between two of its own clones: 2 wrong passes with a set cut by hand.
+
+Fix, one of the two, before that stable:
+- `squeal export` in TypeScript leaves out a set that is not whole. Its runs record no digest, so it needs a record first; or
+- the import counts without a run only if the export says that its sets were checked: a field in the header, written by the Rust export and asked for in `imported.rs`, `gave`. This is small, and it also refuses exports of older builds. The price: results from a TypeScript exporter run again, as before 719.
+
+Why it does not block this commit: no pair of released builds gives the wrong pass. If the coordinator counts builds from source as users, it is a blocker, and the second fix closes it.
+
+## Why the test of a failed run over an import stays green without the look-up's condition
+
+From the code, not from a run: a second guard holds. `peer_results` in `squeal-engine/src/assembly/complete.rs` drops each result that has no row for the file itself (`s.check == Check::File`). What a failed run leaves of an import never has that row, because each run replaces it. If the run's rows are still there, the set has two runs, and `Stored::set` refuses it. So the condition in `dormant.rs` is not the only guard, and the test cannot show that it is needed. `leftover.py` above agrees: no remainder counted.
+
+## Build and checks
+
+Built from the commit; all 2,864 files under `rust/` had its blob ids. sha256 of `/proc/<pid>/exe`, the same at the start and end of each run: `216f24e3494ebc051e8d0bdcee9b3bdc59740f5f106256244e02efec94de841d`. Stamped beta.123. A first package had a program that still named beta.122; I threw its two runs away and built again.
+
+On this commit, Node 26 with 22.19 as the other Node: `results::` 26 of 26, `registration::` 93 of 93, the CLI's `status_wait::` with the new tests of both rows (83 passed, 0 failed), `squeal-ci` 70 of 70. `cargo fmt --check` and `cargo clippy` of the engine, daemon, CI, store and CLI crates, all targets and features, warnings denied, are clean.
+
+`squeal-engine`: 124 passed, 1 failed, 447 not run (they need options I did not give). The failed one, `a_file_that_runs_again_after_a_time_limit_is_not_unknown`, needs pytest, which my sandbox did not have. So it is not tested here.
+
+## Not tested in this part
+
+- An export of a real CI run. The author's test covers one that a TypeScript daemon of this commit fetched.
+- An import into another installation (other package bytes, same lockfile) or from another machine.
+- The cost of the second look at the store after an import, for thousands of files without a result.
+- CI, macOS, containers, Jest, pytest, a remote runner, the benchmark.
