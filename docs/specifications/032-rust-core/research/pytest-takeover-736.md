@@ -381,6 +381,54 @@ Each part taken away once, and the test in `container/folders.rs` that failed:
 
 The parts of round 9 that this change touches were taken away again, with the same tests red.
 
+## Round 11: a left-over folder that cannot be read
+
+A container that runs as root with umask 077 can leave `lib/python3.11/site-packages`, or its parent, closed to the user. pytest and stable go on without it. `a3ab9477c6` stopped the listing with a `PermissionError` (exit 3).
+
+Such a folder now has a value of its own in the digest, "cannot be read", which is neither missing nor empty. Only a refused permission counts, and only for a folder that neither Python nor stable uses. One in use still stops the listing. The probe runs as the user that runs pytest, and Python imports nothing from a folder that it cannot list. So a `.pth` line that names the folder adds no path to the listing either.
+
+**It is not in the mount's inputs.** The container runs with the user and group of the daemon, so the daemon cannot read the folder either. `mounted.rs` reads a directory of `null` as "there is none". A closed folder is there, so that would be a change at every look, and with a closed parent an error. The daemon therefore does not see by itself that the folder was opened. The next listing does, and `run --all` makes one, also under a live daemon (measured below). Each run also compares the digest before pytest starts.
+
+The cost: a worktree with such a folder does not share with one without it. The test runs once more.
+
+Real Docker, release builds, Python 3.12, `pyvenv.cfg` names 3.12, folders made by root, tests as uid 1000. "Before" is `a3ab9477c6`. The cells are as in round 9.
+
+| Case | pytest itself | stable | before | now |
+|---|---|---|---|---|
+| `site-packages` closed in the second worktree only | pass, pass | 0, 0 taken over | **0, 3** | 0, 0 ran |
+| its parent closed in the second worktree only | pass, pass | 0, 0 taken over | **0, 3** | 0, 0 ran |
+| closed in both, `build-content` | pass, pass | 0, 0 taken over | **3, 3** | 0, 0 taken over |
+| closed in both, and a `.pth` names it | pass, pass | 0, 0 taken over | **3, 3** | 0, 0 taken over |
+| the same with the parent closed, `build-content` | pass, pass | 0, 0 taken over | **3, 3** | 0, 0 taken over |
+| nothing special, `build-content` | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
+| left-over folder with an outside editable (R1), `build-content` | pass, pass | 0, 0 taken over | 0, 0 taken over | 0, 0 taken over |
+| readable sibling through a `.pth`, another version there, `build-content` | pass, fail | 3, 3 | 0, 1 ran | 0, 1 ran |
+| the same, version named, `build-content` | pass, fail | **0, 0 taken over** | 0, 1 ran | 0, 1 ran |
+
+Rows without a key mode gave the same with both.
+
+One worktree, `image-id`, a `.pth` that names the folder, and a module in it that makes the test fail. The same for `site-packages` closed and for its parent closed. After each step `run --all`, then four seconds without a command, in which no further run came:
+
+| Step | pytest itself | before | now | runs so far, now |
+|---|---|---|---|---|
+| closed | pass | **3** | 0 | 1 |
+| asked again | pass | **3** | 0 | 1 |
+| opened, the daemon goes on | fail | 1 | 1 | 2 |
+| daemon restarted | fail | 1 | 1 | 2 |
+| closed again, the daemon goes on | pass | **3** | 0, the first pass again | 2 |
+| asked again | pass | **3** | 0 | 2 |
+| daemon restarted | pass | **3** | 0 | 2 |
+
+Each part taken away once (`container/closed.rs`). All but the last turn `a_left_over_folder_that_cannot_be_read_keeps_no_test_from_its_run` red, the last one turns `a_folder_in_use_that_cannot_be_read_stops_the_listing` red:
+
+- the value itself; its difference from missing; its difference from empty
+- that it is not in the inputs
+- that its path is dropped
+- the look at the folder before the listing (red on Python 3.14 only, where `is_dir` hides a closed parent)
+- the failure of a folder in use
+
+The tests do nothing as root, who reads every folder. A folder in use whose parent is closed reads as missing on Python 3.14, as before this round.
+
 ## A test file without any test
 
 Not part of this row. One such file beside one that passes, `run --all` twice:
