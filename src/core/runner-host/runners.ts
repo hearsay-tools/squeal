@@ -1,3 +1,7 @@
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SITECUSTOMIZE, SQUEAL_PYTEST } from "../../runners/pytest/embedded.js";
 import { coverageProvider, PROVIDER_MISSING_NOTE } from "../code/coverage/runtime.js";
 import type { AbsolutePath } from "../types/common.js";
 import type { NodeTestProject, PytestProject } from "../types/policy.js";
@@ -81,19 +85,38 @@ const BUILD: Record<RunnerKind, AdapterBuilder> = {
     // The store's latest note of each topic, as the daemon's `latestNote` reads it: what
     // the daemon sent, then each note sent on the topic, which the daemon stores.
     const latest = new Map(Object.entries(data.latestNotes ?? {}));
-    return createPytestAdapter(project, {
-      root,
-      note: (text, topic) => {
-        if (topic !== undefined) latest.set(topic, text);
-        hooks.note(text, topic);
-      },
-      latestNote: (topic) => latest.get(topic),
-      childEnv: start.options.childEnv,
-      ...perRun(start, hooks),
-      ...(batchSize === undefined ? {} : { batchSize: () => batchSize }),
-      ...(data.tempDir === undefined ? {} : { tempDir: data.tempDir as AbsolutePath }),
-      ...(data.cacheDir === undefined ? {} : { cacheDir: data.cacheDir as AbsolutePath }),
-    });
+    const runtimeDir = materializePytestRuntime(data.tempDir as AbsolutePath | undefined);
+    try {
+      const adapter = await createPytestAdapter(project, {
+        root,
+        note: (text, topic) => {
+          if (topic !== undefined) latest.set(topic, text);
+          hooks.note(text, topic);
+        },
+        latestNote: (topic) => latest.get(topic),
+        childEnv: start.options.childEnv,
+        ...perRun(start, hooks),
+        ...(batchSize === undefined ? {} : { batchSize: () => batchSize }),
+        ...(data.tempDir === undefined ? {} : { tempDir: data.tempDir as AbsolutePath }),
+        ...(data.cacheDir === undefined ? {} : { cacheDir: data.cacheDir as AbsolutePath }),
+        ...(runtimeDir === undefined ? {} : { runtimeDir }),
+      });
+      if (runtimeDir === undefined) return adapter;
+      const close = adapter.close.bind(adapter);
+      return {
+        ...adapter,
+        close: async () => {
+          try {
+            await close();
+          } finally {
+            rmSync(runtimeDir, { recursive: true, force: true });
+          }
+        },
+      };
+    } catch (error) {
+      if (runtimeDir !== undefined) rmSync(runtimeDir, { recursive: true, force: true });
+      throw error;
+    }
   },
   jest: async (root, start, hooks) => {
     const { createJestAdapter } = await import("../../runners/jest/index.js");
@@ -157,4 +180,38 @@ function perRun(start: HostStart, hooks: AdapterHooks): { concurrency?: () => nu
   const first = start.policy.tierSize;
   if (first === undefined) return {};
   return { concurrency: () => hooks.policy().tierSize ?? first };
+}
+
+/**
+ * Packaged runner hosts carry the Python startup helpers in memory. Put them in a
+ * private, per-host directory only after the host starts, so key computation never
+ * writes into the bundle or changes its validity inputs. Stale directories from a
+ * killed host are removed by the next host using the same temp root.
+ */
+function materializePytestRuntime(tempDir: AbsolutePath | undefined): AbsolutePath | undefined {
+  if (SQUEAL_PYTEST === undefined || SITECUSTOMIZE === undefined) return undefined;
+  const parent = join(tempDir ?? tmpdir(), "squeal-pytest-runtime");
+  mkdirSync(parent, { recursive: true });
+  for (const name of readdirSync(parent)) {
+    const match = /^squeal-pytest-runtime-(\d+)-/.exec(name);
+    if (match !== null && !processAlive(Number(match[1])))
+      rmSync(join(parent, name), { recursive: true, force: true });
+  }
+  const dir = join(
+    parent,
+    `squeal-pytest-runtime-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+  ) as AbsolutePath;
+  mkdirSync(dir);
+  writeFileSync(join(dir, "squeal_pytest.py"), SQUEAL_PYTEST);
+  writeFileSync(join(dir, "sitecustomize.py"), SITECUSTOMIZE);
+  return dir;
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }

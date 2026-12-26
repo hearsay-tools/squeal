@@ -1,10 +1,12 @@
 import { join, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { WorktreePaths } from "../../../core/fs/worktree-paths.js";
 import type { CheckError, RunOutcome } from "../../../core/types/check.js";
 import type { AbsolutePath, SourceLocation } from "../../../core/types/common.js";
 import type { TestFileRef } from "../../../core/types/keys.js";
 import type { CheckRunResult, FileLevelError, FocusedCount } from "../../../core/types/runner.js";
 import { holdsCheckText } from "../../focus.js";
+import { attempts } from "./attempts.js";
 import { scrubBasetemp } from "./basetemp.js";
 import type { CollectedItem, PhaseEvent, PytestEvent } from "./events.js";
 
@@ -68,12 +70,15 @@ export function readBatch(
   const scrub: Scrub = (text, name) =>
     basetemp === null ? text : scrubBasetemp(text, basetemp, name);
   const collected = events.find((e) => e.type === "collected");
-  const phases = new Map<string, PhaseEvent[]>();
-  for (const e of events) {
-    if (e.type === "phase") phases.set(e.nodeid, [...(phases.get(e.nodeid) ?? []), e]);
-  }
   const collects = events.flatMap((e) => (e.type === "collect" ? [e] : []));
   const items = collected?.items ?? [];
+  const phases = new Map<string, PhaseEvent[]>();
+  for (const e of events) {
+    if (e.type !== "phase") continue;
+    const own = phases.get(e.nodeid);
+    if (own) own.push(e);
+    else phases.set(e.nodeid, [e]);
+  }
   const counts = events.find((e) => e.type === "focused")?.files ?? {};
 
   const reports = files.map((file): PytestFileReport => {
@@ -84,12 +89,18 @@ export function readBatch(
         (c.path === file.real || (own.length === 0 && under(file.real, c.path))),
     );
     const skip = collects.find((c) => c.outcome === "skipped" && c.path === file.real);
-    const done = own.every((item) => phases.get(item.nodeid)?.some((p) => p.when === "teardown"));
+    const unknown = collects.some(
+      (c) =>
+        !["passed", "failed", "skipped"].includes(c.outcome) &&
+        (c.path === file.real || under(file.real, c.path)),
+    );
+    const joined = own.map((item) =>
+      joinPhases(item, file.testFile, phases.get(item.nodeid) ?? [], rootdir, paths, scrub),
+    );
+    const done = !unknown && joined.every((r) => r !== null);
     const { texts } = file;
     const results = done
-      ? own
-          .map((item) => joinPhases(item, file.testFile, phases, rootdir, paths, scrub))
-          .filter((r) => texts === undefined || holdsCheckText(r.check.fullName, texts))
+      ? joined.filter((r) => texts === undefined || holdsCheckText(r.check.fullName, texts))
       : [];
     return {
       testFile: file.testFile,
@@ -131,33 +142,33 @@ export function readBatch(
 function joinPhases(
   item: CollectedItem,
   testFile: TestFileRef,
-  phases: ReadonlyMap<string, readonly PhaseEvent[]>,
+  own: readonly PhaseEvent[],
   rootdir: AbsolutePath,
   paths: WorktreePaths,
   scrubAll: Scrub,
-): CheckRunResult {
+): CheckRunResult | null {
   // Task 007-43: only this test's own `tmp_path` counter is replaced.
   const scrub: Scrub = (text) => scrubAll(text, item.name);
-  const own = phases.get(item.nodeid) ?? [];
-  const phase = (when: PhaseEvent["when"]) => own.find((p) => p.when === when);
-  const setup = phase("setup");
-  const call = phase("call");
-  const teardown = phase("teardown");
-  const errors: CheckError[] = [];
-  let outcome: RunOutcome = "pass";
-  if (setup?.outcome === "failed") {
-    outcome = "fail";
-    errors.push(phaseError(setup, paths, scrub));
-  } else if (setup?.outcome === "skipped" || call?.outcome === "skipped") outcome = "skip";
-  else if (call?.outcome === "failed") {
-    outcome = "fail";
-    errors.push(phaseError(call, paths, scrub));
-  }
-  if (teardown?.outcome === "failed") {
-    outcome = "fail";
-    errors.push(phaseError(teardown, paths, scrub));
-  }
-  const first = setup ?? call ?? teardown;
+  const complete = attempts(own);
+  const chosen = complete[0];
+  if (!chosen) return null;
+  const answer = (reports: readonly PhaseEvent[]) => {
+    const errors = reports
+      .filter((p) => p.outcome === "failed")
+      .map((p) => phaseError(p, paths, scrub));
+    const body =
+      reports.findLast((p) => p.when === "call") ?? reports.find((p) => p.when === "setup");
+    const skipped = body?.outcome === "skipped";
+    const outcome: RunOutcome = errors.length > 0 ? "fail" : skipped ? "skip" : "pass";
+    return { outcome, errors };
+  };
+  const result = answer(chosen.reports);
+  // Even an incomplete reporter can contradict a pass. It cannot erase a complete failure.
+  if (result.outcome === "pass" && own.some((p) => p.outcome === "failed")) return null;
+  // Compare answers, not durations or interleaved copies of individual phases.
+  if (complete.slice(1).some((other) => !isDeepStrictEqual(result, answer(other.reports))))
+    return null;
+  const first = chosen.reports.find((p) => p.when === "setup") ?? chosen.reports[0];
   return {
     check: {
       kind: "test",
@@ -165,10 +176,9 @@ function joinPhases(
       testPath: testFile.path,
       fullName: item.nodeid.slice(item.nodeid.indexOf("::") + 2),
     },
-    outcome,
-    durationMs: own.reduce((sum, p) => sum + p.duration * 1000, 0),
+    ...result,
+    durationMs: chosen.timed.reduce((sum, p) => sum + p.duration * 1000, 0),
     location: first === undefined ? null : checkLocation(first, testFile, rootdir, paths),
-    errors,
   };
 }
 

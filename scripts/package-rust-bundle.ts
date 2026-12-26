@@ -135,6 +135,14 @@ async function buildHost(outdir: string, version: string) {
       {
         name: "embed-pytest-wasm",
         setup(builder) {
+          // The packaged host has no dist/pytest directory. Replace only the
+          // Python parser's loader with the embedded bytes; source and plugin
+          // builds keep the normal filesystem loader.
+          builder.onLoad({ filter: /src\/runners\/python\/wasm\.ts$/ }, () => ({
+            contents: `import { PYTHON_GRAMMAR, TREE_SITTER_RUNTIME } from "../pytest/embedded.ts";\nexport const RUNTIME_WASM = "web-tree-sitter.wasm";\nexport const GRAMMAR_WASM = "tree-sitter-python.wasm";\nexport function loadWasm() {\n  if (PYTHON_GRAMMAR !== undefined && TREE_SITTER_RUNTIME !== undefined)\n    return { runtime: TREE_SITTER_RUNTIME, grammar: PYTHON_GRAMMAR };\n  throw new Error("pytest graph: embedded WebAssembly files are missing");\n}`,
+            loader: "ts",
+            resolveDir: join(REPO_ROOT, "src/runners/python"),
+          }));
           builder.onLoad({ filter: /src\/runners\/pytest\/embedded\.ts$/ }, () => ({
             contents: `import pytest from ${JSON.stringify(join(REPO_ROOT, "src/runners/pytest/runtime/squeal_pytest.py"))};\nimport site from ${JSON.stringify(join(REPO_ROOT, "src/runners/pytest/runtime/sitecustomize.py"))};\nimport grammar from ${JSON.stringify(join(REPO_ROOT, "src/runners/python/tree-sitter-python.wasm"))};\nimport runtime from ${JSON.stringify(join(REPO_ROOT, "node_modules/web-tree-sitter/web-tree-sitter.wasm"))};\nexport const SQUEAL_PYTEST = pytest;\nexport const SITECUSTOMIZE = site;\nexport const PYTHON_GRAMMAR = grammar;\nexport const TREE_SITTER_RUNTIME = runtime;`,
             loader: "ts",

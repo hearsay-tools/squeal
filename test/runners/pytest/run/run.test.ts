@@ -16,6 +16,7 @@ import type { AbsolutePath } from "../../../../src/core/types/common.js";
 import type { TestFileRef } from "../../../../src/core/types/keys.js";
 import type { PytestProject } from "../../../../src/core/types/policy.js";
 import { readEnvironment } from "../../../../src/runners/pytest/environment/index.js";
+import { parsePytestEvents } from "../../../../src/runners/pytest/run/events.js";
 import { type PytestRunOptions, runPytest } from "../../../../src/runners/pytest/run/run.js";
 import { runSummary } from "../../../../src/runners/run-summary.js";
 import {
@@ -149,6 +150,39 @@ describe.each(PYTHONS)("runPytest under Python %s (spec 007 D6)", (version) => {
       expect(skippedFiles.map((s) => s.testFile.path)).toEqual(["outcomes/test_module_skip.py"]);
     },
   );
+
+  it("keeps its reporter id when a test patches os.getpid (032-754)", SLOW, async (ctx) => {
+    const { root } = requireSynced(ctx, synced);
+    writeFileSync(
+      join(root, "test_pid.py"),
+      `import os, unittest
+from unittest.mock import patch
+
+class TestPID(unittest.TestCase):
+    @patch("os.getpid", return_value=42)
+    def test_sub(self, _pid):
+        with self.subTest(n=0): self.fail("first")
+        with self.subTest(n=1): pass
+
+def test_iter(monkeypatch):
+    monkeypatch.setattr(os, "getpid", iter((12, 13)).__next__)
+    assert (os.getpid(), os.getpid()) == (12, 13)
+`,
+    );
+    const files = refs("test_pid.py", "outcomes/test_pass.py");
+    const { report, logDir } = await run(ctx, files);
+    expect(report.completedFiles).toEqual(files);
+    const events = parsePytestEvents(readFileSync(join(logDir, "events-0.jsonl"), "utf8"));
+    const calls = events.flatMap((e) =>
+      e.type === "phase" && e.when === "call" && e.nodeid.endsWith("::test_sub") ? [e.subtest] : [],
+    );
+    expect(calls).toEqual([true, true, undefined]);
+    expect(outcomes(report.results)).toEqual({
+      "TestPID::test_sub": "fail",
+      test_iter: "pass",
+      test_passes: "pass",
+    });
+  });
 
   it(
     "kills a hung test and its child at the deadline and keeps the batch's completed file",

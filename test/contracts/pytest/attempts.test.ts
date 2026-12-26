@@ -1,0 +1,24 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { WorktreePaths } from "../../../src/core/fs/worktree-paths.js";
+import { parsePytestEvents } from "../../../src/runners/pytest/run/events.js";
+import { readBatch } from "../../../src/runners/pytest/run/report.js";
+
+// Shared with Rust's read_batch. With --reruns the plugin buffers the ordinary
+// reports, so subtests can arrive before their own setup (032-754, 032-756).
+it("keeps every failed call of the last attempt and all attempts' time", () => {
+  const events = parsePytestEvents(
+    readFileSync(join(import.meta.dirname, "attempts.jsonl"), "utf8"),
+  );
+  const files = [{ testFile: { project: "py", path: "b.py" }, real: "/repo/b.py" }];
+  const report = readBatch(events, files, "/repo", new WorktreePaths("/repo"));
+  expect(report.files[0]?.results).toMatchObject(
+    ["exhausted", "subtests", "buffered"].map((fullName) => ({
+      check: { fullName },
+      outcome: "fail",
+      errors: [{ message: "last" }],
+    })),
+  );
+  expect(report.files[0]?.durationMs).toBe(21);
+});

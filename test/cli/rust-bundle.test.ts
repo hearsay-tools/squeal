@@ -235,7 +235,7 @@ it("runs pytest through the packaged runner-host protocol", async (ctx) => {
     name: "small",
     args: [],
     env: {},
-    include: ["tests/unit/test_core.py"],
+    include: ["tests/unit/test_core.py", "outcomes/test_fail.py"],
   };
   const scratch = join(dir, "pytest-package");
   const adapter = await createHostedPytest(
@@ -253,14 +253,21 @@ it("runs pytest through the packaged runner-host protocol", async (ctx) => {
   );
   try {
     const files = await adapter.testFiles();
-    expect(files).toEqual([{ project: "small", path: "tests/unit/test_core.py" }]);
+    expect(files).toEqual([
+      { project: "small", path: "outcomes/test_fail.py" },
+      { project: "small", path: "tests/unit/test_core.py" },
+    ]);
     const report = await adapter.run(files, {
       runId: "pytest-package",
       logDir: join(scratch, "logs") as `${string}`,
       timeoutMs: 60_000,
     });
     expect(report.end).toBe("completed");
-    expect(report.results.every((result) => result.outcome === "pass")).toBe(true);
+    expect(report.results).toHaveLength(8);
+    expect(report.results.filter((result) => result.outcome === "fail")).toHaveLength(1);
+    const failing = report.results.find((result) => result.check.fullName === "test_fails");
+    expect(failing).toMatchObject({ outcome: "fail" });
+    expect(failing?.errors[0]?.message).toContain("assert 1 == 2");
     expect(existsSync(join(installed, "dist/pytest"))).toBe(false);
   } finally {
     await adapter.close();

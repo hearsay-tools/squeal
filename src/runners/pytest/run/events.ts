@@ -42,7 +42,7 @@ export type PytestEvent =
   | ImportEvent
   | SpawnedEvent
   | WrittenEvent
-  | { readonly type: "session"; readonly exitstatus: number };
+  | { readonly type: "session"; readonly pid?: number; readonly exitstatus: number };
 
 export interface CollectedItem {
   readonly nodeid: string;
@@ -58,9 +58,13 @@ export interface CollectedItem {
 /** One `pytest_runtest_logreport`. */
 export interface PhaseEvent {
   readonly type: "phase";
+  /** Process running the reporter hook. Absent in recordings before 032-754. */
+  readonly pid?: number;
   readonly nodeid: string;
   readonly when: "setup" | "call" | "teardown";
-  readonly outcome: "passed" | "failed" | "skipped";
+  /** A subtest call, not the enclosing body. Absent in older recordings. */
+  readonly subtest?: boolean;
+  readonly outcome: "passed" | "failed" | "skipped" | "rerun" | "retried";
   /** Seconds. */
   readonly duration: number;
   /** `report.location`: the line is zero-based (runner-api F2). */

@@ -110,8 +110,28 @@ export function environmentHash(inputs: EnvironmentHashInputs): string {
     project.args,
     Object.entries(project.env).sort(([a], [b]) => compare(a, b)),
     Object.entries(inputs.variables).sort(([a], [b]) => compare(a, b)),
+    ...(suspectAttempts(files) ? ["pytest-attempts/1"] : []),
   ]);
   return createHash("sha256").update(encoded).digest("hex");
+}
+
+/** 032-754: older adapters could store a pass for exhausted retries or a
+ * failing subtest. Pytest 9 has subtests built in. Other environments must
+ * keep their old hash, so add no field at all for them. */
+function suspectAttempts(files: EnvironmentFiles): boolean {
+  // A venv can inherit plugins outside the site-packages directory we list.
+  const inheritsPlugins = /^[ \t]*include-system-site-packages[ \t]*=[ \t]*true[ \t]*$/im.test(
+    files.pyvenvCfg ?? "",
+  );
+  return (
+    inheritsPlugins ||
+    files.siteEntries.some(
+      (entry) =>
+        /^(?:flaky|pytest[-_.]+(?:rerunfailures|retry|subtests))(?:-\d.*)?\.(?:dist-info|egg-info|egg)$/i.test(
+          entry,
+        ) || Number(/^pytest-(\d+).*\.(?:dist-info|egg-info|egg)$/i.exec(entry)?.[1]) >= 9,
+    )
+  );
 }
 
 /**

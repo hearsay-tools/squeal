@@ -19,7 +19,7 @@ const { compare, release } = comparisons();
 const RUNTIME = "src/runners/pytest/runtime/squeal_pytest.py";
 const RUN = "src/runners/pytest/run/run.ts";
 const VERSION = "src/runners/pytest/version.ts";
-const REPORT = "src/runners/pytest/run/report.ts";
+const ATTEMPTS = "src/runners/pytest/run/attempts.ts";
 
 /** The uv Pythons the kind runs on, or the test skipped; on CI an absent one fails it. */
 function requirePythons(ctx: TestContext): void {
@@ -67,7 +67,7 @@ describe("the pytest adapter's comparison (row 011-48)", () => {
       requirePythons(ctx);
       // A file read as complete once its items set up: test_hang, killed in its call.
       const result = await compare(
-        edited(REPORT, '?.some((p) => p.when === "teardown")', '?.some((p) => p.when === "setup")'),
+        edited(ATTEMPTS, "if (!teardown || (passing && !reporters.some(hasBody)))", "if (!setup)"),
         DEADLINE,
       );
       expect(fired(result)).toEqual(["pytest"]);
