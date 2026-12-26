@@ -3,7 +3,7 @@ mod cache;
 mod packed;
 mod proof;
 mod window;
-pub(super) use cache::{Cache, Part, edited, incremental, same_environment};
+pub(super) use cache::{Cache, Part, edited, incremental, reach, same_environment};
 
 use super::*;
 use crate::keying::{Identity, Producer};

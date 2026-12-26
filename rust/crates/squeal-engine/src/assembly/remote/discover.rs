@@ -55,12 +55,10 @@ impl Walks {
 
 impl Progress {
     fn limit(&self, budget: Duration) -> Duration {
-        // testFiles can be the first call on a cold lane, or affected when
-        // walks were kept. It waits for the remote tree, install and runner
-        // startup first. Respect the transport's start window; calls after
-        // the listing still use the call budget.
-        let unlisted = self.walks.projects.is_empty();
-        if self.method == Method::TestFiles || (self.method == Method::Affected && unlisted) {
+        // testFiles can be the first call on a cold lane. It waits for the
+        // remote tree, install and runner startup first. Respect the
+        // transport's start window; the calls after it use the call budget.
+        if self.method == Method::TestFiles {
             let start = squeal_remote::connect::Deadlines::default().start_ms;
             return budget.max(Duration::from_millis(start));
         }
@@ -86,7 +84,7 @@ pub(in crate::assembly) struct Discovered {
     native: Option<Arc<host::Discovery>>,
     peer: Option<Arc<host::Admission>>,
     closures: Vec<Closure>,
-    /// None leaves the edit uncut, as in TypeScript.
+    /// None if its walks have to say it (`ask_late`).
     reached: Option<Affected>,
     /// Only the tests that an edit names were walked.
     left_out: bool,
@@ -171,33 +169,14 @@ impl Discovery {
             if !changes.is_empty() {
                 let reply = runner::invalidation(r.invalidate(&changes).map_err(io::Error::other)?)
                     .map_err(io::Error::other)?;
-                let kept = {
+                {
                     let found = found()?;
                     let known = &mut found.lock().unwrap().walks.known;
                     if reply.relist == Some(true) || !reply.recreated_projects.is_empty() {
                         *known = None;
                     }
-                    known.as_ref().map(scan::Part::is_walked)
-                };
-                if let Some(walked) = kept {
-                    // Before the lane has read every file it is asked at the
-                    // end, as a runner here is (`Part::reached`).
-                    reached = if paths.is_empty() {
-                        Some(Affected::default())
-                    } else if walked {
-                        advance(Some(Method::Affected))?;
-                        affected(r, &paths).ok()
-                    } else {
-                        None
-                    };
-                    let found = found()?;
-                    let known = &mut found.lock().unwrap().walks.known;
-                    if walked && reached.is_none() {
-                        // Without an answer every walk is asked for again.
-                        *known = None;
-                    } else if let Some(walks) = known {
-                        let none = Affected::default();
-                        walks.invalidate(&edits, reached.as_ref().unwrap_or(&none));
+                    if let Some(walks) = known {
+                        reached = walks.reached(&edits);
                     }
                 }
                 advance(Some(Method::TestFiles))?;
@@ -312,8 +291,8 @@ impl Discovery {
                     .map(|w| w.join().unwrap())
                     .fold(Ok(()), io::Result::and)
             })?;
-            // The lane has just read every file, so this costs one round trip.
-            if reached.is_none() && !paths.is_empty() && pick.is_none() {
+            // Nothing here asks a native runner later (`ask_late`).
+            if python.is_some() && reached.is_none() && !paths.is_empty() && pick.is_none() {
                 advance(Some(Method::Affected))?;
                 reached = affected(r, &paths).ok();
             }

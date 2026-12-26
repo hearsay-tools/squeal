@@ -232,6 +232,39 @@ pub(in crate::assembly) fn incremental(change: &InvalidatedPath) -> bool {
         )
 }
 
+/// What a runner would answer for these edits, from the walks of all its files.
+/// It can read the whole repository to say the same, in one call that nothing
+/// ends (032-959). None if a walk does not name its imports.
+pub(in crate::assembly) fn reach<'a>(
+    walks: impl Iterator<Item = &'a Closure>,
+    environments: &[Environment],
+    edits: &[String],
+) -> Option<Affected> {
+    let edits: HashSet<_> = edits.iter().map(String::as_str).collect();
+    let names = |paths: &[Arc<str>]| paths.iter().any(|p| edits.contains(&**p));
+    // A project's settings and setup files reach each of its tests.
+    let moved = environments.iter().filter(|e| {
+        let mut files = e.runner.files.iter();
+        files.any(|p| edits.contains(p.as_str()))
+    });
+    let moved: HashSet<_> = moved.map(|e| e.runner.project.as_str()).collect();
+    let mut found = Affected::default();
+    for walk in walks {
+        let imports = walk.imports.as_ref()?;
+        let file = &walk.test_file;
+        let own = edits.contains(file.path.as_str());
+        let hop = |i: &Arc<FileImports>| {
+            *i.path == *file.path && (names(&i.static_paths) || names(&i.dynamic))
+        };
+        if own || imports.iter().any(hop) {
+            found.direct.push(file.clone());
+        } else if names(&walk.paths) || moved.contains(file.project.as_str()) {
+            found.transitive.push(file.clone());
+        }
+    }
+    Some(found)
+}
+
 impl Part {
     pub(in crate::assembly) fn new(
         files: Vec<TestFileRef>,
@@ -320,43 +353,16 @@ impl Part {
     }
 
     /// Drops the walks that the edits can have changed. Some says what these
-    /// reach. A part whose listing was not done cannot say that, and is not a
-    /// reason to ask the runner now: that would read every file in one call,
-    /// and the next edit waits behind it. `ask_late` asks when all are walked
-    /// (032-959).
+    /// reach. A part whose listing was not done cannot say that; the listing
+    /// says it when it is (`reach`).
     pub(in crate::assembly) fn reached(&mut self, changes: &[InvalidatedPath]) -> Option<Affected> {
-        let known = self.affected(changes);
+        let walks = || self.files.iter().map(|f| &self.closures[f]);
+        let known = self
+            .is_walked()
+            .then(|| reach(walks(), &self.environments, &edited(changes)));
+        let known = known.flatten();
         self.invalidate(changes, known.as_ref().unwrap_or(&Affected::default()));
         known
-    }
-
-    /// What the runner would answer for these edits, from its own walks. Only
-    /// if every file has one: a runner that has just started would have to
-    /// read the whole repository to say the same.
-    fn affected(&self, changes: &[InvalidatedPath]) -> Option<Affected> {
-        if !self.is_walked() {
-            return None;
-        }
-        let edits = edited(changes);
-        let edits: HashSet<_> = edits.iter().map(String::as_str).collect();
-        let names = |paths: &[Arc<str>]| paths.iter().any(|p| edits.contains(&**p));
-        let mut found = Affected::default();
-        for file in &self.files {
-            let walk = &self.closures[file];
-            let own = edits.contains(file.path.as_str());
-            if !own && !names(&walk.paths) {
-                continue;
-            }
-            let hop = |i: &Arc<FileImports>| {
-                *i.path == *file.path && (names(&i.static_paths) || names(&i.dynamic))
-            };
-            if own || walk.imports.iter().flatten().any(hop) {
-                found.direct.push(file.clone());
-            } else {
-                found.transitive.push(file.clone());
-            }
-        }
-        Some(found)
     }
 
     pub(in crate::assembly) fn matches(&self, envs: &[Environment]) -> bool {

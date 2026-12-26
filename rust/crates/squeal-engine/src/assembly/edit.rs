@@ -60,14 +60,16 @@ impl WorktreeEngine {
                 if self.scan.affected.contains_key(&part) {
                     continue;
                 }
-                let budget = self.call_budget(part);
-                let call = match &mut self.hosts[part] {
-                    Host::Js(host) => host.affected(&paths, budget).map(Bare::Local),
-                    Host::Routed(lane) if lane.native.is_none() => {
-                        lane.affected(paths.clone(), budget).map(Bare::Routed)
-                    }
+                match &self.hosts[part] {
+                    Host::Js(_) => (),
+                    Host::Routed(lane) if lane.native.is_none() => (),
                     _ => continue,
-                };
+                }
+                if let Some(reply) = self.reach(part, &paths) {
+                    self.scan.affected.insert(part, reply);
+                    continue;
+                }
+                let call = self.ask_reach(part, paths.clone());
                 calls.push((part, call.map_err(|e| (part, e))?));
             }
             self.scan.late = Some(calls);
@@ -86,6 +88,23 @@ impl WorktreeEngine {
         Ok(true)
     }
 
+    /// What the walks of this scan say. It has one of every file.
+    fn reach(&self, part: usize, paths: &[String]) -> Option<Affected> {
+        let own = |project: &str| self.scan.parts[project] as usize == part;
+        let walks = self.scan.closures.iter();
+        let walks = walks.filter(|c| own(&c.test_file.project));
+        scan::reach(walks, &self.scan.environments, paths)
+    }
+
+    fn ask_reach(&mut self, part: usize, paths: Vec<String>) -> Result<Bare, ClientError> {
+        let budget = self.call_budget(part);
+        match &mut self.hosts[part] {
+            Host::Js(host) => host.affected(&paths, budget).map(Bare::Local),
+            Host::Routed(lane) => lane.affected(paths, budget).map(Bare::Routed),
+            _ => unreachable!(),
+        }
+    }
+
     // Poll after collecting all walks, before fencing discovery. Only mixed
     // edits need another runner call: affected answers for its paths together.
     pub(super) fn edit_cuts(&mut self) -> Result<bool, (usize, ClientError)> {
@@ -96,12 +115,12 @@ impl WorktreeEngine {
             let (cut, bare) = self.cut(part, reply);
             self.scan.cuts.insert(part, cut);
             if !bare.is_empty() {
-                let budget = self.call_budget(part);
-                let call = match &mut self.hosts[part] {
-                    Host::Js(host) => host.affected(&bare, budget).map(Bare::Local),
-                    Host::Routed(lane) => lane.affected(bare, budget).map(Bare::Routed),
-                    _ => unreachable!(),
-                };
+                if let Some(own) = self.reach(part, &bare) {
+                    let cut = self.scan.cuts.get_mut(&part).unwrap();
+                    cut.keep.extend(own.direct);
+                    continue;
+                }
+                let call = self.ask_reach(part, bare);
                 self.scan.bare.push((part, call.map_err(|e| (part, e))?));
             }
         }
