@@ -303,6 +303,8 @@ test/cli/update-cutover.test.ts
 test/cli/install-sh-removed-worktree.test.ts
 # Row 032-449: the installer checks a missing checkout before Git prunes its entry.
 test/cli/install-sh-unpruned-worktree.test.ts
+# Row 032-876: the installer beside the containers of a running stable, with a real node:test run.
+test/cli/install-sh-containers.test.ts
 # Row 018-67 (review 0.1.585 S1): ci record of a real node:test run exits past a stalled read.
 test/ci/record-exit
 # Row 018-107: a real node:test run sees under ci record what it sees unrecorded.
