@@ -55,6 +55,8 @@ fn outage(e: &mut WorktreeEngine, now: u64) -> Value {
     };
     assert_eq!(reason["kind"], "not-planned");
     assert_eq!(reason["state"], "unreachable");
+    assert!(e.withheld().covers("app"));
+    assert!(e.failed_runners()[0].reason.contains("unreachable"));
     assert!(e.control().problem.is_some());
     assert_eq!(reason["since"], "1970-01-01T00:00:00.000Z");
     reason
@@ -77,6 +79,7 @@ fn recover(t: &Scratch, mut e: WorktreeEngine, now: u64, expected: &str) {
     assert!(e.listing_failure().is_none());
     assert!(e.control().problem.is_none());
     assert!(e.status().files[0].current);
+    assert!(e.failed_runners().is_empty());
     assert_eq!(slots(t), 1);
     assert_eq!(operations(t), expected);
     assert!(!t.0.join("local").exists());

@@ -121,6 +121,23 @@ fn the_healthy_files_are_answered_and_nothing_is_called_complete() {
 }
 
 #[test]
+fn a_failed_listing_after_restart_explains_the_unknown_file_without_a_run() {
+    let r = own("", &["one"]);
+    r.cli(&["run", "--all", "--wait", "30000"], 0);
+    r.stop();
+    gone(&r, "one");
+    r.cli(&["start"], 0);
+    until(|| status(&r, &[], 0).get("failedRunners").is_some());
+    assert_eq!(status(&r, &[], 0)["testFileCounts"]["unknown"], 1);
+    for args in [&["checks"][..], &["why", "one.spec.mjs (file-level)"]] {
+        let text = r.cli(args, 0);
+        assert!(text.contains("unknown") && text.contains(GONE), "{text}");
+    }
+    back(&r, "one");
+    all_back(&r, 1);
+}
+
+#[test]
 fn a_stored_clean_checkpoint_does_not_outlive_its_runner() {
     let r = own(APP, &["one"]);
     r.cli(&["run", "--all", "--wait", "30000"], 0);
