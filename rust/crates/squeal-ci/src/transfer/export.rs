@@ -55,18 +55,25 @@ fn rows(db: &Connection, worktree: &str) -> Result<HashMap<TestFileRef, Vec<Valu
     Ok(by_file)
 }
 
-/// Whether the stored sets are as their runs recorded them. A clean-up can take
-/// one row of a set, such as its failure (032-719). Nothing is known of a run
-/// without a record, such as a stable daemon's.
+/// Whether the stored sets are whole: as their run recorded them, or as an
+/// import gave them. Nothing is known of a run without a record, such as a
+/// stable daemon's.
 struct Recorded<'a> {
     rows: Statement<'a>,
     files: Statement<'a>,
+    given: Option<Statement<'a>>,
     runs: HashMap<String, HashMap<TestFileRef, Vec<String>>>,
 }
 
 impl<'a> Recorded<'a> {
     fn new(db: &'a Connection) -> Result<Self> {
+        let imports = db
+            .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='imports'")?
+            .exists([])?;
+        let given = "SELECT i.header FROM imports i JOIN import_files f ON f.import_id=i.id
+            WHERE 'import:'||i.id=? AND f.project=? AND f.path=? AND f.key=?";
         Ok(Self {
+            given: imports.then(|| db.prepare(given)).transpose()?,
             rows: db.prepare(
                 "SELECT c.kind,c.full_name,r.outcome,r.run_id FROM checks c
                 JOIN results r ON r.check_id=c.id AND r.key=?
@@ -94,7 +101,21 @@ impl<'a> Recorded<'a> {
         Ok(&self.runs[run])
     }
 
-    fn holds(&mut self, file: &TestFileRef, key: &str) -> Result<bool> {
+    /// As the daemon asks of an import, `imported.rs`.
+    fn gave(&mut self, import: &str, file: &TestFileRef, key: &str) -> Result<bool> {
+        let Some(given) = &mut self.given else {
+            return Ok(false);
+        };
+        let at = params![import, file.project, file.path, key];
+        let header: Option<String> = given.query_row(at, |r| r.get(0)).optional()?;
+        let header = header.and_then(|h| parse(&h).ok());
+        Ok(header.is_some_and(|h| {
+            h["keyFormat"].as_i64() == Some(KEY_FORMAT_VERSION)
+                && h[WHOLE_SETS].as_bool() == Some(true)
+        }))
+    }
+
+    fn whole(&mut self, file: &TestFileRef, key: &str) -> Result<bool> {
         let rows = self.rows.query_map([key, &file.project, &file.path], |r| {
             let kind: String = r.get(0)?;
             let name = (kind == "test").then(|| r.get::<_, String>(1));
@@ -104,18 +125,20 @@ impl<'a> Recorded<'a> {
             .collect::<rusqlite::Result<Vec<_>>>()?
             .into_iter()
             .unzip();
-        let digest = squeal_store::result_set::digest(key, rows);
-        for run in &runs {
-            if let Some(sets) = self.sets(run)?.get(file)
-                && !sets.contains(&digest)
-            {
-                return Ok(false);
-            }
+        let [run] = &runs.into_iter().collect::<Vec<_>>()[..] else {
+            return Ok(false);
+        };
+        if run.starts_with("import:") {
+            let own = rows.iter().any(|(kind, ..)| kind == "file");
+            return Ok(own && rows.len() > 1 && self.gave(run, file, key)?);
         }
-        Ok(true)
+        let digest = squeal_store::result_set::digest(key, rows);
+        let sets = self.sets(run)?.get(file);
+        Ok(sets.is_some_and(|sets| sets.contains(&digest)))
     }
 }
 
+/// With `WHOLE_SETS` in the header, each other set is left out.
 /// One snapshot. Absolute paths in a file omit it; project-wide ones refuse
 /// the entire export rather than leaking machine-local names into the bundle.
 pub fn export_results(
@@ -138,7 +161,9 @@ pub(super) fn from_connection(
         WHERE worktree_id=? ORDER BY project,path",
     )?;
     let mut keys = q.query([worktree])?;
-    let mut recorded = Recorded::new(&db)?;
+    let mut recorded = (header[WHOLE_SETS].as_bool() == Some(true))
+        .then(|| Recorded::new(&db))
+        .transpose()?;
     let mut shared = lists::Shared::default();
     let mut projects = HashSet::new();
     let (mut files, mut results, mut omitted) = (vec![], vec![], vec![]);
@@ -155,7 +180,9 @@ pub(super) fn from_connection(
             no_result += 1;
             continue;
         };
-        if !recorded.holds(&id, key.as_deref().unwrap_or_default())? {
+        if let Some(recorded) = &mut recorded
+            && !recorded.whole(&id, key.as_deref().unwrap_or_default())?
+        {
             no_result += 1;
             continue;
         }

@@ -1,3 +1,4 @@
+use super::select::kit::whole;
 use squeal_ci::{
     codec::read_bundle,
     export::{run_at, run_cli},
@@ -70,7 +71,11 @@ console.log(JSON.stringify({cwd,status,stdout,stderr,bundle,now:c.nowMs,argv:c.a
         assert_eq!(row["status"], i64::from(status), "{err}");
         assert_eq!(row["stdout"], out.as_str(), "{err}");
         assert_eq!(row["stderr"], err.as_str());
-        assert_eq!(to_string(&row["bundle"]), to_string(&bundle.into()));
+        let mut expected = row["bundle"].clone();
+        if !expected.is_null() {
+            whole(&mut expected);
+        }
+        assert_eq!(to_string(&expected), to_string(&bundle.into()));
     }
 }
 

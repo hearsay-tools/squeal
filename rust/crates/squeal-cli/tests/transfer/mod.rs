@@ -105,6 +105,11 @@ fn seed_with(dir: &Path, setup: impl FnOnce(&ScratchStore)) {
         [&id],
     )
     .unwrap();
+    // As the Rust daemon records the set that its run stores.
+    let set = squeal_store::result_set::digest("k", [("test", Some("works"), "pass")]);
+    let files = format!(r#"[{{"project":"unit","path":"test.ts","sets":["{set}"]}}]"#);
+    let run = "INSERT INTO runs VALUES('r','w',1,?,NULL,'',1,1,'completed')";
+    conn.execute(run, [files]).unwrap();
     setup(&db);
     fs::create_dir(dir.join(".git/squeal")).unwrap();
     conn.execute(

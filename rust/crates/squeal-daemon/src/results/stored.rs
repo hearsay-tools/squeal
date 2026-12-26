@@ -15,8 +15,9 @@
 //! does not count.
 //!
 //! An import has no run, so its set has no digest (032-719). It counts by the
-//! record of the import. An export leaves out each file with a failure, so a row
-//! that is gone can hide none. A run at that key replaces the file's own row in
+//! record of the import. An export leaves out each file with a failure and,
+//! where its header says so, each set that is not whole: a row that is gone can
+//! hide none. A run at that key replaces the file's own row in
 //! any case, and the look-up starts there: what is left of the import beside a
 //! failed run is not asked for.
 use super::*;

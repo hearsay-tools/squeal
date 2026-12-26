@@ -5,6 +5,7 @@ use squeal_ci::{
     parts::read_parts_in,
     record::{run_cli, run_with_exe},
 };
+use squeal_store::result_set::WHOLE_SETS;
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -230,6 +231,8 @@ fn record_to_export() {
             );
         }
 
+        assert_eq!(bundle["header"][WHOLE_SETS].as_bool(), Some(true));
+
         if !vitest {
             let (code, _, why) = squeal_ci::select::run_cli(
                 &args(&[
@@ -259,6 +262,7 @@ fn record_to_export() {
             let carried =
                 squeal_ci::codec::read_bundle(&fs::read(cwd.join("carried.gz")).unwrap()).unwrap();
             assert_eq!(carried["header"]["carry"].as_bool(), Some(true));
+            assert!(carried["header"].get(WHOLE_SETS).is_none());
             assert_eq!(carried["testFiles"], bundle["testFiles"]);
         }
     }

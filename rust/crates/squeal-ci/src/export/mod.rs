@@ -13,7 +13,10 @@ use crate::{codec, parts::*, select, withheld::*};
 pub use args::{ExportArgs, parse_export};
 pub use check::parts_refusal;
 use squeal_json::{Object, Value, object, to_string};
-use squeal_store::layout::{find_worktree_root, normalize};
+use squeal_store::{
+    layout::{find_worktree_root, normalize},
+    result_set::WHOLE_SETS,
+};
 use std::{
     collections::HashMap,
     fs,
@@ -223,6 +226,9 @@ fn export(
     let carrying = !a.carry.is_empty() || a.select.is_some();
     if carrying {
         h.insert("carry", true);
+    } else {
+        // The parts are what the runs reported, not rows of a store.
+        h.insert(WHOLE_SETS, true);
     }
     let tree = head
         .as_str()

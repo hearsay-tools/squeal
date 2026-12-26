@@ -121,6 +121,12 @@ pub(in crate::ci) fn set(value: &mut Value, key: &str, v: impl Into<Value>) {
     };
     o.insert(key, v);
 }
+/// What the Rust export alone says of its sets (032-719).
+pub(in crate::ci) fn whole(bundle: &mut Value) {
+    let mut header = bundle["header"].clone();
+    set(&mut header, squeal_store::result_set::WHOLE_SETS, true);
+    set(bundle, "header", header);
+}
 pub(in crate::ci) fn environment(project: &str, runner: &str, include: &str) -> Value {
     let version = match runner {
         "vitest" => versions::VITEST,

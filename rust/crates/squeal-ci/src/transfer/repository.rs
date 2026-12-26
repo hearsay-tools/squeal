@@ -34,7 +34,9 @@ fn check(db: &Connection) -> Result<()> {
 
 /// The same source, git status and key format as `ci export`.
 pub fn export_header(root: &Path, now: i64) -> Result<Value> {
-    Ok(crate::parts::header(root, false, now)?.into())
+    let mut header = crate::parts::header(root, false, now)?;
+    header.insert(WHOLE_SETS, true);
+    Ok(header.into())
 }
 
 pub fn export_at(path: &Path, worktree: &str, header: &Value) -> Result<ExportedResults> {

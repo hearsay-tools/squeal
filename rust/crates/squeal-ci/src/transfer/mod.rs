@@ -16,7 +16,7 @@ pub use keys::{GIT_ENTRY, RekeyOutcome, Rekeying, at_keys_ci, git_entry_hash, re
 use rusqlite::{Connection, OptionalExtension, params};
 use squeal_json::{Object, Value, object, parse, to_string};
 use squeal_keys::{digest::sha256_text, environment::KEY_FORMAT_VERSION, js::sorted_unique};
-use squeal_store::repos::TestFileRef;
+use squeal_store::{repos::TestFileRef, result_set::WHOLE_SETS};
 use std::{
     collections::{HashMap, HashSet},
     time::{Duration, Instant},

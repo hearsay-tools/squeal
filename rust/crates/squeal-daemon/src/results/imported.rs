@@ -6,6 +6,7 @@
 use super::*;
 use rusqlite::{OptionalExtension, Statement};
 use squeal_keys::environment::KEY_FORMAT_VERSION;
+use squeal_store::result_set::WHOLE_SETS;
 
 const MARK: &str = "import:";
 
@@ -43,13 +44,16 @@ impl<'a> Imports<'a> {
         }))
     }
 
-    /// Whether this import ended and gave this file its results at this key.
+    /// Whether this import ended and gave this file its results at this key, and
+    /// its export left out each set that could have lost a row (032-719).
     pub fn gave(&mut self, id: &str, f: &TestFileRef, key: &str) -> Result<bool> {
         let header: Option<String> = self.header.query_row([id], |r| r.get(0)).optional()?;
-        let format = header.and_then(|h| squeal_json::parse(&h).ok());
-        let format = format.and_then(|h| h["keyFormat"].as_i64());
-        Ok(format == Some(KEY_FORMAT_VERSION)
-            && self.keyed.exists(params![id, f.project, f.path, key])?)
+        let header = header.and_then(|h| squeal_json::parse(&h).ok());
+        let counts = header.is_some_and(|h| {
+            h["keyFormat"].as_i64() == Some(KEY_FORMAT_VERSION)
+                && h[WHOLE_SETS].as_bool() == Some(true)
+        });
+        Ok(counts && self.keyed.exists(params![id, f.project, f.path, key])?)
     }
 }
 
