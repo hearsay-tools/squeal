@@ -46,6 +46,11 @@
    at most one a second. Without a limit it does nothing. `blind()` has no
    `input()`, and a caller sleeps until `due()`.
 
+8. `never` says which names did not come since a `mark`, not even for a moment
+   (032-1013, Linux only). Before the names of an ignored folder are read, `note`
+   it: it then has a watch of one level that gives no hints. One subscription
+   serves all, with at most 256 such folders. `forget` what no run needs.
+
 `WatchSpec` takes relative `excluded` and `extra_files` sets and a `hard_links`
 map from **each** in-scope alias of a multiply-linked regular file to its
 observed inode. Supply updated inodes on replacement. Exact extra names bypass

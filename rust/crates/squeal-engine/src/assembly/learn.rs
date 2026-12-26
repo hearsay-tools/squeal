@@ -285,6 +285,10 @@ impl WorktreeEngine {
                 matches!(&**runner, "node-test" | "pytest")
             })
         };
+        // The run has read all it will, and nothing of it is saved yet.
+        if let (Some(launch), Some(rows)) = (&mut f.launch, v["observed"].as_array()) {
+            launch.watched(&self.ledger, rows, &mut self.watch);
+        }
         let scratch = match (&f.launch, v["observed"].as_array()) {
             (Some(launch), Some(rows)) => self
                 .listing
@@ -345,6 +349,12 @@ impl WorktreeEngine {
         }
         self.flights[n].learned = Some(learned);
         let launch = self.flights[n].launch.take();
+        let marks = self
+            .flights
+            .iter()
+            .filter_map(|f| f.launch.as_ref()?.mark());
+        let oldest = marks.min().unwrap_or(self.watch.mark());
+        self.watch.forget(oldest);
         self.outcomes.own_scratch(sequence, scratch, launch);
         if growth && self.state == State::Ready {
             self.regrow();

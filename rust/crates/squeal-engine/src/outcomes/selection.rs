@@ -123,6 +123,8 @@ pub struct Selection {
     pub(super) left: HashMap<String, Own>,
     /// Reported paths that are as they were at launch.
     pub(super) unmoved: Unmoved,
+    /// See `Report::never`.
+    pub(super) never: HashSet<PathId>,
     /// The key names the worktree's `.git`.
     git: bool,
 }
@@ -151,12 +153,13 @@ impl Selection {
             .collect()
     }
 
-    /// The names that nothing had while the run lasted. The ledger has looked
-    /// at them only since.
+    /// The names that nothing had while the run lasted, as the folder or the
+    /// watch says. The ledger has looked at them only since.
     pub(super) fn absent(&self, ledger: &Ledger) -> HashSet<PathId> {
         let names = self.unmoved.absent.keys();
         let ids = names.filter_map(|p| ledger.paths().lookup(p.as_bytes()));
         ids.filter(|&id| ledger.hash(id) == Content::Absent)
+            .chain(self.never.iter().copied())
             .collect()
     }
 
@@ -220,6 +223,7 @@ impl Selection {
             folders: HashSet::new(),
             left: HashMap::new(),
             unmoved: Unmoved::default(),
+            never: HashSet::new(),
             git: false,
         }
     }
