@@ -1,12 +1,13 @@
 //! Read and format one snapshot. Never read a second time just to print `--full`.
 use super::{Io, Options, live};
 use crate::{
-    VERSION, serving,
+    VERSION,
     status::{pinned_node, wall_ms},
 };
 use squeal_json::{JsString, Value};
 use squeal_states::Collation;
 use squeal_status::{Daemon, ImportsDetail, Queue, Request, text};
+use std::{io, path::Path};
 
 /// What a daemon that runs told: `None` when its answer did not come.
 pub(super) fn daemon(reply: Option<&Value>) -> Daemon {
@@ -17,11 +18,12 @@ pub(super) fn daemon(reply: Option<&Value>) -> Daemon {
     }
 }
 
-/// What a command knows of the daemon from a question without an answer.
-pub(super) fn unanswered(e: &std::io::Error) -> Daemon {
-    if serving::is_busy(e) || live::silent(e) {
+/// What a command knows of the daemon after a question that failed.
+pub(super) fn unanswered(root: &Path, e: &io::Error) -> Daemon {
+    let busy = live::lives(root, e);
+    if busy || live::silent(e) {
         Daemon {
-            busy: serving::is_busy(e),
+            busy,
             ..daemon(None)
         }
     } else {

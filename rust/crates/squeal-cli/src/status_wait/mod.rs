@@ -48,7 +48,7 @@ mod walks;
 use live::Live;
 use selection::{Selection, Store};
 use squeal_daemon::socket::{Checkpoint, Refusal};
-use squeal_json::{Value, object};
+use squeal_json::{JsString, Value, object};
 use squeal_states::{
     QUEUE_UNKNOWN,
     model::{Outcome, Validity},
@@ -66,19 +66,27 @@ pub(super) fn daemon(cwd: &Path) -> Daemon {
         return Daemon::default();
     };
     let read = Live::connect(&root, false, end).and_then(|(live, _)| {
-        let report = || match live.report(end) {
+        serving::answered(end, || match live.report(end) {
             Err(e) if move_up::busy(&e) => Ok(Err(Refusal::Busy)),
             reply => reply.map(Ok),
-        };
-        match serving::answered(end, report) {
-            Err(e) if live::overdue(&e, end) => Err(serving::busy()),
-            reply => Ok(reply.ok()),
-        }
+        })
     });
     match read {
-        Ok(reply) => snapshot::daemon(reply.as_ref()),
-        Err(e) => snapshot::unanswered(&e),
+        Ok(reply) => snapshot::daemon(Some(&reply)),
+        Err(e) => snapshot::unanswered(&root, &e),
     }
+}
+
+/// The notice that no daemon serves this worktree, for other commands than
+/// `status`. The store alone does not know the clone's daemon: ask that one.
+pub(super) fn unserved(cwd: &Path, now: f64, command: &JsString) -> Option<JsString> {
+    let notice = squeal_status::notice::no_daemon_notice(cwd, now, command)?;
+    let root = squeal_store::layout::find_worktree_root(cwd)?;
+    let alive = match Live::connect(&root, false, Instant::now() + SETTLE) {
+        Ok(_) => true,
+        Err(e) => live::lives(&root, &e),
+    };
+    (!alive).then_some(notice)
 }
 
 fn list(v: &Value) -> &[Value] {
@@ -126,7 +134,7 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
     // its queue.
     let (live, unasked) = match Live::discover(&root, end) {
         Ok(live) => (Some(live), snapshot::daemon(None)),
-        Err(e) => (None, snapshot::unanswered(&e)),
+        Err(e) => (None, snapshot::unanswered(&root, &e)),
     };
     let mut asks = ask::Wait::default();
     let mut refreshed = false;
@@ -168,15 +176,10 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
             end.min(Instant::now() + Duration::from_secs(5))
         };
         let refreshing = !refreshed;
-        // It serves this worktree and runs, but had no time for this pass (032-1022).
-        let mut busy = false;
-        let mut heard = |reply: std::io::Result<Value>, by| {
-            busy = reply.as_ref().is_err_and(|e| live::overdue(e, by));
-            reply.ok()
-        };
-        let observation = live
-            .as_ref()
-            .and_then(|l| heard(l.status(!refreshed, by), by));
+        // Why this pass has no report of a daemon that served this worktree.
+        let mut lost = None;
+        let mut heard = |reply: std::io::Result<Value>| reply.map_err(|e| lost = Some(e)).ok();
+        let observation = live.as_ref().and_then(|l| heard(l.status(!refreshed, by)));
         let call = pass.elapsed();
         refreshed |= observation.is_some();
         if probing && refreshed {
@@ -217,13 +220,13 @@ fn execute(opts: &Options, io: &mut Io<'_>) -> u8 {
         let before = live
             .as_ref()
             .filter(|_| observation.is_some())
-            .and_then(|l| heard(l.report(by), by));
-        let told = match (&before, &live) {
-            (None, Some(_)) => Some(Daemon {
-                busy,
+            .and_then(|l| heard(l.report(by)));
+        let told = match lost {
+            Some(e) => Some(Daemon {
+                busy: live::lives(&root, &e),
                 ..snapshot::daemon(None)
             }),
-            (reply, _) => reply.as_ref().map(|b| snapshot::daemon(Some(b))),
+            None => before.as_ref().map(|b| snapshot::daemon(Some(b))),
         };
         let told = told.as_ref().unwrap_or(&unasked);
         let mut status = snapshot::read(io, opts, told);
