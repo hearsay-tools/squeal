@@ -113,6 +113,9 @@ impl First {
     pub fn told(&self, path: &PathId) -> bool {
         self.told.contains(path)
     }
+    pub fn changed(&self) -> &HashSet<PathId> {
+        &self.changed
+    }
     /// The whole inventory is published.
     pub fn listed(&mut self) {
         self.told.clear();

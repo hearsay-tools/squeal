@@ -123,6 +123,7 @@ impl Journal {
                 let applied = self.stamp;
                 let revision = engine.ledger().number();
                 let partial = engine.partial_inventory();
+                let unfinished = engine.has_unfinished_work();
                 let last = Arc::new(move |tx: &Transaction<'_>, verified, end: Instant| {
                     let (removed, mut dirty) = inventory.replace_tracked(tx)?;
                     let growth = shared::publish(tx, &id, &delta, Some(applied))?;
@@ -149,11 +150,12 @@ impl Journal {
                     };
                     let cursor = ledger::replace_exact(tx, &exact)?;
                     // Row 032-448: the same transaction lists this checked revision.
-                    if partial {
-                        ledger::refined::pending(tx, &cursor)?;
+                    let before = if partial {
+                        ledger::refined::pending(tx, &cursor)?
                     } else {
-                        ledger::refined::applied(tx, &cursor)?;
-                    }
+                        ledger::refined::applied(tx, &cursor)?
+                    };
+                    ledger::unanswered::note(tx, &cursor, before, unfinished)?;
                     let sweep = inventory.sweep(tx)?;
                     Ok((
                         Commit {

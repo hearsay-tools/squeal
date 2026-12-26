@@ -11,8 +11,9 @@ const CATCH_UP_PATHS: usize = 10;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unanswered {
     pub revision: i64,
-    /// An inventory followed it. It is a reason only for work that is owed.
-    pub listed: bool,
+    /// A reason to run every file that reads its paths, and not only one that
+    /// was left waiting.
+    pub all: bool,
     pub paths: Vec<Vec<u8>>,
 }
 
@@ -20,15 +21,15 @@ pub struct Unanswered {
 #[derive(Default)]
 pub(super) struct Earlier {
     paths: HashSet<PathId>,
-    /// Those of a revision that an inventory followed, and the last such.
-    listed: HashMap<PathId, i64>,
+    /// Those that the last daemon recorded: the last revision, and its `all`.
+    recorded: HashMap<PathId, (i64, bool)>,
 }
 
 impl Earlier {
     /// `first`: nothing was observed before this pass.
     pub fn note(&mut self, first: bool, changes: impl Iterator<Item = PathId>) {
         for path in changes {
-            self.listed.remove(&path);
+            self.recorded.remove(&path);
             if first {
                 self.paths.insert(path);
             } else {
@@ -45,7 +46,8 @@ impl Earlier {
     /// Whether this change is a reason to run a file whose last run here was at
     /// the revision `ran`.
     pub fn is_reason(&self, path: &PathId, owed: bool, ran: Option<i64>) -> bool {
-        (self.listed.get(path)).is_none_or(|&at| owed && ran.is_none_or(|ran| ran < at))
+        (self.recorded.get(path))
+            .is_none_or(|&(at, all)| (all || owed) && ran.is_none_or(|ran| ran < at))
     }
 }
 
@@ -100,7 +102,7 @@ impl WorktreeEngine {
     pub fn unanswered(&mut self, revisions: Vec<Unanswered>) -> io::Result<()> {
         for Unanswered {
             revision,
-            listed,
+            all,
             paths,
         } in revisions
         {
@@ -111,11 +113,29 @@ impl WorktreeEngine {
             self.first.note_edit(changes());
             self.earlier.note(true, changes());
             self.moves.note(changes());
-            if listed {
-                self.earlier.listed.extend(changes().map(|p| (p, revision)));
-            }
+            let recorded = changes().map(|p| (p, (revision, all)));
+            self.earlier.recorded.extend(recorded);
         }
         Ok(())
+    }
+    /// An inventory was published, and every change is in it and its misses
+    /// were queued.
+    pub fn scheduled(&self) -> bool {
+        self.inventory.index.is_some()
+            && self.changed.is_empty()
+            && self.first.changed().is_empty()
+            && self.earlier.paths.is_empty()
+    }
+    /// At an inventory: whether work of the ones before it is left, or a change
+    /// that they could not queue the misses of.
+    pub fn has_unfinished_work(&self) -> bool {
+        self.carried
+            || !self.earlier.recorded.is_empty()
+            || !self.owed.is_empty()
+            || !self.flights.is_empty()
+            || self.scheduler.queued().next().is_some()
+            || self.scheduler.resting().next().is_some()
+            || self.first.queue.owed().next().is_some()
     }
     /// Whether a file that a first inventory finds with changed inputs waits
     /// behind what an edit made now reaches, also when that is catch-up.

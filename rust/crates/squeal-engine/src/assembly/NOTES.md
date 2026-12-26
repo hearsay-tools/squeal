@@ -459,9 +459,10 @@ All parts of one runner are one lane (`Spec::lane`), as in the stable.
   after it recorded a revision and before the tests ran. The next one finds the
   files as they were recorded, so its pass sees no change. The journal hands
   over the last revisions, and they count as changes that the start found:
-  cut, first part and catch-up as there. One that no inventory followed is a
-  reason for every file that reads its paths. One that an inventory followed is
-  a reason only for a file that was left waiting and has not run since.
+  cut, first part and catch-up as there. One that no inventory followed, or
+  that a kill left unfinished (032-885), is a reason for every file that reads
+  its paths and has not run since. Any other is one only for a file that was
+  left waiting.
   What was left waiting and is no edit's work has no place in an edit's run
   (`Scheduler::left_waiting`): it can be what hung when the daemon stopped, and
   the results of a run are saved when it ends.

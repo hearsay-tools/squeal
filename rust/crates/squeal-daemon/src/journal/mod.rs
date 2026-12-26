@@ -427,7 +427,12 @@ impl Journal {
         let id = self.engine.worktree().to_owned();
         drop(self.pending);
         // 032-394: never skip shutdown or the fence when the handover fails.
-        let handed = owed::hand_over(&self.writer, &id, self.engine.handover());
+        let handed = owed::hand_over(
+            &self.writer,
+            &id,
+            self.engine.handover(),
+            self.engine.scheduled(),
+        );
         let stopped = self.engine.shutdown_in_parts(&mut done);
         fence(&self.writer, &id)?;
         done("waiting for its last writes to store.sqlite");

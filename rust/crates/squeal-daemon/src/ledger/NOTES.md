@@ -87,6 +87,16 @@ It uses in-memory D5 with real git and engine, not 61's queue or a process kill.
 `unanswered::load` reads the newest revisions (100, or 4 MiB of changes) with
 the marker `refined.<worktree>` in the start snapshot. A number above the marker
 has no inventory. The others are read only when a row was left `queued` or
-`running`. No row or marker is written for this, and a store that a stable
-daemon left is read the same way. Without a readable marker every revision
+`running`, or after a kill. A store that a stable daemon left is read the same
+way. Without a readable marker every revision
 counts as listed, as in the stable's `isRefined`.
+
+A clean stop marks each file that waits (`journal/owed.rs`). A kill marks only
+the runs that were claimed, so 191 of 195 files were lost (032-885). The stable
+marks each file at each edit. Here `dev.ledger.<id>.unfinished` is one number
+for the worktree: each inventory sets it, in its own transaction, to the last
+revision that an inventory followed before. It stays while the engine has work
+of earlier ones (`has_unfinished_work`). Every later revision is a
+reason to run a file that reads its paths and has not run since. No write is
+added to a hook, an edit's file or a result. A clean stop deletes the number
+when its marks name everything.

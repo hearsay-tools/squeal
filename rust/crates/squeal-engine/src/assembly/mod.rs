@@ -223,6 +223,8 @@ pub struct WorktreeEngine {
     cache: scan::Cache,
     invalidations: Vec<InvalidatedPath>,
     changed: HashSet<PathId>,
+    /// A tentative inventory left some of `changed` for the next one.
+    carried: bool,
     earlier: earlier::Earlier,
     moves: earlier::Moves,
     first: first::First,
@@ -361,6 +363,7 @@ impl WorktreeEngine {
             cache: scan::Cache::default(),
             invalidations: vec![],
             changed: HashSet::new(),
+            carried: false,
             earlier: Default::default(),
             moves: Default::default(),
             first: Default::default(),
