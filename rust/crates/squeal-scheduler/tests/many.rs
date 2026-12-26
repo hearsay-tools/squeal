@@ -1,0 +1,114 @@
+//! 032-907. An edit that very many tests import directly, none of which has
+//! its name. All are the edit's work, but not in hundreds of runs of four.
+use squeal_scheduler::*;
+
+const EACH_MS: u64 = 20;
+
+fn work(path: u32, revision: u64) -> Work {
+    let id = FileId { project: 0, path };
+    let mut w = Work::new(id, format!("k{path}-{revision}"), revision, Lane(0));
+    w.duration_ms = Some(EACH_MS);
+    w.priority = Priority::Direct;
+    w
+}
+/// As the engine queues one edit: the first four, then the rest as one of many.
+fn edit(s: &mut Scheduler, now: u64, files: u32, revision: u64) {
+    for path in 0..files {
+        let mut w = work(path, revision);
+        w.many = path >= 4;
+        s.enqueue(now, w, Origin::Edit);
+    }
+}
+fn scheduler() -> Scheduler {
+    Scheduler::new(Policy::new(4, 200, None))
+}
+fn start(s: &mut Scheduler, now: u64, workers: usize) -> Tier {
+    let offer = |ask: Ask| Some(Grant::local(workers.min(ask.want)));
+    match s.step(now, offer) {
+        Step::Start(tier) => tier,
+        other => panic!("expected a tier, got {other:?}"),
+    }
+}
+fn complete(s: &mut Scheduler, t: &Tier) {
+    let files = t.files.iter().map(|&id| (id, Report::Accepted));
+    assert!(s.finish(t.id, End::Completed, files));
+}
+
+#[test]
+fn a_thousand_importers_take_a_few_runs_and_none_of_them_waits() {
+    let mut s = scheduler();
+    edit(&mut s, 0, 1_000, 1);
+    let first = start(&mut s, 0, 8);
+    assert_eq!((first.kind, first.files.len()), (Kind::Edit, 4));
+    complete(&mut s, &first);
+    let mut runs = 1;
+    while s.queued().next().is_some() {
+        // Somebody who waits for the edit waits for every one of them.
+        let id = s.queued().next().unwrap().id;
+        assert_eq!(s.origin(id), Origin::Edit);
+        let tier = start(&mut s, 0, 8);
+        // No wider than the background, and under its ceiling.
+        assert_eq!(tier.allocation, Allocation::Local(8));
+        assert_eq!(tier.pool, PoolAsk::of(Kind::Backlog));
+        complete(&mut s, &tier);
+        runs += 1;
+    }
+    assert_eq!(runs, 6);
+}
+
+#[test]
+fn slow_ones_share_a_run_for_about_a_second() {
+    let mut s = scheduler();
+    for path in 0..100 {
+        let mut w = work(path, 1);
+        w.many = true;
+        w.duration_ms = Some(if path < 50 { 100 } else { 3_000 });
+        s.enqueue(0, w, Origin::Edit);
+    }
+    // A failure is told when its run ends.
+    let quick = start(&mut s, 0, 8);
+    assert!(quick.estimated_end <= 1_000.0, "{}", quick.estimated_end);
+    assert_eq!(quick.files.len(), 50);
+    complete(&mut s, &quick);
+    // Each one is longer than that: one round of the workers.
+    assert_eq!(start(&mut s, 0, 8).files.len(), 8);
+}
+
+#[test]
+fn without_room_they_run_as_today() {
+    for workers in [0, 1, 2] {
+        let mut s = scheduler();
+        for path in 0..40 {
+            let mut w = work(path, 1);
+            (w.many, w.duration_ms) = (true, Some(900));
+            s.enqueue(0, w, Origin::Edit);
+        }
+        let Step::Start(tier) = s.step(0, |_| (workers > 0).then(|| Grant::local(workers))) else {
+            panic!("an edit's work waits for no permit")
+        };
+        assert_eq!((tier.kind, tier.files.len()), (Kind::Edit, 4), "{workers}");
+        assert_eq!(tier.allocation, Allocation::Unleased);
+    }
+}
+
+#[test]
+fn the_next_edit_cuts_their_run_and_they_follow_it_at_once() {
+    let mut s = scheduler();
+    edit(&mut s, 0, 300, 1);
+    let first = start(&mut s, 0, 8);
+    complete(&mut s, &first);
+    let many = start(&mut s, 0, 8);
+    assert!(many.files.len() > 100);
+    // Its own rest does not cut it.
+    assert!(!matches!(s.step(1, |_| None), Step::Cancel(..)));
+    let mut other = work(900, 2);
+    other.priority = Priority::Edited;
+    s.enqueue(2, other, Origin::Edit);
+    assert_eq!(s.step(2, |_| None), Step::Cancel(many.id, Cancel::Backlog));
+    assert!(s.finish(many.id, End::Cancelled, []));
+    let next = start(&mut s, 3, 8);
+    assert_eq!(next.files[0].path, 900);
+    complete(&mut s, &next);
+    // No 20 s of quiet: they are still the work of an edit.
+    assert!(start(&mut s, 4, 8).files.len() > 100);
+}

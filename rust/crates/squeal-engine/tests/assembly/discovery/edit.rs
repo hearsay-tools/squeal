@@ -84,6 +84,35 @@ fn broad_edit_keeps_direct_namesake_and_four_then_wakes_backlog() {
     e.shutdown().unwrap();
 }
 
+/// 032-907. None has the name of the edited file, so all are the edit's work.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn very_many_importers_of_an_edited_file_share_runs() {
+    let t = Scratch::new("many");
+    let body = "import {it} from 'vitest'; import n from './n.mjs'; it('n',()=>{if(!n)throw Error()});";
+    for i in 0..60 {
+        t.write(&format!("c{i:02}.test.mjs"), body);
+    }
+    t.write("n.mjs", "export default 1;");
+    let mut e = start(&t);
+    ready(&mut e);
+    t.write("n.mjs", "export default 2;");
+    assert!(!e.confirm_inputs(1000).unwrap());
+    ready(&mut e);
+    let mut runs = vec![];
+    while runs.iter().sum::<usize>() < 60 {
+        until(|| {
+            e.step_with(0, 1000, |ask| Some(Grant::local(ask.want.min(4))), |_| {})
+                .unwrap();
+            e.active_tier().is_some()
+        });
+        runs.push(result(&mut e, 0).files.len());
+    }
+    assert_eq!(runs[0], 4, "{runs:?}");
+    assert!(runs.len() <= 6, "{runs:?}");
+    e.shutdown().unwrap();
+}
+
 #[test]
 #[ignore = "requires SQUEAL_NODE and pnpm install"]
 fn bare_direct_failure_does_not_wait_for_catch_up() {

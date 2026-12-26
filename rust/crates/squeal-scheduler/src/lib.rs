@@ -90,6 +90,9 @@ pub struct Work {
     pub here: bool,
     /// Changed before the daemon started: a newer edit goes first.
     pub older: bool,
+    /// An edit's work beside very many others: tests that import what changed,
+    /// none of which has its name. They share runs (032-907).
+    pub many: bool,
 }
 
 impl Work {
@@ -117,6 +120,7 @@ impl Work {
             alone: false,
             here: false,
             older: false,
+            many: false,
         }
     }
 
