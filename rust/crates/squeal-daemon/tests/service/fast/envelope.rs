@@ -74,14 +74,20 @@ fn combined_overflow_and_lost_vote_leave_both_news_and_count_owed() {
     combined(210_000);
 }
 
+// List y before registration so it stays unrequested. Creating it after
+// registration schedules an edit run, and even an empty file can pass.
+fn with_open_y(s: &mut Settings) {
+    fs::write(s.root.join("y.test.mjs"), "").unwrap();
+}
+
 fn combined(width: usize) {
-    let c = Case::new(
+    let c = Case::configure(
         Harness::Codex,
         &REQUIRED.replace("suite", &"w".repeat(width)),
         RED,
+        with_open_y,
     );
     // Request just x. The still-open y holds while x supplies untold news.
-    fs::write(c.f.settings.root.join("y.test.mjs"), "").unwrap();
     let h = c.handle();
     h.evidence(end()).unwrap();
     // A first complexity count after the open is owed news of its own.
@@ -217,8 +223,14 @@ fn open_group(n: usize, at: &str) -> Case {
         {{"name":"{name}","runner":"nodeTest","tests":["**/y.test.mjs"],"at":"{at}"}}
     ]"#
     );
-    let c = Case::new(Harness::Codex, &checks, RED);
-    fs::write(c.f.settings.root.join("y.test.mjs"), "").unwrap();
+    let c = if at == "manual" {
+        // A manual group needs an edit to queue y but never runs it.
+        let c = Case::new(Harness::Codex, &checks, RED);
+        fs::write(c.f.settings.root.join("y.test.mjs"), "").unwrap();
+        c
+    } else {
+        Case::configure(Harness::Codex, &checks, RED, with_open_y)
+    };
     c.handle().evidence(end()).unwrap();
     c.fail();
     c.wait_code();
@@ -232,9 +244,6 @@ fn first_combined_wire_overflow_preserves_main_and_side_priors() {
     // exceed 1 MiB. The same seed fits with a short command.
     let mut c = open_group(205_000, "stop");
     c.who = Harness::ClaudeCode;
-    // Only `suite` was asked for: the other file runs in the background, and
-    // its save is no part of the refusal compared below.
-    wait(|| (priors(&c)[0].iter()).any(|(k, v)| k == "observed.app" && v.contains("y.test.mjs")));
     let before = priors(&c);
     let failures = c.f.service.writers[0].stats().failures;
     let sides = || [1, 2].map(|i| c.f.service.writers[i].stats().submitted);
