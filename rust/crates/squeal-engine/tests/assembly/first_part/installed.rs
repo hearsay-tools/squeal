@@ -56,11 +56,20 @@ fn listed(name: &str, change: impl FnOnce(&Scratch)) -> (Scratch, Seed) {
     (t, seed)
 }
 
-/// As after an install: the folders that Vite makes for itself are gone.
+/// The store has another copy of the lock file, as in a new worktree, and this
+/// one is surely older than the runners. Only its folder is not: Vite makes
+/// `.vite-temp` in it.
 fn without_temp(t: &Scratch) {
+    let modules = t.0.join("repo/node_modules");
     for name in [".vite", ".vite-temp"] {
-        let _ = fs::remove_dir_all(t.0.join("repo/node_modules").join(name));
+        let _ = fs::remove_dir_all(modules.join(name));
     }
+    let lock = modules.join(".package-lock.json");
+    let text = fs::read(&lock).unwrap();
+    fs::remove_file(&lock).unwrap();
+    fs::write(&lock, text).unwrap();
+    // More than the engine's margin for two clocks.
+    std::thread::sleep(Duration::from_millis(2_200));
 }
 fn edited_first(name: &str, change: impl FnOnce(&Scratch)) {
     let (t, seed) = listed(name, change);
