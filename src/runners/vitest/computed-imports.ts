@@ -41,16 +41,17 @@ export class ComputedImports {
     this.#by.clear();
   }
 
-  /** After Vite served the module `id` to `importer`. */
-  note(id: string, importer: string, environment: DevEnvironment): void {
+  /** After Vite served the module `id` to `importer`. True for the first load by a computed name. */
+  note(id: string, importer: string, environment: DevEnvironment): boolean {
     const target = environment.moduleGraph.getModuleById(id);
-    if (target === undefined) return;
+    if (target === undefined) return false;
     const asked = this.#importer(importer, environment);
-    if (asked.seen.has(target)) return;
+    if (asked.seen.has(target)) return false;
     asked.seen.add(target);
-    if (asked.named.has(target)) return;
+    if (asked.named.has(target)) return false;
     this.#edges.push({ above: asked.nodes, target });
     this.#by.set(target, [...(this.#by.get(target) ?? []), ...asked.nodes]);
+    return true;
   }
 
   #importer(importer: string, environment: DevEnvironment): Asked {
