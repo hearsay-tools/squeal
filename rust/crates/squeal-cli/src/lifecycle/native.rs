@@ -1,7 +1,7 @@
 //! Clone protocol: every action is fenced by the greeting, and every
 //! worktree action by its registration. Only remove asks the clone to exit.
 use super::{Duration, Instant, POLL, Repo, Result, SOCKET, absent, stat};
-use crate::serving;
+use crate::{failed_runner, serving};
 use squeal_daemon::{
     launch::{self, LiveLaunch, Registration, Target},
     scratch::Scratch,
@@ -404,7 +404,13 @@ pub(super) fn start(repo: &Repo, end: Instant) -> Result<Started> {
 /// Register only after a validated inventory proves absence. A competing
 /// registration may win in between. Join it, never replace its settings.
 /// `ours` once this start's own registration is confirmed.
+///
+/// A daemon that cannot work on this worktree, as with settings that do not
+/// load, takes the registration, records why and ends it. A second end for the
+/// same reason is the answer (032-905): another try ends like that too.
 fn serve(repo: &Repo, s: &Scratch, owner: &Pong, ours: &mut bool, end: Instant) -> Result<String> {
+    let mut made = false;
+    let mut ended = None;
     loop {
         let mut busy = false;
         let stats = serving::when_free(end, || ask(s, owner, &Request::Stats, end))?
@@ -424,6 +430,13 @@ fn serve(repo: &Repo, s: &Scratch, owner: &Pong, ours: &mut bool, end: Instant) 
                     Err(why) => return Err(format!("status: {why:?}").into()),
                 }
             } else {
+                if made {
+                    let why = failed_runner::stored(&repo.root);
+                    if let Some(why) = why.clone().filter(|_| why == ended) {
+                        return Err(why.into());
+                    }
+                    ended = why;
+                }
                 let request = Request::Register {
                     settings: crate::daemon::settings(&repo.root)?,
                     replace: None,
@@ -431,6 +444,7 @@ fn serve(repo: &Repo, s: &Scratch, owner: &Pong, ours: &mut bool, end: Instant) 
                 match ask(s, owner, &request, end)? {
                     Ok(_) => {
                         *ours = true;
+                        made = true;
                         continue;
                     }
                     Err(Refusal::Busy) => busy = true,

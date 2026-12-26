@@ -258,6 +258,35 @@ fn settings_that_no_longer_load_end_an_older_clean_checkpoint() {
     }
 }
 
+/// 032-905: it registered again for 30 s, then blamed a daemon that answers.
+#[test]
+fn a_start_says_at_once_which_setting_no_daemon_can_work_with() {
+    let r = own("", &["one"]);
+    let good = fs::read_to_string(r.root.join("squeal.config.json")).unwrap();
+    let start = || {
+        let mut cmd = r.cmd(env!("CARGO_BIN_EXE_squeal"));
+        let began = std::time::Instant::now();
+        let out = cmd.arg("start").output().unwrap();
+        assert!(began.elapsed().as_secs() < 15, "{out:?}");
+        (out.status.code(), String::from_utf8(out.stderr).unwrap())
+    };
+    // In a worktree that no daemon has listed yet, and in one that is known.
+    for bad in [r#"{"runner":"nodeTest"}"#, r#"{"nodeTest":7}"#] {
+        r.put("squeal.config.json", bad);
+        let (code, said) = start();
+        assert_eq!(code, Some(1), "{said}");
+        let failed = status(&r, &[], 0)["failedRunners"][0]["message"].clone();
+        let why = failed.as_str().unwrap().to_owned();
+        assert!(why.contains("squeal.config.json: "), "{why}");
+        assert!(said.trim_end().ends_with(&why), "{said}");
+        // The recorded reason does not hold back a start that can work.
+        r.put("squeal.config.json", &good);
+        assert_eq!(start(), (Some(0), String::new()));
+        r.cli(&["run", "--all", "--wait", "30000"], 0);
+        r.stop();
+    }
+}
+
 /// The healthy file runs until the test lets it go; the runner is installed meanwhile.
 fn recovers_during(force: bool) -> Repo {
     let r = own(APP, &["one"]);
