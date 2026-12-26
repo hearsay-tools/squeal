@@ -352,7 +352,13 @@ fn in_turn<T>(end: Instant, mut op: impl FnMut() -> Result<T, Refusal>) -> Resul
     let mut waited = false;
     loop {
         match op() {
-            Err(Refusal::Busy) if Instant::now() + AGAIN < end => thread::sleep(AGAIN),
+            Err(Refusal::Busy) if Instant::now() + AGAIN < end => {
+                #[cfg(test)]
+                if let Some(waiting) = crate::lifecycle::PIN_WAIT.take() {
+                    waiting.send(()).unwrap();
+                }
+                thread::sleep(AGAIN);
+            }
             Err(Refusal::Unavailable) if waited && Instant::now() >= end => {
                 return Err(Refusal::Busy);
             }

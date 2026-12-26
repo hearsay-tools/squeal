@@ -153,6 +153,10 @@ pub(in crate::service) fn run(
         None => Step::take(ctx, hook)?,
     };
     let decision = ctx.history_presence()?.decision();
+    #[cfg(test)]
+    if let Some(probe) = crate::lifecycle::PIN_ENTER.take() {
+        probe();
+    }
     let leave = ctx.owner.exclusive(ctx.deadline, || {
         ctx.recheck()?;
         let c = consumer(ctx)?;
