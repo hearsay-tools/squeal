@@ -35,6 +35,22 @@ pub enum Loss {
     Watch(std::io::Error),
 }
 
+/// Which entries of the root itself came or went, also those that no rule lets
+/// into a batch. An entry that only got other contents is not among them.
+#[derive(Debug, Default)]
+pub struct Entries {
+    pub names: BTreeMap<PathBuf, Kinds>,
+    /// There may have been more.
+    pub lost: bool,
+}
+
+/// What came or went under one name. Both: either, or nobody knows.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Kinds {
+    pub file: bool,
+    pub folder: bool,
+}
+
 /// The engine-facing debounce state, independent of OS delivery.
 pub struct Feed {
     spec: Rules,
@@ -48,6 +64,7 @@ pub struct Feed {
     // through repeated writes and full passes, including while a retry is due.
     temps: BTreeMap<PathBuf, Option<u64>>,
     temp_overflow: bool,
+    entries: Entries,
 }
 
 impl Feed {
@@ -62,6 +79,7 @@ impl Feed {
             pending: BTreeSet::new(),
             temps: BTreeMap::new(),
             temp_overflow: false,
+            entries: Entries::default(),
             lost: None,
         })
     }
@@ -97,7 +115,20 @@ impl Feed {
         }
     }
 
+    /// An entry of the root itself came or went. No `folder`: unknown.
+    pub fn entered(&mut self, name: &Path, folder: Option<bool>) {
+        let known = &mut self.entries.names;
+        if known.len() == MAX_HINTS && !known.contains_key(name) {
+            self.entries.lost = true;
+            return;
+        }
+        let kinds = known.entry(name.to_owned()).or_default();
+        kinds.file |= folder != Some(true);
+        kinds.folder |= folder != Some(false);
+    }
+
     pub fn report_loss(&mut self, reason: Loss) {
+        self.entries.lost = true;
         self.lost.get_or_insert(reason);
         self.request_reconcile();
     }

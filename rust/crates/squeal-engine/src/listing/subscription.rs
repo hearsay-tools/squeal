@@ -10,6 +10,12 @@ pub(super) struct Synced {
     links: BTreeMap<PathId, u64>,
 }
 
+/// The next look starts anew, and knows nothing of what came and went.
+pub(super) fn failed(watch: &mut Watch) {
+    watch.request_reconcile();
+    watch.lose_entries();
+}
+
 impl Synced {
     pub(super) fn new(listing: &Listing, ledger: &Ledger, status: &Status, rules: &Rules) -> Self {
         Self {
@@ -49,7 +55,7 @@ impl Listing {
         self.names = None;
         let mut pass = self
             .observe(ledger, watch, hints, now, created_at, &mut synced)
-            .inspect_err(|_| watch.request_reconcile())?;
+            .inspect_err(|_| failed(watch))?;
         // Leave no proof on any error, including a failed update.
         self.synced = synced;
         self.names = Some(pass.names.clone());

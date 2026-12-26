@@ -166,7 +166,7 @@ impl Listing {
         created_at: i64,
     ) -> io::Result<Pass> {
         self.observe(ledger, watch, hints, now, created_at, &mut None)
-            .inspect_err(|_| watch.request_reconcile())
+            .inspect_err(|_| subscription::failed(watch))
     }
 
     fn observe(
@@ -308,7 +308,7 @@ impl Listing {
             members: membership.clone(),
             opaque: std::mem::take(&mut status.excluded),
         });
-        let top = self.look_top(&root, &membership, &status.ignored, hints, watch)?;
+        let top = self.look_top(&root, &membership, &status.ignored, watch)?;
         let batch = Batch {
             trigger,
             created_at,

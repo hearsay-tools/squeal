@@ -231,6 +231,10 @@ impl Native {
         }
         for path in self.rx.try_iter().take(MAX_HINTS) {
             feed.hint(feed.now, &path);
+            // The flags are of all that happened to it lately, so not used.
+            if path.components().count() == 1 {
+                feed.entered(&path, None);
+            }
         }
         if !self.links.is_empty() {
             let zero = libc::timespec {

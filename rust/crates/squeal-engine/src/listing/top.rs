@@ -3,7 +3,7 @@
 //! there all the time. So is `.git`, which every worktree has. A glob of a
 //! module is not read here but as any folder (`views.rs`): the runner loads an
 //! ignored file too.
-use super::{Hints, Listing, git, inspect::Root, path, views::proof};
+use super::{Listing, git, inspect::Root, path, views::proof};
 use rustix::fs::{AtFlags, Dir, FileType, statat};
 use squeal_keys::{
     files::{EMPTY_LISTING, names_hash},
@@ -62,7 +62,6 @@ impl Listing {
         root: &Root,
         members: &git::Membership,
         ignored: &Names,
-        hints: &Hints,
         watch: &mut Watch,
     ) -> io::Result<Top> {
         let old = &self.top;
@@ -79,11 +78,12 @@ impl Listing {
         // An entry that stands throughout is in every read, also of a folder
         // that moves meanwhile. What comes or goes is for the next look.
         let mut entries = vec![];
+        let (mut folders, mut links) = (Names::new(), Names::new());
         for item in Dir::read_from(&root.fd)? {
             let item = item?;
             let name = item.file_name();
             let bytes = name.to_bytes();
-            if matches!(bytes, b"." | b".." | b".git") || ignored(bytes) {
+            if matches!(bytes, b"." | b".." | b".git") {
                 continue;
             }
             let kind = match item.file_type() {
@@ -93,35 +93,49 @@ impl Listing {
                 },
                 kind => kind,
             };
-            entries.push((bytes.to_vec(), kind));
+            match kind {
+                FileType::Directory => _ = folders.insert(bytes.to_vec()),
+                FileType::Symlink => _ = links.insert(bytes.to_vec()),
+                _ => {}
+            }
+            if !ignored(bytes) {
+                entries.push((bytes.to_vec(), kind));
+            }
         }
-        let there: Names = entries.iter().map(|(name, _)| name.clone()).collect();
-        let mut asked: Names = (there.iter())
-            .filter(|n| !member(n) && !old.asked.contains(*n))
-            .cloned()
+        let mut asked: Names = (entries.iter())
+            .filter(|(n, _)| !member(n) && !old.asked.contains(n))
+            .map(|(n, kind)| form(n, *kind == FileType::Directory))
             .collect();
-        // What came and went between two looks is in no read. The watcher says
-        // its name, as the times of the folder say that there was one.
-        let mut gone = Names::new();
-        if old.stamp.moved != 0 && times != old.times {
-            let hinted = hints.paths.iter().filter_map(|p| first(p));
-            gone = (hinted.chain(watch.waiting().filter_map(first)))
-                .filter(|n| n != b".git" && !there.contains(n) && !old.names.contains(n))
-                .filter(|n| !ignored(n) && !member(n))
-                .collect();
-            asked.extend(gone.iter().cloned());
+        // What came and went between two looks, or went and came back, is in no
+        // read. Only the watch can tell, and it must tell all: the times of the
+        // folder move with each such entry.
+        let came = watch.entries();
+        let mut moved = came.lost || (times != old.times && came.names.is_empty());
+        let mut went = Names::new();
+        for (name, kinds) in &came.names {
+            let name = name.as_os_str().as_bytes();
+            if name == b".git" {
+                continue;
+            }
+            // Git looks at the disk: it takes a file for the folder that is
+            // there now, and refuses a folder where a link is.
+            let unlike = kinds.file && folders.contains(name);
+            if member(name) || unlike || kinds.folder && links.contains(name) {
+                moved = true;
+                continue;
+            }
+            let forms = [(kinds.file, false), (kinds.folder, true)];
+            went.extend((forms.iter().filter(|f| f.0)).map(|f| form(name, f.1)));
         }
+        asked.extend(went.iter().cloned());
         let ignored = self.ignored_tops(&asked)?;
-        entries.retain(|(name, _)| !ignored.contains(name));
+        moved |= went.iter().any(|n| !ignored.contains(n));
+        entries.retain(|(n, kind)| !ignored.contains(&form(n, *kind == FileType::Directory)));
         entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         entries.dedup_by(|a, b| a.0 == b.0);
         let names: Names = entries.iter().map(|(name, _)| name.clone()).collect();
         let view = proof(&entries);
-        let moved = names != old.names
-            || view != old.view
-            || old.stamp.moved == 0
-            || hints.lost.is_some()
-            || gone.iter().any(|n| !ignored.contains(n));
+        moved |= names != old.names || view != old.view || old.stamp.moved == 0;
         Ok(Top {
             stamp: Stamp {
                 names: digest(&names),
@@ -134,24 +148,15 @@ impl Listing {
         })
     }
 
-    /// Ask for each name also as a folder: what is gone has no kind.
-    fn ignored_tops(&self, names: &Names) -> io::Result<Names> {
-        if names.is_empty() {
-            return Ok(Names::new());
-        }
+    fn ignored_tops(&self, forms: &Names) -> io::Result<Names> {
         let mut input = vec![];
-        for name in names {
-            for end in [&b"\0"[..], b"/\0"] {
-                input.extend_from_slice(b"./");
-                input.extend_from_slice(name);
-                input.extend_from_slice(end);
-            }
+        for name in forms {
+            input.extend_from_slice(b"./");
+            input.extend_from_slice(name);
+            input.push(0);
         }
         let raw = self.repo.tree()?.raw_ignored(&input)?;
-        let name = |found: &[u8]| {
-            let name = found.strip_prefix(b"./").unwrap_or(found);
-            name.strip_suffix(b"/").unwrap_or(name).to_vec()
-        };
+        let name = |found: &[u8]| found.strip_prefix(b"./").unwrap_or(found).to_vec();
         Ok(git::records(&raw)?.map(name).collect())
     }
 
@@ -174,6 +179,13 @@ impl Listing {
     pub(super) fn top_moved(&self, top: &Top) -> bool {
         self.topped.is_some_and(|told| told != top.stamp.moved)
     }
+}
+
+/// As Git is asked for it. A rule can be for folders alone.
+fn form(name: &[u8], folder: bool) -> Vec<u8> {
+    let mut form = name.to_vec();
+    form.extend_from_slice(if folder { b"/" } else { b"" });
+    form
 }
 
 fn digest(names: &Names) -> Option<Arc<str>> {

@@ -1,4 +1,4 @@
-use super::{Batch, Feed, Loss, RECONCILE, Rules, WatchSpec, backend::Native};
+use super::{Batch, Entries, Feed, Loss, RECONCILE, Rules, WatchSpec, backend::Native};
 use rustix::fs::{self, AtFlags, FileType, Mode, OFlags};
 use rustix::io::Errno;
 use std::io;
@@ -148,7 +148,11 @@ impl Watch {
             self.pause = (2 * self.pause).min(RETRY);
         }
         match next {
-            Ok(native) => self.native = Some(native),
+            Ok(native) => {
+                // The old one may still hold what no batch tells.
+                self.pump();
+                self.native = Some(native);
+            }
             Err(e) if limit.is_none() => return Err(e),
             Err(_) => (),
         }
@@ -227,14 +231,23 @@ impl Watch {
         (batch.reconcile || !batch.paths.is_empty()).then_some(batch)
     }
 
-    /// The paths of the hints so far that no batch has delivered yet.
-    pub fn waiting(&mut self) -> impl Iterator<Item = &Path> {
+    fn pump(&mut self) {
         if let Some(native) = &mut self.native
             && let Err(e) = native.pump(&mut self.feed)
         {
             self.feed.report_loss(Loss::Watch(e));
         }
-        self.feed.pending.iter().map(|p| p.as_path())
+    }
+
+    /// Since the last call, up to now, whether or not a batch has them.
+    pub fn entries(&mut self) -> Entries {
+        self.pump();
+        std::mem::take(&mut self.feed.entries)
+    }
+
+    /// What `entries` gave has been of no use.
+    pub fn lose_entries(&mut self) {
+        self.feed.entries.lost = true;
     }
 
     pub fn request_reconcile(&mut self) {

@@ -46,13 +46,19 @@ pub(super) fn project(t: &Scratch, ignore: &str, tracked: &[&str], names: &[&str
 }
 
 pub(super) fn spec(t: &Scratch, name: &str, body: &str) {
+    // Of Jest if it is CommonJS.
+    let head = if name.ends_with(".cjs") {
+        "const fs=require('fs');"
+    } else {
+        "import {it} from 'vitest';import fs from 'node:fs';import {execFileSync} from 'node:child_process';"
+    };
     t.write(
         name,
         &format!(
-            r#"import {{it}} from 'vitest';import fs from 'node:fs';import {{execFileSync}} from 'node:child_process';
+            r#"{head}
 const pause=async()=>{{fs.writeFileSync('../entered','');while(fs.existsSync('../gate'))await new Promise(r=>setTimeout(r,10))}};
 const read=(p,want)=>{{const got=fs.readFileSync(p,'utf8');if(got!==want)throw Error(p+' is '+got)}};
-it('works',{{timeout:30000}},async()=>{{{body}}});"#
+it('works',async()=>{{{body}}},30000);"#
         ),
     );
 }
