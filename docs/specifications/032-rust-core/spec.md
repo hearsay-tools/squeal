@@ -228,15 +228,16 @@ Approved by the human, 2026-12-25 (task `c15c0ec0`, decision 528). The full text
 
 ### D18. Finish line for the stable Rust version (2026-12-26)
 
-Accepted by the human on 2026-12-26 ("This list looks good"). The stable Rust version is ready to be released, when the human asks for it, once all five hold:
+Accepted by the human on 2026-12-26 ("This list looks good"). The stable Rust version is ready to be released, when the human asks for it, once all six hold:
 
 1. The changes that were already built on 2026-12-26 are in a beta, or dropped with a reason.
 2. Every runner takes at most 1.1 times the time of the current stable, shown in one full run of the benchmark and in the runner measurement of D17.
 3. One independent review has read everything that is not on main.
 4. macOS works: the packages install, take over from stable and roll back, and the tests pass there.
-5. The human has used it for a week without a new serious fault.
+5. Coverage of node:test and Jest works as in the current stable (D17, row 032-726; the human, asked separately on 2026-12-26: "Before stable").
+6. The human has used it for a week without a new serious fault.
 
-Until then only serious faults of normal use are repaired: a wrong test result, a message that never comes, damage to files or machines, a rollback that fails. Every other find is a board row for after this release. Coverage of node:test and Jest (D17, row 032-726) was not on the list that the human saw; the human is asked about it separately.
+Until then only serious faults of normal use are repaired: a wrong test result, a message that never comes, damage to files or machines, a rollback that fails. Every other find is a board row for after this release.
 
 ## Testing
 
