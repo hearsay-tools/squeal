@@ -19,7 +19,7 @@ const test = (...body: readonly string[]) =>
     "",
   ].join("\n");
 
-const TESTS = ["held", "beside", "gone", "outside"].map((name) => ({
+const TESTS = ["held", "beside", "gone", "named", "outside"].map((name) => ({
   project: "",
   path: `${name}.test.ts`,
 }));
@@ -28,16 +28,18 @@ export const VITEST_MISSED_IMPORTS: readonly Case[] = [
   {
     kind: "adapter:vitest",
     name: "names that a computed import missed (row 032-957)",
-    why: "032-957: a module in a new temporary folder, a missing folder and what stands beside a folder; the mark for them is no part of a key or of what the run stores",
+    why: "032-957: a module in a new temporary folder, a missing folder and what stands beside a folder or a file; the mark for them is no part of a key or of what the run stores",
     input: {
       observe: true,
       files: {
         "package.json": '{ "name": "validity-missed", "private": true, "type": "module" }\n',
         "vitest.config.ts": 'export default { test: { include: ["*.test.ts"] } };\n',
         "lib/box/index.ts": "export const value = 1;\n",
+        "lib/one.ts": "export const value = 1;\n",
         "beside.test.ts": test('  expect(await load(["./lib", "box"].join("/"))).toBe(1);'),
         "gone.test.ts": test('  expect(await load(["./gen", "deep", "m"].join("/"))).toBe(0);'),
         "held.test.ts": HELD,
+        "named.test.ts": test('  expect(await load(["./lib", "one"].join("/"))).toBe(1);'),
         "outside.test.ts": test(
           '  const folder = mkdtempSync(tmpdir() + "/missed-");',
           '  writeFileSync(folder + "/m.mjs", "export const value = 1;");',
