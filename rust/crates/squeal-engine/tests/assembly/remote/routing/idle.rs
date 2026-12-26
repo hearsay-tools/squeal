@@ -28,6 +28,7 @@ fn machine_with(t: &Scratch, clock: Arc<AtomicI64>, peer: Value) -> WorktreeEngi
     script(
         &provider,
         r#"echo "$1" >> "$HOME/operations"
+if [ "$1" = wake ] && [ -f "$HOME/fail-wake" ]; then exit 1; fi
 if [ "$1" = acquire ]; then echo '{"v":1,"id":"one","destination":"box","sleepOnIdle":true}'; fi"#,
     );
     let hook = |op: &str| array![provider.to_str().unwrap(), op];
@@ -262,3 +263,6 @@ mod install;
 
 #[path = "idle/edits.rs"]
 mod edits;
+
+#[path = "idle/wake.rs"]
+mod wake;

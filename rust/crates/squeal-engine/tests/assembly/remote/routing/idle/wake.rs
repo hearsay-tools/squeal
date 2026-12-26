@@ -1,0 +1,93 @@
+//! 032-752: a failed wake has not answered the edit or request.
+use super::*;
+
+#[derive(Clone, Copy)]
+enum Demand {
+    Edit,
+    Named,
+    All,
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn an_edit_survives_a_failed_wake() {
+    retry(Demand::Edit);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_named_wait_survives_a_failed_wake() {
+    retry(Demand::Named);
+}
+
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn a_backlog_request_survives_a_failed_wake() {
+    retry(Demand::All);
+}
+
+fn retry(demand: Demand) {
+    for runners in ["node", "pytest", "both"] {
+        let t = Scratch::new("retry-wake");
+        let mut settings = object! {"baseline"=>object!{"onStart"=>"lookup-only"}};
+        if runners != "pytest" {
+            settings["nodeTest"] = array![object!{"name"=>"app","include"=>array!["a.test.mjs"]}];
+        }
+        if runners != "node" {
+            settings["pytest"] = array![object!{"name"=>"py","include"=>array!["test_sample.py"]}];
+            t.write("test_sample.py", "def test_case(): assert False\n");
+        }
+        t.write("squeal.config.json", &to_string(&settings));
+        let clock = Arc::new(AtomicI64::new(0));
+        let mut e = machine(&t, clock.clone());
+        until(|| {
+            assert!(pump(&mut e, 0).is_none());
+            e.control().ready
+        });
+        clock.store(601, SeqCst);
+        until_in(4, || operations(&t).contains("sleep"));
+        let denial = t.0.join("fail-wake");
+        fs::write(&denial, "").unwrap();
+        if matches!(demand, Demand::Edit) {
+            if runners == "node" {
+                t.write("a.test.mjs", "export default 2;");
+            } else {
+                t.write("test_sample.py", "def test_case(): assert True\n");
+            }
+        } else {
+            // Questions ask for a fresh listing before selecting files.
+            e.retry_failed();
+        }
+        e.reconcile();
+        until(|| {
+            assert!(pump(&mut e, 1000).is_none());
+            operations(&t).contains("wake") && e.control().problem.is_some()
+        });
+        fs::remove_file(denial).unwrap();
+        clock.store(31_000, SeqCst);
+        // No new user input. Allow both discovery and lane backoff to expire.
+        let mut ran = vec![];
+        let mut asked = matches!(demand, Demand::Edit);
+        until(|| {
+            if let Some(b) = pump(&mut e, 32_000) {
+                for file in b.files {
+                    assert_eq!(file.remote.as_deref(), Some("cmd:one"));
+                    ran.push(file.file.path);
+                }
+            }
+            if !asked && e.control().ready {
+                let files: Vec<_> = e.status().files.into_iter().map(|f| f.file).collect();
+                match demand {
+                    Demand::Named => e.request(&files[..1], 60_000).unwrap(),
+                    Demand::All => e.request_backlog(&files).unwrap(),
+                    Demand::Edit => unreachable!(),
+                }
+                asked = true;
+            }
+            !ran.is_empty() && e.control().ready && e.unfinished().next().is_none()
+        });
+        assert_eq!(operations(&t), "acquire\nsleep\nwake\nwake\n");
+        assert_eq!(ran.len(), if runners == "both" && matches!(demand, Demand::All) { 2 } else { 1 });
+        e.shutdown().unwrap();
+    }
+}
