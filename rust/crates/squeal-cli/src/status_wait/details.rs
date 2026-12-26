@@ -37,6 +37,7 @@ pub(super) fn entry(f: &selection::File, status: &Value, cmd: &str) -> Value {
             .find(|v| v["testFile"] == f.row.test_file.json());
         let reason = unknown
             .and_then(|v| v["reason"].as_str())
+            .or(f.why.as_deref())
             .unwrap_or("no reason was kept");
         let lead = if unknown.is_some_and(|v| yes(&v["ran"])) {
             "ran, nothing recorded"
