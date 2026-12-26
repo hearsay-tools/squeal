@@ -194,7 +194,9 @@ For the release notes:
 > - an environment variable that is not in `env.allowlist`
 > - another build of Python at the same path and with the same version
 >
-> `squeal run --all` does not run such tests again, since they count as current. Name the data file in `inputs`, set the variable in `env.allowlist`, or change the test or the package's version. An environment made with `python -m venv` on Python 3.11 or later has its own path in it, so nothing is taken over between two worktrees that each have one, in a container too, unless the container mounts them at one `workdir`. One made with `uv venv` has not. After an install that the key does not show, for example a new version of the project's own editable package, the stored results at that key are not used again until the daemon restarts: that costs runs, never a wrong result.
+> `squeal run --all` does not run such tests again, since they count as current. Name the data file in `inputs`, set the variable in `env.allowlist`, or change the test or the package's version. An environment made with `python -m venv` on Python 3.11 or later has its own path in it, so nothing is taken over between two worktrees that each have one, in a container too, unless the container mounts them at one `workdir`. One made with `uv venv` has not. After an install that the key does not show, for example a new version of the project's own editable package, the stored results at that key are not used again until the daemon restarts, which costs runs. After the restart an older pass at that key can count again, as in the stable version.
+>
+> pytest in a container runs all its files once more after the update if the mounted environment names its worktree, as one made with `python -m venv` does, or if a variable that the key holds names it. `squeal import` also counts for pytest and for tests in a container, where the install is equal.
 
 ## Limits
 

@@ -54,6 +54,7 @@ From the [review of 743](../reviews/runner-contract-743.md), for this row:
 
 ## Not in this slice
 
-- **`takes_stored_results` of the runner decides nothing today**, and after row 736 every runner says yes. That row, or the first one after it, removes it.
+- **Two things have the name `takes_stored_results`, and they answer differently.** The cell says no for JavaScript on a machine; `Host::takes_stored_results`, from row 663, says yes there once the lane has shown the install. Do not swap one for the other: it costs runs, and two tests of `remote::taken` fail. 744 adds one sentence about it at `Host::takes_stored_results`.
+- **The runner's own field of that name decides nothing since 736**, because all four runners say yes. 744 removes it.
 - **Before S3, a decision:** a pytest project that should run on another machine, and whose listing fails there, is tried again on this machine (`gap.rs:207-213`). JavaScript projects wait for the machine. The table records both as `starts_with_machine`. First find out what the stable does and whether a user can notice it.
 - **Recorded, no row:** the `include` of a Jest project does not wake a sleeping machine (`remote/wake.rs:27`). It matters only for test files with an unusual extension, because `.ts`, `.js` and the like always wake it.
