@@ -43,6 +43,12 @@ pub(super) struct Reads {
     pub unnamed: BTreeSet<String>,
     pub modules: BTreeSet<PathId>,
     pub directories: Directories,
+    /// Of a run's report: what it no longer has to hold (`forget.rs`).
+    pub forgotten: BTreeSet<PathId>,
+    /// Missing names that runs of this worktree asked for.
+    pub own: BTreeSet<PathId>,
+    /// With many of them: what was in the files that the last run here read.
+    pub read: Vec<(PathId, Box<str>)>,
 }
 /// The folders below each folder that is read with all below it. A search goes
 /// over every file, and many tests read the same folder (032-763). For one key
@@ -195,6 +201,9 @@ impl Keying {
                         reads.modules.insert(id);
                     }
                 }
+            }
+            for p in strings(&row["forgotten"], "paths")? {
+                reads.forgotten.insert(ledger.intern(p.as_bytes())?);
             }
             reads.directories.add(
                 ledger,

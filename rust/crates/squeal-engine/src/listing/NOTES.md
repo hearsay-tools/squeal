@@ -231,11 +231,28 @@ Nothing is learned for these:
 A name made unique in another way (the time, a pid, `Math.random`, a counter) is
 learned. It costs one input for each new folder and run, never a refused run.
 They do not pile up (`keying/forget.rs`): when a test file holds more than 256
-names that nothing has and that its last run did not ask for, those go, here and
-in the store. A result of before may need one of them, so the file's key gets a
-mark that no key had before, and the run that found this runs once more. The
-mark is the listing of a folder below the test file itself. It must be new each
-time: two worktrees can forget different names. The marks stay.
+names that nothing has, that runs of this worktree asked for and that its last
+run did not, those go, here and in the store. A result of before may need one of
+them, so the file's key gets a mark that no key had before, and the run that
+found this runs once more. The mark is the listing of a folder below the test
+file itself. It must be new each time: two worktrees can forget different names.
+The marks stay.
+
+All worktrees share the names and the marks, so a mark ends the result of each of
+them. Two rules keep that from going on and on:
+
+- A worktree leaves the names that only others asked for, or that came from
+  before its start. They may still need them. So two worktrees whose names differ
+  by a tracked file forget nothing of each other. A worktree that is the only one
+  in the store when it starts takes all names there as its own.
+- It forgets only in the first run after an edit: a file that the test reads has
+  other content than at the last run there. A run that a mark started, or one
+  without a reason, makes no new mark, whatever it asks for. So each edit costs
+  every other worktree at most one run of that file, and only when more than 256
+  names went.
+
+Names of a worktree that is gone stay until one starts alone. A sweep earlier
+would need a mark, which would start runs in worktrees that need nothing new.
 
 **`.git` (032-787).** The key has `.git` only by kind: file, folder, missing.
 So a run that asked for more is refused. `gitKind: true` in the report says

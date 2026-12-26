@@ -77,6 +77,11 @@ impl WorktreeEngine {
         self.keying.listing_delta(&self.ledger)
     }
 
+    /// The store knows no other worktree. Before the first step.
+    pub fn alone(&mut self) {
+        self.keying.alone(&self.ledger);
+    }
+
     /// Merge a committed observation snapshot between writes, including during a run.
     /// Retry WouldBlock after ack. Returns true when growth fences admission and
     /// requests a full pass. Other projects are retained for future selections.
@@ -311,7 +316,9 @@ impl WorktreeEngine {
                     }
                     let mut row = without(row, &scratch);
                     if field == "observed" {
-                        self.keying.bound(&self.ledger, &mut row, &f.run)?;
+                        let inputs = self.outcomes.inputs(f.sequence, &row["testFile"]);
+                        let ledger = &mut self.ledger;
+                        self.keying.bound(ledger, &mut row, &f.run, inputs)?;
                     }
                     kept.push(row);
                 }
