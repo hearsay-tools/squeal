@@ -283,6 +283,40 @@ fn an_edit_while_the_first_part_runs_gets_its_own() {
     e.shutdown().unwrap();
 }
 
+/// Two folders have a test of the source's name, and none of them is near it.
+/// Only what really loads the source is its own test.
+#[test]
+#[ignore = "requires SQUEAL_NODE"]
+fn every_test_with_the_sources_name_that_loads_it_is_a_first_part() {
+    for (name, readers) in [("one-of-two", 1), ("two", 2)] {
+        let (t, seed) = stopped(name, 0);
+        fs::remove_file(t.0.join("repo").join(test(5))).unwrap();
+        let own: Vec<_> = ["y", "z"].map(|d| format!("{d}/{}", test(5))).into();
+        for (n, file) in own.iter().enumerate() {
+            fs::create_dir_all(t.0.join("repo").join(file).parent().unwrap()).unwrap();
+            let from = if n < readers {
+                "../t05.mjs"
+            } else {
+                "../t06.mjs"
+            };
+            let text = format!("import test from 'node:test';import '{from}';test('x',()=>{{}});");
+            t.write(file, &text);
+        }
+        let mut e = restart(&t, seed);
+        begun(&mut e);
+        edit(&t, &mut e, "t05.mjs");
+        let mut log = Log::default();
+        log.until(&mut e, |log, _| !log.runs.is_empty());
+        assert_eq!(log.first_parts(), [&own[..readers]], "{name}");
+        assert_eq!(e.status().files.len(), readers, "{name}");
+        log.rest(&mut e);
+        assert_eq!(e.status().files.len(), 15, "{name}");
+        // Both are new to this store, so both run.
+        assert!(own.iter().all(|f| log.ran().contains(f.as_str())), "{name}");
+        e.shutdown().unwrap();
+    }
+}
+
 /// Not only its result: the row itself must go with the whole listing.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
