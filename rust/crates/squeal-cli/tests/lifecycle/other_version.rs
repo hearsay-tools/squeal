@@ -165,13 +165,16 @@ fn hook(r: &Repo, event: &str, name: &str) -> String {
 }
 
 #[test]
-fn a_session_start_says_it_and_a_tool_call_does_not() {
+fn a_session_start_or_the_first_tool_call_says_it() {
     let out = squeal_json::parse(&hook(&Repo::new(), "SessionStart", "session-start")).unwrap();
     assert_eq!(
         out["hookSpecificOutput"]["additionalContext"].as_str(),
         Some(&*format!("SQUEAL · not running: {}", sentence()))
     );
-    assert_eq!(hook(&Repo::new(), "PostToolBatch", "post-tool-batch"), "");
+    let repo = Repo::new();
+    let tool = || hook(&repo, "PostToolBatch", "post-tool-batch");
+    assert!(tool().contains(&sentence()));
+    assert_eq!(tool(), "");
 }
 
 /// Its own version is the only thing it is asked in, and only to end it.
