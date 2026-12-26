@@ -341,7 +341,12 @@ for (const way of ["install.sh", "squeal update"]) {
       mkdirSync(env.SQUEAL_BIN_DIR);
       copyFileSync("plugins/codex/bin/squeal-launcher", launcher);
       const plugin = join(home, ".codex/plugins/cache/hearsay/squeal/1.0.4");
-      cpSync("plugins/codex", plugin, { recursive: true });
+      // Without a seed its adapter has no runtime to hand over to: the files go into the plugin.
+      const copy = () => {
+        cpSync("plugins/codex", plugin, { recursive: true });
+        rmSync(join(plugin, "seed"), { recursive: true });
+      };
+      copy();
       pack("0.2.0-beta.1", "0.2.0-beta.1");
       run("--prerelease", "--version", "0.2.0-beta.1", "--yes", "--codex");
       const start = join(plugin, "dist/session-start.mjs");
@@ -361,7 +366,7 @@ for (const way of ["install.sh", "squeal update"]) {
         way === "install.sh" ? run("--rollback", "--yes") : rust("--rollback");
       const refresh = () => {
         rmSync(plugin, { recursive: true });
-        cpSync("plugins/codex", plugin, { recursive: true });
+        copy();
         // Codex's umask need not be the one of the first installation.
         chmodSync(start, 0o600);
       };

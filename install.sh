@@ -1831,8 +1831,10 @@ function running(pid,since) {
   if (pid===process.pid) return false;
   try { process.kill(pid,0); } catch (e) { return e.code!=='ESRCH'; }
   try {
-    const age = command('ps','-o','etime=','-p',String(pid)).trim().split(/[-:]/).reverse();
-    return Date.now() - 1000*age.reduce((sum,n,i)=>sum+n*[1,60,3600,86400][i],0) <= since+2000;
+    // Nothing reaps a killed process in a container without an init.
+    const [state,time] = command('ps','-o','stat=','-o','etime=','-p',String(pid)).trim().split(/\s+/);
+    const age = time.split(/[-:]/).reverse();
+    return !state.startsWith('Z') && Date.now() - 1000*age.reduce((sum,n,i)=>sum+n*[1,60,3600,86400][i],0) <= since+2000;
   } catch { return true; }
 }
 function clear(dir) {
