@@ -279,3 +279,6 @@ mod edits;
 
 #[path = "idle/wake.rs"]
 mod wake;
+
+#[path = "idle/demand.rs"]
+mod demand;
