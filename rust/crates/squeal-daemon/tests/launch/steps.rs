@@ -282,3 +282,49 @@ fn private_step_admission_is_bounded_and_only_lifetime_revokes_an_unrelated_vote
         .unwrap();
     });
 }
+
+/// SQLite's plain busy, as when the other Stop hook opens or closes
+/// the store. `wait` names a later time only right before its quiet look. The
+/// call after that is its own check, and the next one is before it reads again.
+#[test]
+fn a_store_that_is_locked_during_the_quiet_look_does_not_end_the_wait() {
+    #[derive(Default)]
+    struct Peer {
+        holds: Option<rusqlite::Connection>,
+        checks: u32,
+        looks: u32,
+    }
+    fixture(|scratch, root, stamp| {
+        let op = Operation::Admit {
+            engine: None,
+            prior: Prior::Expected(stamp),
+        };
+        let slow = codex(root, op, Event::StopSlow { guarded: false });
+        let peer = std::sync::Arc::new(std::sync::Mutex::new(Peer::default()));
+        let (link, store) = (peer.clone(), scratch.clone());
+        let result = private::wait(scratch, TOKEN, &slow, &mut end(), move |until| {
+            let mut peer = link.lock().unwrap();
+            if until > Instant::now() {
+                peer.looks += 1;
+                if peer.looks == 2 {
+                    return false; // It read again and waits. Our caller leaves.
+                }
+                let db = rusqlite::Connection::open(store.database(StoreKind::Main).unwrap());
+                let db = db.unwrap();
+                db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN IMMEDIATE;")
+                    .unwrap();
+                peer.holds = Some(db);
+                let read = writer::snapshot(&store, StoreKind::Main, |_| Ok(()));
+                assert!(writer::busy(&read.unwrap_err()));
+            } else if peer.holds.is_some() {
+                peer.checks += 1;
+                if peer.checks == 2 {
+                    peer.holds = None;
+                }
+            }
+            true
+        });
+        assert!(matches!(result, Err(Refusal::Unavailable)));
+        assert_eq!(peer.lock().unwrap().looks, 2, "the wait went on");
+    });
+}

@@ -156,7 +156,7 @@ fn complete_lazy(tx: &Transaction<'_>, kind: StoreKind) -> rusqlite::Result<()> 
 }
 
 /// Another connection holds the lock that this one needs.
-pub(super) fn busy(e: &io::Error) -> bool {
+pub(crate) fn busy(e: &io::Error) -> bool {
     let sqlite = e.get_ref().and_then(|e| e.downcast_ref());
     matches!(
         sqlite.and_then(rusqlite::Error::sqlite_error_code),

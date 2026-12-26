@@ -101,10 +101,11 @@ impl Call {
 
     #[track_caller]
     pub fn assert_running(&mut self) {
-        assert!(
-            self.child.try_wait().unwrap().is_none(),
-            "hook already gone"
-        );
+        if let Some(exit) = self.child.try_wait().unwrap() {
+            let out = self.out.take().map(capture);
+            let err = capture(self.err.try_clone().unwrap());
+            panic!("hook already gone: {exit}, out={out:?} err={err:?}");
+        }
     }
 
     pub fn disconnect(&mut self) {
