@@ -215,17 +215,28 @@ Use the same instant for eligibility and `waitedMs`, after checking the local st
 - **Known Vitest minimum (032-376, decision 19219).** Keep [026-33](../026-tiered-and-cloud-execution/tasks/wave-13.md). If a leased multi-file tier needs two workers but the execution host or project can never grant more than one, take one permit and submit the batch intact. Vitest can still run two processes. If two permits can fit but only one is free, wait for two. Neither a background budget nor a fair share is a permanent cap. This does not change foreground exceptions, explicit group limits or the lazy first return without a local width table.
 - **Personal capacity settings (032-403, decision 25924).** Honor valid regular personal settings files that 0.1.812 accepts, including files over 1 MiB and values nested more than 1,000 levels deep. Do not lose a host limit, repository limit or background share because another field is large or deep. Honor equivalent numeric spellings. If Rust cannot safely process the file, or it is a pipe or device, explain the problem and refuse affected work rather than guessing a limit. Keep stable's handling of missing files, ordinary read errors and malformed data. This concerns the user's `config.json`, not project policy or Git config. See [the reader comparison](research/beta-5-r6-capacity-inputs.md).
 
-### Finish line for the stable Rust version
+### D17. Runner contract and declared facts (2026-12-25)
+
+Approved by the human, 2026-12-25 (task `c15c0ec0`, decision 528). The full text is [research/runner-contract.md](research/runner-contract.md); this section holds what binds.
+
+- **Runner and place are separate.** What is known about a runner or a place before anything runs, and never changes, is a declared fact in one of two tables. What the engine does with a host stays a method of that host. A case with its own reason stays a named function.
+- **`Kind` stays closed, with four runners.** No plugin system, registry or trait objects. The wire's `HostRunner` does not change (D3). Each table names every runner, without a default arm. Facts are never stored, sent or part of a key.
+- **The six contract rules** hold for every runner and place, with a test for each (rows 032-721, 032-722). How hosts cancel, prove an install and recover stays different on purpose.
+- **Migration in six slices**, S1 to S6. Each keeps behaviour, is reviewed and can be reverted alone. S1 starts after the hook checkpoint beta. A slice that changes a verdict, key, provenance or message stops.
+- **Speed.** Timing gates no beta. Before a stable Rust release, every runner (Vitest, node:test, Jest, pytest, and Vitest with pytest) is as fast as the TypeScript stable, with 10% slack (the human, 2026-12-25): the median of `bench/runners/run.sh --measure 3` is at most 1.1 times stable's, for the first full pass and for a branch switch. The coordinator reads the limit as holding for the hook times of that report too. Beta.99 meets it for a branch switch on Vitest and node:test. Its first full pass is slower on node:test and pytest, and has no valid time yet on Vitest, Jest and the mixed project, because `run --all` ended without a verdict there (rows 032-723, 032-734, 032-735).
+- **Coverage of node:test and Jest** (row 032-726) must work as in stable before a stable Rust release. It is not started now.
+
+### D18. Finish line for the stable Rust version (2026-12-26)
 
 Accepted by the human on 2026-12-26 ("This list looks good"). The stable Rust version is ready to be released, when the human asks for it, once all five hold:
 
 1. The changes that were already built on 2026-12-26 are in a beta, or dropped with a reason.
-2. Every runner takes at most 1.1 times the time of the current stable, shown in one full run of the benchmark.
+2. Every runner takes at most 1.1 times the time of the current stable, shown in one full run of the benchmark and in the runner measurement of D17.
 3. One independent review has read everything that is not on main.
 4. macOS works: the packages install, take over from stable and roll back, and the tests pass there.
 5. The human has used it for a week without a new serious fault.
 
-Until then only serious faults of normal use are repaired: a wrong test result, a message that never comes, damage to files or machines, a rollback that fails. Every other find is a board row for after this release.
+Until then only serious faults of normal use are repaired: a wrong test result, a message that never comes, damage to files or machines, a rollback that fails. Every other find is a board row for after this release. Coverage of node:test and Jest (D17, row 032-726) was not on the list that the human saw; the human is asked about it separately.
 
 ## Testing
 
