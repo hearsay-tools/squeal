@@ -37,8 +37,9 @@ fn answers(e: &mut WorktreeEngine) -> Arc<AtomicBool> {
     there
 }
 
-/// Two edited tests wait when a first part comes. Somebody asked for a run of
-/// one, so that one runs. The other takes the result that is there by now.
+/// Two edited tests wait beside a first part, and new settings move their
+/// keys. Somebody asked for a run of one, so that one runs. The other takes the
+/// result that another worktree has by now, as the rest does.
 #[test]
 #[ignore = "requires SQUEAL_NODE"]
 fn a_run_that_somebody_asked_for_is_not_answered_by_another_worktree() {
@@ -61,7 +62,7 @@ fn a_run_that_somebody_asked_for_is_not_answered_by_another_worktree() {
     });
     let asked = e.inventory_files().find(|f| f.path == test(6)).unwrap();
     e.request_forced(&[asked], 0).unwrap();
-    t.write("notes.md", "x");
+    (CHANGES[4].1)(&t);
     edit(&t, &mut e, "t05.mjs");
     until(|| {
         busy(&mut e);
