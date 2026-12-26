@@ -1,4 +1,5 @@
 use super::*;
+use squeal_engine::assembly::CancelCause;
 
 // 032-550: the walks of a large repository take minutes. Being asked again, a
 // run that ended or a pause is no reason to ask for them once more.
@@ -149,6 +150,53 @@ fn a_run_that_an_edit_overtook_lists_only_its_own_file_again() {
         "{calls:?}"
     );
     e.shutdown().unwrap();
+}
+
+/// 032-777. A run that is cut for other work, or at its time limit, ends with
+/// files that have no result. That says nothing of what the others load.
+#[test]
+#[ignore = "requires SQUEAL_NODE and pnpm install"]
+fn a_cut_run_lists_only_its_own_file_again() {
+    for limit in [false, true] {
+        let t = Scratch::new(if limit { "limit" } else { "cut" });
+        let mut e = vitest(&t);
+        if limit {
+            t.write(
+                "squeal.config.json",
+                r#"{"coverage":{"enabled":false},"runner":{"timeoutMs":1500}}"#,
+            );
+            let before = e.status().revision;
+            busy::settle(&mut e, before);
+        }
+        fs::write(t.0.join("gate"), "").unwrap();
+        let _ = fs::remove_file(t.0.join("entered"));
+        let a = busy::file(&e, "a.test.mjs").file;
+        e.request_forced(&[a], busy::now() + 60_000).unwrap();
+        until(|| {
+            pump(&mut e, busy::now());
+            t.0.join("entered").exists()
+        });
+        let host = e.status().hosts[0];
+        calls(&t);
+        if !limit {
+            assert!(e.cancel_with(CancelCause::Supersession).unwrap());
+        }
+        until(|| pump(&mut e, busy::now()).is_some());
+        fs::remove_file(t.0.join("gate")).unwrap();
+        e.reconcile();
+        until(|| {
+            pump(&mut e, busy::now());
+            let s = e.status();
+            s.ready && !s.running && s.files.iter().all(|f| f.phase != Some(Phase::Queued))
+        });
+        assert_eq!(e.status().hosts[0], host);
+        let calls = calls(&t);
+        assert!(
+            calls.iter().all(|c| c == "a.test.mjs"),
+            "{limit}: {calls:?}"
+        );
+        assert_true(&t, e);
+    }
 }
 
 /// Saved between the last look at the files and their keys.

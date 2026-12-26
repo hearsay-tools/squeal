@@ -22,6 +22,11 @@ pub(in crate::assembly) struct Part {
 }
 
 impl Part {
+    pub(in crate::assembly) fn forget(&mut self, files: &[TestFileRef]) {
+        for file in files {
+            self.closures.remove(file);
+        }
+    }
     pub(in crate::assembly) fn walk(&self, file: &TestFileRef) -> Option<&Closure> {
         self.closures.get(file)
     }
@@ -137,9 +142,7 @@ impl WorktreeEngine {
         let ended = |f: &&Flight| !f.active() && !f.covered;
         for f in self.flights.iter().filter(ended) {
             if let Some(part) = self.cache.get_mut(&f.part) {
-                for file in &f.files {
-                    part.closures.remove(file);
-                }
+                part.forget(&f.files);
             }
         }
         for &id in &self.grown {
