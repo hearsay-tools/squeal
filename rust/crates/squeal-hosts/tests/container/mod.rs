@@ -39,9 +39,13 @@ fn only_pinned_unprivileged_bind_runs() {
         ("version", vec![]),
         ("image inspect", vec!["--", "tag"]),
         ("ps", vec![]),
+        ("inspect", vec!["--", "id", "tag"]),
         ("rm", vec!["--", "id"]),
     ] {
         guarded(command, &[], &args).unwrap();
+    }
+    for args in [vec!["--", "id"], vec!["id", "tag"], vec!["--", "", "tag"]] {
+        assert!(guarded("inspect", &[], &args).is_err(), "{args:?}");
     }
     let run = |options: &[&str]| guarded("run", options, &["sha256:abc", "infinity"]);
     run(&opts).unwrap();
@@ -70,3 +74,4 @@ mod execution;
 mod fixture;
 mod key;
 mod lifecycle;
+mod verified;

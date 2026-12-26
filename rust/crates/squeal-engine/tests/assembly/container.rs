@@ -9,14 +9,21 @@ set -eu
 if command -v node; then exit 90; fi
 cd "$HOME/repo"
 echo "$1" >> "$HOME/calls"
+image() {
+  image=abc; [ ! -f "$HOME/rebuilt" ] || image=def
+  extra=''
+  if [ "$image" = def ] && [ -f "$HOME/change-env" ];then extra=',"PYTEST_DISABLE_PLUGIN_AUTOLOAD=1"';fi
+  echo '{"Id":"sha256:'"$image"'","Architecture":"arm64","Os":"linux","Config":{"Env":["PATH=/image/bin"'"$extra"']}}'
+}
 case $1 in
 version) if [ -f "$HOME/delay-version" ];then echo $$ > "$HOME/entered";exec /bin/sleep 1;fi;echo 26;;
 image)
   if [ -f "$HOME/delay-image" ]; then echo $$ > "$HOME/entered";exec /bin/sleep 1;fi
-  image=abc; [ ! -f "$HOME/rebuilt" ] || image=def
-  extra=''
-  if [ "$image" = def ] && [ -f "$HOME/change-env" ];then extra=',"PYTEST_DISABLE_PLUGIN_AUTOLOAD=1"';fi
-  echo '{"Id":"sha256:'"$image"'","Architecture":"arm64","Os":"linux","Config":{"Env":["PATH=/image/bin"'"$extra"']}}';;
+  image;;
+inspect)
+  if [ ! -f "$HOME/live" ]; then echo 'No such object: abcd' >&2; exit 1; fi
+  start=one; [ ! -f "$HOME/restarted" ] || start=two
+  echo '{"Id":"abcd","State":{"Status":"running","StartedAt":"'"$start"'"}}'; image;;
 ps) if [ -f "$HOME/live" ]; then
   case "$*" in
     *--filter=name=*) /usr/bin/cut -f1,2 "$HOME/live";;
@@ -46,7 +53,10 @@ exec)
       case $3 in *dpkg-query*) echo none;exit 0;; esac
       if [ "${4##*/}" = exit ]; then
         if [ -f "$HOME/rebuilt" ] && [ -f "$HOME/change-env" ];then export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1;fi
-        case ${9-} in *squeal-graph*) shift; exec /bin/sh "$@";; esac
+        case ${9-} in
+          *'not the graph'*) echo asked >> "$HOME/calls"; shift; exec /bin/sh "$@";;
+          *squeal-graph*) echo listed >> "$HOME/calls"; shift; exec /bin/sh "$@";;
+        esac
         echo payload >> "$HOME/calls"
         if [ -f "$HOME/empty" ];then printf 0 > "$4"; exit 0;fi
         if [ -f "$HOME/block" ];then : > "$TMPDIR/started"; exec /bin/sleep 60;fi
@@ -300,5 +310,7 @@ fn rebuild_equivalent_content() {
 }
 #[path = "container/digest.rs"]
 mod digest;
+#[path = "container/kept.rs"]
+mod kept;
 #[path = "container/lifetime.rs"]
 mod lifetime;

@@ -133,6 +133,8 @@ fn revocation_during_listing_tears_down_only_the_owned_container() {
     f.write("stale", STALE);
     f.write("revoke-list", "");
     f.write("calls", "");
+    // Only a container that is checked in full is listed again.
+    f.write("started", "two\n");
     assert_eq!(
         runner.preflight("tool").unwrap_err().state,
         State::Unconsented

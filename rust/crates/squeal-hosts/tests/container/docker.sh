@@ -2,14 +2,23 @@
 set -eu
 if command -v node >/dev/null 2>&1 || [ "${PATH}" != "$PWD/bin" ]; then exit 90; fi
 printf '%s\n' "$*" >>calls
+image() {
+  if [ -f missing ]; then echo 'No such image' >&2; exit 1; fi
+  if [ -f rebuilt ]; then echo '{"Id":"sha256:xyz","Architecture":"arm64","Os":"linux"}'; exit; fi
+  printf '%s\n' '{"Id":"sha256:abc","RepoDigests":["repo@sha256:def"],"Config":{"Env":["IMAGE=a"]},"Architecture":"amd64","Os":"linux"}'
+}
 case "$1" in
 version)
   if [ -f timeout ]; then exec /bin/sleep 20; fi
   echo 26 ;;
-image)
-  if [ -f missing ]; then echo 'No such image' >&2; exit 1; fi
-  if [ -f rebuilt ]; then echo '{"Id":"sha256:xyz","Architecture":"arm64","Os":"linux"}'; exit; fi
-  printf '%s\n' '{"Id":"sha256:abc","RepoDigests":["repo@sha256:def"],"Config":{"Env":["IMAGE=a"]},"Architecture":"amd64","Os":"linux"}' ;;
+image) image ;;
+inspect)
+  if [ ! -f live ]; then echo 'No such object: abcd' >&2; exit 1; fi
+  status=$(/usr/bin/cut -f3 live) started=one
+  if [ -f started ]; then read -r started <started; fi
+  echo '{"Id":"abcd","State":{"Status":"'"$status"'","StartedAt":"'"$started"'"}}'
+  if [ -f namesake ]; then echo '{"Id":"cafe","State":{"Status":"running","StartedAt":"one"}}'; exit; fi
+  image ;;
 ps)
   case "$*" in
     *'--filter=id=beef'*)
