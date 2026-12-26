@@ -108,6 +108,10 @@ fn end_turn(ctx: &mut Live<'_>, mut step: Step<'_>) -> Result<Reply> {
             }
             _ => guard.revalidate(tx),
         };
+        #[cfg(test)]
+        if let Some(run) = hook_read::BEFORE_END.take() {
+            run();
+        }
         if immediate(ctx, action, open)? == Applied::Done {
             break;
         }
