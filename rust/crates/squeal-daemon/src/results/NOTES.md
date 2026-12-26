@@ -93,9 +93,10 @@ is not answered from the store. Local pytest does not ask after the start.
 
 An import (032-719), by `squeal import` or a stable daemon that fetched it from
 CI, has no run: its rows name `import:<id>` as worktree and run. `imported.rs`
-takes such a set as a pass if all rows are of that import and time, the file's
-own row is there, none is a failure, `imports` has the import with our key
-format (written last, so it ended) and `import_files` has this file at this key.
+takes such a set as a pass if all rows are of that import and time, none is a
+failure, `imports` has the import with our key format (written last, so it ended)
+and `import_files` has this file at this key. The look-up starts at the file's own
+row.
 No digest is needed: an export leaves out each file with a failure, so a row that
 is gone hides none, and an import never writes beside other results of a key. Each
 run replaces the file's own row, so what a failed run left of an import lacks it.
