@@ -261,12 +261,12 @@ fn drive_step(
     let mut reads = 0;
     loop {
         reads += 1;
-        let began = Instant::now();
-        let next = match driver.observe(ctx, observe::Source::Live(&owner)) {
+        let by = reread::until(ctx, reads);
+        let next = match driver.observe(ctx, observe::Source::Live(&owner), by) {
             Ok(next) => next,
             Err(miss) => {
                 // The same phase again, from new evidence.
-                reread::again(ctx, miss, reads, began)?;
+                reread::again_until(ctx, miss, reads)?;
                 owner.start_stop_attempt();
                 continue;
             }

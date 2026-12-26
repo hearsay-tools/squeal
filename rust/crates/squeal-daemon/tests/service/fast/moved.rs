@@ -89,6 +89,37 @@ fn a_run_that_starts_during_a_registered_stop_does_not_cost_the_answer() {
     fs::write(c.handle().temp().join("go"), "").unwrap();
 }
 
+/// A read waits for an engine that just started, and then finds that it moved.
+/// The Stop gave up with almost a second left, because it took the time of that
+/// wait for the time of the next read (032-996).
+#[test]
+#[ignore = "requires paired Node executables"]
+fn a_long_read_that_moves_does_not_cost_a_registered_stop_its_answer() {
+    let c = Case::new(Harness::Codex, REQUIRED, GATE);
+    c.open("main");
+    let h = c.handle();
+    let seen = comparisons(move |n| {
+        if n == 1 {
+            std::thread::sleep(Duration::from_millis(900));
+            running(&h);
+        }
+    });
+    let mut hook = delayed(false);
+    hook.harness = c.who;
+    let request = Request::Hook {
+        registration: c.id.clone(),
+        root: c.f.settings.root.clone(),
+        hook,
+    };
+    let by = Instant::now() + Duration::from_millis(1800);
+    let reply = c.f.service.dispatch(request, by);
+    BEFORE_CONFIRM.take();
+    fs::write(c.handle().temp().join("go"), "").unwrap();
+    let reply = Reply::decode(&reply.expect("a second read")).unwrap();
+    assert!(!matches!(reply, Reply::Miss));
+    assert!(seen.get() >= 2, "{}", seen.get());
+}
+
 #[test]
 #[ignore = "requires paired Node executables"]
 fn a_first_stop_whose_every_read_moves_ends_in_time_and_opens_nothing() {

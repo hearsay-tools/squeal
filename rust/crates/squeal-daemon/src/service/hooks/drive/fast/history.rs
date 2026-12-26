@@ -221,12 +221,12 @@ pub(in crate::service) fn run(
             return Err(Refusal::Conflict);
         }
         reads += 1;
-        let began = Instant::now();
-        let next = match driver.observe(ctx, observe::Source::Recorded(policy)) {
+        let by = reread::until(ctx, reads);
+        let next = match driver.observe(ctx, observe::Source::Recorded(policy), by) {
             Ok(next) => next,
             Err(miss) => {
                 // Another session wrote to the store. The same phase again.
-                reread::again(ctx, miss, reads, began)?;
+                reread::again_until(ctx, miss, reads)?;
                 continue;
             }
         };

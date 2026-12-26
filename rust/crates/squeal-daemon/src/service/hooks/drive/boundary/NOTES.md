@@ -84,7 +84,10 @@ publication, presence, projection and both comparisons, none of them weaker.
   nothing to tell does not read again either: it ends silent and marks nothing.
 
 - Fast Stop too since 032-556, first and registered: the rule is
-  `drive/reread.rs`.
+  `drive/reread.rs`. A registered one does not ask for the last read's time
+  (032-996). An engine that just started makes a read wait and then moves, and
+  such a Stop ended without a word with 0.9 s left. Its next read ends 300 ms
+  before the deadline instead (`reread::until`).
 
 `tests/service/boundary/reread.rs` has a real peer publish while the target's
 git is held; `squeal-cli/tests/daemon/peer_start.rs` does so with the

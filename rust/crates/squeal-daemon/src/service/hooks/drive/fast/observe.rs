@@ -29,6 +29,7 @@ impl<'a> Driver<'a> {
         &mut self,
         ctx: &mut Live<'_>,
         source: Source<'_>,
+        by: Instant,
     ) -> std::result::Result<Next, Miss> {
         let lease = if self.phase == Phase::Precheck {
             None
@@ -67,7 +68,7 @@ impl<'a> Driver<'a> {
             process: process.as_ref(),
             command: &command,
             at: now()?,
-            end: ctx.deadline,
+            end: by,
         };
         let plan = if self.phase == Phase::News {
             Plan::Both(hook_read::News {

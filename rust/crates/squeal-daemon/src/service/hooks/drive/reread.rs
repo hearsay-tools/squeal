@@ -53,9 +53,28 @@ impl Miss {
 /// Waits before read `reads + 1`, or returns the refusal of the last one,
 /// which started at `began`.
 pub(super) fn again(ctx: &Live<'_>, miss: Miss, reads: u32, began: Instant) -> Result<()> {
+    again_after(ctx, miss, reads, began.elapsed())
+}
+
+/// For a caller whose next read ends in time by itself (`until`). The last one
+/// can have waited for an engine that just started, and that wait is over: its
+/// time says nothing about the next read (032-996).
+pub(super) fn again_until(ctx: &Live<'_>, miss: Miss, reads: u32) -> Result<()> {
+    again_after(ctx, miss, reads, Duration::ZERO)
+}
+
+/// The end of read `reads`: all but the first leave the room for the vote.
+pub(super) fn until(ctx: &Live<'_>, reads: u32) -> Instant {
+    match reads {
+        1 => ctx.deadline,
+        _ => ctx.deadline.checked_sub(ROOM).unwrap_or(ctx.deadline),
+    }
+}
+
+fn again_after(ctx: &Live<'_>, miss: Miss, reads: u32, took: Duration) -> Result<()> {
     let left = ctx.deadline.saturating_duration_since(Instant::now());
     let pause = (miss.moved)
-        .then(|| pause(reads, began.elapsed(), left))
+        .then(|| pause(reads, took, left))
         .flatten()
         .ok_or(miss.refusal)?;
     std::thread::sleep(pause);
