@@ -337,8 +337,14 @@ plugin.pytest_sessionfinish(None, 0)
     let project = Project::default();
     let env = read_environment(&w, &project).unwrap();
     let run = run_pytest(&env, &["fork.py".into()], &Default::default()).unwrap();
-    assert!(run.failure.is_none(), "{run:?}");
-    assert_eq!(run.completed.len(), 1, "{run:?}");
+    // Exit 0: the child's record had the child's pid. That pid wrote no start, so no result is kept.
+    assert!(
+        run.failure
+            .as_deref()
+            .is_some_and(|f| f.contains("unattributed report for fork.py (exit Some(0))")),
+        "{run:?}"
+    );
+    assert!(run.completed.is_empty(), "{run:?}");
 }
 
 #[test]
