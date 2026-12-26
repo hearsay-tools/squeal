@@ -288,16 +288,14 @@ function install(settings) {
    */
   const folder = (specifier, parentURL, loaded) => {
     if (typeof specifier !== "string" || !/^(\.{0,2}\/|\.\.?$|file:)/.test(specifier)) return;
-    // Nearly every file is loaded by its own name, `box/box.js` through `./box` aside: no more work.
     const last = specifier.slice(specifier.lastIndexOf("/") + 1);
-    const at = loaded.lastIndexOf("/");
-    const next = loaded[at + 1 + last.length];
-    const own =
-      last !== "" && loaded.startsWith(last, at + 1) && (next === undefined || next === ".");
-    if (own && !loaded.endsWith(`/${last}`, at)) return;
     const dots = /^\.\.?$/.test(last);
     const target = named(dots ? `${specifier}/` : specifier, parentURL);
     if (target === null) return;
+    // Nearly every load names its file by its path. The file's name alone does not prove
+    // that: `main` of `box/` can be `nested/box.js`.
+    const asks = target instanceof URL ? target.pathname : target;
+    if (loaded.startsWith(asks) && /^(\.(js|json|node))?$/.test(loaded.slice(asks.length))) return;
     const asked = path.resolve(target instanceof URL ? fileURLToPath(target) : target);
     if (statSync(asked, { throwIfNoEntry: false })?.isDirectory() !== true) return;
     record("f", path.join(asked, "package.json"));
