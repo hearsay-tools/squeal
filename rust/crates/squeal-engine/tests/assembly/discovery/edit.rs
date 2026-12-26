@@ -97,18 +97,24 @@ fn very_many_importers_of_an_edited_file_share_runs() {
     t.write("n.mjs", "export default 1;");
     let mut e = start(&t);
     ready(&mut e);
-    t.write("n.mjs", "export default 2;");
-    assert!(!e.confirm_inputs(1000).unwrap());
-    ready(&mut e);
-    let mut runs = vec![];
-    while runs.iter().sum::<usize>() < 60 {
-        until(|| {
-            e.step_with(0, 1000, |ask| Some(Grant::local(ask.want.min(4))), |_| {})
-                .unwrap();
-            e.active_tier().is_some()
-        });
-        runs.push(result(&mut e, 0).files.len());
-    }
+    let mut edit = |n: u32| {
+        t.write("n.mjs", &format!("export default {n};"));
+        assert!(!e.confirm_inputs(1000).unwrap());
+        ready(&mut e);
+        let mut runs = vec![];
+        while runs.iter().sum::<usize>() < 60 {
+            until(|| {
+                e.step_with(0, 1000, |ask| Some(Grant::local(ask.want.min(4))), |_| {})
+                    .unwrap();
+                e.active_tier().is_some()
+            });
+            runs.push(result(&mut e, 0).files.len());
+        }
+        runs
+    };
+    // Nobody knows yet how long one of them takes.
+    assert_eq!(edit(2), [4; 15]);
+    let runs = edit(3);
     assert_eq!(runs[0], 4, "{runs:?}");
     assert!(runs.len() <= 6, "{runs:?}");
     e.shutdown().unwrap();
