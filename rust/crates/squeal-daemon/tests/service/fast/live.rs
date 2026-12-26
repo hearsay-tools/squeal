@@ -262,6 +262,8 @@ mod moved_revision;
 mod moved_sides;
 #[path = "races.rs"]
 mod races;
+#[path = "readers.rs"]
+mod readers;
 #[path = "sides.rs"]
 mod sides;
 
