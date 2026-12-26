@@ -83,15 +83,12 @@ impl WorktreeEngine {
         self.temp.metadata().is_ok_and(|own| own.nlink() == 0)
     }
     fn retry_discovery(&mut self) -> u64 {
-        // A failed wake has not reached the machine. Keep the request through
-        // backoff. An automatic scan can never turn itself into a request.
-        self.remote.retry_discovery = self.remote.retry_discovery
-            || self.scan.retry.is_some()
-            || self.remote().and_then(|r| r.listing_retry()).is_some();
         self.close_first();
         self.keying.invalidate();
         self.stands = None;
         self.scan = Scan::default();
+        // A failed wake has not answered the request. Keep it through backoff.
+        self.remote.retry_discovery = self.remote().is_some_and(|r| !r.wake_failed());
         self.state = State::Dirty;
         self.watch.request_reconcile();
         self.retry_from = self.now.saturating_add(1_000);

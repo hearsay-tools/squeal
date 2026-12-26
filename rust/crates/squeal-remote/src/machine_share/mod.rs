@@ -62,6 +62,7 @@ struct Shared {
     last: AtomicI64,
     // None from sleep until a real request reaches the machine again.
     retries: Mutex<Option<usize>>,
+    wake_failed: AtomicBool,
     exit: Arc<AtomicBool>,
     removing: AtomicBool,
     tokens: Mutex<Vec<JsString>>,
@@ -105,6 +106,7 @@ impl SharedMachine {
             current: Mutex::default(),
             last: AtomicI64::new(now()),
             retries: Mutex::new(Some(0)),
+            wake_failed: AtomicBool::new(false),
             exit: Arc::default(),
             removing: AtomicBool::new(false),
             tokens: Mutex::default(),
@@ -141,6 +143,9 @@ impl SharedMachine {
     }
     pub fn current(&self) -> Option<Machine> {
         self.shared.current.lock().unwrap().clone()
+    }
+    pub(crate) fn wake_failed(&self) -> bool {
+        self.shared.wake_failed.load(Ordering::Acquire)
     }
     pub fn awake(&self) -> bool {
         self.shared

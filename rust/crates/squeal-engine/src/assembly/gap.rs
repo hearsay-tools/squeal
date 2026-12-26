@@ -315,6 +315,8 @@ impl WorktreeEngine {
                 recovering: false,
                 edits: HashSet::new(),
             });
+        // A request owns the wake, not every later listing retry.
+        gap.asked = gap.asked && self.remote.handle.as_ref().is_some_and(|r| r.wake_failed());
         gap.reason = reason(why.as_deref().unwrap_or(error));
         gap.recovering = false;
         gap.due = now.saturating_add(gap.delay);
@@ -428,8 +430,6 @@ impl WorktreeEngine {
                     listed = true;
                 }
                 Polled::Failed(why, worker) => {
-                    // A request owns the wake, not every later listing retry.
-                    gap.asked &= self.remote.handle.as_ref().is_some_and(|r| r.listing_retry().is_none());
                     gap.old = Some(worker);
                     self.record_gap(part, &why);
                 }
