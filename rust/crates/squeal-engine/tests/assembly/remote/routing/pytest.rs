@@ -86,12 +86,17 @@ fn pytest_native_fallback() {
 #[ignore = "requires SQUEAL_NODE"]
 fn routed_pytest_listing_retry_stays_on_the_machine() {
     let t = Scratch::new("pyretry");
-    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"pytest":[{"name":"py","python":"./forbidden","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
+    t.write("squeal.config.json",r#"{"nodeTest":[{"name":"app","include":["a.test.mjs"]}],"pytest":[{"name":"py","python":".venv/bin/forbidden","include":["test_sample.py"]}],"baseline":{"onStart":"lookup-then-run-missing"}}"#);
     t.write("test_sample.py", "def test_case(): assert False\n");
-    script(
-        &t.0.join("repo/forbidden"),
-        ": > \"$HOME/local-python\";exit 1",
-    );
+    // A local retry must reach the interpreter, not stop at the install check.
+    let venv = t.0.join("repo/.venv");
+    let pytest = venv.join("lib/python3.12/site-packages/pytest");
+    fs::create_dir_all(&pytest).unwrap();
+    fs::write(pytest.join("__init__.py"), "").unwrap();
+    fs::create_dir_all(venv.join("bin")).unwrap();
+    // The interpreter probe gets an empty environment, including no HOME.
+    script(&venv.join("bin/forbidden"), r#": > "$0.started";exit 1"#);
+    let local = venv.join("bin/forbidden.started");
     let start = || {
         let e = setup(
             &t,
@@ -140,7 +145,7 @@ fn routed_pytest_listing_retry_stays_on_the_machine() {
                 assert_eq!(b.files[0].decision, Decision::Accepted);
                 published = true;
             }
-            assert!(!t.0.join("local-python").exists());
+            assert!(!local.exists());
             let files = e.status().files;
             published
                 && attempts() >= before + 2
@@ -173,6 +178,6 @@ fn routed_pytest_listing_retry_stays_on_the_machine() {
         true
     });
     assert!(e.failed_runners().is_empty());
-    assert!(!t.0.join("local-python").exists());
+    assert!(!local.exists());
     e.shutdown().unwrap();
 }
