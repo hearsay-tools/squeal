@@ -1,6 +1,6 @@
 # Second opinion: 032-736 container repair
 
-**BLOCKED at `fa2da906f7f75416cd01e8a9c7ba222239659473`. B1, B2, R1 and R2 closed. One wrong pass with an imported sibling.** See the [second repair](#second-repair-2026-12-26) for the new evidence and the two URL limits.
+**BLOCKED at `a3ab9477c62229eaf5958cc1447c395f7e04d24f`. One proven blocker: an unreadable inactive site stops discovery.** The imported sibling now runs. See the [third repair](#third-repair-2026-12-26).
 
 ## First repair, 2026-12-26
 
@@ -164,3 +164,53 @@ Two **proven URL limits** at `probe.py:198-205` versus stable `environment/state
 2. `file:///opt%2Foutside`, image-id, unchanged image. Node rejected the encoded slash, so stable ignored the malformed URL. Stable and `a08a743a1f` ran A and shared B, exit 0. Direct A/B passed. Both `13f5e4776a` and this head decoded the slash and refused A/B, exit 3. Match stable's invalid-path handling before unquoting.
 
 I read Round 9 after the three groups. It does not establish safety for a sibling reached through a `.pth`, or for computed targets outside the worktree. I did not repeat the author's mutation tests, all key-mode combinations, the system-install variant, PyPy, conda, Debian-specific layouts, other Python versions or full suites.
+
+## Third repair, 2026-12-26
+
+Reviewed `fa2da906f7f75416cd01e8a9c7ba222239659473..a3ab9477c62229eaf5958cc1447c395f7e04d24f`. The whole range `a08a743a1f..a3ab9477c6` does not pass: it stops a project stable can run.
+
+### Verification
+
+- Before each group on boat.dev, `export GIT_NO_REPLACE_OBJECTS=1; git rev-parse HEAD; git status --short`: `a3ab9477c62229eaf5958cc1447c395f7e04d24f`, no paths. Same stable bundle, `--version`: `0.1.812`. `cd rust; cargo fmt --check; cargo build --locked --release -p squeal-cli; target/release/squeal --version`: exit 0, `0.2.0-beta.81`. `grep -aq 'def file_path' target/release/squeal`: exit 0.
+- `SQUEAL_NODE=$(which node) cargo test --release --locked -p squeal-engine --test assembly -- container::digest --include-ignored --test-threads=2`: 18 passed, 0 failed, 0 ignored, 582 filtered out. Includes the 35 URL comparisons with Node 24.22.1.
+- Separate clean checkout at the same head: `pnpm install --frozen-lockfile && pnpm run lint && pnpm run typecheck && pnpm run build`: exit 0, 5,594 files checked, 3 warnings, 2 infos. Rebuild still changed the same six generated outputs, not the test checkout.
+- `gh run list --commit a3ab9477c62229eaf5958cc1447c395f7e04d24f --json workflowName,status,conclusion,databaseId`: `[]`. Local `squeal checks`: 0 files. `squeal status --wait 60000` on the two changed Rust-tree paths twice: no verdict at revision 4 of the findings branch after 60.3 s and 60.1 s. No candidate CI or affected verdict claimed.
+- Fresh pairs using the Docker commands above, `--wait 60000` on the one-file fixtures and `docker run --rm --user 1000:1000` for direct pytest to match the runner.
+
+### 1. Imported sibling closed
+
+I repeated the 3.11 package upgrade reached by the handwritten `.pth` above. With only `include-system-site-packages = true` and again with the original 3.12 uv marker, direct A/B exited 0/1 and Rust exited 0/1, **two runs in each store**. Stable still returned 3/3 without the version and shared the wrong pass with it (forced B: 1).
+
+### 2. Controls and one proven blocker
+
+- R1, R2, the empty stage and the healthy equal pair: direct A/B passed. Stable and Rust each ran A and shared B, exit 0. On all four B1 pairs and B2, direct A/B and both CLIs exited 0/1. Restarting Rust on the byte-reading B1 and B2 retained the failure without a new run. Forcing B failed again.
+- Keep the 3.12 uv marker and `def test_x(): assert True`. Change only `flavour-1.dist-info` to `flavour-2.dist-info` in the unused 3.11 site, or add an empty 3.11 site in B only. Direct A/B passed. Stable shared B, Rust ran B again and passed. With a regular file or dangling link instead of the folder in B, both shared B successfully.
+
+**Blocker, 032 D15 exit and lifecycle parity:** `rust/crates/squeal-engine/src/assembly/host/container/probe.py:255` now calls `listing` even for an unused site. Another container user can leave a private directory on the bind mount. Keep the same healthy fixture and make only B's leftover as root, with the restrictive umask a build script can set:
+
+```sh
+cd b
+mkdir -p .venv/lib/python3.11
+docker run --rm -v "$PWD:$PWD" -w "$PWD" "$image" sh -c '
+  umask 077
+  d=.venv/lib/python3.11/site-packages
+  mkdir "$d"; cp -r /opt/outside "$d/flavour"'
+```
+
+`stat -c '%a %U' .venv/lib/python3.11/site-packages`: `700 root`. `os.listdir` as 1000:1000 in Docker raised `PermissionError: [Errno 13]`. Direct A/B exited 0/0. Stable ran A and shared B. After restarting stable in B, `sq run --all --force --wait 12000` reported `1 test file, 0 already current, 1 run now`, no failures. Rust A passed but B exited **3**, `could not list its test files`, `probe:266`, `folders:255`, `listing:81`, `PermissionError`. No second run. On a fresh pair also doing `chmod 000 .venv/lib/python3.11` in B the outcomes were identical, this time at `listing:80` in `is_dir`.
+
+Handle permission denial at both operations for **optional siblings only**. Keep it distinct from empty and missing directories, do not claim reuse without evidence, and check revalidation when access returns. `mounted.rs` checks a null directory input for absence, not unreadability. Keep active-site errors visible. Add a non-root regression for both modes alongside the imported-sibling case. I sent this blocker to the coordinator.
+
+### 3. File URLs
+
+I hand-edited pip's `direct_url.json` in the active site, leaving its `.pth` pointed at `/opt/outside/src`. I did not see an installer produce these spellings. `node --input-type=module` calling `fileURLToPath` and the paired checkpoints gave:
+
+| URL | Node | Direct A/B | Stable A/B | Rust A/B |
+|---|---|---|---|---|
+| `file://LOCALHOST/opt/outside` | `/opt/outside` | 0/1 | 3/3 refused | 3/3 refused |
+| `file://%6cocaLhost/opt/outside` | `/opt/outside` | 0/1 | 3/3 refused | 3/3 refused |
+| `file:///opt/out%73ide` | `/opt/outside` | 0/1 | 3/3 refused | 3/3 refused |
+| `file:///opt%2Foutside`, unchanged image, image-id | `ERR_INVALID_FILE_URL_PATH` | 0/0 | 0/0 ran B | 0/0 shared |
+| Same encoded slash, changed image | same error | 0/1 | 0/0 shared | 0/0 shared |
+
+Except for the unchanged image, I used the `build-content` tag replacement above. Both CLIs named `/opt/outside` in each refusal. Both failed under force on the last row. This confirms Round 10's known shared wrong pass, not another blocker. I did not repeat the random URL comparison, mutation runs or full suites. No other finding in this delta.
