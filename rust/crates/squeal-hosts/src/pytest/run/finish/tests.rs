@@ -86,7 +86,20 @@ fn exit_five_rejects_partial_or_filtered_skips() {
             "{}\n{END}",
             SKIP.replace("\"nodeid\":\"a.py", "\"nodeid\":\"b.py")
         ),
+        format!(
+            "{}\n{END}",
+            SKIP.replace("a.py\",\"kind", "a.py::Test/../a.py\",\"kind")
+        ),
+        format!("{}\n{END}", SKIP.replace("/repo/a.py", "/repo/b.py")),
         format!("{}\n{END}", SKIP.replace("false", "true")),
+        format!("{}\n{END}", SKIP.replace("false", "null")),
+        format!("{}\n{END}", SKIP.replace("skipped", "unknown")),
+        format!(
+            r#"{SKIP}
+{{"type":"collected","items":[{{"nodeid":"a.py::a","path":"/repo/a.py"}}]}}
+{{"type":"phase","nodeid":"a.py::a","when":"teardown","outcome":"passed"}}
+{{"type":"session","exitstatus":5}}"#
+        ),
         format!(
             r#"{SKIP}
 {{"type":"deselected","nodeids":["a.py::test_a"]}}
