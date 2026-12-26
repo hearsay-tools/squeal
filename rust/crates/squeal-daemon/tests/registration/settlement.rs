@@ -57,7 +57,9 @@ fn acknowledged_result_is_fresh_and_pinned() {
     let proof = result.unwrap();
     assert!(proof.fresh && proof.files[0].current);
     let last = h.last().unwrap();
-    assert!(last.ready && !last.running && !last.pending && last.notifications == 1);
+    assert!(last.ready && !last.pending && last.notifications == 1);
+    // The new failure may run once more already (032-904), and nothing else.
+    assert!(!last.running || proof.looks_again);
     assert!(h.confirm(&proof, end()).unwrap());
     repo.fault_db()
         .execute(
