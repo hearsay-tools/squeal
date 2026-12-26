@@ -23,7 +23,7 @@ The rules, checks and review below hold for this row and for 744.
 
 ## 744. The same, in the files that others hold
 
-Use /worker. Claude Opus, medium. It starts when the take-over chain, 736, 696, 710, 713, 714, 715, 716 and 718 have left these files (@6524 names the base). They are all in the beta line since 2026-12-26: base `e9641c30ea` (row 741 on part 140), if @6524 confirms that nobody else has these files open. The lines below are of that commit.
+Use /worker. Claude Opus, medium. It starts when the take-over chain, 736, 696, 710, 713, 714, 715, 716 and 718 have left these files (@6524 names the base). They are all in the beta line since 2026-12-26: base `f65be166db` (end of the line, has 741). Lines 1 and 2 of the table start now. Lines 3 to 6 wait for 784, 787 and 891, which change those files (@6524 says when); line 4's new test can be written before. The line numbers below are of `e9641c30ea`.
 
 | Order | Lines (at `e9641c30ea`) | Asks | Watch for |
 | --- | --- | --- | --- |
