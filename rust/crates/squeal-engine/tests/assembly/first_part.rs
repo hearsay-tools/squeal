@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 
 #[path = "first_part/named.rs"]
 mod named;
+#[path = "first_part/installed.rs"]
+mod installed;
 
 /// What an engine published and ran since its start, in order.
 #[derive(Default)]
