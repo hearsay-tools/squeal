@@ -1,0 +1,166 @@
+//! A switch names all its writes in pending.json before the first one. If it
+//! was killed (032-987), the next one takes it back before anything reads the
+//! files, or finishes it when `current` has moved already. A file that is in
+//! neither state was changed since, and stays. Mirrors install.sh.
+use super::{Change, Node, Node::*, Paths, Result, history::removed};
+use squeal_json::{Value, object, parse, to_string};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, SystemTime},
+};
+
+pub(super) const FILE: &str = "pending.json";
+
+/// `made` is the version folder that the switch publishes.
+pub(super) fn write(native: &Path, changes: &[Change], made: Option<&Path>) -> Result<()> {
+    let name = |path: &Path| Ok::<_, &str>(Value::from(path.to_str().ok_or("invalid path")?));
+    let mut list = vec![];
+    for c in changes {
+        list.push(
+            object! {"path"=>name(&c.path)?,"before"=>c.before.encode(),"after"=>c.after.encode()},
+        );
+    }
+    let made: Vec<Value> = made.map(name).transpose()?.into_iter().collect();
+    let record = object! {"schemaVersion"=>1,"pid"=>i64::from(std::process::id()),"changes"=>list,"made"=>made,"gone"=>Vec::<Value>::new()};
+    File(to_string(&record).into_bytes(), 0o600).replace(&native.join(FILE))
+}
+
+/// Whether `pid` is still the process that wrote the record at `since`.
+fn running(pid: i64, since: SystemTime) -> bool {
+    if pid == i64::from(std::process::id()) {
+        return false;
+    }
+    let out = std::process::Command::new("ps")
+        .args(["-o", "etime=", "-p", &pid.to_string()])
+        .output();
+    let text = out.map_or_else(
+        |_| String::new(),
+        |out| String::from_utf8_lossy(&out.stdout).into_owned(),
+    );
+    let started = || {
+        let units = [1, 60, 3600, 86400];
+        let parts = text.trim().rsplit(['-', ':']).zip(units);
+        let seconds = parts.map(|(n, unit)| Some(n.parse::<u64>().ok()? * unit));
+        SystemTime::now().checked_sub(Duration::from_secs(seconds.sum::<Option<u64>>()?))
+    };
+    // A small ps knows no -p. Linux names each process in /proc too.
+    let exists = Path::new("/proc").join(pid.to_string()).exists() || !text.trim().is_empty();
+    exists && started().is_none_or(|start| start <= since + Duration::from_secs(2))
+}
+
+/// The folders that a killed write leaves beside its file.
+fn clear(dir: &Path) -> Result<()> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with(".squeal-")
+            && entry.file_type()?.is_dir()
+        {
+            fs::remove_dir_all(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn list<'a>(record: &'a Value, key: &str) -> Result<&'a [Value]> {
+    Ok(record[key].as_array().ok_or("invalid pending record")?)
+}
+
+fn path(value: &Value) -> Result<PathBuf> {
+    Ok(value.as_str().ok_or("invalid pending path")?.into())
+}
+
+impl Paths {
+    /// Repairs an interrupted switch; false where there was none.
+    pub fn recover(&self) -> Result<bool> {
+        if !self.native.join(FILE).try_exists()? {
+            return Ok(false);
+        }
+        let lock = fs::File::open(&self.native)?;
+        lock.try_lock().map_err(|_| "another update in progress")?;
+        self.recover_locked()
+    }
+
+    pub(super) fn recover_locked(&self) -> Result<bool> {
+        let file = self.native.join(FILE);
+        let File(bytes, _) = Node::read(&file)? else {
+            return Ok(false);
+        };
+        let record = parse(std::str::from_utf8(&bytes)?)?;
+        if record["schemaVersion"] != 1 {
+            return Err(format!("unknown state in {}", file.display()).into());
+        }
+        let pid = record["pid"].as_i64().unwrap_or(0);
+        if running(pid, file.metadata()?.modified()?) {
+            return Err(format!("another installation is in progress: process {pid}").into());
+        }
+        let mut changes = vec![];
+        for entry in list(&record, "changes")? {
+            changes.push(Change {
+                path: path(&entry["path"])?,
+                before: Node::decode(entry.get("before").ok_or("missing before")?)?,
+                after: Node::decode(entry.get("after").ok_or("missing after")?)?,
+            });
+        }
+        let find = |name: &str| {
+            let path = self.native.join(name);
+            changes.iter().find(|c| c.path == path)
+        };
+        let is = |c: &Change, node: &Node| Node::read(&c.path).is_ok_and(|now| now == *node);
+        let known = |c: Option<&Change>| c.is_none_or(|c| is(c, &c.before) || is(c, &c.after));
+        let moved = find("current");
+        let gone = !list(&record, "gone")?.is_empty();
+        // Another installation has finished since when neither record is known.
+        if known(moved) && known(find("previous.json")) {
+            let finish = moved.map_or(gone, |c| is(c, &c.after));
+            if finish && gone {
+                return Err("run install.sh again to finish its rollback or uninstall".into());
+            }
+            if !finish {
+                changes.reverse();
+            }
+            for c in &changes {
+                let (from, to) = if finish {
+                    (&c.before, &c.after)
+                } else {
+                    (&c.after, &c.before)
+                };
+                if removed(&c.path) {
+                    continue;
+                }
+                clear(c.path.parent().ok_or("missing install parent")?)?;
+                if is(c, from) {
+                    to.replace(&c.path)?;
+                }
+            }
+            if !finish {
+                for dir in list(&record, "made")? {
+                    self.unmake(&path(dir)?)?;
+                }
+            }
+        }
+        fs::remove_file(file)?;
+        Ok(true)
+    }
+
+    fn unmake(&self, dir: &Path) -> Result<()> {
+        let parents = [
+            self.native.join("versions"),
+            self.data.join("pi"),
+            self.data.join("opencode"),
+        ];
+        let Some(parent) = parents.iter().find(|p| dir.parent() == Some(p)) else {
+            return Err(format!("unsafe install path {}", dir.display()).into());
+        };
+        clear(parent)?;
+        if dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            fs::remove_dir_all(dir)?;
+        }
+        // Only an empty one: a folder of Pi or OpenCode means that it is installed.
+        let _ = fs::remove_dir(parent);
+        Ok(())
+    }
+}

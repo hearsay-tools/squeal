@@ -701,6 +701,7 @@ const home = env.SQUEAL_NATIVE_HOME || join(dirname(PI_HOME), 'native');
 const launcher = join(BIN_DIR, 'squeal');
 const current = join(home, 'current');
 const history = join(home, 'previous.json');
+const pending = join(home, 'pending.json');
 const validVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/;
 const exe = join(current, 'bin/squeal');
 const stat = p => fs.lstatSync(p, {throwIfNoEntry:false});
@@ -1820,6 +1821,64 @@ const symlink = link => ({link});
 const regular = (data,mode=0o644) => ({file:Buffer.from(data).toString('base64'),mode});
 const content = node => Buffer.from(node.file,'base64').toString('utf8');
 const fingerprint = node => hash(JSON.stringify(node));
+const inPlugin = path => /\/plugins\/(?:cache\/hearsay\/squeal|data\/squeal-hearsay)\//.test(path);
+const removed = path => inPlugin(path) && !stat(dirname(path));
+// A switch names all its writes in pending.json before the first one. If it was
+// killed (032-987), take it back before anything reads the files, or finish it
+// when `current` has moved already. A file that is in neither state was changed
+// since, and stays. Mirrors update/install/pending.rs.
+function running(pid,since) {
+  if (pid===process.pid) return false;
+  try { process.kill(pid,0); } catch (e) { return e.code!=='ESRCH'; }
+  try {
+    const age = command('ps','-o','etime=','-p',String(pid)).trim().split(/[-:]/).reverse();
+    return Date.now() - 1000*age.reduce((sum,n,i)=>sum+n*[1,60,3600,86400][i],0) <= since+2000;
+  } catch { return true; }
+}
+function clear(dir) {
+  for (const path of children(dir)) if (path.startsWith(dir+'/.squeal-')) fs.rmSync(path,{recursive:true,force:true});
+}
+function empty(dir) {
+  for (const path of children(dir)) empty(path);
+  try { fs.rmdirSync(dir); } catch (e) { if (!['ENOENT','ENOTEMPTY','EEXIST'].includes(e.code)) throw e; }
+}
+function recover() {
+  const found = snapshot(pending);
+  if (!found) return false;
+  const {schemaVersion,pid,changes,made,gone} = JSON.parse(content(found));
+  check(schemaVersion===1,'unknown state in '+pending);
+  check(!running(pid,stat(pending).mtimeMs),'another installation is in progress: process '+pid);
+  const look = path => { try { return snapshot(path); } catch {} };
+  const [moved,record] = [current,history].map(path=>changes.find(c=>c.path===path));
+  const known = c => !c || [c.before,c.after].some(node=>same(look(c.path),node));
+  // Another installation has finished since when neither record is known.
+  if (known(moved) && known(record)) {
+    const finish = moved ? same(look(current),moved.after) : gone.length>0;
+    for (const {path,before,after} of finish ? changes : changes.reverse()) {
+      const [from,to] = finish ? [before,after] : [after,before];
+      if (removed(path)) continue;
+      clear(dirname(path));
+      if (same(look(path),from)) write(path,to);
+    }
+    for (const path of finish ? [] : made) {
+      check([join(home,'versions'),PI_HOME,OPENCODE_HOME].includes(dirname(path)),'unsafe installed path: '+path);
+      clear(dirname(path));
+      fs.rmSync(path,{recursive:true,force:true});
+      try { fs.rmdirSync(dirname(path)); } catch {}
+    }
+    for (const record of finish ? gone : []) {
+      for (const name of record.files) if (ownedFile(record,name)) fs.unlinkSync(join(record.path,name));
+      clear(record.path);
+      empty(record.path);
+    }
+  }
+  fs.unlinkSync(pending);
+  return true;
+}
+let recovered = false;
+try { recovered = recover(); }
+catch (e) { console.error('squeal install: '+e.message); process.exit(1); }
+if (recovered) console.log('Repaired an installation of Squeal that was interrupted.');
 const lines = stat(OWNED) ? text(OWNED).split('\n').filter(Boolean) : [];
 const stable = lines.filter(l=>!l.startsWith('native '));
 const records = new Map(lines.filter(l=>l.startsWith('native ')).map(l=>{
@@ -1834,6 +1893,7 @@ const records = new Map(lines.filter(l=>l.startsWith('native ')).map(l=>{
 }));
 const changes = [];
 const undo = [];
+const planned = {changes:[],made:[],gone:[]};
 function snapshot(path) {
   checkDirectory(dirname(path));
   const info = stat(path);
@@ -1865,6 +1925,7 @@ function prune(path) {
 }
 function replace(path,before,next) {
   if (same(before,next)) return;
+  planned.changes.push({path,before,after:next});
   changes.push(()=>{
     check(same(snapshot(path),before), 'changed during install: '+path);
     undo.push(prune(path));
@@ -1883,8 +1944,6 @@ function validOriginal(node) {
 // A file there that equals the original we saved holds nothing of the user's.
 // A folder that is gone needs no original back. Anything else was edited.
 // Mirrors update/install/history.rs.
-const inPlugin = path => /\/plugins\/(?:cache\/hearsay\/squeal|data\/squeal-hearsay)\//.test(path);
-const removed = path => inPlugin(path) && !stat(dirname(path));
 const reinstalled = (path,original,value) =>
   inPlugin(path) && !!original?.file && original.file===value?.file;
 function loadHistory(before,uninstall) {
@@ -1917,6 +1976,11 @@ function loadHistory(before,uninstall) {
     records.set(path,{...old,path,original,value});
   }
   check(seen.has(launcher),'missing launcher in rollback state');
+  for (const [path,r] of records) {
+    if (seen.has(path) || !r.value) continue;
+    const value = snapshot(path);
+    if (reinstalled(path,r.original,value)) r.value = value;
+  }
   records.set(current,{path:current,original:null,value:active});
 }
 function saveHistory(before,version) {
@@ -2022,6 +2086,7 @@ function tree(path,bundle,shim) {
     return;
   }
   records.set(path,record);
+  planned.made.push(path);
   changes.push(()=>{
     undo.push(prune(path));
     check(fs.realpathSync(dirname(path))===dirname(path), 'refusing indirect installation: '+path);
@@ -2098,6 +2163,8 @@ async function commit(gate) {
     return 'native '+JSON.stringify(owned);
   })];
   replace(OWNED,snapshot(OWNED),output.length ? regular(output.join('\n')+'\n',0o600) : null);
+  const bare = prune(pending);
+  write(pending,regular(JSON.stringify({schemaVersion:1,pid:process.pid,...planned}),0o600));
   try {
     for (const [i,apply] of changes.entries()) {
       if (i===gate) await drain(false);
@@ -2109,9 +2176,11 @@ async function commit(gate) {
     for (const restore of undo.reverse()) {
       try { restore(); } catch (error) { console.error('restore failed: '+error.message); }
     }
+    try { recover(); bare(); } catch (error) { console.error('restore failed: '+error.message); }
     throw e;
   }
   for (const finish of cleanup) finish();
+  fs.unlinkSync(pending);
 }
 
 // Config files belong to the user. Record just the array elements we
@@ -2347,7 +2416,12 @@ function codexRuntimes(data,selected) {
     const known = records.has(path) || same(before,codexRuntime) ||
       before.file && hash(Buffer.from(before.file,'base64'))===shipped;
     check(known || root!==selected,'refusing to overwrite '+path);
-    if (known) manage(path,codexRuntime,true,before);
+    if (!known) continue;
+    // Ours without a record: stable's bytes are lost. Without the file its
+    // adapter goes back to the plugin's seed, and renews itself from there.
+    const lost = !records.has(path) && same(before,codexRuntime);
+    manage(path,codexRuntime,true,before);
+    if (lost) records.get(path).original = null;
   }
   return native;
 }
@@ -2528,7 +2602,7 @@ async function run() {
   const bool = {type:'boolean'};
   const {values:v} = parseArgs({args:process.argv.slice(2,-1),options:{
     native:bool,prerelease:bool,version:{type:'string'},'release-source':{type:'string'},
-    yes:{...bool,short:'y'},rollback:bool,uninstall:bool,
+    yes:{...bool,short:'y'},rollback:bool,uninstall:bool,recover:bool,
     claude:bool,'claude-code':bool,codex:bool,antigravity:bool,pi:bool,opencode:bool
   }});
   check([HOME,home,launcher,OWNED,PI_HOME,OPENCODE_HOME,ANTIGRAVITY_PLUGIN,ANTIGRAVITY_DATA].every(isAbsolute),
@@ -2538,6 +2612,7 @@ async function run() {
     'installation paths have changed; use the original SQUEAL_NATIVE_HOME and XDG directories');
   check(!(v.uninstall && v.rollback) && (!(v.uninstall || v.rollback) || !(v.version || v.prerelease || v.native)),
     'choose just one of install, rollback or uninstall');
+  if (v.recover || v.rollback && recovered && !stat(current)) return;
   const before = snapshot(history);
   loadHistory(before,v.uninstall);
   const previous = records.get(launcher);
@@ -2564,6 +2639,7 @@ async function run() {
     for (const [path,r] of records) {
       const matched = r.files.filter(name=>ownedFile(r,name));
       if (!v.rollback || !r.bundle) {
+        if (matched.length) planned.gone.push({...r,files:matched});
         changes.push(()=>removeTree(r,matched));
         records.delete(path);
       }
@@ -2628,6 +2704,7 @@ main() {
   case "$*" in
   "$COMPLETE") install ;;
   "--uninstall $COMPLETE")
+    [ ! -f "${SQUEAL_NATIVE_HOME:-${PI_HOME%/*}/native}/pending.json" ] || native --recover "$COMPLETE"
     if [ -f "${SQUEAL_NATIVE_HOME:-${PI_HOME%/*}/native}/previous.json" ] ||
        { [ -f "$OWNED" ] && grep -q '^native ' "$OWNED"; }; then native "$@"; else uninstall; fi ;;
   "--pi $COMPLETE") install_pi_only ;;

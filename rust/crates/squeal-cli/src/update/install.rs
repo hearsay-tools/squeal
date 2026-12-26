@@ -1,6 +1,7 @@
 //! Keep the original TS files across consecutive native upgrades. A saved
 //! path can only restore the exact wrapper we installed, never a later edit.
 mod history;
+mod pending;
 use super::{
     Paths, Result,
     bundle::{Bundle, digest},
@@ -92,7 +93,9 @@ impl Node {
         }
         let parent = path.parent().ok_or("missing install parent")?;
         fs::create_dir_all(parent)?;
-        let temp = tempfile::tempdir_in(parent)?;
+        let temp = tempfile::Builder::new()
+            .prefix(".squeal-")
+            .tempdir_in(parent)?;
         let file = temp.path().join("new");
         match self {
             Link(target) => symlink(target, &file)?,
@@ -135,11 +138,24 @@ impl Change {
         self.after.replace(&self.path)
     }
 }
+/// Tests end the process here, as a kill does. No release has this.
+#[cfg(debug_assertions)]
+fn crash(step: usize) {
+    if std::env::var("SQUEAL_TEST_CRASH_AT").is_ok_and(|at| at == step.to_string()) {
+        let me = std::process::id().to_string();
+        let _ = std::process::Command::new("kill")
+            .args(["-9", &me])
+            .status();
+    }
+}
+
 // The gate runs before the change at `at`: after the switched files are
 // sealed, before native becomes usable (032-446). Its refusal undoes all.
 fn commit(changes: &[Change], at: usize, gate: impl FnOnce() -> Result<()>) -> Result<()> {
     let mut gate = Some(gate);
     for i in 0..=changes.len() {
+        #[cfg(debug_assertions)]
+        crash(i);
         let step = match gate.take_if(|_| i == at.min(changes.len())) {
             Some(gate) => gate(),
             None => Ok(()),
@@ -267,7 +283,9 @@ esac
                 return Err("unsafe versions directory".into());
             }
             let dir = versions.join(&bundle.version);
-            let stage = tempfile::tempdir_in(&versions)?;
+            let stage = tempfile::Builder::new()
+                .prefix(".squeal-")
+                .tempdir_in(&versions)?;
             bundle.write(stage.path())?;
             bundle.check_version(stage.path())?;
             if dir.try_exists()? {
@@ -316,10 +334,18 @@ esac
                         originals.insert(path.clone(), Missing);
                     }
                 }
+                let runtime = matches!(target, Target::CodexRuntime { .. });
                 let after = self.after(target);
-                originals
-                    .entry(path.clone())
-                    .or_insert_with(|| before.clone());
+                // Our runtime without a record: stable's bytes are lost.
+                // Without the file its adapter goes back to the plugin's
+                // seed, and renews itself from there.
+                originals.entry(path.clone()).or_insert_with(|| {
+                    if runtime && before == after {
+                        Missing
+                    } else {
+                        before.clone()
+                    }
+                });
                 if before != after {
                     changes.push(Change {
                         path,
@@ -369,15 +395,24 @@ esac
             .position(|c| c.path == current)
             .unwrap_or(changes.len());
         let _guards = stop()?;
-        if let Some((stage, dir)) = &publish {
-            fs::rename(stage.path(), dir)?;
+        pending::write(
+            &self.native,
+            &changes,
+            publish.as_ref().map(|(_, dir)| dir.as_path()),
+        )?;
+        let done = publish
+            .as_ref()
+            .map_or(Ok(()), |(stage, dir)| fs::rename(stage.path(), dir))
+            .map_err(Into::into)
+            .and_then(|()| commit(&changes, usable, gate));
+        if let Err(e) = done {
+            // Also takes the published version back.
+            return Err(match self.recover_locked() {
+                Ok(_) => e,
+                Err(again) => format!("{e}; {again}").into(),
+            });
         }
-        if let Err(e) = commit(&changes, usable, gate) {
-            if let Some((stage, dir)) = publish {
-                fs::rename(dir, stage.path())?;
-            }
-            return Err(e);
-        }
+        fs::remove_file(self.native.join(pending::FILE))?;
         Ok(!restored.is_empty())
     }
 }

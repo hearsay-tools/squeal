@@ -197,7 +197,7 @@ fn in_plugin(path: &Path) -> bool {
     })
 }
 
-fn removed(path: &Path) -> bool {
+pub(super) fn removed(path: &Path) -> bool {
     in_plugin(path) && path.parent().is_some_and(|dir| !dir.exists())
 }
 
@@ -266,11 +266,13 @@ pub(super) fn originals(
         };
         let path = path(&entry)?;
         if path != current && !originals.contains_key(&path) && !removed(&path) {
-            verify(&path, Node::read(&path)? == snapshot(value)?)?;
-            originals.insert(
-                path,
-                snapshot(entry.get("original").ok_or("missing original")?)?,
-            );
+            let now = Node::read(&path)?;
+            let original = snapshot(entry.get("original").ok_or("missing original")?)?;
+            verify(
+                &path,
+                now == snapshot(value)? || reinstalled(&path, &original, &now),
+            )?;
+            originals.insert(path, original);
         }
     }
     Ok(originals)
