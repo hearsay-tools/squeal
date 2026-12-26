@@ -20,7 +20,7 @@ on:
       - "pnpm-workspace.yaml"
       - "vitest.config.ts"
       - "tsconfig.json"
-      - "scripts/check-clone-daemon-shards.mjs"
+      - "scripts/check-rust-shards.mjs"
       - ".github/workflows/rust-parity.yml"
   pull_request:
     paths:
@@ -35,7 +35,7 @@ on:
       - "pnpm-workspace.yaml"
       - "vitest.config.ts"
       - "tsconfig.json"
-      - "scripts/check-clone-daemon-shards.mjs"
+      - "scripts/check-rust-shards.mjs"
       - ".github/workflows/rust-parity.yml"
   workflow_dispatch:
 
@@ -231,21 +231,22 @@ jobs:
       - name: Check clone daemon shards
         if: strategy.job-index == 0
         working-directory: rust
-        run: node ../scripts/check-clone-daemon-shards.mjs
+        run: node ../scripts/check-rust-shards.mjs clone-daemon
       - name: Clone daemon, including registration and service fault tests
         working-directory: rust
         timeout-minutes: 20
         env:
           PART: ${{ matrix.part }}
-        run: node ../scripts/check-clone-daemon-shards.mjs --run "$PART"
+        run: node ../scripts/check-rust-shards.mjs clone-daemon --run "$PART"
 
   engine:
-    name: Engine host tests (${{ matrix.pair }})
+    name: Engine host tests (${{ matrix.pair }}, ${{ matrix.part }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         pair: [floor-first, dev-first]
+        part: [remote, rest]
     steps:
       - uses: actions/checkout@v4
       - *toolchain
@@ -259,17 +260,21 @@ jobs:
       - *pythons
       - *cli
       - *select-pair
+      # Index zero still runs the check if a part disappears from the matrix.
+      - name: Check engine shards
+        if: strategy.job-index == 0
+        working-directory: rust
+        run: node ../scripts/check-rust-shards.mjs engine
       - name: Engine host tests and live worktrees
         working-directory: rust
-        timeout-minutes: 25
-        run: |
-          cargo test --locked -j 2 -p squeal-engine \
-            --test assembly --test keying --test outcomes --test live \
-            --test terminal --test peer -- --ignored --test-threads=2
-          cargo test --locked -j 2 -p squeal-engine --lib facts:: -- --ignored
+        timeout-minutes: 20
+        env:
+          PART: ${{ matrix.part }}
+        run: node ../scripts/check-rust-shards.mjs engine --run "$PART"
       # The CLI exercises real hooks with pytest and, in the mixed case, Vitest.
       # Keep the fixture install outside the checkout and use the selected Node.
       - name: Sleeping remote pytest through CLI hooks
+        if: matrix.part == 'remote'
         working-directory: rust
         timeout-minutes: 5
         run: |
