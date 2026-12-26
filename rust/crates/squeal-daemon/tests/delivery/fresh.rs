@@ -112,7 +112,16 @@ fn read(
             ..Default::default()
         }],
     );
-    let walks = [Some(vec![])];
+    read_files(r, c, event, at, &fresh)
+}
+fn read_files(
+    r: &Rig,
+    c: &consumers::Pin,
+    event: Event,
+    at: i64,
+    fresh: &squeal_daemon::registration::evidence::Evidence,
+) -> std::io::Result<Delta> {
+    let walks = vec![Some(vec![]); fresh.files.len()];
     let external = r.inputs(at, true);
     let req = Request {
         pin: c,
@@ -129,11 +138,64 @@ fn read(
     };
     let draft = snapshot(&r.scratch, M, |tx| {
         assert!(delivery::read(tx, &req, &external, None, Some(&walks), None).is_err());
-        assert!(delivery::read(tx, &req, &external, Some(&fresh), None, None).is_err());
-        delivery::read(tx, &req, &external, Some(&fresh), Some(&walks), None)
+        assert!(delivery::read(tx, &req, &external, Some(fresh), None, None).is_err());
+        delivery::read(tx, &req, &external, Some(fresh), Some(&walks), None)
     })?;
     draft.finish(&r.scratch)
 }
+#[test]
+fn a_closed_edit_without_a_proof_does_not_hide_another_files_failure() {
+    use squeal_daemon::registration::evidence::{File, Run};
+    use squeal_scheduler::Phase;
+    let r = Rig::new();
+    let h = Harness::ClaudeCode;
+    let (p, c) = r.start("a", h, "startup");
+    r.header(&p, &c, h, true);
+    r.sql(M, EDIT);
+    let failure = publish(&r, true);
+    // Stable closed y's edit before the switch back. Only x has a beta proof.
+    r.sql(
+        M,
+        r#"INSERT INTO test_file_keys VALUES('@wt','app','y','Y',1,NULL);
+        UPDATE meta SET value='{"app\u0000y":[null,1]}' WHERE key='rekeyed.@wt'"#,
+    );
+    for phase in [None, Some(Phase::Queued)] {
+        let fresh = snapshot_data(
+            &r.root,
+            vec![
+                File {
+                    project: "app".into(),
+                    path: "x".into(),
+                    key: "K".into(),
+                    keyed: true,
+                    current: true,
+                    phase: Some(Phase::Settled),
+                    known: Some(Run::from(&failure)),
+                    ..Default::default()
+                },
+                File {
+                    project: "app".into(),
+                    path: "y".into(),
+                    key: "Y".into(),
+                    keyed: true,
+                    current: false,
+                    phase,
+                    ..Default::default()
+                },
+            ],
+        );
+        let d = read_files(&r, &c, Event::Tool, 56, &fresh).unwrap();
+        let text = d.prepared.text.unwrap();
+        let text = text.as_str().unwrap();
+        assert!(text.contains("broken"), "{text}");
+        assert!(
+            !text.contains("has run") && !text.contains("all 2 test files"),
+            "{text}"
+        );
+    }
+    r.writers.close().unwrap();
+}
+
 #[test]
 fn queued_late_rejected_then_accepted_and_caught_up_only_with_a_whole_witness() {
     let r = Rig::new();
