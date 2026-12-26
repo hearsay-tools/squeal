@@ -7,7 +7,7 @@
 //! revision withdrew stays NULL: no key, freshness or claim is restored.
 use super::queue::Request;
 use crate::{
-    results,
+    ledger, results,
     writer::{Job, Priority, Writer},
 };
 use rusqlite::{Transaction, params};
@@ -72,16 +72,21 @@ fn accepted(tx: &Transaction<'_>, root: &str, c: &Claimed) -> rusqlite::Result<b
 }
 
 /// Mark the handover before the retirement fence. Returns the files marked.
+/// `scheduled`: it names all that waits, so no revision has to (032-885).
 pub(super) fn hand_over(
     writer: &Writer,
     root: &str,
     handover: Handover,
+    scheduled: bool,
 ) -> io::Result<Vec<TestFileRef>> {
-    if handover == Handover::default() {
+    if !scheduled && handover == Handover::default() {
         return Ok(vec![]);
     }
     let root = root.to_owned();
     Request::new(Job::new(root.clone(), Priority::Ledger, move |tx| {
+        if scheduled {
+            ledger::unanswered::settled(tx, &root)?;
+        }
         // A withdrawn key (NULL until an inventory proves it) keeps the
         // queue intent without restoring the key or claiming freshness.
         let scope = "UPDATE test_file_keys SET pending='queued'

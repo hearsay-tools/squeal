@@ -267,5 +267,8 @@ mod audit;
 #[path = "handover/claims.rs"]
 mod claims;
 
+#[path = "handover/killed.rs"]
+mod killed;
+
 #[path = "handover/unlisted.rs"]
 mod unlisted;

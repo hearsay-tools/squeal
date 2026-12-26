@@ -408,6 +408,7 @@ impl WorktreeEngine {
                 self.moves.clear();
             }
         }
+        self.carried = !self.changed.is_empty();
         self.planner_wake = None;
         if !next.partial {
             self.reschedule.clear();

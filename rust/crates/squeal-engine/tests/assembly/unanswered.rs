@@ -9,11 +9,11 @@ use squeal_engine::assembly::Unanswered;
 use squeal_scheduler::Kind;
 use squeal_store::repos::TestFileRef;
 
-fn revision(revision: i64, listed: bool, paths: &[&str]) -> Unanswered {
+fn revision(revision: i64, all: bool, paths: &[&str]) -> Unanswered {
     let paths = paths.iter().map(|p| p.as_bytes().to_vec()).collect();
     Unanswered {
         revision,
-        listed,
+        all,
         paths,
     }
 }
@@ -64,8 +64,8 @@ fn an_edit_that_was_recorded_and_never_listed_runs_after_the_start() {
         assert_eq!(b.tiers, [], "{vitest}");
         let seed = b.stop();
         let revisions = vec![
-            revision(2, false, &["m05.mjs"]),
-            revision(3, false, &["core.mjs"]),
+            revision(2, true, &["m05.mjs"]),
+            revision(3, true, &["core.mjs"]),
         ];
         let b = next(&t, seed, vec![], revisions);
         let (edits, _) = b.kinds();
@@ -92,7 +92,7 @@ fn of_the_files_that_waited_those_of_the_last_edits_go_first() {
             &t,
             seed,
             all(project),
-            vec![revision(3, true, &["m17.mjs"])],
+            vec![revision(3, false, &["m17.mjs"])],
         );
         // Nothing else has a place in its run: it can be what hung before.
         assert_eq!(b.tiers[0], (Kind::Edit, vec![test(17)]), "{vitest}");
@@ -110,8 +110,8 @@ fn a_listed_revision_moves_nothing_that_was_not_left_waiting() {
     let t = repo("listed", false);
     let seed = left(&t, &[vec![module(3)], vec![module(4)]]);
     let old = [
-        revision(1, true, &["m03.mjs"]),
-        revision(2, true, &["m04.mjs"]),
+        revision(1, false, &["m03.mjs"]),
+        revision(2, false, &["m04.mjs"]),
     ];
     // Both ran at revision 1. The change of `m04.mjs` came after it.
     let owed = [3, 4].map(|n| TestFileRef::new("app", test(n)));
@@ -142,7 +142,7 @@ fn a_checkout_that_was_recorded_makes_no_edit_and_two_edits_no_checkout() {
         let from = seed.revision - sets.len() as i64 + 1;
         let revisions = sets.iter().zip(from..).map(|(paths, n)| {
             let paths: Vec<_> = paths.iter().map(String::as_str).collect();
-            revision(n, false, &paths)
+            revision(n, true, &paths)
         });
         let b = next(&t, seed, vec![], revisions.collect());
         assert_eq!(b.ran().len(), 12, "{name}: {:?}", b.tiers);

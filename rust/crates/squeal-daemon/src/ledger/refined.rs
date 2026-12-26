@@ -14,8 +14,9 @@ use squeal_keys::js_number::string_to_number;
 /// Keeps a marker only when every reader reads it as a whole number at or above the
 /// revision (`readRefined`: `Number.isInteger(Number(raw))`, as `header.rs` reads it),
 /// so a stale completion never lowers it. Anything else, including `Infinity`, a
-/// fraction or `NaN`, is replaced by the checked revision.
-pub(crate) fn applied(tx: &Transaction<'_>, cursor: &Cursor) -> Result<()> {
+/// fraction or `NaN`, is replaced by the checked revision. Returns the marker from
+/// before.
+pub(crate) fn applied(tx: &Transaction<'_>, cursor: &Cursor) -> Result<Option<i64>> {
     write(tx, cursor, cursor.revision, |kept, revision| {
         kept >= revision
     })
@@ -24,7 +25,7 @@ pub(crate) fn applied(tx: &Transaction<'_>, cursor: &Cursor) -> Result<()> {
 /// Only some files of `cursor`'s revision are listed (032-560). Without a marker, or
 /// with one from a listing before the stored walks were checked, a reader would take
 /// them for all.
-pub(crate) fn pending(tx: &Transaction<'_>, cursor: &Cursor) -> Result<()> {
+pub(crate) fn pending(tx: &Transaction<'_>, cursor: &Cursor) -> Result<Option<i64>> {
     write(tx, cursor, cursor.revision - 1, |kept, before| {
         kept <= before
     })
@@ -41,14 +42,15 @@ fn write(
     cursor: &Cursor,
     revision: i64,
     holds: impl Fn(f64, f64) -> bool,
-) -> Result<()> {
+) -> Result<Option<i64>> {
     let key = format!("refined.{}", cursor.id);
     let kept = read(get(tx, &key)?.as_deref());
     #[allow(clippy::cast_precision_loss)] // Revisions are SQLite integers far below 2^53.
     if !kept.is_some_and(|n| holds(n, revision as f64)) {
         put(tx, &key, &revision.to_string())?;
     }
-    Ok(())
+    #[allow(clippy::cast_possible_truncation)] // A whole number, as above.
+    Ok(kept.map(|n| n as i64))
 }
 
 #[cfg(test)]

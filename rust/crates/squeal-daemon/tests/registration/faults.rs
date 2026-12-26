@@ -191,8 +191,8 @@ fn retirement_saves_a_result_that_was_rolled_back() {
     let retired = repo.writer.stats();
     assert_eq!(
         (retired.submitted, retired.fences, retired.commits),
-        (stats.submitted + 2, stats.fences + 1, stats.commits + 1),
-        "only the retry and the fence"
+        (stats.submitted + 3, stats.fences + 1, stats.commits + 2),
+        "only the retry, the end of the unfinished work (032-885) and the fence"
     );
     assert_eq!(
         (retired.failures, retired.ambiguous, retired.busy_attempts),
