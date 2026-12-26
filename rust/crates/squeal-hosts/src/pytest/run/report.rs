@@ -94,7 +94,11 @@ impl Context<'_> {
         let full_name = id.slice(start, id.len_utf16());
         let attempt = final_attempt(phases, mirrored)?;
         let setup = attempt.iter().copied().find(|e| e["when"] == "setup");
-        let call = attempt.iter().rev().copied().find(|e| e["when"] == "call");
+        let call = attempt
+            .iter()
+            .rev()
+            .copied()
+            .find(|e| e["when"] == "call" && e["subtest"].as_bool() != Some(true));
         let teardown = attempt.iter().copied().find(|e| e["when"] == "teardown")?;
         let first = setup.or(call).unwrap_or(teardown);
         // The last call reports the enclosing test. Earlier calls can add
