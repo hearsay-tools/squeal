@@ -8,6 +8,9 @@ A state that comes back takes its result from the store (032-655, 657). These sc
 - `silent.py PRODUCT [drop|keep]`: row 764. Is each failure and each fix told once in a worktree whose runs the clean-up has dropped, in an old and in a new session, and does no file stay stale? `keep` is the control: the runs stay.
 - `gone.py PRODUCT during|together|again|idle ROUNDS`: row 764 in other moments. The clean-up falls into a run, takes the runs of two worktrees at once, or comes again and again. Is a result wrong, does a file stay stale, does a file run without end?
 - `twice.py PRODUCT 1|2 ROUNDS`: two clean-ups at one state, with one or two other worktrees. Exits 1 on c9e1dd0650: the files stay stale after the second.
+- `imports.py PRODUCT SEED STEPS`: row 719. Another clone runs 10 states and exports each; here two worktrees go through states while the exports come in, amid clean-ups, forced runs and restarts.
+- `leftover.py PRODUCT ROUNDS`: row 719. A test fails at a key that an import calls a pass. Does a remainder of the import then count as a pass?
+- `cutexport.py EXPORTER IMPORTER clean-up|hand|whole [beside]`: row 719. An export from a store that lost the failure of a set. Exits 1 with `ts` as the exporter and c6aa7710af. Read `cut to` first: if it shows the whole set, the clean-up cut nothing and the run says nothing.
 
 Each prints one `RESULT` line and exits 1 if a result is wrong or a failure is not told. Read three numbers of `clean.py` together: `cut` must be 2 per round (else the case did not happen), `control_taken` 2 per round (else nothing is taken over at all, and the test says nothing), `wrong` 0.
 
