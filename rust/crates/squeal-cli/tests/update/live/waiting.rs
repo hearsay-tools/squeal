@@ -127,7 +127,9 @@ fn a_hook_waiting_at_cutover_cannot_revive_the_deselected_daemon() {
                 .spawn()
                 .unwrap();
             let input = squeal_json::to_string(&squeal_json::object! {
-                "cwd" => r.root.to_str().unwrap(), "session_id" => harness, "hook_event_name" => event,
+                "cwd" => r.root.to_str().unwrap(),
+                "session_id" => harness,
+                "hook_event_name" => event,
                 "tool_name" => "Read", "tool_input" => squeal_json::object! {}, "tool_calls" => squeal_json::array![]
             });
             hook.stdin.take().unwrap()
