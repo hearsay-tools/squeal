@@ -15,7 +15,8 @@ fn next(e: &mut WorktreeEngine, start: Instant) -> ResultBatch {
 
 /// `appear` ends the old result, and the test runs again. When `leave` has
 /// undone it, the old one is back. `told`: by the watch alone, without waiting
-/// for the next full look.
+/// for the next full look. Not so, the test has listed the name: a run that
+/// found it there has taught the listing, so the test runs once more instead.
 pub(super) fn follows(
     e: &mut WorktreeEngine,
     told: bool,
@@ -40,7 +41,8 @@ pub(super) fn follows(
     until(|| {
         pump(e, start.elapsed().as_millis() as u64);
         let file = &e.status().files[0];
-        file.key == key && file.current
+        let passes = |k: &squeal_engine::outcomes::Known| k.states[0].outcome == Outcome::Pass;
+        file.current && (file.key == key || !told && file.known.as_ref().is_some_and(passes))
     });
 }
 
