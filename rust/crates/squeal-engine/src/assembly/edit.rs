@@ -12,6 +12,8 @@ pub(super) struct Cut {
     direct: HashSet<TestFileRef>,
     readers: HashSet<TestFileRef>,
     keep: HashSet<TestFileRef>,
+    /// The tests that have the name of a source and load it. They go first.
+    named: HashSet<TestFileRef>,
 }
 
 /// A question of its own to a runner: about the sources without a namesake
@@ -122,6 +124,7 @@ impl WorktreeEngine {
             direct: reply.direct.into_iter().collect(),
             readers: reply.transitive.into_iter().collect(),
             keep: HashSet::new(),
+            named: HashSet::new(),
         };
         let mut held = HashSet::new();
         let mut tests = HashSet::new();
@@ -182,15 +185,19 @@ impl WorktreeEngine {
         let mut sources: Vec<_> = sources.filter(|p| !tests.contains(p)).collect();
         sources.sort_unstable();
         for path in sources {
-            let own = names(path);
-            if own.iter().any(|name| reached.contains_key(name)) {
-                for name in own {
-                    if let Some(files) = reached.get(name) {
-                        cut.keep.extend(files.iter().copied().cloned());
-                    }
-                }
-            } else {
+            let (own, all) = names(path);
+            let loads = |names: &[&str]| -> Vec<TestFileRef> {
+                let files = names.iter().filter_map(|name| reached.get(name));
+                files.flatten().copied().cloned().collect()
+            };
+            let own = loads(&own);
+            if own.is_empty() {
+                // None is surely its own, so every direct importer stays.
                 bare.push(path.to_owned());
+                cut.named.extend(loads(&all));
+            } else {
+                cut.named.extend(own.iter().cloned());
+                cut.keep.extend(own);
             }
         }
         if cut.keep.is_empty() && !bare.is_empty() {
@@ -220,7 +227,9 @@ impl WorktreeEngine {
                 continue;
             };
             let direct = cut.direct.contains(&file);
-            let distance = if direct {
+            let distance = if cut.named.contains(&file) {
+                Priority::Edited
+            } else if direct {
                 Priority::Direct
             } else {
                 Priority::Transitive
@@ -267,8 +276,11 @@ impl WorktreeEngine {
 }
 
 // As in namesakes.ts, prefer siblings, __tests__ and mirrored src trees.
-// Only a unique name can match outside those directories.
-pub(super) fn namesakes<'a>(tests: &HashSet<&'a str>) -> impl Fn(&str) -> Vec<&'a str> {
+// Only a unique name can match outside those directories. Beside these: all
+// tests of that name, wherever they are.
+pub(super) fn namesakes<'a>(
+    tests: &HashSet<&'a str>,
+) -> impl Fn(&str) -> (Vec<&'a str>, Vec<&'a str>) {
     fn split(path: &str) -> Option<(&str, bool)> {
         let (stem, ext) = path.rsplit('/').next()?.rsplit_once('.')?;
         match ext {
@@ -299,7 +311,7 @@ pub(super) fn namesakes<'a>(tests: &HashSet<&'a str>) -> impl Fn(&str) -> Vec<&'
             .filter(|k| k.0 != "index")
             .and_then(|k| by_name.get(&k))
         else {
-            return vec![];
+            return Default::default();
         };
         let dir = Path::new(source).parent().unwrap();
         let mut dirs = vec![dir.to_owned(), dir.join("__tests__")];
@@ -311,12 +323,9 @@ pub(super) fn namesakes<'a>(tests: &HashSet<&'a str>) -> impl Fn(&str) -> Vec<&'
                 );
             }
         }
-        matches
-            .iter()
-            .copied()
-            .filter(|test| {
-                matches.len() == 1 || dirs.iter().any(|d| Path::new(test).parent() == Some(d))
-            })
-            .collect()
+        let near = |test: &&str| dirs.iter().any(|d| Path::new(test).parent() == Some(d));
+        let own = matches.iter().copied();
+        let own = own.filter(|test| matches.len() == 1 || near(test));
+        (own.collect(), matches.clone())
     }
 }
