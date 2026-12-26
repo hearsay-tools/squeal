@@ -1,6 +1,10 @@
 # Second opinion: 032-736 container repair
 
-**BLOCKED. B1 closed. B2 closed. Two proven blockers in the wider directory scan.**
+**BLOCKED at `fa2da906f7f75416cd01e8a9c7ba222239659473`. B1, B2, R1 and R2 closed. One wrong pass with an imported sibling.** See the [second repair](#second-repair-2026-12-26) for the new evidence and the two URL limits.
+
+## First repair, 2026-12-26
+
+**Blocked at `13f5e4776a` by R1 and R2.**
 Reviewed `a08a743a1f26f63033c63f15bf4a47a8d062d34f..13f5e4776aaff9c30584f1f397ca36b25aed2ec4` on 2026-12-26. I found no new wrong pass. I found two ways to stop a project that stable and the base both run. Both went to the coordinator.
 
 ## Verification
@@ -83,3 +87,80 @@ Test `import importlib.util` and `def test_x(): assert importlib.util.find_spec(
 I read Round 8 after the four groups. Its active editable rows agree with my refusal checks, but they do not establish parity for the sibling directories. I also compared missing A versus empty B `pyvenv.cfg` (`assert sys.prefix == sys.base_prefix`) and changed only an autouse fixture in `alpha.py` with `[pytest11]`, `Demo = alpha`, `demo = beta`. Direct B and both CLIs failed B in both pairs. With an empty `mark.pth` in A and a dangling symlink in B, `assert path.is_file()` failed directly in B. Stable shared the pass. The candidate ran and failed B.
 
 I found no joined text fields or silent shortening of a successful digest in these cases. `probe.py:235-246` serializes structured values, including null versus empty, before hashing with the new mark. Discovery and the payload both use the probe. I did not verify every migration, the author's mutation tests, an image rebuild that changes outside code, every restart, permission errors, Python 3.14, other platforms, other runners or a full suite. No additional should-fix or nit.
+
+## Second repair, 2026-12-26
+
+`13f5e4776aaff9c30584f1f397ca36b25aed2ec4..fa2da906f7f75416cd01e8a9c7ba222239659473`. I sent three reproductions to the coordinator. Under the narrower rule agreed after the runs, I count the imported sibling as blocking. I record the two unusual URLs as limits: I have no evidence a normal installer writes either spelling.
+
+### Verification
+
+- Same boat.dev machine, stable bundle and Docker fixture as above. Before each group `export GIT_NO_REPLACE_OBJECTS=1; git rev-parse HEAD; git status --short`: `fa2da906f7f75416cd01e8a9c7ba222239659473`, no paths. The previous release binaries were kept separately. `cd rust; cargo fmt --check; cargo build --locked --release -p squeal-cli; target/release/squeal --version`: exit 0, `0.2.0-beta.81`. The binary contains the new `def stable_folder`.
+- `cargo test --release --locked -p squeal-engine --test assembly -- container::digest --test-threads=2`: 16 passed, 0 failed, 0 ignored. In a separate checkout of the head, `pnpm install --frozen-lockfile && pnpm run lint && pnpm run typecheck && pnpm run build`: exit 0, 5,588 files checked, 3 warnings, 2 infos. Same six generated files changed. No TypeScript change in the range.
+- `gh run list --commit fa2da906f7f75416cd01e8a9c7ba222239659473 --json workflowName,status,conclusion,databaseId`: `[]`. Local `squeal checks`: 0 files. Two `squeal status --wait 60000` calls on the changed Rust-tree paths timed out after 60.1 s each at revision 3 on the findings branch. No candidate CI or affected verdict claimed.
+- Same paired commands as above, with `--wait 60000` for each one-file checkpoint. For every unexpected B pass I also ran `sq run --all --force --wait 60000` in B. For image changes I built a derivative of the editable image with `RUN echo value=2 > /opt/outside/src/flavour.py` and used `docker tag` to replace the original tag after A and before starting B. A separate tag per pair. I fixed a fixture setup typo and reran the active-site control in group 3 on a fresh pair.
+
+### 1. Four previous blockers closed
+
+R1 and R2, exactly the two inactive 3.11 sites above: direct A/B passed, both CLIs ran A and shared B, exit 0, one run total per pair. B1 (all four LF/CRLF pairs) and B2: direct A and both A checkpoints passed. Direct B failed. Stable and Rust ran B and exited 1 in every pair. On the byte-reading B1 pair and B2, restarting Rust retained the failure with zero new runs and forcing B failed again.
+
+### 2. Computed mappings: two shared wrong passes, not blockers
+
+In the active 3.12 site `setup.pth` contained `import custom_hook`. The hand-written import hook below models a computed editable, not a claim about setuptools output. It was identical in A and B. In each case `test_x.py` imported `flavour` and asserted `flavour.value == 1`. Only the target module changed, from `value=1` to `value=2`. Direct A passed and direct B failed in all four cases.
+
+```py
+import sys, importlib.util
+from pathlib import Path
+MAPPING = dict(flavour=str(Path.cwd() / 'custom' / 'flavour.py'))
+class Finder:
+    @classmethod
+    def find_spec(cls, fullname, path=None, target=None):
+        if fullname in MAPPING:
+            return importlib.util.spec_from_file_location(fullname, MAPPING[fullname])
+sys.meta_path.append(Finder)
+```
+
+| Target expression inside `str`, key mode | Stable B | Candidate B |
+|---|---|---|
+| `Path.cwd() / 'custom' / 'flavour.py'`, tracked, image-id | ran, 1 | ran, 1 |
+| `Path(__file__).parent / 'custom' / 'flavour.py'`, ignored install, image-id | shared, 0 | shared, 0 |
+| `Path('/opt/outside/src') / 'flavour.py'`, build-content | shared, 0 | shared, 0 |
+| Same image change, image-id | ran, 1 | ran, 1 |
+
+Every shared 0 here became 1 under force on both versions. No editable `direct_url.json` in these four mounted sites. `probe.py:15-34,116-120` holds the hook text but cannot derive this target. The test run can supply a worktree input. It did not protect a same-version installed module or external image code. This qualifies Round 9's claim about observing changes. It does not show a new discrepancy with stable.
+
+### 3. Lost folder: proven blocker
+
+`probe.py:215-237,249-261` picks the interpreter's sites and stable's one site. `inputs` at lines 121-122 collects `.pth` paths but does not add their directory entries to the digest. A sibling can be **on the import path** even though it is not the interpreter's own site. Round 8 held its version. This head loses it.
+
+Reproduction: a hand-built minimal venv marker enabling system packages and a hand-written `.pth` to reuse pure Python packages from another minor version. These are explicit environment setup steps, not defaults of `uv venv`. The module and version markers below stand in for two package installs. The old 3.11 site has no pytest. Keep pytest in the mounted 3.12 site and in the image. Use `image-id`.
+
+```sh
+for p in a b; do
+  n=1; if [ "$p" = b ]; then n=2; fi
+  echo 'include-system-site-packages = true' > "$p/.venv/pyvenv.cfg"
+  echo '../../python3.11/site-packages' > "$p/.venv/lib/python3.12/site-packages/hook.pth"
+  d="$p/.venv/lib/python3.11/site-packages"
+  mkdir -p "$d/flavour-$n.dist-info"
+  echo "value=$n" > "$d/flavour.py"
+  printf 'Name: flavour\nVersion: %s\n' "$n" > "$d/flavour-$n.dist-info/METADATA"
+done
+```
+
+`import flavour` and `def test_x(): assert flavour.value == 1`. Direct A passed, B failed. Stable refused both, exit 3, `pytest is not installed in .venv` (two sites and no version). `13f5e4776a` ran B and exited 1. **This head shared A in B, `1 already current, 0 run now`, exit 0. Forced B exited 1.** Keep sibling names and package evidence in the digest without applying inactive hooks or refusals, or decline reuse when the installation is ambiguous. Test this alongside R1/R2.
+
+Controls with the same module/version change:
+
+- Keep the original uv marker naming 3.12 and use the same `.pth`. Stable **also** shared the wrong pass. Both failed under force. `13f5e4776a` ran B and failed. This variant is a shared limit, not a second blocker.
+- With only the system setting and two sites, change the package in the active 3.12 site instead. Rust ran B and failed. Stable again reported no pytest.
+- Remove `pyvenv.cfg` and use `sys.path.insert(0, '.venv/lib/python3.12/site-packages')` before the import. With only this site, both ran and failed B. With two sites, insert the 3.11 path instead and put the package there. Stable refused both. Rust and `13f5e4776a` each ran B and failed. Rust recorded two runs already in A in these missing-marker pairs, so this is not proof the portable digest itself distinguishes them.
+
+### Additional refusal checks and Round 9
+
+With the active pip editable from group B, both CLIs refused `file:///opt/outside` under `build-content`. When I changed the marker to name 3.11 and copied the seed packages into that sibling, leaving the editable only in the running 3.12 site, Rust still refused both. Stable ran A and shared a wrong pass in B after the image change. Direct B and forced stable B failed. This supports the stated stricter refusal for a stale version marker.
+
+Two **proven URL limits** at `probe.py:198-205` versus stable `environment/states.ts:239-258`. I edited pip's `direct_url.json` by hand, not its `.pth`. Neither is a normal spelling observed from pip in this review.
+
+1. `file://LOCALHOST/opt/outside`, build-content, image change as above. Node `fileURLToPath` returns `/opt/outside`. Stable and `13f5e4776a` refused both. This head's case-sensitive authority comparison skipped the refusal, ran A and shared its pass in B. Direct B and forced B failed with `assert 2 == 1`. Compare the local hostname case insensitively.
+2. `file:///opt%2Foutside`, image-id, unchanged image. Node rejected the encoded slash, so stable ignored the malformed URL. Stable and `a08a743a1f` ran A and shared B, exit 0. Direct A/B passed. Both `13f5e4776a` and this head decoded the slash and refused A/B, exit 3. Match stable's invalid-path handling before unquoting.
+
+I read Round 9 after the three groups. It does not establish safety for a sibling reached through a `.pth`, or for computed targets outside the worktree. I did not repeat the author's mutation tests, all key-mode combinations, the system-install variant, PyPy, conda, Debian-specific layouts, other Python versions or full suites.
